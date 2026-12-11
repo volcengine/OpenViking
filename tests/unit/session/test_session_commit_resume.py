@@ -79,7 +79,7 @@ class _MemoryVikingFS:
     async def exists(self, uri, ctx=None):
         return uri in self.files or any(path.startswith(f"{uri}/") for path in self.files)
 
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None):
         if not await self.exists(uri, ctx):
             raise FileNotFoundError(uri)
         return {"path": uri}

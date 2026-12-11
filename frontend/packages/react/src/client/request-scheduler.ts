@@ -64,7 +64,7 @@ export class RequestScheduler {
     const lane = this.lanes.get(key) ?? { active: 0, jobs: [] };
     this.lanes.set(key, lane);
     const drain = () => {
-      while (lane.jobs.length && lane.active < lane.jobs[0]!.limit)
+      while (lane.jobs.length && lane.active < lane.jobs[0].limit)
         lane.jobs.shift()!.start();
       if (!lane.active && !lane.jobs.length) this.lanes.delete(key);
     };

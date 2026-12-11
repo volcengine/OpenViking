@@ -313,9 +313,15 @@ class ObserverService:
             if self._vlm_resolver is None:
                 raise RuntimeError("Account VLM resolver is not initialized")
             vlm = await self._vlm_resolver.get_vlm(ctx.account_id)
+            from types import SimpleNamespace
+
+            embedding = self._embedding_provider.bind(ctx.account_id)
             observer = ModelsObserver(
                 vlm_instance=vlm,
-                embedding_instance=self._embedding_provider.bind(ctx.account_id),
+                embedding_instance=SimpleNamespace(
+                    configured_models=embedding_status.models,
+                    get_token_usage=embedding.get_token_usage,
+                ),
             )
             status = observer.get_status_json() if format == "json" else observer.get_status_table()
             if format == "json":

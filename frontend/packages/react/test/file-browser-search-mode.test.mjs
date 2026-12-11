@@ -12,6 +12,13 @@ const scope = 'viking://resources';
 const query = 'Shenzhen';
 
 test('vector summaries prefer explicit per-mode hints, including empty strings', () => {
+  assert.equal(
+    resolveLabels(
+      { searchSwitchMode: 'Choose' },
+      'en-US',
+    ).searchCurrentModeLabel('grep'),
+    'Choose (grep)',
+  );
   const labels = resolveLabels(
     {
       searchVectorMode: 'Vector fallback',
@@ -54,7 +61,7 @@ async function selectMode(mode) {
   await settle();
   assert.equal(
     modeSwitch().getAttribute('aria-label'),
-    `${text.searchSwitchMode} (${mode})`,
+    text.searchCurrentModeLabel(mode),
   );
 }
 

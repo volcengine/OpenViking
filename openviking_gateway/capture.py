@@ -221,8 +221,9 @@ class CapturePipeline:
         """Commit everything with the stored key, then clear the due time.
 
         A failed commit leaves the due time for ``sweep``. One that OpenViking refuses
-        is given up, and a key that was revoked, or whose record expired, commits
-        nothing: the conversation's next turn waits anew.
+        is given up, and a key that was revoked, or whose record expired or holds no
+        key (openviking_auto_commit), commits nothing: the conversation's next turn
+        waits anew.
         """
         self.running.add(name)
         try:
@@ -231,7 +232,8 @@ class CapturePipeline:
                 return
             value = doc.value
             key = await self.management.get(value["account"], "keys", value["credential_id"])
-            if key and not await self.commit(key["openviking_key"], value["ov_session"], 0):
+            key = (key or {}).get("openviking_key")
+            if key and not await self.commit(key, value["ov_session"], 0):
                 return
             while doc:
                 done = {k: v for k, v in doc.value.items() if k != "idle_at"}

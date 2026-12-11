@@ -19,6 +19,7 @@ pub async fn export(
     uri: &str,
     to: Option<&str>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
@@ -28,11 +29,17 @@ pub async fn export(
             uri,
             output_path(to, wait)?,
             include_vectors,
+            max_part_size,
             matches!(format, OutputFormat::Table),
         )
         .await?;
     if let Some(file) = result["file"].as_str() {
         result["message"] = serde_json::json!(format!("Successfully exported to {file}"));
+    } else if let Some(dir) = result["directory"].as_str() {
+        let total_parts = result["total_parts"].as_u64().unwrap_or(0);
+        result["message"] = serde_json::json!(format!(
+            "Successfully exported {total_parts} part(s) to {dir}"
+        ));
     }
 
     output_success(&result, format, compact);
@@ -43,6 +50,7 @@ pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
     include_vectors: bool,
+    max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
@@ -51,11 +59,17 @@ pub async fn backup(
         .backup_ovpack(
             output_path(to, wait)?,
             include_vectors,
+            max_part_size,
             matches!(format, OutputFormat::Table),
         )
         .await?;
     if let Some(file) = result["file"].as_str() {
         result["message"] = serde_json::json!(format!("Successfully backed up to {file}"));
+    } else if let Some(dir) = result["directory"].as_str() {
+        let total_parts = result["total_parts"].as_u64().unwrap_or(0);
+        result["message"] = serde_json::json!(format!(
+            "Successfully backed up {total_parts} part(s) to {dir}"
+        ));
     }
 
     output_success(&result, format, compact);

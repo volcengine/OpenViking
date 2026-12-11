@@ -1,4 +1,33 @@
 export default {
+  hostedAddress: '服务地址：{{address}}',
+  showAddress: '显示服务地址',
+  hideAddress: '隐藏服务地址',
+  productName: 'OpenViking',
+  connectTitle: '连接 OpenViking',
+  connectDescription:
+    '用 API Key 连接 OpenViking，可使用火山服务或你自己部署的服务',
+  connectDescriptionDev: '开发模式无需 API Key，可直接连接本地服务进入工作台。',
+  connectDescriptionTrusted:
+    '可信模式使用服务端 Root API Key 连接，并按所选空间与用户身份访问数据。',
+  devNoKeyHint:
+    '已识别开发（dev）模式，无需填写 API Key，可直接连接；如需指定非默认空间或用户，可展开下方高级选项。',
+  trustedKeyLabel: 'Root API Key',
+  trustedKeyPlaceholder: '请输入服务端的 Root API Key',
+  trustedControlVerified:
+    '已识别可信（trusted）模式，Root API Key 已生效，在下方选择空间和用户即可进入。',
+  unsupportedLdapMode:
+    '该服务启用了 LDAP 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 LDAP 登录。',
+  unsupportedOidcMode:
+    '该服务启用了 OIDC 认证，当前 Web Studio 仅支持 api_key、trusted 和 dev 模式，暂不支持 OIDC 登录。',
+  privateDeployment: '私有化部署',
+  hostedService: '火山服务',
+  addressPlaceholder: '如：http://your-server:1933',
+  keyPlaceholder: '请输入你的 OpenViking 个人 API Key',
+  connectAndEnter: '连接并进入',
+  teamTagline: '让每位成员的 Agent 都能接上团队进度',
+  showKey: '显示 API Key',
+  hideKey: '隐藏 API Key',
+
   directoryOptions: '选择其他数据身份（高级）',
   rootSetupTitle: '开始使用工作台',
   rootSetupDescription:
@@ -18,6 +47,8 @@ export default {
     'Admin Key 仅可选择所属 Account 中的用户。访问数据还需填写该用户的 API Key。',
   directoryKeyHint:
     '选择身份不会自动授予数据权限。请填写对应的 User API Key；留空则仅进入账号管理。',
+  directoryTrustedHint:
+    '可信模式将复用已验证的 Root API Key 访问所选空间与用户，无需填写个人 User API Key。',
   directoryIdentityMismatch:
     '此 User API Key 属于其他账号或用户，请输入所选身份对应的密钥。',
 

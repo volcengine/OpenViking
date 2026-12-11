@@ -26,6 +26,7 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
 from openviking.storage.acl import (
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
     AclAction,
     AclEntry,
     AclLevel,
@@ -277,17 +278,26 @@ class _AccessMixin:
     def _is_traversable(self, uri: str, ctx: RequestContext) -> bool:
         return self._access_decision(uri, ctx) is not AccessDecision.DENIED
 
-    async def _ensure_traversable(self, uri: str, ctx: RequestContext) -> AclLevel | None:
-        ctx = self.authorize_read(ctx, [uri])
-        permission = (await self._permissions_many([uri], ctx))[uri]
-        if permission is None and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER:
-            raise PermissionDeniedError(
-                "GLOBAL_ACCESS_DENIED"
-                if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
-                else f"Access denied for {uri}: read permission required",
-                resource=uri,
-            )
-        return permission
+    async def _ensure_traversable(
+        self, target: str | Sequence[str], ctx: RequestContext
+    ) -> AclLevel | None | Dict[str, AclLevel | None]:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return None if isinstance(target, str) else {}
+        ctx = self.authorize_read(ctx, uris)
+        permissions = await self._permissions_many(uris, ctx)
+        for uri in uris:
+            if (
+                permissions.get(uri) is None
+                and self._access_decision(uri, ctx) is not AccessDecision.CONTAINER
+            ):
+                raise PermissionDeniedError(
+                    "GLOBAL_ACCESS_DENIED"
+                    if ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                    else f"Access denied for {uri}: read permission required",
+                    resource=uri,
+                )
+        return permissions[uris[0]] if isinstance(target, str) else permissions
 
     @staticmethod
     def _system_permission_allows(
@@ -491,15 +501,24 @@ class _AccessMixin:
                     resource=denied,
                 )
 
-    async def _ensure_retrieval_scope(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        self._safe_uri_parts(uri)
+    async def _ensure_retrieval_scope(
+        self, target: str | Sequence[str], ctx: Optional[RequestContext]
+    ) -> None:
+        uris = [target] if isinstance(target, str) else list(dict.fromkeys(target))
+        if not uris:
+            return
+        for uri in uris:
+            self._safe_uri_parts(uri)
         real_ctx = self._ctx_or_default(ctx)
+        acl_enabled = await self._acl_enabled(real_ctx)
+        checked = [uri for uri in uris if not (acl_enabled and is_acl_uri(uri))]
+        if not checked:
+            return
         if real_ctx.data_access is not None:
-            await self._ensure_traversable(uri, real_ctx)
+            await self._ensure_traversable(checked, real_ctx)
             return
-        if await self._acl_enabled(ctx) and is_acl_uri(uri):
-            return
-        await self._ensure_access(uri, ctx)
+        read_ctx = self.authorize_read(real_ctx, checked)
+        await self._ensure_access_many(checked, read_ctx, action=AclAction.READ)
 
     async def _acl_enabled(self, ctx: Optional[RequestContext]) -> bool:
         real_ctx = self._ctx_or_default(ctx)
@@ -516,12 +535,15 @@ class _AccessMixin:
         real_ctx = self._ctx_or_default(ctx)
         self._safe_uri_parts(uri)
         acl_ancestors(uri)
+        if not await self.acl_manager.is_enabled(real_ctx.account_id):
+            raise PermissionDeniedError(
+                f"ACL is disabled for account {real_ctx.account_id}", resource=uri
+            )
         if has_implicit_manage(real_ctx, uri):
             return real_ctx, None
-        if await self.acl_manager.is_enabled(real_ctx.account_id):
-            effective = await self.acl_manager.resolve(uri, real_ctx)
-            if acl_allows(effective, real_ctx, AclAction.MANAGE):
-                return real_ctx, effective
+        effective = await self.acl_manager.resolve(uri, real_ctx)
+        if acl_allows(effective, real_ctx, AclAction.MANAGE):
+            return real_ctx, effective
         raise PermissionDeniedError(
             f"ACL management denied for {uri}: manage permission required", resource=uri
         )
@@ -544,12 +566,11 @@ class _AccessMixin:
         """
         is_dir = await self._ensure_acl_target_exists(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
-        acquire = (
-            self._async_agfs.pathlock_acquire_tree
-            if is_dir
-            else self._async_agfs.pathlock_acquire_exact
-        )
-        return await acquire(path)
+        if is_dir:
+            return await self._async_agfs.pathlock_acquire_tree(
+                path, timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+            )
+        return await self._async_agfs.pathlock_acquire_exact(path)
 
     async def get_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         real_ctx, effective = await self._ensure_acl_manage(uri, ctx)
@@ -960,9 +981,9 @@ class _AccessMixin:
                 pass
         return self._path_to_uri(entry_path, ctx=ctx)
 
-    async def _agfs_path_exists(self, path: str) -> bool:
+    async def _agfs_path_exists(self, path: str, *, bypass_cache: bool = False) -> bool:
         try:
-            await self._async_agfs.stat(path)
+            await self._async_agfs.stat(path, bypass_cache=bypass_cache)
             return True
         except Exception as exc:
             if is_not_found_error(exc):

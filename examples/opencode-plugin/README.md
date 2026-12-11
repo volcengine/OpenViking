@@ -52,7 +52,7 @@ examples/opencode-plugin/
 
 - OpenCode 2.0.15+
 - OpenViking HTTP server
-- Node.js 18+
+- Node.js 18+ (22+ on Windows)
 - An OpenViking API key if your server requires authentication
 
 OpenCode 2 calls `setup()`. OpenCode 1.x is no longer supported: loaded through `server()` (or the named `OpenVikingPlugin` export), the plugin writes one line saying so to its log and does nothing. OpenCode 2 normalizes the installer's `"plugin"` key to `"plugins"`. On v2, the bundled MCP server uses `codemode: false`, preserving the documented `openviking_*` tool names.
@@ -71,6 +71,12 @@ OpenCode shares the unified installer with the other OpenViking plugins. It asks
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
+```
+
+On Windows (Beta), in PowerShell:
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 The installer copies the plugin into `~/.config/opencode/plugins/` as a local file plugin, writes the `openviking` MCP server entry into `~/.config/opencode/opencode.json`, and configures `~/.openviking/ovcli.conf`.

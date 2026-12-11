@@ -1,17 +1,16 @@
-import { useLocale } from '../../shared/locale-context.js';
-import { renderErrors as renderEn } from './locales/en-US.js';
-import { renderErrors as renderZh } from './locales/zh-CN.js';
+import { getRenderErrors, getBuiltInLabels } from './built-in-labels.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import type { VikingBotLabels } from './model.js';
-import { resolveLocale, type Locale } from '../../shared/locale.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { mergeLabels } from '../../shared/locale.js';
+import { lazyLabelSnapshot } from './lazy-label-snapshot.js';
 
-const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN };
+export const getDefaultLabels = getBuiltInLabels;
 
-export const DEFAULT_LABELS: Required<VikingBotLabels> = enUS;
+/** Retained for consumers that import the original default labels object. */
+export const DEFAULT_LABELS: Required<VikingBotLabels> =
+  lazyLabelSnapshot(getDefaultLabels);
 
 export function resolveVikingBotLabels(
-  locale: Locale,
   labels?: VikingBotLabels,
 ): Required<VikingBotLabels> {
   const overrides = labels && {
@@ -21,10 +20,11 @@ export function resolveVikingBotLabels(
     copySessionId: labels.copySessionId ?? labels.copy,
     sessionIdCopied: labels.sessionIdCopied ?? labels.copied,
   };
-  return resolveLocale<Required<VikingBotLabels>>(LOCALES, locale, overrides);
+  return mergeLabels<Required<VikingBotLabels>>(getBuiltInLabels(), overrides);
 }
 
 /** Private render-failure copy; independent of request errors and public label overrides. */
-export function useRenderErrors(locale?: Parameters<typeof useLocale>[0]) {
-  return useLocale(locale) === 'zh-CN' ? renderZh : renderEn;
+export function useRenderErrors() {
+  useI18nRevision();
+  return getRenderErrors();
 }

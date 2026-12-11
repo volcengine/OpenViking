@@ -3,11 +3,70 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { mount } from './helpers/module-dom.mjs';
 
 const { ReferencePicker } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'reference-picker.js'))
 );
+
+const { ComposerFooter, resolveVikingBotLabels } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-composer-tools.js'))
+);
+
+test('the reference picker trigger renders under SSR without touching document', () => {
+  const labels = resolveVikingBotLabels();
+  const savedDocument = globalThis.document;
+  const savedHTMLElement = globalThis.HTMLElement;
+  delete globalThis.document;
+  delete globalThis.HTMLElement;
+  try {
+    const html = renderToString(
+      createElement(ComposerFooter, {
+        locale: 'en-US',
+        labels,
+        references: { rows: [], selected: [], onChange() {} },
+      }),
+    );
+    assert.match(html, new RegExp(`aria-label="${labels.reference}"`));
+  } finally {
+    globalThis.document = savedDocument;
+    globalThis.HTMLElement = savedHTMLElement;
+  }
+});
+
+test('the enabled reference trigger has one Tab stop on the button', async () => {
+  const locale = 'en-US';
+  const labels = resolveVikingBotLabels();
+  const render = (disabled) =>
+    createElement(ComposerFooter, {
+      locale,
+      labels,
+      disabled,
+      references: { rows: [], selected: [], onChange() {} },
+    });
+  const view = await mount(render(false));
+  try {
+    const findButton = () =>
+      view.container.querySelector(`button[aria-label="${labels.reference}"]`);
+    assert.deepEqual(
+      [...view.container.querySelectorAll('[tabindex="0"]')],
+      [findButton()],
+    );
+
+    await view.render(render(true));
+    const button = findButton();
+    assert.equal(button.disabled, true);
+    assert.ok(button.classList.contains('ov-viking-bot__attach--reference'));
+    assert.ok(
+      button.parentElement.classList.contains('ov-viking-bot__attach-trigger'),
+    );
+    await act(() => button.parentElement.click());
+    assert.equal(button.getAttribute('aria-expanded'), 'false');
+  } finally {
+    await view.unmount();
+  }
+});
 
 const parentId = 'viking://resources/wiki';
 for (const [kind, label, handler] of [

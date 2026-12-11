@@ -247,6 +247,7 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 | Field | Type / values | Default | Purpose |
 |---|---|---|---|
 | `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Rerank service; inferred from credentials when omitted |
+| `api_url` | string / `null` | `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
 | `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, or Jev rerank model |
 | `mode` | `noul`, `choice`, or `null` | `noul` | Jev rerank mode; `null` also uses `noul` |
 | `threshold` | number | `0.1` | Minimum rerank score considered relevant; filters only model rerank scores, never vector scores, and a request `score_threshold` overrides it |
@@ -256,6 +257,11 @@ discard source restrictions. Empty does not mean unknown or inapplicable.
 Rerank has no separate `enabled` field. It becomes available when the required provider credentials are configured.
 
 `jev` supports direct TypeSafe access (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and Vercel AI Gateway's TypeSafe-compatible endpoint (`https://ai-gateway.vercel.sh/typesafe/v1/systemone`, model `typesafe-ai/jev`) through the existing `api_base` and `model` fields; both speak the same protocol. For rerank, `api_base` may be either the service root or the complete System One URL; `/v1/systemone` is appended when absent. Its default `noul` mode scores each candidate independently. The optional `choice` mode compares all candidates and returns relative probabilities; set `threshold` to `0` when using it. Setting `provider` explicitly requires the credentials that provider needs: `ak` and `sk` for `vikingdb`, `api_key` for `cohere` and `jev`, `api_key` and `api_base` for `openai`, `model` for `litellm`. An incomplete block is rejected when the configuration loads.
+
+For other System One-compatible paths, such as OpenRouter Decisions, explicitly
+set `"provider": "jev"` and use
+`"api_url": "https://openrouter.ai/api/alpha/decisions"` with the desired model.
+This avoids appending `/v1/systemone` to that endpoint.
 
 ## Retrieval Settings
 
@@ -305,7 +311,7 @@ Search and Find requests default to `limit: 10`; override the limit on each API 
 | Field | Type / common values | Default | Purpose |
 |---|---|---|---|
 | `workspace` | path | `"./data"` | OpenViking workspace |
-| `agfs.backend` | `local`, `memory`, `s3` | `local` | File and metadata backend |
+| `agfs.backend` | `local`, `local_to_nas`, `memory`, `s3` | `local` | File and metadata backend; `local_to_nas` mounts like `local` and enables parallel grep for NAS-backed volumes |
 | `cache.instances` | object | required when a cache consumer is enabled | Named CacheRuntime providers; must include `default` |
 | `agfs.cachefs.instance` | instance name | `"default"` | Runtime used when `cachefs.backend="cache"` |
 | `agfs.queuefs.instance` | instance name | `"default"` | Runtime used when `queuefs.backend="cache"` |

@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import {
   useState,
   type ComponentProps,
@@ -5,7 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { ContextPicker } from '../../context-picker/index.js';
-import { Button } from '../../../shared/primitives/button/button.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryPicker } from './directory-picker-types.js';

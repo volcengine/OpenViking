@@ -111,6 +111,10 @@ export const sections: DocSection[] = [
         p('agent-integrations/13-trae'),
         p('agent-integrations/20-codebuddy'),
         p('agent-integrations/21-qoder'),
+        p('agent-integrations/22-copilot'),
+        p('agent-integrations/23-zcode'),
+        p('agent-integrations/24-kimicode'),
+        p('agent-integrations/25-antigravity'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),
@@ -250,6 +254,7 @@ export const sections: DocSection[] = [
         p('faq/faq')
       ]),
       g('Storage and performance', '存储与性能', [
+        p('guides/ovpack-backup-runbook'),
         p('guides/13-multi-write-storage'),
         p('guides/14-ragfs-cache'),
         p('guides/15-postgres-queuefs'),

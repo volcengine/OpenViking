@@ -9,7 +9,11 @@ if TYPE_CHECKING:
 
 
 class ReadFileTool(Tool):
-    """Tool to read file contents."""
+    """Read sandbox text files, optionally restricted to exact paths."""
+
+    def __init__(self, *, allowed_paths: frozenset[str] | None = None):
+        """None allows any sandbox path. An empty set grants no reads."""
+        self._allowed_paths = allowed_paths
 
     @property
     def name(self) -> str:
@@ -56,6 +60,8 @@ class ReadFileTool(Tool):
         Offset is 1-based; a zero limit or an offset past EOF returns an empty string.
         Omitting both bounds preserves the complete file content on every sandbox backend.
         """
+        if self._allowed_paths is not None and path not in self._allowed_paths:
+            return "Error: File is outside this assignment"
         if offset < 1 or (limit is not None and limit < 0):
             return "Error: offset must be >= 1 and limit must be >= 0"
         try:

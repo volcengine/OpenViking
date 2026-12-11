@@ -180,13 +180,20 @@ async def test_overdue_idle_commit_is_run_by_any_process(setup_kernel, credentia
     assert not await store.capture.waiting(FOREVER)
 
 
+@pytest.mark.parametrize("keyless", [False, True], ids=["revoked", "record without key"])
 @pytest.mark.parametrize("stopped", [False, True], ids=["timer", "another process"])
-async def test_revoked_key_commits_nothing(setup_kernel, credential, policy, keys, stopped):
+async def test_revoked_key_commits_nothing(
+    setup_kernel, credential, policy, keys, stopped, keyless
+):
     kernel, store, viking, _ = setup_kernel
     policy.update(recall=False)
     request, _, _ = await turn(kernel, credential, policy, [{"role": "user", "content": "hi"}])
     name = (request.scope, request.session)
     keys.records.clear()
+    if keyless:
+        # Renewed under openviking_auto_commit, the record no longer holds the key.
+        record = {k: v for k, v in credential.items() if k != "openviking_key"}
+        keys.records[(credential["account"], credential["id"])] = record
     if stopped:
         await kernel.capture.close()
         await update_capture(store, request, idle_at=time.time() - 2 * SWEEP_SECONDS)
