@@ -172,10 +172,10 @@ class StreamingMemoryUpdater:
         return sum(sizes)
 
     async def close(self) -> StreamingMemoryUpdateResult | None:
-        if self._closed:
-            return None
-        self._closed = True
         async with self._group_batchers_lock:
+            if self._closed:
+                return None
+            self._closed = True
             batchers = list(self._group_batchers.values())
             self._group_batchers = {}
         results = await asyncio.gather(*(batcher.close() for batcher in batchers))
@@ -346,11 +346,11 @@ class StreamingMemoryUpdater:
         grouped_requests = split_request_by_merge_group(request)
         if not grouped_requests:
             return None
+        batchers = [await self._get_group_batcher(group_key) for group_key, _ in grouped_requests]
         submissions = [
-            (await self._get_group_batcher(group_key)).submit(group_request)
-            for group_key, group_request in grouped_requests
+            asyncio.ensure_future(batcher.submit(group_request))
+            for batcher, (_, group_request) in zip(batchers, grouped_requests, strict=True)
         ]
-        submissions = [asyncio.ensure_future(submission) for submission in submissions]
         try:
             group_results = list(await asyncio.gather(*submissions))
         except (Exception, asyncio.CancelledError):
@@ -427,6 +427,8 @@ class StreamingMemoryUpdater:
         group_key: MemoryMergeGroupKey,
     ) -> StreamingBatcher[MemoryUpdateRequest, StreamingMemoryUpdateResult]:
         async with self._group_batchers_lock:
+            if self._closed:
+                raise RuntimeError("StreamingMemoryUpdater is closed")
             batcher = self._group_batchers.get(group_key)
             if batcher is not None:
                 return batcher
