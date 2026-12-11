@@ -71,3 +71,7 @@ CREATE TABLE `ov_compile_nodes` (
     PRIMARY KEY (service_name, task_id, node_id),
     KEY ix_compile_nodes_status (service_name, task_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin ROW_FORMAT=DYNAMIC;
+
+-- The schedule scan asks for the automatic configurations whose slot is due.
+CREATE INDEX ix_compile_configs_due
+    ON ov_compile_configs (service_name, auto_update, next_triggered_slot);

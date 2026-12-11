@@ -73,3 +73,7 @@ CREATE TABLE ov_compile_nodes (
 );
 CREATE INDEX ix_ov_compile_nodes_status
     ON ov_compile_nodes (service_name, task_id, status);
+
+-- The schedule scan asks for the automatic configurations whose slot is due.
+CREATE INDEX ix_ov_compile_configs_due
+    ON ov_compile_configs (service_name, auto_update, next_triggered_slot);
