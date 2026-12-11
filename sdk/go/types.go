@@ -579,12 +579,20 @@ type ListTasksOptions struct {
 
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
+	// Type selects data or account for backup only; export rejects a nonempty Type.
+	// full is reserved and rejected locally.
+	Type           string
 	IncludeVectors bool
-	MaxPartSize    int64
+	// IncludeVectorsSet distinguishes an explicitly supplied false from omission.
+	IncludeVectorsSet bool
+	MaxPartSize       int64
 }
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
+	// Type selects data or account for restore only; import rejects a nonempty Type.
+	// full is reserved and rejected locally.
+	Type       string
 	OnConflict string
 	VectorMode string
 }

@@ -49,16 +49,19 @@ pub async fn export(
 pub async fn backup(
     client: &HttpClient,
     to: Option<&str>,
-    include_vectors: bool,
+    include_vectors: Option<bool>,
+    backup_type: &str,
     max_part_size: Option<u64>,
     wait: bool,
     format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
+    let to = output_path(to, wait)?;
     let mut result = client
         .backup_ovpack(
-            output_path(to, wait)?,
+            to,
             include_vectors,
+            backup_type,
             max_part_size,
             matches!(format, OutputFormat::Table),
         )
@@ -103,6 +106,7 @@ pub async fn import(
 pub async fn restore(
     client: &HttpClient,
     file_path: &str,
+    backup_type: Option<&str>,
     on_conflict: Option<&str>,
     vector_mode: Option<&str>,
     wait: bool,
@@ -112,6 +116,7 @@ pub async fn restore(
     let result = client
         .restore_ovpack(
             file_path,
+            backup_type,
             on_conflict,
             vector_mode,
             wait,
