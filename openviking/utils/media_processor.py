@@ -387,11 +387,7 @@ class UnifiedResourceProcessor:
                     source,
                     feishu_access_token=kwargs.get("feishu_access_token"),
                     feishu_config=kwargs.get("feishu_config"),
-                    **{
-                        key: kwargs[key]
-                        for key in ("feishu_app_id", "feishu_app_secret")
-                        if key in kwargs
-                    },
+                    **{key: kwargs[key] for key in ("feishu_app_id",) if key in kwargs},
                     **(
                         {"lark_file": kwargs["lark_file"]}
                         if kwargs.get("lark_file") is not None
@@ -517,7 +513,6 @@ class UnifiedResourceProcessor:
             parse_kwargs.pop("feishu_access_token", None)
             parse_kwargs.pop("lark_file", None)
             parse_kwargs.pop("feishu_app_id", None)
-            parse_kwargs.pop("feishu_app_secret", None)
             checkpoint = parse_kwargs.pop("_feishu_checkpoint", None)
             if checkpoint is not None and local_resource.meta.get("feishu_content_kind") == "file":
                 saved, save = checkpoint

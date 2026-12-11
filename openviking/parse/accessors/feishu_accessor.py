@@ -462,8 +462,9 @@ class FeishuAccessor(DataAccessor):
             config=config,
         )
         options = auth_options or {}
-        if not (tenant_access_token or normalize_lark_file(options)) and (
-            options.get("feishu_app_id") is not None or options.get("feishu_app_secret") is not None
+        if (
+            not (tenant_access_token or normalize_lark_file(options))
+            and options.get("feishu_app_id") is not None
         ):
             from dataclasses import replace
 
@@ -474,7 +475,6 @@ class FeishuAccessor(DataAccessor):
                 credentials=resolve_feishu_app_credentials(
                     config=context.config,
                     app_id=options.get("feishu_app_id"),
-                    app_secret=options.get("feishu_app_secret"),
                 ),
             )
         worker = copy.copy(self)
@@ -769,7 +769,6 @@ class FeishuAccessor(DataAccessor):
         feishu_recursive: bool = False,
         lark_file: Optional[Dict[str, str]] = None,
         feishu_app_id: Optional[str] = None,
-        feishu_app_secret: Optional[str] = None,
     ) -> FeishuSourcePreflight:
         """Resolve lightweight source identity and root permission before enqueueing."""
         source_str = str(source)
@@ -785,7 +784,6 @@ class FeishuAccessor(DataAccessor):
             tenant_access_token=auth.get("tenant_access_token"),
             auth_options={
                 "feishu_app_id": feishu_app_id,
-                "feishu_app_secret": feishu_app_secret,
                 "feishu_access_token": auth.get("user_access_token"),
             },
         )

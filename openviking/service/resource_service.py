@@ -2113,10 +2113,7 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
-            if any(
-                key in kwargs or key in (args or {})
-                for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
-            ):
+            if any(key in kwargs or key in (args or {}) for key in (FEISHU_APP_ID_ARG,)):
                 raise InvalidArgumentError(
                     "Native Feishu application credentials cannot be passed to a Connector; use its private auth configuration."
                 )
