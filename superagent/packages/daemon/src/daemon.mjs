@@ -293,6 +293,8 @@ export class PersonalAgentDaemon {
         timers: this.timers,
         listen: this.listenFile,
         hasTurnInput: (seq) => this.agentRuntime?.hasTurnInput(seq) === true,
+        hasPendingInput: (seq, scopeKey) => this.harness?.hasPendingInput(seq, scopeKey)
+          || this.agentRuntime?.hasPendingInput(seq),
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),

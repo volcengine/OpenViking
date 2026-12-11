@@ -107,6 +107,7 @@ export class Harness {
     this.canListMessages = canListMessages;
     this.ingressBarrier = Promise.resolve();
     this.pendingIngress = 0;
+    this.pendingInputSeqs = new Set();
     this.groupBurst = new GroupBurstRouter({
       submit: (items, options) => this.runtime.submit(items, options),
       isConnected: () => this.runtime.snapshot().session.connected,
@@ -265,7 +266,7 @@ export class Harness {
       this.release(event.scopeKey, { event, inbound: result.inbound, facts });
       return;
     }
-    this.enqueueIngress(() => this.deliver(event, result.inbound, facts));
+    this.enqueueIngress(() => this.deliver(event, result.inbound, facts), result.inbound.seq);
   }
 
   // Hands a scope's waiting lines to the model, oldest first, with the
@@ -274,7 +275,7 @@ export class Harness {
   // with a later release, so no batch overtakes a later trigger.
   release(scope, trigger = null) {
     const upto = trigger ? trigger.inbound.seq : this.store.newestWaitingListen(scope);
-    return this.enqueueIngress(() => this.releaseWaiting(scope, upto, trigger));
+    return this.enqueueIngress(() => this.releaseWaiting(scope, upto, trigger), trigger?.inbound.seq);
   }
 
   // Runs a release on the ingress queue. Each row is marked routed just
@@ -295,8 +296,13 @@ export class Harness {
     let released = 0;
     for (const [index, { event, inbound, facts }] of batch.entries()) {
       if (this.isStopping()) break;
-      released += this.store.setListen([inbound.seq], null);
-      await this.deliver(event, inbound, facts, { context: index === 0 });
+      this.pendingInputSeqs.add(inbound.seq);
+      try {
+        released += this.store.setListen([inbound.seq], null);
+        await this.deliver(event, inbound, facts, { context: index === 0 });
+      } finally {
+        this.pendingInputSeqs.delete(inbound.seq);
+      }
     }
     if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
   }
@@ -435,16 +441,24 @@ export class Harness {
   // A slash command and every later accepted message share one global order.
   // Slow model discovery and two-phase runtime catch-up therefore cannot let a
   // following message slip into the old runtime.
-  enqueueIngress(action) {
+  enqueueIngress(action, inboundSeq = null) {
+    if (inboundSeq !== null) this.pendingInputSeqs.add(inboundSeq);
     this.pendingIngress += 1;
     const run = this.ingressBarrier.then(async () => {
       if (!this.isStopping()) return await action();
       return false;
-    }).finally(() => { this.pendingIngress -= 1; });
+    }).finally(() => {
+      this.pendingIngress -= 1;
+      if (inboundSeq !== null) this.pendingInputSeqs.delete(inboundSeq);
+    });
     this.ingressBarrier = run.catch((error) => {
       this.logger.error('ingress_barrier_action_failed', { error: safeError(error) });
     });
     return run;
+  }
+
+  hasPendingInput(seq, scopeKey) {
+    return this.pendingInputSeqs.has(seq) || this.groupBurst.hasPendingInput(seq, scopeKey);
   }
 
   // Hand every already-arrived group batch to the current runtime, e.g. before

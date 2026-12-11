@@ -1385,6 +1385,10 @@ export class Store {
     });
   }
 
+  hasOutboxKey(connector, key) {
+    return Boolean(this.db.prepare('SELECT 1 FROM outbox WHERE connector = ? AND idempotency_key = ?').get(connector, key));
+  }
+
   // Reserve one external action together with its outbound journal row and
   // activity. An existing key reports its state instead; an UNCERTAIN one is
   // reclaimed only when the provider honours the idempotency key.
@@ -1735,7 +1739,8 @@ export class Store {
 
   // Scope of a message this bot delivered on a connector (for replies/reactions to it).
   deliveredMessage(messageId, connector) {
-    return this.db.prepare(`SELECT connector, chat_id, conv_key FROM outbox
+    return this.db.prepare(`SELECT connector, chat_id, conv_key,
+      json_extract(payload_json, '$.reply_in_thread') AS sent_in_thread FROM outbox
       WHERE remote_message_id = ? AND connector = ? ORDER BY id DESC LIMIT 1`).get(messageId, connector) ?? null;
   }
 

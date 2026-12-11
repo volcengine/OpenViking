@@ -679,6 +679,14 @@ export class SessionRuntime {
     return itemsOf(prompts).some((item) => item.seq === seq);
   }
 
+  hasPendingInput(seq) {
+    if (this.queue.some((item) => item.seq === seq)) return true;
+    const turn = this.turn;
+    if (!turn) return false;
+    return (!turn.acknowledged && turn.prompt.seqs.includes(seq))
+      || turn.steers.some(({ prompt, taken }) => !taken && prompt.seqs.includes(seq));
+  }
+
   cancelTurn() {
     if (this.phase !== 'turn' || this.capabilities.turnCancel === 'none') return false;
     this.turn.cancelling = true;
