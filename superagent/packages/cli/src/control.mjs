@@ -149,8 +149,9 @@ async function startOne(spec, context) {
 async function step(context, label, done, run) {
   const spinning = spinner(context.stdout, label, { env: context.env });
   try {
-    await run();
-    spinning.succeed(done);
+    const outcome = await run();
+    if (outcome?.warn) spinning.warn(outcome.warn);
+    else spinning.succeed(done);
   } catch (error) {
     spinning.fail(t(`${label}：没有成功`, `${label}: failed`));
     throw error;
@@ -165,6 +166,25 @@ async function launchApp(spec, context) {
   await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], {
     timeout: 60_000, env: context.pm2Env,
   });
+}
+
+// A daemon whose /ready never answered while pm2 has it online and has not
+// restarted it is still in its startup: the HTTP port opens only at the end of
+// it (daemon.mjs start), which on a slow OpenViking can take longer than the
+// wait. That is reported as starting, not as a failure. A daemon that answered
+// (503: up but not ready) or that pm2 restarted (it crashed) is a failure.
+async function stillStarting(spec, context, error) {
+  if (spec.app === CONSOLE_APP || error?.code !== 'DAEMON_NOT_READY' || error.answered) return false;
+  const processes = await pm2Processes(context).catch(() => []);
+  const info = processes.find((processInfo) => processInfo?.name === spec.app);
+  return info?.pm2_env?.status === 'online' && !(Number(info.pm2_env.restart_time) > 0);
+}
+
+function startingText(spec, error) {
+  return t(
+    `${spec.app} 还在启动：已等 ${error.waitedSeconds} 秒，${error.url} 还没有应答，进程在线、没有崩溃重启；稍后用 ovsa status 查看，日志在 ovsa logs ${spec.app.replace(/^superagent-/, '')}`,
+    `${spec.app} is still starting: ${error.url} has not answered after ${error.waitedSeconds}s, but the process is online and has not restarted; check ovsa status in a moment, or ovsa logs ${spec.app.replace(/^superagent-/, '')}`,
+  );
 }
 
 // Readiness after every app is registered: used for the report only.
@@ -235,7 +255,8 @@ export async function startCommand(target, options) {
       await awaitAppReady(spec, context);
       context.stdout.write(`${s.green('●')} ${spec.app} ${t('已就绪', 'is ready')}\n`);
     } catch (error) {
-      record(spec.app, error);
+      if (await stillStarting(spec, context, error)) context.stdout.write(`${s.yellow('◌')} ${startingText(spec, error)}\n`);
+      else record(spec.app, error);
     }
   }
 
@@ -256,7 +277,13 @@ export async function restartCommand(target, options) {
       if (running.has(spec.app)) {
         await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: context.pm2Env });
       }
-      await startOne(spec, context);
+      try {
+        await startOne(spec, context);
+      } catch (error) {
+        if (await stillStarting(spec, context, error)) return { warn: startingText(spec, error) };
+        throw error;
+      }
+      return null;
     });
   }
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });

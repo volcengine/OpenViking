@@ -90,6 +90,41 @@ test('start reports an online daemon that never becomes ready, without touching 
     'must not restart/delete an online app');
 });
 
+test('start reports a daemon whose port is not open yet as starting when pm2 has it online', async (t) => {
+  const f = fixture(t);
+  const refused = async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); };
+  const code = await startCommand('alpha', { ...f.options, fetchImpl: refused });
+  assert.equal(code, 0);
+  assert.equal(f.stderr(), '');
+  assert.match(f.output(), /superagent-alpha 还在启动：已等 \d+ 秒，http:\/\/127\.0\.0\.1:3738\/ready 还没有应答/);
+  assert.match(f.output(), /ovsa status/);
+  assert.ok(!f.commands.some((command) => command.startsWith('delete') || command.startsWith('stop')));
+});
+
+test('start still fails a daemon that pm2 has restarted, with a readable reason', async (t) => {
+  const f = fixture(t);
+  const refused = async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); };
+  const execFileImpl = async (bin, args, execOptions) => {
+    const result = await f.options.execFileImpl(bin, args, execOptions);
+    if (args[0] !== 'jlist') return result;
+    const list = JSON.parse(result.stdout).map((info) => ({ ...info, pm2_env: { ...info.pm2_env, restart_time: 2 } }));
+    return { stdout: JSON.stringify(list) };
+  };
+  const code = await startCommand('alpha', { ...f.options, fetchImpl: refused, execFileImpl });
+  assert.equal(code, 1);
+  assert.match(f.stderr(), /superagent-alpha: daemon did not become ready: nothing is listening yet \(connection refused\) \(http:\/\/127\.0\.0\.1:3738\/ready, waited \d+s, 1 checks\)/);
+  assert.doesNotMatch(f.stderr(), /fetch failed/);
+});
+
+test('restart reports a daemon still in startup as starting, not failed', async (t) => {
+  const f = fixture(t, ['superagent-alpha']);
+  const refused = async () => { throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }); };
+  const code = await restartCommand('alpha', { ...f.options, fetchImpl: refused });
+  assert.equal(code, 0);
+  assert.match(f.output(), /superagent-alpha 还在启动/);
+  assert.ok(f.commands.includes('save'));
+});
+
 test('start verifies the identity of an already online app before reporting it', async (t) => {
   const f = fixture(t, ['superagent-alpha']);
   const outside = path.join(path.dirname(f.options.releaseLink), 'unrelated.mjs');
