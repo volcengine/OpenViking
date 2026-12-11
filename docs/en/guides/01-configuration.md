@@ -1124,11 +1124,10 @@ PDF parsing configuration. `local` parses on this machine, `mineru` requires rem
     "strategy": "auto",
     "mineru_endpoint": "http://127.0.0.1:8000",
     "mineru_timeout": 300.0,
-    "mineru_bodys": {
-      "backend": "hybrid-auto-engine",
-      "lang_list": ["ch"],
-      "parse_method": "auto"
-    }
+    "mineru_api_mode": "auto",
+    "mineru_tier": "standard",
+    "mineru_ocr_mode": "auto",
+    "mineru_page_range": "all"
   }
 }
 ```
@@ -1137,11 +1136,17 @@ PDF parsing configuration. `local` parses on this machine, `mineru` requires rem
 |-----------|------|-------------|
 | `strategy` | str | Parsing strategy: `local` / `mineru` / `auto` (default `auto`) |
 | `mineru_endpoint` | str | MinerU API **base URL** (e.g. `http://127.0.0.1:8000`) |
-| `mineru_timeout` | float | Timeout in seconds for requests and hosted result polling (default `300.0`) |
-| `mineru_bodys` | dict | Additional MinerU request fields (self-hosted form or hosted JSON) |
+| `mineru_timeout` | float | Timeout in seconds for requests and result polling (default `300.0`) |
+| `mineru_api_mode` | str | Self-hosted protocol: `auto` (default), `legacy`, or `v1` |
+| `mineru_tier` | str | MinerU 4.x quality tier: `flash` / `basic` / `standard` / `advanced`; omitted lets the server choose |
+| `mineru_ocr_mode` | str | MinerU 4.x OCR mode: `auto` (default) / `txt` / `ocr` |
+| `mineru_page_range` | str | MinerU 4.x page range such as `1-5`, `r1`, or `all`; omitted parses the whole document |
+| `mineru_bodys` | dict | Additional form fields for the legacy (2.x/3.x) `/file_parse` protocol |
 | `mineru_token` | str | Bearer token for the hosted MinerU v4 API |
 
-For self-hosted MinerU, use its base URL. OpenViking sends the PDF to `/file_parse`. For hosted MinerU, set `mineru_endpoint` to `https://mineru.net/api/v4` and provide `mineru_token`. OpenViking uses the v4 upload and result APIs.
+Self-hosted MinerU is detected from its health route. `auto` checks `/health` first and, when that route is absent, `/v1/health`; the resolved protocol is reused for later PDFs. 2.x/3.x deployments are answered through the legacy `POST /file_parse` form contract with `mineru_bodys` passed through, unchanged from earlier releases. MinerU 4.0 is answered through the synchronous `POST /v1/file_parse` route with `tier`, `ocr_mode`, `page_range`, and a ZIP result, and a queued parse is followed through `/v1/tasks/{task_id}/result`. MinerU 4.1 and later removed that route from the API server, so OpenViking submits the `/v1/tasks` JSON manifest, uploads the PDF to the returned URL, and downloads the per-file result. `mineru_bodys` only applies to the legacy protocol; it is ignored with an informational log when a 4.x endpoint is detected.
+
+For hosted MinerU, set `mineru_endpoint` to `https://mineru.net/api/v4` and provide `mineru_token`. OpenViking uses the v4 upload and result APIs.
 
 ### External parser API (`parser_api`) {#parser-api}
 

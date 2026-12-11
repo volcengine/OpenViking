@@ -1138,11 +1138,10 @@ PDF 解析配置。`local` 只在本地解析，`mineru` 要求远程解析成�
     "strategy": "auto",
     "mineru_endpoint": "http://127.0.0.1:8000",
     "mineru_timeout": 300.0,
-    "mineru_bodys": {
-      "backend": "hybrid-auto-engine",
-      "lang_list": ["ch"],
-      "parse_method": "auto"
-    }
+    "mineru_api_mode": "auto",
+    "mineru_tier": "standard",
+    "mineru_ocr_mode": "auto",
+    "mineru_page_range": "all"
   }
 }
 ```
@@ -1151,11 +1150,17 @@ PDF 解析配置。`local` 只在本地解析，`mineru` 要求远程解析成�
 |------|------|------|
 | `strategy` | str | 解析策略：`local` / `mineru` / `auto`（默认 `auto`） |
 | `mineru_endpoint` | str | MinerU API **base URL**（如 `http://127.0.0.1:8000`） |
-| `mineru_timeout` | float | 请求和托管版结果轮询的超时秒数（默认 `300.0`） |
-| `mineru_bodys` | dict | 额外的 MinerU 请求参数（自托管版表单或托管版 JSON） |
+| `mineru_timeout` | float | 请求和结果轮询的超时秒数（默认 `300.0`） |
+| `mineru_api_mode` | str | 自托管协议：`auto`（默认）/ `legacy` / `v1` |
+| `mineru_tier` | str | MinerU 4.x 质量档位：`flash` / `basic` / `standard` / `advanced`，省略时由服务端选择 |
+| `mineru_ocr_mode` | str | MinerU 4.x OCR 模式：`auto`（默认）/ `txt` / `ocr` |
+| `mineru_page_range` | str | MinerU 4.x 页码范围，如 `1-5`、`r1`、`all`，省略时解析整份文档 |
+| `mineru_bodys` | dict | 旧版（2.x/3.x）`/file_parse` 协议的额外表单字段 |
 | `mineru_token` | str | MinerU 官方托管版 v4 API 的 Bearer token |
 
-使用自托管 MinerU 时，填写服务地址，OpenViking 通过 `/file_parse` 上传 PDF。使用官方托管版时，将 `mineru_endpoint` 设为 `https://mineru.net/api/v4` 并填写 `mineru_token`，OpenViking 会通过 v4 接口上传文件和获取结果。
+自托管 MinerU 的协议从健康检查接口识别：`auto` 先探 `/health`，该路由不存在时再探 `/v1/health`，识别结果在后续 PDF 上复用。2.x/3.x 继续走旧的 `POST /file_parse` 表单协议，`mineru_bodys` 原样透传，行为与之前版本一致。MinerU 4.0 走同步接口 `POST /v1/file_parse`，参数为 `tier`、`ocr_mode`、`page_range`，结果为 ZIP；超时转异步时通过 `/v1/tasks/{task_id}/result` 跟进。MinerU 4.1 及以后把该路由从 API 服务移除，改为提交 `/v1/tasks` JSON 清单、上传到返回的地址、再下载逐文件结果。`mineru_bodys` 只对旧协议生效，识别到 4.x 时会记一条日志后忽略。
+
+使用官方托管版时，将 `mineru_endpoint` 设为 `https://mineru.net/api/v4` 并填写 `mineru_token`，OpenViking 会通过 v4 接口上传文件和获取结果。
 
 ### 外部解析 API（`parser_api`） {#parser-api}
 

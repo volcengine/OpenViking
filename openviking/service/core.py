@@ -1063,12 +1063,17 @@ class OpenVikingService:
 
         if queue_worker and should_preflight_mineru and pdf_config.mineru_endpoint:
             try:
-                await wait_for_mineru_ready(
-                    pdf_config.mineru_endpoint, token=pdf_config.mineru_token
+                protocol = await wait_for_mineru_ready(
+                    pdf_config.mineru_endpoint,
+                    token=pdf_config.mineru_token,
+                    api_mode=pdf_config.mineru_api_mode,
                 )
                 logger.info(
                     "MinerU preflight passed",
-                    extra={"target_id": safe_uri_for_log(pdf_config.mineru_endpoint)},
+                    extra={
+                        "target_id": safe_uri_for_log(pdf_config.mineru_endpoint),
+                        "mineru_api_mode": protocol.mode if protocol else "hosted",
+                    },
                 )
             except RuntimeError as exc:
                 if pdf_config.strategy == "mineru":

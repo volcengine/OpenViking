@@ -38,6 +38,12 @@ from openviking.parse.base import (
 )
 from openviking.parse.image_rewrite import rewrite_image_targets, unwrap_link_destination
 from openviking.parse.parsers.base_parser import BaseParser
+from openviking.parse.parsers.mineru_v1 import convert_pdf_v1
+from openviking.service.mineru_preflight import (
+    MinerUProtocol,
+    mineru_base_url,
+    wait_for_mineru_ready,
+)
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking.utils.zip_safe import iter_safe_zip_members
 from openviking_cli.exceptions import InvalidArgumentError, OpenVikingError
@@ -90,6 +96,9 @@ class PDFParser(BaseParser):
 
         # Lazy import MarkdownParser to avoid circular imports
         self._markdown_parser = None
+
+        # Protocol reported by the MinerU endpoint, resolved on first use.
+        self._mineru_protocol: Optional[MinerUProtocol] = None
 
     def _get_markdown_parser(self):
         """Lazy import and create MarkdownParser."""
@@ -736,64 +745,40 @@ class PDFParser(BaseParser):
         if not self.config.mineru_endpoint:
             raise ValueError("MinerU endpoint not configured")
 
-        base = self.config.mineru_endpoint.rstrip("/")
-        meta = {
+        base = mineru_base_url(self.config.mineru_endpoint)
+        meta: Dict[str, Any] = {
             "strategy": "mineru",
             "endpoint": self.config.mineru_endpoint,
             "api_version": None,
         }
         token = self.config.mineru_token
+        images: Dict[str, Union[str, bytes]] = {}
         async with httpx.AsyncClient(timeout=self.config.mineru_timeout) as client:
             if token:
                 headers = {"Authorization": f"Bearer {token}"}
                 batch_id = await self._mineru_upload_batch(client, base, headers, pdf_path)
-                markdown, images = await self._mineru_batch_result(client, base, headers, batch_id)
+                markdown, hosted_images = await self._mineru_batch_result(
+                    client, base, headers, batch_id
+                )
+                images.update(hosted_images)
                 meta.update(api_version="v4", task_id=batch_id)
             else:
-                url = base if base.endswith("/file_parse") else f"{base}/file_parse"
-                data = dict(self.config.mineru_bodys or {}, return_images=True)
-                logger.debug("Calling MinerU API endpoint=%s", safe_uri_for_log(url))
-                with pdf_path.open("rb") as pdf:
-                    response = await client.post(
-                        url,
-                        files={"files": (pdf_path.name, pdf, "application/pdf")},
-                        data=data,
+                protocol = await self._mineru_protocol_for_endpoint()
+                if protocol.mode == "legacy":
+                    markdown, images, legacy_meta = await self._mineru_legacy(
+                        client, base, pdf_path
                     )
-                response.raise_for_status()
-                result = response.json()
-                if result.get("status") != "completed":
-                    raise ValueError(f"MinerU task not completed: {result.get('status')}")
-                results = result.get("results") or {}
-                file_result = results.get(pdf_path.name) or next(iter(results.values()), {})
-                status = (file_result.get("status") or file_result.get("state") or "").lower()
-                error = (
-                    file_result.get("err_msg")
-                    or file_result.get("err_no")
-                    or file_result.get("error")
-                )
-                if error or status in (
-                    "failed",
-                    "failure",
-                    "error",
-                    "aborted",
-                    "cancelled",
-                    "canceled",
-                    "timeout",
-                    "rejected",
-                ):
-                    raise ValueError(f"MinerU failed to convert {pdf_path.name}: {error or status}")
-                markdown = file_result.get("md_content") or ""
-                images = file_result.get("images") or {}
-                meta.update(
-                    api_version=result.get("version"),
-                    backend=result.get("backend"),
-                    task_id=result.get("task_id"),
-                )
-                started_at, completed_at = result.get("started_at"), result.get("completed_at")
-                if started_at and completed_at:
-                    meta["processing_time"] = (
-                        parse_iso_datetime(completed_at) - parse_iso_datetime(started_at)
-                    ).total_seconds()
+                    meta.update(legacy_meta)
+                else:
+                    if self.config.mineru_bodys:
+                        logger.info(
+                            "Ignoring mineru_bodys: MinerU 4.x accepts tier, ocr_mode and "
+                            "page_range instead of legacy form fields"
+                        )
+                    markdown, images, v1_meta = await convert_pdf_v1(
+                        client, base, pdf_path, self.config, protocol
+                    )
+                    meta.update(v1_meta)
 
         if not markdown:
             logger.info(
@@ -808,6 +793,64 @@ class PDFParser(BaseParser):
                 meta["images_saved"] = images_saved
         logger.debug("MinerU conversion completed markdown_chars=%d", len(markdown))
         return markdown, meta
+
+    async def _mineru_protocol_for_endpoint(self) -> MinerUProtocol:
+        """Detect the endpoint protocol once per parser instance."""
+        endpoint = self.config.mineru_endpoint
+        if not endpoint:
+            raise ValueError("MinerU endpoint not configured")
+        if self._mineru_protocol is None:
+            protocol = await wait_for_mineru_ready(endpoint, api_mode=self.config.mineru_api_mode)
+            if protocol is None:
+                # Only the hosted API reports no protocol; it is handled by token auth.
+                raise ValueError("MinerU endpoint does not expose a self-hosted protocol")
+            self._mineru_protocol = protocol
+        return self._mineru_protocol
+
+    async def _mineru_legacy(
+        self, client, base: str, pdf_path: Path
+    ) -> tuple[str, dict[str, Any], Dict[str, Any]]:
+        """Convert through the MinerU 2.x/3.x ``/file_parse`` form contract."""
+        url = f"{base}/file_parse"
+        data = dict(self.config.mineru_bodys or {}, return_images=True)
+        logger.debug("Calling MinerU API endpoint=%s", safe_uri_for_log(url))
+        with pdf_path.open("rb") as pdf:
+            response = await client.post(
+                url,
+                files={"files": (pdf_path.name, pdf, "application/pdf")},
+                data=data,
+            )
+        response.raise_for_status()
+        result = response.json()
+        if result.get("status") != "completed":
+            raise ValueError(f"MinerU task not completed: {result.get('status')}")
+        results = result.get("results") or {}
+        file_result: Dict[str, Any] = results.get(pdf_path.name) or next(iter(results.values()), {})
+        status = (file_result.get("status") or file_result.get("state") or "").lower()
+        error = file_result.get("err_msg") or file_result.get("err_no") or file_result.get("error")
+        if error or status in (
+            "failed",
+            "failure",
+            "error",
+            "aborted",
+            "cancelled",
+            "canceled",
+            "timeout",
+            "rejected",
+        ):
+            raise ValueError(f"MinerU failed to convert {pdf_path.name}: {error or status}")
+        meta: Dict[str, Any] = {
+            "api_mode": "legacy",
+            "api_version": result.get("version"),
+            "backend": result.get("backend"),
+            "task_id": result.get("task_id"),
+        }
+        started_at, completed_at = result.get("started_at"), result.get("completed_at")
+        if started_at and completed_at:
+            meta["processing_time"] = (
+                parse_iso_datetime(completed_at) - parse_iso_datetime(started_at)
+            ).total_seconds()
+        return file_result.get("md_content") or "", file_result.get("images") or {}, meta
 
     async def _mineru_upload_batch(
         self, client, base: str, headers: dict[str, str], pdf_path: Path
