@@ -491,8 +491,7 @@ the complete `content_template` string against its own deployment registry. An e
 match uses the existing deployment renderer, including its filters and helpers;
 there is no client-supplied trust flag. This includes description-only PUT, empty
 PUT, and GET `effective` → PUT when the body is unchanged. The override can still
-have `status=custom` even though its body is inherited. The bundled Events YAML and
-its existing date expression are unchanged.
+have `status=custom` even though its body is inherited.
 
 Equality is exact, including whitespace. A modified body must pass the restricted
 contract even if it was based on a deployment template. If deployment defaults
@@ -510,7 +509,11 @@ retrieval input. Paths, field definitions and merge rules remain locked.
 
 | Type | Content variables |
 | --- | --- |
-| events | event_name, goal, summary, ranges |
+| events | event_name, goal, summary, ranges, no_conversation_source |
+
+`no_conversation_source` is true for an event migrated from the user's existing
+profile without current conversation evidence. Its `ranges` is empty, and the
+built-in template renders only the summary in that case.
 
 `language` is a description variable, not a content variable. Only Events
 may call these read-only `extract_context` helpers with positional arguments:
