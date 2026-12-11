@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 import json_repair
+from loguru import logger
 
 from openviking.core.namespace import classify_uri
 from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
@@ -232,9 +233,14 @@ class Pipeline:
             for doc in documents:
                 doc.target_sha256 = revisions.get(safe_join_viking_uri(self.target, doc.path))
         except (Exception, asyncio.CancelledError) as exc:
-            await self.loop.record(
-                self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
-            )
+            try:
+                await self.loop.record(
+                    self.session_key, str(exc) or type(exc).__name__, kind="worker_error", **labels
+                )
+            except OSError:
+                logger.warning(
+                    "Compile {} could not record {} worker failure", self.session_key.chat_id, stage
+                )
             raise
         if (self.changes or {}).get("recovery_sources"):
             labels["read_all_evidence"] = all(ref in self.recovery_evidence for ref in source_refs)
