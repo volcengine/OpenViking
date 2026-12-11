@@ -2048,6 +2048,7 @@ class AsyncHTTPClient:
         level_limit: Optional[int] = None,
         strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
@@ -3947,6 +3948,7 @@ class SyncHTTPClient:
         level_limit: Optional[int] = None,
         strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,

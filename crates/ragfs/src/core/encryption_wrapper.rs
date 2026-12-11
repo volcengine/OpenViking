@@ -560,7 +560,7 @@ impl FileSystem for EncryptionWrappedFS {
                         }
                         if re.is_match(line) {
                             result.matches.push(GrepMatch::from_lines(
-                                file.clone(), &lines, index, before, after,
+                                file.clone(), content.len() as u64, &lines, index, before, after,
                             ));
                             result.count += 1;
                         }
@@ -901,6 +901,10 @@ mod tests {
                 assert_eq!(res.count, 1);
                 assert_eq!(res.matches[0].content, "NEEDLE here");
                 assert_eq!(stats.snapshot().await.get(super::super::stats::FsOperation::Stat).count, 1);
+                assert_eq!(
+                    res.matches[0].size,
+                    b"alpha\nNEEDLE here\nbeta".len() as u64
+                );
             })
             .await;
     }

@@ -1471,7 +1471,12 @@ mod tests {
         ) -> Result<GrepResult> {
             let mut out = GrepResult::new();
             // Encode the received rel_path into the match so the test can assert routing worked.
-            out.add_match(path.to_string(), 1, pattern.to_string());
+            out.add_match(
+                path.to_string(),
+                pattern.len() as u64,
+                1,
+                pattern.to_string(),
+            );
             Ok(out)
         }
 

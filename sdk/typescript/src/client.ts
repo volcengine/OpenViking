@@ -659,7 +659,7 @@ export class OpenVikingClient {
       body: mergeExtra(body, options.extra),
     });
   }
-  /** Search file contents by pattern. */
+  /** Search file contents. Matches include size in complete plaintext bytes, or null if unknown. */
   grep(
     uri: string | readonly string[],
     pattern: string,

@@ -2696,6 +2696,9 @@ async def grep(
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
+    Each file heading includes its complete size in bytes after decryption,
+    or size=unknown when unavailable, to help choose full or partial reads.
+
     Multiple patterns are searched concurrently, each with its own node_limit.
     If a pattern reaches the limit, more matches may exist. Increase node_limit
     or narrow the pattern or URI to check. Candidate search may also be capped
@@ -2754,6 +2757,7 @@ async def grep(
 
     merged: dict[str, list[tuple]] = {}
     tags_by_uri: dict[str, List[str]] = {}
+    sizes_by_uri: dict[str, int] = {}
     total = 0
     capped_patterns: list[str] = []
     capped_candidate_patterns: list[str] = []
@@ -2771,6 +2775,8 @@ async def grep(
         total += len(matches)
         for m in matches:
             m_uri = m.get("uri", "?")
+            if m.get("size") is not None:
+                sizes_by_uri[m_uri] = m["size"]
             if include_tags:
                 tags_by_uri[m_uri] = m.get("tags", [])
             merged.setdefault(m_uri, []).append((m.get("line", "?"), m.get("content", ""), p))
@@ -2803,7 +2809,9 @@ async def grep(
     for m_uri, hits in merged.items():
         hits.sort(key=lambda x: int(x[0]) if str(x[0]).isdigit() else 0)
         tag_suffix = _format_tags(tags_by_uri.get(m_uri)) if include_tags else ""
-        lines.append(f"\n{m_uri}{tag_suffix}")
+        size = sizes_by_uri.get(m_uri)
+        size_text = f"{size} bytes" if size is not None else "unknown"
+        lines.append(f"\n{m_uri} (size={size_text}){tag_suffix}")
         for line_no, content, p in hits:
             lines.append(f"  L{line_no} [{p}]: {content}")
     if failures:
