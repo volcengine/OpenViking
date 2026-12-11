@@ -6,235 +6,517 @@ description: HTTP and SDK API reference for browsing, inspecting, tagging, creat
 
 Unix-like operations over the `viking://` virtual filesystem and a minimal WebDAV adapter for `viking://resources`. For reading and writing file bodies, see [Resources & Content API](content.md).
 
-## Endpoints
+- **Effective `access`**: `ls`, `tree`, and `stat` include `access` (`denied`, `container`, `read`, `write`, `manage`) in `original` and `agent` outputs (omitted when `simple=true`). In shared `viking://resources`, unreadable direct children appear as `{"name", "isDir", "uri", "access": "denied"}` placeholders; direct `stat`/`read` return `403`. `container` allows expanding a directory only to reach authorized descendants. Underlying `mode` is not the caller's permission.
+- **Namespace rules**: `viking://system` is readable by all roles, read-only to account roles (including `ADMIN`), and managed by `ROOT` (admins publish custom memory templates under `viking://system/memory/memory_templates/custom/` or via [Admin API](admin.md)). Managed MCP tools directories (`viking://agent/tools`, personal `tools`) and generic skill paths reject direct FS mutations. On case-insensitive `localfs`, case-only path aliases may resolve to the same entry.
+- **Conventions**: JSON responses follow [HTTP API & SDK Conventions](overview.md).
 
-| Method | Path | Purpose |
-|---|---|---|
-| `GET` | `/api/v1/fs/ls?uri={uri}` | List directory children or return one file entry |
-| `GET` | `/api/v1/fs/tree?uri={uri}` | List directory descendants as a flat array |
-| `GET` | `/api/v1/fs/stat?uri={uri}` | Get metadata, lock status, `access`, and file `id` / dir `count` |
-| `GET` | `/api/v1/fs/attrs?uri={uri}` | Get logical extended attributes (`tags`, `memory`) |
-| `POST` | `/api/v1/fs/attrs/set_tags` | Update explicit `k=v` retrieval tags (compatibility alias) |
-| `POST` | `/api/v1/fs/mkdir` | Create a directory (optional initial L0 or Item declaration) |
-| `DELETE` | `/api/v1/fs?uri={uri}` | Delete a file or recursively delete a directory (idempotent) |
-| `POST` | `/api/v1/fs/cp` | Copy a file or directory and rewrite existing vectors |
-| `POST` | `/api/v1/fs/mv` | Move or rename a file or directory |
+## Browse
 
-**Namespace, permissions & platform rules:**
-- **Effective `access`**: `ls`, `tree`, and `stat` include `access` (`denied`, `container`, `read`, `write`, `manage`) in `original` and `agent` outputs (omitted when `simple=true`). In shared `viking://resources`, unreadable direct children appear as `{"name", "isDir", "uri", "access": "denied"}` placeholders; `stat`/`read` return `403`. `container` allows expanding a directory to reach authorized descendants only. Underlying `mode` is not the caller's permission.
-- **`viking://system`**: Readable by all roles, read-only to account roles (including `ADMIN`), managed by `ROOT`. Admins publish custom memory templates under `viking://system/memory/memory_templates/custom/` or via [Admin & ACL API](admin.md).
-- **Case-insensitive `localfs`**: Case-only path aliases may resolve to the same underlying entry across `ls`, `tree`, `stat`, `mkdir`, `rm`, `cp`, and `mv`.
+### List Directory or Entry
 
-## Browse (`ls` & `tree`)
+`GET /api/v1/fs/ls?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
-- **`GET /api/v1/fs/ls?uri={uri}`** lists direct children of a directory (excluding itself), or returns one entry when `uri` is a file (`has_more=false`, empty `abstract`/`overview`, no `count`). Use `ls_page` / `listPage` / `ListPage` to inspect `has_more`.
-- **`GET /api/v1/fs/tree?uri={uri}`** returns descendants as a flat array with `rel_path` (single entry for a file; empty when `directories_only=true`). Shares all `ls` params below except `simple`, `recursive`, `sort_by`, `sort_order` (and `abs_limit` defaults to `128` in SDKs), plus `directories_only` (bool, default `false`) and `level_limit` (int, default `3`).
+Lists direct children of a directory (excluding itself), or returns one entry when `uri` is a file (`has_more=false`, empty `abstract`/`overview`, no `count`).
 
-| Query Param | Type | Required | Default | Description |
-|---|---|---|---|---|
-| `uri` | string | Yes | — | File or directory `viking://` URI |
-| `simple` / `recursive` | bool | No | `false` | `ls` only: URI strings only / recurse subdirectories (adds `rel_path`) |
-| `output` | string | No | HTTP: `agent`; SDK: `original` | Output format (`agent` or `original`) |
-| `include_abstract` / `abs_limit` | bool / int | No | Unset / `256` | Include dir `.abstract.md` & file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
-| `include_overview` / `overview_limit` | bool / int | No | Unset / `4000` | Include directory L1 `.overview.md` (empty for files) |
-| `show_all_hidden` | bool | No | `false` | Include dot-prefixed hidden files (storage internals remain hidden) |
-| `node_limit` / `limit` / `offset` | int | No | `1000` / `null` / `0` | Page size (`limit` overrides `node_limit`) and visible skip count |
-| `sort_by` / `sort_order` | string | No | `null` / `asc` | `ls` only: sort dir & file groups by `name` or `mtime` (`asc`/`desc`), dirs first |
-| `directories_only` / `level_limit` | bool / int | No | `false` / `3` | `tree` only: filter to directories / max traversal depth |
-| `extra_fields` | string[] | No | `null` | Attach `locked`, `id`, and/or `count` |
-| `tags` / `include_tags` | string[] / bool | No | `null` / `false` | Repeated `k=v` AND filter before pagination / include `tags` without filtering |
+**Parameters**
 
-**HTTP API**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
+| `simple` | Query | `boolean` | No | `false` | Return URI/relative-path strings only (omits `access` and metadata) |
+| `recursive` | Query | `boolean` | No | `false` | Recurse subdirectories (adds `rel_path`) |
+| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
+| `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
+| `abs_limit` | Query | `integer` | No | `256` | Max returned abstract length |
+| `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (empty for files; unset = omitted) |
+| `overview_limit` | Query | `integer` | No | `4000` | Max returned overview length (`>= 1`) |
+| `show_all_hidden` | Query | `boolean` | No | `false` | Include dot-prefixed hidden files (storage internals stay hidden) |
+| `node_limit` | Query | `integer` | No | `1000` | Max entries per page |
+| `limit` | Query | `integer` | No | `null` | Alias for `node_limit` (`>= 1`; overrides `node_limit`) |
+| `offset` | Query | `integer` | No | `0` | Visible entries to skip (`>= 0`) |
+| `sort_by` | Query | `string` | No | `null` | Sort dir and file groups by `name` or `mtime` before pagination (dirs first) |
+| `sort_order` | Query | `string` | No | `"asc"` | Sort direction: `asc` or `desc` |
+| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, and/or `count` |
+| `tags` | Query | `string[]` | No | `null` | Repeated `k=v` AND filter before pagination (also returns `tags`) |
+| `include_tags` | Query | `boolean` | No | `false` | Include `tags` on entries without filtering |
+
+**Request**
+
 ```bash
 curl -G "http://localhost:1933/api/v1/fs/ls" \
-  --data-urlencode "uri=viking://resources/" --data-urlencode "output=original" --data-urlencode "limit=100" --data-urlencode "include_tags=true" -H "X-API-Key: your-key"
-
-curl -G "http://localhost:1933/api/v1/fs/tree" \
-  --data-urlencode "uri=viking://resources/" --data-urlencode "level_limit=3" --data-urlencode "directories_only=true" -H "X-API-Key: your-key"
+  --data-urlencode "uri=viking://resources/" \
+  --data-urlencode "output=original" \
+  --data-urlencode "limit=100" \
+  --data-urlencode "include_tags=true" \
+  -H "X-API-Key: your-key"
 ```
 
-**Python SDK (HTTP)**
-```python
-page = client.ls_page(uri="viking://resources/", limit=100, sort_by="mtime", sort_order="desc", include_abstract=True)
-tree = client.tree_page(uri="viking://resources/", limit=100, directories_only=True, include_abstract=True)
-```
+**Response** (`output=original`)
 
-**TypeScript SDK**
-```typescript
-const page = await client.listPage("viking://resources/docs/", { includeAbstract: true, includeOverview: true });
-const tree = await client.treePage("viking://resources/docs/", { nodeLimit: 100, includeAbstract: true });
-```
-
-**Go SDK**
-```go
-page, err := client.ListPage(ctx, "viking://resources/", &openviking.ListOptions{IncludeAbstract: openviking.Bool(true)})
-tree, err := client.TreePage(ctx, "viking://resources/", &openviking.TreeOptions{DirectoriesOnly: true})
-```
-
-**Response (`ls` with `output=original`; `tree` adds `rel_path`)**:
 ```json
 {
   "status": "ok",
-  "result": [{"name": "docs", "size": 4096, "mode": 16877, "modTime": "2024-01-01T00:00:00Z", "isDir": true, "uri": "viking://resources/docs/", "access": "read", "tags": ["team=search"]}],
+  "result": [
+    {
+      "name": "docs",
+      "size": 4096,
+      "mode": 16877,
+      "modTime": "2024-01-01T00:00:00Z",
+      "isDir": true,
+      "uri": "viking://resources/docs/",
+      "access": "read",
+      "tags": ["team=search"]
+    }
+  ],
   "has_more": true
 }
 ```
 
-## Inspect & Tag (`stat`, `attrs`, `set_tags`)
+**Response fields**: `result[]` entries contain `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `rel_path` (`recursive=true`), `tags`, `abstract`/`overview`, `expires_at` (when TTL is set), and requested `extra_fields` (`isLocked`, `id`, `count`). Top-level `has_more` indicates truncation by `limit`/`node_limit`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-- **`GET /api/v1/fs/stat?uri={uri}`** accepts a `viking://` URI or 32-hex vector record `id`.
-  - `isLocked`: advisory lock status (Exact lock or ancestor TreeLock; writes must still handle `ResourceBusyError`).
-  - `id` (files only): deterministic L2 vector primary key `md5(f"{account_id}:{uri}")` (`stat(id)` returns `NOT_FOUND` if unindexed or deleted).
-  - `count` (directories only): caller-visible indexed `level=2` vector records in subtree (breaking change from all levels; async-indexed, not physical file count).
-- **`GET /api/v1/fs/attrs?uri={uri}`** returns `attrs.tags` (explicit retrieval tags) and, for memories, `attrs.memory` (`MEMORY_FIELDS` without body).
-- **`POST /api/v1/fs/attrs/set_tags`** is a compatibility alias for `POST /api/v1/content/set_tags` (body: `uri`, `tags`, `mode`: `replace`|`append`|`remove`, `recursive`, `telemetry`). See [Resources & Content API](content.md) for batch tag updates (1–50 URIs).
+**SDK**: Python `client.ls(...)` / `client.ls_page(...)` · TypeScript `client.list(...)` / `client.listPage(...)` · Go `client.List(...)` / `client.ListPage(...)`
 
-**HTTP API**
+### List Directory Tree
+
+`GET /api/v1/fs/tree?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
+
+Returns directory descendants as a flat node array with `rel_path`, or a single entry for a file (empty array if `directories_only=true`).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
+| `directories_only` | Query | `boolean` | No | `false` | Return directory nodes only (applied before pagination) |
+| `level_limit` | Query | `integer` | No | `3` | Max directory depth to traverse |
+| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `agent` or `original` |
+| `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts (unset: `agent`=`true`, `original`=`false`) |
+| `abs_limit` | Query | `integer` | No | HTTP: `256`; SDK: `128` | Max returned abstract length |
+| `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (unset = omitted) |
+| `overview_limit` | Query | `integer` | No | `4000` | Max returned overview length (`>= 1`) |
+| `show_all_hidden` | Query | `boolean` | No | `false` | Include dot-prefixed hidden files (storage internals stay hidden) |
+| `node_limit` | Query | `integer` | No | `1000` | Max entries per page |
+| `limit` | Query | `integer` | No | `null` | Alias for `node_limit` (`>= 1`; overrides `node_limit`) |
+| `offset` | Query | `integer` | No | `0` | Visible entries to skip (`>= 0`) |
+| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to attach `locked`, `id`, and/or `count` |
+| `tags` | Query | `string[]` | No | `null` | Repeated `k=v` AND filter before pagination |
+| `include_tags` | Query | `boolean` | No | `false` | Include `tags` on entries without filtering |
+
+**Request**
+
 ```bash
-curl -G "http://localhost:1933/api/v1/fs/stat" --data-urlencode "uri=viking://resources/docs/api.md" -H "X-API-Key: your-key"
-curl -G "http://localhost:1933/api/v1/fs/attrs" --data-urlencode "uri=viking://resources/docs/api.md" -H "X-API-Key: your-key"
-curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
-  -d '{"uri":"viking://resources/docs","tags":["team=search"],"mode":"append","recursive":true}'
+curl -G "http://localhost:1933/api/v1/fs/tree" \
+  --data-urlencode "uri=viking://resources/" \
+  --data-urlencode "output=original" \
+  --data-urlencode "level_limit=3" \
+  --data-urlencode "directories_only=true" \
+  -H "X-API-Key: your-key"
 ```
 
-**Python SDK (HTTP)**
-```python
-info = client.stat(uri="viking://resources/docs/api.md")
-attrs = client.attrs(uri="viking://resources/docs/api.md")
-```
+**Response** (`output=original`)
 
-**TypeScript SDK**
-```typescript
-const info = await client.stat("viking://resources/docs/api.md");
-const attrs = await client.attrs("viking://resources/docs/api.md");
-```
-
-**Go SDK**
-```go
-info, err := client.Stat(ctx, "viking://resources/docs/api.md")
-attrs, err := client.Attrs(ctx, "viking://resources/docs/api.md")
-```
-
-**Response (`stat` file; directories omit `id` and add `count`)**:
 ```json
 {
   "status": "ok",
-  "result": {"name": "api.md", "size": 1024, "mode": 33188, "modTime": "2024-01-01T00:00:00Z", "isDir": false, "isLocked": false, "access": "write", "id": "a1b2c3d4e5f678901234567890abcdef", "uri": "viking://resources/docs/api.md"}
+  "result": [
+    {
+      "name": "docs",
+      "size": 4096,
+      "mode": 16877,
+      "modTime": "2024-01-01T00:00:00Z",
+      "isDir": true,
+      "rel_path": "docs/",
+      "uri": "viking://resources/docs/",
+      "access": "read"
+    }
+  ],
+  "has_more": false
 }
 ```
 
-## Mutate (`mkdir`, `rm`, `cp`, `mv`)
+**Response fields**: Same entry fields as [List Directory or Entry](#list-directory-or-entry), plus `rel_path` relative to `uri` (filename for single-file targets) and top-level `has_more`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-### Create Directory (`mkdir`)
+**SDK**: Python `client.tree(...)` / `client.tree_page(...)` · TypeScript `client.tree(...)` / `client.treePage(...)` · Go `client.Tree(...)` / `client.TreePage(...)`
 
-`POST /api/v1/fs/mkdir` creates a directory, writes `.abstract.md` (defaulting L0 to the directory name when `description` is omitted), and queues L0 vectorization. Body fields: `uri` (required), `description` (optional), `acl` (optional), `as_item` (bool, default `false` — declares directory as an [Item](retrieval.md#item-search-preview) on commercial VikingDB, returning `item_uuid` and `item_attrs`), `item_attrs` (optional string map; requires `as_item=true`).
+## Inspect & Tag
 
-**HTTP API**
+### Stat Entry
+
+`GET /api/v1/fs/stat?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
+
+Returns metadata, advisory lock status, effective `access`, and either file vector `id` or directory indexed `count`. Accepts a `viking://` URI or a 32-char lowercase hex vector record `id`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | Yes | — | `viking://` URI or 32-char hex vector record `id` |
+
+**Request**
+
+```bash
+curl -G "http://localhost:1933/api/v1/fs/stat" \
+  --data-urlencode "uri=viking://resources/docs/api.md" \
+  -H "X-API-Key: your-key"
+```
+
+**Response** (file entry; directories omit `id` and add `count`)
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "api.md",
+    "size": 1024,
+    "mode": 33188,
+    "modTime": "2024-01-01T00:00:00Z",
+    "isDir": false,
+    "isLocked": false,
+    "access": "write",
+    "id": "a1b2c3d4e5f678901234567890abcdef",
+    "uri": "viking://resources/docs/api.md"
+  }
+}
+```
+
+**Response fields**: `isLocked` reports advisory lock state (Exact lock on path or TreeLock on any ancestor; writes must still handle `ResourceBusyError`). `id` (files only) is the deterministic L2 vector primary key `md5(f"{account_id}:{uri}")`; lookup by `id` returns `404 NOT_FOUND` if unindexed or deleted. `count` (directories only) is the caller-visible indexed `level=2` vector count under the subtree (async-indexed, not physical file count; breaking change from all levels). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+
+**SDK**: Python `client.stat(...)` · TypeScript `client.stat(...)` · Go `client.Stat(...)`
+
+### Get Extended Attributes
+
+`GET /api/v1/fs/attrs?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
+
+Returns logical extended attributes for a file or directory, including explicit retrieval `tags` and, for memory files, parsed `memory` metadata without body content.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | Yes | — | File or directory `viking://` URI |
+
+**Request**
+
+```bash
+curl -G "http://localhost:1933/api/v1/fs/attrs" \
+  --data-urlencode "uri=viking://resources/docs/api.md" \
+  -H "X-API-Key: your-key"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/docs/api.md",
+    "context_type": "resource",
+    "attrs": {
+      "tags": ["team=search", "env=prod"]
+    }
+  }
+}
+```
+
+**Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+
+**SDK**: Python `client.attrs(...)` · TypeScript `client.attrs(...)` · Go `client.Attrs(...)`
+
+### Set Retrieval Tags (Alias)
+
+`POST /api/v1/fs/attrs/set_tags` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`)
+
+Compatibility alias for `POST /api/v1/content/set_tags` that updates explicit `k=v` retrieval tags on one file or directory. For batch tag updates (1–50 URIs), see [Resources & Content API](content.md).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Body | `string` | Yes | — | Target file or directory `viking://` URI |
+| `tags` | Body | `string[]` | No | `null` | `k=v` tags (`append` also supports ordered finite-decimal `k+=number`/`k-=number`; ignored when `mode="clear"`) |
+| `mode` | Body | `string` | No | `"replace"` | `replace`, `append`, or `clear` |
+| `recursive` | Body | `boolean` | No | `false` | Apply tags recursively to descendants under a directory |
+| `telemetry` | Body | `boolean \| object` | No | `false` | Include operation telemetry in the response |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"uri":"viking://resources/docs","tags":["team=search"],"mode":"append","recursive":true}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/docs",
+    "updated_uris": ["viking://resources/docs/api.md"],
+    "root_uri": "viking://resources/docs",
+    "context_type": "resource",
+    "tags": ["team=search"],
+    "mode": "append",
+    "success_count": 1,
+    "skipped_count": 0,
+    "failed_count": 0,
+    "tags_updated": true
+  }
+}
+```
+
+**Response fields**: `updated_uris` lists updated semantic records; `tags_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Errors: `400 INVALID_ARGUMENT` (unsupported `mode`, unsupported namespace, or unknown field), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+
+**SDK**: Python `client.set_tags(...)` · TypeScript `client.setTags(...)` · Go `client.SetTags(...)`
+
+## Mutate
+
+### Create Directory
+
+`POST /api/v1/fs/mkdir` · Auth: `USER / ADMIN / ROOT` (`write` on parent dir)
+
+Creates a directory, writes `.abstract.md` (defaulting L0 to the directory name when `description` is omitted), and queues L0 vectorization.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Body | `string` | Yes | — | Viking URI for the new directory |
+| `description` | Body | `string` | No | `null` | Initial L0 description written to `.abstract.md` |
+| `acl` | Body | `object` | No | `null` | Optional inline [ACL specification](acl.md) (`acl_mode`, `entries`) |
+| `as_item` | Body | `boolean` | No | `false` | Declare directory as an [Item](retrieval.md#item-search-preview) (or retry declaration) on commercial VikingDB |
+| `item_attrs` | Body | `object` | No | `null` | String map stored on the Item root; requires `as_item=true` (`item_uuid`/`item_uuids` are server-generated and rejected) |
+
+**Request**
+
 ```bash
 curl -X POST http://localhost:1933/api/v1/fs/mkdir \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"uri":"viking://resources/new-project/","description":"API docs directory"}'
 ```
 
-**Python SDK (HTTP)**
-```python
-client.mkdir(uri="viking://resources/new-project/", description="API docs directory")
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/new-project/"
+  }
+}
 ```
 
-**TypeScript SDK**
-```typescript
-await client.mkdir("viking://resources/docs/guides/", "Project guides");
-```
+**Response fields**: `uri` (canonical created directory URI). When `as_item=true`, response also includes server-generated `item_uuid` and `item_attrs`. Errors: `400 INVALID_ARGUMENT` (managed tools/skill URI or client-supplied `item_uuid`), `403 PERMISSION_DENIED`, `501 NOT_IMPLEMENTED` (`as_item=true` on local index).
 
-**Go SDK**
-```go
-err := client.Mkdir(ctx, "viking://resources/new-project/", "API docs directory")
-```
+**SDK**: Python `client.mkdir(...)` (returns `None`) · TypeScript `client.mkdir(...)` · Go `client.Mkdir(...)`
 
-Returns `{"status":"ok","result":{"uri":"viking://resources/new-project/"}}`.
+### Delete Entry
 
-### Remove (`rm`)
+`DELETE /api/v1/fs?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`)
 
-`DELETE /api/v1/fs?uri={uri}` removes a file or directory idempotently (missing valid URIs succeed; invalid or internal `temp`/`queue` URIs return `INVALID_URI`). Query params: `uri` (required), `recursive` (bool, default `false`, required for directories), `wait` (bool, default `false`), `timeout` (deprecated, ignored). Recursive removal deletes vectors by URI scope in one storage call and returns `estimated_deleted_count`; existing memories retain `resource_refs`.
+Idempotently removes a file or recursively removes a directory; missing valid URIs still succeed. Recursive removal deletes vector records by URI scope in one storage call; existing memories keep `resource_refs`.
 
-**HTTP API**
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | Yes | — | File or directory `viking://` URI to remove |
+| `recursive` | Query | `boolean` | No | `false` | Required (`true`) when removing a directory |
+| `wait` | Query | `boolean` | No | `false` | Wait for background deletion cleanup to finish |
+| `timeout` | Query | `number` | No | `null` | Deprecated: accepted for compatibility and ignored |
+
+**Request**
+
 ```bash
-curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-project/&recursive=true" -H "X-API-Key: your-key"
+curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-project/&recursive=true" \
+  -H "X-API-Key: your-key"
 ```
 
-**Python SDK (HTTP)**
-```python
-client.rm(uri="viking://resources/old-project/", recursive=True)
+**Response** (recursive directory delete; single-file delete omits `estimated_deleted_count`)
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/old-project/",
+    "estimated_deleted_count": 42
+  }
+}
 ```
 
-**TypeScript SDK**
-```typescript
-await client.remove("viking://resources/docs/old.md");
-```
+**Response fields**: `uri` (canonical URI), `estimated_deleted_count` (vector records submitted for deletion on recursive delete; unindexed files contribute `0`), and optional `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id` when parent refresh or async work is scheduled. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT` (malformed URI, internal `temp`/`queue`, managed tools/skill URI, or directory without `recursive=true`), `403 PERMISSION_DENIED`.
 
-**Go SDK**
-```go
-err := client.Remove(ctx, "viking://resources/old-project/", &openviking.RemoveOptions{Recursive: true})
-```
+**SDK**: Python `client.rm(...)` · TypeScript `client.remove(...)` · Go `client.Remove(...)`
 
-Returns `{"status":"ok","result":{"uri":"viking://resources/old-project/","estimated_deleted_count":42}}` (`estimated_deleted_count` omitted for single files).
+### Copy Entry
 
-### Copy (`cp`) & Move (`mv`)
+`POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)
 
-- **`POST /api/v1/fs/cp`** (`from_uri`, `to_uri`, `recursive` default `false`): copies data and rewrites existing vectors without re-parsing/re-embedding; queues async destination-parent summary refresh (`semantic_status`: `"queued"` or `"failed"`). Returns `operation_id`, `files_created`, `vectors`, `semantic_root_uri`, `semantic_status`.
-- **`POST /api/v1/fs/mv`** (`from_uri`, `to_uri`): copies destination data, migrates vectors, and deletes the source. Returns `{"from", "to"}`.
-- **Shared rules**: `to_uri` is the exact destination (parent must exist; source name is not appended). Existing files are overwritten; existing directories merge recursively preserving destination-only files. Type conflicts or overlapping paths return `400 INVALID_ARGUMENT`; busy path locks return `409 CONFLICT`. Files take dual Exact locks; directories take dual Tree locks. Neither is atomic—old destination contents are not backed up, and failure rollback after a merge can delete the destination.
+Copies a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) and rewrites existing source vectors without re-parsing or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories; not atomic—failed rollback after a merge can delete the destination.
 
-**HTTP API**
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `from_uri` | Body | `string` | Yes | — | Source `viking://` URI |
+| `to_uri` | Body | `string` | Yes | — | Exact destination `viking://` URI (must not overlap `from_uri`) |
+| `recursive` | Body | `boolean` | No | `false` | Required (`true`) when `from_uri` is a directory |
+
+**Request**
+
 ```bash
 curl -X POST http://localhost:1933/api/v1/fs/cp \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"from_uri":"viking://resources/docs","to_uri":"viking://resources/docs-backup","recursive":true}'
+```
 
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "operation_id": "61ec2a80bf5f46a28aa3497fbdcb56dd",
+    "operation": "copy",
+    "from": "viking://resources/docs",
+    "to": "viking://resources/docs-backup",
+    "recursive": true,
+    "phase": "completed",
+    "files_created": 3,
+    "vectors": {
+      "scanned": 5,
+      "written": 5,
+      "deleted": 0,
+      "restored": 0,
+      "batches": 1
+    },
+    "semantic_root_uri": "viking://resources",
+    "semantic_status": "queued"
+  }
+}
+```
+
+**Response fields**: `vectors` reports rewritten vector counts; `semantic_status` is `"queued"` (destination parent L0/L1 refresh runs asynchronously) or `"failed"` (with `semantic_error`, without rolling back the copy). Errors: `400 INVALID_ARGUMENT` (missing `recursive=true` for dir, type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
+
+**SDK**: Python `—` · TypeScript `—` · Go `—`
+
+### Move Entry
+
+`POST /api/v1/fs/mv` · Auth: `USER / ADMIN / ROOT` (`write` on `from_uri` and destination)
+
+Moves or renames a file or directory to exact destination `to_uri` (parent must exist; source name is not appended) by copying destination data, migrating vector records, and deleting the source. Existing files are overwritten and existing directories merge recursively; uses dual Exact locks (files) or dual Tree locks (directories) and is not atomic—failed rollback after a merge can remove the destination.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `from_uri` | Body | `string` | Yes | — | Source `viking://` URI |
+| `to_uri` | Body | `string` | Yes | — | Exact destination `viking://` URI (must not overlap `from_uri`) |
+
+**Request**
+
+```bash
 curl -X POST http://localhost:1933/api/v1/fs/mv \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"from_uri":"viking://resources/old-name/","to_uri":"viking://resources/new-name/"}'
 ```
 
-**Python SDK (HTTP)**
-```python
-client.mv(from_uri="viking://resources/old-name/", to_uri="viking://resources/new-name/")
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "from": "viking://resources/old-name/",
+    "to": "viking://resources/new-name/"
+  }
+}
 ```
 
-**TypeScript SDK**
-```typescript
-await client.move("viking://resources/docs/old.md", "viking://resources/docs/new.md");
-```
+**Response fields**: `from` and `to` (canonical source and destination URIs). Errors: `400 INVALID_ARGUMENT` (type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
-**Go SDK**
-```go
-err := client.Move(ctx, "viking://resources/old-name/", "viking://resources/new-name/")
-```
+**SDK**: Python `client.mv(...)` · TypeScript `client.move(...)` · Go `client.Move(...)`
 
-## WebDAV
+## WebDAV (Resources)
 
-Minimal WebDAV adapter exposing `viking://resources` only (excludes memories, skills, sessions). Uses standard auth headers on all methods except `OPTIONS`; paths cannot escape `/webdav/resources`. Internal files (`.abstract.md`, `.overview.md`, `.path.ovlock`, multi-write metadata) are hidden and inaccessible; user dot-files remain visible. `PUT` accepts UTF-8 text only, requires existing parent directories (`MKCOL` first), and triggers semantic/vector updates.
+Minimal WebDAV adapter exposing `viking://resources` only (memories, skills, and sessions are excluded). Uses standard auth headers on all methods except `OPTIONS`; paths cannot escape `/webdav/resources` (`..`, backslashes, and drive prefixes return `400`). Derived/internal files (`.abstract.md`, `.overview.md`, `.path.ovlock`, multi-write metadata) are hidden from `PROPFIND` and return `404`; user dot-files remain visible. `PUT` accepts UTF-8 text only, requires existing parent collections (`MKCOL` first), and triggers OpenViking semantic/vector updates. WebDAV is a protocol entry point with no SDK wrapper.
 
-| Method | Path | Success | Common Failures |
+### Method Matrix
+
+| Method | Paths | Success | Common Errors |
 |---|---|---|---|
-| `OPTIONS` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `200` (DAV capabilities) | — |
-| `PROPFIND` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `207 Multi-Status` XML (`Depth`: `0`\|`1`) | `404` missing |
-| `GET` / `HEAD` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `200` content / headers | `404` missing; `405` directory |
-| `PUT` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` created; `204` overwritten | `409` parent missing; `415` non-UTF-8 |
-| `MKCOL` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` created | `405` exists; `409` parent missing |
-| `MOVE` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` new; `204` overwrite (`Destination` req; `Overwrite`: `T`\|`F`) | `400` bad destination; `409` parent missing; `412` overwrite=`F` |
+| `OPTIONS` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `204` (`Allow`, `DAV: 1`, `MS-Author-Via: DAV`) | — |
+| `PROPFIND` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `207 Multi-Status` XML (`Depth: 0` \| `1`) | `400` unsafe path; `404` missing |
+| `GET` / `HEAD` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `200` file bytes / headers | `404` missing; `405` directory or root |
+| `PUT` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` created (`Location`); `204` overwritten | `405` root or dir; `409` parent missing; `415` non-UTF-8 |
+| `MKCOL` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` created | `405` root or exists; `409` parent missing |
+| `MOVE` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `201` new; `204` overwritten | `400` bad/missing `Destination`; `404` missing; `405` root; `409` parent missing; `412` `Overwrite: F` |
 | `DELETE` | `/webdav/resources`, `/webdav/resources/{resource_path}` | `204` deleted (recursive for dirs) | `404` missing; `405` cannot delete root |
 
-**HTTP API**
+### Headers
+
+| Header | Direction | Methods | Required | Description |
+|---|---|---|---|---|
+| `X-API-Key` | Request | All except `OPTIONS` | Per auth mode | Standard OpenViking authentication header |
+| `Depth` | Request | `PROPFIND` | No | `0` returns target only; `1` (default) includes direct children |
+| `Destination` | Request | `MOVE` | Yes | Target path or URL under `/webdav/resources` |
+| `Overwrite` | Request | `MOVE` | No | `T` (default) overwrites existing target; `F` returns `412` |
+| `Allow`, `DAV`, `MS-Author-Via` | Response | All | — | Capability headers (`DAV: 1`, `MS-Author-Via: DAV`) |
+| `Location` / `Last-Modified` | Response | `PUT` (`201`) / `GET`, `HEAD` | — | Created resource path / RFC 7231 modification timestamp |
+
+### WebDAV Examples
+
+**Request**
+
 ```bash
-curl -X PROPFIND http://localhost:1933/webdav/resources/docs -H "X-API-Key: your-key" -H "Depth: 1"
-curl -X MKCOL http://localhost:1933/webdav/resources/archive -H "X-API-Key: your-key"
-curl -X PUT http://localhost:1933/webdav/resources/docs/readme.md -H "X-API-Key: your-key" -H "Content-Type: text/plain; charset=utf-8" --data-binary @README.md
-curl -X MOVE http://localhost:1933/webdav/resources/docs/readme.md -H "X-API-Key: your-key" -H "Destination: /webdav/resources/archive/readme.md"
-curl -X DELETE http://localhost:1933/webdav/resources/archive -H "X-API-Key: your-key"
+curl -X PROPFIND http://localhost:1933/webdav/resources/docs \
+  -H "X-API-Key: your-key" \
+  -H "Depth: 1"
+
+curl -X MKCOL http://localhost:1933/webdav/resources/archive \
+  -H "X-API-Key: your-key"
+
+curl -X PUT http://localhost:1933/webdav/resources/docs/readme.md \
+  -H "X-API-Key: your-key" \
+  -H "Content-Type: text/plain; charset=utf-8" \
+  --data-binary @README.md
+
+curl -X MOVE http://localhost:1933/webdav/resources/docs/readme.md \
+  -H "X-API-Key: your-key" \
+  -H "Destination: /webdav/resources/archive/readme.md"
+
+curl -X DELETE http://localhost:1933/webdav/resources/archive \
+  -H "X-API-Key: your-key"
+```
+
+**Response** (`PROPFIND` `207 Multi-Status`, `Content-Type: application/xml`)
+
+```xml
+<?xml version='1.0' encoding='utf-8'?>
+<d:multistatus xmlns:d="DAV:">
+  <d:response>
+    <d:href>/webdav/resources/docs/</d:href>
+    <d:propstat>
+      <d:prop>
+        <d:displayname>docs</d:displayname>
+        <d:resourcetype><d:collection /></d:resourcetype>
+        <d:getcontenttype>httpd/unix-directory</d:getcontenttype>
+      </d:prop>
+      <d:status>HTTP/1.1 200 OK</d:status>
+    </d:propstat>
+  </d:response>
+</d:multistatus>
 ```
 
 ## Related Documentation
 
-- [Resources & Content API](content.md) · [Retrieval API](retrieval.md) · [HTTP API & SDK Conventions](overview.md) · [CLI Reference](../cli/ov.md)
+- [Resources & Content API](content.md)
+- [Retrieval API](retrieval.md)
+- [ACL API](acl.md)
+- [HTTP API & SDK Conventions](overview.md)
+- [CLI Reference](../cli/ov.md)

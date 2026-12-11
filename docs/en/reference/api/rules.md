@@ -5,54 +5,64 @@ status: beta
 
 # Rules API (Beta)
 
-HTTP and Python HTTP SDK contract for compiling mandatory user constraints into durable Rules and retrieving applicable active rules by task context. No dedicated CLI, TypeScript SDK, or Go SDK methods exist yet. Operations target the authenticated user's library at `viking://user/<user_id>/memories/rules/` and use the [standard response envelope](overview.md).
+HTTP and Python HTTP SDK contract for compiling mandatory user constraints into durable Rules and retrieving applicable active rules by task context. No dedicated CLI, TypeScript SDK, or Go SDK methods exist yet. All operations target the authenticated user's library at `viking://user/<user_id>/memories/rules/` and use the [standard response envelope](overview.md).
 
-## Endpoint Summary
+## Endpoints
 
-| Method | Path | Status | Purpose |
-|--------|------|--------|---------|
-| POST | `/api/v1/rules/compile` | `202 Accepted` | Submit instructions or sources for background rule compilation |
-| POST | `/api/v1/rules/search` | `200 OK` | Retrieve active rules applicable to the current task context |
+| Method | Path | Status | Summary |
+|---|---|---|---|
+| `POST` | `/api/v1/rules/compile` | `202 Accepted` | Submit rule instructions or text sources for background compilation |
+| `POST` | `/api/v1/rules/search` | `200 OK` | Retrieve active rules applicable to the current task context |
 
-## POST /api/v1/rules/compile
+## Rules
 
-Submits rule text or source material for background compilation. Requires a working Compiler model (defaults to server VLM; override via `rules.compiler`). Ordinary session commits do not trigger compilation.
+### Compile Rules
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `instruction` | string | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `sources` is empty) |
-| `sources` | array | Conditional | `[]` | Up to 16 sources (at least one of `instruction` or `sources` required; Python SDK uses `options["sources"]`) |
+`POST /api/v1/rules/compile` · Auth: `USER / ADMIN`
 
-Each HTTP source item uses one of three forms (Python SDK also accepts raw `viking://`, URL, or local file/directory strings):
+Queues an asynchronous compilation task (`202 Accepted`) that extracts mandatory constraints and plans rule mutations over the caller's `active` and `paused` rules. Requires a working Compiler model (defaults to server VLM; override via `rules.compiler`); ordinary session commits do not trigger compilation.
 
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `instruction` | Body | `string \| null` | Conditional | `null` | Rule text or explicit lifecycle instruction (≤ 64,000 chars; non-empty after trimming when `sources` is empty) |
+| `sources` | Body | `object[]` | Conditional | `[]` | Up to 16 text-parseable sources (at least one of `instruction` or `sources` required; multimodal media rejected; Python SDK accepts raw `viking://`, URL, or local paths in `options["sources"]`) |
+
+Each HTTP `sources[]` item uses one of three forms:
 - Existing resource: `{"resource_uri": "viking://resources/standards"}`
 - New remote source: `{"path": "https://example.com/standards.md"}` (see [Resources API](resources.md))
-- New local source: `{"temp_file_id": "upload-id", "source_name": "standards.md"}` (ZIP directories before upload)
+- New local source: `{"temp_file_id": "upload-id", "source_name": "standards.md"}` (upload via `POST /api/v1/resources/temp_upload`; ZIP directories first)
 
-The Compiler plans mutations over `active` and `paused` rules (no direct ID-based mutation or archived-rule restore API): `NEW`, `UPDATE`, `REPLACE` (archives old rule), `NOOP`, `UNCERTAIN`/`REJECT`, `PAUSE`, `RESTORE`, and `ARCHIVE` (must be authorized by `instruction`).
+Compiler-planned operations (no direct ID-based mutation or archived-rule restore API): `NEW`, `UPDATE`, `REPLACE` (archives old rule), `NOOP`, `UNCERTAIN`/`REJECT`, `PAUSE`, `RESTORE`, and `ARCHIVE` (must be authorized by `instruction`).
 
-**HTTP API**
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/rules/compile \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"instruction":"Open-source repositories must include a complete project license text."}'
 ```
 
-**Python SDK (HTTP)**
+**Response** (`202 Accepted`)
 
-```python
-submitted = client.rule_compile(
-    instruction="Open-source repositories must include a complete project license text.",
-)
-while True:
-    task = client.get_task(submitted["task_id"])
-    if task["status"] in {"completed", "failed", "cancelled"}:
-        break
-    time.sleep(2)
+```json
+{
+  "status": "ok",
+  "result": {
+    "task_id": "rule_compile_example",
+    "task_type": "rule_compile",
+    "status": "pending",
+    "resource_id": "viking://user/alice/memories/rules",
+    "stage": "queued",
+    "result": null,
+    "error": null
+  }
+}
 ```
 
-**Response (`202 Accepted` → poll `/api/v1/tasks/{task_id}`)**
+Poll `GET /api/v1/tasks/{task_id}` ([System & Ops API](system-and-ops.md)) until `result.status` reaches `"completed"` (handling `"failed"` and `"cancelled"`), then wait for `write_result.task_id` (if present) before searching:
 
 ```json
 {
@@ -66,8 +76,17 @@ while True:
       "source_uris": [],
       "plan_reason": "Create the project license requirement.",
       "batch_count": 1,
-      "operations": [{"operation": "NEW", "atomic_id": "project-license", "uri": "viking://user/alice/memories/rules/repository-license/project-license.md"}],
-      "written_uris": ["viking://user/alice/memories/rules/repository-license/abstract.md", "viking://user/alice/memories/rules/repository-license/project-license.md"],
+      "operations": [
+        {
+          "operation": "NEW",
+          "atomic_id": "project-license",
+          "uri": "viking://user/alice/memories/rules/repository-license/project-license.md"
+        }
+      ],
+      "written_uris": [
+        "viking://user/alice/memories/rules/repository-license/abstract.md",
+        "viking://user/alice/memories/rules/repository-license/project-license.md"
+      ],
       "write_result": {"task_id": "write_example"}
     },
     "error": null
@@ -75,44 +94,32 @@ while True:
 }
 ```
 
-Poll the [Background Tasks API](system-and-ops.md) until `completed`, then wait for `write_result.task_id` (if present) before searching. Invalid schemas/lengths return HTTP `422`; background compilation errors appear in `task.error` with code `RULE_COMPILE_FAILED`.
+**Response fields**: Initial response returns a background task (`task_id`, `task_type`, `status`, `resource_id`, `stage`). Completed `task.result` includes `rules_root`, `source_uris`, `plan_reason`, `batch_count`, `operations[]`, `written_uris[]`, and `write_result`. Errors: `400 INVALID_ARGUMENT` (missing input, overlong text, unknown fields, multimodal media sources); background failures appear in `task.error` with code `RULE_COMPILE_FAILED`.
+**SDK**: Python `client.rule_compile(instruction=..., options={"sources": ...})` · TypeScript N/A · Go N/A
 
-## POST /api/v1/rules/search
+### Search Rules
 
-Recalls Scenarios semantically, filters unrelated situations, and returns matching active Rules with full constraint text. Call as the same user after compilation and indexing complete. Public requests do not accept `limit`, `scenario_limit`, or `target_uri`.
+`POST /api/v1/rules/search` · Auth: `USER / ADMIN`
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `task_context` | string | Yes | — | Non-empty goal, object, planned actions, and known facts (≤ 64,000 chars) |
-| `rule_probability_threshold` | number | No | `0.65` | Inclusive `[0, 1]` score cutoff (pass via `options` in Python SDK) |
+Semantically recalls Scenarios, filters unrelated situations, and returns matching active Rules with full constraint text (`200 OK`). Call as the same user after compilation and index tasks complete; public requests do not accept `limit`, `scenario_limit`, or `target_uri`.
 
-**HTTP API**
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `task_context` | Body | `string` | Yes | — | Non-empty task goal, object, planned actions, and known facts (≤ 64,000 chars) |
+| `rule_probability_threshold` | Body | `number` | No | `0.65` | Inclusive `[0, 1]` score cutoff (pass via `options` in Python SDK) |
+
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/rules/search \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d '{"task_context":"License review: README declares open source; inspect LICENSE text.","rule_probability_threshold":0.65}'
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"task_context":"License review: README declares open source; next, inspect LICENSE text.","rule_probability_threshold":0.65}'
 ```
 
-**Python SDK (HTTP)**
-
-```python
-result = client.rule_search(
-    task_context="License review: README declares open source; inspect LICENSE text.",
-    options={"rule_probability_threshold": 0.65},
-)
-```
-
-**Response fields (`200 OK`)**
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `rules` | array | Matched rules: `atomic_id`, `revision`, `scenario_id`, `probability`, `uri`, and full stored Markdown `content` |
-| `scenarios` | array | Scenario IDs passed to rule loading |
-| `rendered` | string | Application protocol and rule blocks for the Agent (present even with zero matches) |
-| `delivery` | object | `{complete, rule_count, rendered_chars}`; `complete: true` means no truncation, not full-library recall |
-| `scenario_selection` | object\|null | Scenario filtering metadata and warnings |
-| `judge` / `warning` | string | Optional; `jev_noul` or `pass` (when Jev is unconfigured or fails, candidates pass through with `probability: 1.0` and `warning`) |
+**Response**
 
 ```json
 {
@@ -127,7 +134,8 @@ result = client.rule_search(
 }
 ```
 
-Empty results are not a compliance verdict. Blank/overlong context, out-of-range thresholds, or unknown fields return HTTP `422`. Handle read/request errors explicitly rather than treating them as an empty rule set.
+**Response fields**: `rules[]` (`atomic_id`, `revision`, `scenario_id`, `probability`, `uri`, full stored Markdown `content`), `scenarios[]` (Scenario IDs passed to rule loading), `rendered` (application protocol and complete rule blocks, present even with zero matches), `delivery` (`complete`, `rule_count`, `rendered_chars`; `complete: true` means no truncation, not full-library recall), `scenario_selection` (`object | null`), and optional `judge` (`"jev_noul"` or `"pass"`) / `warning` (when Jev is unconfigured or fails, candidates pass through with `probability: 1.0` and `warning`). Empty results are not a compliance verdict; handle request/read errors explicitly rather than treating them as an empty rule set. Errors: `400 INVALID_ARGUMENT` (blank/overlong context, out-of-range threshold, unknown fields).
+**SDK**: Python `client.rule_search(task_context, options={"rule_probability_threshold": ...})` · TypeScript N/A · Go N/A
 
 ## Related Documentation
 

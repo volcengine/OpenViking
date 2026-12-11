@@ -4,245 +4,478 @@ description: 版本快照提交、历史查询、差异对比、正向恢复与 
 
 # 快照 API
 
-管理账号级 `viking://` 文件树的不可变 Git 快照。快照仅保存文件内容版本；未提交或被排除的文件、ACL 和向量索引不保存历史版本。完整流程与并发说明见[快照指南](../../guides/features/snapshots.md)。
+管理账号级 `viking://` 文件树的不可变 Git 快照。快照仅保存文件内容版本；未提交或被排除的文件、ACL 和向量索引不保存历史版本。
 
-## 接口总览
+- **引用与 OID**：`commit_oid` 为 40 位小写十六进制 SHA-1；多数接口支持缩写前缀、分支名（默认 `main`）或标签。
+- **范围与 ACL**：`USER` 和 `ADMIN` 必须显式传入范围参数（`paths`、`project_dir` 或 `path`）；不带范围的整账号操作仅限本地 `ROOT` 模式。目录级操作会对整个范围预先鉴权，任一子节点无权则整次失败且不暴露无权 URI。
+- **接口约定**：JSON 响应遵循[HTTP API 与 SDK 约定](overview.md)中的标准响应格式。完整流程与并发说明见[快照指南](../../guides/features/snapshots.md)。
 
-| 方法 | 路径 | 说明 | 所需 ACL / 角色 |
-|---|---|---|---|
-| `POST` | `/api/v1/snapshot/commit` | 将当前工作区状态保存为新快照 | `paths` 的 `read`（目录递归预检） |
-| `GET` | `/api/v1/snapshot/log` | 沿首个父提交由新到旧查询历史 | `paths` 的 `read` |
-| `GET` | `/api/v1/snapshot/versions?uri={uri}` | 游标分页查询单文件的原生提交历史 | `uri` 的 `read` |
-| `GET` | `/api/v1/snapshot/show?target_ref={ref}` | 读取提交元数据或历史文件正文 | `path` 的 `read`（无 `path` 仅限 ROOT） |
-| `GET` | `/api/v1/snapshot/diff?path={uri}&to={ref}` | 返回单个 UTF-8 文件的 unified diff | `path` 的 `read` |
-| `GET` | `/api/v1/snapshot/diff-paths?paths={uri}&to={ref}` | 分页列出目录下发生变化的源文件 | 目录及全部变化文件的 `read` |
-| `POST` | `/api/v1/snapshot/restore` | 正向恢复目录或单文件到指定快照 | 被改/删文件或父目录的 `write` |
-| `GET` | `/api/v1/snapshot/ignore` | 读取账号 `.ovgitignore` 规则 | ADMIN 或 ROOT |
-| `PUT` | `/api/v1/snapshot/ignore` | 覆盖写入账号 `.ovgitignore` 规则 | ADMIN 或 ROOT |
-| `DELETE` | `/api/v1/snapshot/ignore` | 删除账号 `.ovgitignore` 规则（幂等） | ADMIN 或 ROOT |
+## 快照操作
 
-**范围与 ACL 约定：**
-- `commit_oid` 为 40 位十六进制 SHA-1；多数接口支持缩写前缀、分支名（默认 `main`）或标签。
-- `USER` 和 `ADMIN` 必须传入范围参数（`commit`/`log` 的 `paths`、`restore` 的 `project_dir` 或 `path`、`show` 的 `path`）；不带范围的整账号操作仅限本地 `ROOT` 模式。
-- 目录级操作会对整个范围预先鉴权，任一子节点无权则整次失败（且不暴露无权 URI）。
-- `restore` 采用**正向恢复**：将差异写回工作区并在当前 `HEAD` 之上生成新提交，不改写历史。既有节点保留当前 ACL，新恢复节点继承当前父目录 ACL，不为调用方额外授予 `manage`。
+### 提交快照
 
-## 提交快照
+`POST /api/v1/snapshot/commit` · 权限：`USER / ADMIN / ROOT`（需 `paths` 的 `read` 权限）
 
-`POST /api/v1/snapshot/commit` 保存当前工作区状态。局部提交保留 `paths` 之外的上次快照内容；删除文件或目录后，需传入该 URI 或其父目录以记录删除。空目录不被记录。
+将当前工作区状态保存为不可变快照。局部提交保留 `paths` 之外的上次快照内容；删除文件或目录后，需传入该 URI 或其父目录以记录删除（空目录不被记录）。
 
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `message` | string | 是 | — | 提交说明 |
-| `paths` | string[] | 否 | `null` | `viking://` 文件/目录 URI；USER/ADMIN 必填（`null` = 整账号，仅限 ROOT；`[]` = 空集合） |
-| `branch` | string | 否 | `"main"` | 要推进的分支 |
-| `author_name` / `author_email` | string | 否 | `null` | 覆盖提交者名称（默认 `viking-bot`）与邮箱 |
+**请求参数**
 
-**HTTP API**
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `message` | Body | `string` | 是 | — | 提交说明 |
+| `paths` | Body | `string[]` | 否 | `null` | `viking://` 文件或目录 URI；`USER`/`ADMIN` 必填（`null` = 整账号，仅限 `ROOT`；`[]` = 空集合） |
+| `branch` | Body | `string` | 否 | `"main"` | 要推进的分支 |
+| `author_name` | Body | `string` | 否 | `null` | 覆盖提交者名称（默认 `viking-bot`） |
+| `author_email` | Body | `string` | 否 | `null` | 覆盖提交者邮箱 |
+
+**请求示例**
+
 ```bash
 curl -X POST http://localhost:1933/api/v1/snapshot/commit \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"message":"v1 initial import","paths":["viking://resources/docs"]}'
 ```
 
-**Python SDK (HTTP)**
-```python
-result = client.snapshot.commit(message="v1 initial import", paths=["viking://resources/docs"])
-```
+**返回示例**
 
-**TypeScript SDK**
-```typescript
-const result = await client.gitCommit({ message: "v1 initial import", paths: ["resources/docs"] });
-```
-
-**响应**（有变更时返回 `"created"` 及 `changed`/`ignored`，无变更时返回 `"noop"` 且不含 `changed`；分支首次提交即使 `changed: 0` 也返回 `"created"`）：
 ```json
-{"status": "ok", "result": {"result": "created", "commit_oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "changed": 3, "ignored": 1}}
+{
+  "status": "ok",
+  "result": {
+    "result": "created",
+    "commit_oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
+    "changed": 3,
+    "ignored": 1
+  }
+}
 ```
 
-## 查询历史
+**返回字段**：`result` 为 `"created"`（含变更路径数 `changed` 与 `.ovgitignore` 跳过数 `ignored`；分支首次提交即使 `changed: 0` 也返回 `"created"`），无变更时为 `"noop"`（返回当前 HEAD `commit_oid` 与 `ignored`，不含 `changed`）。常见错误：`400 INVALID_ARGUMENT`（未知字段或 `.ovgitignore` 语法非法）、`403 PERMISSION_DENIED`。
 
-### 提交日志
+**SDK**：Python `client.snapshot.commit(...)` · TypeScript `client.gitCommit(...)` · Go `—`
 
-`GET /api/v1/snapshot/log` 沿首个父提交（`parents[0]`）从新到旧回溯历史。分支无提交时返回 `404 NOT_FOUND`。
+### 恢复快照
 
-| Query 参数 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| `branch` | string | 否 | `"main"` | 起始分支或提交 OID |
-| `limit` / `offset` | int | 否 | `20` / `0` | 返回条数（`1`–`500`）与非负匹配偏移量 |
-| `paths` | string[] | 否 | `null` | 重复传入 `viking://` URI（最多 32 条、每条最多 64 级）；USER/ADMIN 必填 |
+`POST /api/v1/snapshot/restore` · 权限：`USER / ADMIN / ROOT`（需被改/删文件或父目录的 `write` 权限）
 
-路径过滤和提交去重发生在 `offset`/`limit` 之前，逐条比较精确路径与 `parents[0]`（根提交与空树比较）。启用 `ov.conf` 中的 `git.snapshot.log` 路径历史索引时直接查索引（索引落后 HEAD 时无上限扫描尾部新提交）；无可用索引时最多检查 1,000 条候选提交，页未凑齐且仍有更早历史时返回 `INVALID_ARGUMENT`。
+正向恢复目录子树（`source_commit` + `project_dir`）或单个文件（`path` + `restore_commit_id`），两种模式互斥。将差异写回工作区并在恢复前 `HEAD` 之上生成新提交，不改写历史；既有节点保留当前 ACL，新恢复节点继承父目录 ACL 且不额外授予 `manage`。
 
-**HTTP API**
-```bash
-curl --get "http://localhost:1933/api/v1/snapshot/log" \
-  --data-urlencode "branch=main" --data-urlencode "limit=10" --data-urlencode "offset=0" \
-  --data-urlencode "paths=viking://resources/a.md" --data-urlencode "paths=viking://resources/docs" -H "X-API-Key: your-key"
-```
+**请求参数**
 
-**Python SDK (HTTP)**
-```python
-commits = client.snapshot.log(limit=10, offset=0, paths=["viking://resources/a.md", "viking://resources/docs"])
-```
-
-**TypeScript SDK**
-```typescript
-const commits = await client.gitLog("main", 10, ["viking://resources/a.md", "viking://resources/docs"], 0);
-```
-
-**响应**（`result` 元素结构与不带 `path` 的 `show` 一致）：
-```json
-{"status": "ok", "result": [{"oid": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3", "tree": "11223344556677889900aabbccddeeff00112233", "parents": ["3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"], "author": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750300000, "tz_offset_seconds": 28800}, "committer": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750300000, "tz_offset_seconds": 28800}, "message": "v2 update"}]}
-```
-
-### 单文件版本列表
-
-`GET /api/v1/snapshot/versions?uri={uri}` 游标分页返回单文件原生 Git 历史（`uri` 必填、`limit` `1`–`100` 默认 `20`、`before_snapshot` 传入上一页的 `next_before_snapshot` 40 位 OID）。
-
-**HTTP API**
-```bash
-curl --get "http://localhost:1933/api/v1/snapshot/versions" \
-  --data-urlencode "uri=viking://resources/docs/guide.md" --data-urlencode "limit=20" -H "X-API-Key: your-key"
-```
-
-**响应**：
-```json
-{"status": "ok", "result": {"uri": "viking://resources/docs/guide.md", "versions": [{"oid": "54c71fb7bf134b71a9b7ed604c21f5b412345678", "message": "content write"}], "next_before_snapshot": null}}
-```
-
-## 查看与对比
-
-### 查看提交或文件
-
-`GET /api/v1/snapshot/show?target_ref={ref}` 省略 `path` 返回提交元数据 JSON（仅本地 ROOT）；提供 `path` 返回原始字节流（`application/octet-stream`）。参数：`target_ref`（必填）、`path`（`viking://` URI，USER/ADMIN 必填）、`raw`（bool，默认 `true`；`false` 去除记忆字段）。
-
-文件响应头：`X-Snapshot-Oid`（blob OID）、`X-Snapshot-Size`（正文字节数）、`X-Snapshot-Commit-Oid`（完整提交 OID）和 `X-Snapshot-Time-Seconds`（`committer.time_seconds`）。路径缺失返回 `404 NOT_FOUND`，`error.details` 为 `{"type": "git_blob", "reason": "path_not_found", "deleted_file": true|false}`（`parents[0]` 存在该文件时为 `true`）。
-
-**HTTP API**
-```bash
-curl --get "http://localhost:1933/api/v1/snapshot/show" \
-  --data-urlencode "target_ref=3f2a1b9c" --data-urlencode "path=viking://resources/docs/guide.md" -H "X-API-Key: your-key"
-```
-
-**Python SDK (HTTP)**
-```python
-blob = client.snapshot.show("3f2a1b9c", path="viking://resources/docs/guide.md")  # {"oid", "size", "bytes"}
-```
-
-**TypeScript SDK**
-```typescript
-const blob = await client.gitShow("main", "viking://resources/docs/guide.md");
-```
-
-### 文件差异与变更路径
-
-- **`GET /api/v1/snapshot/diff?path={uri}&to={ref}`**：单个 UTF-8 文件的 unified diff（`path` 必填、`to` 必填 / SDK `to_ref`、`from` 可选 / SDK `from_ref` 省略时视为空文件、`raw` 默认 `true`）。单侧上限 10 MiB / 100,000 行，输出上限 20 MiB（超限返回 `RESOURCE_EXHAUSTED`）。
-- **`GET /api/v1/snapshot/diff-paths?paths={uri}&to={ref}`**：按 URI 排序分页列出重复目录参数 `paths` 下的变更源文件（`paths` 必填、`to` 必填、`from` 可选 = 空树、`offset` 默认 `0`、`limit` `1`–`1000` 默认 `100`），自动排除 `.abstract.md`、`.overview.md` 和 `.relations.json`。
-
-**HTTP API**
-```bash
-curl --get "http://localhost:1933/api/v1/snapshot/diff" \
-  --data-urlencode "path=viking://resources/docs/guide.md" --data-urlencode "from=3f2a1b9c" --data-urlencode "to=9a0b1c2d" -H "X-API-Key: your-key"
-
-curl --get "http://localhost:1933/api/v1/snapshot/diff-paths" \
-  --data-urlencode "paths=viking://resources/docs" --data-urlencode "from=3f2a1b9c" --data-urlencode "to=9a0b1c2d" -H "X-API-Key: your-key"
-```
-
-**Python SDK (HTTP)**
-```python
-diff = client.snapshot.diff("viking://resources/docs/guide.md", from_ref="3f2a1b9c", to_ref="9a0b1c2d")
-page = client.snapshot.diff_paths(["viking://resources/docs"], from_ref="3f2a1b9c", to_ref="9a0b1c2d", offset=0, limit=100)
-```
-
-**TypeScript SDK**
-```typescript
-const diff = await client.gitDiff("viking://resources/docs/guide.md", "9a0b1c2d", "3f2a1b9c");
-```
-
-**响应（`diff` 的 `change_type` 为 `added`|`deleted`|`modified`|`unchanged`；`diff-paths` 返回 `changes[]`、`offset`、`limit`、`total`、`has_more`、`next_offset`）**：
-```json
-{"status": "ok", "result": {"path": "viking://resources/docs/guide.md", "from_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "to_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3", "change_type": "modified", "diff_text": "--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old\n+new\n"}}
-```
-
-## 恢复快照
-
-`POST /api/v1/snapshot/restore` 支持两种互斥模式——**目录恢复**（`source_commit` + `project_dir`）与**单文件恢复**（`path` + `restore_commit_id`）。
-
-| 字段 | 模式 | 类型 | 必填 | 默认值 | 说明 |
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `source_commit` | 目录 | string | 是 | — | 来源提交 OID（或前缀）、分支名或标签 |
-| `project_dir` | 目录 | string | 否 | `null` | 要恢复的子目录 URI；USER/ADMIN 必填（`null` = 整账号，仅限 ROOT） |
-| `branch` / `message` | 目录 | string | 否 | `"main"` / `null` | 要推进的分支；提交说明（省略时自动生成） |
-| `author_name` / `author_email` | 目录 | string | 否 | `null` | 覆盖提交者信息 |
-| `path` | 单文件 | string | 是 | — | 文件 `viking://` URI（同时作历史路径，不追踪重命名） |
-| `restore_commit_id` | 单文件 | string | 是 | — | 40 位小写十六进制来源提交 OID |
-| `current_commit_id` | 单文件 | string | 否 | `null` | `main` 上预期最新提交 OID；不匹配或存在未提交改动返回 `409 CONFLICT`（`VERSION_CONFLICT`） |
-| `dry_run` | 通用 | bool | 否 | `false` | 仅校验并返回计划差异，不写入或提交 |
+| `source_commit` | Body | `string` | 条件必填 | — | 目录模式：来源提交 OID（或前缀）、分支名或标签 |
+| `project_dir` | Body | `string` | 条件必填 | `null` | 目录模式：要恢复的子目录 URI；`USER`/`ADMIN` 必填（`null` = 整账号，仅限 `ROOT`） |
+| `branch` | Body | `string` | 否 | `"main"` | 目录模式：要推进的分支 |
+| `message` | Body | `string` | 否 | `null` | 目录模式：提交说明（省略时自动生成） |
+| `author_name` | Body | `string` | 否 | `null` | 目录模式：覆盖提交者名称 |
+| `author_email` | Body | `string` | 否 | `null` | 目录模式：覆盖提交者邮箱 |
+| `path` | Body | `string` | 条件必填 | — | 单文件模式：文件 `viking://` URI（同时作为历史路径，不追踪重命名） |
+| `restore_commit_id` | Body | `string` | 条件必填 | — | 单文件模式：40 位小写十六进制来源提交 OID |
+| `current_commit_id` | Body | `string` | 否 | `null` | 单文件模式：`main` 上预期最新提交 OID；不匹配或存在未提交改动返回 `409 CONFLICT`（`VERSION_CONFLICT`） |
+| `dry_run` | Body | `boolean` | 否 | `false` | 通用：仅校验并返回计划差异，不写入或提交 |
 
-**HTTP API**
+**请求示例**
+
 ```bash
-# 目录恢复（单文件模式改传 {"path", "restore_commit_id", "current_commit_id"}）
 curl -X POST http://localhost:1933/api/v1/snapshot/restore \
-  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"project_dir":"viking://resources/docs","source_commit":"3f2a1b9c","message":"restore to v1"}'
 ```
 
-**Python SDK (HTTP)**
-```python
-res = client.snapshot.restore(project_dir="viking://resources/docs", source_commit="3f2a1b9c", dry_run=False)
-```
+**返回示例**
 
-**TypeScript SDK**
-```typescript
-const res = await client.gitRestore({ projectDir: "viking://resources/docs", sourceCommit: "3f2a1b9c" });
-```
-
-**响应（目录恢复 `applied`）**：
 ```json
-{"status": "ok", "result": {"result": "applied", "new_commit_oid": "c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50", "source_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "parent_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3", "written": 1, "deleted": 1, "unchanged": 1, "written_paths": ["resources/docs/guide.md"], "deleted_paths": ["resources/docs/old.md"], "task_id": "snapshot_restore_reindex-001"}}
+{
+  "status": "ok",
+  "result": {
+    "result": "applied",
+    "new_commit_oid": "c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50",
+    "source_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
+    "parent_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
+    "written": 1,
+    "deleted": 1,
+    "unchanged": 1,
+    "written_paths": ["resources/docs/guide.md"],
+    "deleted_paths": ["resources/docs/old.md"],
+    "task_id": "snapshot_restore_reindex-001"
+  }
+}
 ```
 
-- 目录恢复返回 `"applied"`（产生向量重建时附带 `task_id`，通过 `GET /api/v1/tasks/{task_id}` 轮询）、`"noop"`（`head`/`source`）或 `"dry_run"`（相对 `project_dir` 的 `diff.to_write`/`to_delete`/`unchanged`）。
-- 单文件恢复返回 `{"uri", "snapshot_id", "result"}`（`"created"`、`"noop"` 或 `"dry_run"`；未传 `current_commit_id` 的 dry-run 中 `snapshot_id` 为 `null`）。
+**返回字段**：目录模式返回 `"applied"`（附带 `task_id`，通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed` 并处理 `failed`/`cancelled` 以跟踪后台向量重建）、`"noop"`（`head`、`source`）或 `"dry_run"`（`head`、`source` 与相对 `project_dir` 的 `diff.{to_write,to_delete,unchanged}`）。单文件模式返回 `{"uri", "snapshot_id", "result"}`（`"created"`、`"noop"` 或 `"dry_run"`；未传 `current_commit_id` 的 dry-run 中 `snapshot_id` 为 `null`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（CAS 或 `VERSION_CONFLICT`）、`RESTORE_WRITEBACK_PARTIAL`（HEAD 已推进但部分回写失败，详见 `error.details`）。
+
+**SDK**：Python `client.snapshot.restore(...)`（目录模式） · TypeScript `client.gitRestore(...)` · Go `—`
+
+## 历史查询与查看
+
+### 查询提交日志
+
+`GET /api/v1/snapshot/log` · 权限：`USER / ADMIN / ROOT`（需 `paths` 的 `read` 权限）
+
+沿首个父提交（`parents[0]`）从新到旧回溯提交历史。路径过滤与去重在 `offset`/`limit` 之前执行；若 `ov.conf` 启用 `git.snapshot.log` 路径历史索引则直接查索引，否则无索引过滤最多检查 1,000 条候选提交，页未凑齐且仍有更早历史时返回 `400 INVALID_ARGUMENT`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `branch` | Query | `string` | 否 | `"main"` | 起始分支名或提交 OID |
+| `limit` | Query | `integer` | 否 | `20` | 最大返回条数（`1`–`500`） |
+| `offset` | Query | `integer` | 否 | `0` | 跳过的匹配提交数（非负整数） |
+| `paths` | Query | `string[]` | 否 | `null` | 重复传入 `viking://` URI（最多 32 条、每条最多 64 级）；`USER`/`ADMIN` 必填 |
+
+**请求示例**
+
+```bash
+curl -G "http://localhost:1933/api/v1/snapshot/log" \
+  --data-urlencode "branch=main" \
+  --data-urlencode "limit=10" \
+  --data-urlencode "offset=0" \
+  --data-urlencode "paths=viking://resources/a.md" \
+  --data-urlencode "paths=viking://resources/docs" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": [
+    {
+      "oid": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
+      "tree": "11223344556677889900aabbccddeeff00112233",
+      "parents": ["3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"],
+      "author": {
+        "name": "viking-bot",
+        "email": "bot@openviking.local",
+        "time_seconds": 1750300000,
+        "tz_offset_seconds": 28800
+      },
+      "committer": {
+        "name": "viking-bot",
+        "email": "bot@openviking.local",
+        "time_seconds": 1750300000,
+        "tz_offset_seconds": 28800
+      },
+      "message": "v2 update"
+    }
+  ]
+}
+```
+
+**返回字段**：`result` 为提交元数据对象数组（`oid`、`tree`、`parents`、`author`、`committer`、`message`）。常见错误：`400 INVALID_ARGUMENT`（触发 1,000 条无索引扫描上限或参数非法）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`（分支为空或不存在）。
+
+**SDK**：Python `client.snapshot.log(...)` · TypeScript `client.gitLog(...)` · Go `—`
+
+### 查询单文件版本列表
+
+`GET /api/v1/snapshot/versions?uri={uri}` · 权限：`USER / ADMIN / ROOT`（需 `uri` 的 `read` 权限）
+
+在 `main` 分支上按游标分页返回修改过指定单文件的原生 Git 提交历史，由新到旧排列。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `uri` | Query | `string` | 是 | — | 文件 `viking://` URI |
+| `limit` | Query | `integer` | 否 | `20` | 每页条数（`1`–`100`） |
+| `before_snapshot` | Query | `string` | 否 | `null` | 上一页返回的 `next_before_snapshot`（40 位小写十六进制提交 OID） |
+
+**请求示例**
+
+```bash
+curl -G "http://localhost:1933/api/v1/snapshot/versions" \
+  --data-urlencode "uri=viking://resources/docs/guide.md" \
+  --data-urlencode "limit=20" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "uri": "viking://resources/docs/guide.md",
+    "versions": [
+      {
+        "oid": "54c71fb7bf134b71a9b7ed604c21f5b412345678",
+        "tree": "11223344556677889900aabbccddeeff00112233",
+        "parents": ["3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"],
+        "author": {
+          "name": "viking-bot",
+          "email": "bot@openviking.local",
+          "time_seconds": 1750300000,
+          "tz_offset_seconds": 28800
+        },
+        "committer": {
+          "name": "viking-bot",
+          "email": "bot@openviking.local",
+          "time_seconds": 1750300000,
+          "tz_offset_seconds": 28800
+        },
+        "message": "content write"
+      }
+    ],
+    "next_before_snapshot": null
+  }
+}
+```
+
+**返回字段**：`uri`（文件规范 URI）、`versions`（原生提交元数据列表）、`next_before_snapshot`（下一页游标 OID，无更多数据时为 `null`）。常见错误：`400 INVALID_ARGUMENT`（`before_snapshot` 不属于该文件历史）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+
+**SDK**：Python `—` · TypeScript `—` · Go `—`
+
+### 查看提交或文件
+
+`GET /api/v1/snapshot/show?target_ref={target_ref}` · 权限：`USER / ADMIN / ROOT`（需 `path` 的 `read` 权限；省略 `path` 仅限 `ROOT`）
+
+省略 `path` 时返回提交元数据 JSON（仅限本地 `ROOT`）；传入 `path` 时返回该快照中文件的原始字节流（`Content-Type: application/octet-stream`）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `target_ref` | Query | `string` | 是 | — | 提交 OID（或前缀）、分支名或标签 |
+| `path` | Query | `string` | 否 | `null` | 单文件 `viking://` URI；`USER`/`ADMIN` 必填 |
+| `raw` | Query | `boolean` | 否 | `true` | 返回原始存储内容（含记忆字段）；传 `false` 去除记忆尾部字段（要求 UTF-8） |
+
+**请求示例**
+
+```bash
+curl -G "http://localhost:1933/api/v1/snapshot/show" \
+  --data-urlencode "target_ref=3f2a1b9c" \
+  --data-urlencode "path=viking://resources/docs/guide.md" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**（省略 `path` 时返回提交元数据 JSON；提供 `path` 时返回原始字节流与 `X-Snapshot-*` 响应头）
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
+    "tree": "00112233445566778899aabbccddeeff00112233",
+    "parents": [],
+    "author": {
+      "name": "viking-bot",
+      "email": "bot@openviking.local",
+      "time_seconds": 1750299000,
+      "tz_offset_seconds": 28800
+    },
+    "committer": {
+      "name": "viking-bot",
+      "email": "bot@openviking.local",
+      "time_seconds": 1750299000,
+      "tz_offset_seconds": 28800
+    },
+    "message": "v1 initial import"
+  }
+}
+```
+
+**返回字段**：传入 `path` 时返回 `Content-Type: application/octet-stream` 与响应头 `X-Snapshot-Oid`（blob OID）、`X-Snapshot-Size`（正文字节数）、`X-Snapshot-Commit-Oid`（40 位完整提交 OID）及 `X-Snapshot-Time-Seconds`（`committer.time_seconds`）。路径缺失时返回 `404 NOT_FOUND`，`error.details` 为 `{"type": "git_blob", "reason": "path_not_found", "deleted_file": true|false}`（`parents[0]` 存在该文件时为 `true`）。常见错误：`400 INVALID_ARGUMENT`（非 UTF-8 内容传 `raw=false`）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+
+**SDK**：Python `client.snapshot.show(...)`（传入 `path` 时返回 `{"oid", "size", "bytes"}`） · TypeScript `client.gitShow(...)` · Go `—`
+
+### 对比单文件差异
+
+`GET /api/v1/snapshot/diff?path={uri}&to={ref}` · 权限：`USER / ADMIN / ROOT`（需 `path` 的 `read` 权限）
+
+计算单个 UTF-8 文件在两个快照之间的 unified diff。省略 `from` 时将旧版本视为空文件。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `path` | Query | `string` | 是 | — | 文件 `viking://` URI |
+| `to` | Query | `string` | 是 | — | 目标提交 OID、分支名或标签（SDK 参数名为 `to_ref`） |
+| `from` | Query | `string` | 否 | `null` | 基准提交 OID、分支名或标签（SDK 参数名为 `from_ref`）；省略视为空文件 |
+| `raw` | Query | `boolean` | 否 | `true` | 对比原始存储内容（含记忆字段）；`false` 去除记忆尾部字段 |
+
+**请求示例**
+
+```bash
+curl -G "http://localhost:1933/api/v1/snapshot/diff" \
+  --data-urlencode "path=viking://resources/docs/guide.md" \
+  --data-urlencode "from=3f2a1b9c" \
+  --data-urlencode "to=9a0b1c2d" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "path": "viking://resources/docs/guide.md",
+    "from_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
+    "to_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
+    "change_type": "modified",
+    "diff_text": "--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old\n+new\n"
+  }
+}
+```
+
+**返回字段**：`change_type` 为 `added`、`deleted`、`modified` 或 `unchanged`；`diff_text` 为 unified diff 文本。上限：单侧 10 MiB / 100,000 行，输出 20 MiB，超限返回 `413`/`429 RESOURCE_EXHAUSTED` 而不截断。其他常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+
+**SDK**：Python `client.snapshot.diff(...)` · TypeScript `client.gitDiff(...)` · Go `—`
+
+### 分页查询变更路径
+
+`GET /api/v1/snapshot/diff-paths?paths={uri}&to={ref}` · 权限：`USER / ADMIN / ROOT`（需 `paths` 及所有变化文件的 `read` 权限）
+
+按 URI 顺序分页列出一个或多个目录在两个快照间发生变更的源文件，自动排除派生文件（`.abstract.md`、`.overview.md`、`.relations.json`）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `paths` | Query | `string[]` | 是 | — | 目录 `viking://` URI；多目录重复传入该参数 |
+| `to` | Query | `string` | 是 | — | 目标快照引用（SDK 参数名为 `to_ref`） |
+| `from` | Query | `string` | 否 | `null` | 基准快照引用（SDK 参数名为 `from_ref`）；省略视为空树 |
+| `offset` | Query | `integer` | 否 | `0` | 非负起始偏移量 |
+| `limit` | Query | `integer` | 否 | `100` | 每页条数（`1`–`1000`） |
+
+**请求示例**
+
+```bash
+curl -G "http://localhost:1933/api/v1/snapshot/diff-paths" \
+  --data-urlencode "paths=viking://resources/docs" \
+  --data-urlencode "from=3f2a1b9c" \
+  --data-urlencode "to=9a0b1c2d" \
+  --data-urlencode "offset=0" \
+  --data-urlencode "limit=100" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "changes": [
+      {
+        "uri": "viking://resources/docs/guide.md",
+        "change_type": "modified"
+      }
+    ],
+    "offset": 0,
+    "limit": 100,
+    "total": 1,
+    "has_more": false,
+    "next_offset": null
+  }
+}
+```
+
+**返回字段**：`changes[].change_type` 为 `added`、`modified` 或 `deleted`。当 `has_more` 为 `true` 时使用相同 `paths` 与引用并传入 `offset=next_offset` 翻页（末页 `next_offset` 为 `null`）。常见错误：`403 PERMISSION_DENIED`（任一子节点无权将拒绝整次查询）、`404 NOT_FOUND`。
+
+**SDK**：Python `client.snapshot.diff_paths(...)` · TypeScript `—` · Go `—`
 
 ## 忽略规则（.ovgitignore）
 
-账号根目录下的 `.ovgitignore` 仅在 `commit` 时排除匹配的账号相对 Git 树路径（需 `ADMIN` 或 `ROOT`；上限 64 KiB UTF-8；支持常见 glob 与 `#` 注释；不支持 `!` 取反和反斜杠转义，在 `commit` 时校验）。`.ovgitignore` 自身不被排除或向量化。
+账号根目录下的 `.ovgitignore` 仅在 `commit` 时排除匹配的账号相对 Git 树路径（不影响 `restore`、`show` 或 `log`）。`.ovgitignore` 自身不被排除或向量化。支持常见 glob 与 `#` 注释；不支持 `!` 取反和反斜杠转义（在 `commit` 时拒绝）。
 
-**HTTP API**
+### 读取忽略规则
+
+`GET /api/v1/snapshot/ignore` · 权限：`ADMIN / ROOT`
+
+读取当前账号的 `.ovgitignore` 规则内容；文件不存在时返回空字符串 `""`。
+
+**请求参数**：无。
+
+**请求示例**
+
 ```bash
-curl -X GET http://localhost:1933/api/v1/snapshot/ignore -H "X-API-Key: your-key"
-curl -X PUT http://localhost:1933/api/v1/snapshot/ignore -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"content":"*.log\n.cache/\n"}'
-curl -X DELETE http://localhost:1933/api/v1/snapshot/ignore -H "X-API-Key: your-key"
+curl http://localhost:1933/api/v1/snapshot/ignore \
+  -H "X-API-Key: your-admin-key"
 ```
 
-**Python SDK (HTTP)**
-```python
-rules = client.snapshot.get_gitignore()          # 不存在时返回 ""
-client.snapshot.set_gitignore(content="*.log\n")
-client.snapshot.delete_gitignore()               # 幂等
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": "*.log\n.cache/\n"
+}
 ```
 
-**TypeScript SDK**
-```typescript
-const rules = await client.gitGetIgnore();
-await client.gitSetIgnore("*.tmp\n.cache/\n");
-await client.gitDeleteIgnore();
+**返回字段**：`result` 为 UTF-8 编码的 `.ovgitignore` 字符串（不存在时为 `""`）。常见错误：`403 PERMISSION_DENIED`。
+
+**SDK**：Python `client.snapshot.get_gitignore()` · TypeScript `client.gitGetIgnore()` · Go `—`
+
+### 覆盖写入忽略规则
+
+`PUT /api/v1/snapshot/ignore` · 权限：`ADMIN / ROOT`
+
+覆盖写入当前账号的 `.ovgitignore` 规则。写入时校验 64 KiB UTF-8 上限；不支持的语法（`!`、反斜杠转义）在 `commit` 时校验。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `content` | Body | `string` | 是 | — | 完整的 UTF-8 `.ovgitignore` 内容（上限 64 KiB） |
+
+**请求示例**
+
+```bash
+curl -X PUT http://localhost:1933/api/v1/snapshot/ignore \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-admin-key" \
+  -d '{"content":"*.log\n.cache/\n"}'
 ```
 
-`GET` 返回 `{"status":"ok","result":"*.log\n"}`（不存在返回 `""`）；`PUT` 与 `DELETE` 返回 `{"status":"ok","result":null}`。
+**返回示例**
 
-## 常见错误
+```json
+{
+  "status": "ok",
+  "result": null
+}
+```
 
-| HTTP | 错误码 | 说明 |
-|---|---|---|
-| `400` | `INVALID_ARGUMENT` | 未知字段（`extra="forbid"`）、`.ovgitignore` 超限/非 UTF-8/含 `!` 或转义，或无索引 `log` 触发 1,000 条扫描上限 |
-| `403` | `PERMISSION_DENIED` | 缺少必填范围参数（`paths`/`project_dir`/`path`）或无对应 ACL / 角色权限 |
-| `404` | `NOT_FOUND` | 分支、提交或文件路径不存在（`show` 缺失路径附带 `details.deleted_file`） |
-| `409` | `CONFLICT` | 恢复期间分支被并发推进（CAS 冲突）或单文件 `current_commit_id` 不匹配（`VERSION_CONFLICT`） |
-| `429` / `413` | `RESOURCE_EXHAUSTED` | `diff` 单侧超 10 MiB / 100,000 行或输出超 20 MiB |
+**返回字段**：`result` 为 `null`。常见错误：`400 INVALID_ARGUMENT`（超过 64 KiB、非 UTF-8 或未知字段）、`403 PERMISSION_DENIED`。
+
+**SDK**：Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(...)` · Go `—`
+
+### 删除忽略规则
+
+`DELETE /api/v1/snapshot/ignore` · 权限：`ADMIN / ROOT`
+
+删除当前账号的 `.ovgitignore` 文件。幂等：文件本不存在时同样返回成功。
+
+**请求参数**：无。
+
+**请求示例**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/snapshot/ignore \
+  -H "X-API-Key: your-admin-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": null
+}
+```
+
+**返回字段**：`result` 为 `null`。常见错误：`403 PERMISSION_DENIED`。
+
+**SDK**：Python `client.snapshot.delete_gitignore()` · TypeScript `client.gitDeleteIgnore()` · Go `—`
 
 ## 相关文档
 
-- [快照指南](../../guides/features/snapshots.md) · [HTTP API 与 SDK 约定](overview.md) · [后台任务 API](system-and-ops.md) · [CLI 命令参考](../cli/ov.md)
+- [快照指南](../../guides/features/snapshots.md)
+- [HTTP API 与 SDK 约定](overview.md)
+- [后台任务 API](system-and-ops.md)
+- [CLI 命令参考](../cli/ov.md)

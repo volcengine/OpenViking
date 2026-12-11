@@ -6,210 +6,733 @@ description: 注册、同步、挂载和调用 MCP 服务及实时上下文能�
 
 本页提供在 OpenViking 中注册 Streamable HTTP MCP Server、语义检索工具目录、代理调用工具及挂载实时上下文节点的 HTTP 与 SDK 契约。所有路径以 `/api/v1/mcps` 开头，遵循[标准响应格式](overview.md)。本页不涉及 OpenViking 对外提供给外部 MCP 客户端的接口，也不涉及 VikingBot 的 `bot.tools.mcp_servers`。
 
-## 核心约束
-
-- **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（未上报身份时 `server_info: null`）。
-- **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。`target_uri` 仅接受 `viking://~/tools`（个人，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /{name}`、`GET /status`、`POST /{name}/sync`、`DELETE /{name}`、带 `mcp` 的 `GET /mounts`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。列表和检索合并双空间（返回 `root_uri` / `root_uris`）。两处 tools 根目录为受管目录，不可用普通文件系统操作修改。
-- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 MCP 保留 Privacy 与已挂载节点。
-- **超时语义**：`wait` 控制后台索引等待；`timeout_seconds` 控制单次上游工具调用超时。
-
 ## 端点总览
 
 | 方法 | 路径 | 用途 |
-|------|------|------|
-| POST | `/api/v1/mcps/validate` | 校验连接、协商协议并发现工具，不保存配置 |
-| POST | `/api/v1/mcps` | 注册 Server、提取凭据并发布工具目录 |
-| GET | `/api/v1/mcps` | 列出已注册 Server（`?target_uri=`） |
-| GET | `/api/v1/mcps/{name}` | 查看 Server 元数据及当前工具定义（`?target_uri=`） |
-| GET | `/api/v1/mcps/status?name={name}` | 探测上游可达性与协商协议版本（`&target_uri=`） |
-| POST | `/api/v1/mcps/{name}/sync` | 同步上游工具目录并报告受影响挂载 |
-| DELETE | `/api/v1/mcps/{name}` | 删除 Server 注册与工具目录（`?target_uri=`） |
-| POST | `/api/v1/mcps/find` | 语义检索已注册工具 |
-| POST | `/api/v1/mcps/invoke` | 通过 OpenViking 注入调用方凭据并调用工具 |
-| POST | `/api/v1/mcps/mount` | 创建或替换单个 Markdown 实时上下文节点 |
-| POST | `/api/v1/mcps/batch-mount` | 批量创建或替换实时上下文节点 |
-| DELETE | `/api/v1/mcps/mount?node_uri={node_uri}` | 卸载并删除单个实时上下文节点（`&wait=`） |
-| POST | `/api/v1/mcps/batch-unmount` | 批量卸载并删除实时上下文节点 |
-| GET | `/api/v1/mcps/mounts` | 查询挂载列表及本地计算的兼容性状态 |
+|---|---|---|
+| `POST` | `/api/v1/mcps/validate` | 校验连接、协商协议并发现工具，不保存配置 |
+| `POST` | `/api/v1/mcps` | 注册 Server、提取凭据并发布工具目录 |
+| `GET` | `/api/v1/mcps` | 列出个人与/或共享空间的已注册 Server |
+| `GET` | `/api/v1/mcps/{name}` | 查看 Server 元数据及当前工具定义 |
+| `GET` | `/api/v1/mcps/status?name={name}` | 探测上游可达性与协商协议版本 |
+| `POST` | `/api/v1/mcps/{name}/sync` | 同步上游工具目录并报告受影响挂载 |
+| `DELETE` | `/api/v1/mcps/{name}` | 删除 Server 注册与工具目录 |
+| `POST` | `/api/v1/mcps/find` | 语义检索已注册工具 |
+| `POST` | `/api/v1/mcps/invoke` | 注入调用方凭据并代理调用工具 |
+| `POST` | `/api/v1/mcps/mount` | 创建或替换单个 Markdown 实时上下文节点 |
+| `POST` | `/api/v1/mcps/batch-mount` | 批量创建或替换实时上下文节点 |
+| `GET` | `/api/v1/mcps/mounts` | 查询挂载列表及本地计算的兼容性状态 |
+| `DELETE` | `/api/v1/mcps/mount?node_uri={node_uri}` | 卸载并删除单个实时上下文节点 |
+| `POST` | `/api/v1/mcps/batch-unmount` | 批量卸载并删除实时上下文节点 |
+
+**通用约束：**
+- **协议协商**：仅支持 Streamable HTTP（`http://` / `https://`）。自动发现 MCP `2026-07-28` 并在旧服务上回退至初始化握手；`protocol_version` 返回实际协商版本（校验时上游未上报身份则 `server_info: null`）。
+- **空间与命名**：Server 名称仅允许 `[A-Za-z0-9_-]`（≤ 64 字符）；工具名须为合法文件名。`target_uri` 仅接受 `viking://~/tools`（个人目录别名，默认）或 `viking://agent/tools`（账号共享）。按名称操作（`GET /api/v1/mcps/{name}`、`GET /api/v1/mcps/status?name={name}`、`POST /api/v1/mcps/{name}/sync`、`DELETE /api/v1/mcps/{name}` 及带 `mcp` 的 `GET /api/v1/mcps/mounts`）未指定时个人优先、缺失再回退共享（已命中个人后遇权限/凭据/连接错误不回退）；显式指定则不回退。两处 tools 根目录为受管目录，不可用普通文件系统接口修改。
+- **凭据隔离**：注册时自动将机密 Header（`Authorization`、`X-API-Key`、`Cookie` 及机密识别值）和机密 URL 查询参数（`key`、`*api_key*`、`*token*`、`*secret*`、`*password*` 及机密识别值）提取至当前用户的 Privacy（`credential/mcp.{user|agent}.<name>` 及 `.query`），注册表仅存相对引用（如 <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.&lt;name&gt;#/values/Authorization}}</code>），并将查询串从存储的 `url` 剥离至响应字段 `query_params`。公共 MCP 的各调用方须自行配置对应 Privacy（缺失报 `NOT_FOUND`，不共享）。Privacy 轮换下次连接即生效，无需 `sync`；删除 Server 保留 Privacy 与已挂载节点。
+- **实时读取与超时**：通过[内容 API](content.md)读取已挂载 `.md` 节点时，对只读工具（缺失 annotations 默认按只读处理）自动执行并追加 `## Live Result`。`read?raw=true` 与分页读取跳过执行；`annotations.readOnlyHint: false`、`destructiveHint: true`、上游 `isError: true` 或仅图片/音频输出返回 `PROCESSING_ERROR`（写工具请显式调用 `POST /api/v1/mcps/invoke`）。`wait` 控制后台索引等待，`timeout_seconds` 控制单次上游工具调用超时。
 
 ## MCP Server 生命周期
 
-### 校验、注册、查看、同步与删除
+### 校验 MCP Server
 
-- **`POST /api/v1/mcps/validate`** 直接探测原生 `name`、`url`、`headers`，不读写 Privacy 或存储。**`POST /api/v1/mcps`** 提取/解析 Privacy 凭据并发布工具（重名报 `ALREADY_EXISTS`，未知字段报 `INVALID_ARGUMENT`）。
-- **`GET /api/v1/mcps`**、**`GET /api/v1/mcps/{name}`** 与 **`GET /api/v1/mcps/status?name={name}`** 均支持可选 `?target_uri=`。查看接口额外返回 `tools[]`（`uri`、`server`、`address`、`revision`、`input_revision`、`tool`）；状态接口连接失败时仍返回 HTTP `200`（检查 `result.status: "running" | "error"`）。
-- **`POST /api/v1/mcps/{name}/sync`**（可选体 `{"target_uri"?: string, "wait"?: bool}`）刷新目录（`changes.changed` 按 `input_revision` 判定），不自动改写挂载，并在 `affected_mounts[]` 标记 `REVIEW`（参数仍合法）、`INVALID`（不再符合新 schema）或 `REMOVED`（工具已删除）。
-- **`DELETE /api/v1/mcps/{name}`**（可选 `?target_uri=`）删除注册与工具目录，但保留已挂载节点（建议先卸载）。
+`POST /api/v1/mcps/validate` · 权限：`USER / ADMIN`
 
-**`POST /api/v1/mcps` 请求体**（`validate` 仅接受 `name`、`url`、`headers`）
+直接探测原生连接信息、协商 MCP 协议版本并发现工具，不读写 Privacy、注册表或工具目录。
 
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `name` | string | 是 | — | Server 名称（`[A-Za-z0-9_-]`，≤ 64 字符） |
-| `url` | string | 是 | — | Streamable HTTP 地址（注册时提取查询参数中的凭据） |
-| `headers` | object | 否 | `{}` | 原生 HTTP Header（或显式 Privacy 引用） |
-| `target_uri` | string | 否 | `viking://~/tools` | `viking://~/tools` 或 `viking://agent/tools` |
-| `wait` | boolean | 否 | `false` | 是否等待工具目录索引完成 |
+**请求参数**
 
-**HTTP API**
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Body | `string` | 是 | — | Server 名称（`[A-Za-z0-9_-]`，≤ 64 字符） |
+| `url` | Body | `string` | 是 | — | Streamable HTTP 地址（`http://` 或 `https://`） |
+| `headers` | Body | `object` | 否 | `{}` | 探测时直发上游的原生 HTTP Header |
+
+**请求示例**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/mcps/validate \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
   -d '{"name":"weather","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"}}'
-
-curl -X POST http://localhost:1933/api/v1/mcps \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d '{"name":"weather","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"},"target_uri":"viking://agent/tools","wait":true}'
-
-curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/status?name=weather&target_uri=viking%3A%2F%2Fagent%2Ftools"
-curl -X POST http://localhost:1933/api/v1/mcps/weather/sync \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" -d '{"target_uri":"viking://agent/tools","wait":true}'
-curl -X DELETE -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools"
 ```
 
-**Python SDK**
-
-```python
-client.validate_mcp("weather", "https://mcp.example.com/mcp", headers=headers)
-client.add_mcp("weather", "https://mcp.example.com/mcp", headers=headers, target_uri="viking://agent/tools", wait=True)
-status = client.get_mcp_status("weather", target_uri="viking://agent/tools")
-synced = client.sync_mcp("weather", target_uri="viking://agent/tools", wait=True)
-client.remove_mcp("weather", target_uri="viking://agent/tools")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.validateMCP("weather", "https://mcp.example.com/mcp", headers);
-await client.addMCP("weather", "https://mcp.example.com/mcp", headers, { wait: true, targetUri: "viking://agent/tools" });
-const status = await client.getMCPStatus("weather", "viking://agent/tools");
-const synced = await client.syncMCP("weather", { targetUri: "viking://agent/tools", wait: true });
-```
-
-**Go SDK**
-
-```go
-_, err := client.ValidateMCP(ctx, "weather", "https://mcp.example.com/mcp", headers)
-res, err := client.AddMCP(ctx, "weather", "https://mcp.example.com/mcp", headers, &openviking.WaitOptions{Wait: true, TargetURI: "viking://agent/tools"})
-```
+**返回示例**
 
 ```json
 {
   "status": "ok",
   "result": {
-    "name": "weather", "synced": true, "protocol_version": "2026-07-28", "tool_count": 1,
-    "changes": {"added": [], "changed": ["current"], "unchanged": [], "removed": ["forecast"]},
-    "affected_mounts": [{"node_uri": "viking://resources/weather/current.md", "tool": "current", "status": "REVIEW"}]
+    "name": "weather",
+    "valid": true,
+    "protocol_version": "2026-07-28",
+    "server_info": {"name": "weather-mcp", "version": "1.2.0"},
+    "tool_count": 2
   }
 }
 ```
 
-## 工具发现与调用（`POST /api/v1/mcps/find`、`POST /api/v1/mcps/invoke`）
+**返回字段说明**：`name`、`valid`、`protocol_version`、`server_info`（上游未上报时为 `null`）、`tool_count`。常见错误：`400 INVALID_ARGUMENT`（名称/URL 非法或含未知字段）、`503 UNAVAILABLE`（连接或协议协商失败）。
+**SDK**：Python `client.validate_mcp(name, url, headers=...)` · TypeScript `client.validateMCP(name, url, headers)` · Go `client.ValidateMCP(ctx, name, serverURL, headers)`
 
-| 端点 | 字段 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|------|--------|------|
-| `POST /api/v1/mcps/find` | `query` / `limit` / `target_uri` | string / int / string | 仅 `query` | `10` / 双空间 | 语义检索工具（`limit` 1–100）；返回含 `inputSchema` 的完整上游 `tool` 定义 |
-| `POST /api/v1/mcps/invoke` | `uri` / `arguments` / `timeout_seconds` | string / object / number | 仅 `uri` | `{}` / `60` | 校验 `arguments`、注入调用方凭据并直连调用（不自动重试）；原样返回 MCP `CallToolResult`（HTTP `200` 仍须检查 `isError`） |
+### 注册 MCP Server
 
-**HTTP API**
+`POST /api/v1/mcps` · 权限：`USER / ADMIN`
 
-```bash
-curl -X POST http://localhost:1933/api/v1/mcps/find \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" -d '{"query":"查询城市天气","limit":5}'
-curl -X POST http://localhost:1933/api/v1/mcps/invoke \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d '{"uri":"viking://agent/tools/weather/current.json","arguments":{"city":"Beijing"},"timeout_seconds":120}'
-```
+注册 MCP Server，提取机密 Header 与 URL 查询参数至调用方 Privacy，校验连通性并在 `<target_uri>/<name>/` 下发布工具目录。
 
-**Python SDK**
+**请求参数**
 
-```python
-found = client.find_mcp_tools("查询城市天气", limit=5)
-out = client.invoke_mcp_tool("viking://agent/tools/weather/current.json", {"city": "Beijing"}, timeout_seconds=120)
-```
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Body | `string` | 是 | — | Server 名称（`[A-Za-z0-9_-]`，≤ 64 字符） |
+| `url` | Body | `string` | 是 | — | Streamable HTTP 地址（注册时提取查询参数中的凭据） |
+| `headers` | Body | `object` | 否 | `{}` | 原生 HTTP Header 或显式 Privacy 引用 |
+| `target_uri` | Body | `string` | 否 | `"viking://~/tools"` | `"viking://~/tools"`（个人）或 `"viking://agent/tools"`（账号共享） |
+| `wait` | Body | `boolean` | 否 | `false` | 是否等待工具目录后台索引完成 |
 
-**TypeScript SDK**
-
-```typescript
-const found = await client.findMCPTools("current weather", 5);
-const out = await client.invokeMCPTool("viking://agent/tools/weather/current.json", { city: "Beijing" }, 120);
-```
-
-```json
-{"status": "ok", "result": {"content": [{"type": "text", "text": "Beijing: 18 C, clear"}], "isError": false}}
-```
-
-## 实时上下文挂载
-
-### 挂载、查询与卸载
-
-`POST /api/v1/mcps/mount` 创建/替换 `.md` 实时上下文节点并自动附加 `node_type=live_context`。`POST /api/v1/mcps/batch-mount` 请求体为 `{"mounts": [<不含 wait 的单项对象>], "wait": false}`（SDK：`batch_mount_mcp_tools` / `batchMountMCPTools` / `BatchMountMCPTools`）。
-
-| 字段 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `tool_uri` | string | 是 | — | 已注册工具 URI |
-| `node_uri` | string | 是 | — | 以 `.md` 结尾的目标 Viking URI |
-| `title` | string | 是 | — | 非空节点标题 |
-| `description` | string\|null | 否 | `null` | 节点说明 |
-| `timeout_seconds` | integer | 否 | `60` | 正整数单次调用超时 |
-| `arguments` | object | 否 | `{}` | 按 `inputSchema` 校验的预设参数 |
-| `tags` | string[]\|null | 否 | `null` | 检索标签（省略/`[]` 保留原标签；始终写入 `node_type=live_context`） |
-| `wait` | boolean | 否 | `false` | 是否等待节点索引（批量接口位于外层） |
-
-- **`GET /api/v1/mcps/mounts`**：支持可选 `mcp`、`tool`、`target_uri` 及逗号分隔的 `status`（`VALID`、`REVIEW`、`INVALID`、`REMOVED`、`UNKNOWN`）。基于本地已同步定义计算，不连上游；`tags` 读取自向量索引。返回 `mounts[]`、`total`、`matched_total`、`counts`。
-- **`DELETE /api/v1/mcps/mount?node_uri={node_uri}`**（`&wait=true`）与 **`POST /api/v1/mcps/batch-unmount`**（`{"node_uris": [...], "wait": false}`）：删除挂载记录与 `.md` 节点。
-- **批量契约**：空批次或重复 URI 直接返回 `INVALID_ARGUMENT`；否则返回 HTTP `200`，含 `mounts`/`unmounts`、`total`、`succeeded`、`failed`（`node_uri`、`code`、`message`、`applied`）与 `not_attempted`。挂载记录保存连续失败两次时整批中止并返回 `PROCESSING_ERROR`（`reconciliation_required: true`）。
-- **实时读取规则**：读取已挂载 `.md` 节点时，对只读工具（缺失 annotations 默认按只读处理）自动执行并追加 `## Live Result`。`read?raw=true` 与分页读取跳过执行。`annotations.readOnlyHint: false`、`destructiveHint: true`、上游 `isError: true` 或非文本/结构化输出返回 `PROCESSING_ERROR`（写工具请显式调用 `/invoke`）。
-
-**HTTP API**
+**请求示例**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/mcps/mount \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d '{"tool_uri":"viking://agent/tools/weather/current.json","node_uri":"viking://resources/live/weather-beijing.md","title":"北京实时天气","arguments":{"city":"Beijing"},"wait":true}'
-
-curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=INVALID,REMOVED"
-curl -X DELETE -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/mount?node_uri=viking%3A%2F%2Fresources%2Flive%2Fweather-beijing.md&wait=true"
+curl -X POST http://localhost:1933/api/v1/mcps \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"name":"weather","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"},"target_uri":"viking://agent/tools","wait":true}'
 ```
 
-**Python SDK**
-
-```python
-client.mount_mcp_tool("viking://agent/tools/weather/current.json", "viking://resources/live/weather-beijing.md", "北京实时天气", arguments={"city": "Beijing"}, wait=True)
-mounts = client.list_mcp_mounts("weather", tool="current")
-client.unmount_mcp_tool("viking://resources/live/weather-beijing.md", wait=True)
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.mountMCPTool("viking://agent/tools/weather/current.json", "viking://resources/live/weather-beijing.md", "Beijing live weather", { arguments: { city: "Beijing" }, wait: true });
-const mounts = await client.listMCPMounts();
-```
+**返回示例**
 
 ```json
 {
   "status": "ok",
-  "result": {"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "input_revision": "sha256-input-revision", "mounted": true}
+  "result": {
+    "name": "weather",
+    "root_uri": "viking://agent/tools",
+    "url": "https://mcp.example.com/mcp",
+    "headers": {
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+    },
+    "query_params": {},
+    "created_by": "alice",
+    "created_at": "2026-10-21T08:00:00+00:00",
+    "updated_at": "2026-10-21T08:00:00+00:00",
+    "header_names": ["Authorization"],
+    "tool_count": 2,
+    "protocol_version": "2026-07-28"
+  }
 }
 ```
+
+**返回字段说明**：返回脱敏后的 Server 元数据（`url` 已剥离查询串，`headers`/`query_params` 仅含普通值或相对 Privacy 引用，`header_names`、`root_uri`、`tool_count`、`protocol_version`，`wait=true` 时另含 `processing`）。常见错误：`409 ALREADY_EXISTS`（同空间重名）、`409 CONFLICT`（提交了已轮换凭据的历史值）、`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`503 UNAVAILABLE`。
+**SDK**：Python `client.add_mcp(name, url, headers=..., target_uri=..., wait=...)` · TypeScript `client.addMCP(name, url, headers, options)` · Go `client.AddMCP(ctx, name, serverURL, headers, opts...)`
+
+### 列出 MCP Server
+
+`GET /api/v1/mcps` · 权限：`USER / ADMIN`
+
+列出已注册的 MCP Server。未传 `target_uri` 时合并个人与共享空间，并以 `root_uri` 区分同名 Server。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `target_uri` | Query | `string` | 否 | 双空间 | 限定为 `"viking://~/tools"` 或 `"viking://agent/tools"` |
+
+**请求示例**
+
+```bash
+curl "http://localhost:1933/api/v1/mcps" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "servers": [
+      {
+        "name": "weather",
+        "root_uri": "viking://agent/tools",
+        "url": "https://mcp.example.com/mcp",
+        "headers": {
+          "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+        },
+        "query_params": {},
+        "created_by": "alice",
+        "created_at": "2026-10-21T08:00:00+00:00",
+        "updated_at": "2026-10-21T08:00:00+00:00",
+        "header_names": ["Authorization"],
+        "tool_count": 2
+      }
+    ],
+    "total": 1,
+    "root_uris": ["viking://user/alice/tools", "viking://agent/tools"]
+  }
+}
+```
+
+**返回字段说明**：`servers[]`、`total`，指定 `target_uri` 时返回 `root_uri`，合并查询时返回 `root_uris`。常见错误：`400 INVALID_ARGUMENT`（不支持的 `target_uri`）。
+**SDK**：Python `client.list_mcps(target_uri=...)` · TypeScript `client.listMCPs(targetUri)` · Go `client.ListMCPs(ctx, targetURI...)`
+
+### 获取 MCP Server 详情
+
+`GET /api/v1/mcps/{name}` · 权限：`USER / ADMIN`
+
+查看已注册 Server 的元数据（脱敏后的 Header/查询参数引用）以及本地已发布的全部工具定义。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | 是 | — | 已注册 Server 名称 |
+| `target_uri` | Query | `string` | 否 | 个人优先回退共享 | 显式限定 tools 根目录（不回退） |
+
+**请求示例**
+
+```bash
+curl "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "weather",
+    "root_uri": "viking://agent/tools",
+    "url": "https://mcp.example.com/mcp",
+    "headers": {
+      "Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"
+    },
+    "query_params": {},
+    "created_by": "alice",
+    "created_at": "2026-10-21T08:00:00+00:00",
+    "updated_at": "2026-10-21T08:00:00+00:00",
+    "header_names": ["Authorization"],
+    "tool_count": 1,
+    "tools": [
+      {
+        "uri": "viking://agent/tools/weather/current.json",
+        "server": "weather",
+        "address": "https://mcp.example.com/mcp",
+        "revision": "sha256-revision",
+        "input_revision": "sha256-input-revision",
+        "tool": {
+          "name": "current",
+          "description": "Get current weather",
+          "inputSchema": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"]
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+**返回字段说明**：包含 Server 字段与 `tools[]`（`uri`、`server`、`address`、`revision` 跟踪完整定义、`input_revision` 跟踪名称与 `inputSchema`，以及上游 MCP `tool`）。常见错误：`404 NOT_FOUND`、`403 PERMISSION_DENIED`。
+**SDK**：Python `client.get_mcp(name, target_uri=...)` · TypeScript `client.getMCP(name, targetUri)` · Go `client.GetMCP(ctx, name, targetURI...)`
+
+### 检查 MCP Server 状态
+
+`GET /api/v1/mcps/status?name={name}` · 权限：`USER / ADMIN`
+
+使用调用方解析后的凭据探测上游可达性与协商协议版本。连接失败时仍返回 HTTP `200`（须检查 `result.status`）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Query | `string` | 是 | — | 已注册 Server 名称 |
+| `target_uri` | Query | `string` | 否 | 个人优先回退共享 | 显式限定 tools 根目录（不回退） |
+
+**请求示例**
+
+```bash
+curl "http://localhost:1933/api/v1/mcps/status?name=weather&target_uri=viking%3A%2F%2Fagent%2Ftools" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "weather",
+    "root_uri": "viking://agent/tools",
+    "status": "running",
+    "protocol_version": "2026-07-28",
+    "tool_count": 2
+  }
+}
+```
+
+**返回字段说明**：`name`、`root_uri`、`status`（`"running"` 或 `"error"`）、`protocol_version`（正常时返回）、`error`（异常时返回错误信息）、`tool_count`。常见错误：`404 NOT_FOUND`（Server 或调用方 Privacy 条目不存在）、`403 PERMISSION_DENIED`。
+**SDK**：Python `client.get_mcp_status(name, target_uri=...)` · TypeScript `client.getMCPStatus(name, targetUri)` · Go `client.GetMCPStatus(ctx, name, targetURI...)`
+
+### 同步 MCP 工具目录
+
+`POST /api/v1/mcps/{name}/sync` · 权限：`USER / ADMIN`
+
+重新发现上游工具，仅写入新增或变更的工具定义并移除已下线工具，不自动修改已挂载的实时上下文节点，而是通过 `affected_mounts` 报告受影响挂载。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | 是 | — | 已注册 Server 名称 |
+| `target_uri` | Body | `string` | 否 | 个人优先回退共享 | 显式限定 tools 根目录（不回退） |
+| `wait` | Body | `boolean` | 否 | `false` | 是否等待工具目录索引完成（整个 JSON Body 可省略） |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/weather/sync \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"target_uri":"viking://agent/tools","wait":true}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "weather",
+    "root_uri": "viking://agent/tools",
+    "synced": true,
+    "protocol_version": "2026-07-28",
+    "tool_count": 1,
+    "changes": {
+      "added": [],
+      "changed": ["current"],
+      "unchanged": [],
+      "removed": ["forecast"]
+    },
+    "affected_mounts": [
+      {
+        "node_uri": "viking://resources/live/weather-beijing.md",
+        "tool_uri": "viking://agent/tools/weather/current.json",
+        "tool": "current",
+        "mounted_input_revision": "old-input-revision",
+        "current_input_revision": "new-input-revision",
+        "status": "REVIEW",
+        "reason": "Tool input revision changed; mounted arguments remain valid under the current input schema"
+      }
+    ]
+  }
+}
+```
+
+**返回字段说明**：`changes`（`added`、`changed`、`unchanged`、`removed`；其中 `changed` 仅按 `input_revision` 判定）与 `affected_mounts[]`，状态包括 `REVIEW`（预设参数仍满足新 schema）、`INVALID`（参数不再满足新 schema）或 `REMOVED`（上游已删除该工具）。常见错误：`404 NOT_FOUND`、`403 PERMISSION_DENIED`、`503 UNAVAILABLE`。
+**SDK**：Python `client.sync_mcp(name, target_uri=..., wait=...)` · TypeScript `client.syncMCP(name, options)` · Go `client.SyncMCP(ctx, name, opts...)`
+
+### 删除 MCP Server
+
+`DELETE /api/v1/mcps/{name}` · 权限：`USER / ADMIN`
+
+从目标空间删除 Server 注册记录及工具目录。不会删除调用方 Privacy 凭据或已挂载的实时上下文节点（建议先卸载挂载节点）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | 是 | — | 已注册 Server 名称 |
+| `target_uri` | Query | `string` | 否 | 个人优先回退共享 | 显式限定删除空间（不回退） |
+
+**请求示例**
+
+```bash
+curl -X DELETE "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "weather",
+    "root_uri": "viking://agent/tools",
+    "removed": true
+  }
+}
+```
+
+**返回字段说明**：`name`、`root_uri`、`removed`。常见错误：`404 NOT_FOUND`、`403 PERMISSION_DENIED`。
+**SDK**：Python `client.remove_mcp(name, target_uri=...)` · TypeScript `client.removeMCP(name, targetUri)` · Go `client.RemoveMCP(ctx, name, targetURI...)`
+
+## 工具发现与调用
+
+### 语义检索 MCP 工具
+
+`POST /api/v1/mcps/find` · 权限：`USER / ADMIN`
+
+在个人与/或共享空间中语义检索已注册工具，返回包含完整 `inputSchema` 的上游 MCP 工具定义。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `query` | Body | `string` | 是 | — | 非空自然语言检索词 |
+| `limit` | Body | `integer` | 否 | `10` | 最大返回工具数（`1`–`100`） |
+| `target_uri` | Body | `string` | 否 | 双空间 | 限定为 `"viking://~/tools"` 或 `"viking://agent/tools"` |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/find \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"query":"查询城市实时天气","limit":5}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "tools": [
+      {
+        "uri": "viking://agent/tools/weather/current.json",
+        "server": "weather",
+        "name": "current",
+        "description": "Get current weather",
+        "revision": "sha256-revision",
+        "input_revision": "sha256-input-revision",
+        "score": 0.87,
+        "tool": {
+          "name": "current",
+          "description": "Get current weather",
+          "inputSchema": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"]
+          }
+        }
+      }
+    ],
+    "total": 1,
+    "root_uris": ["viking://user/alice/tools", "viking://agent/tools"]
+  }
+}
+```
+
+**返回字段说明**：`tools[]`（含 `uri`、`server`、`name`、`description`、`revision`、`input_revision`、`score` 及带 `inputSchema` 的完整上游 `tool`）、`total`，以及 `root_uri` 或 `root_uris`。常见错误：`400 INVALID_ARGUMENT`（空查询或 `limit` 越界）。
+**SDK**：Python `client.find_mcp_tools(query, limit=..., target_uri=...)` · TypeScript `client.findMCPTools(query, limit, targetUri)` · Go `client.FindMCPTools(ctx, query, limit, targetURI...)`
+
+### 调用 MCP 工具
+
+`POST /api/v1/mcps/invoke` · 权限：`USER / ADMIN`
+
+按已注册工具的 `inputSchema` 校验参数、注入调用方凭据并直连上游执行（不自动重试）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `uri` | Body | `string` | 是 | — | 已注册工具 URI（`viking://.../tools/<server>/<tool>.json`） |
+| `arguments` | Body | `object` | 否 | `{}` | 符合工具 `inputSchema` 的调用参数 |
+| `timeout_seconds` | Body | `number` | 否 | `60` | 单次上游工具调用超时（有限正数 `> 0`） |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/invoke \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"uri":"viking://agent/tools/weather/current.json","arguments":{"city":"Beijing"},"timeout_seconds":120}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "content": [{"type": "text", "text": "Beijing: 18 C, clear"}],
+    "isError": false
+  }
+}
+```
+
+**返回字段说明**：原样保留上游 MCP `CallToolResult`（`content`、可选 `structuredContent`、`isError`）。HTTP `200` 时仍须检查 `result.isError`。调用不自动重试；遇到 `503 UNAVAILABLE` 或超时，切勿假定有副作用的操作未执行。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`503 UNAVAILABLE`。
+**SDK**：Python `client.invoke_mcp_tool(uri, arguments=..., timeout_seconds=...)` · TypeScript `client.invokeMCPTool(uri, arguments, timeoutSeconds)` · Go `client.InvokeMCPTool(ctx, toolURI, arguments, timeoutSeconds...)`
+
+## 实时上下文挂载
+
+### 挂载实时上下文节点
+
+`POST /api/v1/mcps/mount` · 权限：`USER / ADMIN`
+
+创建或替换一个绑定到已注册 MCP 工具的 `.md` 实时上下文节点，并自动写入检索标签 `node_type=live_context`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `tool_uri` | Body | `string` | 是 | — | 已注册工具 URI |
+| `node_uri` | Body | `string` | 是 | — | 以 `.md` 结尾的目标规范 URI |
+| `title` | Body | `string` | 是 | — | 非空节点标题 |
+| `description` | Body | `string \| null` | 否 | `null` | 可选节点说明 |
+| `timeout_seconds` | Body | `integer` | 否 | `60` | 实时读取单次调用超时（正整数 `> 0`） |
+| `arguments` | Body | `object` | 否 | `{}` | 按 `inputSchema` 校验的预设参数 |
+| `tags` | Body | `string[] \| null` | 否 | `null` | 检索标签（`k=v`）；省略或传 `[]` 保留原标签；始终写入 `node_type=live_context` |
+| `wait` | Body | `boolean` | 否 | `false` | 是否等待节点索引完成 |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/mount \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"tool_uri":"viking://agent/tools/weather/current.json","node_uri":"viking://resources/live/weather-beijing.md","title":"北京实时天气","description":"查询北京当前天气","arguments":{"city":"Beijing"},"tags":["source=mcp"],"wait":true}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "node_uri": "viking://resources/live/weather-beijing.md",
+    "mcp": "weather",
+    "tool": "current",
+    "tool_uri": "viking://agent/tools/weather/current.json",
+    "input_revision": "sha256-input-revision",
+    "title": "北京实时天气",
+    "description": "查询北京当前天气",
+    "timeout_seconds": 60,
+    "arguments": {"city": "Beijing"},
+    "created_at": "2026-10-21T08:30:00+00:00",
+    "mounted": true
+  }
+}
+```
+
+**返回字段说明**：返回挂载记录字段及 `mounted: true`（因向量索引可能异步完成，本接口不返回 `tags`，请通过 `GET /api/v1/mcps/mounts` 查询当前索引标签）。常见错误：`400 INVALID_ARGUMENT`（非 `.md` URI、参数不符 schema）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
+**SDK**：Python `client.mount_mcp_tool(tool_uri, node_uri, title, ...)` · TypeScript `client.mountMCPTool(toolUri, nodeUri, title, options)` · Go `client.MountMCPTool(ctx, toolURI, nodeURI, title, opts)`
+
+### 批量挂载实时上下文节点
+
+`POST /api/v1/mcps/batch-mount` · 权限：`USER / ADMIN`
+
+按请求顺序校验并创建/替换多个 `.md` 实时上下文节点；单项校验或权限失败时跳过该项并继续处理其余节点。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `mounts` | Body | `object[]` | 是 | — | 非空数组，每项须为不重复 `node_uri` 的挂载对象（字段同 `POST /api/v1/mcps/mount`，不含 `wait`） |
+| `wait` | Body | `boolean` | 否 | `false` | 是否等待挂载节点索引完成 |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/batch-mount \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"mounts":[{"tool_uri":"viking://agent/tools/weather/current.json","node_uri":"viking://resources/live/weather-beijing.md","title":"北京实时天气","arguments":{"city":"Beijing"}}],"wait":true}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "mounts": [
+      {
+        "node_uri": "viking://resources/live/weather-beijing.md",
+        "mcp": "weather",
+        "tool": "current",
+        "tool_uri": "viking://agent/tools/weather/current.json",
+        "input_revision": "sha256-input-revision",
+        "title": "北京实时天气",
+        "description": null,
+        "timeout_seconds": 60,
+        "arguments": {"city": "Beijing"},
+        "created_at": "2026-10-21T08:30:00+00:00",
+        "mounted": true
+      }
+    ],
+    "total": 1,
+    "succeeded": ["viking://resources/live/weather-beijing.md"],
+    "failed": [],
+    "not_attempted": []
+  }
+}
+```
+
+**返回字段说明**：`mounts[]`、`total`、`succeeded[]`、`failed[]`（含 `node_uri`、`code`、`message`、`applied`）、`not_attempted[]`。HTTP `200` 时须检查 `failed`。空批次或重复 `node_uri` 直接报 `400 INVALID_ARGUMENT`；挂载记录持久化不可恢复失败时中止整批并返回 `500 PROCESSING_ERROR`（`reconciliation_required: true`）。
+**SDK**：Python `client.batch_mount_mcp_tools(mounts, wait=...)` · TypeScript `client.batchMountMCPTools(mounts, options)` · Go `client.BatchMountMCPTools(ctx, mounts, opts...)`
+
+### 查询实时上下文挂载
+
+`GET /api/v1/mcps/mounts` · 权限：`USER / ADMIN`
+
+列出当前可读的实时上下文挂载，并基于本地已同步工具定义计算兼容性状态（不连接上游 MCP Server）。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `mcp` | Query | `string` | 否 | 全部 Server | 按 Server 名称过滤（未传 `target_uri` 时个人优先回退共享） |
+| `tool` | Query | `string` | 否 | 全部工具 | 按工具名过滤（可独立于 `mcp` 使用） |
+| `target_uri` | Query | `string` | 否 | 双空间 | 限定为 `"viking://~/tools"` 或 `"viking://agent/tools"` |
+| `status` | Query | `string` | 否 | 全部状态 | 逗号分隔状态值（不区分大小写）：`VALID`、`REVIEW`、`INVALID`、`REMOVED`、`UNKNOWN` |
+
+**请求示例**
+
+```bash
+curl "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&status=VALID,REVIEW" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "mounts": [
+      {
+        "node_uri": "viking://resources/live/weather-beijing.md",
+        "mcp": "weather",
+        "tool": "current",
+        "tool_uri": "viking://agent/tools/weather/current.json",
+        "input_revision": "sha256-input-revision",
+        "arguments": {"city": "Beijing"},
+        "title": "北京实时天气",
+        "description": "查询北京当前天气",
+        "timeout_seconds": 60,
+        "tags": ["source=mcp", "node_type=live_context"],
+        "created_at": "2026-10-21T08:30:00+00:00",
+        "status": "VALID",
+        "reason": "Tool input revision matches the mounted definition"
+      }
+    ],
+    "total": 1,
+    "matched_total": 1,
+    "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0},
+    "root_uri": "viking://agent/tools"
+  }
+}
+```
+
+**返回字段说明**：`mounts[]`（含本地计算的 `status`/`reason` 及向量索引中的 `tags`）、`total`（返回数）、`matched_total`（按 `status` 过滤前的可读总数）、`counts`（各状态统计，不受 `status` 过滤影响），以及 `root_uri` 或 `root_uris`。常见错误：`400 INVALID_ARGUMENT`（非法状态值或工具名）、`404 NOT_FOUND`（指定 `mcp` 未注册）。
+**SDK**：Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=..., status=...)` · TypeScript `client.listMCPMounts(mcp, tool, options)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)`
+
+### 卸载实时上下文节点
+
+`DELETE /api/v1/mcps/mount?node_uri={node_uri}` · 权限：`USER / ADMIN`
+
+移除单条实时上下文挂载记录并删除对应的 Markdown 节点。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `node_uri` | Query | `string` | 是 | — | 已挂载 `.md` 节点的规范 URI（URL 编码） |
+| `wait` | Query | `boolean` | 否 | `false` | 是否等待索引删除完成 |
+
+**请求示例**
+
+```bash
+curl -X DELETE "http://localhost:1933/api/v1/mcps/mount?node_uri=viking%3A%2F%2Fresources%2Flive%2Fweather-beijing.md&wait=true" \
+  -H "X-API-Key: your-key"
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "node_uri": "viking://resources/live/weather-beijing.md",
+    "mcp": "weather",
+    "tool": "current",
+    "tool_uri": "viking://agent/tools/weather/current.json",
+    "unmounted": true
+  }
+}
+```
+
+**返回字段说明**：`node_uri`、`mcp`、`tool`、`tool_uri`、`unmounted: true`。常见错误：`404 NOT_FOUND`、`403 PERMISSION_DENIED`、`500 PROCESSING_ERROR`（回滚失败，含 `reconciliation_required: true`）。
+**SDK**：Python `client.unmount_mcp_tool(node_uri, wait=...)` · TypeScript `client.unmountMCPTool(nodeUri, options)` · Go `client.UnmountMCPTool(ctx, nodeURI, opts...)`
+
+### 批量卸载实时上下文节点
+
+`POST /api/v1/mcps/batch-unmount` · 权限：`USER / ADMIN`
+
+按请求顺序批量删除多个实时上下文挂载记录及其 Markdown 节点；缺失挂载或权限拒绝按项记录在 `failed` 中，其余节点继续执行。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|---|
+| `node_uris` | Body | `string[]` | 是 | — | 非空、不重复的已挂载 `.md` 节点 URI 列表 |
+| `wait` | Body | `boolean` | 否 | `false` | 是否等待索引删除完成 |
+
+**请求示例**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: your-key" \
+  -d '{"node_uris":["viking://resources/live/weather-beijing.md"],"wait":true}'
+```
+
+**返回示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "unmounts": [
+      {
+        "node_uri": "viking://resources/live/weather-beijing.md",
+        "mcp": "weather",
+        "tool": "current",
+        "tool_uri": "viking://agent/tools/weather/current.json",
+        "unmounted": true
+      }
+    ],
+    "total": 1,
+    "succeeded": ["viking://resources/live/weather-beijing.md"],
+    "failed": [],
+    "not_attempted": []
+  }
+}
+```
+
+**返回字段说明**：`unmounts[]`、`total`、`succeeded[]`、`failed[]`（`node_uri`、`code`、`message`、`applied`）、`not_attempted[]`。空列表或重复 `node_uris` 直接返回 `400 INVALID_ARGUMENT`；持久化失败时中止整批并返回 `500 PROCESSING_ERROR`（`reconciliation_required: true`）。
+**SDK**：Python `client.batch_unmount_mcp_tools(node_uris, wait=...)` · TypeScript `client.batchUnmountMCPTools(nodeUris, options)` · Go `client.BatchUnmountMCPTools(ctx, nodeURIs, opts...)`
 
 ## 常见错误
 
 | 错误码 | 常见原因 |
-|--------|----------|
+|---|---|
 | `INVALID_ARGUMENT` | 名称/URL/URI 非法、节点非 `.md`、参数不符合 schema、空批次或批量 URI 重复 |
 | `ALREADY_EXISTS` / `CONFLICT` | 同空间重名 Server，或重新注册提交了已轮换凭据字段的历史值 |
 | `NOT_FOUND` | Server、工具、挂载或调用方 Privacy 凭据目标/字段不存在 |
 | `PERMISSION_DENIED` | 目录/工具 ACL 拒绝，或引用了他人 Privacy |
 | `UNAVAILABLE` | 上游连接、协议协商或工具调用失败/超时（不自动重试） |
-| `PROCESSING_ERROR` | 实时读取命中非只读工具、上游返回 `isError=true` 或批量挂载记录持久化失败 |
+| `PROCESSING_ERROR` | 实时读取命中非只读工具、上游返回 `isError=true` 或挂载记录持久化失败 |
 
 ## 相关文档
 
 - [实时上下文接入与编排](../../guides/features/live-context.md)
 - [MCP 客户端集成](../../guides/agents/mcp.md)
-- [管理、Privacy 与 ACL API](privacy.md)
+- [Privacy API](privacy.md)
 - [资源与内容 API](content.md)
 - [HTTP API 与 SDK 约定](overview.md)

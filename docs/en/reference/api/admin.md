@@ -1,25 +1,25 @@
 ---
-description: HTTP API reference for multi-tenant accounts, users, groups, frozen files, runtime configuration, memory templates, and metric inventory.
+description: HTTP API reference for multi-tenant accounts, users, groups, frozen files, runtime configuration, memory templates, server restart, and metric inventory.
 ---
 
 # Admin API
 
-Manage accounts, users, groups, frozen file lists, runtime configuration, account memory templates, server restart, and offline metric inventory.
+Manage multi-tenant accounts, users, groups, frozen file rules, runtime configuration, account memory templates, server restart, and offline metric inventory.
 
-- **Authentication**: Available in both `api_key` and `trusted` modes. In `api_key` mode, the caller's role is derived from the API key. In `trusted` mode, presenting `server.root_api_key` to `/api/v1/admin/*` authorizes as `ROOT`; omit identity headers or ensure they match the URL target.
-- **Conventions**: Unless noted otherwise, endpoints return the standard JSON envelope documented in [HTTP API & SDK Conventions](overview.md). For CLI usage (`ov --sudo admin ...`), see the [CLI Reference](../cli/ov.md).
+- **Authentication**: Available in both `api_key` and `trusted` modes. In `api_key` mode, the caller's role is derived from the presented API key. In `trusted` mode, presenting `server.root_api_key` to `/api/v1/admin/*` authorizes as `ROOT`; omit identity headers or ensure they match the URL target.
+- **Conventions**: Unless noted otherwise, endpoints return the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). For CLI commands, see the [CLI Reference](../cli/ov.md).
 
 ## Roles & Permissions
 
 | Role | Scope |
-|------|-------|
+|---|---|
 | `ROOT` | System administrator (`server.root_api_key`) with full access across all accounts |
 | `ADMIN` | Account administrator; manages resources and non-`GLOBAL` users within its own account |
 | `USER` | Regular user; manages own settings and own personal API key |
 | `GLOBAL` | Account-scoped data-plane identity (typically for agents); creation-only, managed exclusively by `ROOT`, observable in listings by other roles |
 
 | Capability | ROOT | ADMIN (own account) | USER | GLOBAL |
-|------------|------|---------------------|------|--------|
+|---|---|---|---|---|
 | Create, list, get, delete accounts | Yes | No | No | No |
 | Register/remove users, manage groups & frozen files | Yes | Yes (non-GLOBAL) | No | No |
 | List users / observe GLOBAL existence | Yes | Yes | Yes (own account) | Self only |
@@ -32,45 +32,35 @@ Manage accounts, users, groups, frozen file lists, runtime configuration, accoun
 
 ## Accounts
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `POST` | `/api/v1/admin/accounts` | `ROOT` | Create an account and its first admin user |
-| `GET` | `/api/v1/admin/accounts` | `ROOT` | List accounts in creation order (`name`, `query`, `limit`, `page`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}` | `ROOT` | Credential-free O(1) existence and metadata lookup (`404` if absent) |
-| `DELETE` | `/api/v1/admin/accounts/{account_id}` | `ROOT` | Revoke account immediately and enqueue durable cleanup (`202 Accepted`) |
+### Create Account
 
-**Create body (`POST /api/v1/admin/accounts`)**:
-- `account_id` (string, required): Unique account ID (at most 255 UTF-8 bytes on file-backed stores).
-- `admin_user_id` (string, required): First `admin` user ID (at most 255 characters).
-- `seed` (string, optional): Deterministic API key seed (`sha256(user_id + "\0" + seed)`). Omit for random keys; unused in `trusted` mode, where `user_key` is omitted from the response.
-- `user_config` (object, optional): Initial settings for the first admin (`add_targets`, `memory_policy`, `privacy`, `ttl`).
-- `settings` (object, optional): Initial account runtime configuration (`ROOT`-only). Create-only `vectordb` and `embedding` identity fields can only be set here; validated before creating storage so failures leave no partial state.
+`POST /api/v1/admin/accounts` · Auth: `ROOT`
 
-**List query parameters (`GET /api/v1/admin/accounts`)**: `name` (`*`/`?` wildcard), `query` (case-insensitive substring), `limit` (`>= 1`), `page` (`>= 1`, requires `limit`).
+Create a new account workspace and its first `admin` user. Initial `settings` are validated before storage is created so failures leave no partial state.
 
-**Deletion contract (`DELETE /api/v1/admin/accounts/{account_id}`)**:
-- Irreversible. Immediately fences the account (rejecting its keys and requests) and returns `202` with `{"account_id", "status": "deleting", "task_id"}`.
-- Poll `GET /api/v1/tasks/{task_id}` as `ROOT` (`pending` -> `running` -> `completed` | `failed`). Repeated delete calls during cleanup return the same task; calling after `failed` creates a retry task. Accounts cannot be recreated until `completed`; remote vector indexes may briefly lag after completion.
+**Parameters**
 
-**HTTP API**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Body | string | Yes | - | Unique account ID (`<= 255` UTF-8 bytes on file-backed stores) |
+| `admin_user_id` | Body | string | Yes | - | First `admin` user ID (`<= 255` chars) |
+| `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); omit for random key; unused in `trusted` mode |
+| `user_config` | Body | object | No | `null` | Initial settings for the first admin (`add_targets`, `memory_policy`, `privacy`, `ttl`, `team_compile_status`) |
+| `settings` | Body | object | No | `null` | Initial account runtime configuration (`ROOT`-only); create-only `vectordb` and `embedding` model identity fields can only be set here |
+
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/admin/accounts \
   -H "Content-Type: application/json" \
   -H "X-API-Key: <root-key>" \
-  -d '{"account_id": "acme", "admin_user_id": "alice"}'
-
-curl -X GET "http://localhost:1933/api/v1/admin/accounts?name=*acme*&limit=50&page=1" \
-  -H "X-API-Key: <root-key>"
-
-curl -X GET http://localhost:1933/api/v1/admin/accounts/acme \
-  -H "X-API-Key: <root-key>"
-
-curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme \
-  -H "X-API-Key: <root-key>"
+  -d '{
+    "account_id": "acme",
+    "admin_user_id": "alice"
+  }'
 ```
 
-Create response (`user_key` omitted in `trusted` mode):
+**Response**
 
 ```json
 {
@@ -83,7 +73,76 @@ Create response (`user_key` omitted in `trusted` mode):
 }
 ```
 
-Single-account lookup response (`task_id` included only when `status` is `"deleting"`; never returns credentials):
+**Response fields**: `account_id`, `admin_user_id`, and `user_key` (omitted in `trusted` mode). Returns `409 ALREADY_EXISTS` on duplicate `account_id`, `400 INVALID_ARGUMENT` on invalid IDs or settings.
+**SDK**: Python `admin_create_account` · TypeScript `adminCreateAccount` · Go `AdminCreateAccount`, `AdminCreateAccountWithOptions` (create-time `settings` is HTTP-only)
+
+### List Accounts
+
+`GET /api/v1/admin/accounts` · Auth: `ROOT`
+
+List registered accounts in creation order with optional wildcard/substring filtering and pagination.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Query | string | No | `null` | Wildcard filter (`*` and `?`) on `account_id` |
+| `query` | Query | string | No | `null` | Case-insensitive substring match on `account_id` |
+| `limit` | Query | integer | No | `null` | Page size (`>= 1`); omit to return all matches |
+| `page` | Query | integer | No | `1` | 1-based page number (requires `limit`) |
+
+**Request**
+
+```bash
+curl -X GET "http://localhost:1933/api/v1/admin/accounts?name=*acme*&limit=50&page=1" \
+  -H "X-API-Key: <root-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": [
+    {
+      "account_id": "default",
+      "created_at": "2026-02-12T10:00:00Z",
+      "user_count": 1,
+      "status": "active"
+    },
+    {
+      "account_id": "acme",
+      "created_at": "2026-02-13T08:00:00Z",
+      "user_count": 2,
+      "status": "active"
+    }
+  ]
+}
+```
+
+**Response fields**: Array of account summaries (`account_id`, `created_at`, `user_count`, `status`: `"active"` or `"deleting"`, plus `task_id` while deleting). Never returns credentials.
+**SDK**: Python `admin_list_accounts` · TypeScript `adminListAccounts` · Go `AdminListAccounts`, `AdminListAccountsWithOptions`
+
+### Get Account
+
+`GET /api/v1/admin/accounts/{account_id}` · Auth: `ROOT`
+
+O(1) credential-free existence and metadata lookup for a single account.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID to inspect |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme \
+  -H "X-API-Key: <root-key>"
+```
+
+**Response**
 
 ```json
 {
@@ -97,58 +156,75 @@ Single-account lookup response (`task_id` included only when `status` is `"delet
 }
 ```
 
-**SDK methods** (create-time `settings` is HTTP-only):
-- Python: `admin_create_account`, `admin_list_accounts`, `admin_delete_account`
-- TypeScript: `adminCreateAccount`, `adminListAccounts`, `adminGetAccount`, `adminDeleteAccount`
-- Go: `AdminCreateAccount`, `AdminCreateAccountWithOptions`, `AdminListAccounts`, `AdminDeleteAccount`
+**Response fields**: `account_id`, `created_at`, `user_count`, `status` (`"active"` | `"deleting"`), plus `task_id` only when `status` is `"deleting"`. Never returns `api_key`, `user_key`, `key_prefix`, or `seed`. Returns `404 NOT_FOUND` if absent.
+**SDK**: Python `admin_get_account` · TypeScript `adminGetAccount` · Go `AdminGetAccount`
 
-## Users & User Settings
+### Delete Account
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `POST` | `/api/v1/admin/accounts/{account_id}/users` | `ROOT`, `ADMIN` | Register a user (`user_id`, `role`, optional `seed`, `user_config`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/users` | `ROOT`, `ADMIN`, `USER` | List active users (`name`, `role`, `query`, `limit`, `page`, `include_credentials`, `include_summary`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | `ROOT`, `ADMIN` | Credential-free O(1) lookup returning `{"user_id", "role"}` (`404` if absent) |
-| `DELETE` | `/api/v1/admin/accounts/{account_id}/users/{user_id}` | `ROOT`, `ADMIN` | Revoke key immediately and enqueue durable cleanup (`202 Accepted`) |
-| `PUT` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/role` | `ROOT`, `ADMIN` | Change role between `"user"` and `"admin"` (`{"role": "..."}`) |
-| `POST` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/key` | `ROOT`, `ADMIN`, `USER` (self) | Rotate API key (optional `{"seed": "..."}`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | `ROOT`, `ADMIN`, `USER` (self) | Read effective `add_targets`, `memory_policy`, `privacy`, and explicit `ttl` |
-| `PATCH` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/settings` | `ROOT`, `ADMIN`, `USER` (self) | Three-state sparse update of user settings |
-| `GET` | `/api/v1/user-settings/add-locations` | Authenticated user | **Deprecated**: read own `add_targets` |
-| `PATCH` | `/api/v1/user-settings/add-locations` | Authenticated user | **Deprecated**: update own `add_targets` |
-| `DELETE` | `/api/v1/user-settings/add-locations` | Authenticated user | **Deprecated**: clear own `add_targets` override |
+`DELETE /api/v1/admin/accounts/{account_id}` · Auth: `ROOT`
 
-**User lifecycle rules**:
-- `role` on registration defaults to `"user"`; `"admin"` is allowed for `ROOT`/`ADMIN`; `"global"` is `ROOT`-only; `"root"` cannot be minted. `GLOBAL` roles cannot be promoted or demoted—delete and recreate instead.
-- `PUT .../role` accepts case-insensitive `"user"` or `"admin"` and stores/returns lowercase.
-- `DELETE .../users/{user_id}` cannot delete an account's last `admin`. Deleting users are omitted from `GET .../users` immediately.
-- `POST .../key` immediately invalidates the previous key (unless reusing the same `seed`). `USER` self-rotation requires personal API key auth (not OAuth/OIDC/LDAP/trusted). In `trusted` mode, returns `412 FAILED_PRECONDITION` for `ROOT`/`ADMIN` and `403 PERMISSION_DENIED` for `USER`.
+Irreversibly revoke an account (fencing all its keys and requests immediately) and enqueue a durable cleanup task for its users, vectors, grants, and storage. Returns HTTP `202 Accepted`.
 
-**Credential visibility & summary (`GET .../users`)**:
-- `include_credentials` (bool, default `true`): `ROOT` receives plaintext `api_key`; `ADMIN` receives own plaintext `api_key`, masked `key_prefix` (last 4 secret chars) for others, and only `api_key_available` for `GLOBAL`; `USER` (personal key auth only) receives own key only. Set `include_credentials=false` to return `{user_id, role, api_key_available}` (no keys/prefixes; `USER` sees availability only on its own row). `trusted` mode omits credentials.
-- `include_summary=true` wraps the result in `{"users", "total", "account_total", "manager_count", "key_count"}` (`key_count` omitted for `USER`).
+**Parameters**
 
-**User settings schema (`GET`/`PATCH .../users/{user_id}/settings`)**:
-- `add_targets`: Sparse update (`null` restores `server.user_config_defaults.add_targets`; `add_targets: null` clears all overrides). `resource_uri` must be under `viking://resources`, `viking://~/resources`, or `viking://~/peers/{peer_id}/resources`; `skill_uri` must be `viking://~/skills` or `viking://agent/skills`.
-- `memory_policy`: Controls `memory_types` (`experiences` expands to `cases`, `trajectories`, `experiences`). Send `{"memory_policy": null}` to clear override and inherit defaults; `{}` is an explicit policy.
-- `ttl`: Returns explicit user TTL overrides only.
-- `privacy`: `mode` (`off` | `registered` | `auto` | `auto_strict`, default `off`), `restore` (bool, default `true`), `custom_rules` (unique `id` + `prefix`/`min_length` or Rust `regex`, default `[]`), `never_mask` (exact strings, default `[]`). Arrays replace wholesale; `{"privacy": null}` clears overrides.
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID to delete |
 
-**HTTP API**
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme \
+  -H "X-API-Key: <root-key>"
+```
+
+**Response** (`202 Accepted`)
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "status": "deleting",
+    "task_id": "550e8400-e29b-41d4-a716-446655440000"
+  }
+}
+```
+
+**Response fields**: `account_id`, `status` (`"deleting"`), and `task_id`. Poll `GET /api/v1/tasks/{task_id}` as `ROOT` until `completed` or `failed`. Repeated calls during cleanup return the same task; calling after `failed` creates a retry task. The account cannot be recreated until `completed`; remote vector indexes may briefly lag after completion.
+**SDK**: Python `admin_delete_account` · TypeScript `adminDeleteAccount` · Go `AdminDeleteAccount`
+
+## Users
+
+### Register User
+
+`POST /api/v1/admin/accounts/{account_id}/users` · Auth: `ROOT`, `ADMIN`
+
+Register a new user in an account, initialize its personal directory, and optionally persist initial user settings.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Target account ID (`ADMIN` limited to own account) |
+| `user_id` | Body | string | Yes | - | Unique user ID within the account (`<= 255` chars) |
+| `role` | Body | string | No | `"user"` | `"user"` or `"admin"` (`ROOT`/`ADMIN`); `"global"` is `ROOT`-only; `"root"` is rejected |
+| `seed` | Body | string | No | `null` | Deterministic API key seed (`sha256(user_id + "\0" + seed)`); unused in `trusted` mode |
+| `user_config` | Body | object | No | `null` | Initial settings (`add_targets`, `memory_policy`, `privacy`, `ttl`, `team_compile_status`) |
+
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users \
   -H "Content-Type: application/json" \
   -H "X-API-Key: <root-or-admin-key>" \
-  -d '{"user_id": "bob", "role": "user"}'
-
-curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: <root-or-admin-key>" \
-  -d '{"add_targets": {"resource_uri": "viking://~/resources/project-a"}, "privacy": {"mode": "auto"}}'
+  -d '{
+    "user_id": "bob",
+    "role": "user"
+  }'
 ```
 
-Register response:
+**Response**
 
 ```json
 {
@@ -161,28 +237,575 @@ Register response:
 }
 ```
 
-**SDK methods**:
-- Python: `admin_register_user`, `admin_list_users`, `admin_remove_user`, `admin_set_role`, `admin_regenerate_key`
-- TypeScript: `adminRegisterUser`, `adminListUsers`, `adminGetUser`, `adminRemoveUser`, `adminSetRole`, `adminRegenerateKey`
-- Go: `AdminRegisterUser`, `AdminRegisterUserWithOptions`, `AdminListUsers`, `AdminRemoveUser`, `AdminSetRole`, `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions`
+**Response fields**: `account_id`, `user_id`, and `user_key` (omitted in `trusted` mode). Returns `403 PERMISSION_DENIED` if non-`ROOT` targets another account or `"global"`, `409 ALREADY_EXISTS` on duplicate `user_id`.
+**SDK**: Python `admin_register_user` · TypeScript `adminRegisterUser` · Go `AdminRegisterUser`, `AdminRegisterUserWithOptions`
+
+### List Users
+
+`GET /api/v1/admin/accounts/{account_id}/users` · Auth: `ROOT`, `ADMIN`, `USER`
+
+List active users in an account in creation order. Users undergoing deletion are omitted immediately.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN`/`USER` limited to own account) |
+| `name` | Query | string | No | `null` | Wildcard filter (`*` and `?`) on `user_id` |
+| `role` | Query | string | No | `null` | Exact role filter (`user`, `admin`, `global`) |
+| `query` | Query | string | No | `null` | Trimmed, case-insensitive substring match on `user_id` |
+| `limit` | Query | integer | No | `null` | Page size (`>= 1`); omit to return all matches |
+| `page` | Query | integer | No | `1` | 1-based page number (requires `limit`) |
+| `include_credentials` | Query | boolean | No | `true` | `true`: role-scoped key/prefix exposure; `false`: return `api_key_available` without keys or prefixes |
+| `include_summary` | Query | boolean | No | `false` | `true`: wrap result in `{users, total, account_total, manager_count, key_count}` |
+
+**Request**
+
+```bash
+curl -X GET "http://localhost:1933/api/v1/admin/accounts/acme/users?role=admin&limit=50&page=1" \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": [
+    {
+      "user_id": "alice",
+      "role": "admin",
+      "api_key": "acme:alice:7f3a9c1e..."
+    }
+  ]
+}
+```
+
+**Response fields**: Default returns a user array (`user_id`, `role`, and role-scoped credentials). With `include_credentials=true`, `ROOT` receives plaintext `api_key`; `ADMIN` receives own plaintext `api_key`, masked `key_prefix` (last 4 secret chars) for others, and only `api_key_available` for `GLOBAL`; `USER` (personal API key auth only) receives own key only; `trusted` mode omits credentials. With `include_credentials=false`, returns `{user_id, role, api_key_available}` (`USER` sees availability only on its own row). With `include_summary=true`, returns `{users, total, account_total, manager_count, key_count}` (`key_count` omitted for `USER`).
+**SDK**: Python `admin_list_users` · TypeScript `adminListUsers` · Go `AdminListUsers`, `AdminListUsersWithOptions`
+
+### Get User
+
+`GET /api/v1/admin/accounts/{account_id}/users/{user_id}` · Auth: `ROOT`, `ADMIN`
+
+O(1) credential-free membership lookup for a single user.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `user_id` | Path | string | Yes | - | User ID to inspect |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/alice \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "user_id": "alice",
+    "role": "admin"
+  }
+}
+```
+
+**Response fields**: `user_id` and `role` only (never returns `api_key` or `key_prefix`). Returns `404 NOT_FOUND` if absent, `403 PERMISSION_DENIED` on cross-account `ADMIN` access.
+**SDK**: Python `admin_get_user` · TypeScript `adminGetUser` · Go `AdminGetUser`
+
+### Remove User
+
+`DELETE /api/v1/admin/accounts/{account_id}/users/{user_id}` · Auth: `ROOT`, `ADMIN`
+
+Immediately revoke a user's API key, hide the user from `List Users`, and enqueue durable asynchronous cleanup of owned data, frozen rules, group memberships, and compile records. Returns HTTP `202 Accepted`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `user_id` | Path | string | Yes | - | User ID to remove (only `ROOT` may remove `GLOBAL`) |
+
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme/users/bob \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response** (`202 Accepted`)
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "user_id": "bob",
+    "status": "deleting",
+    "task_id": "660f9511-f3ac-52e5-b827-557766551111"
+  }
+}
+```
+
+**Response fields**: `account_id`, `user_id`, `status` (`"deleting"`), and `task_id`. Poll `GET /api/v1/tasks/{task_id}` until `completed` or `failed`. Cannot delete an account's last `admin` user.
+**SDK**: Python `admin_remove_user` · TypeScript `adminRemoveUser` · Go `AdminRemoveUser`
+
+### Set User Role
+
+`PUT /api/v1/admin/accounts/{account_id}/users/{user_id}/role` · Auth: `ROOT`, `ADMIN`
+
+Promote or demote a user between `"user"` and `"admin"`. `GLOBAL` identities cannot participate in role changes; delete and recreate instead.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `user_id` | Path | string | Yes | - | Target user ID |
+| `role` | Body | string | Yes | - | `"user"` or `"admin"` (case-insensitive; stored and returned lowercase) |
+
+**Request**
+
+```bash
+curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/users/bob/role \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{"role": "admin"}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "user_id": "bob",
+    "role": "admin"
+  }
+}
+```
+
+**Response fields**: `account_id`, `user_id`, and lowercase `role`. Returns `400 INVALID_ARGUMENT` for invalid roles or `GLOBAL` targets, `403 PERMISSION_DENIED` if non-`ROOT` targets a `GLOBAL` user or another account.
+**SDK**: Python `admin_set_role` · TypeScript `adminSetRole` · Go `AdminSetRole`
+
+### Rotate User API Key
+
+`POST /api/v1/admin/accounts/{account_id}/users/{user_id}/key` · Auth: `ROOT`, `ADMIN`, `USER` (self)
+
+Generate and store a new API key for a user, immediately invalidating the previous key (unless reusing the same `seed`).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN`/`USER` limited to own account) |
+| `user_id` | Path | string | Yes | - | Target user ID (`USER` limited to self; `GLOBAL` is `ROOT`-only) |
+| `seed` | Body | string | No | `null` | Optional deterministic seed (`sha256(user_id + "\0" + seed)`); omit for random key |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users/bob/key \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "user_key": "e82d4e0f..."
+  }
+}
+```
+
+**Response fields**: `user_key` newly issued API key. `USER` self-rotation requires personal API key auth (OAuth/OIDC/LDAP/trusted are rejected with `403 PERMISSION_DENIED`). In `trusted` mode, returns `412 FAILED_PRECONDITION` for `ROOT`/`ADMIN` and `403 PERMISSION_DENIED` for `USER`.
+**SDK**: Python `admin_regenerate_key` · TypeScript `adminRegenerateKey` · Go `AdminRegenerateKey`, `AdminRegenerateKeyWithOptions`
+
+### Get User Settings
+
+`GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · Auth: `ROOT`, `ADMIN`, `USER` (self)
+
+Read a user's effective `add_targets`, expanded `memory_policy`, effective `privacy`, `team_compile_status`, and explicit `ttl` override.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN`/`USER` limited to own account) |
+| `user_id` | Path | string | Yes | - | Target user ID (`USER` self only; `GLOBAL` is `ROOT`-only) |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "user_id": "bob",
+    "team_compile_status": "closed",
+    "add_targets": {
+      "resource_uri": "viking://user/bob/resources/project-a",
+      "skill_uri": "viking://user/bob/skills"
+    },
+    "memory_policy": {
+      "self": {"enabled": true},
+      "peer": {"enabled": true},
+      "working_memory": {"enabled": false},
+      "memory_types": ["cases", "entities", "events", "experiences", "preferences", "profile", "trajectories"]
+    },
+    "ttl": null,
+    "privacy": {
+      "mode": "auto",
+      "restore": true,
+      "custom_rules": [],
+      "never_mask": []
+    }
+  }
+}
+```
+
+**Response fields**: Effective `add_targets` (with `viking://~` resolved; `null` when unset in both user and server defaults), expanded `memory_policy`, explicit-only `ttl` (no layer fallback), effective `privacy`, and `team_compile_status`.
+**SDK**: HTTP API only.
+
+### Patch User Settings
+
+`PATCH /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` · Auth: `ROOT`, `ADMIN`, `USER` (self)
+
+Apply a three-state sparse update to a user's settings without restarting. Omitted fields remain unchanged; `null` clears that override and resumes inheriting defaults.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID |
+| `user_id` | Path | string | Yes | - | Target user ID (`USER` self only; `GLOBAL` is `ROOT`-only) |
+| `add_targets` | Body | object \| null | No | - | `resource_uri` (`viking://resources`, `viking://~/resources`, or `viking://~/peers/{peer_id}/resources` and descendants); `skill_uri` (`viking://~/skills` or `viking://agent/skills`); `null` clears override |
+| `memory_policy` | Body | object \| null | No | - | Controls `memory_types` (`experiences` expands to `cases`, `trajectories`, `experiences`); `null` clears override; `{}` is an explicit policy |
+| `ttl` | Body | object \| null | No | - | Explicit user TTL overrides; `null` clears |
+| `privacy` | Body | object \| null | No | - | `mode` (`off`\|`registered`\|`auto`\|`auto_strict`, default `off`), `restore` (bool, default `true`), `custom_rules` (unique `id` + `prefix`/`min_length` or Rust `regex`), `never_mask` (exact strings); arrays replace wholesale; `null` clears override |
+| `team_compile_status` | Body | string | No | `"closed"` | `"open"`, `"closed"`, or `"suspend"` |
+
+**Request**
+
+```bash
+curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/users/bob/settings \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{
+    "add_targets": {"resource_uri": "viking://~/resources/project-a"},
+    "privacy": {"mode": "auto"}
+  }'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "user_id": "bob",
+    "team_compile_status": "closed",
+    "add_targets": {
+      "resource_uri": "viking://user/bob/resources/project-a",
+      "skill_uri": null
+    },
+    "memory_policy": {
+      "self": {"enabled": true},
+      "peer": {"enabled": true},
+      "working_memory": {"enabled": false},
+      "memory_types": ["cases", "entities", "events", "experiences", "preferences", "profile", "trajectories"]
+    },
+    "ttl": null,
+    "privacy": {
+      "mode": "auto",
+      "restore": true,
+      "custom_rules": [],
+      "never_mask": []
+    }
+  }
+}
+```
+
+**Response fields**: Updated effective user settings (same shape as `Get User Settings`). Unknown keys return `400 INVALID_ARGUMENT`.
+**SDK**: HTTP API only.
+
+### Get Own Add Locations (Deprecated)
+
+`GET /api/v1/user-settings/add-locations` · Auth: Authenticated user
+
+Deprecated compatibility endpoint returning the caller's `add_targets` override and effective URIs. Migrate to `GET /api/v1/admin/accounts/{account_id}/users/{user_id}/settings`.
+
+**Parameters**: None.
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/user-settings/add-locations \
+  -H "X-API-Key: <user-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "override": {"resource_uri": "viking://~/resources/project-a", "skill_uri": null},
+    "effective": {"resource_uri": "viking://user/bob/resources/project-a", "skill_uri": null}
+  }
+}
+```
+
+**Response fields**: `override` explicit user values; `effective` resolved URIs.
+**SDK**: HTTP API only.
+
+### Patch Own Add Locations (Deprecated)
+
+`PATCH /api/v1/user-settings/add-locations` · Auth: Authenticated user
+
+Deprecated compatibility endpoint updating the caller's `add_targets`. Migrate to `PATCH /api/v1/admin/accounts/{account_id}/users/{user_id}/settings`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `resource_uri` | Body | string \| null | No | - | Default target URI for resource imports |
+| `skill_uri` | Body | string \| null | No | - | Default target URI for skill imports |
+
+**Request**
+
+```bash
+curl -X PATCH http://localhost:1933/api/v1/user-settings/add-locations \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <user-key>" \
+  -d '{"resource_uri": "viking://~/resources/project-a"}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "override": {"resource_uri": "viking://~/resources/project-a", "skill_uri": null},
+    "effective": {"resource_uri": "viking://user/bob/resources/project-a", "skill_uri": null}
+  }
+}
+```
+
+**Response fields**: Updated `override` and `effective` objects.
+**SDK**: HTTP API only.
+
+### Delete Own Add Locations Override (Deprecated)
+
+`DELETE /api/v1/user-settings/add-locations` · Auth: Authenticated user
+
+Deprecated compatibility endpoint clearing all `add_targets` overrides for the caller. Migrate to `PATCH /api/v1/admin/accounts/{account_id}/users/{user_id}/settings` with `{"add_targets": null}`.
+
+**Parameters**: None.
+
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/user-settings/add-locations \
+  -H "X-API-Key: <user-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "override": {"resource_uri": null, "skill_uri": null},
+    "effective": {"resource_uri": null, "skill_uri": null}
+  }
+}
+```
+
+**Response fields**: Cleared `override` and newly resolved `effective` URIs.
+**SDK**: HTTP API only.
 
 ## Groups
 
-Groups belong to a single account, cannot be nested, and allow one ACL principal (`group:{group_id}`) to authorize multiple same-account users. `group_id` follows `user_id` identifier rules.
+Groups belong to a single account, cannot be nested, and allow one ACL principal (`group:{group_id}`) to authorize multiple same-account users. `group_id` follows `user_id` identifier rules. Membership changes apply on the next request without rewriting ACLs; deleting a user clears its memberships. Only `ROOT` may add or remove a `GLOBAL` member or delete a group containing a `GLOBAL` member.
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `POST` | `/api/v1/admin/accounts/{account_id}/groups` | `ROOT`, `ADMIN` | Create an empty group (`{"group_id": "..."}`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/groups` | `ROOT`, `ADMIN` | List groups in the account |
-| `DELETE` | `/api/v1/admin/accounts/{account_id}/groups/{group_id}` | `ROOT`, `ADMIN` | Delete a group and its memberships (empty or non-empty; preserves users) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/groups/{group_id}/members` | `ROOT`, `ADMIN` | List member user IDs (`{"group_id", "members"}`) |
-| `PUT` | `/api/v1/admin/accounts/{account_id}/groups/{group_id}/members` | `ROOT`, `ADMIN` | Atomically add `{"user_ids": [...]}` (1–1000 existing users; returns `{"added": true}`) |
-| `DELETE` | `/api/v1/admin/accounts/{account_id}/groups/{group_id}/members` | `ROOT`, `ADMIN` | Atomically remove `{"user_ids": [...]}` (1–1000 IDs; returns `{"removed": bool}`) |
+### Create Group
 
-- Membership updates take effect on the next request without rewriting ACLs. Deleting a user removes all its memberships.
-- Only `ROOT` may add or remove a `GLOBAL` member, or delete a group containing a `GLOBAL` member.
+`POST /api/v1/admin/accounts/{account_id}/groups` · Auth: `ROOT`, `ADMIN`
 
-**HTTP API**
+Create an empty group in an account.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `group_id` | Body | string | Yes | - | Account-unique group identifier |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/groups \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{"group_id": "engineering"}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "group_id": "engineering",
+    "member_count": 0
+  }
+}
+```
+
+**Response fields**: `group_id` and `member_count` (`0`). Returns `409 ALREADY_EXISTS` if `group_id` already exists.
+**SDK**: Python `admin_create_group` · Go `AdminCreateGroup`
+
+### List Groups
+
+`GET /api/v1/admin/accounts/{account_id}/groups` · Auth: `ROOT`, `ADMIN`
+
+List all groups in an account with their member counts.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/groups \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": [
+    {
+      "group_id": "engineering",
+      "member_count": 2
+    }
+  ]
+}
+```
+
+**Response fields**: Array of `{group_id, member_count}` objects.
+**SDK**: Python `admin_list_groups` · Go `AdminListGroups`
+
+### Delete Group
+
+`DELETE /api/v1/admin/accounts/{account_id}/groups/{group_id}` · Auth: `ROOT`, `ADMIN`
+
+Delete a group (empty or non-empty) and all its memberships while preserving member users and their credentials.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `group_id` | Path | string | Yes | - | Group ID to delete (only `ROOT` may delete a group containing a `GLOBAL` member) |
+
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "deleted": true
+  }
+}
+```
+
+**Response fields**: `deleted` (`true`). Does not rewrite existing resource ACLs. Returns `404 NOT_FOUND` if the group does not exist.
+**SDK**: Python `admin_delete_group` · Go `AdminDeleteGroup`
+
+### List Group Members
+
+`GET /api/v1/admin/accounts/{account_id}/groups/{group_id}/members` · Auth: `ROOT`, `ADMIN`
+
+List all user IDs belonging to a group.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `group_id` | Path | string | Yes | - | Group ID |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering/members \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "group_id": "engineering",
+    "members": ["alice", "bob"]
+  }
+}
+```
+
+**Response fields**: `group_id` and `members` (array of user IDs). Returns `404 NOT_FOUND` if the group does not exist.
+**SDK**: Python `admin_list_group_members` · Go `AdminListGroupMembers`
+
+### Add Group Members
+
+`PUT /api/v1/admin/accounts/{account_id}/groups/{group_id}/members` · Auth: `ROOT`, `ADMIN`
+
+Atomically add 1–1,000 existing same-account users to a group. Existing memberships are skipped without error.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `group_id` | Path | string | Yes | - | Group ID |
+| `user_ids` | Body | array | Yes | - | 1–1,000 non-empty user IDs registered in `account_id` (`GLOBAL` members require `ROOT`) |
+
+**Request**
 
 ```bash
 curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering/members \
@@ -190,6 +813,8 @@ curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering/
   -H "X-API-Key: <root-or-admin-key>" \
   -d '{"user_ids": ["alice", "bob"]}'
 ```
+
+**Response**
 
 ```json
 {
@@ -200,28 +825,72 @@ curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering/
 }
 ```
 
-**SDK methods**: Python `admin_create_group`, `admin_list_groups`, `admin_list_group_members`, `admin_add_group_member`, `admin_remove_group_member`, `admin_delete_group`; Go uses matching PascalCase names.
+**Response fields**: `added` (`true`). Returns `404 NOT_FOUND` if the group or any user does not exist.
+**SDK**: Python `admin_add_group_member` (single user) · Go `AdminAddGroupMember` (single user)
+
+### Remove Group Members
+
+`DELETE /api/v1/admin/accounts/{account_id}/groups/{group_id}/members` · Auth: `ROOT`, `ADMIN`
+
+Atomically remove 1–1,000 user IDs from a group.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `group_id` | Path | string | Yes | - | Group ID |
+| `user_ids` | Body | array | Yes | - | 1–1,000 non-empty user IDs to remove (`GLOBAL` members require `ROOT`) |
+
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme/groups/engineering/members \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{"user_ids": ["bob"]}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "removed": true
+  }
+}
+```
+
+**Response fields**: `removed` (`true` if at least one membership was removed, `false` otherwise).
+**SDK**: Python `admin_remove_group_member` (single user) · Go `AdminRemoveGroupMember` (single user)
 
 ## Frozen Files
 
-Maintain persistent write-protection paths for an ordinary `USER` identity (including agents running as `USER`). Operations inspect authorization metadata only and never read or expose the target file.
+Maintain up to **10** persistent write-protection paths per `USER` identity (including agents running as `USER`). Operations inspect authorization metadata only and never read or expose file contents. Protection blocks writes, appends, deletes, moves, replacements, ancestor delete/move, intersecting copies, background writes, and version restores (independent of `stat.isLocked`; cannot be bypassed by `bypass_acl` or leases; blocked mutations return `403 PERMISSION_DENIED` with `details.reason = "admin_file_frozen"`; reads remain unaffected). `path` is relative to the user root, case-sensitive, strict literal (no globs, URIs, encoded escapes, `..`, or storage-internal filenames; `<= 255` bytes per segment).
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `GET` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file?path={path}` | `ROOT`, `ADMIN` | Check whether `path` is in the user's frozen list (`path` required) |
-| `PUT` | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | `ROOT`, `ADMIN` | Freeze or unfreeze `{"path": "...", "frozen": true\|false}` |
+### Get Frozen File Status
 
-- **Limits & path rules**: Up to **10** frozen paths per `USER`. Freezing requires a `USER` target (`GLOBAL` is rejected for non-`ROOT`); unfreezing stays allowed after role changes, and user deletion clears frozen rules. `path` is relative to the user root, case-sensitive, strict literal (no globs, URIs, encoded escapes, `..`, or storage-internal filenames; at most 255 bytes per segment).
-- **Behavior & errors**: Idempotent; the target file need not exist. Blocks writes, appends, deletes, moves, replacements, ancestor delete/move, intersecting copies, background writes, and version restores (independent of `stat.isLocked` and cannot be bypassed by `bypass_acl` or leases). Blocked mutations return `403 PERMISSION_DENIED` with `details.reason = "admin_file_frozen"`. Reads are unaffected.
+`GET /api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file?path={path}` · Auth: `ROOT`, `ADMIN`
 
-**HTTP API**
+Check whether `path` is listed in the target user's frozen file list. The target file need not exist.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `user_id` | Path | string | Yes | - | Target user ID (`GLOBAL` rejected for non-`ROOT`) |
+| `path` | Query | string | Yes | - | Strict literal path relative to the user root |
+
+**Request**
 
 ```bash
-curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/users/agent-a/frozen-file \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: <root-or-admin-key>" \
-  -d '{"path": "skills/example/SKILL.md", "frozen": true}'
+curl -X GET "http://localhost:1933/api/v1/admin/accounts/acme/users/agent-a/frozen-file?path=skills/example/SKILL.md" \
+  -H "X-API-Key: <root-or-admin-key>"
 ```
+
+**Response**
 
 ```json
 {
@@ -235,27 +904,61 @@ curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/users/agent-a/froze
 }
 ```
 
-## Runtime Configuration & Server Restart
+**Response fields**: `account_id`, `user_id`, `path`, and `frozen` (boolean membership only; does not report file existence or content).
+**SDK**: HTTP API only.
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `GET` | `/api/v1/admin/configuration` | `ROOT` | Read Cluster runtime `settings`, or startup `ov.conf` with `source=file` (optional `account_id`) |
-| `PATCH` | `/api/v1/admin/configuration` | `ROOT` | Three-state patch (`source=runtime`), or preview/save `ov.conf` (`source=file`, optional `dry_run=true`) |
-| `GET` | `/api/v1/admin/accounts/{account_id}/configuration` | `ROOT`, `ADMIN` | Read explicit Account `settings` + effective `agent_evolution.enabled` (optional query `path` for TTL lookup) |
-| `PATCH` | `/api/v1/admin/accounts/{account_id}/configuration` | `ROOT`, `ADMIN` | Three-state patch of Account runtime `settings` |
-| `POST` | `/api/v1/admin/configuration/test-model` | `ROOT` | Probe draft `vlm` or `embedding` connection without saving (`Cache-Control: no-store`) |
-| `POST` | `/api/v1/admin/restart` | `ROOT` | Request graceful restart of single-worker `openviking-server` (`202 Accepted`) |
-| `GET` | `/api/v1/admin/agent-evolution` | `ROOT`, `ADMIN` | **Deprecated**: read effective Agent Evolution switch (`ROOT` targets default account) |
-| `PUT` | `/api/v1/admin/agent-evolution` | `ROOT`, `ADMIN` | **Deprecated**: set `{"enabled": bool}` |
-| `GET` | `/api/v1/admin/accounts/{account_id}/settings` | `ROOT`, `ADMIN` | **Deprecated**: read legacy `agent_evolution` + `acl` switches |
-| `PATCH` | `/api/v1/admin/accounts/{account_id}/settings` | `ROOT`, `ADMIN` | **Deprecated**: patch legacy `agent_evolution` / `acl` (`null`/omitted = no-op; empty `acl: {}` = disabled) |
+### Freeze or Unfreeze File
 
-**Three-state PATCH semantics**: In `{"settings": {...}}`, absent keys stay unchanged, `null` removes that layer's override, concrete values update, objects merge recursively, arrays replace wholesale, and `{}` remains an explicit empty object. Unknown paths or out-of-surface fields return `400 INVALID_ARGUMENT`. Cluster runtime currently exposes `agent_evolution` (and `ttl`); other Cluster sections are startup-only.
+`PUT /api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` · Auth: `ROOT`, `ADMIN`
+
+Idempotently add or remove a path in a user's frozen file list. Freezing requires a `USER` target (max 10 paths); unfreezing remains allowed after role changes, and user deletion clears all frozen rules.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `user_id` | Path | string | Yes | - | Target user ID (`GLOBAL` rejected for non-`ROOT`) |
+| `path` | Body | string | Yes | - | Strict literal path relative to the user root |
+| `frozen` | Body | boolean | Yes | - | `true` to freeze, `false` to unfreeze (strict boolean) |
+
+**Request**
+
+```bash
+curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/users/agent-a/frozen-file \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{
+    "path": "skills/example/SKILL.md",
+    "frozen": true
+  }'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "user_id": "agent-a",
+    "path": "skills/example/SKILL.md",
+    "frozen": true
+  }
+}
+```
+
+**Response fields**: `account_id`, `user_id`, `path`, and updated `frozen` state. Returns `400 INVALID_ARGUMENT` on invalid path syntax or quota overflow (`> 10` paths).
+**SDK**: HTTP API only.
+
+## Runtime Configuration
+
+Runtime configuration PATCH calls use three-state semantics on `{"settings": {...}}`: absent keys stay unchanged, `null` clears that layer's override, concrete values update, objects merge recursively, arrays replace wholesale, and `{}` remains an explicit empty object. Unknown paths or out-of-surface fields return `400 INVALID_ARGUMENT`. Cluster runtime currently exposes `agent_evolution` (and `ttl`); other Cluster sections are startup-only.
 
 **Account `settings` surface**:
 
 | Section | Access | Lifecycle | Fields & fallback rules |
-|---------|--------|-----------|-------------------------|
+|---|---|---|---|
 | `acl` | `ROOT`, `ADMIN` | Dynamic | `enabled` (bool, default `false`, no Cluster fallback) |
 | `output_language_override` | `ROOT`, `ADMIN` | Dynamic | String (`null` uses Cluster, `""` auto-detects) |
 | `memory` | `ROOT`, `ADMIN` | Dynamic | `extraction_enabled` (bool, default `true` in section; absent/`null` uses Cluster) |
@@ -263,24 +966,157 @@ curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/users/agent-a/froze
 | `github` | `ROOT`, `ADMIN` | Dynamic | `token` (string, default `""`, no Cluster fallback) |
 | `feishu` | `ROOT`, `ADMIN` | Dynamic | `app_id`, `app_secret`, `max_rows_per_sheet`, `max_records_per_table`, `download_images`, `request_timeout` (`domain` is Cluster-only; absent section uses Cluster) |
 | `parser_api` | `ROOT` only | Dynamic | Nonblank `api_key` (absent section uses Cluster key) |
-| `vlm`, `query_planner` | `ROOT` only | Dynamic | Required `model` + non-empty `credentials[]` (`provider`: `volcengine\|openai\|azure\|kimi\|glm\|litellm\|openai-codex`, optional `id`, `model`, `api_key`, `api_base`, `api_version`, `forward_api_key`, `extra_headers`, `extra_request_body` without `stream`, `reasoning_effort`, `keepalive_expiry`, `max_tokens`), optional `timeout`. Precedence: Account `query_planner` -> Account `vlm` -> Cluster `query_planner` -> Cluster `vlm` |
+| `vlm`, `query_planner` | `ROOT` only | Dynamic | Required `model` + non-empty `credentials[]` (`provider`: `volcengine`\|`openai`\|`azure`\|`kimi`\|`glm`\|`litellm`\|`openai-codex`; optional `id`, `model`, `api_key`, `api_base`, `api_version`, `forward_api_key`, `extra_headers`, `extra_request_body` without `stream`, `reasoning_effort`, `keepalive_expiry`, `max_tokens`), optional `timeout`. Precedence: Account `query_planner` -> Account `vlm` -> Cluster `query_planner` -> Cluster `vlm` |
 | `embedding` | `ROOT` only | Mixed | **Create-only** (`POST /api/v1/admin/accounts`): mode presence (`dense`/`sparse`/`hybrid`, `hybrid` exclusive), `text_source` (`content_only`/`summary_first`), `max_input_tokens` (`>= 100`), mode `model`, `dimension`, `input`, `query_param`, `document_param`, `version`. **Dynamic**: `max_concurrent`, `max_retries`, `circuit_breaker.*`, mode `credentials[]` (ordered failover; each credential satisfies its provider auth independently), `failback_timeout_seconds`, `failback_request_count` |
 | `vectordb` | `ROOT` only | **Create-only** | Remote backends only (`http`, `volcengine`, `vikingdb`): `backend`, `name`, `url` (`http`), `project` (default `default`), `index_name`, `distance_metric` (`cosine`/`l2`/`ip`), `dimension` (must match effective embedding), `sparse_weight`, plus `volcengine.*` or `vikingdb.*` (`host`, `headers`) |
 
-- `ADMIN` `GET` omits `ROOT`-only sections; `ADMIN` `PATCH` touching them (including `null`) returns `403 PERMISSION_DENIED`.
-- Every `embedding`/`vectordb` write validates the effective pair before persisting; no automatic historical vector migration occurs, and runtime errors never fall back to another account or Cluster VectorDB.
-- **File mode (`source=file`)**: `GET /api/v1/admin/configuration?source=file` returns `content`, `revision`, `overrides`, `restart` (`supported`, `instance_id`, `restarting`, `rolled_back`), and `form_readonly: true` if env vars (`$` or `%VAR%`) appear. Save with `PATCH /api/v1/admin/configuration?source=file` passing full `content` and previous `revision` (or `dry_run=true` with optional `settings` to preview).
-- **Model probe (`POST /api/v1/admin/configuration/test-model`)**: Body `{kind: "vlm"|"embedding", config, fallback?, thinking?, mode?: "dense"|"sparse"|"hybrid"}`; returns `{"ok": bool, "ms": int}` with redacted provider errors.
-- **Restart (`POST /api/v1/admin/restart`)**: Body `{"revision": "<saved-revision>"}`. Supported only on single-worker `openviking-server` CLI (`412 FAILED_PRECONDITION` otherwise; `400 INVALID_ARGUMENT` on stale revision or invalid config). Returns `202` with `restart` state; poll `GET /api/v1/admin/configuration?source=file` until `instance_id` changes and `restarting` is `false`. Startup failures automatically roll back once (`rolled_back: true`). See [Server Configuration](../config/server.md).
+### Get Cluster Configuration
 
-**HTTP API**
+`GET /api/v1/admin/configuration` · Auth: `ROOT`
+
+Read explicit Cluster runtime `settings`, or pass `source=file` to inspect the startup `ov.conf` file, revision, overrides, and restart state (`Cache-Control: no-store`).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `source` | Query | string | No | `"runtime"` | `"runtime"` (persisted cluster runtime overrides) or `"file"` (startup `ov.conf`) |
+| `account_id` | Query | string | No | `null` | Optional account ID (used with `source=file` to populate `overrides.account`) |
+
+**Request**
+
+```bash
+curl -X GET "http://localhost:1933/api/v1/admin/configuration?source=runtime" \
+  -H "X-API-Key: <root-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "settings": {
+      "agent_evolution": {
+        "enabled": true
+      }
+    }
+  }
+}
+```
+
+**Response fields**: In `source=runtime` mode, returns `settings` (explicit Cluster runtime overrides only). In `source=file` mode, returns `content`, `models`, `form_readonly` (`true` if env var references like `$` or `%VAR%` are present), `revision`, `file_path`, `writable`, `restart_required`, `overrides` (`{cluster, account}`), and `restart` (`{supported, instance_id, restarting, rolled_back}`). Returns `412 FAILED_PRECONDITION` if `ov.conf` cannot be read.
+**SDK**: HTTP API only.
+
+### Patch Cluster Configuration
+
+`PATCH /api/v1/admin/configuration` · Auth: `ROOT`
+
+Apply a three-state PATCH to Cluster runtime `settings` (`source=runtime`), or preview (`dry_run=true`) / save (`dry_run=false`) the startup `ov.conf` file (`source=file`).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `source` | Query | string | No | `"runtime"` | `"runtime"` or `"file"` |
+| `dry_run` | Query | boolean | No | `false` | Validate and preview draft without writing (requires `source=file` and `content`) |
+| `settings` | Body | object | No | `{}` | Runtime PATCH payload (`source=runtime`), or optional model form edits during `source=file&dry_run=true` |
+| `content` | Body | string | No | `null` | Full `ov.conf` text (required when `source=file`; rejected when `source=runtime`) |
+| `revision` | Body | string | No | `null` | Previous file `revision` from `GET ...?source=file` (required for `source=file` saves) |
+
+**Request**
+
+```bash
+curl -X PATCH http://localhost:1933/api/v1/admin/configuration \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-key>" \
+  -d '{"settings": {"agent_evolution": {"enabled": true}}}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "settings": {
+      "agent_evolution": {
+        "enabled": true
+      }
+    }
+  }
+}
+```
+
+**Response fields**: `source=runtime` returns updated `settings`. `source=file` save returns `{"revision": "...", "restart_required": true}` (`dry_run=true` returns `{"content", "models", "form_readonly"}`) with `Cache-Control: no-store`. Returns `400 INVALID_ARGUMENT` on stale revision or invalid config, `412 FAILED_PRECONDITION` if restart is already in progress or `ov.conf` is unwritable.
+**SDK**: HTTP API only.
+
+### Get Account Configuration
+
+`GET /api/v1/admin/accounts/{account_id}/configuration` · Auth: `ROOT`, `ADMIN`
+
+Read an account's explicit runtime `settings` plus its effective `agent_evolution.enabled` switch. Optionally pass `path` to resolve the effective TTL policy for a user path.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `path` | Query | string | No | `null` | Optional TTL root URI (`viking://user/{user_id}/...`) to evaluate effective TTL |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/configuration \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "settings": {
+      "acl": {"enabled": true},
+      "agent_evolution": {"enabled": false}
+    }
+  }
+}
+```
+
+**Response fields**: `account_id` and `settings` (`ADMIN` responses omit `ROOT`-only sections: `vlm`, `query_planner`, `embedding`, `vectordb`, `parser_api`). When `path` is supplied, also includes `user_ttl`, `path`, and `effective_policy` (days or `"disabled"`). Returns `404 NOT_FOUND` if the account does not exist.
+**SDK**: HTTP API only.
+
+### Patch Account Configuration
+
+`PATCH /api/v1/admin/accounts/{account_id}/configuration` · Auth: `ROOT`, `ADMIN`
+
+Apply a three-state PATCH to an account's dynamic runtime `settings`. Validates the effective `embedding`/`vectordb` pair before persisting; no automatic historical vector migration occurs, and runtime errors never fall back to another account or Cluster VectorDB.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `settings` | Body | object | Yes | - | Three-state patch over the account `settings` surface above |
+
+**Request**
 
 ```bash
 curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/configuration \
   -H "Content-Type: application/json" \
   -H "X-API-Key: <root-or-admin-key>" \
-  -d '{"settings": {"acl": {"enabled": true}, "agent_evolution": {"enabled": true}}}'
+  -d '{
+    "settings": {
+      "acl": {"enabled": true},
+      "agent_evolution": {"enabled": true}
+    }
+  }'
 ```
+
+**Response**
 
 ```json
 {
@@ -295,30 +1131,330 @@ curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/configuration \
 }
 ```
 
-## Account Memory Templates
+**Response fields**: `account_id` and updated `settings` (`ADMIN` omits `ROOT`-only sections). Returns `403 PERMISSION_DENIED` if `ADMIN` touches `ROOT`-only sections (including `null`), `400 INVALID_ARGUMENT` if create-only `vectordb` or `embedding` identity fields are modified.
+**SDK**: HTTP API only.
 
-Customize extraction descriptions and `events` rendering for one account (`ROOT` or own-account `ADMIN`; HTTP-only).
+### Test Draft Model Connection
 
-| Method | Path | Summary |
-|--------|------|---------|
-| `GET` | `/api/v1/admin/accounts/{account_id}/memory-templates` | List the 4 editable templates with `defaults` and `effective` |
-| `GET` | `/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` | Read one template (`status`: `system_default` or `custom`, `updated_at`, `defaults`, `effective`) |
-| `PUT` | `/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` | Complete omitted fields from deployment defaults and publish override |
-| `DELETE` | `/api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` | Remove override and restore deployment defaults (idempotent) |
+`POST /api/v1/admin/configuration/test-model` · Auth: `ROOT`
 
-**Editable allowlist** (all other types and schema attributes remain locked):
+Probe a draft `vlm` or `embedding` provider configuration without saving or publishing it. Always returns `Cache-Control: no-store`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `kind` | Body | string | Yes | - | `"vlm"` or `"embedding"` |
+| `config` | Body | object | Yes | - | Draft provider credential/endpoint fields to probe |
+| `fallback` | Body | object | No | `{}` | Existing effective config supplying omitted non-secret fields |
+| `thinking` | Body | boolean | No | `null` | Optional VLM thinking-mode override for the probe |
+| `mode` | Body | string | No | `"dense"` | Embedding mode: `"dense"`, `"sparse"`, or `"hybrid"` |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/admin/configuration/test-model \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-key>" \
+  -d '{
+    "kind": "vlm",
+    "config": {"provider": "openai", "api_key": "draft-key"},
+    "fallback": {"model": "gpt-4.1"}
+  }'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "ok": true,
+    "ms": 120
+  }
+}
+```
+
+**Response fields**: `ok` (boolean), `ms` (probe latency in milliseconds on success), or redacted error `code` when `ok` is `false`.
+**SDK**: HTTP API only.
+
+### Get Agent Evolution Status (Deprecated)
+
+`GET /api/v1/admin/agent-evolution` · Auth: `ROOT`, `ADMIN`
+
+Deprecated compatibility endpoint returning the effective Agent Evolution switch (`ROOT` targets the default account; `ADMIN` targets its own account). Migrate to `GET /api/v1/admin/accounts/{account_id}/configuration`.
+
+**Parameters**: None.
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/agent-evolution \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "enabled": false,
+    "account_id": "default"
+  }
+}
+```
+
+**Response fields**: `enabled` (boolean) and resolved `account_id`.
+**SDK**: HTTP API only.
+
+### Set Agent Evolution Status (Deprecated)
+
+`PUT /api/v1/admin/agent-evolution` · Auth: `ROOT`, `ADMIN`
+
+Deprecated compatibility endpoint updating the Agent Evolution switch. Migrate to `PATCH /api/v1/admin/accounts/{account_id}/configuration`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `enabled` | Body | boolean | Yes | - | Enable or disable Agent Evolution |
+
+**Request**
+
+```bash
+curl -X PUT http://localhost:1933/api/v1/admin/agent-evolution \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{"enabled": true}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "enabled": true,
+    "account_id": "default"
+  }
+}
+```
+
+**Response fields**: Updated `enabled` and `account_id`.
+**SDK**: HTTP API only.
+
+### Get Legacy Account Settings (Deprecated)
+
+`GET /api/v1/admin/accounts/{account_id}/settings` · Auth: `ROOT`, `ADMIN`
+
+Deprecated compatibility endpoint returning legacy `agent_evolution` and `acl` effective views and explicit overrides. Migrate to `GET /api/v1/admin/accounts/{account_id}/configuration`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/settings \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "settings": {
+      "agent_evolution": {"enabled": true},
+      "acl": {"enabled": false}
+    },
+    "overrides": {
+      "agent_evolution": {"enabled": true}
+    }
+  }
+}
+```
+
+**Response fields**: `account_id`, effective `settings` (`agent_evolution`, `acl`), and explicit `overrides`.
+**SDK**: HTTP API only.
+
+### Patch Legacy Account Settings (Deprecated)
+
+`PATCH /api/v1/admin/accounts/{account_id}/settings` · Auth: `ROOT`, `ADMIN`
+
+Deprecated compatibility endpoint patching legacy `agent_evolution` and `acl` switches (missing/`null` sections are no-ops; empty `acl: {}` means `enabled: false`). Migrate to `PATCH /api/v1/admin/accounts/{account_id}/configuration`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `agent_evolution` | Body | object | No | `null` | `{"enabled": bool}` |
+| `acl` | Body | object | No | `null` | `{"enabled": bool}` (defaults to `false` if `{}`) |
+
+**Request**
+
+```bash
+curl -X PATCH http://localhost:1933/api/v1/admin/accounts/acme/settings \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-or-admin-key>" \
+  -d '{"acl": {"enabled": true}}'
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "settings": {
+      "agent_evolution": {"enabled": false},
+      "acl": {"enabled": true}
+    },
+    "overrides": {
+      "acl": {"enabled": true}
+    }
+  }
+}
+```
+
+**Response fields**: Updated `account_id`, effective `settings`, and explicit `overrides`.
+**SDK**: HTTP API only.
+
+## Memory Templates
+
+Customize extraction descriptions and `events` Markdown rendering per account (`ROOT` or own-account `ADMIN`). All other memory types and schema attributes remain locked to deployment defaults.
 
 | `memory_type` | Editable paths |
-|---------------|----------------|
+|---|---|
 | `profile` | `description`, `fields.content.description` |
 | `events` | `description`, `fields.event_name.description`, `fields.summary.description`, `content_template` |
 | `preferences` | `description`, `fields.topic.description`, `fields.content.description` |
 | `entities` | `description`, `fields.category.description`, `fields.name.description`, `fields.content.description` |
 
-- `PUT` fills omitted values from **deployment defaults** (not previous overrides). To preserve existing customizations, `GET` `effective`, edit it, then `PUT` the object. Submitting values identical to defaults removes the override (`status: "system_default"`, `updated_at: null`). Locked edits, unknown keys, or invalid Jinja return `400 INVALID_ARGUMENT` with `error.details` (`field`, `reason`, `line`). Changes apply to subsequent extractions and do not rewrite existing memories.
-- **Limits & Jinja sandbox**: Serialized YAML `<= 1 MiB`, each `description` `<= 50,000` Unicode code points, `content_template` `<= 64 KiB` UTF-8, `<= 2048` AST nodes, `<= 1 MiB` rendered output. Descriptions expose only `language`; customized `events.content_template` exposes `event_name`, `goal`, `summary`, `ranges`, `no_conversation_source`, and read-only `extract_context` helpers (`get_event_content`, `get_resource_event_content`, `get_first_message_time_from_ranges`, `get_first_message_time_with_weekday_from_ranges`, `get_year`, `get_month`, `get_day`) inside restricted Jinja (`if/elif/else`, `set`, non-nested `for` up to 32 items, `.upper()/.lower()/.strip()`, `| upper/lower/trim/default`, tests `defined/undefined/none/string`). An exact byte-match to the deployment default `content_template` uses the deployment renderer.
+**Limits & Jinja sandbox**: Serialized YAML `<= 1 MiB`; each `description` `<= 50,000` Unicode code points; `content_template` `<= 64 KiB` UTF-8, `<= 2,048` AST nodes, `<= 1 MiB` rendered output. Descriptions expose only `language`; customized `events.content_template` exposes `event_name`, `goal`, `summary`, `ranges`, `no_conversation_source`, and read-only `extract_context` helpers (`get_event_content`, `get_resource_event_content`, `get_first_message_time_from_ranges`, `get_first_message_time_with_weekday_from_ranges`, `get_year`, `get_month`, `get_day`) in restricted Jinja (`if/elif/else`, `set`, non-nested `for` `<= 32` items, `.upper()/.lower()/.strip()`, `| upper/lower/trim/default`, tests `defined/undefined/none/string`). An exact byte-match to the deployment default `content_template` uses the deployment renderer.
 
-**HTTP API**
+### List Memory Templates
+
+`GET /api/v1/admin/accounts/{account_id}/memory-templates` · Auth: `ROOT`, `ADMIN`
+
+List all four editable memory templates for an account with deployment `defaults` and active `effective` schemas.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/memory-templates \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "templates": [
+      {
+        "memory_type": "profile",
+        "status": "system_default",
+        "updated_at": null,
+        "defaults": {
+          "memory_type": "profile",
+          "description": "User profile memory.",
+          "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+        },
+        "effective": {
+          "memory_type": "profile",
+          "description": "User profile memory.",
+          "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+        }
+      }
+    ]
+  }
+}
+```
+
+**Response fields**: `account_id` and `templates[]`, each with `memory_type`, `status` (`"system_default"` | `"custom"`), `updated_at` (UTC ISO timestamp or `null`), `defaults`, and `effective`.
+**SDK**: HTTP API only.
+
+### Get Memory Template
+
+`GET /api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` · Auth: `ROOT`, `ADMIN`
+
+Read deployment `defaults` and active `effective` configuration for one editable memory template.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `memory_type` | Path | string | Yes | - | One of `profile`, `events`, `preferences`, `entities` |
+
+**Request**
+
+```bash
+curl -X GET http://localhost:1933/api/v1/admin/accounts/acme/memory-templates/profile \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "memory_type": "profile",
+    "status": "system_default",
+    "updated_at": null,
+    "defaults": {
+      "memory_type": "profile",
+      "description": "User profile memory.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    },
+    "effective": {
+      "memory_type": "profile",
+      "description": "User profile memory.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    }
+  }
+}
+```
+
+**Response fields**: `account_id`, `memory_type`, `status`, `updated_at`, `defaults`, and `effective`. Returns `400 INVALID_ARGUMENT` for non-editable `memory_type`.
+**SDK**: HTTP API only.
+
+### Update Memory Template
+
+`PUT /api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` · Auth: `ROOT`, `ADMIN`
+
+Publish an account override for one memory template. Omitted fields are filled from **deployment defaults** (not the previous override); to preserve existing edits, `GET` `effective`, modify it, and `PUT` the object. Applies to subsequent extractions without rewriting existing memories.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `memory_type` | Path | string | Yes | - | One of `profile`, `events`, `preferences`, `entities` |
+| `description` | Body | string | No | default | Non-empty type description (`<= 50,000` Unicode code points) |
+| `fields` | Body | array | No | default | Existing field entries matched by `name` with updated allowed `description` |
+| `content_template` | Body | string | No | default | Markdown Jinja body (`events` only; `<= 64 KiB` UTF-8) |
+
+**Request**
 
 ```bash
 curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/memory-templates/profile \
@@ -327,23 +1463,141 @@ curl -X PUT http://localhost:1933/api/v1/admin/accounts/acme/memory-templates/pr
   -d '{"description": "Remember business facts in concise English."}'
 ```
 
-## Metric Inventory & Reserved Endpoints
+**Response**
 
-| Method | Path | Role | Summary |
-|--------|------|------|---------|
-| `GET` | `/api/v1/admin/metric-inventory` | `ROOT` | Stream `application/x-ndjson` metadata inventory (`account_id`, `page_size` 1–1000, default `500`) |
-| `POST` | `/api/v1/admin/migrate` | `ROOT` | Reserved migration endpoint; currently returns `400 INVALID_ARGUMENT` (`401` unauth, `403` non-ROOT) |
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "memory_type": "profile",
+    "status": "custom",
+    "updated_at": "2026-10-20T03:00:00+00:00",
+    "defaults": {
+      "memory_type": "profile",
+      "description": "User profile memory.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    },
+    "effective": {
+      "memory_type": "profile",
+      "description": "Remember business facts in concise English.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    }
+  }
+}
+```
 
-`GET /api/v1/admin/metric-inventory` exports account scopes, user IDs/roles, and file/skill/vector metadata without contents, vector values, or credentials. Unlike regular JSON endpoints, it streams NDJSON lines (`event_name`: `inventory_scope`, `inventory_user`, `inventory_file`, `inventory_skill`, `inventory_vector_record`) ending with `inventory_batch_end`. It represents a scan window (not an atomic snapshot): require a final `status: "complete"` marker before replacing an existing inventory (`status: "failed"` omits `consistency`).
+**Response fields**: Published template state (`status: "custom"` and UTC `updated_at`; submitting values identical to deployment defaults removes the override and returns `status: "system_default"`, `updated_at: null`). Locked edits, unknown keys, or invalid Jinja return `400 INVALID_ARGUMENT` with `error.details` (`field`, `reason`, `line`).
+**SDK**: HTTP API only.
 
-**HTTP API**
+### Reset Memory Template
+
+`DELETE /api/v1/admin/accounts/{account_id}/memory-templates/{memory_type}` · Auth: `ROOT`, `ADMIN`
+
+Idempotently remove an account's override for one memory template and restore deployment defaults without rewriting existing memories.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Path | string | Yes | - | Account ID (`ADMIN` limited to own account) |
+| `memory_type` | Path | string | Yes | - | One of `profile`, `events`, `preferences`, `entities` |
+
+**Request**
+
+```bash
+curl -X DELETE http://localhost:1933/api/v1/admin/accounts/acme/memory-templates/profile \
+  -H "X-API-Key: <root-or-admin-key>"
+```
+
+**Response**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "account_id": "acme",
+    "memory_type": "profile",
+    "status": "system_default",
+    "updated_at": null,
+    "defaults": {
+      "memory_type": "profile",
+      "description": "User profile memory.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    },
+    "effective": {
+      "memory_type": "profile",
+      "description": "User profile memory.",
+      "fields": [{"name": "content", "type": "string", "description": "Durable user profile."}]
+    }
+  }
+}
+```
+
+**Response fields**: Restored template state (`status: "system_default"`, `updated_at: null`, `effective` equal to `defaults`).
+**SDK**: HTTP API only.
+
+## System Administration & Metric Inventory
+
+### Restart Server
+
+`POST /api/v1/admin/restart` · Auth: `ROOT`
+
+Request a graceful restart of a single-worker `openviking-server` CLI process after validating the saved `ov.conf` revision. Returns HTTP `202 Accepted` with `Cache-Control: no-store`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `revision` | Body | string | Yes | - | Non-empty `revision` returned by `GET` or `PATCH /api/v1/admin/configuration?source=file` |
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/admin/restart \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: <root-key>" \
+  -d '{"revision": "<saved-file-revision>"}'
+```
+
+**Response** (`202 Accepted`)
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "supported": true,
+    "instance_id": "srv-01",
+    "restarting": true,
+    "rolled_back": false
+  }
+}
+```
+
+**Response fields**: `supported`, `instance_id`, `restarting`, and `rolled_back`. Poll `GET /api/v1/admin/configuration?source=file` until `instance_id` changes and `restarting` is `false`. If startup fails, the CLI restores the previous working config once (`rolled_back: true`). Returns `412 FAILED_PRECONDITION` outside single-worker CLI mode or if `ov.conf` is unreadable, `400 INVALID_ARGUMENT` on stale revision or invalid config. See [Server Configuration](../config/server.md).
+**SDK**: HTTP API only.
+
+### Export Metric Inventory
+
+`GET /api/v1/admin/metric-inventory` · Auth: `ROOT`
+
+Stream metadata inventory (`application/x-ndjson`) for offline reporting, covering account scopes, user IDs/roles, and file/skill/vector metadata without contents, vector values, or credentials.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `account_id` | Query | string | No | `null` | Exact account ID to scan; omit to scan all accounts |
+| `page_size` | Query | integer | No | `500` | Internal scan batch size (`1`–`1000`; does not cap total rows) |
+
+**Request**
 
 ```bash
 curl --no-buffer "http://localhost:1933/api/v1/admin/metric-inventory?account_id=acme&page_size=500" \
   -H "X-API-Key: <root-key>"
 ```
 
-Final NDJSON marker:
+**Response** (`application/x-ndjson` — final marker line shown)
 
 ```json
 {
@@ -355,6 +1609,39 @@ Final NDJSON marker:
   "consistency": "scan_window"
 }
 ```
+
+**Response fields**: Streams one JSON object per line (no `status`/`result` envelope) with `event_name` in `inventory_scope`, `inventory_user`, `inventory_file`, `inventory_skill`, `inventory_vector_record`, followed by `inventory_batch_end` (`status`: `"complete"` | `"failed"`, `row_count`, `scan_started_at`, `scan_finished_at`, `consistency`: `"scan_window"` omitted on failure). Represents a scan window rather than an atomic snapshot; require a final `status: "complete"` marker before replacing a local inventory.
+**SDK**: HTTP API only.
+
+### Reserved Migration Endpoint
+
+`POST /api/v1/admin/migrate` · Auth: `ROOT`
+
+Reserved placeholder for future migration operations. Always rejects requests without creating tasks or modifying data.
+
+**Parameters**: None.
+
+**Request**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/admin/migrate \
+  -H "X-API-Key: <root-key>"
+```
+
+**Response** (`400 Bad Request`)
+
+```json
+{
+  "status": "error",
+  "error": {
+    "code": "INVALID_ARGUMENT",
+    "message": "Data migration is not currently supported."
+  }
+}
+```
+
+**Response fields**: Standard error payload (`400 INVALID_ARGUMENT` for `ROOT`, `401` unauthenticated, `403` non-`ROOT`).
+**SDK**: HTTP API only.
 
 ## Related Documentation
 
