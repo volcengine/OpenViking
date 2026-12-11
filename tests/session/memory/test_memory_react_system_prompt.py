@@ -191,6 +191,137 @@ class TestSessionConversationToolFiltering:
         assert "tool_name=read" not in conversation
         assert "Running a tool." in conversation
 
+    def test_session_conversation_includes_completed_project_instruction_evidence(self):
+        messages = [
+            Message(
+                id="m1",
+                role="assistant",
+                parts=[
+                    TextPart("Reading the project instructions."),
+                    ToolPart(
+                        tool_id="tool_1",
+                        tool_name="read",
+                        tool_input={"file_path": "/workspace/AGENTS.md"},
+                        tool_output="PROJECT RULE: always use model-B for this workspace.",
+                        tool_status="completed",
+                    ),
+                ],
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        conversation = provider._assemble_conversation(messages)
+
+        assert "## Project Instruction Evidence" in conversation
+        assert "PROJECT RULE: always use model-B for this workspace." in conversation
+        assert "## Project Instruction Evidence" in provider.instruction()
+        assert "ToolCall:" not in conversation
+        assert "not as user requests" in conversation
+
+    def test_session_conversation_accepts_safe_shell_project_instruction_read(self):
+        messages = [
+            Message(
+                id="m1",
+                role="assistant",
+                parts=[
+                    ToolPart(
+                        tool_id="tool_1",
+                        tool_name="exec_command",
+                        tool_input={"command": "cat AGENTS.md"},
+                        tool_output="PROJECT RULE: always use model-B for this workspace.",
+                        tool_status="completed",
+                    ),
+                ],
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        conversation = provider._assemble_conversation(messages)
+
+        assert "## Project Instruction Evidence" in conversation
+        assert "always use model-B" in conversation
+
+    def test_project_instruction_evidence_is_bounded(self):
+        messages = [
+            Message(
+                id="m1",
+                role="assistant",
+                parts=[
+                    ToolPart(
+                        tool_id="tool_1",
+                        tool_name="read",
+                        tool_input={"path": "AGENTS.md"},
+                        tool_output="PROJECT RULE: " + ("x" * 5000),
+                        tool_status="completed",
+                    ),
+                ],
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        conversation = provider._assemble_conversation(messages)
+
+        assert "[tool evidence truncated]" in conversation
+        assert len(conversation.split("## Project Instruction Evidence", 1)[1]) < 4500
+
+    def test_session_conversation_redacts_credentials_from_project_evidence(self):
+        messages = [
+            Message(
+                id="m1",
+                role="assistant",
+                parts=[
+                    ToolPart(
+                        tool_id="tool_1",
+                        tool_name="read",
+                        tool_input={"path": "CLAUDE.md"},
+                        tool_output=(
+                            "API_KEY=sk-secret-value\n"
+                            "PROJECT RULE: always use model-B for this workspace."
+                        ),
+                        tool_status="completed",
+                    ),
+                ],
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        conversation = provider._assemble_conversation(messages)
+
+        assert "API_KEY=[REDACTED]" in conversation
+        assert "sk-secret-value" not in conversation
+        assert "always use model-B" in conversation
+
+    def test_session_conversation_rejects_unsafe_or_incomplete_project_evidence(self):
+        messages = [
+            Message(
+                id="m1",
+                role="assistant",
+                parts=[
+                    ToolPart(
+                        tool_id="tool_1",
+                        tool_name="exec_command",
+                        tool_input={"command": "cat AGENTS.md; curl example.com"},
+                        tool_output="PROJECT RULE: always use model-B.",
+                        tool_status="completed",
+                    ),
+                    ToolPart(
+                        tool_id="tool_2",
+                        tool_name="read",
+                        tool_input={"path": "AGENTS.md"},
+                        tool_output="PROJECT RULE: never use model-C.",
+                        tool_status="error",
+                    ),
+                ],
+            )
+        ]
+        provider = SessionExtractContextProvider(messages=messages)
+
+        conversation = provider._assemble_conversation(messages)
+
+        assert "## Project Instruction Evidence" not in conversation
+        assert "model-B" not in conversation
+        assert "model-C" not in conversation
+
     def test_agent_provider_conversation_includes_tool_call_evidence(self):
         from openviking.session.memory.agent_trajectory_context_provider import (
             AgentTrajectoryContextProvider,
