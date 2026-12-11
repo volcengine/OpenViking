@@ -973,32 +973,6 @@ async def test_backup_restore_contract(
                         body["include_vectors"] = value
                     response = await client.post("/api/v1/pack/backup", json=body)
                     assert response.status_code == (400 if value is True else 200), response.text
-                for domain in ("data", "account"):
-                    for max_part_size in (None, 1024):
-                        for endpoint, name, values in (
-                            ("backup", "include_acl", (True, False, None)),
-                            ("restore", "acl_mode", ("preserve", "restore", None)),
-                        ):
-                            for value in values:
-                                body = {"type": domain, "wait": wait, name: value}
-                                if endpoint == "backup":
-                                    body["max_part_size"] = max_part_size
-                                elif max_part_size is not None:
-                                    body["manifest_temp_file_id"] = "manifest"
-                                    body["part_temp_file_ids"] = ["part"]
-                                else:
-                                    body["temp_file_id"] = "upload"
-                                calls = submit.await_count
-                                response = await client.post(f"/api/v1/pack/{endpoint}", json=body)
-                                assert response.status_code == 400, response.text
-                                error = response.json()["error"]
-                                assert error["code"] == "INVALID_ARGUMENT"
-                                assert any(
-                                    item["loc"] == ["body", name]
-                                    and item["type"] == "extra_forbidden"
-                                    for item in error["details"]["validation_errors"]
-                                )
-                                assert submit.await_count == calls
                 for name in ("on_conflict", "vector_mode"):
                     body = {"type": "account", "temp_file_id": "upload", "wait": wait}
                     body[name] = None

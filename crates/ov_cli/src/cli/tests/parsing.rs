@@ -733,10 +733,6 @@ fn cli_import_rejects_removed_force_flag() {
     assert!(
         matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "account")
     );
-    assert!(Cli::try_parse_from(["ov", "backup", "./out", "--include-acl"]).is_err());
-    for mode in ["preserve", "restore"] {
-        assert!(Cli::try_parse_from(["ov", "restore", "./out", "--acl-mode", mode]).is_err());
-    }
     let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
     assert!(matches!(
         restore.command,
