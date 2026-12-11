@@ -132,12 +132,43 @@ def _probe_timeout():
 _DEFAULT_RECALL_REQUEST_TIMEOUT_SECONDS = 3.0
 
 
+_EVENTS_DECAY_PROTECTION_KEY = "recall_events_decay_protection"
+_EVENTS_DECAY_PROTECTION_SPEC = {
+    "key": _EVENTS_DECAY_PROTECTION_KEY,
+    "description": (
+        "Automatic recall: keep event memories at full score inside this window "
+        "(0, <n>m, <n>h or <n>d); 'off' or empty stops sending the parameter"
+    ),
+    "default": "30d",
+    "env_var": "OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION",
+}
+
+
 def _cfg_field(key: str, description: str, **extra) -> dict:
     return {"key": key, "description": description, **extra, "env_var": f"OPENVIKING_{key.upper()}"}
 
 
+_EVENTS_DECAY_PROTECTION_RE = re.compile(r"^(0|[0-9]+[mhd])$")
+
+
+def _normalize_events_decay_protection(value: Any) -> Optional[str]:
+    """Recall event time-decay window, or None to leave the server default.
+
+    Accepted shape is the server's ``events_time_decay_protection``: ``0`` or
+    ``<n>m|h|d``. Anything else (including the JavaScript plugins' ``off``)
+    drops the field instead of making every recall fail validation.
+    """
+    if not isinstance(value, str):
+        return None
+    normalized = value.strip().lower()
+    if normalized == "off" or not _EVENTS_DECAY_PROTECTION_RE.fullmatch(normalized):
+        return None
+    return normalized
+
+
 _NUM = {"type": "number", "minimum": 0.25, "maximum": 60.0, "step": 0.25}
 _CONFIG_SCHEMA = [
+    _EVENTS_DECAY_PROTECTION_SPEC,
     _cfg_field("endpoint", "OpenViking server URL", required=True, default=_DEFAULT_ENDPOINT),
     _cfg_field("api_key", (
         "OpenViking API key (recommended; only leave blank for an explicitly "
@@ -1824,6 +1855,26 @@ class OpenVikingMemoryProvider(MemoryProvider):
             return default
         return max(spec["minimum"], min(spec["maximum"], parsed)) if "minimum" in spec else parsed
 
+
+    @classmethod
+    def _recall_events_decay_protection(cls, provider_config: dict, *, env: Optional[dict] = None) -> Optional[str]:
+        """Resolve the decay window directly: the duration shape is not one of the
+        generic setting kinds, so it must not go through ``_setting``."""
+        spec = _EVENTS_DECAY_PROTECTION_SPEC
+        env_value = get_secret(spec["env_var"]) if env is None else env.get(spec["env_var"])
+        if env_value is not None and env_value.strip():
+            value, source = env_value, spec["env_var"]
+        else:
+            value, source = provider_config.get(spec["key"], spec["default"]), f"memory.openviking.{spec['key']}"
+        normalized = _normalize_events_decay_protection(value)
+        if normalized is None and str(value).strip().lower() not in ("", "off"):
+            warning_key = (source, repr(value))
+            with _INVALID_SETTING_WARNINGS_LOCK:
+                first = warning_key not in _INVALID_SETTING_WARNINGS
+                _INVALID_SETTING_WARNINGS.add(warning_key)
+            if first:
+                logger.warning("Invalid %s value %r; omitting events_time_decay_protection.", source, value)
+        return normalized
 
     # -- session-start memory block -----------------------------------------
 

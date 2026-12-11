@@ -66,6 +66,7 @@ def child_env(provider):
         "PROFILE_TOKEN_BUDGET": setting("profile_token_budget"),
         "COMMIT_TOKEN_THRESHOLD": setting("commit_token_threshold"),
         "RECALL_PEER_SCOPE": "actor" if setting("recall_scope") == "peer" else "all",
+        "RECALL_EVENTS_DECAY_PROTECTION": provider._recall_events_decay_protection(cfg, env=profile_env) or "off",
         "RECALL_COMPRESS": setting("recall_compress"),
         "RECALL_PREFER_ABSTRACT": "1" if setting("recall_prefer_abstract") else "0",
         "CAPTURE_TOOL_RESULTS": "1", "TIMEOUT_MS": "6000",

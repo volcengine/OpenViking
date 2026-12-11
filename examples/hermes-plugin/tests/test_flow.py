@@ -288,3 +288,20 @@ def test_prefetch_waits_for_readiness_before_reading_changed_credentials(externa
         "BASE_URL": "https://new.example", "API_KEY": "new-key",
         "ACCOUNT": "new-tenant", "USER": "new-user",
     }
+
+@pytest.mark.parametrize(
+    "config,profile_env,expected",
+    [
+        ({}, {}, "30d"),
+        ({"recall_events_decay_protection": "2h"}, {}, "2h"),
+        ({"recall_events_decay_protection": "2h"}, {"OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION": "7D"}, "7d"),
+        ({}, {"OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION": "0"}, "0"),
+        ({"recall_events_decay_protection": "off"}, {}, "off"),
+        ({"recall_events_decay_protection": "soon"}, {}, "off"),
+    ],
+)
+def test_event_decay_setting_is_forwarded_to_shared_flow(external_provider, monkeypatch, config, profile_env, expected):
+    _, provider, bridge = wired(external_provider)
+    monkeypatch.setattr(provider, "_profile_config_and_env", lambda: (config, profile_env))
+    env = bridge.child_env(provider)
+    assert env["OPENVIKING_RECALL_EVENTS_DECAY_PROTECTION"] == expected
