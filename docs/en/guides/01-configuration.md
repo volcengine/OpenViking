@@ -2336,6 +2336,9 @@ The selected `cache.instances.<instance>` must use `provider="redis"` and set
 `params.default_ttl_seconds=0`. Expiry state is durable scheduling state, so
 only its Lua scripts set TTLs for metadata and owner leases.
 
+Valkey uses the same configuration: keep `provider="redis"` and point the
+instance's `endpoints` at the Valkey server.
+
 `service_name` and `cache.instance` are required when Redis idle auto commit is
 enabled. Redis endpoints, credentials, pool size, and timeouts belong in
 `cache.instances.<instance>.params`; credentials cannot be embedded in endpoint
@@ -2591,6 +2594,7 @@ same parameters as the MySQL provider. Its `cache` block contains only
 `instance`, which selects a Redis entry from top-level `cache.instances`.
 The selected instance enables CacheRuntime even when no other cache consumer
 is configured.
+Valkey uses the same `redis` provider and `cache.instances` configuration.
 
 MySQL is the source of truth. Redis caches authentication results, user
 information, groups, and deletion status. Cache misses and Redis read failures

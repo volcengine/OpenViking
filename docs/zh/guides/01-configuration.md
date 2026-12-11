@@ -2282,6 +2282,8 @@ openviking-server --config /path/to/ov.conf
 `params.default_ttl_seconds=0`。expiry 状态是持久调度状态，只有其 Lua 脚本会为
 metadata 和 owner lease 设置 TTL。
 
+Valkey 使用相同的配置：保留 `provider="redis"`，将实例的 `endpoints` 指向 Valkey 服务。
+
 启用 Redis idle auto commit 时必须配置 `service_name` 和 `cache.instance`。Redis
 地址、认证、连接池和超时配置位于
 `cache.instances.<instance>.params`；endpoint URI 不能包含认证信息。默认
@@ -2525,6 +2527,7 @@ Task、Work 和 Watch 的存储配置分别独立。
 相同的参数；`cache` 只能包含 `instance`，用于选择顶层
 `cache.instances` 中的 Redis 配置。即使没有其他缓存消费者，被选择的实例也会启用
 CacheRuntime。
+Valkey 使用相同的 `redis` provider 和 `cache.instances` 配置。
 
 MySQL 是数据来源，Redis 缓存鉴权结果、用户信息、组和删除状态。缓存未命中或
 Redis 读取失败时会查询 MySQL。通过
