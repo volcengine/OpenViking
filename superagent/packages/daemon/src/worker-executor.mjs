@@ -2,19 +2,24 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import fs from 'node:fs';
+import { dshWorkerCommand, dshWorkerReader } from './dsh-worker.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn as nodeSpawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
-import { agentToolEnv, agentToolServer } from './actions/api.mjs';
-import { assembleWorkerPolicy } from './conversation-policy.mjs';
-import { sanitizePiEnv } from './pi.mjs';
-import { sanitizeClaudeEnv } from './claude.mjs';
-import { sanitizeCodexEnv } from './codex.mjs';
-import { sanitizeTraexEnv } from './traex.mjs';
+import { agentToolEnv, agentToolServer, toolCallTimeoutMs } from './actions/api.mjs';
+import { assembleWorkerPolicy, workerPreferencesContext } from './conversation-policy.mjs';
+import { sanitizePiEnv } from './pi-runtime.mjs';
+import { sanitizeClaudeEnv } from './claude-runtime.mjs';
+import { sanitizeCodexEnv, sanitizeTraexEnv } from './codex-runtime.mjs';
+import { sanitizeRuntimeEnv } from './runtime/child-env.mjs';
+import { qoderCliBin, qoderConfigDirEnv, qoderDefaultConfigDir, qoderDefaultCli, qoderLaunchEnv, qoderResultError, qoderToken, qoderTokenEnvVars } from './qoder-runtime.mjs';
+import { AGENT_TERMINATED } from './agy-runtime.mjs';
 import { PI_MCP_EXTENSION, PI_SHELL_MAX_S, piCommand, piShellTimeoutEnv, piToolArgs } from './pi-runtime.mjs';
-import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, traexConfigFile } from './ov-isolation.mjs';
+import { claudeIsolationSettings, codexConfigFile, codexIsolationArgs, piIsolationArgs, prepareAgyGeminiDir, traexConfigFile } from './ov-isolation.mjs';
 import { safeError } from './logger.mjs';
+import { RUNTIME_CATALOG, RUNTIME_IDS, classifyModelError } from './runtime-catalog.mjs';
+import { turnFailure } from './runtime-input.mjs';
 import { TASK_INPUT_EVENTS, taskInputHookCommand } from './task-input-hook.mjs';
 
 // The hooks that bring new task inputs into a running Claude Code or Codex
@@ -34,19 +39,20 @@ function codexTaskInputHookArgs() {
 
 // One worker turn is one run of the router's own runtime CLI in its
 // non-interactive mode, resuming the task's own session: `pi --mode json -p`,
-// `codex exec --json [resume]`, `claude --print --resume`. Nothing runs
+// `codex exec --json [resume]`, `claude --print --resume`,
+// `agy -p --output-format stream-json [--conversation]`. Nothing runs
 // between turns, so an idle task holds no process, and a crash or restart
 // loses at most the turn in flight. The worker reaches the Core through the
 // same MCP adapter as the router, with an authority that allows only its task
 // tools and reads (ActionService.workerTools).
 
-export const WORKER_RUNTIMES = Object.freeze(['pi', 'codex', 'traex', 'claude']);
+export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
 const MAX_OUTPUT_BYTES = 20_000_000;
 const TRANSIENT = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ETIMEDOUT|ECONNREFUSED|socket hang up|timed? ?out|temporarily/i;
-// What Claude Code and Codex say when the session a turn resumes is gone
-// (`claude --resume`, `codex exec resume`): the task starts a new session
-// from its record instead of failing.
-const SESSION_LOST = /No conversation found with session ID|no rollout found for thread id/i;
+// What Claude Code, Codex and agy say when the session a turn resumes is gone
+// (`claude --resume`, `codex exec resume`, `agy --conversation`): the task
+// starts a new session from its record instead of failing.
+const SESSION_LOST = /No conversation found with session ID|Invalid session identifier|找不到源会话 transcript|transcript.*(?:不存在|not found)|no rollout found for thread id|conversation "[^"]*" not found|session "[^"]*" does not exist/i;
 
 function tail(text, chars = 1_500) {
   const value = String(text ?? '').trim();
@@ -82,7 +88,8 @@ function jsonLines(stream, onLine) {
 // message, the worker's system prompt names one directory for every task
 // (pi-mcp-extension.mjs). TraeX keeps the copy cached. Codex keys its prompt
 // cache by thread, so a fork there starts with the copied history uncached;
-// resuming a task's own thread (a later turn or round) does not.
+// resuming a task's own thread (a later turn or round) does not. agy cannot
+// fork a conversation: its first turn starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
 // A Pi worker session's file in its task's session directory, if it is there.
@@ -96,6 +103,19 @@ function piSessionFile(config, taskId, sessionId) {
 // Claude Code keeps a session as projects/<its directory, encoded>/<id>.jsonl.
 function claudeSessionFile(env, sessionId) {
   const root = path.join(env.CLAUDE_CONFIG_DIR || path.join(env.HOME || os.homedir(), '.claude'), 'projects');
+  let dirs;
+  try { dirs = fs.readdirSync(root); } catch { return null; }
+  for (const dir of dirs) {
+    const file = path.join(root, dir, `${sessionId}.jsonl`);
+    if (fs.existsSync(file)) return file;
+  }
+  return null;
+}
+
+// Qoder sessions are scoped to the selected site's config home and cwd.
+function qoderSessionFile(config, env, sessionId) {
+  const home = config.qoderConfigDir || env[qoderConfigDirEnv(config)] || qoderDefaultConfigDir(config, env);
+  const root = path.join(home, 'projects');
   let dirs;
   try { dirs = fs.readdirSync(root); } catch { return null; }
   for (const dir of dirs) {
@@ -133,11 +153,42 @@ function rolloutFile(root, threadId) {
   return walk(root, 3);
 }
 
+// agy keeps a conversation's transcript in its own home, which a worker's
+// config home links (prepareAgyGeminiDir). When a worker created its own
+// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
+// the task's isolated config home as well.
+function agySessionFile(config, env, taskId, conversationId) {
+  const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
+  if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
+  for (const root of roots) {
+    for (const name of ['transcript_full.jsonl', 'transcript.jsonl']) {
+      const file = path.join(root, 'brain', conversationId, '.system_generated', 'logs', name);
+      if (fs.existsSync(file)) return file;
+    }
+  }
+  return null;
+}
+
+// agy cuts off a rule's ending past 24 KB, and preferences in Chinese can take
+// the worker policy past that: it goes in parts, split between its sections.
+const AGY_RULE_BYTES = 20_000;
+function agyRuleParts(policy) {
+  const parts = [];
+  for (const section of policy.split(/\n(?=## )/)) {
+    if (parts.length && Buffer.byteLength(`${parts.at(-1)}\n${section}`) <= AGY_RULE_BYTES) parts[parts.length - 1] += `\n${section}`;
+    else parts.push(section);
+  }
+  return parts;
+}
+
 // Where a runtime keeps one of a task's sessions, if it is still there.
-function sessionFile(config, env, runtime, taskId, sessionId) {
+export function sessionFile(config, env, runtime, taskId, sessionId) {
+  if (runtime === 'dsh') return null; // SDK persistence is not a Pi JSONL file.
   if (runtime === 'claude') return claudeSessionFile(env, sessionId);
+  if (runtime === 'qoder') return qoderSessionFile(config, env, sessionId);
   if (runtime === 'codex') return codexSessionFile(env, sessionId);
   if (runtime === 'traex') return traexSessionFile(env, sessionId);
+  if (runtime === 'agy') return agySessionFile(config, env, taskId, sessionId);
   return piSessionFile(config, taskId, sessionId);
 }
 
@@ -167,7 +218,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
         '-c', `mcp_servers.personal_agent.command=${JSON.stringify(tools.command)}`,
         '-c', `mcp_servers.personal_agent.args=${JSON.stringify(tools.args)}`,
         '-c', 'mcp_servers.personal_agent.startup_timeout_sec=10',
-        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5)}`,
+        '-c', `mcp_servers.personal_agent.tool_timeout_sec=${Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000)}`,
         ...(model ? ['-m', model] : []),
         ...(effort ? ['-c', `model_reasoning_effort=${JSON.stringify(effort)}`] : []),
         // The thread id is the CLI's own; the first turn reports it.
@@ -197,12 +248,13 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
+  dsh: { command: dshWorkerCommand, reader: dshWorkerReader },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
       const env = sanitizePiEnv(process.env, config.profile, agentToolEnv(config, authority), config);
       env.PERSONAL_AGENT_MCP_CONFIG = JSON.stringify({
         ...agentToolServer(config, authority),
-        timeout: Math.max(10, Math.ceil(config.sendTimeoutMs / 1_000) + 5),
+        timeout: Math.ceil(toolCallTimeoutMs(config.sendTimeoutMs) / 1_000),
       });
       // New task inputs reach the running worker (pi-mcp-extension.mjs).
       env.PERSONAL_AGENT_TASK_INPUTS = '1';
@@ -294,6 +346,119 @@ const RUNTIMES = {
       };
     },
   },
+  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session,
+  // resumed with --resume after the first. Session lookup is per working
+  // directory (the CLI searches only the current project), so it cannot resume
+  // a session another task's directory started: a task that follows one starts
+  // from the brief, as an Antigravity one does. The launch isolation is the
+  // router's: no settings sources, so neither the owner's
+  // OpenViking plugin nor an MCP server of theirs joins the turn, and the only
+  // server is this turn's Core tools.
+  qoder: {
+    async command({ config, task, prompt, authority, model, policyFile, scratch }) {
+      const mcpConfig = path.join(scratch, 'mcp-config.json');
+      fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { personal_agent: agentToolServer(config, authority) } }), { mode: 0o600 });
+      const args = [
+        '--print', '--output-format', 'stream-json',
+        '--dangerously-skip-permissions',
+        '--disallowed-tools', 'AskUserQuestion',
+        '--setting-sources', '',
+        '--disable-builtin-skills',
+        '--tools', 'default',
+        '--strict-mcp-config',
+        '--mcp-config', mcpConfig,
+        '--append-system-prompt-file', policyFile,
+        ...(model ? ['--model', model] : []),
+        ...(task.native_session ? ['--resume', task.native_session] : ['--session-id', task.session_id]),
+        prompt,
+      ];
+      const env = {
+        ...sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config),
+        ...qoderLaunchEnv(config, process.env),
+      };
+      const token = qoderToken(config, process.env);
+      if (token) env[qoderTokenEnvVars(config)[0]] = token;
+      delete env.NODE_OPTIONS;
+      return { command: qoderCliBin(config, process.env) || config.qoderBin || process.env.QODERCLI_PATH || qoderDefaultCli(config), args, env };
+    },
+    reader() {
+      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 },
+        error: null, nativeSession: null };
+      let failure = null;
+      let completed = false;
+      return {
+        state,
+        get failure() { return failure; },
+        get incompleteError() { return completed ? null : 'qoder exited without a result'; },
+        line(event) {
+          if (event.type === 'system' && event.subtype === 'init' && event.session_id) state.nativeSession = String(event.session_id);
+          // A later notice without a status or code must not erase what an
+          // earlier one named: the classification is decided at the result.
+          if (event.type === 'error_notification') failure = turnFailure({
+            status: event.status_code ?? event.error_details?.status_code,
+            code: event.error_code ?? event.error_details?.code,
+          }) ?? failure;
+          if (event.type !== 'result') return;
+          completed = true;
+          if (typeof event.result === 'string') state.text = event.result.trim();
+          const error = qoderResultError(event);
+          state.error = error?.message ?? null;
+          failure = error ? { ...failure, ...error.failure } : null;
+          state.usage.inputTokens += Number(event.usage?.input_tokens ?? 0)
+            + Number(event.usage?.cache_read_input_tokens ?? 0) + Number(event.usage?.cache_creation_input_tokens ?? 0);
+          state.usage.cachedInputTokens += Number(event.usage?.cache_read_input_tokens ?? 0);
+          state.usage.outputTokens += Number(event.usage?.output_tokens ?? 0);
+        },
+      };
+    },
+  },
+  // agy takes its MCP servers and rules only from its config home, so each
+  // turn builds its own, as the router's is built, and adds this turn's tools
+  // and the worker policy (always-on rules). Print mode spells the flag
+  // --gemini_dir. The conversation id is the CLI's own; the first turn reports
+  // it. No task-input hook is attached: new task inputs reach the worker when
+  // it calls task_check, or on its next turn.
+  agy: {
+    async command({ config, task, prompt, authority, model, policy, scratch }) {
+      const home = prepareAgyGeminiDir(path.join(scratch, 'gemini'), process.env);
+      const mcpConfig = path.join(home, 'config', 'mcp_config.json');
+      const mcp = JSON.parse(fs.readFileSync(mcpConfig, 'utf8'));
+      // agy caches a server's tool schemas by its name in the linked
+      // antigravity-cli, so the worker's name is not the router's.
+      fs.writeFileSync(mcpConfig, JSON.stringify({ ...mcp, mcpServers: { ...mcp.mcpServers, superagent_worker: agentToolServer(config, authority) } }), { mode: 0o600 });
+      // The owner's rules are links here: one by these names goes, never written through.
+      agyRuleParts(policy).forEach((part, index) => {
+        const rule = path.join(home, 'config', 'rules', `superagent-worker-${index + 1}.md`);
+        fs.rmSync(rule, { recursive: true, force: true });
+        fs.writeFileSync(rule, `---\ntrigger: always_on\n---\n\n${part}\n`, { mode: 0o600 });
+      });
+      const args = [
+        `--gemini_dir=${home}`, '--output-format', 'stream-json', '--dangerously-skip-permissions',
+        ...(model ? ['--model', model] : []),
+        ...(task.native_session ? ['--conversation', task.native_session] : []),
+        '-p', prompt,
+      ];
+      return { command: config.agyBin, args, env: sanitizeRuntimeEnv(process.env, config.profile, agentToolEnv(config, authority), config) };
+    },
+    reader() {
+      const state = { text: '', usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 }, error: null, nativeSession: null };
+      return {
+        state,
+        line(event) {
+          if (event.event === 'init' && event.conversation_id) state.nativeSession = String(event.conversation_id);
+          const result = event.event === 'result' ? event.result : null;
+          if (!result) return;
+          state.text = String(result.response ?? '').trim();
+          state.error = result.status === 'SUCCESS' ? null : String(result.error || result.finished_reason || 'agy turn failed');
+          // A failed agent loop may end with only this line (agy-runtime.mjs).
+          if (!state.error && state.text.endsWith(AGENT_TERMINATED)) state.error = 'agy agent execution terminated due to error';
+          state.usage.inputTokens += Number(result.usage?.input_tokens ?? 0);
+          state.usage.cachedInputTokens += Number(result.usage?.cache_read_tokens ?? 0);
+          state.usage.outputTokens += Number(result.usage?.output_tokens ?? 0);
+        },
+      };
+    },
+  },
 };
 
 export class WorkerExecutor {
@@ -336,6 +501,8 @@ export class WorkerExecutor {
   // and clean them up themselves (Claude Code after 30 days by default).
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
+    // DSH owns its persistence layout; session/resume is the existence check.
+    if (task.runtime === 'dsh') return 'kept';
     const file = sessionFile(this.config, process.env, task.runtime, task.id, task.native_session);
     if (!file) return 'deleted';
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
@@ -352,7 +519,7 @@ export class WorkerExecutor {
     return { model: model && model !== runtime ? model : null, effort: effort || null };
   }
 
-  start({ task, prompt, authority, fork = null }) {
+  start({ task, prompt, authority, fork = null, onSession = null }) {
     const definition = RUNTIMES[task.runtime];
     if (!definition) throw new Error(`workers do not run on ${task.runtime}; they need ${WORKER_RUNTIMES.join(', ')}`);
     let child = null;
@@ -361,30 +528,56 @@ export class WorkerExecutor {
       const scratch = path.join(this.config.dataDir, 'workers', task.id);
       fs.mkdirSync(scratch, { recursive: true, mode: 0o700 });
       fs.mkdirSync(task.workdir, { recursive: true });
-      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime, preferences: await this.preferencesFor(task) });
+      const policy = assembleWorkerPolicy(this.config, { runtime: task.runtime });
       const policyFile = path.join(scratch, 'worker-policy.md');
+      const cachedPolicy = (taskId) => {
+        try { return fs.readFileSync(path.join(this.config.dataDir, 'workers', taskId, 'worker-policy.md'), 'utf8'); }
+        catch { return null; }
+      };
+      // Native resume keeps the original developer/system prompt. Rebuild from
+      // the task ledger rather than silently resume a different or legacy policy.
+      if (task.native_session && cachedPolicy(task.id) !== policy) {
+        return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
+      }
+      // A followed task is still useful through its brief and artifacts when
+      // its native session predates this fixed policy; do not fork that policy.
+      const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
+      const preferences = workerPreferencesContext(await this.preferencesFor(task));
+      const turnPrompt = [prompt, preferences].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
-        config: this.config, task, prompt, authority, model, effort, policy, policyFile, scratch, fork,
+        config: this.config, task, prompt: turnPrompt, authority, model, effort, policy, policyFile, scratch, fork: compatibleFork,
       });
       if (stopped) return { text: '', error: 'stopped' };
       const reader = definition.reader();
+      let reportedSession = task.native_session || null;
+      const notifySession = (sessionId) => {
+        if (!sessionId || sessionId === reportedSession) return;
+        reportedSession = sessionId;
+        try { onSession?.(sessionId); } catch { /* best-effort live visibility */ }
+      };
+      if (!task.native_session && ['pi', 'claude', 'qoder'].includes(task.runtime) && task.session_id) {
+        notifySession(task.session_id);
+      }
       let stderr = '';
       return await new Promise((resolve) => {
         child = this.spawn(command, args, {
           cwd: task.workdir, env, shell: false, detached: spawnDetached, stdio: ['ignore', 'pipe', 'pipe'],
         });
-        jsonLines(child.stdout, (event) => reader.line(event));
+        jsonLines(child.stdout, (event) => {
+          reader.line(event);
+          if (reader.state.nativeSession) notifySession(reader.state.nativeSession);
+        });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
         child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {
-          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
+          const failed = stopped ? 'stopped' : reader.state.error ?? (code === 0 ? reader.incompleteError ?? null : `exit ${code ?? signal}: ${tail(stderr, 600)}`);
           const sessionLost = Boolean(failed && !stopped && task.native_session && SESSION_LOST.test(`${failed}\n${stderr}`));
-          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && TRANSIENT.test(failed)), ...(sessionLost ? { sessionLost } : {}) });
+          resolve({ ...reader.state, error: failed, transient: Boolean(failed && !stopped && (TRANSIENT.test(failed) || classifyModelError(reader.failure).retryable)), ...(sessionLost ? { sessionLost } : {}) });
         });
       });
     })();

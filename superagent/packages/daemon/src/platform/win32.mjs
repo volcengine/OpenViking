@@ -143,10 +143,10 @@ function accountIdentity() {
 
 // `shared` names the endpoint from the install directory and the account, so a
 // client and the process serving it can agree on it without passing the name (the
-// updater outlives any one CLI call). A same-named pipe already bound by another
+// console outlives any one CLI call). A same-named pipe already bound by another
 // process makes listen fail instead of being reused. The name is per-account, but
 // it does not by itself prove who answers, so an upgrade request also carries the
-// per-install token the updater writes (targets.mjs, server.mjs).
+// per-install token the console writes (targets.mjs, server.mjs).
 export function localSocketPath(directory, name = 'actions', { shared = false } = {}) {
   const identity = path.win32.resolve(directory).toLowerCase()
     + `\0${shared ? `user:${accountIdentity()}` : os.homedir()}`;
@@ -231,12 +231,15 @@ export const supportsPosixSignals = false;
 export const supportsFileModes = false;
 export const supportsShellScripts = false;
 export const pathDelimiter = ';';
-// No service manager to register with: `ov-superagent autostart` writes the user's own
+// No service manager to register with: `ovsa autostart` writes the user's own
 // Startup folder instead, which needs no elevation.
 export const loginService = 'startupFolder';
 export const systemEnvironmentKeys = Object.freeze(['USERPROFILE', 'SYSTEMROOT', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'COMSPEC', 'PATHEXT', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME']);
 export const hostPlatformId = `win32-${process.arch}`;
 export const environmentCaseSensitive = false;
+// A junction is what the PowerShell installer writes and needs no privilege
+// to create, unlike a directory symlink.
+export const directoryLinkType = 'junction';
 
-// Native command tool used by the managed Durable runtime.
+// Native command tool used by the managed Pi runtime.
 export const codingShell = 'powershell';

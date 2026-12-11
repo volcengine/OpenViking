@@ -54,7 +54,7 @@ it('consumes a canonical non-chat event without provider raw, chat, message, act
   assert.equal(delivered.length, 1);
   assert.match(delivered[0].text, /^\[source=github kind=issue.opened event=issue-open-123 subject=issue:owner\/repo#123 time=/);
   assert.match(delivered[0].text, /Review requested ⏎ \/help is part of the issue body$/);
-  assert.doesNotMatch(delivered[0].text, /chat=|msg=|from=|forged/);
+  assert.doesNotMatch(delivered[0].text, /chat=|message_id=|from=|forged/);
   assert.equal(delivered[0].target, undefined);
   assert.equal(delivered[0].conversationKey, null);
   assert.equal(delivered[0].scope.key, '["github","issue","owner/repo#123"]');
@@ -147,6 +147,52 @@ it('retains non-chat inputs during closed admission and drains them with chat in
   assert.equal(harness.groupBurst.pendingConversations, 0);
 });
 
+it('answers a group command without ending a burst still open in another chat', async (t) => {
+  const store = new Store(':memory:', logger);
+  const delivered = [];
+  const commands = [];
+  const harness = new Harness({
+    config, store, logger, recordActivity() {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: (items) => { delivered.push(...items); return { accepted: true }; } },
+    onSlashCommand: (command) => { commands.push(command.name); },
+    roster: { warm: () => {} },
+    liveness: { beforeInbound: () => null },
+    mentionTarget: (event) => (event.mentions ?? []).some((mention) => mention.id === 'ou_bot12345678') ? 'me' : null,
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  // Another group's line, still inside its 400 ms window.
+  harness.handleConnectorEvent(chatEvent({ chatId: 'oc_other', messageId: 'om_other0001', chatType: 'group', content: '先看这个' }).envelope);
+  await harness.ingressBarrier;
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  const group = (text, messageId) => chatEvent({ chatId: 'oc_group', chatType: 'group', senderId: 'ou_alice', messageId,
+    content: text, mentions: [{ key: '@_user_1', name: 'Alpha', id: 'ou_bot12345678' }] });
+  harness.handleConnectorEvent(group('@_user_1 /tasks', 'om_cmd00001').envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks']);
+  // The query answered from local state: nothing entered the runtime and the
+  // other chat's batch is still waiting to be sent as one.
+  assert.equal(delivered.length, 0);
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  // A write refused in a group still reaches the command layer, and it changes
+  // nothing there either, so it must not end the other chat's batch.
+  harness.handleConnectorEvent(group('@_user_1 /new', 'om_cmd00002').envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks', 'new']);
+  assert.equal(delivered.length, 0);
+  assert.equal(harness.groupBurst.pendingConversations, 1);
+
+  // The same command in a direct chat does change the session, so the batches
+  // that already arrived go first.
+  harness.handleConnectorEvent(chatEvent({ chatId: 'ou_owner', chatType: 'p2p', senderId: 'ou_owner', messageId: 'om_cmd00003', content: '/new' }).envelope);
+  await harness.ingressBarrier;
+  assert.deepEqual(commands, ['tasks', 'new', 'new']);
+  assert.equal(delivered.length, 1);
+  assert.equal(harness.groupBurst.pendingConversations, 0);
+});
+
 it('does not run slash commands, liveness or name lookup for chats without a reply route', async (t) => {
   const { harness, delivered } = setup(t);
   const event = chatEvent({ source: 'weixin', content: '/new', replyRoute: null });
@@ -157,13 +203,32 @@ it('does not run slash commands, liveness or name lookup for chats without a rep
   assert.match(formatInboundLine(event, () => assert.fail('no Lark member lookup')), /\/new$/);
 });
 
+it('does not hold a Lark line that names its sender for the roster, which still refreshes', { timeout: 5_000 }, async (t) => {
+  const store = new Store(':memory:', logger);
+  const delivered = [];
+  const warmed = [];
+  const harness = new Harness({
+    config, store, logger, recordActivity() {},
+    runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
+      submit: (items) => { delivered.push(...items); return { accepted: true }; } },
+    onSlashCommand: () => assert.fail('no command here'),
+    roster: { warm: (chatId) => { warmed.push(chatId); return new Promise(() => {}); } },
+  });
+  t.after(() => { harness.stop(); store.close(); });
+  harness.handleConnectorEvent(chatEvent({ chatId: 'oc_named', senderId: 'ou_wangwu1234567', senderName: '王五' }).envelope);
+  await harness.ingressBarrier;
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, / from=王五\]/);
+  assert.deepEqual(warmed, ['oc_named']);
+});
+
 it('retries a non-chat event after model fallback and records failures without inventing reply routes', async (t) => {
   const { store } = setup(t);
   store.initializeCognition('claude', 'test-runtime');
   const { inbound } = store.ingest(normalizeEvent(issue()));
   const delivered = [];
   const activities = [];
-  const policy = new FailurePolicy({ config: {}, store, logger,
+  const policy = new FailurePolicy({ config: { fallbackRuntime: 'codex' }, store, logger,
     actions: new ActionService({ config: {}, store, logger,
       connectors: { manifests: () => [], invoke: () => assert.fail('there is no reply target') } }),
     runtime: {
@@ -221,7 +286,7 @@ it('routes an explicit non-chat reply by instance and action, with non-chat hist
   assert.doesNotMatch(sent[0][2].content.text, /\/model/);
   const reply = formatCognitionJournalLine(store.cognitionJournal().at(-1));
   assert.match(reply, /source=github instance=github-work action=issue.comment in_reply_to_event=/);
-  assert.doesNotMatch(reply, /chat=|msg=/);
+  assert.doesNotMatch(reply, /chat=|message_id=/);
   policy.onTurnSucceeded({ inboundSeqs: [inbound.seq] });
   assert.equal(policy.failureNoticeMutes.size, 0);
 });

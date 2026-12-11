@@ -11,6 +11,7 @@ import { safeError } from '../logger.mjs';
 import { connectorManifest, parseProtocolLine, requestMessage } from './protocol.mjs';
 import { mentionTarget } from '../runtime-input.mjs';
 import { LARK_VIDEO_PREP_MS, isLarkVideo } from '../lark-video.mjs';
+import { LARK_AUDIO_PREP_MS, isLarkAudio, needsVoiceConversion } from '../lark-audio.mjs';
 
 const defaultWorkerPath = fileURLToPath(new URL('./worker.mjs', import.meta.url));
 // Backoff between restarts of one failed Connector; the last delay repeats.
@@ -79,6 +80,9 @@ export function childConfig(config, instance) {
     profile: config.profile,
     larkCliBin: config.larkCliBin,
     slackCliBin: config.slackCliBin,
+    ...(instance.type === 'dingtalk' ? {
+      dwsCliBin: config.dwsCliBin, dwsConfigDir: config.dwsConfigDir, dwsAuthMode: config.dwsAuthMode,
+    } : {}),
     weixinLongPollTimeoutMs: config.weixinLongPollTimeoutMs,
     // Slack shows a mention of the bot as this name, the one the prompt knows.
     agentName: instance.type === 'slack' ? config.agentName ?? null : null,
@@ -87,6 +91,10 @@ export function childConfig(config, instance) {
     meetingNotes: instance.type === 'lark' && Boolean(config.meetingNotes),
     // A bot-only Lark bot has no user login to tell its owner by.
     larkOwnerOpenId: instance.type === 'lark' ? config.larkOwnerOpenId ?? null : null,
+    // How a voice message gets its length, and what to do when the audio cannot
+    // become one (see agent/lark-message-formats.md).
+    larkVoiceExactDuration: instance.type === 'lark' ? Boolean(config.larkVoiceExactDuration) : false,
+    larkVoiceFileFallback: instance.type === 'lark' ? Boolean(config.larkVoiceFileFallback) : false,
     // A mailbox stores each mail in OV before reporting it; so does the Lark
     // Connector each meeting note.
     openVikingConfigPath: instance.type === 'email' || (instance.type === 'lark' && config.meetingNotes)
@@ -316,14 +324,36 @@ export class ConnectorProcess {
 
   invoke(name, input, timeoutMs = this.config.sendTimeoutMs ?? 30_000) {
     if (!this.available) return Promise.reject(unavailable(this.id));
+    const budget = this.manifest?.operation_timeouts_ms?.[name];
+    if (Number.isInteger(budget)) {
+      // The provider declares its minimum work budget. Leave time for its
+      // subprocess cleanup and the response to cross the worker boundary.
+      timeoutMs = Math.max(timeoutMs, this.config.sendTimeoutMs ?? 30_000, budget) + 2_000;
+    }
     if (this.type === 'lark' && input.content?.card_images?.length) {
       // One CLI timeout per unique image, plus the send and optional thread
       // lookup. Core must not remove snapshots while this worker uses them.
       const count = new Set(input.content.card_images.map((image) => image.digest)).size;
       timeoutMs = (Math.min(count, 32) + 2) * timeoutMs + 1000;
+    } else if (this.type === 'lark' && (input.content?.header_icon || input.header_icon)) {
+      // A first header icon upload runs before the send.
+      timeoutMs = 2 * timeoutMs + 1000;
     } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkVideo(input.content.path)) {
       // Cover extraction runs before the CLI send.
       timeoutMs += LARK_VIDEO_PREP_MS + 1000;
+    } else if (this.type === 'lark' && input.content?.type === 'file' && isLarkAudio(input.content.path)) {
+      const convert = needsVoiceConversion(input.content.path);
+      if (convert) {
+        // Re-encoding to the Ogg Opus a voice message needs runs before the CLI send.
+        timeoutMs += LARK_AUDIO_PREP_MS + 1000;
+      }
+      // Either choice can end in two CLI calls: the exact length uploads before
+      // it sends, and the file fallback can still upload and attach after a
+      // conversion that fails. One delivery does at most one of the two, so the
+      // budget grows by one CLI timeout, not two.
+      if (this.config.larkVoiceExactDuration || (convert && this.config.larkVoiceFileFallback)) {
+        timeoutMs += (this.config.sendTimeoutMs ?? 30_000) + 1000;
+      }
     }
     return this.request('action', { name, input }, timeoutMs);
   }
@@ -509,11 +539,22 @@ export class ConnectorManager {
     return Boolean(owner && event.senderId && owner.id === event.senderId);
   }
 
+  // The bot identity a Connector reported at check; without it the Core
+  // cannot tell an @mention of the bot.
+  self(id) {
+    return this.connectors.get(id)?.self ?? null;
+  }
+
   // Whom an event's @mentions call, against the bot identity its Connector
   // reported at check (see mentionTarget).
   mentionTarget(event) {
-    const self = this.connectors.get(event?.connectorInstance ?? event?.source)?.self;
-    return mentionTarget(event?.mentions, self?.id);
+    return mentionTarget(event?.mentions, this.self(event?.connectorInstance ?? event?.source)?.id);
+  }
+
+  // Whether an event @mentions the owner its Connector reported at check.
+  mentionsOwner(event) {
+    const owner = this.owner(event?.connectorInstance ?? event?.source);
+    return Boolean(owner && event.mentions?.some((mention) => mention?.id === owner.id));
   }
 
   get subscriptionRunning() {
@@ -539,6 +580,8 @@ export class ConnectorManager {
         running: state === 'running',
         capabilities: connector.manifest?.capabilities ?? [],
         version: connector.manifest?.version ?? null,
+        // Which bot account this Connector runs as, so the console can tell them apart.
+        account: connector.self?.id ?? null,
         ...(state === 'restarting' ? {
           failures: connector.failures,
           error: connector.lastError,
@@ -568,8 +611,8 @@ export class ConnectorManager {
     return this.invoke('lark', 'chat.get', { chat_id: chatId }, 15_000);
   }
 
-  updateCard(messageId, card) {
-    return this.invoke('lark', 'card.update', { message_id: messageId, card });
+  updateCard(messageId, card, headerIcon = null) {
+    return this.invoke('lark', 'card.update', { message_id: messageId, card, ...(headerIcon ? { header_icon: headerIcon } : {}) });
   }
 
   joinMeeting(input) { return this.invoke('lark', 'meeting.join', input); }

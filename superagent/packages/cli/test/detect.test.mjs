@@ -10,7 +10,7 @@ import test from 'node:test';
 import {
   LOCAL_OV_URL, OVRegistrations, detectOpenViking, instanceOvConfig, instanceUserName, requestNamesUser, writeInstanceOvConfig,
 } from '../src/ov.mjs';
-import { detectRuntimes, which } from '../src/runtimes.mjs';
+import { detectCopilot, detectDroid, detectRuntimes, which } from '../src/runtimes.mjs';
 
 function tempDir(t, prefix) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -192,7 +192,6 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     if (command === process.execPath && args.includes('--list-models')) {
       return { stdout: 'provider        model    context\nvolcengine-ark  ep-1     1M\n' };
     }
-    if (command === process.execPath && args.includes('-e')) return { stdout: '[]' };
     throw new Error(`unexpected ${command}`);
   };
   const runtimes = await detectRuntimes({ env: { PATH: bin }, execFileImpl, piBin: '/managed/pi.js' });
@@ -200,54 +199,97 @@ test('runtimes: installed and logged-in CLIs are offered, the rest say what is m
     { id: 'codex', available: true, model: 'codex:' },
     { id: 'claude', available: false, model: 'claude:' },
     { id: 'pi', available: true, model: 'pi' },
-    { id: 'durable', available: false, model: 'durable' },
     { id: 'traex', available: false, model: 'traex' },
     { id: 'opencode', available: false, model: 'opencode' },
     { id: 'agy', available: false, model: 'agy' },
+    { id: 'qoder', available: false, model: 'qoder' },
     { id: 'dsh', available: false, model: 'dsh' },
+    { id: 'copilot', available: false, model: 'copilot' },
+    { id: 'droid', available: false, model: 'droid' },
+    { id: 'deerflow', available: false, model: 'deerflow' },
   ]);
   assert.equal(runtimes[0].bin, path.join(bin, 'codex'));
   assert.match(runtimes[1].note, /claude auth login/);
   assert.match(runtimes[2].note, /volcengine-ark\/ep-1/);
-  assert.match(runtimes[3].note, /OPENAI_API_KEY/);
 });
 
-test('runtimes: durable is offered when a provider has credentials', async () => {
+// Codex and Claude Code installed but signed in to neither OpenAI nor Anthropic.
+function loggedOutAgents(t) {
+  const bin = tempDir(t, 'superagent-agents-bin-');
+  for (const name of ['codex', 'claude']) fs.writeFileSync(path.join(bin, name), '#!/bin/sh\n', { mode: 0o755 });
+  const home = tempDir(t, 'superagent-agents-home-');
+  const write = (file, text) => {
+    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true });
+    fs.writeFileSync(path.join(home, file), text);
+  };
   const execFileImpl = async (command, args) => {
-    if (args.includes('-e')) return { stdout: '["openai/gpt-4o"]' };
+    if (command.endsWith('codex')) throw Object.assign(new Error('exit 1'), { stdout: '', stderr: 'Not logged in\n' });
+    if (command.endsWith('claude')) return { stdout: JSON.stringify({ loggedIn: false }) };
     return { stdout: '' };
   };
-  const runtimes = await detectRuntimes({ env: { PATH: '' }, execFileImpl, piBin: '/managed/pi.js' });
-  const durable = runtimes.find(({ id }) => id === 'durable');
-  assert.equal(durable.available, true);
-  assert.match(durable.note, /openai\/gpt-4o/);
+  const detect = async (id, env = {}) => (await detectRuntimes({ env: { PATH: bin, HOME: home, ...env }, execFileImpl, piBin: '/managed/pi.js' }))
+    .find((runtime) => runtime.id === id);
+  return { home, write, detect };
+}
+
+test('runtimes: Codex runs without the OpenAI login on the custom provider its config selects at the top level', async (t) => {
+  const { write, detect } = loggedOutAgents(t);
+  const codex = async (config) => { write('.codex/config.toml', config); return detect('codex'); };
+  const ollama = '[model_providers."ollama"]\nbase_url = "http://localhost:11434/v1"\n';
+
+  assert.match((await detect('codex')).note, /codex login/);
+  const custom = await codex(`model_provider = "ollama" # local\n\n${ollama}`);
+  assert.equal(custom.available, true);
+  assert.match(custom.note, /「ollama」/);
+  // A profile's provider needs --profile, which the daemon never passes.
+  assert.equal((await codex(`[profiles.local]\nmodel_provider = "ollama"\n\n${ollama}`)).available, false);
+  assert.equal((await codex(`profile = "local"\n\n[profiles.local]\nmodel_provider = "ollama"\n\n${ollama}`)).available, false);
+  // Not a way around the login: a provider that requires it, or one never defined.
+  assert.equal((await codex(`model_provider = "ollama"\n\n${ollama}requires_openai_auth = true\n`)).available, false);
+  assert.equal((await codex('model_provider = "ghost"\n')).available, false);
 });
 
-test('runtimes: the durable probe sees provider keys from ~/.ov-superagent/secrets.env', async (t) => {
-  const home = tempDir(t, 'superagent-home-');
-  fs.mkdirSync(path.join(home, '.ov-superagent'));
-  fs.writeFileSync(path.join(home, '.ov-superagent', 'secrets.env'), '# comment\nOPENAI_API_KEY=sk-test\nOTHER=ignored\n');
-  let probeEnv = null;
-  const execFileImpl = async (command, args, options) => {
-    if (args.includes('-e')) { probeEnv = options.env; return { stdout: '["openai/gpt-4o"]' }; }
-    return { stdout: '' };
-  };
-  const runtimes = await detectRuntimes({ env: { HOME: home }, execFileImpl, piBin: '/managed/pi.js' });
-  const durable = runtimes.find(({ id }) => id === 'durable');
-  assert.equal(durable.available, true);
-  assert.equal(probeEnv.OPENAI_API_KEY, 'sk-test');
-  assert.equal(probeEnv.OTHER, undefined);
+test('runtimes: Codex and Claude Code count only what the daemon process will get', async (t) => {
+  const { home, write, detect } = loggedOutAgents(t);
+  const provider = (key) => `model_provider = "cloud"\n\n[model_providers.cloud]\nbase_url = "https://llm.example/v1"\nenv_key = "${key}"\n`;
+
+  // pm2 does not forward CODEX_HOME, so the daemon's Codex reads ~/.codex.
+  const elsewhere = path.join(home, 'elsewhere');
+  write('elsewhere/config.toml', provider('OPENROUTER_API_KEY'));
+  assert.equal((await detect('codex', { CODEX_HOME: elsewhere, OPENROUTER_API_KEY: 'sk-or' })).available, false);
+
+  // A provider key the daemon never receives, then one the secrets file supplies.
+  write('.codex/config.toml', provider('OLLAMA_API_KEY'));
+  const unforwarded = await detect('codex', { OLLAMA_API_KEY: 'sk-ollama' });
+  assert.equal(unforwarded.available, false);
+  assert.match(unforwarded.note, /OLLAMA_API_KEY.*daemon/);
+  write('.codex/config.toml', provider('OPENROUTER_API_KEY'));
+  assert.match((await detect('codex')).note, /secrets\.env/);
+  write('.ov-superagent/secrets.env', 'OPENROUTER_API_KEY=sk-or\nANTHROPIC_AUTH_TOKEN=gateway-token\n');
+  assert.equal((await detect('codex')).available, true);
+
+  // Claude Code: a token from the secrets file, a gateway from the shell, and
+  // the official host, which still takes a key.
+  const token = await detect('claude');
+  assert.equal(token.available, true);
+  assert.match(token.note, /ANTHROPIC_AUTH_TOKEN/);
+  fs.rmSync(path.join(home, '.ov-superagent', 'secrets.env'));
+  assert.equal((await detect('claude')).available, false);
+  const gateway = await detect('claude', { ANTHROPIC_BASE_URL: 'https://gateway.example' });
+  assert.equal(gateway.available, true);
+  assert.match(gateway.note, /gateway\.example/);
+  assert.equal((await detect('claude', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com', ANTHROPIC_API_KEY: 'sk-ant' })).available, true);
 });
 
-test('runtimes: a Pi with no model points the user at ov-superagent pi', async () => {
+test('runtimes: a Pi with no model points the user at ovsa pi', async () => {
   const runtimes = await detectRuntimes({
     env: { PATH: '' }, piBin: '/managed/pi.js',
     execFileImpl: async () => ({ stdout: 'No models available.\n' }),
   });
   assert.deepEqual(runtimes.map(({ id, available }) => [id, available]), [
-    ['codex', false], ['claude', false], ['pi', false], ['durable', false], ['traex', false], ['opencode', false], ['agy', false], ['dsh', false],
+    ['codex', false], ['claude', false], ['pi', false], ['traex', false], ['opencode', false], ['agy', false], ['qoder', false], ['dsh', false], ['copilot', false], ['droid', false], ['deerflow', false],
   ]);
-  assert.match(runtimes[2].note, /ov-superagent pi/);
+  assert.match(runtimes[2].note, /ovsa pi/);
 });
 
 function traexFixture(t, names) {
@@ -526,6 +568,68 @@ test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) =
   assert.equal(runtime.available, false);
   assert.match(runtime.note, /OpenCode 1\.x/);
   assert.deepEqual(acpProbes, [], 'version gate runs before the ACP handshake');
+});
+
+test('Copilot: a signed-in headless server is offered; missing, signed out and incompatible say why not', async (t) => {
+  const bin = tempDir(t, 'superagent-copilot-');
+  fs.writeFileSync(path.join(bin, 'copilot-custom'), '#!/bin/sh\n', { mode: 0o755 });
+  const env = { PATH: bin, COPILOT_BIN: 'copilot-custom' };
+  const execFileImpl = async () => ({ stdout: 'GitHub Copilot CLI 1.0.117.\nRun copilot update to check for updates.\n' });
+  const probed = [];
+  const detect = (handshake, overrides = {}) => detectCopilot({
+    env, execFileImpl, probe: async (file) => { probed.push(file); return handshake; }, ...overrides,
+  });
+
+  const ok = await detect({ compatible: true, reason: '', loggedIn: true });
+  assert.equal(ok.available, true);
+  assert.equal(ok.bin, path.join(bin, 'copilot-custom'), 'COPILOT_BIN is a PATH lookup when it is a bare name');
+  assert.deepEqual(probed, [path.join(bin, 'copilot-custom')]);
+  assert.match(ok.note, /GitHub Copilot CLI 1\.0\.117\./);
+
+  const signedOut = await detect({ compatible: true, reason: '', loggedIn: false });
+  assert.equal(signedOut.installed, true);
+  assert.equal(signedOut.available, false);
+  assert.match(signedOut.note, /copilot login/);
+
+  const old = await detect({ compatible: false, reason: 'Copilot headless protocol 2 is older than 3' });
+  assert.equal(old.available, false);
+  assert.match(old.note, /Copilot headless protocol 2 is older than 3/);
+
+  const missing = await detectCopilot({ env: { PATH: bin }, execFileImpl, probe: async () => assert.fail('nothing to probe') });
+  assert.equal(missing.installed, false);
+  assert.match(missing.note, /未安装|not installed/);
+});
+
+test('Droid: offered with a compatible stream-jsonrpc and a login from FACTORY_API_KEY or the Factory home', async (t) => {
+  const bin = tempDir(t, 'superagent-droid-bin-');
+  const home = tempDir(t, 'superagent-droid-home-');
+  fs.writeFileSync(path.join(bin, 'droid'), '#!/bin/sh\n', { mode: 0o755 });
+  const execFileImpl = async () => ({ stdout: '0.241.1\n' });
+  const compatible = async () => ({ compatible: true, reason: '' });
+
+  const signedOut = await detectDroid({ env: { PATH: bin, HOME: home }, execFileImpl, probe: compatible });
+  assert.equal(signedOut.installed, true);
+  assert.equal(signedOut.available, false);
+  assert.match(signedOut.note, /FACTORY_API_KEY/);
+
+  const apiKey = await detectDroid({ env: { PATH: bin, HOME: home, FACTORY_API_KEY: 'fk-test' }, execFileImpl, probe: compatible });
+  assert.equal(apiKey.available, true);
+  assert.match(apiKey.note, /0\.241\.1/);
+
+  fs.mkdirSync(path.join(home, '.factory'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.factory', 'auth.v2.loginkeychain'), 'opaque');
+  assert.equal((await detectDroid({ env: { PATH: bin, HOME: home }, execFileImpl, probe: compatible })).available, true);
+
+  const incompatible = await detectDroid({
+    env: { PATH: bin, HOME: home }, execFileImpl,
+    probe: async () => ({ compatible: false, reason: 'Droid initialize_session returned no sessionId' }),
+  });
+  assert.equal(incompatible.available, false);
+  assert.match(incompatible.note, /Droid initialize_session returned no sessionId/);
+
+  const missing = await detectDroid({ env: { PATH: bin, DROID_BIN: 'droid-elsewhere' }, execFileImpl, probe: compatible });
+  assert.equal(missing.installed, false);
+  assert.match(missing.note, /droid-elsewhere/);
 });
 
 // An OV with two accounts whose administrators share a name. Deleting a user

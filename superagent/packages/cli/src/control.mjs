@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { pm2Bin as platformPm2Bin } from '../../updater/src/pm2-platform.mjs';
+import { pm2Bin as platformPm2Bin } from '../../console/src/pm2-platform.mjs';
 
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
@@ -15,7 +15,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import {
-  appControlEnv,
   cleanPm2ControlEnv,
   isInside,
   pm2Processes,
@@ -23,11 +22,13 @@ import {
   verifyPm2App,
   waitUntilOnline,
   waitUntilReady,
-} from '../../updater/src/pm2.mjs';
-import { SHARED_WEB, defaultReleaseLink, defaultUpdaterEndpoint, loadTargets } from '../../updater/src/targets.mjs';
+} from '../../console/src/pm2.mjs';
+import { defaultReleaseLink, defaultConsoleEndpoint, loadTargets, readConsoleToken } from '../../console/src/targets.mjs';
+import { JOB_ID, followJob, prepareConsole, runConsoleJob } from './console-client.mjs';
 import { ignoredFieldsNotice, imList, loadInstances } from './instances.mjs';
 import { manifestPath } from './manifest.mjs';
 import { t } from './i18n.mjs';
+import { consentOutdated, consentShown } from './privacy-consent.mjs';
 import { padEnd, spinner, styler } from './ui.mjs';
 
 // start / stop / restart / status / logs run the release already installed
@@ -45,7 +46,7 @@ export function pm2StopTimeout(processInfo) {
   const base = Number.isFinite(killTimeout) && killTimeout > 0 ? killTimeout : PM2_DEFAULT_KILL_TIMEOUT_MS;
   return base + PM2_STOP_MARGIN_MS;
 }
-const UPDATER_APP = 'superagent-updater';
+const CONSOLE_APP = 'superagent-console';
 // This command's own release (or source checkout); bin/pm2 runs its pinned pm2.
 const RELEASE_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -67,27 +68,25 @@ function defaults(options = {}) {
     execFileImpl: options.execFileImpl ?? execFile,
     fetchImpl: options.fetchImpl ?? globalThis.fetch,
     readyOptions: options.readyOptions,
-    releaseLink: options.releaseLink ?? env.OV_SUPERAGENT_UPDATER_RELEASE_LINK ?? defaultReleaseLink(homeDir(env)),
-    socketPath: options.socketPath ?? env.OV_SUPERAGENT_UPDATER_SOCKET ?? defaultUpdaterEndpoint(homeDir(env)),
+    releaseLink: options.releaseLink ?? env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK ?? defaultReleaseLink(homeDir(env)),
+    socketPath: options.socketPath ?? env.OV_SUPERAGENT_CONSOLE_SOCKET ?? defaultConsoleEndpoint(homeDir(env)),
     pm2Env: options.pm2Env ?? pm2.pm2Env,
     stdout: options.stdout ?? process.stdout,
     stderr: options.stderr ?? process.stderr,
   };
 }
 
-// The apps a target names: one instance, `web`, `updater`, or (no target)
-// every instance plus the shared Web and the updater.
+// The apps a target names: one instance, `console`, or (no target) every
+// instance plus the console.
 export function appsFor(target, targets = loadTargets()) {
   const instances = Object.entries(targets).map(([id, spec]) => ({ id, ...spec }));
-  const web = { id: 'web', ...SHARED_WEB };
-  const updater = { id: 'updater', app: UPDATER_APP };
-  if (target === undefined) return [...instances, web, ...(capabilities.updater ? [updater] : [])];
-  if (target === 'updater' && !capabilities.updater) throw new Error('The release updater is not available on this platform.');
-  if (target === 'web') return [web];
-  if (target === 'updater') return [updater];
+  const consoleApp = { id: 'console', app: CONSOLE_APP };
+  if (target === undefined) return [...instances, ...(capabilities.upgrade ? [consoleApp] : [])];
+  if (target === 'console' && !capabilities.upgrade) throw new Error('The console is not available on this platform.');
+  if (target === 'console') return [consoleApp];
   const instance = instances.find((spec) => spec.id === target);
   if (!instance) {
-    throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'web', 'updater'].join(', ')}`);
+    throw new Error(`unknown instance ${target}; configured: ${[...instances.map((spec) => spec.id), 'console'].join(', ')}`);
   }
   return [instance];
 }
@@ -102,7 +101,7 @@ async function installedRelease(releaseLink) {
   return { release, configPath };
 }
 
-function updaterReady(socketPath) {
+function consoleReady(socketPath) {
   return new Promise((resolve) => {
     const request = http.get({ socketPath, path: '/ready', timeout: 1500 }, (response) => {
       response.resume();
@@ -113,12 +112,26 @@ function updaterReady(socketPath) {
   });
 }
 
-async function waitForUpdater(socketPath, { attempts = 30, intervalMs = 1000 } = {}) {
+async function waitForConsole(socketPath, { attempts = 30, intervalMs = 1000 } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    if (await updaterReady(socketPath)) return;
+    if (await consoleReady(socketPath)) return;
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  throw new Error(`updater did not become ready on ${socketPath}`);
+  throw new Error(`console did not become ready on ${socketPath}`);
+}
+
+// Hand-over (ecosystem.config.cjs): a release from before the rename runs the
+// console as the pm2 app superagent-updater, on the same socket. An install
+// that moved `current` without asking it (install.sh, then `ovsa restart`)
+// leaves it running from the old release, and superagent-console cannot listen
+// while it holds the socket. It is retired before the console starts.
+const LEGACY_CONSOLE_APP = 'superagent-updater';
+
+async function retireLegacyConsole(apps, running, context) {
+  const legacy = running.get(LEGACY_CONSOLE_APP);
+  if (!legacy || !apps.some((spec) => spec.app === CONSOLE_APP)) return;
+  await context.execFileImpl(context.pm2Bin, ['delete', LEGACY_CONSOLE_APP], { timeout: pm2StopTimeout(legacy), env: context.pm2Env });
+  running.delete(LEGACY_CONSOLE_APP);
 }
 
 // One app's start, with a spinner on a terminal; the line says how it ended.
@@ -135,24 +148,36 @@ async function step(context, label, done, run) {
 
 // Registers one app with PM2 and returns as soon as PM2 has the entry: `pm2
 // start` creates it before the command returns, and waiting for anything more
-// here would let a slow instance hold back the shared Web. Readiness is
+// here would let a slow instance hold back the others. Readiness is
 // reported after every app is registered; PM2 retries a failing one on its own.
 async function launchApp(spec, context) {
   await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], {
-    timeout: 60_000, env: appControlEnv(spec.app, context.pm2Env),
+    timeout: 60_000, env: context.pm2Env,
   });
 }
 
 // Readiness after every app is registered: used for the report only.
 async function awaitAppReady(spec, context) {
-  if (spec.app === UPDATER_APP) await waitForUpdater(context.socketPath, context.readyOptions);
+  if (spec.app === CONSOLE_APP) await waitForConsole(context.socketPath, context.readyOptions);
   else await waitUntilReady(spec.readyUrl, context.fetchImpl, context.readyOptions);
 }
 
 
 // Starts every app without waiting for readiness, snapshots the whole list, and
 // only then reports readiness. An instance that cannot come up must not keep the
-// shared Web out of PM2, and must not stop this command from saving the list.
+// others out of PM2, and must not stop this command from saving the list.
+// The Feishu/Lark instances among `apps` whose owner has not confirmed the
+// current privacy notice (agents[].privacyConsent): `setup` asks them.
+function consentLines(apps, env) {
+  let deployment = null;
+  try { deployment = loadInstances(env); } catch { return []; }
+  const names = new Set(apps.map(({ app }) => app));
+  return (deployment?.agents ?? [])
+    .filter((agent) => agent.connectors.includes('lark') && names.has(`superagent-${agent.id}`) && consentOutdated(agent.privacyConsent))
+    .map((agent) => t(`${agent.id} 的隐私授权${agent.privacyConsent ? '说明已更新' : '还没确认'}：运行 setup，修改 ${agent.id} 时会先确认`,
+      `${agent.id}: ${agent.privacyConsent ? 'the privacy notice changed' : 'privacy consent is not confirmed yet'}; run setup and change ${agent.id} to confirm it`));
+}
+
 export async function startCommand(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
@@ -161,9 +186,10 @@ export async function startCommand(target, options) {
   const s = styler(context.stdout, context.env);
   const failures = [];
   const record = (app, error) => failures.push({ app, reason: String(error?.message ?? error) });
+  await retireLegacyConsole(apps, running, context);
 
   // 1. Register everything that is not online yet: every instance first, then
-  // the shared Web, without waiting for any of them to become ready.
+  // the console, without waiting for any of them to become ready.
   for (const spec of apps) {
     const current = running.get(spec.app);
     if (current?.pm2_env?.status === 'online') {
@@ -177,7 +203,7 @@ export async function startCommand(target, options) {
     try {
       await step(context, t(`启动 ${spec.app}`, `Starting ${spec.app}`), t(`${spec.app} 已启动`, `${spec.app} started`), async () => {
         if (current) {
-          await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: appControlEnv(spec.app, context.pm2Env) });
+          await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: context.pm2Env });
         }
         await launchApp(spec, context);
       });
@@ -186,8 +212,8 @@ export async function startCommand(target, options) {
     }
   }
 
-  // 2. Snapshot before reporting: the dump has to contain the shared Web even
-  // when an instance failed, or a later resurrect cannot bring the Web back.
+  // 2. Snapshot before reporting: the dump has to contain the console even
+  // when an instance failed, or a later resurrect cannot bring it back.
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
 
   // 3. Readiness is the report, not a gate. A failed app stays registered for
@@ -202,6 +228,7 @@ export async function startCommand(target, options) {
     }
   }
 
+  for (const line of consentLines(apps, context.env)) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   if (failures.length === 0) return 0;
   for (const { app, reason } of failures) context.stderr.write(`${app}: ${reason}\n`);
   return 1;
@@ -216,7 +243,7 @@ export async function startCommand(target, options) {
 // entry and lets `start` register the new script; refreshing in place is kept
 // whenever the recorded path already lives in the current release.
 async function relaunchApp(spec, context) {
-  const appEnv = appControlEnv(spec.app, context.pm2Env);
+  const appEnv = context.pm2Env;
   const current = context.restarting.get(spec.app);
   const execPath = await realpath(current?.pm2_env?.pm_exec_path || '').catch(() => null);
   if (execPath && isInside(context.release, execPath)) {
@@ -240,17 +267,68 @@ export async function restartCommand(target, options) {
   const apps = appsFor(target, loadTargets(context.env));
   Object.assign(context, await installedRelease(context.releaseLink));
   context.restarting = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
+  await retireLegacyConsole(apps, context.restarting, context);
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
   for (const spec of apps) {
     await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
       // Nothing registered to restart: start it, as `start` would.
       if (context.restarting.has(spec.app)) await relaunchApp(spec, context);
-      else await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: appControlEnv(spec.app, context.pm2Env) });
-      await waitUntilOnline({ app: spec.app, release: context.release, pm2Bin: context.pm2Bin, execFileImpl: context.execFileImpl, pm2Env: appControlEnv(spec.app, context.pm2Env) }, context.readyOptions);
+      else await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: context.pm2Env });
+      await waitUntilOnline({ app: spec.app, release: context.release, pm2Bin: context.pm2Bin, execFileImpl: context.execFileImpl, pm2Env: context.pm2Env }, context.readyOptions);
       await awaitAppReady(spec, context);
     });
   }
   return 0;
+}
+
+// `ovsa restart [target] [--wait]`: first make sure the console runs the
+// installed release (restarting it when asked to, or when it is behind), then
+// hand the restart to it as a job. Setup and login keep calling
+// restartCommand, which restarts in-process.
+export async function consoleRestartCommand(target, { wait = false, ...options } = {}) {
+  if (!capabilities.upgrade) return restartCommand(target, options);
+  const context = defaults(options);
+  appsFor(target, loadTargets(context.env));
+  const token = await readConsoleToken(homeDir(context.env)).catch(() => '');
+  const state = await prepareConsole({
+    socketPath: context.socketPath,
+    token,
+    // The environment this command would restart with (console-client.mjs).
+    env: context.pm2Env,
+    restart: target === 'console',
+    restartDirect: () => restartCommand('console', options),
+    readyOptions: options.consoleReadyOptions,
+  });
+  if (target === 'console') {
+    context.stdout.write(t(`${CONSOLE_APP} 已就绪（${state.release}）\n`, `${CONSOLE_APP} is ready (${state.release})\n`));
+    return 0;
+  }
+  return runConsoleJob({
+    socketPath: context.socketPath,
+    token,
+    env: context.pm2Env,
+    body: { action: 'restart', target: target ?? 'all' },
+    wait,
+    stdout: context.stdout,
+    stderr: context.stderr,
+    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
+  });
+}
+
+// `ovsa job <id> [--wait]`: how a restart or upgrade job handed to the console
+// went; with --wait, follows it to its end.
+export async function jobCommand(jobId, { wait = false, ...options } = {}) {
+  const context = defaults(options);
+  if (!JOB_ID.test(String(jobId))) throw new Error(t(`不是任务编号：${jobId}`, `not a job id: ${jobId}`));
+  return followJob({
+    socketPath: context.socketPath,
+    token: await readConsoleToken(homeDir(context.env)).catch(() => ''),
+    jobId,
+    wait,
+    stdout: context.stdout,
+    stderr: context.stderr,
+    ...(options.pollIntervalMs ? { intervalMs: options.pollIntervalMs } : {}),
+  });
 }
 
 export async function stopCommand(target, options) {
@@ -271,8 +349,7 @@ export async function removeManagedApps(targets, options = {}) {
   const context = defaults(options);
   const processes = await pm2Processes(context);
   const selected = [];
-  // The shared Web is checked too before setup refreshes its routes.
-  for (const target of new Set([...targets, ...(options.checkTargets ?? [])])) {
+  for (const target of targets) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(target) || target === 'all') throw new Error(`invalid removal target: ${target}`);
     const app = `superagent-${target}`;
     const matches = processes.filter((info) => info?.name === app);
@@ -281,23 +358,21 @@ export async function removeManagedApps(targets, options = {}) {
     const [info] = matches;
     const releasesRoot = await realpath(path.join(path.dirname(context.releaseLink), 'releases'));
     const execPath = await realpath(info.pm2_env?.pm_exec_path || '');
-    const component = ['web', 'updater'].includes(target) ? target : 'daemon';
+    const component = target === 'console' ? target : 'daemon';
     const relative = path.relative(releasesRoot, execPath).split(path.sep);
     if (!isInside(releasesRoot, execPath) || relative.length !== 5
       || relative.slice(1).join('/') !== `packages/${component}/src/main.mjs`) {
       throw new Error(`${app} is outside the managed releases or has an unexpected executable; refusing to remove it`);
     }
-    if (component !== 'web') {
-      const configured = info.pm2_env?.OV_SUPERAGENT_CONFIG;
-      if (!configured || await realpath(configured) !== await realpath(manifestPath(context.env))) {
-        throw new Error(`${app} belongs to a different manifest; refusing to remove it`);
-      }
-      if (component === 'daemon' && info.pm2_env?.OV_SUPERAGENT_INSTANCE_ID !== target) {
-        throw new Error(`${app} belongs to a different instance; refusing to remove it`);
-      }
+    const configured = info.pm2_env?.OV_SUPERAGENT_CONFIG;
+    if (!configured || await realpath(configured) !== await realpath(manifestPath(context.env))) {
+      throw new Error(`${app} belongs to a different manifest; refusing to remove it`);
+    }
+    if (component === 'daemon' && info.pm2_env?.OV_SUPERAGENT_INSTANCE_ID !== target) {
+      throw new Error(`${app} belongs to a different instance; refusing to remove it`);
     }
     if (!Number.isSafeInteger(info.pm_id) || info.pm_id < 0) throw new Error(`${app} has no valid PM2 id`);
-    if (targets.includes(target)) selected.push(info);
+    selected.push(info);
   }
   for (const info of selected) {
     await context.execFileImpl(context.pm2Bin, ['delete', String(info.pm_id)], { timeout: 60_000, env: context.pm2Env });
@@ -308,7 +383,7 @@ export async function removeManagedApps(targets, options = {}) {
 }
 
 async function ready(spec, context) {
-  if (spec.app === UPDATER_APP) return updaterReady(context.socketPath);
+  if (spec.app === CONSOLE_APP) return consoleReady(context.socketPath);
   try {
     const response = await context.fetchImpl(spec.readyUrl, { signal: AbortSignal.timeout(1500) });
     return response.ok;
@@ -329,6 +404,9 @@ export async function statusCommand(options) {
   let deployment = null;
   try { deployment = loadInstances(context.env); } catch {}
   const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors, agent.emailAccounts?.length)]));
+  // What each Feishu/Lark instance's owner allowed at setup.
+  const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
+    .map((agent) => [`superagent-${agent.id}`, consentShown(agent.privacyConsent, { botOnly: agent.larkMessageAccess === 'bot' })]));
   const s = styler(context.stdout, context.env);
   const rows = [];
   for (const spec of apps) {
@@ -343,6 +421,7 @@ export async function statusCommand(options) {
     const answer = readiness === null ? '-' : readiness ? t('就绪', 'ready') : t('未就绪', 'not ready');
     const line = `${dot} ${padEnd(app, width)}  ${padEnd(state, t(8, 11))}  ${padEnd(answer, t(6, 9))}  ${s.gray(im)}`;
     context.stdout.write(`${line.trimEnd()}\n`);
+    if (consents.has(app)) context.stdout.write(`  ${' '.repeat(width)}  ${s.gray(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`))}\n`);
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);
   if (notice) context.stdout.write(`${s.yellow('⚠')} ${notice}\n`);

@@ -7,13 +7,14 @@ import { expandHome as platformExpandHome, homeDir as platformHomeDir } from '..
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { loginWeixin } from '../../daemon/src/weixin/auth.mjs';
 import { WeixinState } from '../../daemon/src/weixin/state.mjs';
 import { bundledLarkCli } from '../../daemon/src/lark-cli-bin.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
-import { OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
+import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText, substitutePromptPlaceholders } from '../../daemon/src/conversation-policy.mjs';
 import { LarkCli } from './lark-cli.mjs';
 import {
   COMMENT_EVENT, LarkCredentialsError, LarkPolicyError, LarkRegistrationError, MESSAGE_EVENT, grantedUserScopes, inspectApp, lacksAny, missingConfig, readApp,
@@ -31,6 +32,7 @@ import {
 } from './dsh-model-wizard.mjs';
 import { resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from '../../daemon/src/worker-executor.mjs';
+import { ListenFile, parseListenConfig, updateListenFile } from '../../daemon/src/listen-config.mjs';
 import {
   DSH_HOME_SHARED, defaultDshSkillRoots, dshHomePath, dshSkillDirectories, dshSkillRootChoices,
 } from '../../daemon/src/dsh-config.mjs';
@@ -39,27 +41,29 @@ import { restartCommand, startCommand } from './control.mjs';
 import { removeInstance } from './remove-instance.mjs';
 import { autostartCommand, autostartEnabled } from './autostart.mjs';
 import { openingBanner } from './banner.mjs';
-import { box, padEnd, width } from './ui.mjs';
-import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t } from './i18n.mjs';
+import { SYMBOLS, box, padEnd, width } from './ui.mjs';
+import { LANGUAGES, languageChoice, list, saveLanguage, setLanguage, t, tags } from './i18n.mjs';
 import { releaseInfo } from './version.mjs';
 import { EmailCancelled, askEmail, emailAccountPath, emailInstanceId, mailboxesOf, writeEmailAccount } from './email.mjs';
 import { GoBack } from './prompt.mjs';
-import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, primaryMeaning } from './instances.mjs';
+import { IM_LABELS, connectorsOf, ignoredFieldsNotice, imLabel, imList, imNames, instanceName, primaryMeaning } from './instances.mjs';
 import { connectTelegram } from './telegram.mjs';
 import { connectQQ } from './qq.mjs';
 import { connectSlack } from './slack.mjs';
 import { connectOneBot, groupDefault, policyPath } from './onebot.mjs';
 import { connectDingTalk } from './dingtalk.mjs';
+import { askPrivacyConsent, consentOutdated, consentShown } from './privacy-consent.mjs';
 
-// `ov-superagent setup`: add, change or remove an instance. A new instance is asked
+// `ovsa setup`: add, change or remove an instance. A new instance is asked
 // question by question; a change is a list of every setting with its current
 // value, where the owner opens the ones to change and saves. Then the QR scans
 // (only for a newly connected IM), then the manifest is written and the
 // instance (re)started. A new instance's OV config is prepared and checked
 // before IM setup, then removed on cancellation until its manifest is saved.
-// It is also the one place that connects an IM; `ov-superagent login` only renews.
+// It is also the one place that connects an IM; `ovsa login` only renews.
 
 const PERMISSIONS = new URL('../../../permission.json', import.meta.url);
+const { LISTEN_JUDGE_APIS, LISTEN_JUDGE_KEY_ENV, listenJudgeUrlProblem, loadSecretsFile } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // A home directory may contain spaces; a command shown for copy/paste must
 // quote its path. superagentCommand returns the bare name when bin is on PATH.
@@ -243,8 +247,19 @@ const policyRefusal = (appId, error, { made = false, typed = false } = {}) => t(
 const ims = (state) => state.connectors.filter((connector) => connector !== 'email');
 const primaryIms = (state) => ims(state).filter((connector) => connector !== 'dingtalk');
 
+// What an instance's Feishu/Lark set-up needs, said as what to do: the app
+// lacks scopes, events or callbacks (its owner or an administrator scans to
+// add them), or only the owner's login is short of what the app has.
+function larkNeedsHint(needs) {
+  const { scopes, events = [], callbacks } = needs.missing;
+  return scopes.tenant.length + scopes.user.length + events.length + callbacks.length > 0
+    ? t('飞书应用缺权限，需扫码补齐', 'the Feishu/Lark app lacks permissions; scan to complete it')
+    : t('飞书需重新授权', 'Feishu/Lark needs authorizing again');
+}
+
 // Which instance to change, or a new one. An instance whose Feishu/Lark app
-// lacks what this release needs says so; its 飞书应用 setting completes it.
+// lacks what this release needs says so, apart from its IMs; its 飞书应用
+// setting completes it.
 async function chooseTarget(prompter, manifest, lacking = []) {
   const agents = manifest?.agents ?? [];
   if (agents.length === 0) return null;
@@ -252,8 +267,8 @@ async function chooseTarget(prompter, manifest, lacking = []) {
   return prompter.select(t('要做什么', 'What to do'), [
     { label: t('新建一个实例', 'Add an instance'), value: null },
     ...agents.map((agent) => ({
-      label: t(`修改 ${agent.displayName}（${agent.id}）`, `Change ${agent.displayName} (${agent.id})`),
-      hint: `${imList(connectorsOf(agent), agent.emailAccounts?.length)}${needsOf(agent) ? t(` · 飞书应用缺 ${needsOf(agent).count} 项`, ` · its Feishu/Lark app lacks ${needsOf(agent).count}`) : ''}`,
+      label: t(`修改 ${instanceName(agent)}`, `Change ${instanceName(agent)}`),
+      hint: `${tags(imNames(connectorsOf(agent), agent.emailAccounts?.length))}${needsOf(agent) ? `  ${SYMBOLS.warn} ${larkNeedsHint(needsOf(agent))}` : ''}`,
       value: agent,
     })),
     { label: t('删除一个实例', 'Remove an instance'), value: 'remove' },
@@ -292,6 +307,7 @@ function keptRuntime(current, runtimes) {
 // instance's own values when changing one. Mailboxes change only at the end.
 function initialState({ id, env, homeDir, current, runtimes, kept }) {
   const connectors = current ? [...connectorsOf(current)] : ['lark'];
+  const listen = current ? savedListenLevel(current) : null;
   return {
     id,
     dataDir: current?.dataDir ?? path.join(superagentHome(env), 'data', id),
@@ -312,8 +328,18 @@ function initialState({ id, env, homeDir, current, runtimes, kept }) {
     dshProbedHome: null,
     dshHomeMode: current?.dshHomeMode === DSH_HOME_SHARED ? DSH_HOME_SHARED : 'isolated',
     dshSkillRoots: [...(current?.dshSkillRoots ?? defaultDshSkillRoots(current?.dshHomeMode))],
-    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? switchDefault(key, current?.model)])),
+    switches: Object.fromEntries(Object.keys(SWITCH_DEFAULTS).map((key) => [key, current?.[key] ?? SWITCH_DEFAULTS[key]])),
+    // The default listen level, listen.json's "*". A new instance's follows
+    // its role (newListenLevel); `listenWas` is what an existing one had.
+    listen: listen ?? newListenLevel(ROLE_PRESETS[0]),
+    listenWas: listen,
+    // agents[].listenJudge as the manifest holds it, and a key for it this run
+    // saves to secrets.env with the instance ({ name, value }).
+    judge: current?.listenJudge ?? null,
+    judgeKey: null,
     larkApp: null,
+    // agents[].privacyConsent: what the owner agreed to (privacy-consent.mjs).
+    privacyConsent: current?.privacyConsent ?? null,
     mail: { kept: current ? mailboxesOf(current) : [], added: [], updated: new Map(), removed: [] },
   };
 }
@@ -362,10 +388,6 @@ const ROLE_CHOICES = () => ({
     label: t('AI 同事', 'AI colleague'),
     hint: t('你的 AI 分身：在工作群里像你一样答疑、跟进，和同事及其他 bot 协作', 'your AI counterpart: answers and follows up in work chats as you would, with colleagues and other bots'),
   },
-  assistant: {
-    label: t('个人助理', 'Personal assistant'),
-    hint: t('只为你工作：记事、提醒，主动把值得知道的事告诉你', 'works for you alone: remembers, reminds, and tells you what is worth knowing'),
-  },
   qa: {
     label: t('答疑助手', 'Q&A assistant'),
     hint: t('在答疑群里查证后把问题讲明白，注意隐私，无关的话题不接', 'answers questions in Q&A groups after checking the sources, guards privacy, skips what is off-topic'),
@@ -399,10 +421,10 @@ function soulExcerpt(text, { lines = 12, chars = 800 } = {}) {
   return shown.split('\n').map((line) => `    ${line}`).join('\n');
 }
 
-// The chosen role goes into the soul in OpenViking, read and written as the
-// instance's own OV user. An empty or missing soul is seeded; one with text is
-// shown and replaced only when the owner says so. Nothing here stops a save.
-async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
+// The chosen persona and bundled habits seed one Soul as the instance's OV
+// user. A Soul with text is shown and replaced only when the owner says so.
+// Nothing here stops a save.
+async function seedSoul({ prompter, soul }, { role, configPath, uri, agentName }) {
   if (!role) return;
   const label = ROLE_CHOICES()[role].label;
   let text;
@@ -427,7 +449,7 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
   }
   try {
     await step(prompter, t(`把「${label}」写入 soul`, `Writing ${label} into the soul`),
-      () => soul.write({ configPath, uri, content: rolePresetText(role) }),
+      () => soul.write({ configPath, uri, content: substitutePromptPlaceholders(rolePresetText(role), { agentName }) }),
       () => t(`角色已写入 ${uri}`, `The role is in ${uri}`));
   } catch (error) {
     prompter.warn(t(`没能写入 soul：${error.message}；之后再运行 setup 选角色`,
@@ -437,9 +459,11 @@ async function seedSoul({ prompter, soul }, { role, configPath, uri }) {
 
 async function askRuntime(ctx, state) {
   const { prompter, runtimes, kept } = ctx;
+  const previousRuntime = state.runtime;
   const choices = [...(kept ? [kept] : []), ...runtimes];
   state.runtime = await prompter.select(t('Agent 运行时', 'Agent runtime'), choices.map((runtime) => ({
-    label: runtime.label, value: runtime, hint: runtime.note,
+    label: runtime.label, value: runtime,
+    hint: runtime.builtIn ? tags([t('内置', 'built in'), runtime.note].filter(Boolean)) : runtime.note,
   })), { initial: Math.max(0, choices.findIndex((runtime) => runtime.available && runtime.model === state.runtime?.model)) });
   if (!state.runtime.available) {
     throw new Error(t(
@@ -447,7 +471,7 @@ async function askRuntime(ctx, state) {
       `${state.runtime.label} cannot run now: ${state.runtime.note || 'not installed, not logged in, or no model is available'}. Nothing was saved; fix this and run setup again.`,
     ));
   }
-  await askDshConfig(ctx, state);
+  if (await askDshConfig(ctx, state) === false) { state.runtime = previousRuntime; return; }
   // DSH cannot serve a turn without a route: guide the operator into adding one
   // instead of saving an instance whose runtime has nothing to run.
   await ensureDshModel(ctx, state);
@@ -456,18 +480,20 @@ async function askRuntime(ctx, state) {
 async function askDshConfig({ prompter, homeDir }, state) {
   if (state.runtime?.id !== 'dsh') return;
   const before = state.dshHomeMode;
-  const mode = await prompter.select(t('DSH 配置目录', 'DSH configuration'), [
-    { label: t('独立（默认）', 'Isolated (default)'), value: 'isolated',
-      hint: t('配置放在实例数据目录，不与其他实例共享', 'keep configuration in this instance’s data directory') },
-    { label: t('共享', 'Shared'), value: DSH_HOME_SHARED,
-      hint: t('直接使用本机 ~/.dsh 和 ~/.agents', 'use this account’s ~/.dsh and ~/.agents directly') },
-  ], { initial: before === DSH_HOME_SHARED ? 1 : 0, label: t('DSH 配置目录', 'DSH configuration') });
+  // New setup always owns an independent SDK profile. Existing shared
+  // manifests remain readable until the operator edits this setting.
+  const mode = 'isolated';
+  if (before === DSH_HOME_SHARED && !await prompter.confirm(t(
+    '迁移到实例独立 DSH 配置？不会复制共享凭据，需要验证独立目录的模型。取消则保持现有配置。',
+    'Migrate to independent DSH configuration? Shared credentials are not copied; the independent model must be validated. Cancel keeps current settings.'), false)) return false;
   if (mode !== before) {
     state.dshHomeMode = mode;
     state.dshSkillRoots = defaultDshSkillRoots(mode);
     state.dshHomeRoute = null;
     state.dshProbedHome = null;
-    state.runtime = { ...state.runtime, route: '', probedHome: null, kept: false };
+    state.runtime = { ...state.runtime, model: 'dsh', route: '', probedHome: null, kept: false };
+    prompter.info(t('DSH 配置改为实例独立目录；请配置该目录的 model route，原共享配置保留。',
+      'DSH now uses this instance’s independent directory; configure its model route. The old shared configuration is kept.'));
   }
   const choices = dshSkillRootChoices(mode).map((id) => {
     const [directory] = dshSkillDirectories({
@@ -476,8 +502,8 @@ async function askDshConfig({ prompter, homeDir }, state) {
     return { label: shortenHome(directory, homeDir), value: id };
   });
   state.dshSkillRoots = await prompter.multiselect(
-    t(`启用哪些技能目录（${mode === DSH_HOME_SHARED ? '共享 4 个' : '独立 6 个'}；未勾选的不生效）`,
-      `Which skill directories are enabled (${mode === DSH_HOME_SHARED ? '4 shared' : '6 isolated'}; unchecked roots stay off)`),
+    t('启用哪些技能目录（独立 6 个；未勾选的不生效）',
+      'Which skill directories are enabled (6 isolated; unchecked roots stay off)'),
     choices,
     { initial: choices.map((choice, index) => state.dshSkillRoots.includes(choice.value) ? index : -1).filter(index => index >= 0), min: 0,
       label: t('DSH 技能目录', 'DSH skill directories') },
@@ -685,24 +711,125 @@ async function askMailboxes(ctx, state) {
 // The instance's on/off settings, under 其他设置, and what each is when the
 // manifest does not say. OpenViking memory has no switch here: OpenViking SuperAgent always
 // owns it (agents[].ovAutoRecall stays a config-file-only option).
-const SWITCH_DEFAULTS = Object.freeze({ stagedReplies: false, naturalWriting: true, explicitSilence: true, meetingNotes: false });
-// Explicit silence is on by default except on Ark, which has no Core tools to
-// offer stay_silent through (as the deployment manifest defaults it).
-const switchDefault = (key, model) => (key === 'explicitSilence' && model === 'ark' ? false : SWITCH_DEFAULTS[key]);
+const SWITCH_DEFAULTS = Object.freeze({ meetingNotes: false, taskWorkerChoice: false });
 // Switching one of these changes the model's policy: a new session.
-const POLICY_SWITCHES = new Set(['stagedReplies', 'naturalWriting', 'explicitSilence', 'meetingNotes']);
+// taskWorkerChoice changes only task_create's fields, which the model gets
+// with its tools after the restart on save; its session stays.
+const POLICY_SWITCHES = new Set(['meetingNotes']);
+
+// The default listen levels setup offers; `smart` needs a judge backend.
+const LISTEN_LEVELS = ['mention', 'smart', 'all'];
+const listenLabel = (level) => ({ all: t('每条消息', 'every message'), smart: t('AI 判断相关时', 'when AI finds it relevant') })[level]
+  ?? t('有人找它时', 'when someone asks for it');
+const listenPath = (dataDir) => path.join(dataDir, 'listen.json');
+// An AI colleague is woken in groups when addressed; a Q&A assistant answers
+// questions nobody @mentions it for, so every line wakes it. A new instance
+// has no judge yet: that is set by changing the instance.
+const newListenLevel = (role) => (role === 'qa' ? 'all' : 'mention');
+// What a saved instance's groups default to: listen.json's "*", else what the
+// daemon writes there at its next start. A file setup cannot see (none yet, or
+// in a data directory another user owns) sets no level. `smart` is read even
+// with the judge gone from the manifest, so setup still opens to add it back;
+// saving checks the level against the judge.
+// TODO(2027-03-01): Remove no later than this date: the groupAddressedOnly fallback, with the manifest field.
+const savedListenLevel = (agent) => (fs.existsSync(listenPath(agent.dataDir))
+  ? new ListenFile({ file: listenPath(agent.dataDir), judge: true }).current().config.default : null)
+  ?? (agent.groupAddressedOnly ? 'mention' : 'all');
+
+// The judge backends setup offers, each with a model to start from.
+const JUDGE_CHOICES = () => [
+  { value: 'none', label: t('不用', 'None'), hint: t('不配的话，「AI 判断相关时」用不了', 'without one, "when AI finds it relevant" cannot be used') },
+  { value: 'systemone', label: 'System One', model: 'doubao-seed-2-1-lite-260915',
+    hint: t('推荐。火山方舟专门做判断的模型；阿里云百炼也兼容，填它的地址就行', 'recommended. Volcengine Ark\'s decision model; Alibaba Bailian speaks it too, at its own address') },
+  { value: 'decisions', label: 'OpenAI Decisions', model: 'gpt-6-luna', hint: t('OpenAI 专门做判断的接口', 'OpenAI\'s decision API') },
+  { value: 'chat', label: t('OpenAI 兼容 chat', 'OpenAI-compatible chat'), model: 'doubao-seed-2-1-lite-260915',
+    hint: t('任意普通小模型，让它回答要不要处理；默认用火山方舟，也能换成任何兼容 OpenAI chat 接口的服务',
+      'an ordinary small model, answering wake or not; Volcengine Ark to start with, or any chat completions endpoint and model') },
+];
+const judgeShown = (judge) => (judge ? `${judge.api} · ${judge.model}` : t('没配', 'none'));
+
+// Whether listen.json, with `listen` as its "*", would still be valid without
+// a judge: an error message, or null.
+function smartLeft(dataDir, listen) {
+  let text = '{}';
+  try { text = fs.readFileSync(listenPath(dataDir), 'utf8'); } catch (error) { if (error.code !== 'ENOENT') return error.message; }
+  try {
+    parseListenConfig(text, { judge: true });
+    parseListenConfig(JSON.stringify({ ...JSON.parse(text), '*': listen }), { judge: false });
+    return null;
+  } catch (error) {
+    return error.message;
+  }
+}
+
+// The judge backend of the `smart` level: which API, its model, address and
+// key. The key goes to secrets.env with the instance, the way runtime
+// provider keys are kept. Returns why nothing changed, or null.
+async function askJudge({ prompter, env }, state) {
+  const choices = JUDGE_CHOICES();
+  const api = await prompter.select(t('选一个判断用的小模型', 'Pick the small model that judges'), choices.map(({ model: _model, ...choice }) => choice), {
+    // With none set yet the cursor starts on the recommended one.
+    initial: choices.findIndex(({ value }) => value === (state.judge?.api ?? 'systemone')), label: t('判断用的小模型', 'Judging model'),
+  });
+  if (api === 'none') {
+    if (!state.judge) return null;
+    const listen = state.listen === 'smart' ? 'mention' : state.listen;
+    const problem = smartLeft(state.dataDir, listen);
+    if (problem) {
+      return t(`listen.json 里还有群在用「AI 判断相关时」（${problem}），先把那里的 smart 改掉`,
+        `listen.json still needs the judge (${problem}); change its smart entries first`);
+    }
+    Object.assign(state, { judge: null, judgeKey: null, listen });
+    return null;
+  }
+  const same = state.judge?.api === api ? state.judge : null;
+  const defaults = LISTEN_JUDGE_APIS[api];
+  const model = (await prompter.text(t('小模型的 model 名', 'The small model\'s model name'), {
+    label: t('model', 'Model'), initial: same?.model ?? choices.find(({ value }) => value === api).model,
+    validate: (value) => (value.trim() ? null : t('必填', 'Required')),
+  })).trim();
+  const baseUrl = (await prompter.text(t(`接口地址（不含结尾的 ${defaults.path}）`, `API base URL (without the ${defaults.path} at the end)`), {
+    label: t('接口地址', 'Base URL'), initial: same?.baseUrl ?? defaults.baseUrl,
+    validate: (value) => ({
+      url: t('要一个 http(s) 地址', 'An http(s) URL'),
+      path: t(`不要带结尾的 ${defaults.path}，它会自动加上`, `Leave out the ${defaults.path} at the end; it is added`),
+    })[listenJudgeUrlProblem(value.trim(), api)] ?? null,
+  })).trim().replace(/\/+$/, '');
+  const keyEnv = await prompter.select(t('API key 放在哪个变量里', 'Which variable holds the API key'),
+    LISTEN_JUDGE_KEY_ENV.map((name) => ({ label: name, value: name })), {
+      initial: Math.max(0, LISTEN_JUDGE_KEY_ENV.indexOf(same?.apiKeyEnv ?? defaults.keyEnv)), label: t('API key 变量', 'API key variable'),
+    });
+  const saved = Boolean(String(env[keyEnv] ?? '').trim() || loadSecretsFile(env, [keyEnv])[keyEnv]);
+  let key = null;
+  if (!saved || await prompter.confirm(t(`已经有 ${keyEnv}，换一个？`, `${keyEnv} is set already; replace it?`), false)) {
+    key = String(await prompter.secret(t(`粘贴 ${keyEnv}（不回显，保存时写入 secrets.env）`,
+      `Paste ${keyEnv} (hidden; saved to secrets.env with the instance)`)) || '').trim();
+    if (!key && !saved) return t(`没有 ${keyEnv}，判断用的小模型没有改`, `No ${keyEnv}, so the judging model is unchanged`);
+  }
+  // Only what differs from the API's defaults is written; a threshold or a
+  // request body set by hand stays while the API does.
+  state.judge = {
+    api, model,
+    ...(baseUrl !== defaults.baseUrl ? { baseUrl } : {}),
+    ...(same?.threshold != null && api !== 'chat' ? { threshold: same.threshold } : {}),
+    ...(keyEnv !== defaults.keyEnv ? { apiKeyEnv: keyEnv } : {}),
+    ...(same?.body ? { body: same.body } : {}),
+  };
+  state.judgeKey = key ? { name: keyEnv, value: key } : null;
+  return null;
+}
 
 // Whether the instance's Feishu/Lark bot has no user access: a new app as
 // chosen for it, the app kept as it is.
 const larkBotOnly = (state, current) => state.connectors.includes('lark')
   && (state.larkApp ? state.larkApp.access : current?.larkMessageAccess) === 'bot';
 
-// A new personal assistant or AI colleague on Feishu/Lark stores the owner's
-// meeting notes, unless another instance here already does; a Q&A bot, which
-// serves other people, does not, and neither does a bot-only one, since the
-// notes are read as the owner.
+// A new AI colleague on Feishu/Lark stores the owner's meeting notes, unless
+// another instance here already does; a Q&A bot, which serves other people,
+// does not, and neither does a bot-only one, since the notes are read as the
+// owner.
 function defaultMeetingNotes(state, agents, current) {
-  return ['colleague', 'assistant'].includes(state.role) && state.connectors.includes('lark')
+  return state.role === 'colleague' && state.connectors.includes('lark')
     && !larkBotOnly(state, current)
     && !agents.some((agent) => agent.id !== state.id && agent.meetingNotes);
 }
@@ -716,27 +843,63 @@ function meetingNotesRefusal(ctx, state) {
     return t('会议纪要要以你的身份读取：仅机器人权限下不能开', 'Meeting notes are read as you: a bot-only bot cannot store them');
   }
   const holder = (ctx.agents ?? []).find((agent) => agent.id !== state.id && agent.meetingNotes);
-  return holder ? t(`会议纪要已经由 ${holder.displayName}（${holder.id}）入库：一台机器上只有一个实例能开，先修改 ${holder.id} 把它关掉`,
-    `${holder.displayName} (${holder.id}) stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
+  return holder ? t(`会议纪要已经由 ${instanceName(holder)} 入库：一台机器上只有一个实例能开，先修改 ${holder.id} 把它关掉`,
+    `${instanceName(holder)} stores the meeting notes already: only one instance on a machine can; switch it off there first`) : null;
 }
 
+const LISTEN_SETTING = () => ({ label: t('群聊回应', 'Group chats'),
+  hint: t('什么样的群消息会让它处理；其他消息它也看得到，但不会因此发言',
+    'which group messages it acts on; it still sees the others, but does not speak up because of them') });
+const JUDGE_SETTING = () => ({ label: t('判断用的小模型', 'Judging model'),
+  hint: t('「AI 判断相关时」靠它判断群里的讨论和它有没有关系', '"when AI finds it relevant" asks it whether a group discussion concerns the agent') });
+
+const listenHint = (level, state) => ({
+  mention: t('被 @、被回复、被叫名字，或接着跟它聊', '@mentioned, replied to, called by name, or talked to in a follow-up'),
+  smart: t('有人找它时之外，再用一个小模型判断群里的讨论和它有没有关系，有关也会处理', 'also when a small model finds a group discussion concerns it')
+    + (state.judge ? '' : t(' · 需要先配一个小模型，选它后接着配', ' · needs a small model first: choosing this sets one up next')),
+  all: t('群里每句话都会处理（等群里安静几秒后一起看）', 'every message (read together once the chat goes quiet for a few seconds)'),
+})[level];
+
+// The default level, picked from all three. `smart` without a judge backend
+// sets one up first, and is kept only if one was set. Returns why nothing
+// changed, or null.
+async function askListen(ctx, state) {
+  const level = await ctx.prompter.select(t('群聊里，什么情况下处理消息（三选一）', 'In group chats, act on messages (pick one)'),
+    LISTEN_LEVELS.map((value) => ({ value, label: listenLabel(value), hint: listenHint(value, state) })),
+    { initial: Math.max(0, LISTEN_LEVELS.indexOf(state.listen)), label: LISTEN_SETTING().label });
+  if (level === 'smart' && !state.judge) {
+    const notice = await askJudge(ctx, state);
+    if (!state.judge) return notice;
+  }
+  state.listen = level;
+  return null;
+}
+
+// `workers`: a switch only an instance on the workers scheduler has.
 const SWITCHES = () => [
-  { key: 'stagedReplies', label: t('分段回复', 'Staged replies'),
-    hint: t('复杂任务先表态，做的过程中发阶段性结论；简单问题仍只回一条', 'on a longer task, shows it is on it and shares findings along the way; a quick question still gets one reply') },
-  { key: 'naturalWriting', label: t('自然写作', 'Natural writing'),
-    hint: t('写得像人，去掉 AI 腔', 'writes like a person, without the AI tone') },
-  { key: 'explicitSilence', label: t('显式不回复', 'Explicit silence'),
-    hint: t('每条消息都要模型表态：回复，或记下不回；漏了最多提醒三次', 'the model decides on every message: a reply, or a note that it stays silent; a miss gets up to three reminders') },
   { key: 'meetingNotes', label: t('会议纪要入库', 'Meeting notes'),
     hint: t('你参加的飞书会议，智能纪要和文字记录存进 OpenViking；一台机器上只有一个实例能开',
       'the Feishu/Lark AI notes and transcripts of your meetings go into OpenViking; one instance per machine') },
+  { key: 'taskWorkerChoice', label: t('按任务指定模型', 'Per-task model'), workers: true,
+    hint: t('开：任务可按你点名换 Runtime、模型和档位（只认你本人），活很重或很轻时也会自己调模型和档位；关：都按 /worker 的设置跑',
+      'on: a task runs on the runtime, model or effort you name (only yours), and on a stronger or lighter model or effort when the work clearly calls for it; off: every task runs on the /worker settings') },
 ];
+
+// The switches an instance has: the per-task worker choice only where it runs
+// the workers scheduler, as a saved instance says (workers when it does not)
+// or as build() sets it for a new one.
+function switchesOf(state, current) {
+  const workers = current ? (current.scheduler ?? 'workers') === 'workers' : WORKER_RUNTIMES.includes(state.runtime?.id);
+  return SWITCHES().filter((entry) => !entry.workers || workers);
+}
 
 const onOff = (value) => (value ? t('开', 'on') : t('关', 'off'));
 
-function switchesShown(state) {
-  const on = SWITCHES().filter(({ key }) => state.switches[key]).map(({ label }) => label);
-  return on.length ? t(`开着：${list(on)}`, `on: ${list(on)}`) : t('都关着', 'all off');
+function switchesShown(state, { current } = {}) {
+  const on = switchesOf(state, current).filter(({ key }) => state.switches[key]).map(({ label }) => label);
+  const switches = on.length ? t(`开着：${list(on)}`, `on: ${list(on)}`) : t('都关着', 'all off');
+  const judge = state.judge ? ` · ${JUDGE_SETTING().label}${t('：', ': ')}${judgeShown(state.judge)}` : '';
+  return `${LISTEN_SETTING().label}${t('：', ': ')}${listenLabel(state.listen)}${judge} · ${switches}`;
 }
 
 // Each switch with what it does, flipped where it is until Done; ← leaves
@@ -744,6 +907,10 @@ function switchesShown(state) {
 async function askSwitches(ctx, state) {
   const { prompter } = ctx;
   const before = { ...state.switches };
+  const listenBefore = state.listen;
+  const judgeBefore = { judge: state.judge, judgeKey: state.judgeKey };
+  const consentBefore = state.privacyConsent;
+  const privacy = state.connectors.includes('lark');
   const mark = prompter.mark();
   let cursor = 0;
   let notice = null;
@@ -752,23 +919,57 @@ async function askSwitches(ctx, state) {
       prompter.rewind(mark);
       if (notice) prompter.warn(notice);
       notice = null;
-      const switches = SWITCHES();
-      const labelWidth = Math.max(...switches.map(({ label }) => width(label))) + 2;
-      const choice = await prompter.select(t('其他设置（选一项就切换开关）', 'Other settings (pick one to switch it)'), [
+      const switches = switchesOf(state, ctx.current);
+      const listen = LISTEN_SETTING();
+      const judge = JUDGE_SETTING();
+      const labelWidth = Math.max(width(listen.label), width(judge.label), ...switches.map(({ label }) => width(label))) + 2;
+      const choice = await prompter.select(t('其他设置（选一项修改）', 'Other settings (pick one to change it)'), [
         ...switches.map(({ key, label, hint }, index) => ({ label: padEnd(label, labelWidth), hint: `${onOff(state.switches[key])} · ${hint}`, value: index })),
+        { label: padEnd(listen.label, labelWidth), hint: `${listenLabel(state.listen)} · ${listen.hint}`, value: 'listen' },
+        ...(state.judge ? [{ label: padEnd(judge.label, labelWidth), hint: `${judgeShown(state.judge)} · ${judge.hint}`, value: 'judge' }] : []),
+        ...(privacy ? [{ label: padEnd(t('隐私授权', 'Privacy consent'), labelWidth), hint: privacyShown(state, ctx), value: 'privacy' }] : []),
         { label: t('完成', 'Done'), value: 'done' },
       ], { initial: cursor, label: t('其他设置', 'Other settings') });
       if (choice === 'done') return;
+      if (choice === 'listen') {
+        cursor = switches.length;
+        try { notice = await askListen(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
+        continue;
+      }
+      if (choice === 'judge') {
+        cursor = switches.length + 1;
+        try { notice = await askJudge(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
+        continue;
+      }
+      if (choice === 'privacy') {
+        cursor = switches.length + (state.judge ? 2 : 1);
+        try { await askConsent(ctx, state); } catch (error) { if (!(error instanceof GoBack)) throw error; }
+        continue;
+      }
       const { key } = switches[choice];
       cursor = choice;
       notice = key === 'meetingNotes' && !state.switches[key] ? meetingNotesRefusal(ctx, state) : null;
       if (!notice) state.switches[key] = !state.switches[key];
     }
   } catch (error) {
-    if (error instanceof GoBack) Object.assign(state.switches, before);
+    if (error instanceof GoBack) {
+      Object.assign(state.switches, before);
+      state.listen = listenBefore;
+      Object.assign(state, judgeBefore);
+      state.privacyConsent = consentBefore;
+    }
     throw error;
   }
 }
+
+// The privacy consent of a Feishu/Lark instance: the disclaimer, which
+// capabilities to allow, and a typed agreement. Nothing for other IMs.
+async function askConsent({ prompter, current, consent = askPrivacyConsent }, state) {
+  if (!state.connectors.includes('lark')) return;
+  state.privacyConsent = await consent(prompter, { current: state.privacyConsent, botOnly: larkBotOnly(state, current) });
+}
+
+const privacyShown = (state, { current } = {}) => consentShown(state.privacyConsent, { botOnly: larkBotOnly(state, current) });
 
 const SETTINGS = [
   { key: 'displayName', label: () => t('机器人名字', 'Bot name'), ask: askName, shown: (state) => state.displayName },
@@ -777,7 +978,7 @@ const SETTINGS = [
   { key: 'runtime', label: () => t('Agent 运行时', 'Agent runtime'), ask: askRuntime,
     shown: (state) => `${state.runtime.kept ? state.runtime.model : state.runtime.label}${state.dshModel ? t('（保存时加 model route）', ' (adds a model route on save)') : ''}` },
   { key: 'dshConfig', label: () => t('DSH 配置与技能', 'DSH configuration & skills'),
-    ask: async (ctx, state) => { await askDshConfig(ctx, state); await ensureDshModel(ctx, state); },
+    ask: async (ctx, state) => { if (await askDshConfig(ctx, state) !== false) await ensureDshModel(ctx, state); },
     shown: (state) => state.runtime?.id === 'dsh'
       ? `${state.dshHomeMode === DSH_HOME_SHARED ? t('共享', 'shared') : t('独立', 'isolated')} · ${state.dshSkillRoots.length}/${dshSkillRootChoices(state.dshHomeMode).length}`
       : t('仅使用 DSH 时可改', 'available when DSH is selected') },
@@ -817,7 +1018,7 @@ async function editInstance(ctx, state, { describe, check, before, page }) {
     const changed = (key, value) => value !== before[key] || (key === 'mailboxes' && mailChanged(state));
     const labels = settings.map(({ label }) => label());
     const labelWidth = Math.max(...labels.map((label) => width(label))) + 2;
-    const name = t(`修改 ${current.displayName}（${current.id}）`, `Change ${current.displayName} (${current.id})`);
+    const name = t(`修改 ${instanceName(current)}`, `Change ${instanceName(current)}`);
     let choice;
     try {
       choice = await prompter.select(name, [
@@ -982,7 +1183,7 @@ export async function registerApp({
     mode,
     appId,
     name: plan.displayName,
-    description: t('OpenViking SuperAgent：把本机的 coding agent 接进飞书', 'OpenViking SuperAgent: the coding agent on your computer, in Feishu/Lark'),
+    description: t('https://openviking.ai/superagent 本机 coding agent 接入 Agent IM', 'https://openviking.ai/superagent Your local coding agent in Agent IM'),
     scopes,
     signal: controller.signal,
     ...(register ? { register } : {}),
@@ -1091,8 +1292,8 @@ async function confirmUnshared({ prompter, larkCli, appId, others }) {
   const profiles = others.length ? await larkCli.profiles().catch(() => []) : [];
   const sharing = others.filter((other) => profiles.some(({ name, appId: used }) => name === other.profile && used === appId));
   if (!sharing.length) return;
-  const names = list(sharing.map(({ id, displayName }) => t(`${displayName}（${id}）`, `${displayName} (${id})`)));
-  prompter.warn(t(`实例 ${names}也在用应用 ${appId}：同时运行时，每条消息只会随机推给其中一个实例。`,
+  const names = list(sharing.map(instanceName));
+  prompter.warn(t(`实例 ${names} 也在用应用 ${appId}：同时运行时，每条消息只会随机推给其中一个实例。`,
     `Instance ${names} uses the app ${appId} too: while both run, each message goes to just one of them, at random.`));
   if (!await prompter.confirm(t('仍然用这个应用？', 'Use this app anyway?'), false)) throw new GoBack();
 }
@@ -1137,9 +1338,9 @@ export async function connectLark({
   await confirmUnshared({ prompter, larkCli, appId: app.appId, others });
   if (inspected && lacksAny(reportApp(prompter, scopes, inspected, { manual }))) {
     prompter.info(manual
-      ? t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ov-superagent setup 扫码补齐',
-        'Add what is missing in the developer console; if you own or administer the app, ov-superagent setup can add it with a scan later')
-      : t('之后运行 ov-superagent setup 可以扫码补齐', 'ov-superagent setup can add it with a scan later'));
+      ? t('缺的在飞书开放平台给应用补上；你是应用的所有者或管理员的话，也可以之后运行 ovsa setup 扫码补齐',
+        'Add what is missing in the developer console; if you own or administer the app, ovsa setup can add it with a scan later')
+      : t('之后运行 ovsa setup 可以扫码补齐', 'ovsa setup can add it with a scan later'));
   }
   if (scopes.user.length === 0) {
     // Skipping a new OAuth flow is not enough when setup reuses a profile:
@@ -1192,7 +1393,7 @@ const readInstanceApp = (larkCli, agent) => readApp((pathname, query) => larkCli
 
 // The user scopes the app has that the owner's login does not carry yet: a
 // release that asks for more needs the owner to authorize again. None when
-// the login cannot be read (`ov-superagent login lark` is for that).
+// the login cannot be read (`ovsa login lark` is for that).
 async function loginLacks(larkCli, agent, scopes, inspected) {
   const granted = await larkCli.userScopes({ profile: agent.profile }).catch(() => null);
   if (!granted || !inspected) return [];
@@ -1300,8 +1501,8 @@ export async function checkLarkApps({ prompter, env, manifest }) {
     (needs) => (needs.count ? { agent, ...needs } : null), () => null)));
   const lacking = checked.filter(Boolean);
   if (lacking.length) {
-    spinning.warn(t(`${list(lacking.map(({ agent }) => `${agent.displayName}（${agent.id}）`))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
-      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => `${agent.displayName} (${agent.id})`))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
+    spinning.warn(t(`${list(lacking.map(({ agent }) => instanceName(agent)))} 的飞书应用缺这个版本要的权限或事件：修改实例 →「飞书应用」里扫码补齐`,
+      `The Feishu/Lark app of ${list(lacking.map(({ agent }) => instanceName(agent)))} lacks permissions or events this release needs: change the instance and complete it under Feishu/Lark app`));
   } else {
     spinning.succeed(t('飞书应用的权限和事件都齐了', 'The Feishu/Lark apps have every permission and event they need'));
   }
@@ -1386,24 +1587,16 @@ export async function loginPi({ prompter, env }) {
   });
 }
 
-// The built-in Durable needs one provider key, not a login screen. Setup saves
-// it to the same secrets.env the daemon reads, so the runtime is usable in this
-// run and on every later start.
-const DURABLE_PROVIDERS = [
-  { value: 'DEEPSEEK_API_KEY', label: 'DeepSeek' },
-  { value: 'OPENAI_API_KEY', label: 'OpenAI' },
-  { value: 'ANTHROPIC_API_KEY', label: 'Anthropic' },
-  { value: 'ARK_API_KEY', label: '火山方舟 Ark' },
-];
-
-function durableSecretsFile(env) {
+// A listen judge's key is kept in the same secrets.env the daemon reads, so
+// the judge can use it on every later start.
+function secretsFile(env) {
   const configured = String(env.OV_SUPERAGENT_SECRETS_FILE || '').trim();
   if (configured) return configured;
   return (env.HOME || env.USERPROFILE) ? path.join(env.HOME || env.USERPROFILE, '.ov-superagent', 'secrets.env') : '';
 }
 
-function saveDurableProviderKey(env, name, value) {
-  const file = durableSecretsFile(env);
+function saveSecret(env, name, value) {
+  const file = secretsFile(env);
   if (!file) throw new Error(t('找不到 HOME，无法保存密钥', 'HOME is not set, so the key cannot be saved'));
   let text = '';
   try {
@@ -1417,20 +1610,6 @@ function saveDurableProviderKey(env, name, value) {
   fs.writeFileSync(file, `${lines.join('\n')}\n`, { mode: 0o600 });
   try { fs.chmodSync(file, 0o600); } catch {}
   return file;
-}
-
-export async function configureDurable({ prompter, env }) {
-  const provider = await prompter.select(t('内置的 Durable 用哪个模型提供方', 'Which provider should the built-in Durable use'),
-    DURABLE_PROVIDERS, { back: false });
-  const key = String(await prompter.secret(t('粘贴 API key（不回显，只写入 secrets.env）',
-    'Paste the API key (hidden; saved only to secrets.env)')) || '').trim();
-  if (!key) {
-    prompter.warn(t('没有填 key，Durable 仍然不可用', 'No key entered, so Durable is still unavailable'));
-    return false;
-  }
-  const file = saveDurableProviderKey(env, provider, key);
-  prompter.success(t(`密钥已写入 ${file}`, `Key saved to ${file}`));
-  return true;
 }
 
 export function greet({ larkCliBin, profile, userId, text }) {
@@ -1527,18 +1706,26 @@ function greeting({ name, newInstance, primary }) {
     ? t(`你好，我是 ${name}，已经在你的电脑上跑起来了。直接给我发消息就行；把我拉进群，我也能参与群聊。`,
       `Hi, I'm ${name}, now running on your computer. Just message me here; add me to a group and I can join in there too.`)
     : t(`你好，我是 ${name}，现在也能在飞书里找到我了。`, `Hi, I'm ${name}; you can reach me here too now.`);
-  return primary
+  const message = primary
     ? `${hello}${t('以后我主动找你的消息（比如新邮件提醒、待你确认的邮件回复）会发到这里。',
       ' When I need to reach you on my own (new-mail alerts, replies waiting for your OK), it will be here.')}`
     : hello;
+  return `${message}\n\n${t('使用 /help 了解如何使用命令。', 'Use /help to learn how to use commands.')}`;
 }
 
-const found = (labels) => t(`找到 ${list(labels)}`, `Found ${list(labels)}`);
-
-// What the machine offers, in one line, once the check is done.
-function foundLine(runtimes) {
-  const ready = runtimes.filter((runtime) => runtime.available).map((runtime) => runtime.label);
-  return ready.length ? found(ready) : t('还没有能用的 agent', 'No usable agent yet');
+// What the machine offers once the check is done: the runtimes that come
+// with OpenViking SuperAgent on one line, the ones found installed on the
+// next. A runtime that is selectable but has nothing to run yet (DSH without
+// a model route: setup asks for one before saving) says so rather than
+// reading as ready.
+function foundLine(runtimes, none = t('还没有能用的 agent', 'No usable agent yet')) {
+  const ready = runtimes.filter((runtime) => runtime.available);
+  if (ready.length === 0) return none;
+  const name = (runtime) => (runtime.needsModel ? `${runtime.label}${t('（需配置模型）', ' (needs model setup)')}` : runtime.label);
+  const rows = [[t('内置', 'Built in'), ready.filter((runtime) => runtime.builtIn)], [t('找到', 'Found'), ready.filter((runtime) => !runtime.builtIn)]]
+    .filter(([, group]) => group.length > 0);
+  const labelWidth = Math.max(...rows.map(([label]) => width(label)));
+  return rows.map(([label, group]) => `${padEnd(label, labelWidth)}  ${tags(group.map(name))}`).join('\n');
 }
 
 // Until some runtime can run: say why each cannot, and offer to log the
@@ -1561,8 +1748,6 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
       choices.push({ label: t('用内置的 Pi，现在登录一个模型', 'Use the built-in Pi and log in to a model now'), value: 'pi',
         hint: t('在 Pi 里输入 /login，登录后 /quit 回到这里', 'type /login in Pi, then /quit to come back') });
     }
-    choices.push({ label: t('用内置的 Durable，现在填一个模型密钥', 'Use the built-in Durable and enter a model key now'), value: 'durable',
-      hint: t('填一个 provider 的 API key，写进 secrets.env', 'enter one provider API key; saved to secrets.env') });
     choices.push({ label: t('先退出，我去登录 Codex 或 Claude Code', 'Quit; I will log in to Codex or Claude Code'), value: 'quit' });
     const next = await prompter.select(t('现在怎么办', 'What now'), choices, { back: false });
     if (next === 'quit') {
@@ -1575,12 +1760,9 @@ async function ensureRuntime({ prompter, env, detect, connect, live }, runtimes)
       await connect.pi({ prompter, env });
       live?.resume();
       prompter.redraw();
-    } else {
-      await configureDurable({ prompter, env });
     }
     detected = await step(prompter, t('再看一次有哪些 agent', 'Looking for agents again'), () => detect.runtimes({ env }),
-      (again) => (again.some((runtime) => runtime.available)
-        ? found(again.filter((runtime) => runtime.available).map((runtime) => runtime.label)) : t('还是没有能用的 agent', 'Still no usable agent')));
+      (again) => foundLine(again, t('还是没有能用的 agent', 'Still no usable agent')));
   }
   return { runtimes: detected };
 }
@@ -1638,9 +1820,9 @@ function dshModelHint({ env, state }) {
   return t(
     `补一个 model route：${cli} dsh model${instance}\n`
     + `  在菜单里选「添加 model」，按提示填网关地址、protocol、model id 和 credential`
-    + `（和 ov-superagent setup 一样，写入前先用临时 DSH 验证）`,
+    + `（和 ovsa setup 一样，写入前先用临时 DSH 验证）`,
     `Add a model route: ${cli} dsh model${instance}\n`
-    + `  pick "Add a model" in the menu and answer the same questions ov-superagent setup asks`
+    + `  pick "Add a model" in the menu and answer the same questions ovsa setup asks`
     + ` (gateway URL, protocol, model id, credential; checked against a temporary DSH first)`);
 }
 
@@ -1664,7 +1846,7 @@ function instanceRouteNote(route) {
 }
 
 // Re-read one existing instance's DSH routes from its own home, the way
-// `ov-superagent dsh model list` starts a control process against it. Detection probed a
+// `ovsa dsh model list` starts a control process against it. Detection probed a
 // throwaway home, so without this a configured instance would report "no route"
 // even though its turns work.
 async function refreshDshRoutes({ prompter, env, homeDir, detect, current, runtimes }) {
@@ -1792,7 +1974,7 @@ function connectionSteps(prompter, connectors, { saving = false, larkSource = 's
 // is said in it. Chinese unless chosen; on a terminal whose locale is not
 // Chinese it is asked (see i18n.mjs), and kept for later commands when the
 // owner chose it here.
-async function chooseLanguage({ prompter, env, flag }) {
+async function chooseLanguage({ prompter, env, flag, persist = true }) {
   const choice = languageChoice({ env, flag });
   setLanguage(choice.language);
   if (choice.settled ? !choice.explicit : !prompter.tty) return;
@@ -1800,14 +1982,14 @@ async function chooseLanguage({ prompter, env, flag }) {
   const chosen = choice.settled ? choice.language : await prompter.select('Language / 语言',
     codes.map((code) => ({ label: LANGUAGES[code], value: code })), { initial: codes.indexOf(choice.language), back: false });
   setLanguage(chosen);
-  saveLanguage(chosen, env);
+  if (persist) saveLanguage(chosen, env);
 }
 
 // The boat sails above the whole setup on a colour terminal; whatever ends
 // the setup, the terminal gets its whole screen back.
 export async function setupCommand(options = {}) {
   const { prompter, env = process.env, banner = openingBanner, lang = null } = options;
-  await chooseLanguage({ prompter, env, flag: lang });
+  await chooseLanguage({ prompter, env, flag: lang, persist: options.persistLanguage });
   const live = prompter.fancy ? await banner({ output: prompter.output, input: prompter.input, env, version: releaseInfo().version }) : null;
   // What the first pass learned (the detected agents), kept when ← goes all
   // the way back to 要做什么 and setup starts over.
@@ -1844,6 +2026,11 @@ export async function setupCommand(options = {}) {
   }
 }
 
+// How setup connects each IM and runs the instance. A caller that is not a
+// terminal passes its own, without what only a terminal can do (console/setup.mjs).
+export const setupConnect = Object.freeze({ lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi });
+export const setupControl = Object.freeze({ start: startCommand, restart: restartCommand, autostart: autostartCommand });
+
 async function setupFlow({
   prompter,
   env = process.env,
@@ -1853,14 +2040,15 @@ async function setupFlow({
   dshModels = null,
   configureOV = configureOpenViking,
   soul = null,
-  connect = { lark: connectLark, weixin: connectWeixin, telegram: connectTelegram, slack: connectSlack, qq: connectQQ, onebot: connectOneBot, dingtalk: connectDingTalk, email: askEmail, greet, pi: loginPi },
-  control = { start: startCommand, restart: restartCommand, autostart: autostartCommand },
+  connect = setupConnect,
+  control = setupControl,
   listen = larkMessageListener,
   allocate = allocatePort,
   live = null,
   memo = {},
   pendingOV = new Set(),
   registrations,
+  consent = askPrivacyConsent,
 }) {
   const out = (text) => prompter.write(text);
   const cli = displayCommand(env);
@@ -1917,7 +2105,7 @@ async function setupFlow({
   const ctx = {
     prompter, out, env, probeEnv, homeDir, fetchImpl, runtimes, current, connect, kept, detect, dshTools,
     soul: soul ?? { read: (input) => readOVSoul({ ...input, fetchImpl }), write: (input) => writeOVSoul({ ...input, fetchImpl }) },
-    menu: Boolean(current), startOver: others, notes: [],
+    menu: Boolean(current), startOver: others, notes: [], consent,
     agents: manifest?.agents ?? [],
     larkNeeds: (memo.lacking ?? []).find((needs) => needs.agent.id === current?.id) ?? null,
   };
@@ -1952,7 +2140,7 @@ async function setupFlow({
   const checkOV = async () => {
     const checked = await detect.openViking({ env, homeDir, fetchImpl, configPath: state.ovConfig });
     if (!checked?.usable) {
-      throw new Error(t(`OpenViking（${state.id}）不可用：${checked?.reason ?? '检查失败'}。请恢复服务后再接入 IM。`,
+      throw new Error(t(`OpenViking (${state.id}) 不可用：${checked?.reason ?? '检查失败'}。请恢复服务后再接入 IM。`,
         `OpenViking (${state.id}) is unavailable: ${checked?.reason ?? 'check failed'}. Restore the service before connecting IMs.`));
     }
     return checked;
@@ -1995,6 +2183,14 @@ async function setupFlow({
       workspace: state.workspace,
       model: manifestModel(state, current),
     };
+    // Setup pins the address: new instances take the uppercase default, while
+    // an old manifest that omitted it keeps the lowercase address it used.
+    // TODO(2027-03-31): Remove this implicit legacy pin no later than this date;
+    // explicit soulUri values remain untouched as user configuration.
+    agent.soulUri = current?.soulUri ?? (current ? LEGACY_OV_SOUL_URI : OV_SOUL_URI);
+    // Setup only runs the dsh found on this machine (PATH or DSH_BIN). A
+    // console-pinned managed copy is dropped once setup saves the instance.
+    delete agent.dshVersion;
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
@@ -2018,14 +2214,24 @@ async function setupFlow({
     // Retired OpenViking options: peers are gone, and remember is always on.
     delete agent.ovRecallScope;
     delete agent.ovRemember;
+    // Retired switches: staged replies, natural writing and explicit silence are always on.
+    delete agent.stagedReplies;
+    delete agent.naturalWriting;
+    delete agent.explicitSilence;
     Object.assign(agent, state.switches);
+    // The default listen level is saved in listen.json instead.
+    delete agent.groupAddressedOnly;
+    if (state.judge) agent.listenJudge = state.judge;
+    else delete agent.listenJudge;
     // How inputs reach the model (agents[].scheduler), chosen once, for a new
     // instance: workers on a runtime workers run on, legacy elsewhere. An edit
-    // keeps what the instance has, set here or by hand. The manifest's own
-    // default stays legacy, so an instance set up before is never switched.
+    // keeps what the instance has, set here or by hand. Without the field the
+    // manifest defaults to workers.
     if (!current) agent.scheduler = WORKER_RUNTIMES.includes(state.runtime?.id) ? 'workers' : 'legacy';
     if (emailAccounts.length) agent.emailAccounts = emailAccounts;
     else delete agent.emailAccounts;
+    if (state.connectors.includes('lark') && state.privacyConsent) agent.privacyConsent = state.privacyConsent;
+    else delete agent.privacyConsent;
     return withDefaultTempDir(agent, { OV_SUPERAGENT_TEMP_DIR: env.OV_SUPERAGENT_TEMP_DIR ?? manifest?.env?.OV_SUPERAGENT_TEMP_DIR });
   };
   // The IMs this run connects: the new ones, and Feishu again for another app.
@@ -2033,7 +2239,12 @@ async function setupFlow({
     const before = current ? connectorsOf(current) : [];
     return ims(state).filter((im) => !before.includes(im) || (im === 'lark' && larkSource(state, current) !== 'keep'));
   };
-  const pinned = () => (state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {});
+  const pinned = () => ({
+    ...(state.runtime.binEnv && state.runtime.bin ? { [state.runtime.binEnv]: state.runtime.bin } : {}),
+    ...(state.runtime.id === 'deerflow' && (probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG)
+      ? { DEER_FLOW_CONFIG_PATH: probeEnv.DEER_FLOW_CONFIG_PATH || probeEnv.DEERFLOW_CONFIG }
+      : {}),
+  });
   const manifestWith = (agent) => (current
     ? withChangedInstance(manifest, agent, pinned()) : withInstance(manifest, { ...agent, port }, pinned()));
   // The whole instance is known before any scan, so a manifest the daemon
@@ -2065,6 +2276,7 @@ async function setupFlow({
   };
   const confirmNew = async () => {
     state.switches.meetingNotes = defaultMeetingNotes(state, ctx.agents, current);
+    state.listen = newListenLevel(state.role);
     const addresses = mailPlan(state).added;
     const channels = ims(state).length > 1
       ? t(`${imList(ims(state))}，主渠道：${imLabel(state.channel)}`, `${imList(ims(state))}; primary: ${imLabel(state.channel)}`)
@@ -2080,6 +2292,7 @@ async function setupFlow({
       ...(addresses.length ? [[t('邮箱', 'Email'), list(addresses)]] : []),
       [t('记忆', 'Memory'), 'OpenViking'],
       [t('其他设置', 'Other settings'), t(`${switchesShown(state)}（以后在修改实例里调）`, `${switchesShown(state)} (change them later by changing the instance)`)],
+      ...(state.connectors.includes('lark') ? [[t('隐私授权', 'Privacy consent'), privacyShown(state)]] : []),
       [t('工作目录', 'Workspace'), shortenHome(state.workspace, homeDir)],
       [t('数据目录', 'Data'), shortenHome(state.dataDir, homeDir)],
     ]);
@@ -2099,7 +2312,7 @@ async function setupFlow({
     { section: { title: t('OpenViking 记忆', 'OpenViking memory'), step: 1, total: 4 }, ask: chooseOV },
     { section: { title: t('机器人', 'Bot'), step: 2, total: 4 }, ask: askId }, { ask: askName }, { ask: askRole }, { ask: askWorkspace }, { ask: askRuntime },
     { ask: prepareOV },
-    { section: { title: t('消息渠道', 'Channels'), step: 3, total: 4 }, ask: askIms }, { ask: askChannel }, { ask: askLarkApp }, { ask: askMail },
+    { section: { title: t('消息渠道', 'Channels'), step: 3, total: 4 }, ask: askIms }, { ask: askChannel }, { ask: askLarkApp }, { ask: askMail }, { ask: askConsent },
     { section: { title: t('确认', 'Confirm'), step: 4, total: 4 }, ask: confirmNew },
   ];
   const run = {};
@@ -2116,9 +2329,21 @@ async function setupFlow({
   for (;;) {
     prompter.navigable = prompter.tty;
     if (current) {
+      // A Feishu/Lark instance without consent, or with consent to an older
+      // notice, is asked before anything else is changed; ← there goes back
+      // to 要做什么, as ← on the list of settings does.
+      if (state.connectors.includes('lark') && consentOutdated(state.privacyConsent) && !page.consented) {
+        page.consented = true;
+        prompter.section(t('隐私授权', 'Privacy consent'));
+        try {
+          await askConsent(ctx, state);
+        } catch (error) {
+          throw error instanceof GoBack ? new StartOver() : error;
+        }
+      }
       const describe = () => describeChanges(current, build(), mailPlan(state), homeDir, state);
       if (!await editInstance(ctx, state, { describe, check: () => problem(build()), before: original, page })) return 0;
-      out(`\n${t(`将修改 ${current.displayName}（${current.id}）：`, `Changing ${current.displayName} (${current.id}):`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
+      out(`\n${t(`将修改 ${instanceName(current)}：`, `Changing ${instanceName(current)}:`)}\n${describe().map((change) => `  ${change}\n`).join('')}`);
       connectionSteps(prompter, toConnect(), {
         larkSource: larkSource(state, current),
         larkAccess: state.larkApp?.access ?? current?.larkMessageAccess ?? 'owner',
@@ -2212,7 +2437,7 @@ async function setupFlow({
   const id = state.id;
   const mail = mailPlan(state);
   for (const { config, account } of mail.write) writeEmailAccount(config, account);
-  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI });
+  await seedSoul(ctx, { role: state.role, configPath: agent.ovConfig, uri: agent.soulUri ?? OV_SOUL_URI, agentName: agent.displayName || agent.id });
 
   fs.mkdirSync(state.workspace, { recursive: true, mode: 0o700 });
   // The DSH route stayed in memory until here: this is where the instance is
@@ -2241,6 +2466,19 @@ async function setupFlow({
       throw new Error(t('DSH 配置没有写好，实例未保存。', 'The DSH configuration was not written; the instance was not saved.'));
     }
   }
+  if (state.judgeKey) saveSecret(env, state.judgeKey.name, state.judgeKey.value);
+  // A new or changed default listen level goes into listen.json, keeping
+  // whatever else the owner or the agent wrote there, and so does the legacy
+  // switch the manifest drops. The file is read as the judge it was written
+  // for; one removed here was checked for (askJudge).
+  if (state.listen !== state.listenWas || current?.groupAddressedOnly !== undefined) {
+    try {
+      updateListenFile(listenPath(state.dataDir), (value) => { value['*'] = state.listen; },
+        { judge: Boolean(current?.listenJudge || state.judge) });
+    } catch (error) {
+      throw new Error(`${error.message}: ${listenPath(state.dataDir)}`);
+    }
+  }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
@@ -2263,27 +2501,26 @@ async function setupFlow({
   const command = current ? 'restart' : 'start';
   const instanceErrors = capture();
   {
-    const spinning = prompter.spin(t(`${current ? '重启' : '启动'} ${state.displayName}（${id}）`, `${current ? 'Restarting' : 'Starting'} ${state.displayName} (${id})`));
+    const named = instanceName({ displayName: state.displayName, id });
+    const spinning = prompter.spin(t(`${current ? '重启' : '启动'} ${named}`, `${current ? 'Restarting' : 'Starting'} ${named}`));
     let code = 0;
     let thrown = '';
     try {
       code = await control[command](id, { env, stdout: quiet, stderr: instanceErrors.stderr });
-      if (code) spinning.warn(t(`${state.displayName}（${id}）没有起来`, `${state.displayName} (${id}) did not start`));
-      else spinning.succeed(t(`${state.displayName}（${id}）在后台跑起来了`, `${state.displayName} (${id}) is running in the background`));
+      if (code) spinning.warn(t(`${named} 没有起来`, `${named} did not start`));
+      else spinning.succeed(t(`${named} 在后台跑起来了`, `${named} is running in the background`));
     } catch (error) {
-      spinning.warn(t(`${state.displayName}（${id}）没有起来：${error.message}`, `${state.displayName} (${id}) did not start: ${error.message}`));
+      spinning.warn(t(`${named} 没有起来：${error.message}`, `${named} did not start: ${error.message}`));
       code = 1;
       thrown = error.message;
     }
     if (code) noteFailure(id, instanceErrors.text() || thrown || t('没有就绪', 'not ready'));
   }
   if (!current) {
-    // The instance is up. The shared Web (it routes to every instance, so it
-    // restarts to pick this one up) and the updater are helpers: report, go on.
-    for (const [action, target, label] of [
-      ['restart', 'web', t(`控制台 http://127.0.0.1:${WEB_PORT}`, `Console http://127.0.0.1:${WEB_PORT}`)],
-      ...(capabilities.updater ? [['start', 'updater', t('自动升级服务', 'Auto-upgrade service')]] : []),
-    ]) {
+    // The instance is up. The console, which also runs upgrades (it reads
+    // the manifest on every request, so it needs no restart), is a helper: report, go on.
+    for (const [action, target, label] of capabilities.upgrade
+      ? [['start', 'console', t(`控制台 http://127.0.0.1:${WEB_PORT} 和自动升级服务`, `Console http://127.0.0.1:${WEB_PORT} and auto-upgrade service`)]] : []) {
       const spinning = prompter.spin(t(`启动${label}`, `Starting the ${label.toLowerCase()}`));
       const errors = capture();
       let code = 0;
@@ -2306,6 +2543,15 @@ async function setupFlow({
       `\nSaved, but the start did not finish:\n${lines}\nRun ${cli} logs ${id} for the exact error; once fixed, run ${cli} start\n`));
     return 1;
   }
+  // Autostart is asked here, right after the instance starts, while the terminal
+  // is still answering questions - not after the Feishu wait, where it has been
+  // idle for minutes. On Windows a terminal that had gone quiet stopped giving
+  // the question any input; nothing that writes the same Startup entry needs to
+  // run that late. Only mechanisms this platform has, and only while it is off.
+  const autostartAvailable = capabilities.autostart && Boolean(control.autostart);
+  const autostartAttempt = prompter.tty && autostartAvailable && !autostartEnabled({ homeDir, env })
+    ? await offerAutostart({ prompter, env, homeDir, control, cli })
+    : null;
   let greeted = false;
   // Only someone at a terminal can write to the bot while setup waits; where
   // the feed stood before the hello, so a quick reply still counts.
@@ -2321,8 +2567,6 @@ async function setupFlow({
   const received = listener
     ? await confirmReceiving({ prompter, listener, greeted, name: state.displayName, id, cli })
     : false;
-  // Only offer mechanisms implemented by this platform (including Windows logon).
-  if (!current && prompter.tty && capabilities.autostart && control.autostart && !autostartEnabled({ homeDir, env })) await offerAutostart({ prompter, env, homeDir, control, cli });
 
   // What to do next, one line per thing; on Weixin the owner has to write first.
   const next = [];
@@ -2346,47 +2590,81 @@ async function setupFlow({
     const policy = shortenHome(policyPath(plan.dataDir), homeDir);
     // What is in force: the default, or what a policy file the owner wrote says.
     const kept = groupDefault(plan.dataDir);
-    next.push([IM_LABELS.onebot, kept === null ? t(`在 QQ 里私聊这个号发任务；它会跟进所在的每个群，在 ${policy} 里可以把群改成 "mention" 或 "off"`,
-      `Message the account in a private QQ chat; it follows every group it is in, and ${policy} can set a group to "mention" or "off"`)
+    next.push([IM_LABELS.onebot, kept === null ? t(`在 QQ 里私聊这个号发任务；它会跟进所在的每个群，在 ${policy} 里可以把群改成 "off"`,
+      `Message the account in a private QQ chat; it follows every group it is in, and ${policy} can set a group to "off"`)
       : kept === 'invalid' ? t(`在 QQ 里私聊这个号发任务；${policy} 保留不动，它读不成有效的策略文件`,
         `Message the account in a private QQ chat; ${policy} is kept as it is, and could not be read as a valid policy`)
         : t(`在 QQ 里私聊这个号发任务；${policy} 里没写的群按 "${kept}"，写了的群各按自己那一项`,
           `Message the account in a private QQ chat; groups ${policy} does not name are "${kept}", and a group it names follows its own entry`)]);
   }
   if (!current) {
-    next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
-    if (env.SSH_CONNECTION) {
-      next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开`, `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, then open it`)]);
+    if (capabilities.upgrade) next.push([t('控制台', 'Console'), t(`http://127.0.0.1:${WEB_PORT}  每一轮在做什么都在这里`, `http://127.0.0.1:${WEB_PORT}  what every turn did`)]);
+    if (capabilities.upgrade && env.SSH_CONNECTION) {
+      next.push(['', t(`远程机器：本地 ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} 再打开，或 ovsa console auth 设 API key 后直接打开`,
+        `Remote machine: ssh -L ${WEB_PORT}:127.0.0.1:${WEB_PORT} first, or ovsa console auth for an API key and open it directly`)]);
     }
-    next.push([t('常用命令', 'Commands'), 'ov-superagent status · ov-superagent logs · ov-superagent setup']);
+    next.push([t('常用命令', 'Commands'), 'ovsa status · ovsa logs · ovsa setup']);
   }
-  const title = t(`${state.displayName}（${id}）${current ? '已更新' : '已就绪'}`, `${state.displayName} (${id}) is ${current ? 'updated' : 'ready'}`);
+  // Where starting at login stands, whether it was asked in this run or an
+  // earlier one, and how to change it. What setup just did decides, not the
+  // file: a service the system refused to enable leaves the unit on disk, and
+  // the summary would then claim it is on.
+  if (autostartAvailable) {
+    const state = autostartAttempt ?? (autostartEnabled({ homeDir, env }) ? 'on' : 'off');
+    next.push([t('开机自启', 'Start at login'), state === 'on'
+      ? t(`开 · 想关：${cli} autostart disable`, `on · to turn it off: ${cli} autostart disable`)
+      : state === 'off'
+        ? t(`关 · 想开：${cli} autostart enable`, `off · to turn it on: ${cli} autostart enable`)
+        : t(`开失败 · 重试：${cli} autostart enable`, `failed to turn on · retry: ${cli} autostart enable`)]);
+  }
+  const title = t(`${instanceName({ displayName: state.displayName, id })} ${current ? '已更新' : '已就绪'}`,
+    `${instanceName({ displayName: state.displayName, id })} is ${current ? 'updated' : 'ready'}`);
   if (prompter.fancy) {
     table(prompter, title, next);
   } else {
     out(`\n${title}${t('。', '.')}\n${next.map(([key, value]) => `  ${key ? `${key}${t('：', ': ')}` : ''}${value}\n`).join('')}`);
   }
-  if (cli !== 'ov-superagent' && !current) {
-    prompter.info(t(`这个终端还找不到 ov-superagent：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
-      `This terminal does not know ov-superagent yet: open a new one (the installer added it to your shell setup), or use ${cli} for now`));
+  if (cli !== 'ovsa' && cli !== 'ov-superagent' && !current) {
+    prompter.info(t(`这个终端还找不到 ovsa：新开一个终端就行（安装时已加进 shell 配置），或先用 ${cli}`,
+      `This terminal does not know ovsa yet: open a new one (the installer added it to your shell setup), or use ${cli} for now`));
   }
   return 0;
 }
 
-// Starting at login is one question at the end of a first setup. A machine
-// without a user service manager says so, and setup still succeeds.
-export async function offerAutostart({ prompter, env, homeDir, control, cli }) {
-  if (!await prompter.confirm(t('开机后自动启动 OpenViking SuperAgent？', 'Start OpenViking SuperAgent when this computer starts?'), true)) {
-    prompter.info(t(`之后想开：${cli} autostart enable`, `To turn it on later: ${cli} autostart enable`));
-    return;
+// Starting at login is one question at the end of a setup that finds it off
+// (the summary then says where it stands). A machine without a user service
+// manager says so, and setup still succeeds.
+//
+// The answer is read as a line, in the terminal's own line mode: raw key events
+// depend on the terminal translating every key, and on Windows one setup run
+// stopped receiving them there - the question was left with nothing able to
+// answer it. A line arrives when Enter is pressed, and with no line at all the
+// answer shown as the default is what happens, so setup always ends.
+export async function offerAutostart({ prompter, env, homeDir, control, cli, timeoutMs = 120_000 }) {
+  const answer = await prompter.confirm(t('开机后自动启动 OpenViking SuperAgent？', 'Start OpenViking SuperAgent when this computer starts?'), true, { line: true, timeoutMs });
+  if (answer === null) {
+    prompter.warn(t(`没收到回答，按默认处理：开机自启开。之后想关：${cli} autostart disable`,
+      `No answer came through; using the default (on). To turn it off later: ${cli} autostart disable`));
+  } else if (!answer) {
+    prompter.info(t(`${cli} autostart enable`, `To turn it on later: ${cli} autostart enable`));
+    return 'off';
   }
   let said = '';
-  await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } }).then(
-    (code) => code === 0
-      ? prompter.success(t('开机自启已开启', 'Autostart is on'))
-      : prompter.warn(said.trim() || t('开机自启没有完整开启', 'Autostart was not fully enabled')),
-    (error) => prompter.warn(t(`这台机器开不了开机自启：${String(error.message).split('\n')[0]}`, `Autostart is not available here: ${String(error.message).split('\n')[0]}`)),
-  );
+  let code = -1;
+  try {
+    code = await control.autostart(['enable'], { env, homeDir, output: { write: (text) => { said += text; } } });
+  } catch (error) {
+    prompter.warn(t(`这台机器开不了开机自启：${String(error.message).split('\n')[0]}。重试：${cli} autostart enable`,
+      `Autostart is not available here: ${String(error.message).split('\n')[0]}. To retry: ${cli} autostart enable`));
+    return 'failed';
+  }
+  if (code === 0) {
+    prompter.success(t('开机自启已开启', 'Autostart is on'));
+    return 'on';
+  }
+  prompter.warn(t(`${said.trim() || t('开机自启没有完整开启', 'Autostart was not fully enabled')}\n重试：${cli} autostart enable`,
+    `${said.trim() || 'Autostart was not fully enabled'}\nTo retry: ${cli} autostart enable`));
+  return 'failed';
 }
 
 // What a change to an instance does, one line each, for the confirmation.
@@ -2410,6 +2688,7 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
       ? `${t('model：', 'Model: ')}${before.model} → ${after.model}`
       : `${t('运行时：', 'Runtime: ')}${before.model} → ${after.model}`);
   }
+  if (before.dshVersion && !after.dshVersion) changes.push(t(`DSH：托管 ${before.dshVersion} → 本机 dsh`, `DSH: managed ${before.dshVersion} → local dsh`));
   const beforeDshMode = before.dshHomeMode ?? 'isolated';
   const afterDshMode = after.dshHomeMode ?? 'isolated';
   if (beforeDshMode !== afterDshMode) {
@@ -2421,8 +2700,16 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
     changes.push(t(`DSH 技能目录：${beforeRoots.length} 个 → ${afterRoots.length} 个`,
       `DSH skill roots: ${beforeRoots.length} → ${afterRoots.length}`));
   }
+  if (state.listenWas !== state.listen) {
+    const arrow = `${listenLabel(state.listenWas)} → ${listenLabel(state.listen)}`;
+    changes.push(`${LISTEN_SETTING().label}${t('：', ': ')}${arrow}`);
+  }
+  if (JSON.stringify(before.listenJudge ?? null) !== JSON.stringify(after.listenJudge ?? null)) {
+    changes.push(`${JUDGE_SETTING().label}${t('：', ': ')}${judgeShown(before.listenJudge)} → ${judgeShown(after.listenJudge)}`);
+  }
+  if (state?.judgeKey) changes.push(t(`把 ${state.judgeKey.name} 写入 secrets.env`, `Save ${state.judgeKey.name} to secrets.env`));
   for (const { key, label } of SWITCHES()) {
-    const was = before[key] ?? switchDefault(key, before.model);
+    const was = before[key] ?? SWITCH_DEFAULTS[key];
     if (was === after[key]) continue;
     const arrow = `${onOff(was)} → ${onOff(after[key])}`;
     const policy = POLICY_SWITCHES.has(key);
@@ -2444,6 +2731,9 @@ function describeChanges(before, after, mailboxes, homeDir, state) {
   }
   if (was.includes('lark') && !['keep', null].includes(larkSource(state, before))) {
     changes.push(t(`换飞书应用：${larkAppShown(state, before)}（需要扫码）`, `Another Feishu/Lark app: ${larkAppShown(state, before)} (needs a scan)`));
+  }
+  if (after.privacyConsent && JSON.stringify(before.privacyConsent ?? null) !== JSON.stringify(after.privacyConsent)) {
+    changes.push(t(`隐私授权：${consentShown(after.privacyConsent)}`, `Privacy consent: ${consentShown(after.privacyConsent)}`));
   }
   if ((before.channel ?? was[0]) !== after.channel) {
     changes.push(`${t('主渠道：', 'Primary channel: ')}${imLabel(before.channel ?? was[0])} → ${imLabel(after.channel)}`);

@@ -4,19 +4,21 @@
 'use strict';
 
 const fs = require('node:fs');
+const { versions: dshVersions, managedDshBin } = require('./managed-dsh.cjs');
 const { homeDir } = require('./packages/daemon/src/platform/index.mjs');
 const path = require('node:path');
 
 const INSTANCE_ID = /^[a-z][a-z0-9-]{0,31}$/;
-// `all` is the upgrade target for every instance; superagent-web and superagent-updater
-// are the shared control-plane pm2 apps, so these ids cannot name an instance.
-const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'web', 'updater']);
+// `all` is the upgrade target for every instance; superagent-console is the
+// shared control-plane pm2 app (superagent-updater, and superagent-web, in releases
+// before it), so these ids cannot name an instance.
+const RESERVED_INSTANCE_IDS = Object.freeze(['all', 'console', 'web', 'updater']);
 const CONTROL_ENV_MAX_BYTES = 262_144;
 const DEPLOYMENT_MANIFEST_MAX_BYTES = 1_048_576;
-const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents', 'web']);
-const WEB_FIELDS = Object.freeze(['host']);
+const TOP_LEVEL_FIELDS = Object.freeze(['version', 'defaultInstance', 'env', 'agents']);
 const DAEMON_ENV_FIELDS = Object.freeze([
   'LARK_CLI_BIN',
+  'DWS_CLI_BIN',
   'CODEX_BIN',
   'TRAEX_BIN',
   'TRAECLI_BIN',
@@ -44,41 +46,60 @@ const DAEMON_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS',
   'OV_SUPERAGENT_TASK_DIR_BUDGET_GB',
   'OV_SUPERAGENT_TASK_DORMANT_DAYS',
+  'OV_SUPERAGENT_WORKER_SLOTS',
+  'OV_SUPERAGENT_WORKER_RESERVED_SLOTS',
   'OV_SUPERAGENT_CODEX_EFFORT',
   'OV_SUPERAGENT_TRAEX_EFFORT',
   'OV_SUPERAGENT_CLAUDE_EFFORT',
   'OV_SUPERAGENT_CLAUDE_MODEL',
   'OV_SUPERAGENT_PI_EFFORT',
   'OV_SUPERAGENT_PI_MODEL',
-  'OV_SUPERAGENT_DURABLE_EFFORT',
-  'OV_SUPERAGENT_DURABLE_MODEL',
   'OV_SUPERAGENT_OPENCODE_MODEL',
   'OV_SUPERAGENT_AGY_MODEL',
-  'OV_SUPERAGENT_VOLC_SESSION_ID',
-  'OV_SUPERAGENT_VOLC_ENVIRONMENT_ID',
-  'OV_SUPERAGENT_VOLC_BASE_URL',
-  'OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS',
-  'OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS',
+  'OV_SUPERAGENT_COPILOT_MODEL',
+  'OV_SUPERAGENT_COPILOT_EFFORT',
+  'OV_SUPERAGENT_DROID_MODEL',
+  'OV_SUPERAGENT_DROID_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_MODEL',
+  'OV_SUPERAGENT_DEERFLOW_EFFORT',
+  'OV_SUPERAGENT_DEERFLOW_SUBAGENTS',
+  'OV_SUPERAGENT_DEERFLOW_RECURSION_LIMIT',
+  'DEERFLOW_BIN',
+  'DEERFLOW_PYTHON',
+  'DEERFLOW_CONFIG',
+  'DEERFLOW_EXTENSIONS_CONFIG',
+  'DEER_FLOW_CONFIG_PATH',
+  'DEER_FLOW_EXTENSIONS_CONFIG_PATH',
+  'DF_BASH_SANDBOX',
+  'OV_SUPERAGENT_QODER_MODEL',
+  'OV_SUPERAGENT_QODER_MCP_CONFIG',
+  'OV_SUPERAGENT_QODER_SITE',
+  'QODER_BIN',
+  'QODERCLI_PATH',
+  'QODERCN_CONFIG_DIR',
+  'QODER_CONFIG_DIR',
   'FALLBACK_MODEL',
   'OV_SUPERAGENT_PRIMARY_RUNTIME',
   'OV_SUPERAGENT_FALLBACK_RUNTIME',
   'OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS',
   'OV_SUPERAGENT_HISTORY_LIMIT',
 ]);
-// Read from the operator environment only: forwarded to the daemon and updater
+// Read from the operator environment only: forwarded to the daemon and console
 // processes, but never accepted from the deployment manifest. DSH owns its model
-// configuration (`ov-superagent dsh model`, the instance's DSH settings document), so a
+// configuration (`ovsa dsh model`, the instance's DSH settings document), so a
 // manifest copy would be a second source that only some callers ever read.
 // The binary path is *not* here: `DSH_BIN` is a deployment fact like every other
 // runtime's `*_BIN`, so it stays in DAEMON_ENV_FIELDS.
 const DAEMON_SHELL_ENV_FIELDS = Object.freeze([
   'OV_SUPERAGENT_DSH_EFFORT',
 ]);
-// Secrets may flow from the operator environment into daemon/updater PM2
+// Secrets may flow from the operator environment into daemon/console PM2
 // processes, but are deliberately excluded from the deployment manifest.
 const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
+  'QODERCN_PERSONAL_ACCESS_TOKEN',
+  'QODER_PERSONAL_ACCESS_TOKEN',
   'ARK_API_KEY',
-  // Providers of the durable runtime (pi-ai) read their key from the child
+  // Pi's providers (pi-ai) read their key from the child
   // environment. They may come from the operator environment or ~/.ov-superagent/secrets
   // but never from the deployment manifest.
   'ANTHROPIC_API_KEY',
@@ -90,6 +111,14 @@ const DAEMON_SECRET_ENV_FIELDS = Object.freeze([
   'OPENAI_API_KEY',
   'OPENROUTER_API_KEY',
   'XAI_API_KEY',
+  // Alibaba Bailian, for a listen judge on its System One endpoint.
+  'DASHSCOPE_API_KEY',
+  // A listen judge at a provider that has no variable of its own here.
+  'LISTEN_JUDGE_API_KEY',
+  // Claude Code on an Anthropic-compatible endpoint (a gateway, Ollama,
+  // OpenRouter) instead of the Anthropic login: the URL travels with its token.
+  'ANTHROPIC_BASE_URL',
+  'ANTHROPIC_AUTH_TOKEN',
 ]);
 const DAEMON_PROCESS_ENV_FIELDS = Object.freeze([
   ...DAEMON_ENV_FIELDS,
@@ -105,6 +134,8 @@ const AGENT_FIELDS = Object.freeze([
   'profile',
   'larkMessageAccess',
   'larkOwnerOpenId',
+  'larkVoiceExactDuration',
+  'larkVoiceFileFallback',
   'port',
   'dataDir',
   'tempDir',
@@ -112,41 +143,82 @@ const AGENT_FIELDS = Object.freeze([
   'ovConfig',
   'ovAutoRecall',
   'soulUri',
-  'explicitSilence',
-  'stagedReplies',
+  'groupAddressedOnly',
   'scheduler',
-  'naturalWriting',
+  'taskWorkerChoice',
   'model',
   'primaryRuntime',
   'fallbackRuntime',
   'fallbackReturnAfterMs',
+  'dshVersion',
   'dshHomeMode',
   'dshSkillRoots',
-  'volcSessionId',
-  'volcEnvironmentId',
+  'dwsAuthMode',
   'meetingNotes',
   'emailAccounts',
+  'privacyConsent',
+  'listenJudge',
 ]);
 // The roles shipped with the release (packages/daemon/agent/roles/<name>.md),
 // which setup can seed the instance's soul in OpenViking with.
-const ROLE_PRESETS = Object.freeze(['colleague', 'assistant', 'qa']);
+const ROLE_PRESETS = Object.freeze(['colleague', 'qa']);
 // agents[].larkMessageAccess: `owner` adds the owner's user access to the
 // bot's; `bot` has no user access, only what is shared with the app and the
 // chats the bot has joined.
 const LARK_MESSAGE_ACCESS = Object.freeze(['owner', 'bot']);
+// agents[].privacyConsent: what the owner agreed to at setup, after reading
+// what each capability exposes. `version` is the disclaimer they read; a newer
+// PRIVACY_CONSENT_VERSION makes setup (and start) ask again. `capabilities`
+// are the ones switched on, from PRIVACY_CAPABILITIES. An instance without it
+// predates the question and keeps the behaviour it always had.
+const PRIVACY_CONSENT_VERSION = 1;
+const PRIVACY_CAPABILITIES = Object.freeze([
+  // Search and read chat history with the owner's identity (search_messages,
+  // as: "user"); off, reads stay in the chats the bot has joined.
+  'ownerMessages',
+  // Read and search documents, wiki and Base with the owner's identity.
+  'ownerDocs',
+  // Read the owner's calendar and look people up as the owner.
+  'ownerCalendar',
+  // Give a group read access to a document when posting its link there.
+  'linkAutoGrant',
+]);
+
 // agents[].soulUri: where the instance's soul is kept (a viking:// address or an
-// absolute local file path), when not
-// at the default viking://~/memories/soul.md.
+// absolute local file path). Setup pins it for each instance; manifests made
+// from before the uppercase default may omit it and use the former
+// viking://~/memories/soul.md. Automatic legacy selection is temporary and
+// will be removed no later than 2027-03-31; explicit soulUri stays configurable.
 const SOUL_URI = /^viking:\/\/[^\s%\\?#]+$/;
 // How inputs reach the model (agents[].scheduler). legacy: every input goes
 // into the running turn as soon as it arrives. inbox: while the model works,
 // inputs wait and it gets a notice; it reads them, oldest first, at a
 // checkpoint (message_check), or they start the next turn. workers: the inbox,
-// and the main session hands longer work to worker sessions (tasks).
+// and the main session hands longer work to worker sessions (tasks). An
+// instance without the field runs workers.
 const SCHEDULERS = Object.freeze(['legacy', 'inbox', 'workers']);
 // Each mailbox is its own email Connector instance; the id is how the model
 // and the logs tell them apart.
 const EMAIL_INSTANCE_ID = /^email-[a-z0-9][a-z0-9-]{0,39}$/;
+// agents[].listenJudge: the small model the `smart` listen level asks whether a
+// quiet batch of group lines should wake the agent. In the manifest, not in
+// listen.json, because the agent can write listen.json. Each api's defaults:
+// `path` is what the adapter appends to baseUrl. chat starts on Ark too; its
+// `body` is added to the request and turns thinking off, since a model that
+// thinks first does not answer within the judge's timeout. The manifest's
+// body replaces it.
+const LISTEN_JUDGE_APIS = Object.freeze({
+  systemone: Object.freeze({ path: '/systemone', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', keyEnv: 'ARK_API_KEY' }),
+  decisions: Object.freeze({ path: '/decisions', baseUrl: 'https://api.openai.com/v1', keyEnv: 'OPENAI_API_KEY' }),
+  chat: Object.freeze({
+    path: '/chat/completions', baseUrl: 'https://ark.cn-beijing.volces.com/api/v3', keyEnv: 'ARK_API_KEY',
+    body: Object.freeze({ thinking: Object.freeze({ type: 'disabled' }) }),
+  }),
+});
+const LISTEN_JUDGE_THRESHOLD = 0.5;
+// The key reaches the daemon the way runtime provider keys do (the operator
+// environment or secrets.env), so it can only be one of those variables.
+const LISTEN_JUDGE_KEY_ENV = Object.freeze(DAEMON_SECRET_ENV_FIELDS.filter((name) => /_(API_KEY|AUTH_TOKEN)$/.test(name)));
 
 function resolveDeploymentManifestPath(env = process.env) {
   env = env ?? process.env;
@@ -166,7 +238,7 @@ function resolveDeploymentManifestPath(env = process.env) {
 
 // Secrets (DAEMON_SECRET_ENV_FIELDS) are deliberately kept out of config.json
 // so they never land in a file meant to be inspected/versioned. This sibling file
-// is the deterministic fallback: whoever runs `pm2 restart`/`ov-superagent upgrade`
+// is the deterministic fallback: whoever runs `pm2 restart`/`ovsa upgrade`
 // no longer needs the secret exported in their own shell for it to take effect.
 function resolveSecretsFilePath(env = process.env) {
   env = env ?? process.env;
@@ -331,7 +403,7 @@ function parseAgent(value, index, ignored) {
     throw new Error(`${label}.port must be an integer between 1 and 65535`);
   }
   const model = manifestString(value.model, `${label}.model`);
-  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'durable', 'opencode', 'agy', 'dsh', 'volc'];
+  const runtimeIds = ['codex', 'traex', 'claude', 'pi', 'opencode', 'agy', 'dsh', 'copilot', 'droid', 'qoder', 'deerflow'];
   for (const field of ['primaryRuntime', 'fallbackRuntime']) {
     if (value[field] !== undefined && !runtimeIds.includes(value[field])) throw new Error(`${label}.${field} must name a supported runtime`);
   }
@@ -371,41 +443,9 @@ function parseAgent(value, index, ignored) {
   if (externalConnectors.some((item) => !connectors.includes(item.id))) {
     throw new Error(`${label}.externalConnectors is not listed in ${label}.connectors`);
   }
-  const volcSessionId = optionalManifestString(value.volcSessionId, `${label}.volcSessionId`);
-  const volcEnvironmentId = optionalManifestString(
-    value.volcEnvironmentId,
-    `${label}.volcEnvironmentId`,
-  );
-  if (Boolean(volcSessionId) !== Boolean(volcEnvironmentId)) {
-    throw new Error(`${label}.volcSessionId and ${label}.volcEnvironmentId must be configured together`);
-  }
-  if (model === 'ark' && !volcSessionId) {
-    throw new Error(`${label} using ark must configure volcSessionId and volcEnvironmentId`);
-  }
-  if (connectors.includes('telegram') && model === 'ark') {
-    throw new Error(`${label} using the telegram connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('qq') && model === 'ark') {
-    throw new Error(`${label} using the qq connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('slack') && model === 'ark') {
-    throw new Error(`${label} using the slack connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('onebot') && model === 'ark') {
-    throw new Error(`${label} using the onebot connector cannot use the ark runtime`);
-  }
-  if (connectors.includes('weixin') && model === 'ark') {
-    throw new Error(`${label} using the weixin connector cannot use the ark runtime`);
-  }
-  if (externalConnectors.length > 0 && model === 'ark') {
-    throw new Error(`${label} using an external connector cannot use the ark runtime`);
-  }
   const emailAccounts = manifestEmailAccounts(value.emailAccounts, `${label}.emailAccounts`, ignored);
   if (connectors.includes('email') !== (emailAccounts.length > 0)) {
     throw new Error(`${label}.emailAccounts and the email connector must be configured together`);
-  }
-  if (connectors.includes('email') && model === 'ark') {
-    throw new Error(`${label} using the email connector cannot use the ark runtime`);
   }
   // The lark-cli profile belongs to the lark connector; other instances have none.
   if (!connectors.includes('lark') && value.profile !== undefined) {
@@ -427,6 +467,17 @@ function parseAgent(value, index, ignored) {
     && (typeof value.larkOwnerOpenId !== 'string' || !/^ou_[A-Za-z0-9_-]+$/.test(value.larkOwnerOpenId))) {
     throw new Error(`${label}.larkOwnerOpenId must be a Feishu/Lark open_id (ou_...)`);
   }
+  // The two voice-message trade-offs a deployment can pick (see
+  // agent/lark-message-formats.md): how a voice bubble gets its length, and
+  // what happens to audio that cannot be turned into one.
+  for (const key of ['larkVoiceExactDuration', 'larkVoiceFileFallback']) {
+    if (!connectors.includes('lark') && value[key] !== undefined) {
+      throw new Error(`${label}.${key} is only used by the lark connector`);
+    }
+    if (value[key] !== undefined && typeof value[key] !== 'boolean') {
+      throw new Error(`${label}.${key} must be a boolean`);
+    }
+  }
   if (value.ovAutoRecall !== undefined && typeof value.ovAutoRecall !== 'boolean') {
     throw new Error(`${label}.ovAutoRecall must be a boolean`);
   }
@@ -434,21 +485,14 @@ function parseAgent(value, index, ignored) {
     || !(SOUL_URI.test(value.soulUri) || path.isAbsolute(value.soulUri)))) {
     throw new Error(`${label}.soulUri must be a viking:// address or an absolute file path`);
   }
-  if (value.explicitSilence !== undefined && typeof value.explicitSilence !== 'boolean') {
-    throw new Error(`${label}.explicitSilence must be a boolean`);
-  }
-  if (value.naturalWriting !== undefined && typeof value.naturalWriting !== 'boolean') {
-    throw new Error(`${label}.naturalWriting must be a boolean`);
-  }
-  if (value.stagedReplies !== undefined && typeof value.stagedReplies !== 'boolean') {
-    throw new Error(`${label}.stagedReplies must be a boolean`);
+  if (value.groupAddressedOnly !== undefined && typeof value.groupAddressedOnly !== 'boolean') {
+    throw new Error(`${label}.groupAddressedOnly must be a boolean`);
   }
   if (value.scheduler !== undefined && !SCHEDULERS.includes(value.scheduler)) {
     throw new Error(`${label}.scheduler must be ${SCHEDULERS.join(' or ')}`);
   }
-  // The inbox is read with a Core tool, which Ark has not got.
-  if (value.scheduler !== undefined && value.scheduler !== 'legacy' && model === 'ark') {
-    throw new Error(`${label}.scheduler ${value.scheduler} needs a runtime with Core tools; ark has none`);
+  if (value.taskWorkerChoice !== undefined && typeof value.taskWorkerChoice !== 'boolean') {
+    throw new Error(`${label}.taskWorkerChoice must be a boolean`);
   }
   if (value.meetingNotes !== undefined && typeof value.meetingNotes !== 'boolean') {
     throw new Error(`${label}.meetingNotes must be a boolean`);
@@ -460,10 +504,21 @@ function parseAgent(value, index, ignored) {
   if (value.meetingNotes && value.larkMessageAccess === 'bot') {
     throw new Error(`${label}.meetingNotes needs the owner's user access, which larkMessageAccess bot does not have`);
   }
+  const privacyConsent = manifestPrivacyConsent(value.privacyConsent, `${label}.privacyConsent`, ignored);
+  const listenJudge = manifestListenJudge(value.listenJudge, `${label}.listenJudge`, ignored);
+  const dwsAuthMode = value.dwsAuthMode ?? 'isolated';
+  if (!['isolated', 'shared'].includes(dwsAuthMode)) {
+    throw new Error(`${label}.dwsAuthMode must be isolated or shared`);
+  }
+  const dshVersion = value.dshVersion ?? null;
+  if (dshVersion !== null && !dshVersions.some(row => row.version === dshVersion)) {
+    throw new Error(`${label}.dshVersion is not a tested DSH version in this release`);
+  }
   const dshHomeMode = value.dshHomeMode ?? 'isolated';
   if (!['isolated', 'shared'].includes(dshHomeMode)) {
     throw new Error(`${label}.dshHomeMode must be isolated or shared`);
   }
+  if (dshVersion && dshHomeMode !== 'isolated') throw new Error(`${label}.dshVersion requires isolated DSH configuration`);
   const dshSkillRoots = value.dshSkillRoots ?? (dshHomeMode === 'shared'
     ? ['workspace-dsh', 'project-agents', 'host-agents', 'host-dsh']
     : ['workspace-dsh', 'project-agents', 'data-dsh', 'data-agents']);
@@ -484,6 +539,8 @@ function parseAgent(value, index, ignored) {
     profile: connectors.includes('lark') ? manifestString(value.profile, `${label}.profile`) : null,
     larkMessageAccess: connectors.includes('lark') ? value.larkMessageAccess ?? 'owner' : null,
     larkOwnerOpenId: connectors.includes('lark') ? value.larkOwnerOpenId ?? null : null,
+    larkVoiceExactDuration: connectors.includes('lark') ? value.larkVoiceExactDuration ?? false : null,
+    larkVoiceFileFallback: connectors.includes('lark') ? value.larkVoiceFileFallback ?? false : null,
     port: value.port,
     dataDir: manifestAbsolutePath(value.dataDir, `${label}.dataDir`),
     tempDir: value.tempDir == null ? null : manifestAbsolutePath(value.tempDir, `${label}.tempDir`),
@@ -491,23 +548,85 @@ function parseAgent(value, index, ignored) {
     ovConfig: manifestAbsolutePath(value.ovConfig, `${label}.ovConfig`),
     ovAutoRecall: value.ovAutoRecall ?? false,
     soulUri: value.soulUri ?? null,
-    // On by default, except on Ark (no Core tools, so no stay_silent); an
-    // explicit false opts out.
-    explicitSilence: value.explicitSilence ?? model !== 'ark',
-    stagedReplies: value.stagedReplies ?? false,
-    scheduler: value.scheduler ?? 'legacy',
-    naturalWriting: value.naturalWriting ?? true,
+    scheduler: value.scheduler ?? 'workers',
+    // Whether the router may ask a task's own worker runtime, model and
+    // effort (workers scheduler). Off unless the owner turns it on.
+    taskWorkerChoice: value.taskWorkerChoice ?? false,
+    // Legacy: when on, the daemon writes "*": "mention" into a listen.json
+    // without "*" at start. Setup moves it into listen.json and drops it.
+    // TODO(2027-03-01): Remove no later than this date, with OV_SUPERAGENT_GROUP_ADDRESSED_ONLY.
+    groupAddressedOnly: value.groupAddressedOnly ?? false,
     model,
     primaryRuntime: value.primaryRuntime ?? null,
     fallbackRuntime: value.fallbackRuntime ?? null,
     fallbackReturnAfterMs: value.fallbackReturnAfterMs ?? null,
+    dshVersion,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
-    volcSessionId,
-    volcEnvironmentId,
+    dwsAuthMode,
     meetingNotes: value.meetingNotes ?? false,
     emailAccounts: Object.freeze(emailAccounts),
+    privacyConsent,
+    listenJudge,
   });
+}
+
+// What is wrong with a judge baseUrl for `api`: 'url' when it is not an
+// http(s) URL without query or fragment, 'path' when it already ends in the
+// api's path (trailing slashes aside), or null. Setup asks the same.
+function listenJudgeUrlProblem(value, api) {
+  let url = null;
+  try { url = new URL(value); } catch {}
+  if (!url || !['http:', 'https:'].includes(url.protocol) || url.search || url.hash) return 'url';
+  return value.replace(/\/+$/, '').endsWith(LISTEN_JUDGE_APIS[api].path) ? 'path' : null;
+}
+
+// With each api's defaults applied, which is what the daemon receives.
+function manifestListenJudge(value, label, ignored) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['api', 'model', 'baseUrl', 'threshold', 'apiKeyEnv', 'body'], `${label}.`, ignored);
+  if (typeof value.api !== 'string' || !Object.hasOwn(LISTEN_JUDGE_APIS, value.api)) {
+    throw new Error(`${label}.api must be ${Object.keys(LISTEN_JUDGE_APIS).join(', ')}`);
+  }
+  const api = LISTEN_JUDGE_APIS[value.api];
+  const model = manifestString(value.model, `${label}.model`);
+  const baseUrl = value.baseUrl == null ? api.baseUrl
+    : manifestString(value.baseUrl, `${label}.baseUrl`, { maxLength: 2048 }).replace(/\/+$/, '');
+  const problem = listenJudgeUrlProblem(baseUrl, value.api);
+  if (problem === 'url') throw new Error(`${label}.baseUrl must be an http(s) URL`);
+  if (problem === 'path') throw new Error(`${label}.baseUrl must not end in ${api.path}, which is added to it`);
+  // chat answers notify or ignore (1 or 0), not a probability to set a bar for.
+  if (value.threshold != null && value.api === 'chat') throw new Error(`${label}.threshold is not used by api chat`);
+  if (value.threshold != null && (typeof value.threshold !== 'number' || !(value.threshold > 0 && value.threshold <= 1))) {
+    throw new Error(`${label}.threshold must be a number above 0 and at most 1`);
+  }
+  const apiKeyEnv = value.apiKeyEnv ?? api.keyEnv;
+  if (!LISTEN_JUDGE_KEY_ENV.includes(apiKeyEnv)) throw new Error(`${label}.apiKeyEnv must be one of ${LISTEN_JUDGE_KEY_ENV.join(', ')}`);
+  // Extra fields of the chat request, in place of the default one that turns
+  // thinking off; the adapter's own fields win over them.
+  if (value.body != null && value.api !== 'chat') throw new Error(`${label}.body is only for api chat`);
+  if (value.body != null && (typeof value.body !== 'object' || Array.isArray(value.body))) throw new Error(`${label}.body must be an object`);
+  const body = value.body ?? api.body;
+  return Object.freeze({
+    api: value.api, model, baseUrl, threshold: value.threshold ?? LISTEN_JUDGE_THRESHOLD, apiKeyEnv, ...(body ? { body } : {}),
+  });
+}
+
+function manifestPrivacyConsent(value, label, ignored) {
+  if (value === undefined || value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`${label} must be an object`);
+  ignoreUnknownFields(value, ['version', 'acceptedAt', 'capabilities'], `${label}.`, ignored);
+  if (!Number.isInteger(value.version) || value.version < 1) throw new Error(`${label}.version must be a positive integer`);
+  if (typeof value.acceptedAt !== 'string' || Number.isNaN(Date.parse(value.acceptedAt))) {
+    throw new Error(`${label}.acceptedAt must be an ISO date`);
+  }
+  if (!Array.isArray(value.capabilities)
+    || value.capabilities.some((entry) => !PRIVACY_CAPABILITIES.includes(entry))
+    || new Set(value.capabilities).size !== value.capabilities.length) {
+    throw new Error(`${label}.capabilities must contain unique values from ${PRIVACY_CAPABILITIES.join(', ')}`);
+  }
+  return Object.freeze({ version: value.version, acceptedAt: value.acceptedAt, capabilities: Object.freeze([...value.capabilities]) });
 }
 
 
@@ -535,8 +654,6 @@ function assertUniqueAgentFields(agents) {
     'dataDir',
     'workspace',
     'ovConfig',
-    'volcSessionId',
-    'volcEnvironmentId',
   ]) {
     const seen = new Set();
     for (const agent of agents) {
@@ -583,30 +700,6 @@ function assertIsolatedAgentStorage(agents) {
   }
 }
 
-const WEB_HOSTS = new Set(['127.0.0.1', '0.0.0.0', '::']);
-
-function parseWebSettings(value, ignored) {
-  if (value === undefined || value === null) return Object.freeze({ host: '127.0.0.1' });
-  if (typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('deployment manifest web must be an object');
-  }
-  ignoreUnknownFields(value, WEB_FIELDS, 'web.', ignored);
-  const host = value.host === undefined ? '127.0.0.1' : manifestString(value.host, 'deployment manifest web.host', { maxLength: 253 });
-  // Each of these also answers on 127.0.0.1, where the CLI and updater probe /ready.
-  if (!WEB_HOSTS.has(host)) {
-    throw new Error('deployment manifest web.host must be 127.0.0.1, 0.0.0.0 or ::');
-  }
-  return Object.freeze({ host });
-}
-
-// The Web's API key lives in secrets.env; empty overrides any key in pm2's own environment.
-function webProcessEnv(deployment, sourceEnv = process.env) {
-  return {
-    OV_SUPERAGENT_WEB_HOST: deployment.web.host,
-    OV_SUPERAGENT_WEB_API_KEY: loadSecretsFile(sourceEnv, ['OV_SUPERAGENT_WEB_API_KEY']).OV_SUPERAGENT_WEB_API_KEY || '',
-  };
-}
-
 function loadDeploymentManifest(env) {
   env = env ?? process.env;
   const manifestPath = resolveDeploymentManifestPath(env);
@@ -636,7 +729,6 @@ function loadDeploymentManifest(env) {
   }
   const defaultInstance = manifestString(value.defaultInstance, 'deployment manifest defaultInstance');
   const daemonEnv = parseDaemonEnv(value.env, ignored);
-  const web = parseWebSettings(value.web, ignored);
   const agents = value.agents.map((agent, index) => parseAgent(agent, index, ignored));
   assertUniqueAgentFields(agents);
   assertIsolatedAgentStorage(agents);
@@ -645,7 +737,6 @@ function loadDeploymentManifest(env) {
     defaultInstance,
     env: daemonEnv,
     agents: Object.freeze(agents),
-    web,
     manifestPath,
     // Paths such as `env.OV_SUPERAGENT_OLD_SETTING` or `agents[0].oldField`, for a warning.
     ignoredFields: Object.freeze(ignored),
@@ -752,15 +843,35 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   // Set or removed, so another instance's owner never leaks in.
   if (agent.larkOwnerOpenId) env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID = agent.larkOwnerOpenId;
   else delete env.OV_SUPERAGENT_LARK_OWNER_OPEN_ID;
+  // Always set, so neither the shell nor another instance's value leaks in.
+  if (agent.profile) {
+    env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION = agent.larkVoiceExactDuration ? 'true' : 'false';
+    env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK = agent.larkVoiceFileFallback ? 'true' : 'false';
+  } else {
+    delete env.OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION;
+    delete env.OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK;
+  }
   Object.assign(env, openVikingAgentEnv(agent));
   // Always set, so neither the shell nor another instance's value leaks in.
   env.OV_SUPERAGENT_OV_AUTO_RECALL = agent.ovAutoRecall ? 'true' : 'false';
-  env.OV_SUPERAGENT_EXPLICIT_SILENCE = agent.explicitSilence ? 'true' : 'false';
-  env.OV_SUPERAGENT_NATURAL_WRITING = agent.naturalWriting ? 'true' : 'false';
-  env.OV_SUPERAGENT_STAGED_REPLIES = agent.stagedReplies ? 'true' : 'false';
+  // TODO(2027-03-01): Remove no later than this date, with the field: it only seeds listen.json's "*".
+  env.OV_SUPERAGENT_GROUP_ADDRESSED_ONLY = agent.groupAddressedOnly ? 'true' : 'false';
   env.OV_SUPERAGENT_SCHEDULER = agent.scheduler;
+  env.OV_SUPERAGENT_TASK_WORKER_CHOICE = agent.taskWorkerChoice ? 'true' : 'false';
   env.OV_SUPERAGENT_MEETING_NOTES = agent.meetingNotes ? 'true' : 'false';
+  // Set or removed, so another instance's consent never leaks in.
+  if (agent.privacyConsent) env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON = JSON.stringify(agent.privacyConsent.capabilities);
+  else delete env.OV_SUPERAGENT_PRIVACY_CONSENT_JSON;
+  if (agent.dshVersion) {
+    env.DSH_BIN = managedDshBin(agent.dshVersion, env);
+    env.OV_SUPERAGENT_DSH_VERSION = agent.dshVersion;
+  } else delete env.OV_SUPERAGENT_DSH_VERSION;
+  // Set or removed, so another instance's judge never leaks in. The key itself
+  // comes from the process environment (applyDeploymentDaemonEnv).
+  if (agent.listenJudge) env.OV_SUPERAGENT_LISTEN_JUDGE_JSON = JSON.stringify(agent.listenJudge);
+  else delete env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
   env.OV_SUPERAGENT_DSH_HOME_MODE = agent.dshHomeMode;
+  env.OV_SUPERAGENT_DWS_AUTH_MODE = agent.dwsAuthMode;
   env.OV_SUPERAGENT_DSH_SKILL_ROOTS = JSON.stringify(agent.dshSkillRoots);
   if (agent.soulUri) env.OV_SUPERAGENT_SOUL_URI = agent.soulUri;
   else delete env.OV_SUPERAGENT_SOUL_URI;
@@ -772,50 +883,47 @@ function applyDeploymentAgentEnv(env, deployment, requestedId) {
   } else delete env.OV_SUPERAGENT_EXTERNAL_CONNECTORS_JSON;
   if (agent.emailAccounts.length > 0) env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON = JSON.stringify(agent.emailAccounts);
   else delete env.OV_SUPERAGENT_EMAIL_ACCOUNTS_JSON;
-  if (agent.volcSessionId) {
-    env.OV_SUPERAGENT_VOLC_SESSION_ID = agent.volcSessionId;
-    env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID = agent.volcEnvironmentId;
-  } else {
-    delete env.OV_SUPERAGENT_VOLC_SESSION_ID;
-    delete env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID;
-  }
   return agent;
 }
 
-function updaterTargetsFor(deployment) {
-  const upgradeSharedWeb = deployment.agents.length === 1;
+function consoleTargetsFor(deployment) {
   return Object.fromEntries(deployment.agents.map((agent) => [
     agent.id,
     {
       app: `superagent-${agent.id}`,
       readyUrl: `http://127.0.0.1:${agent.port}/ready`,
-      upgradeSharedWeb,
     },
   ]));
 }
 
 module.exports = {
   AGENT_FIELDS,
+  BUILTIN_CHANNELS,
+  BUILTIN_CONNECTORS,
   INSTANCE_ID,
+  LISTEN_JUDGE_APIS,
+  LISTEN_JUDGE_KEY_ENV,
+  PRIVACY_CAPABILITIES,
+  PRIVACY_CONSENT_VERSION,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
+  SCHEDULERS,
   CONTROL_ENV_MAX_BYTES,
   DAEMON_ENV_FIELDS,
   DAEMON_SECRET_ENV_FIELDS,
   DAEMON_SHELL_ENV_FIELDS,
   DEPLOYMENT_MANIFEST_MAX_BYTES,
   TOP_LEVEL_FIELDS,
-  parseWebSettings,
-  webProcessEnv,
   applyDeploymentAgentEnv,
   applyDeploymentDaemonEnv,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
+  listenJudgeUrlProblem,
   loadSecretsFile,
   openVikingAgentEnv,
   resolveDeploymentManifestPath,
   resolveSecretsFilePath,
   resolvedDeploymentDaemonEnv,
   selectDeploymentAgent,
-  updaterTargetsFor,
+  consoleTargetsFor,
 };

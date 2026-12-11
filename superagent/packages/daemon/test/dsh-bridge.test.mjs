@@ -22,7 +22,7 @@ function fixture({ services = {} } = {}) {
     steered: [], cancels: [], selections: [], status: 'running',
     session: { header: { origin: 'root' } },
     steer(message) { this.steered.push(message); },
-    // 0.2.2-rc.1 declares `cancel(cause, options): void`; returning nothing
+    // 0.2.2-rc.5 declares `cancel(cause, options): void`; returning nothing
     // proves the bridge does not depend on a return value.
     cancel(...args) { this.cancels.push(args); },
   };

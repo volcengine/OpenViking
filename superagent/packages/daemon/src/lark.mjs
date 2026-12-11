@@ -6,15 +6,19 @@ import { spawnDetached } from './platform/index.mjs';
 import { spawn } from './platform/index.mjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { humanizeContent, normalizeMentions } from './connectors/lark-events.mjs';
 import path from 'node:path';
 import { redactSensitive } from './logger.mjs';
 import { sanitizeNonArkChildEnv, terminateProcessTree } from './process-utils.mjs';
 import { MEETING_EVENT_TYPES } from './meeting/index.mjs';
 import { prepareLarkMediaDirectory } from './lark-media.mjs';
+import { headerIconAsset, withHeaderIcon } from './card-icons.mjs';
 import { MAX_CARD_IMAGE_BYTES, cardImageFormat, checkCardImageTemplate, replaceCardImages, validImageKey } from './card-images.mjs';
 import { readWorkspaceFile } from './workspace-file.mjs';
 import { isLarkVideo, videoCover } from './lark-video.mjs';
+import { convertHint, isLarkAudio, needsVoiceConversion, probeVoiceDurationMs, toOpus } from './lark-audio.mjs';
 import { LarkImageCache } from './lark-image-cache.mjs';
+import { larkMessageFormat } from './lark-message-format.mjs';
 import {
   DOC_COMMENT_EVENT, WHOLE_COMMENT_TYPES, commentContent, commentMessageId, commentPeople, docChatId, isDocChatId,
   normalizeDocComment, parseCommentMessageId, parseCommentNotice,
@@ -34,7 +38,26 @@ const IMAGE_TYPES = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
   '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
 };
+// A sticker's file_key, as an inbound sticker message carries it. Lark has
+// used several prefixes (v2_, v3_, ...), so the pattern is a generic safe key
+// (RE2-compatible for tool schemas); image/file keys are refused separately.
+export const LARK_STICKER_KEY = /^[A-Za-z0-9_-]{8,}$/;
+export const isLarkStickerKey = (key) => LARK_STICKER_KEY.test(key) && !/^(?:img|file)_/.test(key);
 const MAX_CHAT_PAGES = 10;
+
+// A downloaded sticker's image type from its magic bytes (lark-cli reports
+// only saved_path/size_bytes), or null.
+function sniffImageType(file) {
+  const buf = Buffer.alloc(12);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, 12, 0); } finally { fs.closeSync(fd); }
+  const head = buf.toString('latin1');
+  if (head.startsWith('GIF8')) return 'image/gif';
+  if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+  if (head.startsWith('\x89PNG')) return 'image/png';
+  if (head.startsWith('RIFF') && head.slice(8) === 'WEBP') return 'image/webp';
+  return null;
+}
 // Reading one comment: each lark-cli call, the reply pages read when the
 // comment's own page lacks the reply, and how long a looked-up name is kept.
 const COMMENT_READ_MS = 10_000;
@@ -93,6 +116,16 @@ function messageList(data) {
 export function renderMentions(text, mentions = []) {
   let rendered = text.trim().replace(/<at\b[^>]*\buser_id=["']all["'][^>]*>.*?<\/at>/gis, '所有人');
   const inline = new Set();
+  // Work right to left so replacing a name with a tag preserves earlier offsets.
+  const greetings = mentions.filter((mention) => mention.leadingName)
+    .sort((a, b) => (b.leadingOffset ?? 0) - (a.leadingOffset ?? 0));
+  for (const { id, leadingName, leadingOffset = 0 } of greetings) {
+    const address = `@${leadingName}`;
+    if (!rendered.startsWith(address, leadingOffset)) continue;
+    rendered = rendered.slice(0, leadingOffset) + `<at user_id="${id}"></at>`
+      + rendered.slice(leadingOffset + address.length);
+    inline.add(id);
+  }
   for (const { id, name } of [...mentions].filter((item) => item.name).sort((a, b) => b.name.length - a.name.length)) {
     if (!rendered.includes(`@${name}`)) continue;
     rendered = rendered.split(`@${name}`).join(`<at user_id="${id}"></at>`);
@@ -320,22 +353,45 @@ export class LarkClient {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
     if (content.type === 'markdown') {
-      data = await this.im([...target, '--markdown', renderMentions(content.text, content.mentions), ...suffix], 'send message');
+      const flag = larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
+      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
     } else if (content.type === 'file') {
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));
+      if (isLarkAudio(content.path)) return deliveredMessage(await this.deliverVoice(target, content, suffix));
       // lark-cli accepts only cwd-relative upload paths.
       const flag = IMAGE_TYPES[path.extname(content.path).toLowerCase()] ? '--image' : '--file';
       data = await this.im([...target, flag, `./${path.basename(content.path)}`, ...suffix], 'send attachment',
         { cwd: path.dirname(content.path) });
     } else if (content.type === 'file_key') {
       data = await this.im([...target, '--file', content.key, ...suffix], 'send attachment');
+    } else if (content.type === 'sticker') {
+      data = await this.sendSticker(target, content.key, idempotencyKey);
     } else if (content.type === 'card') {
-      const card = content.card_images ? await this.cardWithImages(content) : content.card;
+      let card = content.card_images ? await this.cardWithImages(content) : content.card;
+      if (content.header_icon) card = await this.cardWithHeaderIcon(card, content.header_icon);
       data = await this.im([...target, '--msg-type', 'interactive', '--content', JSON.stringify(card), ...suffix], 'send card');
     } else {
       throw new Error(`unsupported Lark content type: ${content.type}`);
     }
     return deliveredMessage(data);
+  }
+
+  // lark-cli's send/reply shortcuts take no sticker type, so a sticker goes
+  // through the raw message API with the same target and idempotency uuid.
+  async sendSticker(target, key, idempotencyKey) {
+    const flag = (name) => (target.includes(name) ? target[target.indexOf(name) + 1] : null);
+    const body = { msg_type: 'sticker', content: JSON.stringify({ file_key: key }), uuid: idempotencyKey };
+    const replyTo = flag('--message-id');
+    if (target[0] === '+messages-reply' && replyTo) {
+      return this.cli(['api', 'POST', `/open-apis/im/v1/messages/${replyTo}/reply`, '--as', 'bot',
+        '--data', JSON.stringify({ ...body, reply_in_thread: target.includes('--reply-in-thread') }), '--format', 'json'], 'send sticker');
+    }
+    const userId = flag('--user-id');
+    const receiveId = userId ?? flag('--chat-id');
+    if (!receiveId) throw new Error('a Lark sticker needs a chat, a user or a message to reply to');
+    return this.cli(['api', 'POST', '/open-apis/im/v1/messages', '--as', 'bot',
+      '--params', JSON.stringify({ receive_id_type: userId ? 'open_id' : 'chat_id' }),
+      '--data', JSON.stringify({ receive_id: receiveId, ...body }), '--format', 'json'], 'send sticker');
   }
 
   // Sends .mp4/.mov as a playable media message with a cover from the video
@@ -354,6 +410,106 @@ export class LarkClient {
     } finally {
       fs.rmSync(work, { recursive: true, force: true });
     }
+  }
+
+  // Sends audio as a voice message: a bubble Lark can transcribe, not a file
+  // attachment. lark-cli takes only Ogg Opus, so another container (mp3, wav,
+  // m4a, ...) and a .opus/.ogg that is not Ogg Opus, is converted with ffmpeg
+  // first, from the frozen file's own directory.
+  //
+  // Two choices belong to the deployment (agents[].larkVoiceExactDuration and
+  // .larkVoiceFileFallback): how the bubble gets its length, and what to do with
+  // audio that cannot become one at all.
+  async deliverVoice(target, content, suffix) {
+    const dir = path.dirname(content.path);
+    const work = needsVoiceConversion(content.path) ? fs.mkdtempSync(path.join(dir, '.voice-')) : null;
+    try {
+      let file;
+      try {
+        file = work ? await toOpus(this.registry, content.path, work, this.logger) : content.path;
+      } catch (error) {
+        if (!this.config.larkVoiceFileFallback) throw error;
+        this.logger.warn('lark_voice_fallback_to_file', {
+          file: path.basename(content.path), error: error.message,
+        });
+        return await this.sendAudioAsFile(target, content, suffix);
+      }
+      // Lark shows the length it reads from the uploaded file, and 00:01 when it
+      // finds none, so the file that leaves here has to carry one.
+      const durationMs = probeVoiceDurationMs(file);
+      if (durationMs === null) {
+        if (this.config.larkVoiceFileFallback) {
+          this.logger.warn('lark_voice_fallback_to_file', { file: path.basename(content.path), error: 'no length' });
+          return await this.sendAudioAsFile(target, content, suffix);
+        }
+        throw new Error(`ffmpeg did not produce Ogg Opus from ${path.basename(content.path)}, and Lark shows any `
+          + `other audio as a 00:01 voice message; ${convertHint(content.path)}`);
+      }
+      this.logger.debug('lark_voice_send', { file: path.basename(content.path), duration_ms: durationMs });
+      const relative = `./${path.relative(dir, file).split(path.sep).join('/')}`;
+      if (this.config.larkVoiceExactDuration) {
+        return await this.sendVoiceWithDuration(target, file, relative, durationMs, suffix, dir);
+      }
+      return await this.sendVoice(target, relative, suffix, dir);
+    } finally {
+      if (work) fs.rmSync(work, { recursive: true, force: true });
+    }
+  }
+
+  // The upload API's `duration` is the only place a voice message's length comes
+  // from, and lark-cli's own `--audio` upload rounds it up to whole seconds
+  // (13.0 s shows 00:14). Uploading the file here with the exact milliseconds
+  // and sending the file key keeps the bubble at its real length, at the cost of
+  // the upload being a separate call: the send's idempotency key cannot cover
+  // it, so a failed send leaves an unused file key behind.
+  async sendVoiceWithDuration(target, file, relative, durationMs, suffix, dir) {
+    const key = await this.uploadAudio('upload voice message',
+      { file_type: 'opus', file_name: path.basename(file), duration: durationMs }, relative, dir);
+    try {
+      return await this.sendVoice(target, key, suffix, dir);
+    } catch (error) {
+      this.logger.warn('lark_voice_upload_orphaned', { file: path.basename(file), error: error.message });
+      throw error;
+    }
+  }
+
+  // A voice send lark-cli rejected is reported with a way forward; the upload
+  // that may precede it is not.
+  async sendVoice(target, audio, suffix, dir) {
+    try {
+      return await this.im([...target, '--audio', audio, ...suffix], 'send voice message', { cwd: dir });
+    } catch (error) {
+      throw new Error(`${error.message}; Lark shows a voice message only for Ogg Opus (.opus, or Ogg Opus .ogg), `
+        + 'so convert the audio to .opus and retry; to send the bytes unchanged, attach them in a document instead');
+    }
+  }
+
+  // `agents[].larkVoiceFileFallback`: the bytes cannot become a voice message
+  // (no ffmpeg, or a container ffmpeg cannot read), so they go out as an
+  // attachment instead of failing the delivery. Uploaded as `stream` because a
+  // .opus or .ogg name would be typed opus, and Lark rejects an opus-typed file
+  // message (230055) instead of showing it as an attachment.
+  async sendAudioAsFile(target, content, suffix) {
+    const dir = path.dirname(content.path);
+    const name = path.basename(content.path);
+    // An upload that fails ends the delivery here: nothing was sent.
+    const key = await this.uploadAudio('upload audio attachment',
+      { file_type: 'stream', file_name: name }, `./${name}`, dir);
+    try {
+      return await this.im([...target, '--file', key, ...suffix], 'send attachment', { cwd: dir });
+    } catch (error) {
+      // The upload is not covered by the send's idempotency key.
+      this.logger.warn('lark_voice_upload_orphaned', { file: name, error: error.message });
+      throw error;
+    }
+  }
+
+  async uploadAudio(label, body, relative, dir) {
+    const data = await this.cli(['im', 'files', 'create', '--as', 'bot', '--data', JSON.stringify(body),
+      '--file', `file=${relative}`, '--format', 'json'], label, { cwd: dir });
+    const key = data?.file_key;
+    if (typeof key !== 'string' || !key) throw new Error(`lark-cli ${label} returned no file_key`);
+    return key;
   }
 
   async cardWithImages({ card, card_images: assets }) {
@@ -376,6 +532,21 @@ export class LarkClient {
     const keys = new Map();
     for (const asset of assets) keys.set(asset.alias, await this.uploadCardImage(asset));
     return replaceCardImages(card, keys);
+  }
+
+  // A built-in header icon (card-icons.mjs), uploaded once per bot app and
+  // cached like any card image. Any failure sends the card without it.
+  async cardWithHeaderIcon(card, name) {
+    try {
+      if (!this.profile) return card;
+      this.imageCache ??= new LarkImageCache(this.config.dataDir);
+      const key = await this.uploadCardImage(headerIconAsset(name));
+      if (!validImageKey(key)) throw new Error('Lark returned an invalid image_key');
+      return withHeaderIcon(card, key);
+    } catch (error) {
+      this.logger.warn('lark_header_icon_unavailable', { icon: name, error: error.message });
+      return card;
+    }
   }
 
   async uploadCardImage(asset) {
@@ -512,6 +683,38 @@ export class LarkClient {
       next_cursor: data.has_more && typeof data.page_token === 'string' ? data.page_token : '' };
   }
 
+  async getMessageVersions({ message_ids: ids }) {
+    // The shortcut formats update_time to minute precision and may read
+    // entire threads. Version identity needs the API's raw millisecond value.
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids }), '--format', 'json',
+    ], 'check message edits', { timeoutMs: 8_000 });
+    const messages = Array.isArray(data.items) ? data.items : [];
+    return messages.filter((message) => message.updated === true && !message.deleted
+      && message.msg_type === 'text' && typeof message.body?.content === 'string').map((message) => ({
+      id: message.message_id, chatId: message.chat_id, updatedAt: Number(message.update_time),
+      text: humanizeContent('text', message.body.content), mentions: normalizeMentions(message.mentions),
+    }));
+  }
+
+  // The display names of these messages' senders, by message id, read as the
+  // bot. Unlike the chat member list (which Lark caps at 100 users for a
+  // bot), it names anyone in a chat of any size, people of other
+  // organizations too (lark-sender-names.mjs).
+  async messageSenderNames(ids) {
+    const data = await this.cli([
+      'api', 'GET', '/open-apis/im/v1/messages/mget', '--as', 'bot',
+      '--params', JSON.stringify({ message_ids: ids, with_sender_name: true }), '--format', 'json',
+    ], 'read sender names', { timeoutMs: 8_000 });
+    const names = new Map();
+    for (const message of Array.isArray(data.items) ? data.items : []) {
+      const name = oneLineLabel(message?.sender?.sender_name, 100);
+      if (typeof message?.message_id === 'string' && name) names.set(message.message_id, name);
+    }
+    return names;
+  }
+
   // As the owner by default; as the bot, the search covers only the chats it
   // has joined (needs the app's own search:message).
   async searchMessages({ query, chat_id: chatId, start, end, limit = 20, as = 'user' }) {
@@ -533,22 +736,52 @@ export class LarkClient {
 
   // Downloads one message resource into the private media directory. The
   // file name is derived from (message, key) so a repeated view reuses it.
+  // A sticker only downloads as type=file; a failed sticker read degrades to
+  // a notice instead of failing the tool call. Whether a key is a sticker is
+  // read from the message's msg_type, not guessed from the key's prefix.
   async getMedia({ message_id: messageId, key }) {
-    if (!key) throw new Error('Lark media requires the image_key or file_key from the message placeholder');
+    if (!key) throw new Error('Lark media requires the image_key, file_key or sticker file_key from the message placeholder');
+    const sticker = !/^(?:img|file)_/.test(key) && await this.isStickerMessage(messageId);
     const kind = key.startsWith('img_') ? 'image' : 'file';
     const directory = prepareLarkMediaDirectory(this.config.tempDir);
     const output = `lark-${createHash('sha256').update(`${messageId}:${key}`).digest('hex').slice(0, 24)}`;
-    const data = await this.im([
-      '+messages-resources-download', '--as', 'bot', '--message-id', messageId, '--file-key', key,
-      '--type', kind, '--output', output, '--format', 'json',
-    ], 'download message resource', { cwd: directory });
-    const saved = path.resolve(directory, typeof data?.saved_path === 'string' ? data.saved_path : output);
+    let saved;
+    let size;
+    try {
+      const data = await this.im([
+        '+messages-resources-download', '--as', 'bot', '--message-id', messageId, '--file-key', key,
+        '--type', kind, '--output', output, '--format', 'json',
+      ], 'download message resource', { cwd: directory });
+      saved = path.resolve(directory, typeof data?.saved_path === 'string' ? data.saved_path : output);
+      ({ size } = fs.statSync(saved));
+    } catch (error) {
+      if (!sticker) throw error;
+      this.logger.warn('lark_sticker_unreadable', { error: redactSensitive(String(error?.message ?? error)).slice(-500) });
+      return { media: [], notice: `The sticker file_key=${key} could not be read; only its [sticker file_key=...] placeholder is known.` };
+    }
     const name = path.basename(saved);
+    const sniffed = sticker ? sniffImageType(saved) : null;
+    const mimeType = sniffed ?? IMAGE_TYPES[path.extname(name).toLowerCase()]
+      ?? (kind === 'image' ? 'image/jpeg' : 'application/octet-stream');
     return { media: [{
-      path: saved, name, kind,
-      mime_type: IMAGE_TYPES[path.extname(name).toLowerCase()] ?? (kind === 'image' ? 'image/jpeg' : 'application/octet-stream'),
-      size: fs.statSync(saved).size,
+      path: saved, name, kind: sticker ? (mimeType.startsWith('image/') ? 'image' : 'file') : kind,
+      mime_type: mimeType,
+      size,
     }] };
+  }
+
+  // One GET of the message for its msg_type. If the lookup fails, a key that
+  // is neither img_ nor file_ can only have come from a sticker placeholder.
+  async isStickerMessage(messageId) {
+    try {
+      const data = await this.cli(['api', 'GET', `/open-apis/im/v1/messages/${messageId}`, '--as', 'bot', '--format', 'json'],
+        'read message type', { timeoutMs: 8_000 });
+      const type = (Array.isArray(data?.items) ? data.items[0] : data)?.msg_type;
+      return typeof type === 'string' ? type === 'sticker' : true;
+    } catch (error) {
+      this.logger.warn('lark_message_type_unreadable', { error: redactSensitive(String(error?.message ?? error)).slice(-500) });
+      return true;
+    }
   }
 
   // A document comment as a chat message: read the comment, its thread, the
@@ -670,8 +903,9 @@ export class LarkClient {
   }
 
   // Reflect a settled choice without depending on the short-lived callback token.
-  async updateCard(messageId, card) {
+  async updateCard(messageId, card, headerIcon = null) {
     if (this.config.dryRun) return { sent: false, dryRun: true };
+    if (headerIcon) card = await this.cardWithHeaderIcon(card, headerIcon);
     return this.runJson([
       '--profile', this.profile, 'im', 'messages', 'patch', '--as', 'bot',
       '--message-id', messageId, '--data', JSON.stringify({ content: JSON.stringify(card) }),

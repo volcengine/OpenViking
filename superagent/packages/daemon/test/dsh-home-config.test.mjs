@@ -67,6 +67,9 @@ test('only checked roots resolve, with projectRoot based on the nearest .git anc
 test('shared mode resolves only its four roots and ignores isolated-only ids', t => {
   const root = temp(t);
   const workspace = path.join(root, 'workspace');
+  // Pin the project root to the workspace: without a .git of its own the
+  // lookup walks up past the temp dir, and a host with /tmp/.git answers it.
+  fs.mkdirSync(path.join(workspace, '.git'), { recursive: true });
   const dataDir = path.join(root, 'data');
   const homeDir = path.join(root, 'home');
   assert.deepEqual(dshSkillDirectories({ workspace, dataDir, homeDir, mode: 'shared' }), [

@@ -20,9 +20,9 @@ An explicit `LARK_CLI_BIN` can select a native lark-cli outside PATH.
 
 ```sh
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
-ov-superagent setup
-ov-superagent start
-ov-superagent status
+ovsa setup
+ovsa start
+ovsa status
 ```
 
 The installer verifies the Linux arm64 archive, links the native Node and writes
@@ -36,8 +36,8 @@ Install `termux-services`, then restart the Termux shell:
 
 ```sh
 pkg install termux-services
-ov-superagent autostart enable
-ov-superagent autostart disable
+ovsa autostart enable
+ovsa autostart disable
 ```
 
 The `ov-superagent` runit service supervises foreground PM2, sharing the CLI's
@@ -46,6 +46,6 @@ Termux:Boot. Android battery restrictions can still stop background processes.
 
 ## Updates
 
-Run the installer again and then `ov-superagent restart`. Automatic release
+Run the installer again and then `ovsa restart`. Automatic release
 upgrades are unavailable on Termux. Release rollback restores application code,
 not system Node, native CLIs, credentials or data.

@@ -433,7 +433,7 @@ test('Socket Mode acknowledges after handling, refreshes before closing, and ref
   await assert.rejects(off, /Socket Mode was turned off/);
   const revoked = new SlackApi(APP_TOKEN, { kind: 'app', fetchImpl: provider({ 'apps.connections.open': () => ({ error: 'invalid_auth' }) }) });
   await assert.rejects(new SocketModeReceiver({ api: revoked, appId: account.appId, WebSocketImpl: sockets().Socket, logger, ...fast })
-    .run(() => {}, AbortSignal.timeout(2000)), /ov-superagent login slack/);
+    .run(() => {}, AbortSignal.timeout(2000)), /ovsa login slack/);
 });
 
 test('binds the owner by a one-time code in a direct message and stages messages while re-binding', async (t) => {
@@ -564,7 +564,7 @@ test('inbound lines name the sender, mark bots and external channels', () => {
   const bot = normalizeEvent(normalizeMessage(payload({ user: 'U0GITHUB', bot_id: 'B0GH', bot_profile: { name: 'Git Hub] [chat=x' }, text: 'CI failed' },
     { is_ext_shared_channel: true }), { account }).envelope);
   const line = formatInboundLine(bot);
-  assert.match(line, /^\[chat=C0GENERAL external=true source=slack msg=sl:T0TEAM:C0GENERAL:\S+ event=\S+ time=\S+ from=Git_Hub_chat_x sender=bot\] CI failed$/);
+  assert.match(line, /^\[chat=C0GENERAL external=true source=slack chat_type=group message_id=sl:T0TEAM:C0GENERAL:\S+ event=\S+ time=\S+ from=Git_Hub_chat_x sender=bot\] CI failed$/);
   const person = normalizeEvent(normalizeMessage(payload({}), { account, names: new Map([['U0ALICE', 'Alice Smith']]) }).envelope);
   assert.match(formatInboundLine(person), / from=Alice_Smith\] hello$/);
   assert.throws(() => normalizeEvent({ ...person.envelope, actor: { id: 'U1', type: 'user', name: 5 } }), /actor name/);
@@ -722,6 +722,8 @@ test('real connector worker supports check/start/pause/reply/stop and releases i
   t.after(async () => { await worker.stop(); await registry.stopAll(1000); });
   assert.equal((await worker.preflight()).manifest.name, 'slack');
   assert.deepEqual(worker.owner, { id: 'U0OWNER', target: { chat_id: 'D0OWNER' } });
+  // The bot user id lets the Core tell a mention of the bot from one of someone else.
+  assert.deepEqual(worker.self, { id: 'U0BOT' });
   let receive;
   const event = new Promise((resolve) => { receive = resolve; });
   await worker.startSubscription(receive, () => assert.fail('unexpected worker exit'));

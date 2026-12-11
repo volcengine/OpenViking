@@ -71,7 +71,7 @@ exit ${nodeWorks ? 0 : 1}
     fs.writeFileSync(path.join(directory, 'packages', 'cli', 'bin', 'ov-superagent.mjs'), '');
     const checks = path.join(directory, 'packages/daemon/scripts');
     fs.mkdirSync(checks, { recursive: true });
-    for (const kind of ['pi', 'durable']) {
+    for (const kind of ['pi']) {
       if (kind === omitCheck) continue;
       // Real JS fixtures ensure the native wrapper must actually run the script,
       // from the pending release, rather than merely return a successful status.
@@ -94,7 +94,8 @@ process.exit(Number(process.env.TEST_${kind.toUpperCase()}_STATUS || 0));
     const env = typeof args.at(-1) === 'object' ? args.pop() : {};
     return spawnSync('sh', [INSTALLER, '--no-setup', ...args], {
       encoding: 'utf8',
-      env: { HOME: home, SHELL: '/bin/bash', PATH: `${bin}:${process.env.PATH}`, TERMUX_VERSION: 'test', PREFIX: root, ...env },
+      // No test queries the real install resolver.
+      env: { HOME: home, SHELL: '/bin/bash', PATH: `${bin}:${process.env.PATH}`, TERMUX_VERSION: 'test', PREFIX: root, OV_SUPERAGENT_RESOLVE_URL: '', ...env },
     });
   };
   const superagent = path.join(home, '.ov-superagent');
@@ -115,7 +116,7 @@ posixTest('native Termux arm64 reuses linux-arm64 with PATH Node, native launche
   }
   const calls = fs.readFileSync(path.join(m.root, 'native-node-calls'), 'utf8');
   assert.match(calls, /check-ov\.mjs/);
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\ndurable ${m.bin}/lark-cli\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\n`);
   assert.match(calls, /node_modules\/pm2\/bin\/pm2 --version/);
   assert.equal(fs.existsSync(path.join(m.superagent, 'deploy.lock')), false);
 });
@@ -154,7 +155,7 @@ esac
   assert.equal(fs.existsSync(path.join(m.root, 'forbidden-hooks')), false);
   for (const [binary, contents] of binaries) assert.deepEqual(fs.readFileSync(binary), contents);
   assert.equal(fs.readlinkSync(path.join(m.superagent, 'current/node/bin/node')), path.join(m.bin, 'node'));
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\ndurable ${m.bin}/lark-cli\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${m.bin}/lark-cli\n`);
   // Online checksum verification is mandatory, not merely a requested sidecar.
   fs.writeFileSync(`${archive}.sha256`, `${'0'.repeat(64)}  ${name}\n`);
   const corrupted = m.install({ OV_SUPERAGENT_DOWNLOAD_BASE: 'https://releases.invalid' });
@@ -173,7 +174,7 @@ posixTest('native Termux honors an explicit native LARK_CLI_BIN without modifyin
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(fs.readFileSync(override), contents);
   assert.equal(fs.existsSync(path.join(m.bin, 'lark-cli')), false);
-  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${override}\ndurable ${override}\n`);
+  assert.equal(fs.readFileSync(path.join(m.root, 'runtime-checks'), 'utf8'), `pi ${override}\n`);
   const launcher = path.join(m.superagent, 'bin/ov-superagent');
   const launch = (extra = {}) => {
     const run = spawnSync(launcher, ['--version'], { encoding: 'utf8', env: { HOME: m.home, PATH: `${m.bin}:${process.env.PATH}`, ...extra } });
@@ -238,7 +239,6 @@ posixTest('native Termux preserves checksum, deployment lock, runtime and OV act
     [{ TEST_NODE_STATUS: '1' }, /运行不了这个版本/],
     [{ TEST_OV_STATUS: '1' }, /OpenViking 检查未通过/],
     [{ TEST_PI_STATUS: '1' }, /check-pi\.mjs failed/],
-    [{ TEST_DURABLE_STATUS: '1' }, /check-durable\.mjs failed/],
   ]) {
     const failed = m.install('--file', next, env);
     assert.notEqual(failed.status, 0);
@@ -256,7 +256,7 @@ posixTest('native Termux preserves checksum, deployment lock, runtime and OV act
   assert.equal(fs.existsSync(path.join(m.root, 'bundled-node-calls')), false);
 });
 
-for (const kind of ['pi', 'durable']) {
+for (const kind of ['pi']) {
   posixTest(`native Termux fails closed and cleans pending release if ${kind} check is missing`, (t) => {
     const m = machine(t, { userspace: 'bionic', arch: 'aarch64' });
     const result = m.install('--file', m.archive('0.5.0', { platform: 'linux-arm64', omitCheck: kind }));
@@ -312,23 +312,26 @@ posixTest('installs a release under ~/.ov-superagent, adds the launcher and PATH
   const launcher = fs.readFileSync(path.join(m.superagent, 'bin', 'ov-superagent'), 'utf8');
   assert.equal(fs.statSync(path.join(m.superagent, 'bin', 'ov-superagent')).mode & 0o111, 0o111);
   assert.match(launcher, /exec "\$HOME\/\.ov-superagent\/current\/node\/bin\/node" "\$HOME\/\.ov-superagent\/current\/packages\/cli\/bin\/ov-superagent\.mjs" "\$@"/);
-  for (const gone of ['vika', 'ovsa']) assert.equal(fs.existsSync(path.join(m.superagent, 'bin', gone)), false);
+  // `ovsa` is the short command; it is the same launcher as the ov-superagent alias.
+  assert.equal(fs.readFileSync(path.join(m.superagent, 'bin', 'ovsa'), 'utf8'), launcher);
+  assert.equal(fs.statSync(path.join(m.superagent, 'bin', 'ovsa')).mode & 0o111, 0o111);
+  assert.equal(fs.existsSync(path.join(m.superagent, 'bin', 'vika')), false);
   assert.match(fs.readFileSync(bashRc, 'utf8'), /export PATH="\$HOME\/\.ov-superagent\/bin:\$PATH"/);
   assert.equal(fs.existsSync(path.join(m.superagent, 'deploy.lock')), false, 'the lock is released');
-  assert.match(first.stderr, /下一步：运行 ~\/\.ov-superagent\/bin\/ov-superagent setup/);
+  assert.match(first.stderr, /下一步：运行 ~\/\.ov-superagent\/bin\/ovsa setup/);
   // Without an instance, running the installer again still leads to setup.
   const retried = m.install('--file', m.archive('0.5.0'));
-  assert.match(retried.stderr, /已经是 OpenViking SuperAgent 0\.5\.0[\s\S]*下一步：运行 ~\/\.ov-superagent\/bin\/ov-superagent setup/);
+  assert.match(retried.stderr, /已经是 OpenViking SuperAgent 0\.5\.0[\s\S]*下一步：运行 ~\/\.ov-superagent\/bin\/ovsa setup/);
 
   fs.writeFileSync(path.join(m.superagent, 'config.json'), '{}');
   const second = m.install('--file', m.archive('0.6.0'));
   assert.equal(second.status, 0, second.stderr);
   assert.equal(fs.realpathSync(path.join(m.superagent, 'rollback')), fs.realpathSync(path.join(m.superagent, 'releases', '0.5.0')));
-  assert.match(second.stderr, /ov-superagent restart/);
+  assert.match(second.stderr, /ovsa restart/);
   assert.doesNotMatch(second.stderr, /下一步/);
   const again = m.install('--file', m.archive('0.6.0'));
   assert.match(again.stderr, /已经是 OpenViking SuperAgent 0\.6\.0/);
-  assert.doesNotMatch(again.stderr, /ov-superagent restart|下一步/);
+  assert.doesNotMatch(again.stderr, /ovsa restart|下一步/);
   assert.equal(fs.readFileSync(bashRc, 'utf8').match(/\.ov-superagent\/bin/g).length, 1, 'PATH is added once');
   assert.equal(m.pm2Calls(), false);
 });
@@ -373,6 +376,21 @@ posixTest('waits for a running upgrade instead of racing it', (t) => {
   assert.ok(fs.existsSync(path.join(m.superagent, 'deploy.lock')), 'someone else\'s lock is left alone');
 });
 
+posixTest('takes over a lock not renewed for 5 minutes, whether a directory or a stray file', (t) => {
+  const m = machine(t);
+  const lock = path.join(m.superagent, 'deploy.lock');
+  const longAgo = new Date(Date.now() - 10 * 60_000);
+  for (const make of [() => fs.mkdirSync(lock, { recursive: true }), () => fs.writeFileSync(lock, '')]) {
+    fs.mkdirSync(m.superagent, { recursive: true });
+    make();
+    fs.utimesSync(lock, longAgo, longAgo);
+    const result = m.install('--file', m.archive('0.5.0'));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.existsSync(lock), false, 'the lock is released');
+    assert.deepEqual(fs.readdirSync(m.superagent).filter((name) => name.startsWith('deploy.lock')), [], 'nothing is left aside');
+  }
+});
+
 posixTest('an unavailable OV blocks even --no-setup and preserves the active installation', (t) => {
   const m = machine(t);
   const missing = m.install('--file', m.archive('0.5.0', { ovWorks: false }));
@@ -387,6 +405,259 @@ posixTest('an unavailable OV blocks even --no-setup and preserves the active ins
   assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'releases')), ['0.5.0']);
 });
 
+// A curl fixture serving releases from releases.invalid (TOS) and
+// github.invalid/dl (GitHub Releases, only when OV_SUPERAGENT_GITHUB_BASE names
+// it). $BASE/latest answers TEST_LATEST and the GitHub rolling latest
+// TEST_GH_LATEST (missing when empty), each after TEST_TOS_DELAY or
+// TEST_GH_DELAY seconds; TEST_TOS_DOWN / TEST_GH_DOWN fail every request to that
+// host, TEST_TOS_BADSUM / TEST_GH_BADSUM serve a wrong checksum and
+// TEST_TOS_ONLY / TEST_GH_ONLY name the only version that host has. The version
+// query to resolve.invalid is recorded without its output path and answers
+// TEST_RESOLVE_BODY with exit status TEST_RESOLVE_STATUS.
+function onlineReleases(m, versions) {
+  const archives = Object.fromEntries(versions.map(version => [version, m.archive(version)]));
+  const resolves = path.join(m.root, 'resolves');
+  const downloads = path.join(m.root, 'downloads');
+  const served = versions.map(version => {
+    const name = path.basename(archives[version]);
+    return [['https://releases.invalid/releases', 'TOS'], ['https://github.invalid/dl/openviking-superagent@', 'GH']].map(([prefix, host]) => {
+      const directory = host === 'TOS' ? `${prefix}/${version}` : `${prefix}${version}`;
+      const has = `{ [ -z "\${TEST_${host}_ONLY:-}" ] || [ "$TEST_${host}_ONLY" = '${version}' ]; } || exit 22`;
+      return `  ${directory}/${name}.sha256) ${has}; if [ -n "\${TEST_${host}_BADSUM:-}" ]; then printf '%s  ${name}\\n' ${'0'.repeat(64)} > "$5"; else cp '${archives[version]}.sha256' "$5"; fi ;;
+  ${directory}/${name}) ${has}; cp '${archives[version]}' "$5" ;;`;
+    }).join('\n');
+  }).join('\n');
+  fs.writeFileSync(path.join(m.bin, 'curl'), `#!${SH}
+if [ "$1" = -fsS ]; then
+  printf '[%s]' "$1" "$2" "$3" "$4" "$6" "$7" "$8" >> '${resolves}'; echo >> '${resolves}'
+  [ "\${TEST_RESOLVE_STATUS:-0}" = 0 ] || exit "$TEST_RESOLVE_STATUS"
+  printf '%s' "\${TEST_RESOLVE_BODY:-}" > "$5"; exit 0
+fi
+[ "$1" = -fsSL ] && [ "$2" = --retry ] && [ "$3" = 3 ] && [ "$4" = -o ] || exit 91
+printf '%s\\n' "$6" >> '${downloads}'
+case "$6" in
+  https://releases.invalid/*) [ -z "\${TEST_TOS_DOWN:-}" ] || exit 7 ;;
+  https://github.invalid/*) [ -z "\${TEST_GH_DOWN:-}" ] || exit 7 ;;
+esac
+# The delay's sleep keeps no pipe of the caller open once this script is killed.
+case "$6" in
+  https://releases.invalid/latest) sleep "\${TEST_TOS_DELAY:-0}" </dev/null >/dev/null 2>&1; [ -n "\${TEST_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_LATEST" > "$5" ;;
+  https://github.invalid/dl/openviking-superagent-latest/latest) sleep "\${TEST_GH_DELAY:-0}" </dev/null >/dev/null 2>&1; [ -n "\${TEST_GH_LATEST:-}" ] || exit 22; printf '%s\\n' "$TEST_GH_LATEST" > "$5" ;;
+${served}
+  *) exit 92 ;;
+esac
+`, { mode: 0o755 });
+  const lines = file => fs.existsSync(file) ? fs.readFileSync(file, 'utf8').trim().split('\n') : [];
+  return { archives, resolves: () => lines(resolves), downloads: () => lines(downloads) };
+}
+const ONLINE = { OV_SUPERAGENT_DOWNLOAD_BASE: 'https://releases.invalid', OV_SUPERAGENT_RESOLVE_URL: 'https://resolve.invalid/superagent.json' };
+const SYSTEM = process.platform === 'darwin' ? 'darwin' : 'linux';
+const UNAME_M = process.arch === 'arm64' ? 'aarch64' : 'x86_64';
+const resolveCall = requested => `[-fsS][-m][3][-o][-A][superagent-installer/${requested} (${SYSTEM}; ${UNAME_M})][https://resolve.invalid/superagent.json]`;
+const installed = m => path.basename(fs.realpathSync(path.join(m.superagent, 'current')));
+
+posixTest('the version query counts the install, but $BASE/latest stays authoritative', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const result = m.install({ ...ONLINE, TEST_LATEST: '0.7.0', TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0"}' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.7.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest')]);
+  assert.match(online.downloads()[0], /\/latest$/);
+  assert.doesNotMatch(result.stderr, /resolve|openviking\.ai/);
+});
+
+posixTest('when $BASE/latest cannot be read, a valid resolver version is installed instead', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0']);
+  const result = m.install({ ...ONLINE, TEST_RESOLVE_BODY: '{"harness":"superagent","schema":1,"version":"0.5.0","windows_version":"0.5.0-windows-preview-1"}\n' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest')]);
+  // Without a usable answer the install fails as before.
+  for (const env of [{ TEST_RESOLVE_STATUS: '22' }, { TEST_RESOLVE_STATUS: '28' }, { TEST_RESOLVE_BODY: 'not json' }, { TEST_RESOLVE_BODY: '{"version":"../0.5.0"}' }]) {
+    const failed = m.install({ ...ONLINE, ...env });
+    assert.notEqual(failed.status, 0, JSON.stringify(env));
+    assert.match(failed.stderr, /读不到最新版本：https:\/\/releases\.invalid\/latest/);
+  }
+});
+
+posixTest('a requested version is installed as asked, and the query still counts it', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const result = m.install('--version', '0.5.0', { ...ONLINE, TEST_LATEST: '0.7.0', TEST_RESOLVE_BODY: '{"version":"0.7.0"}' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('0.5.0')]);
+  assert.ok(!online.downloads().some(url => url.endsWith('/latest')));
+});
+
+posixTest('DO_NOT_TRACK, an empty OV_SUPERAGENT_RESOLVE_URL or a local --file sends no version query', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  for (const env of [{ ...ONLINE, DO_NOT_TRACK: '1' }, { ...ONLINE, DO_NOT_TRACK: 'true' }, { ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '' }]) {
+    const result = m.install({ ...env, TEST_LATEST: '0.7.0' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  assert.equal(m.install('--file', online.archives['0.7.0'], ONLINE).status, 0);
+  assert.deepEqual(online.resolves(), []);
+  assert.equal(m.install({ ...ONLINE, DO_NOT_TRACK: '0', TEST_LATEST: '0.7.0' }).status, 0);
+  assert.deepEqual(online.resolves(), [resolveCall('latest')], 'DO_NOT_TRACK=0 does not opt out');
+});
+
+// Both download sources: TOS (releases.invalid) and GitHub Releases (github.invalid/dl).
+const DUAL = { ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '', OV_SUPERAGENT_GITHUB_BASE: 'https://github.invalid/dl/' };
+const TOS_LATEST = 'https://releases.invalid/latest';
+const GH_LATEST = 'https://github.invalid/dl/openviking-superagent-latest/latest';
+const archivesFrom = (online, host) => online.downloads().filter(url => url.startsWith(host) && !url.endsWith('/latest'));
+const fileName = version => `superagent-${version}-${PLATFORM}.tar.gz`;
+
+posixTest('both sources are asked for latest at once and the first to answer serves the whole download', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  // TOS answers first; the slow GitHub read is stopped, not waited for.
+  const started = Date.now();
+  const tos = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '5' });
+  assert.equal(tos.status, 0, tos.stderr);
+  assert.ok(Date.now() - started < 4500, 'the losing latest read is not waited for');
+  assert.equal(installed(m), '0.7.0');
+  assert.deepEqual(online.downloads().filter(url => url.endsWith('/latest')).sort(), [GH_LATEST, TOS_LATEST]);
+  assert.deepEqual(archivesFrom(online, 'https://releases.invalid'), [
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`,
+  ]);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), []);
+  assert.match(tos.stderr, /Download .* releases\.invalid/);
+
+  // GitHub answers first: checksum and archive both come from GitHub Releases.
+  const second = machine(t);
+  const github = onlineReleases(second, ['0.7.0']);
+  const result = second.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_DELAY: '5' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(second), '0.7.0');
+  assert.deepEqual(archivesFrom(github, 'https://github.invalid'), [
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+  assert.deepEqual(archivesFrom(github, 'https://releases.invalid'), []);
+});
+
+posixTest('when one source is down, the other serves latest, checksum and archive', (t) => {
+  for (const [down, up] of [['TOS', 'https://github.invalid'], ['GH', 'https://releases.invalid']]) {
+    const m = machine(t);
+    const online = onlineReleases(m, ['0.7.0']);
+    const result = m.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', [`TEST_${down}_DOWN`]: '1' });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(installed(m), '0.7.0');
+    assert.equal(archivesFrom(online, up).length, 2, down);
+  }
+});
+
+posixTest('a checksum mismatch or a missing version on one source retries the same version from the other', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const result = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1', TEST_TOS_BADSUM: '1' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(installed(m), '0.7.0');
+  assert.match(result.stderr, /releases\.invalid: the package failed verification \(SHA-256 mismatch\); trying the other download source/);
+  assert.deepEqual(archivesFrom(online, 'https://github.invalid'), [
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+
+  // GitHub's latest names a version only TOS has (a TOS-only preview): the same
+  // version comes from TOS, never an older one from GitHub.
+  const second = machine(t);
+  const other = onlineReleases(second, ['0.6.0', '0.7.0']);
+  const fallback = second.install({ ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_DELAY: '1', TEST_GH_ONLY: '0.6.0' });
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.equal(installed(second), '0.7.0');
+  assert.deepEqual(archivesFrom(other, 'https://releases.invalid'), [
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://releases.invalid/releases/0.7.0/${fileName('0.7.0')}`,
+  ]);
+});
+
+posixTest('with both sources failing the install fails as before', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const down = m.install({ ...DUAL, TEST_TOS_DOWN: '1', TEST_GH_DOWN: '1' });
+  assert.notEqual(down.status, 0);
+  assert.match(down.stderr, new RegExp(`读不到最新版本：${TOS_LATEST.replaceAll('.', '\\.')}, ${GH_LATEST.replaceAll('.', '\\.')}`));
+  const corrupt = m.install('--lang', 'en', { ...DUAL, TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0', TEST_TOS_BADSUM: '1', TEST_GH_BADSUM: '1' });
+  assert.notEqual(corrupt.status, 0);
+  assert.match(corrupt.stderr, /install failed: the package failed verification \(SHA-256 mismatch\)/);
+  const missing = m.install('--version', '0.6.0', { ...DUAL });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /这个版本没有 .* 的安装包/);
+  assert.ok(!fs.existsSync(path.join(m.superagent, 'current')), 'nothing is installed');
+  assert.ok(online.downloads().length > 0);
+});
+
+posixTest('the source the bootstrap names is asked first and alone, and the other still backs it up', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  const result = m.install({ ...DUAL, OV_SUPERAGENT_SOURCE: 'github', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(online.downloads(), [
+    GH_LATEST,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.7.0/${fileName('0.7.0')}`,
+  ]);
+
+  const second = machine(t);
+  const backup = onlineReleases(second, ['0.7.0']);
+  const fallback = second.install({ ...DUAL, OV_SUPERAGENT_SOURCE: 'github', TEST_LATEST: '0.7.0', TEST_GH_DOWN: '1' });
+  assert.equal(fallback.status, 0, fallback.stderr);
+  assert.equal(archivesFrom(backup, 'https://releases.invalid').length, 2);
+
+  // A requested version is fetched from TOS first, then from GitHub.
+  const third = machine(t);
+  const pinned = onlineReleases(third, ['0.5.0']);
+  const asked = third.install('--version', '0.5.0', { ...DUAL, TEST_TOS_ONLY: '0.4.0' });
+  assert.equal(asked.status, 0, asked.stderr);
+  assert.deepEqual(pinned.downloads(), [
+    `https://releases.invalid/releases/0.5.0/${fileName('0.5.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}.sha256`,
+    `https://github.invalid/dl/openviking-superagent@0.5.0/${fileName('0.5.0')}`,
+  ]);
+});
+
+posixTest('any source\'s latest is authoritative; the resolver version is used only when both fail', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.5.0', '0.7.0']);
+  const env = { ...DUAL, OV_SUPERAGENT_RESOLVE_URL: 'https://resolve.invalid/superagent.json', TEST_RESOLVE_BODY: '{"version":"0.5.0"}' };
+  const github = m.install({ ...env, TEST_TOS_DOWN: '1', TEST_GH_LATEST: '0.7.0' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(installed(m), '0.7.0');
+  const resolved = m.install({ ...env, TEST_TOS_ONLY: '0.5.0', TEST_GH_ONLY: '0.5.0' });
+  assert.equal(resolved.status, 0, resolved.stderr);
+  assert.equal(installed(m), '0.5.0');
+  assert.deepEqual(online.resolves(), [resolveCall('latest'), resolveCall('latest')]);
+  // DO_NOT_TRACK still sends no query with two sources.
+  assert.equal(m.install({ ...env, DO_NOT_TRACK: '1', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' }).status, 0);
+  assert.equal(online.resolves().length, 2);
+});
+
+posixTest('a latest answer that is not a version loses the race, and is refused as before when nothing else answers', (t) => {
+  const m = machine(t);
+  onlineReleases(m, ['0.7.0']);
+  const github = m.install({ ...DUAL, TEST_LATEST: '../0.7.0', TEST_GH_LATEST: '0.7.0', TEST_GH_DELAY: '1' });
+  assert.equal(github.status, 0, github.stderr);
+  assert.equal(installed(m), '0.7.0');
+  const refused = m.install('--lang', 'en', { ...ONLINE, TEST_LATEST: '../0.7.0', TEST_RESOLVE_BODY: '{"version":"0.7.0"}' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /invalid version: \.\.\/0\.7\.0/);
+});
+
+posixTest('OV_SUPERAGENT_DOWNLOAD_BASE alone keeps the install on that location; an empty OV_SUPERAGENT_GITHUB_BASE skips GitHub', (t) => {
+  const m = machine(t);
+  const online = onlineReleases(m, ['0.7.0']);
+  assert.equal(m.install({ ...ONLINE, OV_SUPERAGENT_RESOLVE_URL: '', TEST_LATEST: '0.7.0', TEST_GH_LATEST: '0.7.0' }).status, 0);
+  assert.equal(m.install({ ...DUAL, OV_SUPERAGENT_GITHUB_BASE: '', TEST_TOS_DOWN: '1', TEST_GH_LATEST: '0.7.0' }).status, 1);
+  assert.ok(!online.downloads().some(url => url.startsWith('https://github.invalid')));
+});
+
 posixTest('no variable runs into non-ASCII text, which macOS /bin/sh would read as part of its name', () => {
   const offending = fs.readFileSync(INSTALLER, 'utf8').split('\n')
     .map((line, index) => [index + 1, line])
@@ -398,7 +669,7 @@ posixTest('the installer speaks the language the ov-superagent command would: --
   const m = machine(t);
   const english = m.install('--file', m.archive('0.5.0'), { LANG: 'en_US.UTF-8', OV_SUPERAGENT_LANG: 'en' });
   assert.equal(english.status, 0, english.stderr);
-  assert.match(english.stderr, /^Installing OpenViking SuperAgent superagent-0\.5\.0-[\s\S]*Verify +SHA-256 matches[\s\S]*next: run ~\/\.ov-superagent\/bin\/ov-superagent setup\n$/);
+  assert.match(english.stderr, /^Installing OpenViking SuperAgent superagent-0\.5\.0-[\s\S]*Verify +SHA-256 matches[\s\S]*next: run ~\/\.ov-superagent\/bin\/ovsa setup\n$/);
   assert.doesNotMatch(english.stderr, /[一-鿿]/);
   const flagged = m.install('--lang', 'en', '--file', m.archive('0.6.0'));
   assert.match(flagged.stderr, /^Installing OpenViking SuperAgent superagent-0\.6\.0-/);
@@ -428,7 +699,7 @@ posixTest('a legacy home is left untouched and does not block a fresh install', 
     assert.equal(fs.readFileSync(path.join(m.home, name, 'secrets.env'), 'utf8'), 'TEST_SECRET=keep-me');
   }
   assert.equal(m.pm2Calls(), false, 'no legacy pm2 home, so pm2 is not run');
-  assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'bin')), ['ov-superagent']);
+  assert.deepEqual(fs.readdirSync(path.join(m.superagent, 'bin')), ['ov-superagent', 'ovsa']);
 });
 
 for (const userspace of ['bionic', 'glibc']) {
@@ -492,7 +763,7 @@ printf '%s\\n' "$*" >> '${calls}'
   assert.match(locked.stderr, /另一个安装或升级正在进行/);
   untouched();
   fs.rmdirSync(path.join(m.superagent, 'deploy.lock'));
-  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS', 'TEST_DURABLE_STATUS', 'TEST_OV_STATUS']) {
+  for (const gate of ['TEST_NODE_STATUS', 'TEST_PI_STATUS', 'TEST_OV_STATUS']) {
     const failed = m.install('--file', archive, { SVDIR: serviceRoot, [gate]: '1' });
     assert.notEqual(failed.status, 0, gate);
     untouched();
@@ -554,7 +825,7 @@ posixTest('a legacy install has its pm2 apps deleted and its autostart disabled,
   const units = path.join(m.home, '.config', 'systemd', 'user');
   fs.mkdirSync(units, { recursive: true });
   fs.writeFileSync(path.join(units, 'vika.service'), 'ExecStart=/x/.vika/bin/vika start');
-  fs.writeFileSync(path.join(units, 'superagent.service'), 'ExecStart=/x/.ov-superagent/bin/ov-superagent start');
+  fs.writeFileSync(path.join(units, 'superagent.service'), 'ExecStart=/x/.ov-superagent/bin/ovsa start');
   const agents = path.join(m.home, 'Library', 'LaunchAgents');
   fs.mkdirSync(agents, { recursive: true });
   fs.writeFileSync(path.join(agents, 'com.vika.agent.plist'), '<plist/>');

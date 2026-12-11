@@ -10,19 +10,19 @@ test('manifest and release helpers use the same explicit HOME override', () => {
   const home = path.join(os.tmpdir(), 'superagent-custom-home');
   const profile = path.join(os.tmpdir(), 'superagent-other-profile');
   const manifest = new URL('../src/manifest.mjs', import.meta.url).href;
-  const targets = new URL('../../updater/src/targets.mjs', import.meta.url).href;
+  const targets = new URL('../../console/src/targets.mjs', import.meta.url).href;
   const script = `
     import { superagentHome, manifestPath } from ${JSON.stringify(manifest)};
-    import { defaultReleaseLink, defaultUpdaterEndpoint } from ${JSON.stringify(targets)};
-    console.log(JSON.stringify([superagentHome(), manifestPath(), defaultReleaseLink(), defaultUpdaterEndpoint()]));
+    import { defaultReleaseLink, defaultConsoleEndpoint } from ${JSON.stringify(targets)};
+    console.log(JSON.stringify([superagentHome(), manifestPath(), defaultReleaseLink(), defaultConsoleEndpoint()]));
   `;
   const env = { ...process.env, HOME: home, USERPROFILE: profile };
   delete env.OV_SUPERAGENT_CONFIG;
   const actual = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { env, encoding: 'utf8' }));
-  const [dir, config, releaseLink, updaterEndpoint] = actual;
+  const [dir, config, releaseLink, consoleEndpoint] = actual;
   assert.deepEqual([dir, config, releaseLink], [path.join(home, '.ov-superagent'),
     path.join(home, '.ov-superagent', 'config.json'), path.join(home, '.ov-superagent', 'current')]);
-  // Windows has no socket files: the updater endpoint is a stable named pipe.
-  if (process.platform === 'win32') assert.match(updaterEndpoint, /^\\\\\.\\pipe\\superagent-updater-[0-9a-f]{24}$/);
-  else assert.equal(updaterEndpoint, path.join(home, '.ov-superagent', 'updater.sock'));
+  // Windows has no socket files: the console endpoint is a stable named pipe.
+  if (process.platform === 'win32') assert.match(consoleEndpoint, /^\\\\\.\\pipe\\superagent-updater-[0-9a-f]{24}$/);
+  else assert.equal(consoleEndpoint, path.join(home, '.ov-superagent', 'updater.sock'));
 });

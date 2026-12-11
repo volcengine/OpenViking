@@ -106,16 +106,21 @@ test('a line from someone else shows the owner\'s standing preferences and the s
   names(t);
   const ov = fakeOV({ entries: entries(), files: withAlias(files()) });
   const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, store: sessionStore(), autoRecall: true });
-  const block = await recall.forEvent(zhiheng);
+  const reports = [];
+  const block = await recall.forEvent(zhiheng, { report: (attached) => reports.push(attached) });
+  // What it attached, as the console shows it: files per person, and the search's hits.
+  assert.deepEqual({ ...reports[0], hits: reports[0].hits.length }, { ownerFiles: 1, senderFiles: 2, search: 'hits', hits: 4 });
+  assert.deepEqual(reports[0].hits[2], { uri: entries()[2].uri, category: 'entities', score: 0 });
   const search = ov.calls.find(({ url }) => url.endsWith('/api/v1/search/search'));
   assert.equal(search.headers['X-OpenViking-User'], 'owner.asd');
   for (const call of ov.calls) assert.equal(call.headers['X-OpenViking-Actor-Peer'], undefined, 'no peer, ever');
   assert.deepEqual(search.body, { query: '评审格式？', mode: 'context', score_threshold: 0.35, max_tokens: 1600 });
   const zuwei = personDirectory(chatEvent({ senderId: 'ou_zuwei' }));
   assert.equal(block, [
-    '[daemon recall msg=om-9: OpenViking memory that may bear on this line]',
+    '[daemon preferences message_id=om-9: standing preferences for this line]',
     '<memory who="owner" type="preferences">\n## 信息披露\n- 外部群里不透露公司内部信息\n</memory>',
     '<memory who="sender" type="preferences">\n## 回复风格\n- 回复先给结论\n\n## 评审格式\n- 评审建议用表格\n</memory>',
+    '[daemon recall message_id=om-9: OpenViking memory that may bear on this line]',
     `<memory who="${zuwei}" type="preferences" uri="${entries()[0].uri}">\n叫他祖尉\n</memory>`,
     `<memory who="owner" type="preferences" uri="${entries()[1].uri}">\n外部群里不透露\n</memory>`,
     `<memory type="entities" uri="${entries()[2].uri}">\nSuperAgent 是 OV 的数字员工\n</memory>`,
@@ -160,9 +165,16 @@ test('the owner\'s own line shows the owner\'s preferences once; the line search
   const ov = fakeOV({ entries: entries(), files: withAlias(files()) });
   const recall = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, store: sessionStore() });
   const block = await recall.forEvent(chatEvent({ senderId: 'ou_owner', chatId: 'oc-group', messageId: 'om-1', content: '我的会议' }), { owner: true });
-  assert.equal(block, '[daemon recall msg=om-1: OpenViking memory that may bear on this line]\n'
+  assert.equal(block, '[daemon preferences message_id=om-1: standing preferences for this line]\n'
     + '<memory who="owner" type="preferences">\n## 信息披露\n- 外部群里不透露公司内部信息\n</memory>');
   assert.equal(ov.calls.some(({ url }) => url.includes('/search/')), false, 'no search without ovAutoRecall');
+  // Opted in, a line can still leave out the sender's preferences and the search.
+  const searching = new OVRecall({ configPath: configFile(t), fetchImpl: ov.fetchImpl, logger, store: sessionStore(), autoRecall: true });
+  const calls = ov.calls.length;
+  const bare = await searching.forEvent(zhiheng, { sender: false, search: false });
+  assert.equal(bare, '[daemon preferences message_id=om-9: standing preferences for this line]\n'
+    + '<memory who="owner" type="preferences">\n## 信息披露\n- 外部群里不透露公司内部信息\n</memory>');
+  assert.equal(ov.calls.slice(calls).some(({ url }) => url.includes('/search/')), false, 'no search when the line opts out');
 });
 
 test('a mail sender is found by address, whatever its case; reads are kept a while and dropped when a preference changes', async (t) => {
@@ -242,8 +254,11 @@ test('recall never holds a line up for long or fails it, a broken config include
   assert.equal(await recall.forEvent(chatEvent({ content: '在吗' })), '');
   assert.ok(Date.now() - started < 1_000);
   const broken = new OVRecall({ configPath: configFile(t), fetchImpl: fakeOV({ fail: true }).fetchImpl, logger, autoRecall: true });
-  assert.equal(await broken.forEvent(chatEvent({ content: '在吗' })), '');
-  assert.equal(await broken.forEvent(chatEvent({ content: ' ' })), '', 'nothing to search for');
+  const reports = [];
+  const report = (attached) => reports.push(attached.search);
+  assert.equal(await broken.forEvent(chatEvent({ content: '在吗' }), { report }), '');
+  assert.equal(await broken.forEvent(chatEvent({ content: ' ' }), { report }), '', 'nothing to search for');
+  assert.deepEqual(reports, ['failed', 'off']);
   const unconfigured = new OVRecall({ configPath: path.join(os.tmpdir(), 'no-such-ov.json'), logger, autoRecall: true });
   assert.equal(await unconfigured.forEvent(chatEvent({ content: '在吗' })), '');
 });
@@ -268,17 +283,25 @@ test('the dedup ledger is used once OV has the mirrored session, never before', 
   );
 });
 
-test('the harness recalls only where the agent is likely to answer, and puts the block after the line', async (t) => {
+test('the harness shows preferences after every line and searches only where the agent is likely to answer', async (t) => {
   const store = new Store(':memory:', logger);
   store.initializeCognition('codex', 'owner');
   const delivered = [];
   const asked = [];
+  const recorded = [];
   const harness = new Harness({
-    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set() }, store, logger, recordActivity() {},
+    config: { maxEventBytes: 100_000, maxEventAgeMs: 60_000, ignoredSenderIds: new Set() }, store, logger,
+    recordActivity: (kind, fields) => recorded.push([kind, fields.inboundSeq != null, fields.summary, fields.metadata]),
     runtime: { snapshot: () => ({ session: { connected: true }, work: { turnInProgress: false } }),
       submit: (items) => { delivered.push(...items); return { accepted: true }; } },
     roster: { warm: async () => {} },
-    recall: { forEvent: async (event, { owner }) => { asked.push([event.messageId, owner]); return `[daemon recall msg=${event.messageId}: …]`; } },
+    recall: { forEvent: async (event, { report, ...scope }) => {
+      asked.push([event.messageId, scope]);
+      report(event.messageId === 'om-bot' ? { ownerFiles: 0, senderFiles: 0, search: 'off', hits: [] }
+        : { ownerFiles: 3, senderFiles: scope.owner ? 0 : 1, search: scope.search ? 'hits' : 'off',
+          hits: scope.search ? [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }] : [] });
+      return `[daemon preferences message_id=${event.messageId}: …]`;
+    } },
     isOwner: (event) => event.senderId === 'ou_owner',
     mentionTarget: (event) => (event.content.includes('@SuperAgent') ? 'me' : null),
   });
@@ -291,9 +314,23 @@ test('the harness recalls only where the agent is likely to answer, and puts the
   ]) harness.handleConnectorEvent(chatEvent(fields).envelope);
   await harness.ingressBarrier;
   await harness.groupBurst.flushAll();
-  // Group chatter not addressed to the agent and another bot's line get none.
-  assert.deepEqual(asked, [['om-dm', true], ['om-mention', false]]);
-  const dm = delivered.find((item) => item.text.includes('msg=om-dm'));
-  assert.match(dm.text, /msg=om-dm[^\n]*\] hello\n\[daemon recall msg=om-dm: …\]$/);
-  assert.ok(delivered.some((item) => item.text.includes('午饭吃啥') && !item.text.includes('daemon recall')));
+  // Every line gets the owner's preferences. Another bot's line leaves out the
+  // sender's; group chatter not addressed to the agent leaves out the search.
+  assert.deepEqual(asked, [
+    ['om-dm', { owner: true, sender: true, search: true }],
+    ['om-mention', { owner: false, sender: true, search: true }],
+    ['om-chatter', { owner: false, sender: true, search: false }],
+    ['om-bot', { owner: false, sender: false, search: false }],
+  ]);
+  const dm = delivered.find((item) => item.text.includes('message_id=om-dm'));
+  assert.match(dm.text, /message_id=om-dm[^\n]*\] hello\n\[daemon preferences message_id=om-dm: …\]$/);
+  assert.ok(delivered.some((item) => item.text.includes('午饭吃啥') && item.text.includes('[daemon preferences message_id=om-chatter')));
+  // What was attached is recorded for the console, line by line; a line that got nothing is not.
+  const attached = recorded.filter(([kind]) => kind === 'memory.attached');
+  assert.deepEqual(attached.map(([, hasSeq, summary]) => [hasSeq, summary]), [
+    [true, '主人偏好 3 个文件，搜到 1 条'],
+    [true, '主人偏好 3 个文件，发送者偏好 1 个文件，搜到 1 条'],
+    [true, '主人偏好 3 个文件，发送者偏好 1 个文件'],
+  ]);
+  assert.deepEqual(attached[0][3].hits, [{ uri: 'viking://user/a/memories/events/x.md', category: 'events', score: 0.8 }]);
 });

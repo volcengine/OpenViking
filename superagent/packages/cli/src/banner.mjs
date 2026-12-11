@@ -1,105 +1,140 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { PALETTE, RESET, bgCode, colorDepth, fgCode, mix, scale, styler, width } from './ui.mjs';
+import { RESET, bgCode, colorDepth, fgCode, mix, scale, styler } from './ui.mjs';
 
-// The OpenViking SuperAgent banner: a small spaced "O P E N V I K I N G" over
-// a big 5x7 pixel "SUPERAGENT" in the sunset gradient, then the
-// version. 69 columns wide; on anything narrower, without colour, or in CI it
-// is a single title line instead.
+// The OpenViking SuperAgent banner: an "OPENVIKING ━━━" header above the
+// SUPERAGENT wordmark in the Vika wordmark's style: the "ANSI Shadow" font
+// Vika was drawn in, solid letters in the sail gradient (pink -> violet ->
+// sky and back to pink) with the font's ╗║╝ strokes as a shadow the same
+// colour at 62%. Terminals of 85 columns or more get the font as is; 80
+// column ones a 79-column cut with narrower U, G, N and T. Both are 6 rows.
+// The solid cells are painted as background colour rather than drawn with █:
+// a background fills the whole cell in every terminal, while a █ glyph is only
+// as tall as the font draws it, which leaves gaps between rows under extra
+// line spacing or a fallback font.
+// Narrow, plain and CI runs get a single title line.
 
+const ESC = '\x1b[';
 const PRODUCT_NAME = 'OpenViking SuperAgent';
-const LABEL = 'O P E N V I K I N G';
+const HEADER_LEFT = 'OPENVIKING';
+const CHANNELS_FULL = 'Lark · WeChat · Slack · Telegram · QQ · DingTalk · Email';
+const CHANNELS_SHORT = 'Lark · WeChat · Slack · TG · QQ · DingTalk · Mail';
 
-// 5 wide x 7 tall glyphs; '#' is on.
-const FONT = {
-  S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
-  U: ['#...#', '#...#', '#...#', '#...#', '#...#', '#...#', '.###.'],
-  P: ['####.', '#...#', '#...#', '####.', '#....', '#....', '#....'],
-  E: ['#####', '#....', '#....', '####.', '#....', '#....', '#####'],
-  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'],
-  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'],
-  G: ['.####', '#....', '#....', '#.###', '#...#', '#...#', '.###.'],
-  N: ['#...#', '##..#', '#.#.#', '#.#.#', '#..##', '#...#', '#...#'],
-  T: ['#####', '..#..', '..#..', '..#..', '..#..', '..#..', '..#..'],
-};
-const GAP = 2;
-const WORD = (() => {
-  const rows = Array.from({ length: 7 }, () => '');
-  [...'SUPERAGENT'].forEach((ch, i, all) => FONT[ch].forEach((row, y) => {
-    rows[y] += row + (i < all.length - 1 ? '.'.repeat(GAP) : '');
-  }));
-  return rows;
-})();
-const WORD_WIDTH = WORD[0].length;
-// One column of margin on the left.
-export const BANNER_WIDTH = WORD_WIDTH + 1;
+// Vika's sail: pink -> orchid -> violet -> periwinkle -> sky.
+const SAIL_STOPS = Object.freeze([[255, 106, 213], [199, 116, 232], [173, 140, 255], [135, 149, 232], [148, 208, 255]]);
+const SHADOW_SHADE = 0.62;
+const MUTED_RGB = Object.freeze([107, 118, 136]);
+const RULE_RGB = Object.freeze([122, 133, 150]);
 
-const sunset = (x, span) => mix(PALETTE.sunset, x / Math.max(1, span - 1));
+// The colour at column x, row y of a wordmark `span` columns wide: one trip
+// round the sail across it, leaning a little with each row.
+const sail = (x, y, span) => mix(SAIL_STOPS, x / span + y * 0.03, { cycle: true });
 
-// Two pixels per cell: '▀' / '▄' / '█', or '▀' over a background.
-function wordCells() {
-  const at = (x, y) => (WORD[y]?.[x] === '#' ? mix([sunset(x, WORD_WIDTH), [255, 255, 255]], y === 0 ? 0.18 : 0) : null);
-  const out = [];
-  for (let y = 0; y < WORD.length; y += 2) {
-    out.push([...WORD[0]].map((_, x) => {
-      const top = at(x, y);
-      const bottom = at(x, y + 1);
-      if (!top && !bottom) return { ch: ' ' };
-      if (!top) return { ch: '▄', rgb: bottom };
-      if (!bottom) return { ch: '▀', rgb: top };
-      if (top.join() === bottom.join()) return { ch: '█', rgb: top };
-      return { ch: '▀', rgb: top, bg: bottom };
-    }));
-  }
-  return out;
-}
+// "ANSI Shadow" letters, 6 rows; together 85 columns.
+const FONT_SHADOW = Object.freeze({
+  S: ['███████╗', '██╔════╝', '███████╗', '╚════██║', '███████║', '╚══════╝'],
+  U: ['██╗   ██╗', '██║   ██║', '██║   ██║', '██║   ██║', '╚██████╔╝', ' ╚═════╝ '],
+  P: ['██████╗ ', '██╔══██╗', '██████╔╝', '██╔═══╝ ', '██║     ', '╚═╝     '],
+  E: ['███████╗', '██╔════╝', '█████╗  ', '██╔══╝  ', '███████╗', '╚══════╝'],
+  R: ['██████╗ ', '██╔══██╗', '██████╔╝', '██╔══██╗', '██║  ██║', '╚═╝  ╚═╝'],
+  A: [' █████╗ ', '██╔══██╗', '███████║', '██╔══██║', '██║  ██║', '╚═╝  ╚═╝'],
+  G: [' ██████╗ ', '██╔════╝ ', '██║  ███╗', '██║   ██║', '╚██████╔╝', ' ╚═════╝ '],
+  N: ['███╗   ██╗', '████╗  ██║', '██╔██╗ ██║', '██║╚██╗██║', '██║ ╚████║', '╚═╝  ╚═══╝'],
+  T: ['████████╗', '╚══██╔══╝', '   ██║   ', '   ██║   ', '   ██║   ', '   ╚═╝   '],
+});
 
-const text = (value, rgbAt = () => null) => [...value].map((ch, x) => ({ ch, rgb: rgbAt(x) }));
+// The 79-column cut: U, G and N a column narrower, T two.
+const FONT_NARROW = Object.freeze({
+  ...FONT_SHADOW,
+  U: ['██╗  ██╗', '██║  ██║', '██║  ██║', '██║  ██║', '╚█████╔╝', ' ╚════╝ '],
+  G: [' █████╗ ', '██╔═══╝ ', '██║ ███╗', '██║  ██║', '╚█████╔╝', ' ╚════╝ '],
+  N: ['███╗ ██╗', '████╗██║', '██╔████║', '██║╚███║', '██║ ╚██║', '╚═╝  ╚═╝'],
+  T: ['██████╗', '╚═██╔═╝', '  ██║  ', '  ██║  ', '  ██║  ', '  ╚═╝  '],
+});
+
+const spell = (font) => [...'SUPERAGENT'].reduce((rows, ch) => rows.map((row, y) => row + font[ch][y]), Array(6).fill(''));
+const SHADOW_ROWS = spell(FONT_SHADOW);
+const NARROW_ROWS = spell(FONT_NARROW);
+
+export const BANNER_WIDTH = [...SHADOW_ROWS[0]].length;
+export const COMPACT_BANNER_WIDTH = [...NARROW_ROWS[0]].length;
+export const BANNER_ROWS = SHADOW_ROWS.length + 4;
+
+const text = (value, { rgb = null, bold = false } = {}) => [...value].map((ch) => ({ ch, rgb, bold }));
 const blank = (n) => Array.from({ length: Math.max(0, n) }, () => ({ ch: ' ' }));
 
-// Cell rows as strings, a colour change only where the colour changes. A
-// cell without a colour is the terminal's own foreground.
+// The wordmark: solid cells in the sail, the font's ╗║╝ strokes darker.
+function wordmarkCells(rows) {
+  const span = [...rows[0]].length;
+  return rows.map((line, y) => [...line].map((ch, x) => {
+    if (ch === ' ') return { ch };
+    const rgb = sail(x, y, span);
+    return ch === '█' ? { ch, rgb, solid: true } : { ch, rgb: scale(rgb, SHADOW_SHADE) };
+  }));
+}
+
+// Cell rows as strings, emitting ANSI codes only where style changes. A
+// solid cell is a space on its colour; without colour it stays a █.
 function render(rows, depth) {
   return rows.map((row) => {
     let line = '';
     let open = '';
     for (const cell of row) {
-      const code = `${fgCode(cell.rgb, depth)}${bgCode(cell.bg, depth)}`;
+      const painted = cell.solid && depth >= 4;
+      const code = depth >= 4
+        ? `${cell.bold ? `${ESC}1m` : ''}${(painted ? bgCode : fgCode)(cell.rgb, depth)}`
+        : '';
       if (code !== open) {
         line += `${open ? RESET : ''}${code}`;
         open = code;
       }
-      line += cell.ch;
+      line += painted ? ' ' : cell.ch;
     }
     return `${line}${open ? RESET : ''}`.replace(/\s+$/, '');
   });
 }
 
-// The full banner's rows, coloured for `depth`.
-export function bannerLines({ depth = 24, version = '' } = {}) {
+// The full banner's rows, coloured for `depth` and sized for `columns`.
+export function bannerLines({ depth = 24, version = '', columns = BANNER_WIDTH } = {}) {
+  const wide = columns >= BANNER_WIDTH;
+  const widthCols = wide ? BANNER_WIDTH : COMPACT_BANNER_WIDTH;
+  // The name and a rule out to the wordmark's right edge; nothing after it.
+  const ruleWidth = Math.max(1, widthCols - HEADER_LEFT.length - 1);
+  const header = [
+    ...text(`${HEADER_LEFT} `, { bold: true }),
+    ...text('━'.repeat(ruleWidth), { rgb: RULE_RGB }),
+  ];
+
   const versionText = version ? `v${version}` : '';
-  const footer = [...blank(1 + WORD_WIDTH - versionText.length), ...text(versionText, () => PALETTE.dim)];
+  const channelLabel = versionText && CHANNELS_FULL.length + 2 + versionText.length > widthCols
+    ? CHANNELS_SHORT
+    : CHANNELS_FULL;
+  const footerPad = versionText ? Math.max(1, widthCols - channelLabel.length - versionText.length) : 0;
+  const footer = versionText
+    ? [...text(channelLabel), ...blank(footerPad), ...text(versionText, { rgb: MUTED_RGB })]
+    : text(channelLabel);
+
   return render([
-    [...blank(1), ...text(LABEL, (x) => scale(sunset(x, LABEL.length), 0.95))],
-    ...wordCells().map((row) => [...blank(1), ...row]),
+    header,
+    [],
+    ...wordmarkCells(wide ? SHADOW_ROWS : NARROW_ROWS),
+    [],
     footer,
   ], depth);
 }
 
-export const BANNER_ROWS = 6;
-
 // The one-line title: `▲ OpenViking SuperAgent  vX`.
 export function titleLine({ output = process.stdout, env = process.env, version = '' } = {}) {
   const s = styler(output, env);
-  let line = `${s.paint('▲', PALETTE.sunset[2])} ${s.bold(s.gradient(PRODUCT_NAME, PALETTE.sunset))}`;
-  if (version) line += s.gray(`  v${version}`);
+  let line = `${s.paint('▲', SAIL_STOPS[0])} ${s.bold(s.gradient(PRODUCT_NAME, SAIL_STOPS, { cycle: true }))}`;
+  if (version) line += s.paint(`  v${version}`, MUTED_RGB);
   return line;
 }
 
 function fullBanner(output, env) {
   const depth = colorDepth(output, env);
-  return depth >= 8 && !env.CI && (output.columns ?? 0) > BANNER_WIDTH && (output.rows ?? 24) > BANNER_ROWS + 2;
+  return depth >= 8 && !env.CI && (output.columns ?? 0) >= COMPACT_BANNER_WIDTH && (output.rows ?? 24) > BANNER_ROWS + 2;
 }
 
 // Prints the banner (or the title line) once.
@@ -108,7 +143,8 @@ export async function playBanner({ output = process.stdout, env = process.env, v
     output.write(`\n${titleLine({ output, env, version })}\n\n`);
     return;
   }
-  output.write(`\n${bannerLines({ depth: colorDepth(output, env), version }).join('\n')}\n\n`);
+  const lines = bannerLines({ depth: colorDepth(output, env), version, columns: output.columns });
+  output.write(`\n${lines.join('\n')}\n\n`);
 }
 
 // The banner for setup: printed once at the top; the questions scroll below.

@@ -10,15 +10,16 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 // Core keeps for that person (preferences/owner/, preferences/<name>~<id>/;
 // ov-person.mjs), found by its key, never by a name.
 //
-// Always, when OV holds them:
+// Preferences, as `[daemon preferences …]`, when OV holds them:
 // - the owner's preferences: the owner's standing instructions, which govern
-//   the agent everywhere (what it may tell whom, how it answers);
+//   the agent everywhere (what it may tell whom, whether and how it answers);
 // - the sender's preferences, when the sender is someone else.
-// With agents[].ovAutoRecall, also one context search on the line itself.
-// Anything else the agent looks up with the openviking_* tools.
+// With agents[].ovAutoRecall, also one context search on the line itself, as
+// `[daemon recall …]`. Anything else the agent looks up with the openviking_*
+// tools.
 //
 // Bounded like the roster warm-up beside it: past the deadline, or on any
-// failure, the line goes on with what arrived in time. The policy (core.md)
+// failure, the line goes on with what arrived in time. The policy (boundaries.md)
 // says what each part means for disclosure.
 
 const DEFAULT_TIMEOUT_MS = 3_000;
@@ -63,18 +64,34 @@ export class OVRecall {
     return this.connectionValue;
   }
 
-  // The recall block to show after an event's line, or '' when there is none.
-  // Never rejects.
-  async forEvent(event, { owner = false } = {}) {
+  // The blocks to show after an event's line, or '' when there are none:
+  // preferences, then what the search found. `sender: false` leaves out the
+  // sender's preferences (another bot's line, a reaction), `search: false`
+  // the search. `report`, when given, is told what was attached (the console's
+  // memory page shows it): how many preference files of the owner and of the
+  // sender, and how the search went with what it found. Never rejects.
+  async forEvent(event, { owner = false, sender: withSender = true, search: withSearch = true, report = null } = {}) {
     const query = String(event.content ?? '').trim();
-    const sender = owner ? null : personId(event);
+    const sender = owner || !withSender ? null : personId(event);
     const senderDirectory = sender ? personDirectory(event) : null;
-    const [ownerPreferences, senderPreferences, entries] = await this.bounded([
+    const searching = withSearch && this.autoRecall && query.length >= MIN_QUERY_CHARS;
+    const [ownerPreferences, senderPreferences, found] = await this.bounded([
       this.preferences({ owner: true }),
       sender ? this.preferences({ id: sender, directory: senderDirectory }) : null,
-      this.autoRecall && query.length >= MIN_QUERY_CHARS ? this.search(query) : null,
+      // A failed search is told apart from one the deadline cut off.
+      searching ? this.search(query).then((entries) => ({ entries }), (error) => {
+        this.logger.debug('ov_recall_skipped', { status: error.httpStatus ?? null });
+        return { entries: [], failed: true };
+      }) : null,
     ]);
-    return this.render(event, { sender, ownerPreferences, senderPreferences, entries: entries ?? [] });
+    const entries = (found?.entries ?? []).filter((entry) => entry.uri);
+    report?.({
+      ownerFiles: ownerPreferences?.files ?? 0,
+      senderFiles: senderPreferences?.files ?? 0,
+      search: !searching ? 'off' : !found ? 'timeout' : found.failed ? 'failed' : entries.length ? 'hits' : 'none',
+      hits: entries.map((entry) => ({ uri: String(entry.uri), category: String(entry.category ?? ''), score: Number(entry.score) || 0 })),
+    });
+    return this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries });
   }
 
   // A worker's Standing preferences (worker-executor.mjs): the owner's, and the
@@ -87,7 +104,7 @@ export class OVRecall {
       this.preferences({ owner: true }),
       person ? this.preferences({ id: person, directory: personDirectory(event) }) : null,
     ]);
-    return { owner: ownerPreferences, requester: requesterPreferences };
+    return { owner: ownerPreferences?.text ?? null, requester: requesterPreferences?.text ?? null };
   }
 
   // Reads (promises, or null for none) under one deadline: each comes back as
@@ -148,8 +165,9 @@ export class OVRecall {
     }
   }
 
-  // One person's preferences ({ owner } or { id, directory }), their topics
-  // joined under their names within the person's budget. Their directory is
+  // One person's preferences ({ owner } or { id, directory }) as { text, files }:
+  // their topics joined under their names within the person's budget, and how
+  // many topic files that is. Their directory is
   // found under their name now, or, renamed since, in a whole-tree scan kept a
   // while like everything else here.
   preferences(person) {
@@ -200,8 +218,11 @@ export class OVRecall {
       });
     }
     if (shown.length === 0) return null;
-    return shown.join('\n\n')
-      + (rest.length ? `\n\n(Not shown, older: ${rest.join(', ')}. Read them with openviking_read under ${directory}.)` : '');
+    return {
+      text: shown.join('\n\n')
+        + (rest.length ? `\n\n(Not shown, older: ${rest.join(', ')}. Read them with openviking_read under ${directory}.)` : ''),
+      files: shown.length,
+    };
   }
 
   // Whose a searched memory is, where its path says: a person's preferences
@@ -216,23 +237,25 @@ export class OVRecall {
   }
 
   render(event, { sender, ownerPreferences, senderPreferences, entries }) {
-    const memories = [];
+    const line = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
+    const preferences = [];
     if (ownerPreferences) {
-      memories.push(`<memory who="owner" type="preferences">\n${ownerPreferences}\n</memory>`);
+      preferences.push(`<memory who="owner" type="preferences">\n${ownerPreferences}\n</memory>`);
     }
     if (senderPreferences) {
-      memories.push(`<memory who="sender" type="preferences">\n${senderPreferences}\n</memory>`);
+      preferences.push(`<memory who="sender" type="preferences">\n${senderPreferences}\n</memory>`);
     }
+    const memories = [];
     for (const entry of entries) {
-      if (!entry.uri) continue;
       const who = this.who(entry.uri, { sender });
       const attributes = `${who ? `who="${escapeAttribute(who)}" ` : ''}type="${escapeAttribute(entry.category ?? '')}"`
         + ` uri="${escapeAttribute(entry.uri)}"`;
       const text = String(entry.text ?? '').trim();
       memories.push(text ? `<memory ${attributes}>\n${text}\n</memory>` : `<memory ${attributes} />`);
     }
-    if (!memories.length) return '';
-    const line = event.messageId ? `msg=${event.messageId}` : `event=${event.eventId}`;
-    return [`[daemon recall ${line}: OpenViking memory that may bear on this line]`, ...memories].join('\n');
+    return [
+      ...(preferences.length ? [`[daemon preferences ${line}: standing preferences for this line]`, ...preferences] : []),
+      ...(memories.length ? [`[daemon recall ${line}: OpenViking memory that may bear on this line]`, ...memories] : []),
+    ].join('\n');
   }
 }

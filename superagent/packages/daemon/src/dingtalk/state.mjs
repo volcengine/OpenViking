@@ -9,7 +9,8 @@ import { DatabaseSync } from 'node:sqlite';
 // message is committed here before DingTalk is acknowledged and removed once
 // written to the Core, so one caught between the two goes after a restart.
 export class DingTalkState {
-  constructor(dataDir) {
+  constructor(dataDir, profile = null) {
+    this.profile = profile;
     const directory = path.join(dataDir, 'dingtalk');
     fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
     fs.chmodSync(directory, 0o700);
@@ -23,7 +24,26 @@ export class DingTalkState {
       CREATE TABLE IF NOT EXISTS pending (
         seq INTEGER PRIMARY KEY AUTOINCREMENT, event_id TEXT NOT NULL UNIQUE, envelope TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS dws_sent (
+        profile TEXT NOT NULL, message_id TEXT NOT NULL, sent_at INTEGER NOT NULL,
+        PRIMARY KEY (profile, message_id)
+      );
     `);
+    this.db.exec('CREATE INDEX IF NOT EXISTS dws_sent_age ON dws_sent(sent_at)');
+    // A table with a kind column may hold DWS rows; only Stream rows are delivered.
+    // TODO(2027-03-01): Remove no later than this date: the cleanup of those rows.
+    const columns = this.db.prepare('PRAGMA table_info(pending)').all().map(({ name }) => name);
+    if (columns.includes('kind')) this.db.exec("DELETE FROM pending WHERE kind <> 'stream'");
+  }
+
+  recordDwsSent(messageId, before) {
+    this.db.prepare('DELETE FROM dws_sent WHERE sent_at < ?').run(before);
+    this.db.prepare('INSERT OR REPLACE INTO dws_sent VALUES (?, ?, ?)').run(this.profile, messageId, Date.now());
+  }
+
+  isDwsSent(messageId, before) {
+    return Boolean(this.db.prepare('SELECT 1 FROM dws_sent WHERE profile = ? AND message_id = ? AND sent_at >= ?')
+      .get(this.profile, messageId, before));
   }
 
   // A redelivery of a message still waiting here is the same message.
@@ -35,7 +55,21 @@ export class DingTalkState {
     return this.db.prepare('SELECT seq, envelope FROM pending ORDER BY seq LIMIT ?').all(limit);
   }
 
-  delivered(seq) { this.db.prepare('DELETE FROM pending WHERE seq = ?').run(seq); }
+  // Delete the batch after writing it to the Worker output pipe. A crash
+  // before commit leaves the batch available for replay. Core deduplicates
+  // events it has already stored by event ID.
+  deliveredMany(seqs) {
+    if (!seqs.length) return;
+    const deleteRow = this.db.prepare('DELETE FROM pending WHERE seq = ?');
+    this.db.exec('BEGIN');
+    try {
+      for (const seq of seqs) deleteRow.run(seq);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
 
   close() { this.db.close(); }
 }

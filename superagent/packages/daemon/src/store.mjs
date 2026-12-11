@@ -46,6 +46,7 @@ function rowToInbound(row) {
     status: row.status,
     filterReason: row.filter_reason,
     turnId: row.turn_id === null ? null : number(row.turn_id),
+    listen: row.listen ?? null,
   };
 }
 
@@ -119,6 +120,7 @@ const PUBLIC_METADATA_KEYS = new Set([
   'messageType', 'outboxes', 'reason', 'reasonCode', 'removed',
   'requestedDeliveryMode', 'signal', 'toolLabel', 'toolName', 'toolServer', 'toolStatus',
   'tool', 'via', 'runtime', 'decisionSeq', 'newerSeq',
+  'listen', 'level', 'reasons',
   // Full-context fields: what the model saw, what tools received/returned, cost.
   'cachedInputTokens', 'contextWindow', 'costUsd', 'cwd', 'delivery', 'effort', 'error',
   'historyChars', 'input', 'inputTokens', 'latencyMs', 'model', 'output', 'outputTokens', 'reasoningTokens',
@@ -235,6 +237,10 @@ export class Store {
         filter_reason TEXT,
         turn_id INTEGER,
         last_error TEXT,
+        -- NULL: routed to the model (every row before the listen gate).
+        -- 'pending': waits until the chat is quiet. 'judge': waits until the
+        -- chat is quiet, then for the judge. 'held': context only.
+        listen TEXT,
         FOREIGN KEY (conv_key) REFERENCES conversations(conv_key),
         UNIQUE(connector_instance, event_id)
       );
@@ -255,6 +261,8 @@ export class Store {
         ON connector_events(connector_instance, subject_type, subject_id, seq);
       CREATE INDEX IF NOT EXISTS connector_events_message_seq
         ON connector_events(message_id, seq);
+      CREATE INDEX IF NOT EXISTS connector_events_sender
+        ON connector_events(connector_instance, sender_id, seq);
 
       -- Every external side effect, from any runtime or the daemon itself, is
       -- reserved here before its Connector is invoked. The journal row with
@@ -285,11 +293,15 @@ export class Store {
         ON outbox(status, updated_at_ms);
       CREATE INDEX IF NOT EXISTS outbox_remote_message
         ON outbox(remote_message_id);
+      CREATE INDEX IF NOT EXISTS outbox_chat_updated
+        ON outbox(chat_id, updated_at_ms);
 
-      -- One model decision per accepted inbound event: a final delivery
-      -- ('delivered') or an explicit stay_silent ('silent'). Not a side effect:
-      -- no outbox or journal row, never synced to OpenViking. A decision on the
-      -- newest input of a scope covers the earlier ones there.
+      -- One terminal decision state per accepted inbound event: a final
+      -- delivery ('delivered'), an explicit stay_silent ('silent'), or
+      -- exhausted decision reminders ('missing'). Not a side effect: no outbox
+      -- or journal row, never synced to OpenViking. Every input needs its own
+      -- row: a decision on a newer input settles an earlier one only when it
+      -- names it (covers), and that row's covered_by is the deciding event's id.
       CREATE TABLE IF NOT EXISTS decisions (
         connector_instance TEXT NOT NULL,
         event_id TEXT NOT NULL,
@@ -297,11 +309,14 @@ export class Store {
         scope_key TEXT NOT NULL,
         outcome TEXT NOT NULL,
         decided_at_ms INTEGER NOT NULL,
+        covered_by TEXT,
         PRIMARY KEY (connector_instance, event_id)
       );
 
       CREATE INDEX IF NOT EXISTS decisions_scope_seq
         ON decisions(scope_key, seq);
+      CREATE INDEX IF NOT EXISTS decisions_seq
+        ON decisions(seq);
 
       CREATE TABLE IF NOT EXISTS activities (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -379,6 +394,10 @@ export class Store {
         ON cognition_journal(epoch, seq);
       CREATE INDEX IF NOT EXISTS cognition_journal_runtime_token
         ON cognition_journal(runtime_token, seq);
+      CREATE INDEX IF NOT EXISTS cognition_journal_chat_thread
+        ON cognition_journal(chat_id, thread_id, seq);
+      CREATE INDEX IF NOT EXISTS cognition_journal_inbound
+        ON cognition_journal(inbound_seq);
 
       -- A prior sidecar may have died after Lark accepted an action but before
       -- its local commit. Preserve that ambiguity for catch-up; never silently
@@ -386,6 +405,10 @@ export class Store {
       UPDATE cognition_journal SET status = 'UNCERTAIN' WHERE status = 'PENDING';
       UPDATE outbox SET status = 'UNCERTAIN' WHERE status = 'PENDING';
     `);
+    const decisionColumns = new Set(this.db.prepare('PRAGMA table_info(decisions)').all().map(({ name }) => name));
+    if (!decisionColumns.has('covered_by')) this.db.exec('ALTER TABLE decisions ADD COLUMN covered_by TEXT');
+    const eventColumns = new Set(this.db.prepare('PRAGMA table_info(connector_events)').all().map(({ name }) => name));
+    if (!eventColumns.has('listen')) this.db.exec('ALTER TABLE connector_events ADD COLUMN listen TEXT');
     migrateMeetingStore(this.db);
     this.db.exec(`
       CREATE INDEX IF NOT EXISTS activities_source
@@ -405,8 +428,8 @@ export class Store {
         message_id, event_id, conv_key, chat_id, chat_type, message_type,
         source, sender_id, sender_type, root_id, parent_id, thread_id, thread_root_id,
         content, mentions_json, create_time_ms, received_at_ms,
-        status, filter_reason
-      ) VALUES (${Array(26).fill('?').join(', ')})
+        status, filter_reason, listen
+      ) VALUES (${Array(27).fill('?').join(', ')})
     `);
     this.getInboundByMessage = this.db.prepare('SELECT * FROM connector_events WHERE connector_instance = ? AND message_id = ? ORDER BY seq DESC LIMIT 1');
     this.getInboundByEvent = this.db.prepare('SELECT * FROM connector_events WHERE connector_instance = ? AND event_id = ?');
@@ -558,6 +581,10 @@ export class Store {
       now,
     );
     return number(result.changes) > 0;
+  }
+
+  chatName(chatId) {
+    return this.getChatSourceStatement.get(chatId)?.name ?? null;
   }
 
   chatNameLookupCandidate(chatId, now = Date.now()) {
@@ -765,7 +792,9 @@ export class Store {
 
   // One event ledger for all sources. Chat columns are nullable indexes into the
   // canonical envelope, not a separate message ledger. No provider raw is stored.
-  ingest(event, filterReason = null, now = Date.now(), { journal = true } = {}) {
+  // `listen` is the gate's verdict for a gated group line ('pending', 'judge' or 'held';
+  // null = routed); `listenMeta` ({ level, reasons }) goes into its activity.
+  ingest(event, filterReason = null, now = Date.now(), { journal = true, listen = null, listenMeta = null } = {}) {
     return this.transaction(() => {
       const existing = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
       if (existing) return { inserted: false, inbound: rowToInbound(existing), filterReason: existing.filter_reason };
@@ -801,6 +830,7 @@ export class Store {
         now,
         status,
         filterReason,
+        listen,
       );
       const inserted = number(result.changes) > 0;
       const row = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
@@ -834,6 +864,7 @@ export class Store {
             source: event.source || 'lark',
             eventKind: event.kind,
             filterReason,
+            ...(listenMeta ? { listen: listen ?? 'routed', level: listenMeta.level, reasons: listenMeta.reasons } : {}),
             ...(Number.isFinite(event.createTimeMs) ? { latencyMs: Math.max(0, now - event.createTimeMs) } : {}),
           },
         }, now);
@@ -1007,7 +1038,6 @@ export class Store {
       for (const [key, value] of Object.entries(settings)) {
         this.setMetaStatement.run(`setting:${key}`, String(value));
       }
-      this.clearManagedMeta(runtime);
       return { runtime, epoch, authorityToken: nextAuthorityToken };
     });
   }
@@ -1160,7 +1190,7 @@ export class Store {
     };
   }
 
-  // The runtime's own handle for the live session — pi-durable's conversation
+  // The runtime's own handle for the live session — a conversation
   // id, a provider-side session id — as opposed to the logical session id OpenViking SuperAgent
   // mints and every runtime is told. It is stored together with the session it
   // belongs to and read back only while that session is still the global one,
@@ -1295,176 +1325,6 @@ export class Store {
       }
       return true;
     });
-  }
-
-  getManagedTurn(runtime) {
-    const raw = this.getMetaStatement.get(`managed_turn:${runtime}`)?.value;
-    if (!raw) return null;
-    const turn = parseJsonObject(raw);
-    return turn.runtime === runtime && turn.sessionId ? turn : null;
-  }
-
-  beginManagedTurn({
-    runtime,
-    authorityToken,
-    sessionId,
-    epoch,
-    inboundSeqs,
-    conversationKey,
-    deliveredThroughSeq = 0,
-    atMs = Date.now(),
-  }) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== authorityToken
-        || cognition.epoch !== epoch
-        || session.runtime !== runtime || session.epoch !== epoch
-        || session.sessionId !== sessionId) {
-        throw new Error('managed turn no longer owns the active session');
-      }
-      const turn = {
-        runtime,
-        authorityToken,
-        sessionId,
-        epoch,
-        status: 'POSTING',
-        inboundSeqs: [...new Set((inboundSeqs ?? []).filter(Number.isSafeInteger))],
-        conversationKey,
-        deliveredThroughSeq,
-        expectedUserEventId: null,
-        atMs,
-      };
-      this.setMetaStatement.run(`managed_turn:${runtime}`, JSON.stringify(turn));
-      return turn;
-    });
-  }
-
-  acceptManagedTurn(runtime, sessionId, expectedUserEventId) {
-    return this.transaction(() => {
-      const turn = this.getManagedTurn(runtime);
-      if (!turn || turn.sessionId !== sessionId || turn.status !== 'POSTING') {
-        throw new Error('managed turn acceptance does not match the pending POST');
-      }
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== turn.authorityToken
-        || cognition.epoch !== turn.epoch
-        || session.runtime !== runtime
-        || session.epoch !== turn.epoch
-        || session.sessionId !== sessionId) {
-        throw new Error('managed turn acceptance no longer owns the active session');
-      }
-      const accepted = { ...turn, status: 'ACCEPTED', expectedUserEventId };
-      this.setMetaStatement.run(`managed_turn:${runtime}`, JSON.stringify(accepted));
-      const acceptedThroughSeq = Number.isSafeInteger(turn.deliveredThroughSeq)
-        ? turn.deliveredThroughSeq
-        : 0;
-      if (acceptedThroughSeq > session.syncedThroughSeq) {
-        this.setMetaStatement.run(
-          'global_session_synced_through_seq',
-          String(acceptedThroughSeq),
-        );
-      }
-      return accepted;
-    });
-  }
-
-  clearManagedTurn(runtime, { sessionId = null, expectedUserEventId = null } = {}) {
-    return this.transaction(() => {
-      const turn = this.getManagedTurn(runtime);
-      if (!turn) return false;
-      if (sessionId && turn.sessionId !== sessionId) return false;
-      if (expectedUserEventId && turn.expectedUserEventId !== expectedUserEventId) return false;
-      this.db.prepare('DELETE FROM meta WHERE key = ?').run(`managed_turn:${runtime}`);
-      return true;
-    });
-  }
-
-  getManagedSessionPolicy(runtime, sessionId) {
-    const value = parseJsonObject(
-      this.getMetaStatement.get(`managed_session_policy:${runtime}`)?.value,
-    );
-    return value.sessionId === sessionId && typeof value.policyHash === 'string'
-      ? value.policyHash
-      : null;
-  }
-
-  setManagedSessionPolicy(runtime, sessionId, policyHash) {
-    this.setMetaStatement.run(
-      `managed_session_policy:${runtime}`,
-      JSON.stringify({ sessionId, policyHash }),
-    );
-  }
-
-  getManagedSessionPoison(runtime) {
-    const value = parseJsonObject(
-      this.getMetaStatement.get(`managed_session_poison:${runtime}`)?.value,
-    );
-    return value.runtime === runtime && value.sessionId ? value : null;
-  }
-
-  poisonManagedSession(runtime, sessionId, epoch, atMs = Date.now()) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const session = this.getGlobalSession();
-      if (cognition.runtime !== runtime || cognition.epoch !== epoch
-        || session.runtime !== runtime || session.epoch !== epoch
-        || session.sessionId !== sessionId) return false;
-      const poison = { runtime, sessionId, epoch, atMs };
-      this.setMetaStatement.run(`managed_session_poison:${runtime}`, JSON.stringify(poison));
-      return true;
-    });
-  }
-
-  replacePoisonedManagedSession({
-    runtime,
-    authorityToken,
-    nextAuthorityToken,
-    expectedSessionId,
-    sessionId,
-    policyHash,
-    expectedEpoch,
-  }) {
-    return this.transaction(() => {
-      const cognition = this.getCognitionState();
-      const current = this.getGlobalSession();
-      const poison = this.getManagedSessionPoison(runtime);
-      if (cognition.runtime !== runtime
-        || cognition.authorityToken !== authorityToken
-        || cognition.epoch !== expectedEpoch
-        || current.runtime !== runtime
-        || current.epoch !== expectedEpoch
-        || current.sessionId !== expectedSessionId
-        || poison?.sessionId !== expectedSessionId
-        || poison?.epoch !== expectedEpoch) {
-        throw new Error('managed session quarantine no longer owns cognition authority');
-      }
-      const epoch = expectedEpoch + 1;
-      this.setMetaStatement.run('active_runtime_token', nextAuthorityToken);
-      this.setMetaStatement.run('global_cognition_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_id', sessionId);
-      this.setMetaStatement.run('global_policy_hash', policyHash);
-      this.setMetaStatement.run('global_session_runtime', runtime);
-      this.setMetaStatement.run('global_session_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_synced_through_seq', '0');
-      this.setMetaStatement.run('global_session_ready', '1');
-      // Managed runtimes are told their session id; they have no separate handle.
-      this.setNativeSessionId(sessionId, runtime, null);
-      this.clearManagedMeta(runtime);
-      return { runtime, epoch, authorityToken: nextAuthorityToken };
-    });
-  }
-
-  // A fresh session or authority hand-off invalidates the managed runtime's
-  // persisted turn fence and poison marker. Single owner of that key namespace.
-  clearManagedMeta(runtime) {
-    this.db.prepare('DELETE FROM meta WHERE key IN (?, ?)').run(
-      `managed_turn:${runtime}`,
-      `managed_session_poison:${runtime}`,
-    );
   }
 
   // Who authored a message id this daemon has seen: an inbound sender, or the
@@ -1610,22 +1470,172 @@ export class Store {
       .all(eventId).filter((row) => instance === null || row.connector_instance === instance);
   }
 
-  // Accepted inbound events that carried this message on one instance.
+  // Resolve implicit reply attribution to the original input. An edit to a
+  // task message keeps the same provider ID and has its own explicit event ID.
   acceptedMessageEvents(messageId, instance) {
     return this.db.prepare(`SELECT * FROM connector_events
-      WHERE connector_instance = ? AND message_id = ? AND status = 'DONE'`).all(instance, messageId);
+      WHERE connector_instance = ? AND message_id = ? AND status = 'DONE'
+        AND kind NOT IN ('message.edited', 'message.task_edited')`).all(instance, messageId);
   }
 
   // The newest accepted inbound received after seq in that scope, if any. Core
   // receive order, never provider timestamps.
-  // A reaction is no newer word in the conversation: it never makes a reply
-  // stale.
+  // Reactions and revisions routed inside a task do not supersede chat
+  // inputs. The task applies its own freshness check to its worker inputs.
+  // Lines the listen gate holds or has not released yet were never inputs.
   newerAcceptedSeq(scopeKey, seq) {
     const newer = this.db.prepare(`
       SELECT MAX(seq) AS seq FROM connector_events WHERE scope_key = ? AND status = 'DONE' AND seq > ?
-        AND kind NOT LIKE 'message.reaction.%'
+        AND kind NOT LIKE 'message.reaction.%' AND kind != 'message.task_edited' AND listen IS NULL
     `).get(scopeKey, seq);
     return newer?.seq == null ? null : number(newer.seq);
+  }
+
+  // The inbounds newerAcceptedSeq counts after seq: the last `limit` of them,
+  // oldest first, and how many there are.
+  newerAccepted(scopeKey, seq, limit) {
+    const where = `scope_key = ? AND status = 'DONE' AND seq > ?
+      AND kind NOT LIKE 'message.reaction.%' AND kind != 'message.task_edited' AND listen IS NULL`;
+    const total = number(this.db.prepare(`SELECT COUNT(*) AS n FROM connector_events WHERE ${where}`).get(scopeKey, seq).n);
+    const rows = this.db.prepare(`SELECT * FROM connector_events WHERE ${where} ORDER BY seq DESC LIMIT ?`)
+      .all(scopeKey, seq, limit);
+    return { total, rows: rows.reverse().map(rowToInbound) };
+  }
+
+  // The lines of one chat, or one thread of it, that arrived since the model
+  // last saw that scope: journal lines (inbound and the agent's own outbound)
+  // after the scope's last routed inbound before `inboundSeq`, and before
+  // `inboundSeq` itself. Returns the newest `limit` of them oldest-first and
+  // how many there are; when fewer than `min`, earlier lines fill up to `min`.
+  // Reactions, recalls and card clicks say nothing and are not counted.
+  catchUp({ scopeKey, chatId, threadId = null, inboundSeq, limit, min = 0 }) {
+    const at = this.db.prepare("SELECT seq FROM cognition_journal WHERE kind = 'inbound' AND inbound_seq = ? ORDER BY seq LIMIT 1")
+      .get(inboundSeq);
+    const before = at ? number(at.seq) : Number.MAX_SAFE_INTEGER;
+    const routed = this.db.prepare(`
+      SELECT j.seq FROM connector_events e
+      JOIN cognition_journal j ON j.inbound_seq = e.seq AND j.kind = 'inbound'
+      WHERE e.scope_key = ? AND e.status = 'DONE' AND e.seq < ? AND e.listen IS NULL
+      ORDER BY e.seq DESC LIMIT 1
+    `).get(scopeKey, inboundSeq);
+    const where = `chat_id = ? AND thread_id IS ? AND seq > ? AND seq < ? AND kind IN ('inbound', 'outbound')
+      AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
+      AND COALESCE(json_extract(detail_json, '$.event.message.type'), '') NOT IN ('reaction', 'recall', 'card_action')`;
+    const after = routed ? number(routed.seq) : 0;
+    const total = number(this.db.prepare(`SELECT COUNT(*) AS n FROM cognition_journal WHERE ${where}`)
+      .get(chatId, threadId, after, before).n);
+    const short = total < min;
+    const rows = this.db.prepare(`SELECT * FROM cognition_journal WHERE ${where} ORDER BY seq DESC LIMIT ?`)
+      .all(chatId, threadId, short ? 0 : after, before, short ? min : limit)
+      .reverse().map(rowToCognitionJournal);
+    return { rows, total };
+  }
+
+  // The name the newest of a sender's lines on a connector instance carries,
+  // null when none named it: the owner's name on a connector whose owner
+  // record holds only an id.
+  latestSenderName(connectorInstance, senderId) {
+    const row = this.db.prepare(`SELECT json_extract(event_json, '$.actor.name') AS name FROM connector_events
+      WHERE connector_instance = ? AND sender_id = ? AND COALESCE(json_extract(event_json, '$.actor.name'), '') <> ''
+      ORDER BY seq DESC LIMIT 1`).get(connectorInstance, senderId);
+    return row?.name ?? null;
+  }
+
+  // The people a chat has shown by name in its newest `limit` lines, newest
+  // name first: who wrote there and whom they mentioned. A mention by name
+  // finds them where the chat's member list stops (roster.mjs).
+  chatPeople(chatId, limit = 2_000) {
+    const people = new Map();
+    const add = (id, name) => {
+      if (typeof id === 'string' && id && typeof name === 'string' && name.trim() && !people.has(id)) people.set(id, name);
+    };
+    for (const row of this.db.prepare(`SELECT sender_id, json_extract(event_json, '$.actor.name') AS name, mentions_json
+      FROM connector_events WHERE chat_id = ? ORDER BY seq DESC LIMIT ?`).all(chatId, limit)) {
+      add(row.sender_id, row.name);
+      for (const mention of JSON.parse(row.mentions_json || '[]')) add(mention?.id, mention?.name);
+    }
+    return [...people].map(([id, name]) => ({ id, name }));
+  }
+
+  // Whether the agent answered an input from `senderId` in this chat with a
+  // message or reply since `sinceMs` (person stickiness).
+  answeredSender({ connector, chatId, senderId, sinceMs }) {
+    return Boolean(this.db.prepare(`
+      SELECT 1 FROM outbox o JOIN connector_events e ON e.seq = o.inbound_seq
+      WHERE o.chat_id = ? AND o.updated_at_ms >= ? AND o.connector = ? AND o.caller = 'agent'
+        AND o.action IN ('message.send', 'message.reply') AND o.status IN ('SENT', 'UNCERTAIN')
+        AND e.sender_id = ?
+      LIMIT 1
+    `).get(chatId, sinceMs, connector, senderId));
+  }
+
+  // Whether the agent has a part in this thread (thread stickiness): its root
+  // is a message the agent delivered, or the agent spoke in the thread since
+  // `sinceMs`. A reply to the root is journaled outside the thread, so the
+  // outbox is asked for those.
+  spokeInThread({ connector, chatId, threadId = null, threadRootId = null, sinceMs }) {
+    if (threadRootId && this.deliveredMessage(threadRootId, connector)) return true;
+    if (threadId && this.db.prepare(`
+      SELECT 1 FROM cognition_journal
+      WHERE chat_id = ? AND thread_id = ? AND kind = 'outbound' AND actor = 'me' AND at_ms >= ?
+        AND status IN ('COMMITTED', 'UNCERTAIN')
+        AND json_extract(detail_json, '$.action') IN ('message.send', 'message.reply')
+      LIMIT 1
+    `).get(chatId, threadId, sinceMs)) return true;
+    return Boolean(threadRootId && this.db.prepare(`
+      SELECT 1 FROM outbox
+      WHERE chat_id = ? AND updated_at_ms >= ? AND connector = ? AND caller = 'agent' AND action = 'message.reply'
+        AND status IN ('SENT', 'UNCERTAIN') AND json_extract(payload_json, '$.message_id') = ?
+      LIMIT 1
+    `).get(chatId, sinceMs, connector, threadRootId));
+  }
+
+  // The scope's lines waiting for a quiet chat up to seq `upto`, oldest first:
+  // 'pending' lines and 'judge' candidates alike.
+  waitingListen(scopeKey, upto) {
+    return this.db.prepare(`SELECT * FROM connector_events
+      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge') AND seq <= ? ORDER BY seq`)
+      .all(scopeKey, upto).map(rowToInbound);
+  }
+
+  // The newest seq waiting in the scope, null when none waits.
+  newestWaitingListen(scopeKey) {
+    const row = this.db.prepare(`SELECT MAX(seq) AS seq FROM connector_events
+      WHERE scope_key = ? AND status = 'DONE' AND listen IN ('pending', 'judge')`).get(scopeKey);
+    return row?.seq == null ? null : number(row.seq);
+  }
+
+  // Scopes that still have lines waiting, e.g. after a restart.
+  waitingListenScopes() {
+    return this.db.prepare("SELECT DISTINCT scope_key FROM connector_events WHERE listen IN ('pending', 'judge')")
+      .all().map((row) => row.scope_key);
+  }
+
+  // Settles waiting lines: null routes them, 'held' keeps them as context,
+  // 'pending' makes judge candidates the judge woke wait like any other line.
+  // Only waiting rows change; returns how many did.
+  setListen(seqs, value) {
+    if (value !== null && value !== 'held' && value !== 'pending') throw new Error(`unknown listen value: ${value}`);
+    const update = this.db.prepare("UPDATE connector_events SET listen = ? WHERE seq = ? AND listen IN ('pending', 'judge')");
+    return this.transaction(() => seqs.reduce((changed, seq) => changed + number(update.run(value, seq).changes), 0));
+  }
+
+  // How many lines the gate held since `sinceMs`, for /status.
+  heldCount(sinceMs) {
+    return number(this.db.prepare("SELECT COUNT(*) AS n FROM connector_events WHERE received_at_ms >= ? AND listen = 'held'")
+      .get(sinceMs).n);
+  }
+
+  // The journal line of one message in a chat, the agent's or someone else's.
+  journalMessage(chatId, messageId) {
+    if (!chatId || !messageId) return null;
+    const row = this.db.prepare(`
+      SELECT * FROM cognition_journal
+      WHERE chat_id = ? AND message_id = ? AND kind IN ('inbound', 'outbound')
+        AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
+      ORDER BY seq LIMIT 1
+    `).get(chatId, messageId);
+    return row ? rowToCognitionJournal(row) : null;
   }
 
   // The last message a person wrote in this chat/thread, up to `seq`; 0 if none.
@@ -1659,19 +1669,26 @@ export class Store {
   }
 
   // Records the model's decision on one accepted event (a connector_events
-  // row). A delivery always wins and replaces an earlier silence; silence never
-  // replaces anything. `created` is false when the row was already there with
-  // this outcome (or silence met a delivery).
-  recordDecision({ row, outcome }, now = Date.now()) {
-    if (!['silent', 'delivered'].includes(outcome)) throw new Error(`unknown decision outcome: ${outcome}`);
+  // row), or records that its reminders were exhausted. Outcome priority is
+  // delivered > silent > missing, so a late real decision replaces missing
+  // while missing never replaces a real decision. `coveredBy` is the event id
+  // of the decision that settled this one through covers (null for its own).
+  // `created` is false when the existing outcome has equal or higher priority.
+  recordDecision({ row, outcome, coveredBy = null }, now = Date.now()) {
+    if (!['missing', 'silent', 'delivered'].includes(outcome)) throw new Error(`unknown decision outcome: ${outcome}`);
+    if (!row?.connector_instance && row?.seq !== null && row?.seq !== undefined) {
+      row = this.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(row.seq);
+    }
+    if (!row?.connector_instance || !row?.event_id || !row?.scope_key) throw new Error('decision input is not an accepted inbound row');
     const previous = this.decisionFor(row.connector_instance, row.event_id);
     const result = this.db.prepare(`
-      INSERT INTO decisions(connector_instance, event_id, seq, scope_key, outcome, decided_at_ms)
-      VALUES (?, ?, ?, ?, ?, ?)
+      INSERT INTO decisions(connector_instance, event_id, seq, scope_key, outcome, decided_at_ms, covered_by)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(connector_instance, event_id) DO UPDATE SET
-        outcome = excluded.outcome, decided_at_ms = excluded.decided_at_ms
-      WHERE excluded.outcome = 'delivered' AND decisions.outcome = 'silent'
-    `).run(row.connector_instance, row.event_id, number(row.seq), row.scope_key, outcome, now);
+        outcome = excluded.outcome, decided_at_ms = excluded.decided_at_ms, covered_by = excluded.covered_by
+      WHERE (excluded.outcome = 'delivered' AND decisions.outcome IN ('silent', 'missing'))
+         OR (excluded.outcome = 'silent' AND decisions.outcome = 'missing')
+    `).run(row.connector_instance, row.event_id, number(row.seq), row.scope_key, outcome, now, coveredBy);
     return {
       created: number(result.changes) > 0,
       previous: previous?.outcome ?? null,
@@ -1684,12 +1701,11 @@ export class Store {
     return row ? { ...row, seq: number(row.seq), decided_at_ms: number(row.decided_at_ms) } : null;
   }
 
-  // The outcome of a decision in the scope that covers seq ('delivered' over
-  // 'silent'), or null: one on that input or on a newer one there, as
-  // attribution lets the newest input answer earlier ones.
-  coveringDecision(scopeKey, seq) {
-    return this.db.prepare(`SELECT outcome FROM decisions WHERE scope_key = ? AND seq >= ?
-      ORDER BY outcome = 'delivered' DESC LIMIT 1`).get(scopeKey, seq)?.outcome ?? null;
+  // The terminal outcome recorded for this input ('delivered', 'silent', or
+  // 'missing'), or null. A decision on a newer input does not count unless it
+  // covered this one.
+  decisionOutcome(seq) {
+    return this.db.prepare('SELECT outcome FROM decisions WHERE seq = ?').get(seq)?.outcome ?? null;
   }
 
   // Which connector a message or chat id belongs to, as far as this daemon has

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { getConfig, privateRegularFile, projectDir } from '../src/config.mjs';
+import { RESERVED_SLOTS, WORKER_SLOTS } from '../src/tasks.mjs';
 import { managedPiBin } from '../src/pi-runtime.mjs';
 
 const saved = new Map();
@@ -32,12 +33,14 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', undefined);
     setEnv('FALLBACK_MODEL', undefined);
     assert.equal(getConfig().primaryRuntime, '');
-    assert.equal(getConfig().fallbackRuntime, 'codex');
+    assert.equal(getConfig().fallbackRuntime, '', 'no backup unless one is configured');
     assert.equal(getConfig().fallbackReturnAfterMs, 600_000);
+    assert.equal(getConfig().fallbackModel, '', 'a backup names no model of its own either');
     setEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', 'traex');
     setEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'pi');
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '2000');
     assert.equal(getConfig().primaryRuntime, 'traex');
+    assert.equal(getConfig().fallbackRuntime, 'pi');
     assert.equal(getConfig().fallbackModel, '');
     assert.equal(getConfig().fallbackReturnAfterMs, 2000);
     setEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', '-1');
@@ -101,7 +104,7 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.equal(config.channel, 'mattermost');
     assert.deepEqual(config.connectors, ['mattermost', 'lark']);
     assert.deepEqual(config.externalConnectors, [{
-      id: 'mattermost', command: '/usr/local/bin/ovsa-mattermost', args: ['--once'], prompt: null,
+      id: 'mattermost', command: path.normalize('/usr/local/bin/ovsa-mattermost'), args: ['--once'], prompt: null,
     }]);
     setEnv('OV_SUPERAGENT_CHANNEL', 'lark');
     setEnv('OV_SUPERAGENT_CONNECTORS_JSON', '["lark"]');
@@ -194,15 +197,9 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS', '999');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_TIMER_OCCURRENCE_CHECK_DELAY_MS/);
   });
-  it('keeps explicit silence off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', undefined);
-    assert.equal(getConfig().explicitSilence, false);
-    setEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', 'true');
-    assert.equal(getConfig().explicitSilence, true);
-  });
-  it('offers an undecided input three times by default, with a bounded override', () => {
+  it('offers an undecided input twice by default, with a bounded override', () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', undefined);
-    assert.equal(getConfig().decisionReminderLimit, 3);
+    assert.equal(getConfig().decisionReminderLimit, 2);
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '5');
     assert.equal(getConfig().decisionReminderLimit, 5);
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '0');
@@ -210,17 +207,10 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', '-1');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_LIMIT/);
   });
-  it('keeps staged replies off unless the instance opts in', () => {
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-    assert.equal(getConfig().stagedReplies, false);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'true');
-    assert.equal(getConfig().stagedReplies, true);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', 'often');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_STAGED_REPLIES must be a boolean/);
-    setEnv('OV_SUPERAGENT_STAGED_REPLIES', undefined);
-  });
-  it('keeps the legacy scheduler unless the instance picks the inbox', () => {
+  it('runs the workers scheduler unless the instance picks legacy or the inbox', () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+    assert.equal(getConfig().scheduler, 'workers');
+    setEnv('OV_SUPERAGENT_SCHEDULER', 'legacy');
     assert.equal(getConfig().scheduler, 'legacy');
     setEnv('OV_SUPERAGENT_SCHEDULER', 'inbox');
     assert.equal(getConfig().scheduler, 'inbox');
@@ -229,6 +219,45 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_SCHEDULER', 'parallel');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_SCHEDULER must be one of: legacy, inbox, workers/);
     setEnv('OV_SUPERAGENT_SCHEDULER', undefined);
+  });
+  it('lets a task choose its own worker only on an instance that turns it on', () => {
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'true');
+    assert.equal(getConfig().taskWorkerChoice, true);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', 'false');
+    assert.equal(getConfig().taskWorkerChoice, false);
+    setEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', undefined);
+  });
+  it('takes the worker slots from the instance, the built-in counts by default', () => {
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);
+    assert.equal(getConfig().workerSlots, WORKER_SLOTS);
+    assert.equal(getConfig().workerReservedSlots, RESERVED_SLOTS);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', '8');
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '2');
+    assert.equal(getConfig().workerSlots, 8);
+    assert.equal(getConfig().workerReservedSlots, 2);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', '0');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_SLOTS must be an integer between 1 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', 'many');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_SLOTS must be an integer between 1 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_SLOTS', undefined);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '5');
+    assert.equal(getConfig().workerReservedSlots, 5, 'the reserved slots come on top of the others, so they may outnumber them');
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', '65');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_WORKER_RESERVED_SLOTS must be an integer between 0 and 64/);
+    setEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', undefined);
+  });
+  it('reminds about a fence-blocked input after a minute by default, with a bounded override', () => {
+    setEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', undefined);
+    setEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', undefined);
+    assert.equal(getConfig().decisionReminderDelayMs, 60_000);
+    setEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', '5000');
+    assert.equal(getConfig().decisionReminderDelayMs, 5_000);
+    setEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', '10');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS/);
+    setEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', undefined);
   });
   it('searches OV per line only on an instance that opts in; preferences need no switch', () => {
     setEnv('OV_SUPERAGENT_OV_AUTO_RECALL', undefined);
@@ -248,6 +277,13 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_MESSAGE_ACCESS must be one of: owner, bot/);
     setEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', undefined);
   });
+  it('reads the owner\'s privacy consent as a capability list, or null when none was recorded', () => {
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
+    assert.equal(getConfig().privacyConsent, null);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', '["ownerDocs","linkAutoGrant"]');
+    assert.deepEqual(getConfig().privacyConsent, ['ownerDocs', 'linkAutoGrant']);
+    setEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', undefined);
+  });
   it('knows a bot-only owner only by a well-formed open_id', () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
     assert.equal(getConfig().larkOwnerOpenId, null);
@@ -256,6 +292,20 @@ describe('configuration safety', { concurrency: false }, () => {
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', 'someone');
     assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_OWNER_OPEN_ID must be a Feishu\/Lark open_id/);
     setEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID', undefined);
+  });
+  it('lets a deployment choose the voice-message trade-offs', () => {
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', undefined);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', undefined);
+    assert.equal(getConfig().larkVoiceExactDuration, false);
+    assert.equal(getConfig().larkVoiceFileFallback, false);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', 'true');
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', 'true');
+    assert.equal(getConfig().larkVoiceExactDuration, true);
+    assert.equal(getConfig().larkVoiceFileFallback, true);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', 'sometimes');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION must be a boolean/);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', undefined);
+    setEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', undefined);
   });
   it('stores meeting notes only on an instance that opts in and has Feishu/Lark', () => {
     setEnv('OV_SUPERAGENT_MEETING_NOTES', undefined);
@@ -325,6 +375,13 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_CODEX_EFFORT/);
   });
 
+  it('accepts the codex effort levels its model catalogue offers', () => {
+    for (const level of ['max', 'ultra']) {
+      setEnv('OV_SUPERAGENT_CODEX_EFFORT', level);
+      assert.equal(getConfig().codexEffort, level);
+    }
+  });
+
   it('does not read the removed Codex model environment variable', () => {
     setEnv('OV_SUPERAGENT_MODEL', undefined);
     setEnv('OV_SUPERAGENT_CODEX_MODEL', 'gpt-5.6-sol');
@@ -392,43 +449,14 @@ describe('configuration safety', { concurrency: false }, () => {
     assert.throws(() => getConfig(), /OV_SUPERAGENT_PI_EFFORT/);
   });
 
-  it('accepts the durable runtime model and thinking-level effort', () => {
-    setEnv('OV_SUPERAGENT_DURABLE_MODEL', 'anthropic/claude-sonnet-4');
-    setEnv('OV_SUPERAGENT_DURABLE_EFFORT', 'low');
-    const config = getConfig();
-    assert.equal(config.durableModel, 'anthropic/claude-sonnet-4');
-    assert.equal(config.durableEffort, 'low');
-    setEnv('OV_SUPERAGENT_DURABLE_EFFORT', 'turbo');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_DURABLE_EFFORT/);
-  });
-
-  it('loads the managed-agent seed session without exposing the API key publicly', () => {
-    setEnv('ARK_API_KEY', 'secret-test-key');
-    setEnv('OV_SUPERAGENT_MODEL', 'ark');
-    setEnv('OV_SUPERAGENT_VOLC_SESSION_ID', 'sesn-test12345678');
-    setEnv('OV_SUPERAGENT_VOLC_ENVIRONMENT_ID', 'env-test12345678');
-    setEnv('SESSION_ID', 'sesn-generic-wins-only-as-fallback');
-    const config = getConfig();
-    assert.equal(config.volcApiKey, 'secret-test-key');
-    assert.equal(config.volcSessionId, 'sesn-test12345678');
-    assert.equal(config.volcEnvironmentId, 'env-test12345678');
-    assert.equal(config.volcBaseUrl, 'https://ark.cn-beijing.volces.com/api/v3');
-    assert.equal(config.initialModel, 'ark');
-  });
-
-  it('rejects a non-HTTPS managed-agent endpoint', () => {
-    setEnv('OV_SUPERAGENT_VOLC_BASE_URL', 'http://ark.example.test/api/v3');
-    assert.throws(() => getConfig(), /valid HTTPS URL/);
-  });
 });
 
 describe('release-owned prompts and the instance role', () => {
   it('reads every prompt from the release and has no mutable kernel paths', () => {
     const config = getConfig();
     assert.equal(config.promptDir, path.join(projectDir, 'packages', 'daemon', 'agent'));
-    assert.equal(config.soulUri, 'viking://~/memories/soul.md');
+    assert.equal(config.soulUri, 'viking://~/SOUL.md');
     assert.equal('rolePromptPath' in config, false);
-    assert.equal(config.naturalWriting, true);
     assert.equal('kernelInnerPath' in config, false);
     assert.equal('kernelOuterPath' in config, false);
     assert.equal('kernelOuterDataPath' in config, false);
@@ -447,10 +475,46 @@ describe('release-owned prompts and the instance role', () => {
     }
   });
 
-  it('turns natural writing off only when asked', () => {
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'false');
-    assert.equal(getConfig().naturalWriting, false);
-    setEnv('OV_SUPERAGENT_NATURAL_WRITING', 'maybe');
-    assert.throws(() => getConfig(), /OV_SUPERAGENT_NATURAL_WRITING must be a boolean/);
+  it('reads listen.json from the data directory and the legacy group switch for its default', () => {
+    assert.equal(getConfig().listenFile, path.join(getConfig().dataDir, 'listen.json'));
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+    assert.equal(getConfig().groupAddressedOnly, false);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'true');
+    assert.equal(getConfig().groupAddressedOnly, true);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', 'maybe');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_GROUP_ADDRESSED_ONLY must be a boolean/);
+    setEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', undefined);
+  });
+
+  it('reads the listen judge with its key from the environment, and fails start when the key is missing', () => {
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
+    assert.equal(getConfig().listenJudge, null);
+    const judge = { api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKeyEnv: 'ARK_API_KEY' };
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify(judge));
+    setEnv('ARK_API_KEY', ' ark-key ');
+    assert.deepEqual(getConfig().listenJudge, {
+      api: 'systemone', model: 'doubao-seed-2-1-lite-260915', baseUrl: 'https://ark.cn-beijing.volces.com/api/v1', threshold: 0.5, apiKey: 'ark-key',
+    });
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', JSON.stringify({ ...judge, api: 'chat', body: { thinking: { type: 'disabled' } } }));
+    assert.deepEqual(getConfig().listenJudge.body, { thinking: { type: 'disabled' } });
+    setEnv('ARK_API_KEY', undefined);
+    assert.throws(() => getConfig(), /listenJudge needs ARK_API_KEY/);
+    setEnv('ARK_API_KEY', 'ark-key');
+    for (const broken of ['{', '{}', JSON.stringify({ ...judge, api: 'other' }), JSON.stringify({ ...judge, threshold: 0 })]) {
+      setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', broken);
+      assert.throws(() => getConfig(), /OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid/);
+    }
+    setEnv('OV_SUPERAGENT_LISTEN_JUDGE_JSON', undefined);
+  });
+
+  it('has no switch for natural writing, explicit silence or staged replies: they are always on', () => {
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, 'maybe');
+    }
+    const config = getConfig();
+    for (const key of ['naturalWriting', 'explicitSilence', 'stagedReplies']) assert.equal(key in config, false, key);
+    for (const name of ['OV_SUPERAGENT_NATURAL_WRITING', 'OV_SUPERAGENT_EXPLICIT_SILENCE', 'OV_SUPERAGENT_STAGED_REPLIES']) {
+      setEnv(name, undefined);
+    }
   });
 });

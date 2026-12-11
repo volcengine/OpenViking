@@ -12,7 +12,8 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { ActionService } from '../src/actions/service.mjs';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
-import { PiAgent } from '../src/pi.mjs';
+import { createPiDriver } from '../src/runtime/drivers/pi.mjs';
+import { SessionRuntime } from '../src/runtime/engine.mjs';
 import { managedPiBin } from '../src/pi-runtime.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
@@ -24,6 +25,18 @@ import { chatEvent } from './event-fixture.mjs';
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const modulePath = (relative) => fileURLToPath(new URL(relative, import.meta.url));
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6XcAAAAASUVORK5CYII=', 'base64');
+
+// The Pi runtime as the factory builds it, under the store's own authority.
+function newPi(config, store, options) {
+  const cognition = store.getCognitionState();
+  return new SessionRuntime(config, store, logger, {
+    authorityToken: cognition.authorityToken,
+    cognitionEpoch: cognition.epoch,
+    onTurnAbandoned() {},
+    onAvailable() {},
+    ...options,
+  }, createPiDriver);
+}
 
 function completion(response, index, tool = null) {
   response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -165,11 +178,15 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
     sendTimeoutMs: 1000,
   };
   const failures = [];
+  // Resolves when the turn of the one input a test delivers has ended.
+  let ended;
+  const turnEnded = new Promise((resolve) => { ended = resolve; });
   const options = {
-    onTurnFailed: (error) => failures.push(error),
+    onTurnSucceeded: () => ended(),
+    onTurnFailed: (error) => { failures.push(error); ended(); },
     spawn: (bin, args, opts) => spawn(bin, args, { ...opts, env: {
       PATH: `${staleNodeDir}${path.delimiter}${process.env.PATH}`, HOME: root, ...Object.fromEntries(Object.entries(opts.env).filter(([key]) => key.startsWith('PERSONAL_AGENT_'))),
-      PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1', PI_TELEMETRY: '0',
+      PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '1',
     } }),
   };
   // The daemon and its Pi share PI_CODING_AGENT_DIR, as in production: the
@@ -177,15 +194,15 @@ async function fixture(t, { conflict = false, dialogs = false, openviking = fals
   const previous = process.env.PI_CODING_AGENT_DIR;
   process.env.PI_CODING_AGENT_DIR = agentDir;
   t.after(() => { if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previous; });
-  agent = new PiAgent(config, store, logger, options);
-  return { agent, config, options, store, connectors, logs, requests, incoming, failures, agentDir, workspace, mcpContents, isolated, ov };
+  agent = newPi(config, store, options);
+  return { agent, turnEnded, config, options, store, connectors, logs, requests, incoming, failures, agentDir, workspace, mcpContents, isolated, ov };
 }
 
 test('real Pi executes the platform shell tool end to end', { timeout: 30_000 }, async (t) => {
   const f = await fixture(t, { shell: true });
   await f.agent.start();
-  f.agent.deliver('run one command', f.incoming.seq);
-  await f.agent.whenIdle();
+  f.agent.submit([{ text: 'run one command', seq: f.incoming.seq }]);
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   const names = f.requests[0].tools.map(({ function: tool }) => tool.name);
   if (process.platform === 'win32') {
@@ -201,8 +218,8 @@ test('real managed Pi discovers direct MCP tools, sees images, and obeys the Cor
   const f = await fixture(t);
   await f.agent.start();
   assert.equal(f.requests.length, 0, 'MCP startup must not invoke a model or create a user turn');
-  f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  f.agent.submit([{ text: 'inspect the image and reply', seq: f.incoming.seq }]);
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   assert.equal(f.requests.length, 4);
   assert.ok(f.requests[0].tools.some(({ function: tool }) => tool.name === 'mcp__personal_agent__reply_message'));
@@ -220,12 +237,12 @@ test('real managed Pi discovers direct MCP tools, sees images, and obeys the Cor
   for (const file of [path.join(f.agentDir, 'mcp.json'), path.join(f.workspace, '.pi', 'mcp.json')]) {
     assert.equal(fs.readFileSync(file, 'utf8'), f.mcpContents);
   }
-  const sessionId = f.agent.sessionId;
+  const sessionId = f.agent.threadId;
   await f.agent.stop();
-  const resumed = new PiAgent(f.config, f.store, logger, f.options);
+  const resumed = newPi(f.config, f.store, f.options);
   t.after(() => resumed.stop());
   await resumed.start();
-  assert.equal(resumed.sessionId, sessionId);
+  assert.equal(resumed.threadId, sessionId);
   assert.equal(f.requests.length, 4, 'resume only reconnects MCP; it must not replay tool calls');
   await resumed.stop();
 });
@@ -242,8 +259,8 @@ test('real Pi cancels user-extension dialogs and can still complete a tool turn'
   const f = await fixture(t, { dialogs: true });
   await f.agent.start();
   assert.equal(f.requests.length, 0);
-  f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  f.agent.submit([{ text: 'inspect the image and reply', seq: f.incoming.seq }]);
+  await f.turnEnded;
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(f.agentDir, 'dialog-results.json'), 'utf8')), [false, null, null, null]);
   assert.deepEqual(f.store.db.prepare("SELECT summary FROM activities WHERE kind = 'agent.interaction_declined' ORDER BY id").all()
     .map(({ summary }) => summary), ['extension confirm', 'extension select', 'extension input', 'extension editor']);
@@ -254,8 +271,8 @@ test('real Pi cancels user-extension dialogs and can still complete a tool turn'
 test('real Pi runs without OpenViking\'s own extension while the owner\'s others still load', { timeout: 30_000 }, async (t) => {
   const f = await fixture(t, { dialogs: true, openviking: true });
   await f.agent.start();
-  f.agent.deliver('inspect the image and reply', f.incoming.seq);
-  await f.agent.whenIdle();
+  f.agent.submit([{ text: 'inspect the image and reply', seq: f.incoming.seq }]);
+  await f.turnEnded;
   assert.ok(fs.existsSync(path.join(f.agentDir, 'dialog-results.json')), 'the owner\'s extension ran');
   assert.equal(fs.existsSync(path.join(f.agentDir, 'openviking-loaded')), false, 'OpenViking\'s did not');
   assert.deepEqual(f.failures, []);
@@ -264,7 +281,7 @@ test('real Pi runs without OpenViking\'s own extension while the owner\'s others
 test('real Pi fails startup explicitly when an extension asks before its RPC input reader exists', { timeout: 5_000 }, async (t) => {
   const f = await fixture(t, { dialogs: 'startup' });
   await assert.rejects(f.agent.start(), /interactive dialog during startup/);
-  assert.equal(f.agent.child, null);
+  assert.equal(f.agent.state.connected, false);
   assert.equal(f.requests.length, 0);
 });
 
@@ -272,11 +289,13 @@ test('real Pi fails startup explicitly when an extension asks before its RPC inp
 test('real Pi keeps Core OV, built-in, configured/package/project and other MCP tools while blocking OV extensions', { timeout: 45_000 }, async (t) => {
   const f = await fixture(t, { isolation: true });
   await f.agent.start();
-  f.agent.deliver('exercise the installed tools', f.incoming.seq);
-  await f.agent.whenIdle();
+  f.agent.submit([{ text: 'exercise the installed tools', seq: f.incoming.seq }]);
+  await f.turnEnded;
   assert.deepEqual(f.failures, []);
   const names = f.requests[0].tools.map(({ function: tool }) => tool.name);
-  for (const name of ['read', 'bash', 'edit', 'write', 'configured_tool', 'packaged_tool', 'project_tool',
+  // Pi's shell tool is the platform's: PowerShell on Windows, bash elsewhere.
+  const shellTool = process.platform === 'win32' ? 'powershell' : 'bash';
+  for (const name of ['read', shellTool, 'edit', 'write', 'configured_tool', 'packaged_tool', 'project_tool',
     'project_configured_tool', 'project_packaged_tool', 'mcp__global_tools__ping', 'mcp__project_tools__ping']) {
     assert.ok(names.includes(name), `${name} is declared to the real model request`);
   }

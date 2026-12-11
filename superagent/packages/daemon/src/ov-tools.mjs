@@ -47,7 +47,14 @@ function ovError(code, message) {
 function toolError(error) {
   if (error?.code) return error;
   const status = error?.httpStatus;
-  if (status === 400 || status === 422) return ovError('openviking_invalid_input', 'OpenViking rejected the input');
+  if (error?.keywordsUnavailable) {
+    return ovError('openviking_keywords_unavailable',
+      'Keyword search is unavailable on this backend or index (HTTP 400). For semantic matches use openviking_find.');
+  }
+  if (status === 400 || status === 422) {
+    const reason = status === 422 ? 'request validation failed' : 'request rejected';
+    return ovError('openviking_invalid_input', `OpenViking ${reason} (HTTP ${status}${error.validation ? ', ' + error.validation : ''})`);
+  }
   if (status === 401) return ovError('openviking_unauthorized', 'OpenViking rejected the credentials');
   if (status === 403) return ovError('openviking_forbidden', 'OpenViking refused this action');
   if (status === 404) return ovError('openviking_not_found', 'Nothing is stored at that address');
@@ -68,6 +75,13 @@ export function normalizeOVUri(uri) {
     throw ovError('invalid_input', 'Not a plain viking:// address');
   }
   return `viking://${parts.join('/')}`;
+}
+
+// Whether a normalized uri names a file directly under a user root, in either
+// spelling: viking://~/SOUL.md or viking://user/<id>/SOUL.md.
+export function userRootFile(uri) {
+  const parts = String(uri).slice('viking://'.length).split('/');
+  return (parts[0] === '~' && parts.length === 2) || (parts[0] === 'user' && parts.length === 3);
 }
 
 // A target uri add_resource may not write into, or null when it may. A path
@@ -129,7 +143,7 @@ function formatHits(result) {
     }
   }
   if (hits.length === 0) return { text: 'No matching context found.', data: { hits: [], total: 0 } };
-  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''} ${Math.round(hit.score * 100)}%] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
+  const lines = hits.map((hit) => `- [${hit.type}${hit.person ? `, preferences of ${hit.person}` : ''}, ranking score=${hit.score}] ${hit.uri}\n    ${hit.abstract || '(no abstract)'}`);
   let text = `Found ${hits.length} item(s):\n\n${lines.join('\n')}\n\nUse openviking_read to expand a URI.`;
   if (text.length > FIND_TEXT_MAX_CHARS) {
     const note = '\n\n(Result truncated; narrow the query or lower the limit.)';
@@ -332,11 +346,15 @@ export class OVToolClient {
   }
 
   // One text file, written whole or appended to. A release that refuses
-  // `replace` or `append` on a missing file (404) gets `create`.
+  // `replace` or `append` on a missing file (404) gets `create`. It waits for
+  // the file to be indexed, except a file right at the user root (the soul,
+  // viking://~/SOUL.md): OV summarizes the whole root for it, which outlasts
+  // the request timeout, and the file is readable at once anyway.
   async write({ uri, content, mode = 'replace' } = {}) {
     const target = normalizeOVUri(uri);
     if (!['replace', 'append'].includes(mode)) throw ovError('invalid_input', 'mode must be replace or append');
-    const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait: true });
+    const wait = !userRootFile(target);
+    const send = (as) => this.conn().json('/api/v1/content/write', { uri: target, content: String(content ?? ''), mode: as, wait });
     try {
       await send(mode);
     } catch (error) {

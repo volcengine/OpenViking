@@ -179,7 +179,8 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
     const official = entryOf(models, 'deepseek-official');
     const account = entryOf(models, 'deepseek-account');
     assert.ok(official && account, `expected both built-in routes: ${JSON.stringify(models)}`);
-    assert.equal(official.name, 'DeepSeek');
+    // alpha.4 renamed the built-in display label; route IDs stay stable.
+    assert.match(official.name, /^DeepSeek(?: API)?$/);
     assert.equal(account.name, 'DeepSeek Account');
     // Without an API key the official route discovers nothing, and the account
     // route is not signed in: both are empty, which is what the daemon filters
@@ -416,7 +417,7 @@ describe('live dsh bridge v2 without a provider key', { skip: liveSkip }, () => 
 // Two settings states cannot be produced through the bridge, because producing
 // them is exactly what the bridge refuses: an overlay that shadows the
 // namespace, and an entry the operator disabled. Both are reached by writing
-// the patch DSH itself reads, which is the situation `ov-superagent dsh model repair`
+// the patch DSH itself reads, which is the situation `ovsa dsh model repair`
 // exists for. Each case owns its process, so a failed assertion cannot leave the
 // other case's child running.
 describe('live dsh settings states that need a hand-edited patch', { skip: liveSkip }, () => {

@@ -1,23 +1,25 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// /tasks: the owner's view of the workers scheduler's tasks, answered by the
-// Core without the model, like the other slash commands. Owner and direct chat
-// only: the list carries requests from every chat the agent is in.
+// Task queries answered by the Core. The owner sees all tasks in a direct chat;
+// a group sees its own tasks through the same cards, without callback controls.
 //
 //   /tasks              live tasks, the last few that ended, slots in use
 //   /tasks t12          one task: request, inputs, reports and their delivery
+//   /task t12           one task, also available in a group
 //   /tasks stop t12 …   stop it (and hand back what its worker never saw)
 //
 // The overview is also a card (Card JSON 2.0, a table per group of tasks),
 // sent where the connector takes cards (Lark); elsewhere, and should the card
-// be refused, the text goes. Both cards carry a refresh button that redraws
-// the card in place (daemon.mjs, handleSlashCommand).
+// be refused, the text goes. Direct-chat cards can refresh in place.
 
 import { formatBytes } from './task-dirs.mjs';
+import { TONE, cardText, commandCard, commandSummary, factLines, factStrip, heading, markdown, md, note } from './command-cards.mjs';
+import { isWorkerRuntime } from './worker-settings.mjs';
 
 const TASK_ID = /^t[0-9]{1,6}$/;
 const USAGE = '用法：/tasks 查看任务；/tasks <编号> 查看详情；/tasks stop <编号> [原因] 停止任务';
+const GROUP_USAGE = '用法：/tasks 查看本群任务；/task <编号> 查看本群任务详情；停止任务请在私聊里用。';
 const RECENT = 5;
 const LIVE_SHOWN = 20;
 
@@ -38,6 +40,33 @@ function since(ms, now) {
 function clock(ms) {
   const date = new Date(ms);
   return `${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+// When /tasks measures a task from: a round that reopened an ended task was
+// asked later than the task itself.
+function askedAt(task) {
+  return task.round_opened_at_ms ?? task.created_at_ms;
+}
+
+// How long a task has run: from when it was asked to when it ended, or to now
+// while it is still going. The wait for a worker slot is part of it: the task
+// record keeps no later start.
+function duration(task, now) {
+  return since(askedAt(task), task.ended_at_ms ?? now);
+}
+
+// The two moments duration() measures between, in one cell. A row is narrow:
+// the end's date is left out when it is the start's day, and the years show
+// only when the span crosses one.
+function ranBetween(task) {
+  const start = askedAt(task);
+  const end = task.ended_at_ms;
+  const years = Boolean(end) && new Date(start).getFullYear() !== new Date(end).getFullYear();
+  const moment = (ms) => (years ? `${new Date(ms).getFullYear()}-${clock(ms)}` : clock(ms));
+  if (!end) return `${moment(start)} → 进行中`;
+  const sameDay = new Date(start).toDateString() === new Date(end).toDateString();
+  const closing = moment(end);
+  return `${moment(start)} → ${sameDay ? closing.slice(6) : closing}`;
 }
 
 // When a card was drawn, to the second: a refresh shows it took.
@@ -84,9 +113,23 @@ function state(task, now) {
   return `${STATUS[task.status] ?? task.status} · ${elapsed(task, now)}`;
 }
 
+// A task that left the runtime it was asked onto, or one that could not serve.
+function moved(task) {
+  return `已从 ${task.movedFrom} 切到 ${task.runtime}`;
+}
+
 // What else marks a task in a list: more than one round, the task it follows.
 function extras(task) {
-  return [...(task.round > 1 ? [`${task.round} 次请求`] : []), ...(task.parent_id ? [`跟进 ${task.parent_id}`] : [])];
+  return [
+    ...(task.round > 1 ? [`${task.round} 次请求`] : []),
+    ...(task.parent_id ? [`跟进 ${task.parent_id}`] : []),
+    // What task_create asked its worker to run on, a runtime it had to leave,
+    // and what a worker's CLI refused of it.
+    ...(task.movedFrom ? [moved(task)] : task.asked_runtime ? [`指定 ${task.asked_runtime}`] : []),
+    ...(task.asked_model ? [`模型 ${task.asked_model}`] : []),
+    ...(task.asked_effort ? [`档位 ${task.asked_effort}`] : []),
+    ...(task.refused ?? []).map((entry) => `${entry.runtime} 不支持${entry.what === 'model' ? '模型' : '档位'} ${entry.value}`),
+  ];
 }
 
 // What became of its latest result, for a task that has one to show.
@@ -124,10 +167,10 @@ export function taskStatusLine(tasks) {
 
 // The questions nobody answered for days, in one line at the end: still
 // waiting, but out of the router's task hints.
-function dormantLines(lines, dormant, days, now) {
+function dormantLines(lines, dormant, days, now, { publicView = false } = {}) {
   if (dormant.length === 0) return;
   const shown = dormant.slice(0, LIVE_SHOWN).map((task) => `${task.id} 等 ${task.requester_name ?? '请求人'} ${since(task.updated_at_ms, now)}`);
-  lines.push('', `久未回复（${days} 天以上无动静，router 的任务提示里不再出现；/tasks stop <编号> 可关闭）`,
+  lines.push('', `久未回复（${days} 天以上无动静${publicView ? '' : '，router 的任务提示里不再出现；/tasks stop <编号> 可关闭'}）`,
     `${shown.join('、')}${dormant.length > LIVE_SHOWN ? ` 等 ${dormant.length} 个` : ''}`);
 }
 
@@ -158,13 +201,13 @@ function overviewParts(view) {
   };
 }
 
-function overviewText(view, now) {
+function overviewText(view, now, { publicView = false } = {}) {
   const parts = overviewParts(view);
-  const lines = [`后台任务：${parts.counts.map(([label, n]) => `${label} ${n}`).join(' · ')} · ${parts.slots}`];
+  const lines = [`${publicView ? '本群的' : ''}后台任务：${parts.counts.map(([label, n]) => `${label} ${n}`).join(' · ')} · ${parts.slots}`];
   if (parts.disk) lines.push(parts.disk);
   for (const [title, tasks] of parts.sections) section(lines, title, tasks, now);
-  dormantLines(lines, parts.dormant, view.dormantDays, now);
-  lines.push('', USAGE);
+  dormantLines(lines, parts.dormant, view.dormantDays, now, { publicView });
+  lines.push('', publicView ? GROUP_USAGE : USAGE);
   return lines.join('\n');
 }
 
@@ -197,62 +240,42 @@ function controls(fill, button) {
 // A task's status as a coloured tag.
 const TAG = {
   running: ['运行中', 'blue'], queued: ['排队', 'wathet'], waiting: ['等待回复', 'orange'], done: ['完成', 'green'],
-  blocked: ['受阻', 'red'], failed: ['失败', 'carmine'], dropped: ['无需处理', 'violet'], stopped: ['已停止', 'violet'],
+  blocked: ['受阻', 'red'], failed: ['失败', 'carmine'], dropped: ['无需处理', 'neutral'], stopped: ['已停止', 'neutral'],
 };
-// A table cell is narrow: the delivery states in a few characters.
+// The delivery states in a few characters, for a line of small print.
 const CELL_DELIVERY = { ...DELIVERY, silent: '未发', offered: '待转发' };
-const COLUMNS = {
-  id: { name: 'id', display_name: '编号', data_type: 'text', width: '80px' },
-  status: { name: 'status', display_name: '状态', data_type: 'options', width: '100px' },
-  elapsed: { name: 'elapsed', display_name: '时长', data_type: 'text' },
-  title: { name: 'title', display_name: '任务', data_type: 'text', width: '240px' },
-  requester: { name: 'requester', display_name: '请求人', data_type: 'text' },
-  where: { name: 'where', display_name: '位置', data_type: 'text' },
-  result: { name: 'result', display_name: '结果', data_type: 'text' },
-};
-
-// Lark refuses a bot message with an email address in it (code 230028): a
-// card shows every @ of what people wrote as a full-width ＠.
-function cardText(value) {
-  return String(value ?? '').replace(/@/g, '＠');
-}
 
 function plain(content, style = {}) {
   return { tag: 'plain_text', content: cardText(content), ...style };
 }
 
-// One group of tasks as a table, paged by Lark ten rows at a time. A task at
-// work has no result yet: its group has no such column.
-function table(tasks, now, { result }) {
-  const keys = ['id', 'status', 'elapsed', 'title', 'requester', 'where', ...(result ? ['result'] : [])];
-  return {
-    tag: 'table', page_size: 10, row_height: 'low', freeze_first_column: true,
-    header_style: { background_style: 'grey', bold: true },
-    columns: keys.map((key) => COLUMNS[key]),
-    rows: tasks.slice(0, LIVE_SHOWN).map((task) => {
-      const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
-      const more = extras(task);
-      return {
-        id: task.id,
-        status: [{ text: label, color }],
-        elapsed: elapsed(task, now),
-        title: cardText(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`),
-        requester: cardText(task.requester_name ?? '未知'),
-        where: cardText(where(task)),
-        ...(result ? { result: delivered(task, CELL_DELIVERY) } : {}),
-      };
-    }),
-  };
+// One group of tasks as a table without a header row, a task a line: its id,
+// its status, then the title over when it ran, who asked and where in small
+// print, and how long it took at the end. A task at work has no result yet.
+function taskRows(tasks, now, { result }) {
+  const cell = (width, content, extra = {}) => ({ tag: 'column', width, ...extra, elements: [{ tag: 'markdown', content }] });
+  return tasks.slice(0, LIVE_SHOWN).map((task) => {
+    const [label, color] = TAG[task.status] ?? [task.status, 'wathet'];
+    const more = extras(task);
+    const title = md(`${oneLine(task.title, 120)}${more.length ? `（${more.join(' · ')}）` : ''}`);
+    const detail = md([ranBetween(task), task.requester_name ?? '未知', where(task),
+      ...(result ? [delivered(task, CELL_DELIVERY)] : [])].filter(Boolean).join(' · '));
+    return { tag: 'column_set', flex_mode: 'none', horizontal_spacing: '8px', columns: [
+      cell('32px', `**${task.id}**`),
+      cell('64px', `<text_tag color='${color}'>${label}</text_tag>`),
+      cell('weighted', `${title}\n<font color='grey'>${detail}</font>`, { weight: 1 }),
+      cell('auto', `<font color='grey'>${duration(task, now)}</font>`),
+    ] };
+  });
 }
 
-function overviewCard(view, now) {
+function overviewCard(view, now, { publicView = false } = {}) {
   const parts = overviewParts(view);
   const grey = { text_size: 'notation', text_color: 'grey' };
-  const elements = [{ tag: 'markdown', content: parts.counts.map(([label, n]) => `${label} **${n}**`).join(' · ') }];
-  if (parts.disk) elements.push({ tag: 'div', text: plain(parts.disk, grey) });
+  const elements = [factStrip(parts.counts.map(([label, n]) => [label, String(n)]))];
   for (const [title, tasks] of parts.sections) {
     if (tasks.length === 0) continue;
-    elements.push({ tag: 'markdown', content: `**${title}**` }, table(tasks, now, { result: title !== '进行中' }));
+    elements.push(heading(title), ...taskRows(tasks, now, { result: title !== '进行中' }));
     if (tasks.length > LIVE_SHOWN) elements.push({ tag: 'div', text: plain(`…另有 ${tasks.length - LIVE_SHOWN} 个`, grey) });
   }
   if (parts.dormant.length) {
@@ -262,26 +285,25 @@ function overviewCard(view, now) {
   }
   // Choosing a task sends its card, as /tasks <id> would (commands.mjs,
   // commandCandidate): every task the card lists, the dormant ones too.
-  const listed = [...parts.sections.flatMap(([, tasks]) => tasks.slice(0, LIVE_SHOWN)), ...parts.dormant.slice(0, LIVE_SHOWN)];
-  const refresh = refreshButton('');
-  elements.push(listed.length ? controls({
-    tag: 'select_static', placeholder: plain('查看任务详情…'), width: 'fill',
-    options: listed.map((task) => ({ text: plain(`${task.id}「${oneLine(task.title, 30)}」`), value: task.id })),
-    behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks' } }],
-  }, refresh) : refresh);
-  elements.push({ tag: 'div', text: plain(`${drawnAt(now)} · /tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务`, grey) });
-  return {
-    schema: '2.0', config: { update_multi: true },
-    header: { template: 'blue', title: plain('后台任务'), subtitle: plain(parts.slots) },
-    body: { elements },
-  };
+  if (!publicView) {
+    const listed = [...parts.sections.flatMap(([, tasks]) => tasks.slice(0, LIVE_SHOWN)), ...parts.dormant.slice(0, LIVE_SHOWN)];
+    const refresh = refreshButton('');
+    elements.push(listed.length ? controls({
+      tag: 'select_static', placeholder: plain('查看任务详情…'), width: 'fill',
+      options: listed.map((task) => ({ text: plain(`${task.id}「${oneLine(task.title, 30)}」`), value: task.id })),
+      behaviors: [{ type: 'callback', value: { [CARD_COMMAND]: '/tasks' } }],
+    }, refresh) : refresh);
+  }
+  elements.push({ tag: 'div', text: plain([drawnAt(now), parts.slots, ...(parts.disk ? [parts.disk] : []),
+    publicView ? '/task <编号> 查看本群任务详情' : '/tasks <编号> 查看详情 · /tasks stop <编号> [原因] 停止任务'].join(' · '), grey) });
+  return commandCard({ title: `${publicView ? '本群的' : ''}后台任务`, elements, update: true });
 }
 
 // ---- one task as a card ------------------------------------------------------
 
-const HEADER = { running: 'blue', queued: 'wathet', waiting: 'orange', done: 'green', blocked: 'red', failed: 'carmine', dropped: 'violet', stopped: 'violet' };
-const REPORT_TAG = { done: ['完成', 'green'], needs_user: ['提问', 'orange'], blocked: ['受阻', 'red'], dropped: ['无需处理', 'violet'], failed: ['失败', 'carmine'] };
-const INPUT_TAG = { 追加: 'blue', 已退回: 'violet', 背景: 'wathet', 备注: 'green' };
+const HEADER = { waiting: TONE.attention, done: TONE.done, blocked: TONE.failed, failed: TONE.failed, stopped: TONE.stopped };
+const REPORT_TAG = { done: ['完成', 'green'], needs_user: ['提问', 'orange'], blocked: ['受阻', 'red'], dropped: ['无需处理', 'neutral'], failed: ['失败', 'carmine'] };
+const INPUT_TAG = { 追加: 'blue', 已退回: 'neutral', 背景: 'wathet', 备注: 'green' };
 
 // A detail table: its text wraps in the cell (up to a few lines), so a request
 // or a result can be read without opening it.
@@ -294,20 +316,15 @@ function detailTable(columns, rows) {
   };
 }
 
-function detailCard(task, parts, now, { live }) {
+function detailCard(task, parts, now, { live, publicView = false }) {
+  // Who asked, where and when on the strip; what only some tasks have, a line each.
   const facts = [
-    ['状态', parts.state],
-    ['请求人', task.requester_name ?? '未知'],
-    ['位置', where(task)],
-    ['创建于', clock(task.created_at_ms)],
     ...(task.parent_id ? [['跟进自', task.parent_id]] : []),
     ...(parts.children ? [['后续任务', parts.children]] : []),
     ...(parts.runtime ? [['Runtime', parts.runtime]] : []),
-    ...(task.note ? [['router 备注', oneLine(task.note, 400)]] : []),
+    ...(task.note ? [['Router 备注', oneLine(task.note, 400)]] : []),
     ...(parts.artifacts.length ? [['产出', parts.artifacts.join('、')]] : []),
     ...(task.lastError ? [['最近一次失败', `${clock(task.lastError.occurred_at_ms)} ${oneLine(task.lastError.summary, 400)}`]] : []),
-    ['worker 运行次数', String(task.turns)],
-    ['目录', parts.dir],
   ];
   // Round 1 is the request the task was created with; the rest reopened it.
   const first = task.rounds.find((round) => round.round === 1);
@@ -317,20 +334,23 @@ function detailCard(task, parts, now, { live }) {
     ...parts.rounds.map((round) => ({ round: `第 ${round.round} 次`, at: clock(round.at), requester: round.requester, text: round.text, outcome: round.outcome })),
   ].slice(-10);
   const elements = [
-    detailTable([['key', '项目', '110px'], ['value', '内容']], facts.map(([key, value]) => ({ key, value: cardText(oneLine(value, 600)) }))),
-    { tag: 'markdown', content: '**请求**' },
-    detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['requester', '请求人'], ['text', '内容', '320px'], ['outcome', '结果']],
-      rounds.map((round) => ({ ...round, requester: cardText(round.requester), text: cardText(oneLine(round.text, 600)) }))),
+    factStrip([['请求人', task.requester_name ?? '未知'], ['位置', where(task)], ['创建于', clock(task.created_at_ms)]]),
+    ...(task.dormant ? [note(DORMANT_NOTE.replace(/^（|）$/g, ''))] : []),
+    ...(facts.length ? [factLines(facts.map(([key, value]) => [key, oneLine(value, 600)]))] : []),
+    heading('请求'),
+    // One request reads as text; the table is for a task asked more than once.
+    rounds.length === 1 ? { tag: 'div', text: plain(oneLine(rounds[0].text, 600)) }
+      : detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['requester', '请求人'], ['text', '内容', '320px'], ['outcome', '结果']],
+        rounds.map((round) => ({ ...round, requester: cardText(round.requester), text: cardText(oneLine(round.text, 600)) }))),
   ];
-  const note = (text) => ({ tag: 'div', text: plain(text, { text_size: 'notation', text_color: 'grey' }) });
   if (parts.followUps.length) {
-    elements.push({ tag: 'markdown', content: `**${FOLLOW_UPS}（${parts.followUps.length}）**` }, note(FOLLOW_UPS_NOTE),
+    elements.push(heading(`追加与上下文（${parts.followUps.length}）`),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['tag', '类型', '100px', 'options'], ['text', '内容', '320px'], ['read', 'worker']],
         parts.followUps.slice(-10).map((input) => ({ round: `第 ${input.round} 轮`, at: clock(input.at),
           tag: [{ text: input.tag, color: INPUT_TAG[input.tag] ?? 'blue' }], text: cardText(oneLine(input.text, 600)), read: READ(input.read) }))));
   }
   if (parts.reports.length) {
-    elements.push({ tag: 'markdown', content: '**结果**' }, note(REPORTS_NOTE),
+    elements.push(heading('结果'),
       detailTable([['round', '轮次', '80px'], ['at', '时间', '110px'], ['state', '类型', '100px', 'options'], ['delivery', '投递'], ['text', '内容', '320px']],
         parts.reports.slice(-5).map((report) => {
           const [label, color] = REPORT_TAG[report.state] ?? [STATE[report.state] ?? report.state, 'blue'];
@@ -339,24 +359,23 @@ function detailCard(task, parts, now, { live }) {
         })));
   }
   if (parts.handovers.length) {
-    elements.push({ tag: 'markdown', content: '**Runtime 交接**' },
+    elements.push(heading('Runtime 交接'),
       detailTable([['at', '时间', '110px'], ['round', '轮次', '80px'], ['move', '交接'], ['reason', '原因']],
         parts.handovers.slice(-5).map((handover) => ({ at: clock(handover.at), round: `第 ${handover.round} 轮`, move: `${handover.from} → ${handover.to}`,
           reason: `${handover.reason}${handover.pending ? '；新 worker 还没完成一次运行' : ''}` }))));
   }
-  elements.push(controls(note(`${drawnAt(now)} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`),
-    refreshButton(task.id)));
-  return {
-    schema: '2.0', config: { update_multi: true },
-    header: { template: HEADER[task.status] ?? 'blue', title: plain(`${task.id}「${oneLine(task.title, 80)}」`), subtitle: plain(state(task, now)) },
-    body: { elements },
-  };
+  const small = `${drawnAt(now)} · worker 运行 ${task.turns} 次 · 目录 ${parts.dir}`;
+  elements.push(publicView ? note(`${small} · /tasks 查看本群任务`)
+    : controls(note(`${small} · ${live ? `/tasks stop ${task.id} [原因] 停止任务 · ` : ''}/tasks 查看全部任务`), refreshButton(task.id)));
+  return commandCard({ title: cardText(`${task.id}「${oneLine(task.title, 80)}」`), subtitle: cardText(state(task, now)),
+    template: HEADER[task.status] ?? TONE.neutral, elements, update: true });
 }
 
-function overview(tasks, now) {
-  const view = tasks.overview({ recent: RECENT });
-  if (view.total === 0) return { ok: true, text: `还没有后台任务。\n${USAGE}` };
-  return { ok: true, text: overviewText(view, now), card: overviewCard(view, now) };
+function overview(tasks, now, { chatId = null } = {}) {
+  const view = tasks.overview({ recent: RECENT, chatId });
+  const publicView = chatId !== null;
+  if (view.total === 0 && !publicView) return { ok: true, text: `还没有后台任务。\n${USAGE}` };
+  return { ok: true, text: overviewText(view, now, { publicView }), card: overviewCard(view, now, { publicView }) };
 }
 
 const FOLLOW_UPS = '用户追加消息与额外上下文';
@@ -400,7 +419,7 @@ function detailParts(task, now) {
       reason: HANDOVER_REASON[handover.reason] ?? handover.reason, pending: !handover.taken_at_ms,
     })),
     children: task.children.map((child) => `${child.id}（${STATUS[child.status] ?? child.status}）`).join('、'),
-    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}` : '',
+    runtime: task.runtime ? `${task.runtime}${task.model ? ` · 模型 ${task.model}` : ''}${task.effort ? ` · 档位 ${task.effort}` : ''}${task.movedFrom ? `（${moved(task)}）` : ''}` : '',
     artifacts: JSON.parse(task.artifacts_json || '[]').slice(0, 5),
     dir: `${task.workdir}${task.dir?.removed_at_ms ? '（已清理）' : task.dir?.pruned_at_ms ? '（依赖目录已清理）' : ''}`,
   };
@@ -443,19 +462,77 @@ function detailText(task, parts) {
   return lines.join('\n');
 }
 
-function detail(tasks, taskId, now) {
+function detail(tasks, taskId, now, { chatId = null } = {}) {
+  if (chatId && tasks.get(taskId)?.origin_chat !== chatId) return { ok: false, text: `本群没有任务 ${taskId}。` };
   const task = tasks.detail(taskId);
   if (!task) return { ok: false, text: `没有任务 ${taskId}。\n${USAGE}` };
   const parts = detailParts(task, now);
-  return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task) }) };
+  return { ok: true, text: detailText(task, parts), card: detailCard(task, parts, now, { live: tasks.isLive(task), publicView: chatId !== null }) };
 }
 
-export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now() }) {
+export function executeWorkerCommand(command, { event, connectors, tasks, settings }) {
+  if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors.isOwner(event)) {
+    return { ok: false, text: '仅限已绑定的 owner 在私聊中使用 /worker。' };
+  }
+  if (command.arg) return { ok: false, text: '用 /worker 查看概览，或用 /runtime 修改设置。' };
+  if (!tasks || !settings) {
+    return { ok: true, text: '这个实例没有启用 workers 调度。',
+      card: commandSummary('Worker 概览', [['调度', '未启用 workers']]) };
+  }
+
+  const { live, slots } = tasks.overview({ recent: 0 });
+  const preferred = settings.preferred();
+  const effective = settings.forNewWork();
+  const fallback = settings.fallback();
+  const supported = isWorkerRuntime(effective);
+  const model = supported ? settings.modelFor(effective) : null;
+  const paused = settings.unavailable(preferred);
+  const preference = settings.configuredRuntime() ? preferred : `跟随 Router（${preferred ?? '—'}）`;
+  const routing = [
+    ['新任务 Runtime', effective === preferred ? preference : effective ?? '—'],
+    ...(effective !== preferred ? [['首选 Runtime', preference]] : []),
+    ['备选 Runtime', fallback ?? '未设置'],
+    ['模型', supported ? model.model ?? 'CLI 默认' : '—'],
+    ['推理档位', supported ? model.effort ?? 'CLI 默认' : '—'],
+    // agents[].taskWorkerChoice (setup's 其他设置): whether the router may ask
+    // a task's own.
+    ['按任务指定模型', settings.taskChoice?.() ? '开：router 可为单个任务指定 Runtime、模型和档位' : '关（ovsa setup 的其他设置里可开）'],
+  ];
+  const counts = [
+    ['常规槽位', `${slots.used} / ${slots.of}`],
+    ['跟进预留', `${slots.reserved} / ${slots.reservedOf}`],
+    ...liveCounts(live),
+  ];
+  const warning = !supported ? '请用 /runtime 为 Worker 选择可用的 Runtime。'
+    : paused ? (effective === preferred ? '首选 Runtime 暂停接单，目前没有可用备选。' : '首选 Runtime 暂停接单，新任务优先使用备选。') : '';
+  const footer = '/tasks 查看任务 · /runtime 修改配置';
+  return {
+    ok: true,
+    text: ['Worker 概览', ...[...routing, ...counts].map(([key, value]) => `${key}：${value}`), warning, footer].filter(Boolean).join('\n'),
+    card: commandCard({ title: 'Worker 概览', template: warning ? TONE.attention : TONE.neutral, elements: [
+      ...(warning ? [markdown(`<font color='orange'>${warning}</font>`)] : []),
+      factStrip(counts.slice(0, 2)),
+      markdown(counts.slice(2).map(([label, n]) => `${label} **${n}**`).join(' · ')),
+      heading('新任务配置'), factLines(routing), note(footer),
+    ] }),
+  };
+}
+
+export function executeTasksCommand(command, { event, connectors, tasks, now = Date.now(), publicView = false }) {
+  const arg = String(command.arg ?? '').trim();
+  if (publicView) {
+    if (event?.chatType !== 'group' || !event.chatId) return { ok: false, text: GROUP_USAGE };
+    if (!tasks) return { ok: true, text: '这个实例没有启用后台任务。' };
+    if (command.name === 'task' && TASK_ID.test(arg.toLowerCase())) return detail(tasks, arg.toLowerCase(), now, { chatId: event.chatId });
+    if (command.name === 'tasks' && !arg) return overview(tasks, now, { chatId: event.chatId });
+    return { ok: false, text: GROUP_USAGE };
+  }
   if (event?.chatType !== 'p2p' || event.senderType !== 'user' || !connectors?.isOwner?.(event)) {
     return { ok: false, text: '仅限已绑定的 owner 在与机器人的私聊中使用 /tasks。' };
   }
   if (!tasks) return { ok: false, text: '这个实例没有启用 workers 调度（agents[].scheduler = "workers"），没有后台任务。' };
-  const [verb = '', ...rest] = String(command.arg ?? '').trim().split(/\s+/).filter(Boolean);
+  if (command.name === 'task') return TASK_ID.test(arg.toLowerCase()) ? detail(tasks, arg.toLowerCase(), now) : { ok: false, text: '用法：/task <编号> 查看任务详情' };
+  const [verb = '', ...rest] = arg.split(/\s+/).filter(Boolean);
   if (!verb) return overview(tasks, now);
   if (TASK_ID.test(verb.toLowerCase()) && rest.length === 0) return detail(tasks, verb.toLowerCase(), now);
   if (verb.toLowerCase() === 'stop' && TASK_ID.test(String(rest[0] ?? '').toLowerCase())) {
@@ -467,7 +544,10 @@ export function executeTasksCommand(command, { event, connectors, tasks, now = D
     }
     const reason = rest.slice(1).join(' ');
     tasks.stop(taskId, `owner /tasks stop${reason ? `: ${reason}` : ''}`);
-    return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。` };
+    return { ok: true, text: `已停止 ${taskId}「${oneLine(task.title, 40)}」。请求人不会自动收到通知；它的 worker 还没读到的追加已交回 router 处理。`,
+      card: commandSummary(`已停止 ${taskId}`, [], {
+        template: TONE.stopped, detail: cardText(oneLine(task.title, 80)), footer: '请求人不会自动收到通知。未读的追加消息已交回 Router。',
+      }) };
   }
   return { ok: false, text: USAGE };
 }

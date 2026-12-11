@@ -206,7 +206,8 @@ describe('daemon with a failing Connector (mock env)', { concurrency: false }, (
   });
 
   it('restarts only the Lark Connector when its subscription drops', async () => {
-    const env = await startMockEnv({ config: { connectorRestartDelaysMs: [100], connectorStableAfterMs: 100 } });
+    // The model decides on each input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' }, config: { connectorRestartDelaysMs: [100], connectorStableAfterMs: 100 } });
     try {
       env.receive(textMessage({ messageId: 'om-before-drop', text: '第一条' }));
       await env.waitForCodexInput(/om-before-drop/);

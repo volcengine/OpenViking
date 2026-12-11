@@ -16,6 +16,7 @@ import { MeetingNoteSync } from '../meeting/note-sync.mjs';
 import { getConnectorManifest } from './catalog.mjs';
 import { normalizeLarkEvent } from './lark-events.mjs';
 import { isDocCommentEvent, parseCommentNotice } from '../lark-doc-comments.mjs';
+import { LarkSenderNames } from '../lark-sender-names.mjs';
 import { invokeOperation } from './operations.mjs';
 import {
   parseProtocolLine,
@@ -89,6 +90,10 @@ let stopping = false;
 let inputBuffer = '';
 // Comment events of one comment thread, written in arrival order.
 const commentWrites = new Map();
+// Lark events, each message named by its sender before it goes out, in
+// arrival order per chat (lark-sender-names.mjs).
+const larkEvents = connectorId === 'lark'
+  ? new LarkSenderNames({ read: (ids) => client.messageSenderNames(ids), write, logger }) : null;
 
 // A document comment carries ids only. The Lark client reads it first (in
 // parallel with others), then it is written after the earlier ones of the
@@ -108,7 +113,7 @@ async function handleRequest(message) {
   try {
     let result;
     if (message.operation === 'spec') {
-      result = { manifest };
+      result = { manifest: await (client.describeManifest?.(manifest) ?? manifest) };
     } else if (message.operation === 'check') {
       result = await client.preflight();
       checked = true;
@@ -120,7 +125,8 @@ async function handleRequest(message) {
         try {
           const raw = JSON.parse(line);
           if (connectorId === 'lark' && isDocCommentEvent(raw)) emitDocComment(raw);
-          else write(connectorId === 'lark' ? normalizeLarkEvent(raw) : parseProtocolLine(line));
+          else if (larkEvents) larkEvents.emit(normalizeLarkEvent(raw));
+          else write(parseProtocolLine(line));
         } catch (error) {
           logger.warn('connector_event_rejected', { error: safeError(error) });
         }
@@ -148,12 +154,14 @@ async function handleRequest(message) {
       await notes?.stop();
       if (typeof client.stopSubscription === 'function') await client.stopSubscription();
       else await client.stop();
+      await larkEvents?.drain();
       started = false;
       result = { paused: true };
     } else if (message.operation === 'stop') {
       stopping = true;
       await notes?.stop();
       await client.stop();
+      await larkEvents?.drain();
       await registry.stopAll(2_000);
       result = { stopped: true };
       write(resultMessage(message.id, result));
@@ -197,6 +205,7 @@ async function shutdown(signal) {
   logger.info('connector_worker_stopping', { signal });
   try { await notes?.stop(); } catch {}
   try { await client.stop(); } catch {}
+  try { await larkEvents?.drain(); } catch {}
   try { await registry.stopAll(2_000); } catch {}
   process.exit(0);
 }

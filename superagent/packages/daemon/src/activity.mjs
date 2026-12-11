@@ -7,6 +7,7 @@ const DEFINITIONS = Object.freeze({
   'message.received': { category: 'message', severity: 'info', priority: 55, title: '收到消息' },
   'message.duplicate': { category: 'message', severity: 'info', priority: 5, title: '重复事件' },
   'message.ignored': { category: 'message', severity: 'info', priority: 20, title: '规则忽略' },
+  'listen.judged': { category: 'message', severity: 'info', priority: 35, title: '判断群消息是否叫醒' },
   'agent.turn_started': { category: 'agent', severity: 'info', priority: 60, title: '开始一轮' },
   'agent.turn_completed': { category: 'agent', severity: 'info', priority: 62, title: '完成一轮' },
   'agent.steered': { category: 'agent', severity: 'info', priority: 58, title: '中途追加' },
@@ -20,10 +21,12 @@ const DEFINITIONS = Object.freeze({
   'agent.turn_recovered': { category: 'agent', severity: 'warn', priority: 70, title: '恢复一轮' },
   'agent.fallback': { category: 'agent', severity: 'warn', priority: 80, title: '切换运行时' },
   'agent.session_rotated': { category: 'agent', severity: 'info', priority: 12, title: '会话上下文已更新' },
+  'agent.failure_after_decision': { category: 'agent', severity: 'warn', priority: 68, title: '决策后运行异常' },
   'agent.failure_notice': { category: 'agent', severity: 'warn', priority: 88, title: '已通知本轮失败' },
   'agent.interaction_declined': { category: 'agent', severity: 'warn', priority: 72, title: '已拒绝交互请求' },
   'agent.decision_missing': { category: 'agent', severity: 'warn', priority: 78, title: '本轮未表态' },
   'agent.loop_stopped': { category: 'agent', severity: 'warn', priority: 82, title: '已中止原地打转的一轮' },
+  'memory.attached': { category: 'agent', severity: 'info', priority: 30, title: '附上记忆' },
   'inbox.notified': { category: 'agent', severity: 'info', priority: 40, title: '提醒有输入等待' },
   'inbox.delivered': { category: 'agent', severity: 'info', priority: 44, title: '等待的输入交给模型' },
   'task.created': { category: 'agent', severity: 'info', priority: 56, title: '交给 worker 的任务' },
@@ -43,6 +46,7 @@ const DEFINITIONS = Object.freeze({
   'system.preflight_ok': { category: 'system', severity: 'success', priority: 25, title: '命令行检查通过' },
   'system.subscriber_started': { category: 'system', severity: 'success', priority: 30, title: '飞书监听已启动' },
   'system.ready': { category: 'system', severity: 'success', priority: 40, title: '守护进程就绪' },
+  'system.owner_notice': { category: 'system', severity: 'info', priority: 45, title: '已通知 owner' },
   'system.event_dropped': { category: 'system', severity: 'warn', priority: 65, title: '事件未处理' },
   'system.persist_failed': { category: 'system', severity: 'error', priority: 100, title: '事件落库失败' },
   'system.connector_failed': { category: 'system', severity: 'error', priority: 100, title: 'Connector 不可用' },
@@ -73,10 +77,12 @@ export function cleanActivityText(value, limit = 4000) {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
+export const ACTIVITY_METADATA_TEXT_LIMIT = 4000;
+
 function cleanMetadataValue(value, depth = 0) {
   if (value === null || value === undefined) return value ?? null;
   if (depth >= 4) return '[TRUNCATED]';
-  if (typeof value === 'string') return cleanActivityText(value, 4000);
+  if (typeof value === 'string') return cleanActivityText(value, ACTIVITY_METADATA_TEXT_LIMIT);
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value === 'boolean') return value;
   if (typeof value === 'bigint') return Number(value);
@@ -118,6 +124,7 @@ export function reasonLabel(reason) {
     unsupported_message_type: '暂不支持的消息类型',
     empty_content: '消息没有可处理的正文',
     stale_event: '消息到达时已经过旧',
+    late_delivery: '飞书补投的离线期间消息，只记录不回复',
     slash_command: '本机命令',
   };
   return labels[reason] ?? cleanActivityText(reason || '未说明原因', 120);

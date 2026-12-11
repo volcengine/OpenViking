@@ -112,6 +112,29 @@ it('rejects traversal, URLs, escaped symlinks, directories, oversized files, and
   assert.equal(f.calls.length, 0);
 });
 
+it('sends an existing sticker by file_key once, and refuses malformed or mixed sticker bodies', async (t) => {
+  const f = fixture(t);
+  for (const sticker of ['img_v3_notasticker', 'file_v3_notasticker', 'v2_sho', 'v2_has space1234']) {
+    await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent, sticker }));
+  }
+  await assert.rejects(() => f.call('send_message', { chat_id: chatId, decision_id: decisionEvent,
+    markdown: 'hi', sticker: 'v2_sticker12345678' }), /exactly one of/);
+  assert.equal(f.calls.length, 0);
+  const input = { message_id: decisionId, decision_id: decisionEvent, reply_in_thread: true, sticker: 'v2_sticker12345678' };
+  const result = await f.call('reply_message', input);
+  assert.equal(result.data.message_id, remoteId);
+  const args = f.calls[0].args;
+  assert.deepEqual(args.slice(args.indexOf('api'), args.indexOf('api') + 3), ['api', 'POST', `/open-apis/im/v1/messages/${decisionId}/reply`]);
+  const body = JSON.parse(args[args.indexOf('--data') + 1]);
+  assert.deepEqual({ ...body, uuid: typeof body.uuid }, { msg_type: 'sticker', content: JSON.stringify({ file_key: 'v2_sticker12345678' }),
+    reply_in_thread: true, uuid: 'string' });
+  assert.equal((await f.call('reply_message', input)).data.duplicate, true);
+  assert.equal(f.calls.length, 1);
+  await f.call('reply_message', { ...input, sticker: 'v3_0013b_sticker12345678' });
+  const v3 = f.calls[1].args;
+  assert.equal(JSON.parse(v3[v3.indexOf('--data') + 1]).content, JSON.stringify({ file_key: 'v3_0013b_sticker12345678' }));
+});
+
 it('supports existing file keys, dry runs, and cleanup after an uncertain upload/send', async (t) => {
   const f = fixture(t, { run: () => { throw new Error('network lost'); } });
   f.service.config.dryRun = true;
@@ -153,7 +176,7 @@ it('sends a choice card and feeds a click to the agent with durable routing and 
   harness.handleConnectorEvent(normalizeLarkEvent(callback()));
   await harness.ingressBarrier;
   assert.equal(input.length, 1);
-  assert.match(input[0].text, /msg=ca_/);
+  assert.match(input[0].text, /message_id=ca_/);
   assert.match(input[0].text, new RegExp(`card=${remoteId}`));
   assert.match(input[0].text, /reply_to=me/);
   assert.match(input[0].text, /"key":"full"/);
@@ -302,8 +325,8 @@ const UNIVERSAL = new Error('lark-cli update answered card failed: { "code": 230
 
 function cardEdits(outcomes) {
   const calls = [];
-  return { calls, connectors: { async updateCard(messageId, card) {
-    calls.push({ messageId, card });
+  return { calls, connectors: { async updateCard(messageId, card, ...rest) {
+    calls.push({ messageId, card, rest });
     const outcome = outcomes[calls.length - 1];
     if (outcome) throw outcome;
     return { ok: true };
@@ -323,6 +346,19 @@ it('edits a card again while a click on it keeps it busy, up to four tries', asy
   const old = cardEdits([new Error('message too old to edit')]);
   await assert.rejects(editCard(old.connectors, 'om_locked1234567', card, { waitMs: 0 }), /too old/);
   assert.equal(old.calls.length, 1, 'any other refusal is final');
+});
+
+it('passes the header icon to the connector as the third argument, on every try, and only when one is named', async () => {
+  const card = { elements: [] };
+  const iconed = cardEdits([LOCKED]);
+  assert.deepEqual(await editCard(iconed.connectors, 'om_locked1234567', card, { waitMs: 0, headerIcon: 'ov-logo' }), { tries: 2, superseded: false });
+  assert.deepEqual(iconed.calls, [
+    { messageId: 'om_locked1234567', card, rest: ['ov-logo'] },
+    { messageId: 'om_locked1234567', card, rest: ['ov-logo'] },
+  ]);
+  const plain = cardEdits([]);
+  await editCard(plain.connectors, 'om_locked1234567', card, { waitMs: 0 });
+  assert.deepEqual(plain.calls, [{ messageId: 'om_locked1234567', card, rest: [] }]);
 });
 
 it('stops waiting out the lock when a newer edit of the card is coming', async () => {

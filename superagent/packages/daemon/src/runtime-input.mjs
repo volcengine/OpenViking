@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { lookupMemberName, sanitizeMemberName } from './roster.mjs';
+import { normalizeEvent } from './event.mjs';
 
 // Runtime-neutral authenticated envelope shared by every adapter. Untrusted
 // content stays on one physical line so it cannot forge metadata.
@@ -47,22 +48,13 @@ export function formatEventLine(event) {
     ...(event.connectorInstance !== event.source ? [`instance=${metadataTag(event.connectorInstance)}`] : []),
     `kind=${metadataTag(event.kind)}`,
     // A non-chat event that can be answered (a mail) carries its reply target.
-    ...(event.messageId ? [`msg=${metadataTag(event.messageId)}`] : []),
+    ...(event.messageId ? [`message_id=${metadataTag(event.messageId)}`] : []),
     `event=${metadataTag(event.eventId)}`,
     `subject=${metadataTag(event.subject.type)}:${metadataTag(event.subject.id)}`,
     `time=${isoMinute(event.createTimeMs)}`,
     ...(event.actor ? [`actor=${metadataTag(event.actor.type)}:${metadataTag(event.actor.id)}`] : []),
   ];
   return `[${fields.join(' ')}] ${oneLine(eventContent(event))}`;
-}
-
-// A transport's next prompt body: the one-shot daemon notice AgentRuntime left
-// on it (RuntimeAdapter.setTurnNotice), then the input lines. Taking it clears
-// it, so it is shown once.
-export function withTurnNotice(agent, text) {
-  const notice = agent.turnNotice;
-  agent.turnNotice = null;
-  return notice ? `${notice}\n${text}` : text;
 }
 
 export function deliveryItem({ text, seq = null, receiptId }) {
@@ -80,6 +72,36 @@ export function receiptIds(items) {
 export function withReceiptIds(fields, ids) {
   return ids.length > 0 ? { ...fields, receiptIds: ids } : fields;
 }
+
+// What a CLI said about the model request a turn died on, as a runtime hands
+// it to onTurnFailed (runtime/contract.mjs TurnFailure): the HTTP status the
+// provider answered with and the provider's or the CLI's own error code, the
+// code in one spelling (`rate_limit_error`, `usageLimitExceeded` ->
+// RATE_LIMIT_ERROR, USAGE_LIMIT_EXCEEDED). null when the CLI named neither:
+// the turn then failed on something that is not a model request, or on a CLI
+// that only has words for it.
+export function turnFailure({ status, code } = {}) {
+  const failure = {};
+  const number = Number(status);
+  if (Number.isInteger(number) && number >= 100 && number <= 599) failure.status = number;
+  const name = typeof code === 'string' ? code.trim() : '';
+  if (name) failure.code = name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').replace(/[^A-Za-z0-9]+/g, '_').toUpperCase();
+  return Object.keys(failure).length ? failure : null;
+}
+
+// A driver hangs the TurnFailure on the error a turn ended with; this puts it
+// into the callback's info.
+export function withFailure(fields, error) {
+  return error?.failure ? { ...fields, failure: error.failure } : fields;
+}
+
+// What interruptTurn() reports through onTurnAbandoned for the inputs no turn
+// had started: the items as they were submitted, for the coordinator to hand
+// on (runtime/contract.mjs).
+export function unstartedInfo(items) {
+  const inboundSeqs = [...new Set(items.map((item) => item.seq).filter((seq) => seq !== null && seq !== undefined))];
+  return withReceiptIds({ inboundSeqs, unstarted: true, items: items.map(deliveryItem) }, receiptIds(items));
+}
 export function shortenId(id) {
   if (!id) return 'unknown';
   const match = /^([a-z]{1,4}_)(.+)$/.exec(id);
@@ -94,9 +116,10 @@ export function isoMinute(ms) {
 // Senders that are another bot or app: integrations, alerts, other agents.
 export const BOT_SENDERS = new Set(['bot', 'app']);
 
-// Lark names come from the chat roster, or from the event where there is no
-// roster (a document comment); other connectors name the sender in the event
-// itself.
+// Lark names come from the chat roster, then from the event: the Lark
+// Connector names a message's sender itself, and the Core gives an actor it
+// did not name the name they last had (lark-message-events.mjs). Other
+// connectors name the sender in the event itself.
 // The name a line's `from=` shows for its sender, as the OV sync writes it
 // (formatCognitionJournalLine): OV memory files a person's preferences under
 // this name.
@@ -125,12 +148,18 @@ function quoteTag(text) {
   return chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : words;
 }
 
-// `thread=` carries the full thread id, escaped like msg= and event=. It once
+// `thread=` carries the full thread id, escaped like message_id= and event=. It once
 // showed only a prefix: models passed that prefix to list_thread_messages,
 // which rejects it, and threads sharing a prefix looked like one thread.
 export function chatTag(chatId, threadId) {
   const chat = chatId || 'unknown';
   return threadId ? `${chat} thread=${metadataTag(threadId)}` : chat;
+}
+
+// Conversation kinds come from Connector metadata, never message text or ID prefixes.
+// Omit missing or unsupported kinds rather than assigning a private-chat default.
+export function chatTypeTag(value) {
+  return ['p2p', 'group', 'doc_comment'].includes(value) ? ` chat_type=${value}` : '';
 }
 
 export function oneLine(text) {
@@ -166,6 +195,11 @@ function renderInboundContent(message) {
   return oneLine(withMentionNames(eventContent(message), message.mentions));
 }
 
+export function larkEditNotice(message) {
+  return message.kind === 'message.edited' || message.kind === 'message.task_edited'
+    ? `[Lark edit of message_id=${metadataTag(message.messageId)}. Use this full text in place of earlier versions.]` : '';
+}
+
 // What a quoted inbound message says, for quote=: @names as on its own line,
 // but an attachment as just its kind ([image]), since a cut-off attachment id
 // would only crowd out the words. quoteTag flattens newlines itself.
@@ -190,8 +224,8 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const ownerTag = authenticated?.owner ? ' owner=1' : '';
   const replyTo = authenticated?.replyTo;
   // A quoted message Core has stored shows how it begins, whoever wrote it. One
-  // Core never saw shows its full id, escaped like msg=, so the model can match
-  // it against msg= in history or pass it to a tool (a prefix could do neither).
+  // Core never saw shows its full id, escaped like message_id=, so the model can match
+  // it against message_id= in history or pass it to a tool (a prefix could do neither).
   const quote = replyTo?.kind === 'me' || replyTo?.kind === 'user' ? quoteTag(replyTo.text) : '';
   const replyTag = replyTo
     ? ` reply_to=${replyTo.kind === 'me'
@@ -203,14 +237,86 @@ export function formatInboundLine(message, resolveName = null, authenticated = {
   const bots = authenticated?.botsSinceHuman;
   const botsTag = Number.isSafeInteger(bots) && bots > 0 ? ` bots_since_human=${bots}` : '';
   const mentionTag = MENTION_TARGETS.has(authenticated?.mention) ? ` mention=${authenticated.mention}` : '';
-  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}`
+  const line = `[chat=${chatTag(metadataTag(message.chatId), message.threadId)}${message.external ? ' external=true' : ''} source=${message.source || 'lark'}${chatTypeTag(message.chatType)}`
     + (message.connectorInstance && message.connectorInstance !== message.source ? ` instance=${metadataTag(message.connectorInstance)}` : '')
-    + ` msg=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
+    + ` message_id=${metadataTag(message.messageId)} event=${metadataTag(message.eventId)}`
     + (message.messageType === 'card_action' ? ` card=${message.parentId}` : '')
     + (['recall', 'reaction'].includes(message.messageType) ? ` target=${metadataTag(message.parentId)}` : '')
     + ` time=${isoMinute(message.createTimeMs)} from=${fromLabel(message.chatId, message.senderId, resolveName, message.source, message.senderName)}${ownerTag}`
     + `${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${botsTag}${replyTag}${mentionTag}${idleTag}${undecidedTag}] ${renderInboundContent(message)}`;
-  return line;
+  const edit = larkEditNotice(message);
+  return edit ? `${edit} ${line}` : line;
+}
+
+// `[daemon context …]` after a group line: the lines of its chat, or of its
+// thread (with the message that opened the thread while the thread is short),
+// that came since the model last had an input from that scope, oldest first.
+// Lines the daemon kept as context without waking the model are among them. A
+// continuous session holds a chat's lines among those of every other chat;
+// here they sit next to the line they lead up to, so whom it answers can be
+// read off them. They are history, not inputs: no event= to decide on, but a
+// message_id= to reply or react to (a held line is shown nowhere else), and each one
+// clipped. At most CONTEXT_MAX, and never fewer than CONTEXT_MIN
+// when the chat has that many, so a busy chat still shows what led up to it.
+const CONTEXT_MAX = 20;
+const CONTEXT_MIN = 5;
+const CONTEXT_CHARS = 200;
+const NOT_SAID = new Set(['reaction', 'recall', 'card_action']);
+
+export function scopeContext(store, event, inboundSeq, options = {}) {
+  if (event.chatType !== 'group' || !event.chatId || NOT_SAID.has(event.messageType)) return '';
+  // Context only helps: a failure to read it never holds up the line.
+  try {
+    return contextBlock(store, event, inboundSeq, options);
+  } catch {
+    return '';
+  }
+}
+
+function contextBlock(store, event, inboundSeq, { isOwner = () => false, canList = false }) {
+  const threadId = event.threadId ?? null;
+  const { rows, total } = store.catchUp({
+    scopeKey: event.scopeKey, chatId: event.chatId, threadId, inboundSeq, limit: CONTEXT_MAX, min: CONTEXT_MIN,
+  });
+  let lines = rows.map((item) => contextLine(store, item, isOwner));
+  // Fewer than the floor means the whole thread is shown: open it with its root.
+  if (threadId && rows.length < CONTEXT_MIN && event.threadRootId) {
+    const root = store.journalMessage(event.chatId, event.threadRootId);
+    if (root) lines = [contextLine(store, root, isOwner), ...lines];
+  }
+  if (lines.length === 0) return '';
+  const label = event.messageId ? `message_id=${event.messageId}` : `event=${event.eventId}`;
+  const scope = threadId ? 'thread' : 'chat';
+  const header = total > rows.length
+    ? `the last ${lines.length} of the ${total} lines in this ${scope} since your last input from it, oldest first`
+      + (canList ? `; ${threadId ? 'list_thread_messages' : 'list_chat_messages'} reads the earlier ones` : '')
+    : `the last ${lines.length} lines before it in this ${scope}, oldest first`;
+  return [`[daemon context ${label}: ${header}]`, ...lines].join('\n');
+}
+
+function clipped(text) {
+  const chars = [...oneLine(text).trim()];
+  return chars.length > CONTEXT_CHARS ? `${chars.slice(0, CONTEXT_CHARS).join('')}…` : chars.join('');
+}
+
+function contextLine(store, item, isOwner) {
+  const time = isoMinute(item.atMs);
+  if (item.kind === 'outbound') return `- ${time} from=me: ${clipped(item.text)}`;
+  let message = null;
+  try {
+    message = item.metadata?.event ? normalizeEvent(item.metadata.event) : null;
+  } catch { /* an older row: its text and sender still do */ }
+  if (!message) return `- ${time} from=${fromLabel(item.chatId, item.actor)}: ${clipped(item.text)}`;
+  const replyTo = resolveReplyTarget(store, message);
+  const replyTag = replyTo?.kind === 'me'
+    ? ' reply_to=me'
+    : replyTo?.kind === 'user'
+      ? ` reply_to=${fromLabel(replyTo.chatId ?? message.chatId, replyTo.senderId, null, message.source, replyTo.senderName)}`
+      : '';
+  return `- ${time} from=${fromLabel(message.chatId, message.senderId, null, message.source, message.senderName)}`
+    + `${isOwner(message) ? ' owner=1' : ''}${BOT_SENDERS.has(message.senderType) ? ' sender=bot' : ''}${replyTag}`
+    + `${message.messageId ? ` message_id=${metadataTag(message.messageId)}` : ''}`
+    + `: ${clipped(quotedContent(message))}`;
 }
 
 // A quote-reply's target, resolved from local history: 'me' when the sender

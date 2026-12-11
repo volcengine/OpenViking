@@ -2,16 +2,17 @@
 
 How accepted inputs reach the model. Set per instance with `agents[].scheduler`
 in `config.json` (`OV_SUPERAGENT_SCHEDULER` in the daemon env), read once at start.
-`ov-superagent setup` writes it for a new instance: `workers` on Pi, Codex,
-TraeX or Claude Code, `legacy` on other runtimes. An instance without it runs
-`legacy`, and editing an instance in setup keeps what it has; to change it,
-edit `config.json` and restart the instance.
+`ovsa setup` writes it for a new instance: `workers` on Pi, Codex,
+TraeX, Claude Code or Antigravity, `legacy` on other runtimes. An instance without it runs
+`workers`, and editing an
+instance in setup keeps what it has; to change it, edit `config.json` and
+restart the instance.
 
 | Value | Behaviour |
 |---|---|
-| `legacy` (default) | Every input goes into the running turn as soon as it arrives (Codex/TraeX `turn/steer`, Pi `steer`, ...); an idle runtime starts a turn with it. Group lines that arrive within 400 ms start one turn together. |
+| `legacy` | Every input goes into the running turn as soon as it arrives (Codex/TraeX `turn/steer`, Pi `steer`, ...); an idle runtime starts a turn with it. Group lines that arrive within 400 ms start one turn together. |
 | `inbox` | While the model works, inputs wait and the model is told they are there; it reads them at a checkpoint. |
-| `workers` | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless `/workers` sets another) and relays their results. |
+| `workers` (default) | The inbox, and the main session becomes a router: it hands longer work to worker sessions (on the router's runtime unless the owner selects another on the `/runtime` card) and relays their results. |
 
 With `legacy`, the prompt, the tool list, the policyHash and the database schema
 are exactly what they were before the setting existed.
@@ -25,7 +26,7 @@ Two problems with putting every input into the running turn at once:
 
 The inbox (`packages/daemon/src/inbox.mjs`) changes when and how inputs reach the
 model, not what they look like: an input line is the same line either way, with
-the same `event=`, `msg=` and authenticated tags.
+the same `event=`, `message_id=` and authenticated tags.
 
 ### Flow
 
@@ -54,7 +55,7 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   arrive there.
 - **`message_check`.** The model reads waiting inputs at a checkpoint in its
   work, oldest first, optionally from one chat or thread. They are delivered
-  through `AgentRuntime.submit`, so the adapter books them like any steered
+  through `AgentRuntime.submit`, so the runtime books them like any steered
   input: the cognition journal, the turn's inbound seqs (and so the decision
   check at turn end), and the `agent.steered` activity.
 - **Turn end.** Inputs still waiting when a turn ends start the next one.
@@ -74,11 +75,9 @@ Connector event → Harness (validate, dedupe, ledger) → inbox_pending
   again; rows older than the event age limit (`OV_SUPERAGENT_MAX_EVENT_AGE_MS`) are
   dropped like a stale event. Legacy keeps its known gap: an input inside the
   400 ms group window when the process dies is not delivered.
-- **Runtimes.** The inbox needs the Core tools (`message_check`). Ark has none,
-  so a manifest with `scheduler: "inbox"` on Ark is rejected; switching to Ark
-  at run time delivers everything waiting at once and routes new inputs the
-  legacy way. A runtime that cannot take input mid-turn (OpenCode,
-  `activeInput: queue-next-turn`) gets no notices; its waiting inputs start its
+- **Runtimes.** The inbox needs the Core tools (`message_check`). A runtime that cannot take input mid-turn
+  (`activeInput: queue-next-turn` in its snapshot: an `agy` older than 1.5.20
+  reports it once connected) gets no notices; its waiting inputs start its
   next turn.
 - **Slash commands, approvals, meeting notes.** Slash commands and approval
   replies are handled by the Core before the inbox. Daemon notes about a chat
@@ -98,7 +97,7 @@ through the inbox above, and answers what is quick. A request that needs real
 work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
-unless the owner set another with `/workers`). The worker never talks to
+unless the owner set another on the `/runtime` card). The worker never talks to
 people; it reports, and the router relays the report where the request was
 made. The router stays the only outlet, so every check on the delivery path
 (authority, freshness fence, thread placement, bot fuse, approvals, outbox
@@ -114,7 +113,7 @@ router ──reply_message / send_message──▶ ActionService ──▶ Conne
 ### Tasks
 
 A task is a row in `tasks` (created on first use, like `inbox_pending`): its
-origin (the input the result answers: `event=`, `msg=`, chat, thread, requester),
+origin (the input the result answers: `event=`, `message_id=`, chat, thread, requester),
 title, the router's note (≤ 30 words of routing facts, never a plan), status,
 the worker's session, and the latest summary, draft, question and artifacts.
 `task_inputs` holds every line routed to it, in order. `task_input_claims`
@@ -237,7 +236,7 @@ pull request, a document), and it takes only what is about that result:
   (deleted with the directory, cleaned up by Claude Code, Codex or TraeX themselves,
   or too large) the round starts a fresh session from the task record, round
   by round. A turn whose CLI says the session it resumed is gone ("No
-  conversation found", "no rollout found") runs again the same way instead of
+  conversation found", "no rollout found", `conversation "<id>" not found`) runs again the same way instead of
   failing the task. A round may take the follow-up slot.
 - **A round that is not the task's never happened.** When the worker hands
   back every request line of a round, nothing of that round is relayed (a
@@ -261,7 +260,10 @@ pull request, a document), and it takes only what is about that result:
     `--dangerously-bypass-hook-trust` (worker runs already bypass approvals and
     the sandbox). Nothing is written to `~/.codex`, `~/.trae` or `~/.claude`.
   Both points are where Pi's own `steer` delivers too; a long tool call still
-  finishes first.
+  finishes first. An Antigravity worker has neither: new inputs reach it when
+  it calls `task_check` itself, or on its next turn (lines from the requester's
+  side start a catch-up turn, see Workers; a `context` line waits for the next
+  turn, if there is one).
 - **Workers hand back what is not theirs.** `task_handback` (worker) returns
   routed lines that ask for something else; a task that fails or is stopped
   hands back the follow-ups no turn ever took. Both reach the router as one
@@ -272,7 +274,7 @@ pull request, a document), and it takes only what is about that result:
 
 | Tool | Does |
 |---|---|
-| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one. |
+| `task_create` | A task from the named input lines (`trigger_ids`, the first one is the origin), a title, an optional note, and `follows` when it builds on a task's result as a separate one; with `agents[].taskWorkerChoice`, also the task's own `runtime`, `model` and `effort` (see A task's own runtime, model and effort). |
 | `task_route` | Lines for a task: `owner` (something on the result it works toward or delivered; for an ended task, a new round) or `context` (background for a task at work). Refused for a stopped task, and `context` for an ended one. |
 | `task_stop` | Stops a task and its worker; only when the requester or the owner asks. |
 | `task_list` | The working set (every live task but the dormant ones, named in one line, and the 32 most recently ended), one task in detail, the tasks one person asked for (`for_event`), or a search over titles, dormant tasks included. Each line says how long a task has been working and whether its latest result was sent (how long ago, as which message). |
@@ -292,6 +294,8 @@ mode, resuming the task's own session (`worker-executor.mjs`):
 | Codex | `codex exec --json ...`, then `codex exec resume <thread>` | `codex exec ... fork <its thread>` |
 | TraeX | `traex exec --json ...`, then `traex exec resume <thread>` | `traex exec ... fork <its thread>` |
 | Claude Code | `claude --print --output-format stream-json --session-id/--resume <task>` | `--resume <its session> --fork-session --session-id <task>` |
+| Qoder | `qoderclicn --print --output-format stream-json --session-id/--resume <task>` (Global: `qodercli`) | none: the summary in its brief |
+| Antigravity | `agy --gemini_dir=<its config home> --output-format stream-json -p ...`, then `--conversation <id>` | none: the summary in its brief |
 
 A task that follows another starts from a copy of that task's session when the
 session is still there and at most 4 MB, else from the summary in its brief.
@@ -318,13 +322,28 @@ directory, measured:
   fork changes, and nothing sets it. Resuming a task's own thread, as each
   later turn and round does, is 99% cached.
 
-No process runs between turns, so an idle task holds nothing; Durable,
-OpenCode and Ark have no worker mode, and `task_create` tells the router to
-handle the request itself when workers are set to run there. A task keeps its
+Antigravity cannot copy a conversation, so a task that follows one there
+starts from the summary in its brief. Its config home is built for each turn
+as the router's is, with the worker's Core tools in `config/mcp_config.json`
+(as `superagent_worker`: agy keeps tool schemas by server name in its own
+shared directory, and the router's are `personal_agent`'s) and its policy as
+always-on rules in `config/rules/`, split between sections to stay under agy's
+24 KB rule limit.
+
+No process runs between turns, so an idle task holds nothing. Workers run
+only on the runtimes whose catalog entry declares `worker: true` (the six
+above); DSH, OpenCode, GitHub Copilot, and Factory Droid have no
+worker mode, and `task_create` tells the router to handle the request itself
+when workers are set to run there. A task keeps its
 runtime while it works (see Runtime, model and effort).
-Three turns run at once, plus one slot only a follow-up to an existing task may
-take. Each task works in a directory under `<workspace>/tasks/` (see Task
-directories).
+Qoder workers use the same launch isolation as its router, with only the
+task-authorized Core MCP server. They resume sessions in their task directory;
+new inputs reach them through `task_check` or the next turn. See
+[Qoder runtime](qoder-runtime.md#workers).
+Three turns run at once by default, plus one slot only a follow-up to an
+existing task may take; both counts can be set in the daemon env and changed
+for one instance at runtime (see Slots). Each task works in a directory under
+`<workspace>/tasks/` (see Task directories).
 
 A worker's own shell is not capped like the router's: it may build, test and
 wait. Pi's `bash` alone has no default timeout, so a Pi worker's command
@@ -341,15 +360,24 @@ OpenViking SuperAgent installation and data. Its working directory is its task
 directory, but nothing else confines it.
 
 A worker's policy is `agent/worker.md`, the router's rules that hold for its
-work too, its shell rules, the instance Role, the writing rules, and its
-Standing preferences. The shared rules are lines of `core.md`, `openviking.md`
+work too, its shell/runtime rules, and task-specific Standing preferences.
+It does not load the instance Soul. The bundled Worker policy is read anew each
+turn and has no user-editable Soul or OpenViking configuration entry. The shared rules are lines of `boundaries.md`, `openviking.md`
 and the instance's connector sections that end with `<!-- worker -->` (the
 information boundary, the ordinary work a request authorizes, reading
 OpenViking, the mailbox), under the headings they sit under there; the router
 reads the same lines without the marker. Standing preferences are the owner's
 and the current round's requester's, read from OpenViking for every turn as
 the router's recall reads them after a line (`OVRecall.preferencesFor`); a
-turn goes on without them when OpenViking is slow or down.
+turn goes on without them when OpenViking is slow or down. They are appended
+to the current turn input, not the cached developer prompt. Missing preferences
+are explicit and never relax known privacy constraints. A changed or unknown
+fixed policy rebuilds the native session through the existing task-ledger
+recovery path while keeping the task directory and artifacts; an unchanged
+policy continues to resume. Legacy or incompatible parent policies are not
+forked into new tasks. Preferences retain their existing work and draft priority; they cannot change
+the fixed policy or tool permissions. Speaking and participation remain the
+router's responsibility.
 
 Its first input is the brief: the original input lines, who asked and where,
 how a reply reads there (the origin connector's lines marked
@@ -359,7 +387,9 @@ theirs), and its directory. Its Core tools are `task_check` (lines routed to it
 since it last looked), `task_report`, `task_list` (only what its requester asked
 for, scoped like that list) and the reads (chat and thread history, search,
 media, mail, OpenViking reads); never a delivery, a decision, a timer or a
-memory write. Its authority token is valid for its turn only.
+memory write. Worker eligibility is declared in the existing tool catalog
+(`worker` / `workerShared`) and checked for both discovery and execution, along
+with connector capabilities. Its authority token is valid for its turn only.
 
 A turn ends with the latest final `task_report` (`done` with a ready-to-send
 draft, `needs_user` with one question, `blocked`, `dropped`, `failed`), or,
@@ -385,13 +415,10 @@ outside actions are not guaranteed to run exactly once.
 
 Workers have settings of their own, apart from the router's
 (`worker-settings.mjs`, kept in SQLite): the runtime, and per runtime the
-model and effort. The owner sets them with `/workers` in a direct chat
-(`/workers runtime pi`, `/workers model <name>` or `<runtime>:<name>`,
-`/workers effort high`, `/workers fallback claude`, `… default` / `router` to
-go back). Unset, they follow the router, as workers did before: the router's
+model and effort. The owner sets them on the worker side of the `/runtime` card in a direct chat. Unset, they follow the router, as workers did before: the router's
 runtime, and its model and effort when the worker runs on the same runtime
 (the CLI's own default on another). So the router can run where workers
-cannot (DSH, Ark) and hand work to workers on Codex, or the two can use
+cannot (DSH) and hand work to workers on Codex, or the two can use
 different models on one runtime.
 
 A task takes its runtime, model and effort when it starts, and keeps them as
@@ -410,22 +437,89 @@ that is another runtime. The one exception is a runtime that cannot serve:
   on that runtime. While a runtime is out, new tasks and new rounds start on
   the fallback, and a queued task about to take a turn there moves before it
   runs. After the pause, the first task to try the runtime finds out whether
-  it is back. Setting a runtime with `/workers runtime` or `/workers fallback`
-  lifts its pause.
+  it is back. Selecting the worker runtime on the `/runtime` card lifts its pause.
 - **Still failing.** A turn that fails for a passing reason (5xx, overloaded,
   a reset connection, a dropped stream: what the CLI calls transient or the
   router's failure policy calls recoverable) runs again on its runtime twice,
   as before; if it still fails, the task moves.
 
 A task that must move goes to the runtime workers are set to, when that is
-another one, else to the fallback: `/workers fallback`, by default the
-router's `fallbackRuntime` when workers can run there. Never to a runtime that
+another one, else to the fallback: by default the router's `fallbackRuntime` when workers can run there (none unless configured). Never to a runtime that
 is out itself. One round moves at most twice for failures, so two failing
 runtimes are not tried back and forth; with nowhere to go, the failure is
 reported as before. A failure another runtime would share (a cancelled turn,
 a rejected key, a bad request) moves nothing. A turn whose worker filed its
 final report before the failure is complete: the report stands, and the
 runtime is only marked out.
+
+### A task's own runtime, model and effort
+
+With `agents[].taskWorkerChoice` on (off by default; setup's Other settings →
+按任务指定模型), `task_create` takes a task's own `runtime`, `model` and
+`effort` over the workers' settings. Off, the tool has no such fields: the
+Core refuses them in any call, so a runtime or model a person names takes no
+effect, and the tool tells the router to create the task without it and say
+so. Switching it changes only `task_create`, which the router gets with its
+tools after the restart, not its session. On:
+
+- **When.** The router passes what the owner names for the work; it may pass
+  a stronger or lighter model or effort when the work clearly calls for it,
+  and never a runtime the person did not name. The tool's description gives
+  the workers' own runtime, model and effort, and the runtimes that can start
+  on this machine with their effort levels.
+- **Who.** Only the owner's request chooses: the choice spends the owner's
+  quota. For anyone else's request the router creates the task without one
+  and tells them their choice is not applied; a call that carries one is
+  refused.
+- **Checked.** The runtime must be a worker runtime that can start here
+  (`runtimeAvailability`). The model must be an id that runtime takes, never
+  a name the catalogue lists for another runtime (the refusal tells the router
+  not to add that runtime unless the person named it), and one the runtime
+  lists here where it lists them in full (Codex's and TraeX's model cache,
+  hidden models included; Pi's models with a key; `agy models`). The effort
+  must be a level of the runtime, and of the model when that list says which.
+- **Kept.** What was asked stays with the task through its rounds and moves.
+  A task asked onto a runtime that cannot serve starts, or a fresh round
+  starts, where a task leaving that runtime would go (the workers' runtime,
+  then their fallback), and comes back to the asked runtime when a fresh
+  session starts while it serves. The asked model applies on the runtime it
+  was checked against, the asked effort on any runtime that has that level;
+  elsewhere the task takes the workers' settings for that runtime.
+- **Refused by the CLI.** A turn whose CLI refuses an asked model (Claude Code
+  "There's an issue with the selected model", Codex "The '…' model is not
+  supported") or effort (Codex relaying `unsupported_value` on
+  `reasoning.effort`) runs again at once on the workers' setting; the task
+  stops asking for it. A refusal of a model the workers' settings name fails
+  the turn as before.
+- **Told.** While a task's worker does not run as asked, the `task_create`
+  result and each `[task report]` carry a `worker:` line with what it runs on
+  and why, for the router to tell the person. `/task` shows what was asked,
+  what a CLI refused, and the moves.
+
+### Slots
+
+`OV_SUPERAGENT_WORKER_SLOTS` worker turns run at once (3 by default), plus up
+to `OV_SUPERAGENT_WORKER_RESERVED_SLOTS` more (1 by default) that only a
+follow-up to an existing task (one that has run, or one that follows another)
+may take, so new work cannot keep a person waiting on the task they are
+already in, so at most the sum runs at once (4 by default); a reserved count of `0`
+makes every slot equal. Both are daemon env, read at start: `env` in
+`config.json` sets them for every instance of the deployment.
+
+Configure slot counts through the daemon environment. Existing per-instance
+slot overrides in SQLite still take precedence over the environment and survive
+restart. `/tasks` shows the counts in force. The `/workers` command, including
+its settings subcommands, is no longer available. Existing fallback overrides
+also remain effective; without one, workers use the router's `fallbackRuntime`,
+and have no fallback when it is not configured.
+
+The default is the old 3 and 1. More slots buy more concurrent turns only
+while the endpoint, the machine and the router can carry them: each turn is
+its own runtime CLI process (hundreds of MB resident with its MCP adapter),
+the router stays one serial session that creates each task and relays each
+report, and a single task still runs one turn at a time. An endpoint that
+enforces tokens or requests per minute is the first wall for most instances;
+one with no such limit is bounded by memory and CPU first.
 
 ### Handover
 
@@ -458,7 +552,10 @@ they are long, and the directory holds the real state. The whole file stays
 where it is, for the new worker to read when it needs more; earlier sessions
 of the task are named too. Until a turn on the new runtime completes, every
 brief carries the handover (a failed first turn, or a restart, does not lose
-it); after that the new session carries on as any other.
+it); after that the new session carries on as any other. An Antigravity
+session's last messages are not read: the handover names its transcript
+(`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/logs/transcript_full.jsonl`)
+and the new worker starts from the task record.
 
 `/tasks t12` shows a task's runtime, model and effort, and its handovers.
 
@@ -510,14 +607,14 @@ being deleted, and the trash is emptied after. A round that reopens a task
 makes it live again in that step's sense: what was already moved away is gone
 (the round is told so), nothing more is. A directory a task used while
 it was being measured waits for the next sweep. `/tasks` shows how much the
-task directories took at the last sweep. Claude Code, Codex and TraeX keep
-their own session files in their homes; those are not swept.
+task directories took at the last sweep. Claude Code, Codex, TraeX and
+Antigravity keep their own session files in their homes; those are not swept.
 
 ### What the router sees
 
 ```
 [task report] task=t3 round=2 state=done title="排查飞书名字泄露" requester=陈锦
-origin: chat=oc_... thread=omt_... source=lark msg=om_... event=...
+origin: chat=oc_... thread=omt_... source=lark message_id=om_... event=...
 summary:
 | ...
 draft:
@@ -527,13 +624,22 @@ draft:
 `round=` appears once a task has had more than one round; the origin is that
 round's. Worker text is quoted (`| `), so it cannot pass for an input line. The router
 receives the full stored draft (up to the 20,000-character reporting limit)
-and relays it with `reply_message` to the origin `msg=`, as written: the worker
-wrote it with the same preferences, writing rules and channel limits, and what
-happened since reaches the worker as input. The router adds only the line a
-`working=1` report asks for, joins reports answered in one place, sends a draft
-the channel refuses for its length as a file, and holds back one that would
-break the information boundary (the requester hears it waits for the owner's
+and presents it with `reply_message` to the origin `message_id=`. The worker writes a
+complete result under its fixed policy without loading the instance SOUL. The
+router applies applicable explicit SOUL instructions for reply language, tone,
+length or organization; without them it relays the draft and question as written.
+It preserves essential facts, conclusions, material caveats, required actions,
+artifact references and the question, and keeps code, structured data and explicitly
+requested exact deliverables intact. What happened since reaches the worker as
+input. The router includes the line a `working=1` report asks for, joins reports
+answered in one place, sends a reply the channel refuses for its length as a file,
+and holds back one that would break the information boundary (the requester
+hears it waits for the owner's
 check, and the owner gets the draft with `notify_owner`).
+
+Each report still uses one final delivery. A SOUL request for multiple messages
+does not override report settlement: the first final delivery settles the report,
+so later parts would not be tracked as one complete report.
 
 Ending a task and selecting its final report for delivery are committed together
 in SQLite (`task_report_deliveries`). The inbox row, report's delivery timestamp
@@ -577,7 +683,8 @@ the reply text, so a rewritten reply is a new message).
 
 ### Interplay with the Core
 
-- **OnIt.** The router acknowledges a task with a temporary OnIt. A turn's end
+- **OnIt.** Whether the router acknowledges a task follows the Soul. An optional
+  acknowledgement may use a temporary OnIt. A turn's end
   takes OnIt reactions down except in a scope where a task is still `queued` or
   `running`; the relayed result takes those down.
 - **Router tools.** With workers scheduling, each router turn gets six native
@@ -629,8 +736,17 @@ the answer go as a new card; a card still busy at the last try is being pressed
 again, and any other refusal is logged, with nothing sent. Each press logs what
 became of it (`command_card_refresh`). The owner stops a task with
 `/tasks stop t12`; `/status` counts the tasks
-at work. `/workers` shows and sets what workers run on (see Runtime, model and
-effort). The Core answers these without the model.
+at work. `/runtime` offers the owner worker Runtime, model and effort settings. The Core answers these without the model.
+
+A Lark group uses the same task cards. A user must @mention only the bot:
+`/tasks` lists tasks whose `origin_chat` is this group, and `/task <id>` opens
+one of those tasks. The group cards have no refresh button or task selector;
+the owner's direct-chat cards keep their controls. Task stopping and settings
+changes remain private. `/task <id>` is also available to the owner in a direct
+chat as an alias for `/tasks <id>`. Group `/status` sends the same instance status
+card as a direct chat, including runtime and worker information. `/workers` is
+removed in both contexts. Group commands are Lark-only and accept user senders;
+other bots' messages remain ordinary model input.
 
 Activities: `task.created` (with `parent`), `task.reopened` (round, the
 status it had, what it found of its directory and session),

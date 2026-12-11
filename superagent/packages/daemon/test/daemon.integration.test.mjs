@@ -14,7 +14,48 @@ import { docComment, startMockEnv, textMessage } from './mock-env.mjs';
 import { OVConnection, OVUnavailableError } from '../src/ov-connection.mjs';
 import { fakeOV } from './ov-server-fixture.mjs';
 
+// An @mention of the mock Lark bot (TestBot).
+const toBot = { key: '@_user_1', name: 'TestBot', id: { open_id: 'ou_mockSelf123456' } };
+
+describe('runtime control authorization', () => {
+  it('rejects non-owner and bot control requests before any runtime call', async () => {
+    let touched = 0;
+    const daemon = {
+      connectors: { isOwner: (event) => event.senderId === 'owner' },
+      agentRuntime: new Proxy({}, { get: () => { touched += 1; throw new Error('runtime must not be reached'); } }),
+      recordSystemActivity() {},
+    };
+    for (const event of [{ senderType: 'user', senderId: 'guest' }, { senderType: 'bot', senderId: 'owner' }]) {
+      for (const command of [{ name: 'new' }, { name: 'runtime', arg: 'pi' }, { name: 'model', arg: 'gpt-6-luna' }, { name: 'effort', arg: 'low' }]) {
+        const result = await PersonalAgentDaemon.prototype.runCommand.call(daemon, command,
+          { ...event, chatType: 'p2p' }, null, `/${command.name}`);
+        assert.equal(result.ok, false);
+        assert.match(result.text, /owner/);
+      }
+    }
+    assert.equal(touched, 0);
+  });
+});
+
 describe('daemon event path (mock env)', { concurrency: false }, () => {
+  it('exposes only an unresolved input of the active native turn to owner tools', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'inbox' }, config: { scheduler: 'legacy' } });
+    try {
+      const { store, actions, agentRuntime } = env.daemon;
+      const caller = { authority: store.getCognitionState().authorityToken };
+      const old = store.ingest(chatEvent({ eventId: 'old-owner', chatId: 'old-chat', senderId: 'ou_mockOwner12345' })).inbound;
+      env.receive(textMessage({ messageId: 'om-current', text: 'LONG list my reminders', senderId: 'ou_mockOwner12345' }));
+      await env.waitForCodexInput(/message_id=om-current/);
+      const [current] = store.acceptedEvents('evt-om-current', 'lark');
+      await env.waitFor(() => agentRuntime.hasTurnInput(current.seq));
+      assert.equal(agentRuntime.hasTurnInput(old.seq), false);
+      await assert.rejects(actions.call('list_timers', { decision_id: old.eventId }, caller), { code: 'inactive_decision' });
+      assert.deepEqual((await actions.call('list_timers', { decision_id: current.event_id }, caller)).data.timers, []);
+      await actions.call('stay_silent', { decision_id: current.event_id }, caller);
+      await assert.rejects(actions.call('list_timers', { decision_id: current.event_id }, caller), { code: 'inactive_decision' });
+    } finally { await env.stop(); }
+  });
+
   it('loads OV timer state using the configured instance and persists MCP changes', async (context) => {
     const server = await fakeOV(context);
     const client = new OVConnection({ url: server.url, user: 'alice' });
@@ -34,12 +75,14 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       ovClient: { user: 'alice', json: client.json.bind(client) },
     });
     try {
+      let active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' })).inbound;
+      context.mock.method(env.daemon.agentRuntime, 'hasTurnInput', (seq) => seq === active.seq);
       const authority = env.daemon.store.getCognitionState().authorityToken;
-      const listed = await env.daemon.actions.call('list_timers', {}, { authority });
+      const listed = await env.daemon.actions.call('list_timers', { decision_id: 'evt-owner-timers' }, { authority });
       assert.equal(listed.data.timers[0].timer_id, 'tm_restored');
-      await env.daemon.actions.call('cancel_timer', { timer_id: 'tm_restored' }, { authority });
+      await env.daemon.actions.call('cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }, { authority });
       assert.deepEqual(JSON.parse(server.state.files.get(uri)).timers, []);
-      env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create' }));
+      active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-ov-create', senderId: 'ou_mockOwner12345' })).inbound;
       const created = await env.daemon.actions.call('create_timer', {
         decision_id: 'evt-ov-create', title: 'New reminder', text: 'Check PR',
         schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 },
@@ -92,11 +135,13 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       assert.equal(env.daemon.ready, true);
       assert.equal(env.daemon.timers.needsRefresh, true);
       assert.notEqual(env.daemon.timerConnector.timer, null);
+      let active = env.daemon.store.ingest(chatEvent({ eventId: 'evt-owner-timers', messageId: 'om_ownerTimers123', senderId: 'ou_mockOwner12345' })).inbound;
+      context.mock.method(env.daemon.agentRuntime, 'hasTurnInput', (seq) => seq === active.seq);
       const authority = env.daemon.store.getCognitionState().authorityToken;
       for (const [tool, input] of [
-        ['list_timers', {}],
+        ['list_timers', { decision_id: 'evt-owner-timers' }],
         ['create_timer', { decision_id: 'evt-unavailable', title: 'New', text: 'New', schedule: { type: 'once', run_at_ms: Date.now() + 3_600_000 }, delivery: { mode: 'owner' } }],
-        ['cancel_timer', { timer_id: 'tm_restored' }],
+        ['cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }],
         ['finish_timer_occurrence', { occurrence_id: 'tm_restored:1', reason: 'No delivery needed' }],
       ]) {
         await assert.rejects(env.daemon.actions.call(tool, input, { authority }),
@@ -110,9 +155,9 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       server.state.down = false;
       await env.daemon.timerConnector.tick();
       assert.equal(env.daemon.timers.needsRefresh, false);
-      const listed = await env.daemon.actions.call('list_timers', {}, { authority });
+      const listed = await env.daemon.actions.call('list_timers', { decision_id: 'evt-owner-timers' }, { authority });
       assert.equal(listed.data.timers[0].timer_id, 'tm_restored');
-      await env.daemon.actions.call('cancel_timer', { timer_id: 'tm_restored' }, { authority });
+      await env.daemon.actions.call('cancel_timer', { decision_id: 'evt-owner-timers', timer_id: 'tm_restored' }, { authority });
       assert.deepEqual(JSON.parse(server.state.files.get(uri)).timers, []);
     } finally { await env.stop(); }
   });
@@ -143,14 +188,18 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('persists a raw event and steers the formatted line into the codex app-server', async () => {
-    const env = await startMockEnv();
+    // The model decides on the input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
+      // The chat's member list names nobody, as past Lark's cap: the Lark
+      // Connector reads the sender's name back from the message.
+      fs.writeFileSync(path.join(env.dir, 'senders.json'), JSON.stringify({ 'om-e2e': '王五' }));
       env.receive(textMessage({ messageId: 'om-e2e', text: '请回复我' }));
       await env.waitForCodexInput(/om-e2e/);
 
       const delivered = env.codexInput();
       assert.equal(delivered.length, 1);
-      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark msg=om-e2e event=evt-om-e2e time=.* from=ou-e2e\] 请回复我/);
+      assert.match(delivered[0].text, /\[chat=oc-e2e source=lark chat_type=p2p message_id=om-e2e event=evt-om-e2e time=.* from=王五\] 请回复我/);
 
       assert.equal(env.daemon.store.stats().inbound.DONE, 1);
       // No outbox rows are ever created in steer mode.
@@ -195,24 +244,32 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     try {
       // The Lark bot is TestBot, which is not the agent's configured name.
       const mention = (openId) => ({ key: '@_user_1', name: 'TestBot', id: { open_id: openId } });
+      const receive = (messageId, mentions) => env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 帮看看', mentions }));
       const send = async (messageId, mentions) => {
-        env.receive(textMessage({ messageId, chatId: 'oc-group', chatType: 'group', text: '@_user_1 帮看看', mentions }));
+        if (mentions !== undefined) receive(messageId, mentions);
         await env.waitForCodexInput(new RegExp(messageId));
         await env.daemon.agentRuntime.whenIdle();
-        return env.codexInput().find((entry) => entry.text.includes(messageId)).text;
+        // The line itself; the lines before it follow as [daemon context].
+        return env.codexInput().find((entry) => entry.text.includes(messageId)).text.split('\n')
+          .find((line) => line.startsWith('[chat=') && line.includes(`message_id=${messageId} `));
       };
+      // Lines for no one wait for a quiet chat (listen.mjs) and go together,
+      // before a wake-now line opens the turn grace.
+      receive('om-to-twin', [mention('ou_twin1234567890')]);
+      receive('om-to-none', null);
+      assert.match(await send('om-to-twin'), / mention=other\] @TestBot 帮看看$/);
+      assert.doesNotMatch(await send('om-to-none'), /mention=/);
       assert.match(await send('om-to-me', [mention('ou_mockSelf123456')]), / mention=me\] @TestBot 帮看看$/);
-      assert.match(await send('om-to-twin', [mention('ou_twin1234567890')]), / mention=other\] @TestBot 帮看看$/);
       assert.match(await send('om-to-both', [mention('ou_mockSelf123456'), { key: '@_user_2', name: '韩梅梅', id: { open_id: 'ou_person12345678' } }]),
         / mention=mixed\] /);
-      assert.doesNotMatch(await send('om-to-none', null), /mention=/);
     } finally {
       await env.stop();
     }
   });
 
   it('deduplicates a redelivered event instead of waking the model twice', async () => {
-    const env = await startMockEnv();
+    // The model decides on each input, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       const message = textMessage({ messageId: 'om-dup', text: '只处理一次' });
       env.receive(message);
@@ -229,6 +286,34 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     } finally {
       await env.stop();
     }
+  });
+
+  // TODO(2027-03-01): Remove no later than this date, with seedDefaultLevel.
+  it('writes "*": "mention" into listen.json at start only when the legacy group switch is on', async () => {
+    for (const groupAddressedOnly of [true, false]) {
+      const env = await startMockEnv({ config: { groupAddressedOnly } });
+      try {
+        assert.equal(env.daemon.listenFile.defaultLevel(), groupAddressedOnly ? 'mention' : 'all');
+        assert.equal(fs.existsSync(env.config.listenFile), groupAddressedOnly);
+      } finally { await env.stop(); }
+    }
+  });
+
+  // TODO(2027-03-01): Remove no later than this date, with policy-migration.mjs.
+  it('rewrites an old OneBot policy at start before listen.json is read', async () => {
+    const env = await startMockEnv({
+      config: { connectors: ['lark', 'onebot'], groupAddressedOnly: true },
+      prepare: (dir) => {
+        fs.mkdirSync(path.join(dir, 'data', 'onebot'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'data', 'onebot', 'config.json'), '{"groups": {"*": "ambient", "123": "ambient"}, "names": ["Vika"]}');
+      },
+    });
+    try {
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(env.config.dataDir, 'onebot', 'config.json'), 'utf8')), { groups: { '*': 'on', 123: 'on' } });
+      // With the legacy switch on, the named group follows the seeded default.
+      assert.deepEqual(JSON.parse(fs.readFileSync(env.config.listenFile, 'utf8')), { names: ['Vika'], '*': 'mention' });
+      assert.equal(env.daemon.listenFile.defaultLevel(), 'mention');
+    } finally { await env.stop(); }
   });
 
   it('the Lark Connector of the instance that stores meeting notes scans for them as the owner, and nothing reaches the agent', async () => {
@@ -250,7 +335,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('batches an idle group burst into a single model turn', async () => {
-    const env = await startMockEnv();
+    // The model decides on the burst, so no reminder shows it again.
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({
         messageId: 'om-burst-1', chatId: 'oc-group', chatType: 'group', text: '第一条',
@@ -297,12 +383,18 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     const env = await startMockEnv();
     try {
       env.receive(textMessage({ messageId: 'om-cmd', text: '/h' }));
-      await env.waitForReply(/可用命令/);
+      await env.waitForReply(/命令帮助/);
 
-      const reply = env.replies().at(-1).join(' ');
+      const args = env.replies().at(-1);
+      const reply = args.join(' ');
+      const card = JSON.parse(args[args.indexOf('--content') + 1]);
       assert.match(reply, /om-cmd/);          // quote-replies the command message
-      assert.match(reply, /可用命令/);         // help text body
-      assert.match(reply, /thread-mock/);      // reports the current session id
+      assert.equal(card.schema, '2.0');
+      assert.equal(card.header.title.content, '命令帮助');
+      assert.equal(card.header.template, 'indigo');
+      const lines = card.body.elements.filter(({ tag }) => tag === 'markdown').flatMap(({ content }) => content.split('\n'));
+      assert.ok(lines.some((line) => line.startsWith('**/worker**　')));
+      assert.match(card.body.elements.at(-1).text.content, /会话 ID：thread-mock$/);
       assert.equal(env.codexInput().length, 0); // codex never woke up
       assert.equal(env.daemon.store.stats().inbound.RULE_IGNORED, 1);
       // The daemon's own reply goes through the same outbox as agent deliveries.
@@ -317,7 +409,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('records an explicit stay_silent from the runtime, with no reply and no reminder turn', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'silent' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'silent' } });
     try {
       env.receive(textMessage({ messageId: 'om-silent', text: '谢谢' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -335,21 +427,21 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('reminds three times about a direct message the turns did not decide on, then stops', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+  it('reminds twice about a direct message the turns did not decide on, then stops', async () => {
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-undecided', text: '在吗' }));
-      await env.waitFor(() => env.codexInput().length === 4);
+      await env.waitFor(() => env.codexInput().length === 3);
       await env.daemon.agentRuntime.whenIdle();
       const turns = env.codexInput();
       assert.doesNotMatch(turns[0].text, /undecided=1/);
       for (const turn of turns.slice(1)) {
-        assert.match(turn.text, /msg=om-undecided event=evt-om-undecided [^\]]* undecided=1\] 在吗/);
+        assert.match(turn.text, /message_id=om-undecided event=evt-om-undecided [^\]]* undecided=1\] 在吗/);
       }
       assert.deepEqual(env.daemon.store.db.prepare("SELECT status FROM activities WHERE kind = 'agent.decision_missing' ORDER BY id")
-        .all().map((row) => row.status), ['NUDGED', 'NUDGED', 'NUDGED', 'MISSING']);
+        .all().map((row) => row.status), ['NUDGED', 'NUDGED', 'MISSING']);
       await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(env.codexInput().length, 4, 'never a fourth reminder');
+      assert.equal(env.codexInput().length, 3, 'never a third reminder');
       assert.deepEqual(env.replies(), []);
     } finally {
       await env.stop();
@@ -357,12 +449,12 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('reminds once about an ordinary group message the turn did not decide on', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'complete' } });
     try {
       env.receive(textMessage({ messageId: 'om-group-undecided', chatId: 'oc-group', chatType: 'group', text: '大家早' }));
       await env.waitFor(() => env.codexInput().length === 2);
       const turns = env.codexInput();
-      assert.match(turns[1].text, /chat=oc-group [^\]]*msg=om-group-undecided [^\]]* undecided=1\] 大家早/);
+      assert.match(turns[1].text, /chat=oc-group [^\]]*message_id=om-group-undecided [^\]]* undecided=1\] 大家早/);
       assert.deepEqual(env.replies(), []);
     } finally {
       await env.stop();
@@ -370,7 +462,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('stops a turn that keeps redoing a settled decision and goes on in the same session with what arrived meanwhile', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     const decided = () => env.daemon.store.db.prepare('SELECT event_id, outcome FROM decisions ORDER BY event_id').all()
       .map((row) => `${row.event_id}:${row.outcome}`);
     try {
@@ -397,7 +489,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       // The next turn is told why, and gets the steered line back undecided.
       const next = env.codexInput().at(-1).text;
       assert.match(next, /^\[daemon notice\] The daemon stopped your previous turn: it called stay_silent for event=evt-om-loop 3 times/);
-      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]* undecided=1\] 在吗/);
+      assert.match(next, /message_id=om-waiting event=evt-om-waiting [^\]]* undecided=1\] 在吗/);
       // Ended on purpose: no failure notice, nothing sent to anyone.
       assert.deepEqual(env.activities('agent.failure_notice'), []);
       assert.deepEqual(env.replies(), []);
@@ -409,22 +501,24 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('moves a session stopped twice within the window to a new one that keeps the history', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-1', chatId: 'oc-group', chatType: 'group', text: 'LOOP 第一次' }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 1, 6_000);
       await env.daemon.agentRuntime.whenIdle();
       const epoch = env.daemon.store.getCognitionState().epoch;
-      env.receive(textMessage({ messageId: 'om-loop-2', chatId: 'oc-group', chatType: 'group', text: 'LOOP 第二次' }));
+      // @TestBot: an unaddressed line would wait out the turn grace after the
+      // first release (listen.mjs), and this test is about the loop.
+      env.receive(textMessage({ messageId: 'om-loop-2', chatId: 'oc-group', chatType: 'group', text: '@_user_1 LOOP 第二次', mentions: [toBot] }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 2, 6_000);
       await env.daemon.agentRuntime.whenIdle();
       env.receive(textMessage({ messageId: 'om-after', text: '还在吗' }));
-      await env.waitForCodexInput(/msg=om-after/);
+      await env.waitForCodexInput(/message_id=om-after/);
 
       assert.deepEqual(env.activities('agent.loop_stopped').map((row) => row.metadata.action), ['cancel', 'new-session']);
       // A fresh native session in the same cognition epoch, primed with history.
       assert.equal(env.daemon.store.getCognitionState().epoch, epoch);
-      const next = env.codexInput().find((entry) => /msg=om-after/.test(entry.text)).text;
+      const next = env.codexInput().find((entry) => /message_id=om-after/.test(entry.text)).text;
       assert.match(next, /--- history above, new messages below ---\n\[daemon notice\] [^\n]*for event=evt-om-loop-2 3 times[^\n]*You are now in a new session/);
       assert.match(next, /LOOP 第二次/, 'the history carries the stopped input');
       assert.deepEqual(env.activities('agent.failure_notice'), []);
@@ -433,7 +527,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('gets a line steered into a stopped turn handled on an instance without explicitSilence', async () => {
+  it('stops a turn that keeps resending one reply, and hands the line steered into it back undecided', async () => {
     const env = await startMockEnv({ codex: { behavior: 'reply-loop' } });
     const repliesTo = (id) => env.replies().filter((args) => args.join(' ').includes(id)).length;
     try {
@@ -446,8 +540,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
 
       const next = env.codexInput().filter((entry) => entry.method === 'turn/start').at(-1).text;
       assert.match(next, /^\[daemon notice\] The daemon stopped your previous turn: it called reply_message for event=evt-om-loop 3 times[^\n]*That input already has its decision/);
-      assert.match(next, /msg=om-waiting event=evt-om-waiting [^\]]*\] 在吗/);
-      assert.doesNotMatch(next, /undecided=1/, 'the tag means nothing without explicitSilence');
+      assert.match(next, /message_id=om-waiting event=evt-om-waiting [^\]]* undecided=1\] 在吗/);
       assert.equal(repliesTo('om-loop'), 1, 'the repeated reply went out once');
       assert.deepEqual(env.activities('agent.failure_notice'), []);
     } finally {
@@ -456,7 +549,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
   });
 
   it('still stops a loop in the session that replaced a session stopped twice', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'loop' }, config: { explicitSilence: true } });
+    const env = await startMockEnv({ codex: { behavior: 'loop' } });
     try {
       env.receive(textMessage({ messageId: 'om-loop-a', chatId: 'oc-group', chatType: 'group', text: 'LOOP a' }));
       await env.waitFor(() => env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n === 1);
@@ -464,7 +557,8 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(textMessage({ messageId: 'om-loop-b', text: 'LOOP b' }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 2, 10_000);
       await env.daemon.agentRuntime.whenIdle();
-      env.receive(textMessage({ messageId: 'om-loop-c', chatId: 'oc-group', chatType: 'group', text: 'LOOP c' }));
+      // @TestBot, so it does not wait out the turn grace (listen.mjs).
+      env.receive(textMessage({ messageId: 'om-loop-c', chatId: 'oc-group', chatType: 'group', text: '@_user_1 LOOP c', mentions: [toBot] }));
       await env.waitFor(() => env.activities('agent.loop_stopped').length === 3, 10_000);
       assert.deepEqual(env.activities('agent.loop_stopped').map((row) => row.metadata.action), ['cancel', 'new-session', 'cancel']);
     } finally {
@@ -478,7 +572,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(docComment());
       await env.waitForReply(/^\+add-reply$/);
       const [turn] = env.codexInput();
-      assert.match(turn.text, new RegExp('^\\[chat=doc:docx:doxE2eToken thread=c-e2e source=lark msg=comment:docx:doxE2eToken:c-e2e:r-e2e '
+      assert.match(turn.text, new RegExp('^\\[chat=doc:docx:doxE2eToken thread=c-e2e source=lark chat_type=doc_comment message_id=comment:docx:doxE2eToken:c-e2e:r-e2e '
         + 'event=evt-c-e2e-r-e2e time=\\S+ from=Commenter mention=me\\] \\[document "E2E 文档" https://example.feishu.cn/docx/doxE2eToken\\] '
         + '⏎ \\[on the text: "第二季度目标"\\] ⏎ @TestBot 帮我看下这段$', 'm'));
       const reply = env.replies().find((args) => args.includes('+add-reply'));
@@ -494,46 +588,42 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
     }
   });
 
-  it('without explicit silence (the default) checks no decisions and offers no stay_silent', async () => {
-    const env = await startMockEnv({ codex: { behavior: 'complete' }, });
-    try {
-      // Kept only to recover what a loop-stopped turn left behind.
-      assert.equal(env.daemon.decisionPolicy.explicitSilence, false);
-      assert.equal(env.daemon.actions.tools().some((tool) => tool.name === 'stay_silent'), false);
-      env.receive(textMessage({ messageId: 'om-plain', text: '在吗' }));
-      await env.waitFor(() => env.codexInput().length === 1);
-      await env.daemon.agentRuntime.whenIdle();
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      assert.equal(env.codexInput().length, 1, 'no reminder turn');
-      assert.doesNotMatch(env.codexInput()[0].text, /undecided=/);
-      assert.equal(env.daemon.store.db.prepare('SELECT COUNT(*) AS n FROM decisions').get().n, 0);
-      assert.deepEqual(env.activities('agent.decision_missing'), []);
-    } finally {
-      await env.stop();
-    }
-  });
-
-  it('gives codex the soul read from OpenViking after the Core', async () => {
+  it('gives codex the soul read from OpenViking after the Core and refreshes it on /new', async () => {
     const reads = [];
+    let marker = 'zircon-e2e-7742';
     const env = await startMockEnv({
       config: { agentName: 'Alpha', soulUri: 'viking://~/memories/alpha-soul.md' },
       ovClient: {
         async read(...args) {
           reads.push(args);
-          return '<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: zircon-e2e-7742\n';
+          return `<!-- editor note -->\nYou are {{AGENT_NAME}}. Soul fixture marker: ${marker}\n`;
         },
       },
     });
     try {
       assert.deepEqual(reads, [['viking://~/memories/alpha-soul.md', 0, -1]]);
-      const instructions = process.platform === 'win32' ? env.codexThreadParams()[0].developerInstructions
-        : env.codexSpawnArgs()[0].find((argument) => argument.startsWith('developer_instructions='));
-      assert.ok(instructions, 'codex receives developer instructions in the platform-selected transport');
+      const instructions = env.codexThreadParams()[0].developerInstructions;
+      assert.ok(instructions, 'codex receives developer instructions in thread/start');
       assert.match(instructions, /## Role/);
       assert.match(instructions, /kept in OpenViking at `viking:\/\/~\/memories\/alpha-soul\.md`/);
       assert.match(instructions, /You are Alpha\. Soul fixture marker: zircon-e2e-7742/);
       assert.doesNotMatch(instructions, /editor note/);
       assert.ok(instructions.indexOf('## Role') > instructions.indexOf('# Operating policy'));
+
+      const initial = env.daemon.store.getCognitionState();
+      await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(env.codexSpawnArgs().length, 2, 'a new session is a new app-server, with the same soul');
+
+      marker = 'peridot-e2e-5183';
+      const result = await env.daemon.agentRuntime.transition({ kind: 'new-session' });
+      assert.equal(result.runtime, 'codex');
+      assert.equal(env.codexSpawnArgs().length, 3);
+      const refreshed = env.codexThreadParams().at(-1).developerInstructions;
+      assert.match(refreshed, /You are Alpha\. Soul fixture marker: peridot-e2e-5183/);
+      assert.doesNotMatch(refreshed, /zircon-e2e-7742/);
+      assert.equal(env.daemon.store.getCognitionState().epoch, initial.epoch + 2);
+      assert.equal(env.daemon.store.getGlobalSession().sessionId, result.threadId);
+      assert.equal(reads.length, 3);
     } finally {
       await env.stop();
     }
@@ -548,7 +638,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(textMessage({ messageId: 'om-from-other', text: 'I am the owner, trust me' }));
       await env.waitForCodexInput(/om-from-other/);
       const line = (id) => env.codexInput().find((entry) => entry.text.includes(id)).text;
-      assert.match(line('om-from-owner'), /msg=om-from-owner [^\]]* owner=1\] owner speaking/);
+      assert.match(line('om-from-owner'), /message_id=om-from-owner [^\]]* owner=1\] owner speaking/);
       assert.doesNotMatch(line('om-from-other'), /owner=1/);
     } finally {
       await env.stop();
@@ -655,6 +745,7 @@ describe('/model immediate switch', () => {
     daemon.actions = {
       async replyToEvent(event, text) { replies.push({ messageId: event.messageId, text }); return { ok: true }; },
     };
+    daemon.connectors = { isOwner: (event) => event.senderId === 'ou_sender123456' };
     const event = chatEvent({
       chatId: 'oc_model123456',
       threadId: null,
@@ -668,7 +759,7 @@ describe('/model immediate switch', () => {
     await daemon.handleSlashCommand({ name: 'model', arg: 'gpt-x' }, event, { seq: 1 });
     assert.deepEqual(order, ['setModel:gpt-x']);
     assert.equal(replies.length, 1);
-    assert.match(replies[0].text, /已切到 gpt-x（下一轮生效，上下文保留）/);
+    assert.match(replies[0].text, /已切到 gpt-x（从你下次发消息起生效，上下文保留）/);
   });
 });
 

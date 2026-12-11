@@ -4,18 +4,35 @@
 import { normalizeEvent, deterministicFilter } from './event.mjs';
 import { commandCandidate, parseCommand } from './commands.mjs';
 import { GroupBurstRouter } from './group-burst.mjs';
-import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, senderLabel } from './runtime-input.mjs';
+import { BOT_SENDERS, formatInboundLine, resolveReplyTarget, eventDeliveryItem, scopeContext, senderLabel } from './runtime-input.mjs';
 import { opaqueRef, safeError } from './logger.mjs';
 import { parseProtocolLine } from './connectors/protocol.mjs';
+import { isGated } from './listen.mjs';
 
-// Recall (ov-recall.mjs) reads OV on the ingress path, which every later
-// line waits behind, so only where the agent is likely to answer: direct
-// chats, lines that @mention it, document comments, and events outside chats
-// such as mail. Never for another bot's line or a card click.
-function wantsRecall(event, mention) {
-  if (BOT_SENDERS.has(event.senderType) || ['card_action', 'recall', 'reaction'].includes(event.messageType)) return false;
-  if (!event.chatId) return true;
-  return event.chatType === 'p2p' || event.chatType === 'doc_comment' || mention === 'me' || mention === 'mixed';
+// What recall (ov-recall.mjs) shows after a line. The owner's preferences go
+// with every line: they are the owner's standing instructions, and whether to
+// speak at all is decided on lines that address no one. The sender's go with
+// what a person wrote. Both are cached, so a line rarely waits on OV for
+// them. The context search reads OV on the ingress path, which every later
+// line waits behind, so it runs only where the agent is likely to answer:
+// direct chats, lines that @mention it, document comments, and events outside
+// chats such as mail.
+function recallScope(event, mention) {
+  const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
+  const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
+    || mention === 'me' || mention === 'mixed';
+  return { sender: fromPerson, search: fromPerson && event.messageType !== 'card_action' && likelyAnswered };
+}
+
+// Whom a line calls, as far as the daemon can tell, for the event_delivered
+// log: me (an @mention or a quote of the agent's message), owner (the owner
+// wrote it), other (it @mentions or quotes someone else) or none. Whether it
+// continues someone's exchange is the model's reading, not counted here.
+function addressing({ owner, mention, replyTo }) {
+  if (mention === 'me' || mention === 'mixed' || replyTo?.kind === 'me') return 'me';
+  if (owner) return 'owner';
+  if (mention === 'other' || replyTo?.kind === 'user') return 'other';
+  return 'none';
 }
 
 // What an inbox notice says about a waiting input: where it is and who wrote
@@ -59,6 +76,8 @@ export class Harness {
     isStopping = () => false,
     inbox = null,
     taskHint = null,
+    listen = null,
+    canListMessages = () => false,
   }) {
     this.config = config;
     this.store = store;
@@ -81,6 +100,11 @@ export class Harness {
     this.inbox = inbox;
     // Workers scheduler: a line naming the tasks an input may belong to.
     this.taskHint = taskHint;
+    // The listen gate (listen.mjs): which group lines wake the model.
+    this.listen = listen;
+    // Whether the event's Connector can read the chat history the context
+    // block points at.
+    this.canListMessages = canListMessages;
     this.ingressBarrier = Promise.resolve();
     this.pendingIngress = 0;
     this.groupBurst = new GroupBurstRouter({
@@ -132,18 +156,29 @@ export class Harness {
       return;
     }
     const filterReason = deterministicFilter(event, this.config);
-    // Only eligible, replyable P2P messages can invoke local slash commands.
+    const mention = this.mentionTarget(event);
+    // Only eligible, replyable messages can invoke local slash commands: a
+    // direct chat as before, a group line only when it @mentions the bot itself.
     // A slash in any other event body remains ordinary model input.
-    const commandText = filterReason ? null : commandCandidate(event);
+    const commandText = filterReason ? null : commandCandidate(event, { mention });
     const command = commandText === null ? null : parseCommand(commandText);
     // The owner answering a numbered draft (发送 N ...) is the Core's to
     // carry out, like a slash command; it never reaches the model as such.
     const approval = commandText === null || command ? null : this.approvalReply(commandText, event);
     const handler = this.eventHandler(event);
+    const input = !command && !approval && !filterReason && !handler;
+    const owner = this.isOwner(event);
+    const replyTo = input ? resolveReplyTarget(this.store, event) : null;
+    // Decided before the line is stored, so the row carries its verdict from
+    // the start and nothing awaits in between.
+    const verdict = input && this.listen && isGated(event) ? this.listen.verdict(event, { mention, replyTo }) : null;
     let result;
     try {
       result = this.store.ingest(event, command ? 'slash_command' : approval ? 'approval_reply' : filterReason,
-        Date.now(), { journal: !handler });
+        Date.now(), {
+          journal: !handler,
+          ...(verdict ? { listen: verdict.listen, listenMeta: { level: verdict.level, reasons: verdict.reasons } } : {}),
+        });
     } catch (error) {
       this.logger.error('event_persist_failed', { error: safeError(error) });
       this.recordActivity('system.persist_failed', {
@@ -170,7 +205,13 @@ export class Harness {
         command: command.name ?? 'unknown',
       });
       this.enqueueIngress(async () => {
-        this.groupBurst.flushAll();
+        // A group line never changes the session — the command layer refuses
+        // every command there that is not one of the read-only views, before it
+        // touches the runtime — so no group command has to overtake a buffered
+        // batch: it answers from local state and the batch keeps its window.
+        // A control action in a direct chat still goes after the batches that
+        // already arrived.
+        if (event.chatType !== 'group') this.groupBurst.flushAll();
         await this.onSlashCommand(command, event, result.inbound);
       });
       return;
@@ -197,39 +238,136 @@ export class Harness {
     if (handler) {
       return this.enqueueIngress(() => handler(event));
     }
+    const facts = { owner, mention, replyTo };
+    if (verdict?.listen) {
+      this.logger.info('event_listen', {
+        seq: result.inbound.seq,
+        messageRef: opaqueRef(event.messageId),
+        chatRef: opaqueRef(event.chatId),
+        listen: verdict.listen,
+        level: verdict.level,
+        reasons: verdict.reasons,
+      });
+      if (verdict.listen !== 'held') this.listen.staged(event, verdict);
+      return;
+    }
     this.logger.info('event_delivered', {
       seq: result.inbound.seq,
       messageRef: opaqueRef(event.messageId),
       chatRef: opaqueRef(event.chatId),
       conversationRef: opaqueRef(event.conversationKey),
       chatType: event.chatType,
+      ...(event.chatId ? { addressed: addressing(facts) } : {}),
+      ...(verdict ? { listen: 'routed', reasons: verdict.reasons } : {}),
     });
-    this.enqueueIngress(async () => {
-      const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, result.inbound, {
-        modelBusy: this.runtime.snapshot().work.turnInProgress,
-      });
-      // Bounded roster warm-up so formatInboundLine can resolve from= to a
-      // display name. warm() never rejects and races an internal timeout, so a
-      // slow or failing lark-cli only degrades the label back to the id stub.
-      // A document has no members to list: its Connector names the commenter.
-      if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') await this.roster?.warm(event.chatId);
-      const owner = this.isOwner(event);
-      const mention = this.mentionTarget(event);
-      // Bounded like the warm-up above, and never rejects.
-      const recall = this.recall && wantsRecall(event, mention) ? await this.recall.forEvent(event, { owner }) : '';
-      await this.runtime.prepareInputContext?.();
-      const line = formatInboundLine(event, null, {
-        ...(idleHint ?? {}),
-        owner,
-        mention,
-        replyTo: resolveReplyTarget(this.store, event),
-        // How long only bots have been talking here: the model's cue to stop.
-        ...(BOT_SENDERS.has(event.senderType)
-          ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, result.inbound.seq) } : {}),
-      });
-      const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
-      this.route(eventDeliveryItem(event, result.inbound.seq, { text: [line, hint, recall].filter(Boolean).join('\n') }),
-        inputMeta(event, { owner, mention }));
+    if (verdict) {
+      this.listen.woke(event.scopeKey);
+      this.release(event.scopeKey, { event, inbound: result.inbound, facts });
+      return;
+    }
+    this.enqueueIngress(() => this.deliver(event, result.inbound, facts));
+  }
+
+  // Hands a scope's waiting lines to the model, oldest first, with the
+  // wake-now line that released them. The bound is fixed now, not when the
+  // task runs: a line that arrives in between has re-armed the gate and goes
+  // with a later release, so no batch overtakes a later trigger.
+  release(scope, trigger = null) {
+    const upto = trigger ? trigger.inbound.seq : this.store.newestWaitingListen(scope);
+    return this.enqueueIngress(() => this.releaseWaiting(scope, upto, trigger));
+  }
+
+  // Runs a release on the ingress queue. Each row is marked routed just
+  // before it is delivered, so a stop leaves the rest pending for the next
+  // start. Only the first line carries the context block. Judge candidates
+  // wake the model only through the judge: when it is woken anyway they
+  // become context, and when they are all that waits the judge is asked.
+  async releaseWaiting(scope, upto, trigger = null) {
+    const waiting = this.store.waitingListen(scope, upto);
+    const candidates = waiting.filter((row) => row.listen === 'judge');
+    if (!trigger && candidates.length === waiting.length) {
+      this.listen.judgeBatch(scope, candidates, (rows, wake) => this.enqueueIngress(() => this.settleJudged(scope, rows, wake)));
+      return;
+    }
+    this.store.setListen(candidates.map((row) => row.seq), 'held');
+    const batch = waiting.filter((row) => row.listen === 'pending').map((row) => ({ event: row, inbound: row, facts: this.facts(row) }));
+    if (trigger) batch.push(trigger);
+    let released = 0;
+    for (const [index, { event, inbound, facts }] of batch.entries()) {
+      if (this.isStopping()) break;
+      released += this.store.setListen([inbound.seq], null);
+      await this.deliver(event, inbound, facts, { context: index === 0 });
+    }
+    if (released) this.logger.info('event_listen', { scopeRef: opaqueRef(scope), released });
+  }
+
+  // The judge's answer for candidates that are still waiting: a line that
+  // woke the model in the meantime has made them context already. On a wake
+  // they wait like any line at `all` and are released as one batch, up to the
+  // newest of them; otherwise they become context.
+  async settleJudged(scope, rows, wake) {
+    const seqs = rows.map((row) => row.seq);
+    if (wake && this.store.setListen(seqs, 'pending')) return this.releaseWaiting(scope, rows.at(-1).seq);
+    // Rows still waiting mean no release woke the model since: none answers.
+    if (this.store.setListen(seqs, 'held')) this.listen.judgeUnanswered(scope);
+  }
+
+  facts(event) {
+    return { owner: this.isOwner(event), mention: this.mentionTarget(event), replyTo: resolveReplyTarget(this.store, event) };
+  }
+
+  // Prepares an accepted line and routes it to the runtime. Runs on the
+  // ingress queue.
+  async deliver(event, inbound, { owner, mention, replyTo }, { context = true } = {}) {
+    const idleHint = event.chatId && event.replyRoute && this.liveness?.beforeInbound(event, inbound, {
+      modelBusy: this.runtime.snapshot().work.turnInProgress,
+    });
+    // Bounded roster warm-up so formatInboundLine can resolve from= to a
+    // display name. warm() never rejects and races an internal timeout, so a
+    // slow or failing lark-cli only degrades the label back to the id stub.
+    // A line whose Connector named its sender does not wait for it: the
+    // ingress queue is shared by every chat. A document has no members to
+    // list: its Connector names the commenter.
+    if (event.source === 'lark' && event.chatId && event.chatType !== 'doc_comment') {
+      const warming = this.roster?.warm(event.chatId);
+      if (!event.senderName) await warming;
+    }
+    // Bounded like the warm-up above, and never rejects.
+    const recall = this.recall ? await this.recall.forEvent(event, {
+      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+    }) : '';
+    await this.runtime.prepareInputContext?.();
+    const line = formatInboundLine(event, null, {
+      ...(idleHint ?? {}),
+      owner,
+      mention,
+      replyTo,
+      // How long only bots have been talking here: the model's cue to stop.
+      ...(BOT_SENDERS.has(event.senderType)
+        ? { botsSinceHuman: this.store.botsSincePerson(event.scopeKey, inbound.seq) } : {}),
+    });
+    const hint = event.chatId ? this.taskHint?.(event, { owner }) ?? '' : '';
+    const block = context ? scopeContext(this.store, event, inbound.seq, {
+      isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
+    }) : '';
+    this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
+      inputMeta(event, { owner, mention }));
+  }
+
+  // What recall attached to a line, for the console's memory page. Nothing was
+  // attached and nothing searched: nothing to record.
+  recordAttachedMemory(event, seq, attached) {
+    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off') return;
+    const found = { hits: `搜到 ${attached.hits.length} 条`, none: '搜索没有命中', timeout: '搜索超时', failed: '搜索失败' }[attached.search];
+    this.recordActivity('memory.attached', {
+      conversationKey: event.conversationKey,
+      inboundSeq: seq,
+      summary: [
+        attached.ownerFiles ? `主人偏好 ${attached.ownerFiles} 个文件` : null,
+        attached.senderFiles ? `发送者偏好 ${attached.senderFiles} 个文件` : null,
+        found,
+      ].filter(Boolean).join('，'),
+      metadata: { ...attached, from: event.senderId || event.senderName ? senderLabel(event) : null },
     });
   }
 
@@ -263,12 +401,16 @@ export class Harness {
   // decision_id) and original seq: it never moves the fence or counts as a new
   // input, but lets the next turn end settle it until the reminder limit. A
   // line a loop-stopped turn left behind uses the same seq mechanics, with the
-  // tag only where the policy explains it.
+  // tag only where the policy explains it. Resolves false, showing nothing,
+  // for a reminder whose input was decided while it waited behind other
+  // inputs, and when the daemon is stopping.
   redeliverUndecided(row, { seq = null, undecided = true } = {}) {
     return this.enqueueIngress(async () => {
       await this.runtime.prepareInputContext?.();
+      if (undecided && this.store.decisionOutcome(row.seq)) return false;
       const { item, meta } = this.redelivery(row, { seq, undecided });
       this.route(item, meta);
+      return true;
     });
   }
 
@@ -286,7 +428,7 @@ export class Harness {
           undecided,
         }),
       }),
-      meta: inputMeta(row, { owner, mention }),
+      meta: { ...inputMeta(row, { owner, mention }), undecided },
     };
   }
 
@@ -296,7 +438,8 @@ export class Harness {
   enqueueIngress(action) {
     this.pendingIngress += 1;
     const run = this.ingressBarrier.then(async () => {
-      if (!this.isStopping()) await action();
+      if (!this.isStopping()) return await action();
+      return false;
     }).finally(() => { this.pendingIngress -= 1; });
     this.ingressBarrier = run.catch((error) => {
       this.logger.error('ingress_barrier_action_failed', { error: safeError(error) });
@@ -317,6 +460,7 @@ export class Harness {
   }
 
   stop() {
+    this.listen?.stop();
     this.groupBurst.stop();
     this.inbox?.stop();
   }

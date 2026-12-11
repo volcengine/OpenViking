@@ -10,12 +10,12 @@ import { PALETTE, flushOutput, padEnd, styler, width } from '../src/ui.mjs';
 
 // The `ov-superagent` command. Each subcommand loads only what it needs, so `setup`
 // and `help` work before any manifest exists. --lang zh|en anywhere on the
-// line (but in `ov-superagent pi`, whose arguments are Pi's) picks the language and
+// line (but in `ovsa pi`, whose arguments are Pi's) picks the language and
 // keeps it for later commands; alone, it only does that.
 
 // [command, arguments, what it does], in groups.
 const commands = () => {
-  const target = t('[实例|web|updater]', '[instance|web|updater]');
+  const target = t('[实例|console]', '[instance|console]');
   return [
     [t('配置', 'Set up'), [
       ['setup', '', t('添加、修改或删除实例：接入消息渠道、设主渠道等',
@@ -26,14 +26,15 @@ const commands = () => {
     [t('运行', 'Run'), [
       ['start', target, t('启动本机已安装的版本；不写实例时启动全部', 'Start the installed release; everything when no instance is named')],
       ['stop', target, t('停止', 'Stop')],
-      ['restart', target, t('重启', 'Restart')],
+      ['restart', `${target} [--wait]`, t('交给升级服务重启并立即返回；--wait 等待结果', 'Restart through the console and return; --wait follows it to the end')],
       ['status', '', t('查看各进程状态和接入的 IM', 'Show each process and its IMs')],
       ['logs', t('[实例]', '[instance]'), t('查看日志', 'Show the logs')],
-      ['web auth', '[--key|--host|--show]', t('设置网页控制台的 API key 和监听地址，并重启 Web',
-        'Set the web console API key and listen address, then restart the Web')],
+      ['console auth', '[--key|--host|--show|--off]', t('给控制台设 API key，让别的机器不用 SSH 也能打开；--off 关掉',
+        'Give the console an API key so other machines can open it without SSH; --off turns it off')],
     ]],
     [t('维护', 'Maintain'), [
-      ['upgrade', t('[实例|all]', '[instance|all]'), t('升级到最新版本；不写时升级全部', 'Upgrade to the latest release; everything when no instance is named')],
+      ['upgrade', t('[实例|all] [--wait]', '[instance|all] [--wait]'), t('升级到最新版本；不写时升级全部；--wait 等待结果', 'Upgrade to the latest release; everything when no instance is named; --wait follows it to the end')],
+      ['job', t('<任务编号> [--wait]', '<job-id> [--wait]'), t('查看交给升级服务的重启或升级任务；--wait 等它结束', 'Show how a restart or upgrade handed to the console went; --wait follows it to the end')],
       ['autostart', '<enable|disable>', t('开机自动启动（不需要 sudo）', 'Start at login (no sudo needed)')],
       ['pi', t('[参数...]', '[arguments...]'), t('打开内置的 Pi（例如用 /login 登录模型）', 'Open the built-in Pi (e.g. /login to a model)')],
     ]],
@@ -53,14 +54,14 @@ async function usage(stream) {
   const s = styler(stream);
   if (!s.enabled) {
     const rows = groups.flatMap(([, entries]) => entries).map(([name, args, text]) => `  ${padEnd(`${name} ${args}`.trim(), commandWidth)}${text}`);
-    stream.write(`${t('用法：ov-superagent <命令>', 'Usage: ov-superagent <command>')}\n\n${rows.join('\n')}\n`);
+    stream.write(`${t('用法：ovsa <命令>', 'Usage: ovsa <command>')}\n\n${rows.join('\n')}\n`);
     return;
   }
   const { releaseInfo } = await import('../src/version.mjs');
   const lines = [`
   ${s.bold(s.gradient('OpenViking SuperAgent', PALETTE.sunset))}  ${s.gray(releaseInfo().version)}
 `,
-    `  ${t('用法', 'Usage')}  ${s.accent('ov-superagent')} ${s.gray(t('<命令>', '<command>'))}`];
+    `  ${t('用法', 'Usage')}  ${s.accent('ovsa')} ${s.gray(t('<命令>', '<command>'))}`];
   for (const [group, rows] of groups) {
     lines.push('', `  ${s.violet(group)}`);
     for (const [name, args, text] of rows) {
@@ -77,14 +78,14 @@ async function listInstances() {
     const deployment = loadInstances();
     process.stdout.write(deployment
       ? `\n${t('本机的实例（实例名  机器人名字  接入的 IM）：', 'Instances here (name  bot name  IMs):')}\n${describeInstances(deployment)}\n`
-      : t('\n还没有实例：运行 ov-superagent setup 添加一个。\n', '\nNo instance yet: run ov-superagent setup to add one.\n'));
+      : t('\n还没有实例：运行 ovsa setup 添加一个。\n', '\nNo instance yet: run ovsa setup to add one.\n'));
   } catch {}
 }
 
 // Commands that act on instances need the manifest that lists them.
 async function needInstances() {
   const { manifestPath } = await import('../src/manifest.mjs');
-  if (!fs.existsSync(manifestPath())) throw new Error(t('还没有任何实例：先运行 ov-superagent setup', 'No instance yet: run ov-superagent setup first'));
+  if (!fs.existsSync(manifestPath())) throw new Error(t('还没有任何实例：先运行 ovsa setup', 'No instance yet: run ovsa setup first'));
 }
 
 async function main([command, ...args], lang) {
@@ -98,13 +99,22 @@ async function main([command, ...args], lang) {
         prompter.close();
       }
     }
+    case 'console': {
+      if (args[0] !== 'auth') break;
+      await needInstances();
+      const { consoleAuthCommand } = await import('../src/console-auth.mjs');
+      return consoleAuthCommand(args.slice(1));
+    }
     case 'start':
     case 'stop':
     case 'restart': {
-      if (args.length > 1) break;
+      const wait = command === 'restart' && args.includes('--wait');
+      const rest = wait ? args.filter((arg) => arg !== '--wait') : args;
+      if (rest.length > 1 || rest.some((arg) => arg.startsWith('-'))) break;
       await needInstances();
       const control = await import('../src/control.mjs');
-      return control[`${command}Command`](args[0]);
+      if (command === 'restart') return control.consoleRestartCommand(rest[0], { wait });
+      return control[`${command}Command`](rest[0]);
     }
     case 'status': {
       if (args.length) break;
@@ -128,12 +138,6 @@ async function main([command, ...args], lang) {
         .finally(() => prompter.close());
       return logsCommand(agent.id);
     }
-    case 'web': {
-      if (args[0] !== 'auth') break;
-      await needInstances();
-      const { webAuthCommand } = await import('../src/web-auth.mjs');
-      return webAuthCommand(args.slice(1));
-    }
     case 'login': {
       const [{ loginCommand }, { Prompter }] = await Promise.all([import('../src/login.mjs'), import('../src/prompt.mjs')]);
       const prompter = new Prompter();
@@ -145,7 +149,14 @@ async function main([command, ...args], lang) {
     }
     case 'upgrade': {
       const { upgradeCommand } = await import('../src/upgrade.mjs');
-      return upgradeCommand(args.length ? args : ['all']);
+      return upgradeCommand(args);
+    }
+    case 'job': {
+      const wait = args.includes('--wait');
+      const rest = args.filter((arg) => arg !== '--wait');
+      if (rest.length !== 1 || rest[0].startsWith('-')) break;
+      const { jobCommand } = await import('../src/control.mjs');
+      return jobCommand(rest[0], { wait });
     }
     case 'autostart': {
       const { autostartCommand } = await import('../src/autostart.mjs');
@@ -163,7 +174,7 @@ async function main([command, ...args], lang) {
       return new Promise((resolve) => child.once('exit', (code) => resolve(code ?? 0)));
     }
     case 'dsh': {
-      // `ov-superagent dsh model ...`: the only dsh subcommand today. A future one is
+      // `ovsa dsh model ...`: the only dsh subcommand today. A future one is
       // added here, not as another top-level name.
       if (args[0] !== 'model') break;
       // The model command resolves its own instance (import --dry-run works
@@ -192,7 +203,7 @@ async function main([command, ...args], lang) {
       await listInstances();
       return 0;
     default:
-      process.stderr.write(t(`ov-superagent：没有「${command}」这个命令\n\n`, `ov-superagent: there is no command "${command}"\n\n`));
+      process.stderr.write(t(`ovsa：没有「${command}」这个命令\n\n`, `ovsa: there is no command "${command}"\n\n`));
       break;
   }
   await usage(process.stderr);

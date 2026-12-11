@@ -3,8 +3,9 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure } from '../src/worker-settings.mjs';
-import { executeWorkersCommand } from '../src/worker-commands.mjs';
+import { WorkerSettings, WORKER_RUNTIME_COOLDOWN_MS, classifyWorkerFailure, refusedSetting } from '../src/worker-settings.mjs';
+import { applyWorkerSetting } from '../src/worker-settings-actions.mjs';
+import { applySettings, currentSettings } from '../src/settings-card.mjs';
 
 function memoryStore() {
   const map = new Map();
@@ -34,11 +35,45 @@ describe('classifyWorkerFailure', () => {
     ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: true, recoverable: true }, message);
     }
-    for (const message of ['429 Too Many Requests', 'upstream overloaded, retry later', 'exit 1: ECONNRESET', '503 Service Unavailable']) {
+    for (const message of [
+      '429 Too Many Requests',
+      'upstream overloaded, retry later',
+      'exit 1: ECONNRESET',
+      '503 Service Unavailable',
+      'Trae API error (code 3003): llm response empty stream',
+      'Model Request failed. Please try again later. (3003)',
+    ]) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: true }, message);
     }
     for (const message of ['stopped', '', 'pi turn aborted', '401 Unauthorized: invalid api key', 'exit 1: SyntaxError: unexpected token']) {
       assert.deepEqual(classifyWorkerFailure(message), { exhausted: false, recoverable: false }, message);
+    }
+  });
+});
+
+describe('refusedSetting', () => {
+  it('tells a CLI refusing the model or effort it was given from every other failure', () => {
+    const asked = { model: 'claude-opus-9', effort: 'minimal' };
+    for (const [message, given, expected] of [
+      // Claude Code and Codex on a model they do not run, naming it.
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist or you may not have access to it. Run --model to pick a different model.', asked, 'model'],
+      ['The \'gpt-9-ultra-pro\' model is not supported when using Codex with a ChatGPT account.', { model: 'gpt-9-ultra-pro' }, 'model'],
+      // Codex relays the API refusing the effort for the model.
+      ['{"type":"error","error":{"message":"Unsupported value: \'minimal\' is not supported with the \'gpt-6-astra\' model. Supported values are: \'low\', \'medium\', \'high\', \'xhigh\', and \'max\'.","type":"invalid_request_error","param":"reasoning.effort","code":"unsupported_value"},"status":400}', { model: 'gpt-6-astra', effort: 'minimal' }, 'effort'],
+      ['Model deepseek-flash does not support reasoning effort', { effort: 'max' }, 'effort'],
+      // An alias the CLI names by its full id is the model it was given;
+      // another model, or nothing given, is not.
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', { model: 'opus' }, 'model'],
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', { model: 'sonnet' }, null],
+      ['There\'s an issue with the selected model (claude-opus-9). It may not exist.', {}, null],
+      // Outages, quotas, rejected keys and the rest are never a refusal.
+      ['503 Service Unavailable: model claude-opus-9 is unavailable', asked, null],
+      ['401 Unauthorized: invalid api key for model claude-opus-9', asked, null],
+      ['Claude AI usage limit reached|1763600400', asked, null],
+      ['stopped', asked, null],
+      ['', asked, null],
+    ]) {
+      assert.equal(refusedSetting(message, given), expected, message);
     }
   });
 });
@@ -63,7 +98,26 @@ describe('WorkerSettings', () => {
     // A runtimes' bare alias as model is no model (the router's "codex").
     state.router = { runtime: 'codex', model: 'codex', effort: '' };
     assert.equal(settings.modelFor('codex').model, null);
-    assert.throws(() => settings.setRuntime('dsh'), /workers do not run on dsh/);
+    assert.throws(() => settings.setRuntime('opencode'), /workers do not run on opencode/);
+  });
+
+  it('runs workers on agy, whose model id names its effort', () => {
+    const { settings } = settingsWith({ router: { runtime: 'agy', model: 'gemini-4-hydrogen-low', effort: '' } });
+    settings.setRuntime('agy');
+    assert.equal(settings.preferred(), 'agy');
+    assert.equal(settings.modelFor('agy').model, 'gemini-4-hydrogen-low');
+    assert.deepEqual(settings.efforts('agy'), [], 'no effort apart from the model');
+  });
+
+  it('follows a Qoder router and permits Qoder as a worker runtime and fallback', () => {
+    const { settings } = settingsWith({ router: { runtime: 'qoder', model: 'auto', effort: '' }, config: { fallbackRuntime: 'pi' } });
+    assert.equal(settings.forNewWork(), 'qoder');
+    assert.equal(settings.modelFor('qoder').model, 'auto');
+    assert.deepEqual(settings.efforts('qoder'), []);
+    settings.setRuntime('pi');
+    settings.setFallback('qoder');
+    assert.equal(settings.fallback(), 'qoder');
+    assert.equal(settings.switchTarget('pi'), 'qoder');
   });
 
   it('sends new work and moving tasks past a runtime whose quota ran out, and back once the pause is over', () => {
@@ -89,68 +143,57 @@ describe('WorkerSettings', () => {
     settings.setRuntime('claude');
     assert.equal(settings.unavailable('claude'), null);
     // The fallback: the router's backup where workers run, set, or off.
-    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), null);
+    assert.equal(settingsWith({ config: { fallbackRuntime: 'dsh' } }).settings.fallback(), 'dsh');
     settings.setFallback('traex');
     assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.switchTarget('claude')], ['traex', 'set', 'traex']);
     settings.setFallback('off');
     assert.deepEqual([settings.fallback(), settings.fallbackSource(), settings.switchTarget('claude')], [null, 'off', null]);
   });
+
+  it('lands a task asked onto a runtime that is out where a task leaving it would go', () => {
+    const { settings } = settingsWith({ config: { fallbackRuntime: 'pi' } });
+    for (const [out, expected] of [
+      [[], 'claude'],
+      // The workers' own first, though the fallback serves.
+      [['claude'], 'codex'],
+      [['claude', 'codex'], 'pi'],
+      // Nowhere to go: it stays, and fails there as any task would.
+      [['claude', 'codex', 'pi'], 'claude'],
+    ]) {
+      for (const runtime of ['claude', 'codex', 'pi']) settings.clearUnavailable(runtime);
+      for (const runtime of out) settings.markUnavailable(runtime, 'quota');
+      assert.equal(settings.forNewWork('claude'), expected, `out: ${out.join(', ')}`);
+    }
+    // Not a worker runtime: the workers' own rule.
+    settings.clearUnavailable('claude');
+    settings.clearUnavailable('codex');
+    assert.equal(settings.forNewWork('opencode'), 'codex');
+    // agents[].taskWorkerChoice, off unless set.
+    assert.equal(settings.taskChoice(), false);
+    assert.equal(settingsWith({ config: { taskWorkerChoice: true } }).settings.taskChoice(), true);
+  });
 });
 
-describe('/workers', () => {
-  const OWNER_DM = { chatType: 'p2p', senderType: 'user', senderId: 'ou_owner' };
-  const connectors = { isOwner: (event) => event.senderId === 'ou_owner' };
-  const tasks = { overview: () => ({ live: [{ runtime: 'codex' }, { runtime: 'codex' }, { runtime: 'pi' }] }) };
-  const router = { runtime: 'codex', snapshot: async () => ({ runtime: 'codex', models: [{ id: 'gpt-5.6-sol' }, { id: 'gpt-6-astra' }] }) };
+describe('worker settings from the runtime card', () => {
+  const tasks = { overview: () => ({ live: [{ runtime: 'codex' }, { runtime: 'pi' }] }) };
+  const router = { runtime: 'codex', snapshot: async () => ({ runtime: 'codex', models: [{ id: 'gpt-6-astra' }] }) };
 
-  function run(settings, arg) {
-    return executeWorkersCommand({ name: 'workers', arg }, { event: OWNER_DM, connectors, settings, tasks, router, now: 1_000_000 });
-  }
-
-  it('is for the owner in a direct chat, on an instance with workers', async () => {
-    const { settings } = settingsWith();
-    for (const event of [{ ...OWNER_DM, chatType: 'group' }, { ...OWNER_DM, senderId: 'ou_alice' }]) {
-      assert.match((await executeWorkersCommand({ name: 'workers', arg: '' }, { event, connectors, settings })).text, /^仅限已绑定的 owner/);
-    }
-    assert.match((await executeWorkersCommand({ name: 'workers', arg: '' }, { event: OWNER_DM, connectors, settings: null })).text, /没有启用 workers 调度/);
-  });
-
-  it('shows what workers run on, apart from the router, and the tasks at work on each runtime', async () => {
-    const { settings } = settingsWith({ config: { fallbackRuntime: 'pi' } });
-    settings.markUnavailable('claude', 'quota', 10 * 60_000);
-    const { ok, text } = await run(settings, '');
-    assert.equal(ok, true);
-    assert.match(text, /\nRuntime：codex（跟随 router）\n模型：gpt-5\.6-sol（跟随 router）\n推理档位：medium（跟随 router）\n/);
-    assert.match(text, /\n备用 Runtime：pi（同 router 的备用 Runtime）/);
-    assert.match(text, /\n暂不可用：claude（额度用尽，约 10 分钟后再试/);
-    assert.match(text, /\n进行中的任务：codex 2 · pi 1\n用法：/);
-  });
-
-  it('sets the runtime new tasks take, and says that tasks at work stay where they are', async () => {
-    const { settings } = settingsWith();
-    const reply = await run(settings, 'runtime pi');
-    assert.equal(reply.ok, true);
-    assert.match(reply.text, /进行中的 2 个任务继续在原 Runtime 上做完。/);
+  it('applies the worker runtime, model and effort independently of the router', async () => {
+    const { settings, state } = settingsWith();
+    const apply = (name, value) => applyWorkerSetting(name, value, { settings, tasks, router });
+    const result = await applySettings({
+      interaction: {
+        value: { draft: { router: 'codex', worker: 'pi' }, seen: JSON.stringify(currentSettings(state.router, settings)) },
+        form: { worker_model: 'volcengine-ark/ep-2', worker_effort: 'high' },
+      },
+      snapshot: state.router, settings, run: () => assert.fail('router settings should not change'), runWorkers: apply,
+    });
+    assert.equal(result.stale, false);
+    assert.deepEqual(result.steps.map(({ ok }) => ok), [true, true, true]);
     assert.equal(settings.preferred(), 'pi');
-    // By alias and prefix; a runtime workers cannot run on is refused.
-    assert.equal((await run(settings, 'run trae')).ok, true);
-    assert.equal(settings.preferred(), 'traex');
-    assert.match((await run(settings, 'runtime dsh')).text, /worker 不能运行在 dsh 上/);
-    assert.match((await run(settings, 'runtime router')).text, /^worker 改为跟随 router，当前是 codex。/);
-    assert.equal(settings.configuredRuntime(), null);
-  });
-
-  it('sets the model and effort per runtime, checked against what that runtime is known to serve', async () => {
-    const { settings } = settingsWith();
-    // On the router's runtime, its live catalogue: a prefix picks one.
-    assert.match((await run(settings, 'model gpt-6')).text, /^worker 在 codex 上的模型已设为 gpt-6-astra。/);
-    assert.match((await run(settings, 'model gpt-9')).text, /^未找到模型：gpt-9\n可选：gpt-5\.6-sol、gpt-6-astra$/);
-    // Another runtime, named in the selector; no catalogue there, taken as typed.
-    assert.match((await run(settings, 'model pi:volcengine-ark/ep-2')).text, /^worker 在 pi 上的模型已设为 volcengine-ark\/ep-2。/);
-    assert.equal(settings.own('pi').model, 'volcengine-ark/ep-2');
-    assert.match((await run(settings, 'model default')).text, /^worker 在 codex 上的模型已恢复默认：gpt-5\.6-sol（跟随 router）/);
-    assert.match((await run(settings, 'effort x')).text, /^worker 在 codex 上的推理档位已设为 xhigh。/);
-    assert.match((await run(settings, 'effort turbo')).text, /^不支持的档位：turbo\n可选：none、minimal、low、medium、high、xhigh$/);
-    assert.match((await run(settings, 'bogus')).text, /^用法：/);
+    assert.deepEqual(settings.own('pi'), { model: 'volcengine-ark/ep-2', effort: 'high' });
+    assert.equal((await apply('runtime', 'router')).ok, true);
+    assert.equal((await apply('model', 'gpt-6-astra')).ok, true);
+    assert.equal(settings.modelFor('codex').model, 'gpt-6-astra');
   });
 });

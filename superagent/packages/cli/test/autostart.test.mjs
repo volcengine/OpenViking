@@ -9,7 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as posix from '../../daemon/src/platform/posix.mjs';
 import * as windows from '../../daemon/src/platform/win32.mjs';
-import { autostartCommand, autostartEnabled, startupEntry } from '../src/autostart.mjs';
+import { autostartCommand, autostartEnabled, startupEntry, systemUnitName } from '../src/autostart.mjs';
 
 function home(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-autostart-'));
@@ -33,7 +33,7 @@ function run(homeDir, platform, action, exec = async () => ({ stdout: '' })) {
   }).then((code) => ({ code, calls, output }));
 }
 
-test('Linux: a systemd user unit that runs ov-superagent start with the enabling shell PATH', async (t) => {
+test('Linux: a systemd user unit that runs ovsa start with the enabling shell PATH', async (t) => {
   const directory = home(t);
   let lingers = false;
   const enabled = await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async (command, args) => {
@@ -96,6 +96,21 @@ test('Linux: no systemd unit is installed until Linger becomes yes', async (t) =
   assert.equal(enabled.calls.some(([command]) => command === 'systemctl'), false);
 });
 
+test('Linux: a refused enable takes the unit back out, so the next setup asks again', async (t) => {
+  const directory = home(t);
+  const platform = { ...posix, loginService: 'systemd' };
+  const unit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
+  const enabled = () => autostartEnabled({ env: { PATH: '/usr/bin' }, homeDir: directory, platform });
+  assert.equal(enabled(), false, 'nothing is set up yet');
+  await assert.rejects(run(directory, platform, 'enable', async (command, args) => {
+    if (command === 'loginctl') return { stdout: 'yes\n' };
+    if (command === 'systemctl' && args.includes('enable')) throw new Error('Failed to enable unit: Access denied');
+    return { stdout: '' };
+  }));
+  assert.equal(fs.existsSync(unit), false, 'no unit is left behind for the next run to read as on');
+  assert.equal(enabled(), false, 'setup asks again instead of reporting it as on');
+});
+
 test('macOS: a LaunchAgent bootstrapped into the user GUI domain', async (t) => {
   const directory = home(t);
   const enabled = await run(directory, { ...posix, loginService: 'launchd' }, 'enable');
@@ -104,6 +119,54 @@ test('macOS: a LaunchAgent bootstrapped into the user GUI domain', async (t) => 
   assert.match(plist, /<key>RunAtLoad<\/key><true\/>/);
   assert.deepEqual(enabled.calls.at(-1), ['launchctl', 'bootstrap', 'gui/501', path.join(directory, 'Library', 'LaunchAgents', 'com.superagent.agent.plist')]);
   assert.equal((await run(directory, { ...posix, loginService: 'launchd' }, 'bogus')).code, 2);
+});
+
+test('macOS: a plist that could not be loaded is taken back out', async (t) => {
+  const directory = home(t);
+  const platform = { ...posix, loginService: 'launchd' };
+  const plist = path.join(directory, 'Library', 'LaunchAgents', 'com.superagent.agent.plist');
+  await assert.rejects(run(directory, platform, 'enable', async (command, args) => {
+    if (command === 'launchctl' && args[0] === 'bootstrap') throw new Error('Bootstrap failed: 5: Input/output error');
+    return { stdout: '' };
+  }));
+  assert.equal(fs.existsSync(plist), false, 'no plist is left behind for the next run to read as on');
+  assert.equal(autostartEnabled({ env: { PATH: '/usr/bin' }, homeDir: directory, platform }), false);
+});
+
+test('Linux: a refused update preserves the installed systemd unit', async (t) => {
+  const directory = home(t);
+  const platform = { ...posix, loginService: 'systemd' };
+  const unit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
+  fs.mkdirSync(path.dirname(unit), { recursive: true });
+  const original = '[Service]\nEnvironment=PATH=/opt/previous/bin\n';
+  fs.writeFileSync(unit, original);
+  await assert.rejects(run(directory, platform, 'enable', async (command, args) => {
+    if (command === 'loginctl') return { stdout: 'yes\n' };
+    if (args.includes('enable')) throw new Error('Failed to enable unit: Access denied');
+    return { stdout: '' };
+  }), /Access denied/);
+  assert.equal(fs.readFileSync(unit, 'utf8'), original);
+});
+
+test('macOS: a refused update restores the old LaunchAgent and loads it again', async (t) => {
+  const directory = home(t);
+  const platform = { ...posix, loginService: 'launchd' };
+  const plist = path.join(directory, 'Library', 'LaunchAgents', 'com.superagent.agent.plist');
+  fs.mkdirSync(path.dirname(plist), { recursive: true });
+  const original = '<plist><dict><key>Label</key><string>com.superagent.agent</string></dict></plist>';
+  fs.writeFileSync(plist, original);
+  const loaded = [];
+  await assert.rejects(run(directory, platform, 'enable', async (command, args) => {
+    assert.equal(command, 'launchctl');
+    if (args[0] === 'bootstrap') {
+      const candidate = fs.readFileSync(plist, 'utf8');
+      if (candidate !== original) throw new Error('Bootstrap failed');
+      loaded.push(candidate);
+    }
+    return { stdout: '' };
+  }), /Bootstrap failed/);
+  assert.equal(fs.readFileSync(plist, 'utf8'), original);
+  assert.deepEqual(loaded, [original]);
 });
 
 test('Windows: a Startup-folder script that starts superagent hidden, with no service and no elevation', async (t) => {
@@ -200,3 +263,66 @@ test('Windows: Startup executes the launcher with existing or missing logs', { s
   }
 });
 
+
+test('Linux root: a system unit, no user bus or linger', async (t) => {
+  const directory = home(t);
+  const systemUnitDir = path.join(directory, 'etc-systemd-system');
+  const unitName = systemUnitName(directory);
+  // A second instance gets its own unit name instead of overwriting this one.
+  assert.notEqual(systemUnitName(path.join(directory, 'other')), unitName);
+  assert.match(unitName, /^superagent-[0-9a-f]{8}\.service$/);
+  // A user unit left by an earlier install must be retired, or it would
+  // start the instance a second time once a user bus exists. Retiring it
+  // must not use --now, which would stop a running instance.
+  const userUnit = path.join(directory, '.config', 'systemd', 'user', 'superagent.service');
+  fs.mkdirSync(path.dirname(userUnit), { recursive: true });
+  fs.writeFileSync(userUnit, '[Service]\n');
+  const calls = [];
+  let output = '';
+  const code = await autostartCommand(['enable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { calls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: (text) => { output += text; } },
+  });
+  assert.equal(code, 0);
+  const unit = fs.readFileSync(path.join(systemUnitDir, unitName), 'utf8');
+  assert.match(unit, /WantedBy=multi-user\.target/);
+  // PM2 derives its paths from HOME; a system service would otherwise get
+  // HOME=/root even when the instance lives elsewhere.
+  assert.match(unit, new RegExp(`Environment=HOME=${literal(directory)}`));
+  assert.match(unit, new RegExp(`User=${fs.statSync(directory).uid}`));
+  assert.equal(fs.existsSync(userUnit), false);
+  assert.deepEqual(calls, [
+    ['systemctl', 'daemon-reload'],
+    ['systemctl', 'enable', unitName],
+    ['systemctl', '--user', 'disable', 'superagent.service'],
+    ['systemctl', '--user', 'daemon-reload'],
+  ]);
+  assert.equal(autostartEnabled({
+    env: {}, homeDir: directory, platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+  }), true);
+
+  const disableCalls = [];
+  const disableCode = await autostartCommand(['disable'], {
+    env: { PATH: '/usr/bin' }, homeDir: directory,
+    platform: { ...posix, loginService: 'systemd' }, uid: 0, systemUnitDir,
+    execFileImpl: async (command, args) => { disableCalls.push([command, ...args]); return { stdout: '' }; },
+    output: { write: () => {} },
+  });
+  assert.equal(disableCode, 0);
+  assert.equal(fs.existsSync(path.join(systemUnitDir, unitName)), false);
+  assert.ok(disableCalls.some((call) => call.join(' ') === `systemctl disable --now ${unitName}`));
+});
+
+test('Linux non-root without a user bus: a clear hint, no unit left behind', async (t) => {
+  const directory = home(t);
+  const result = await run(directory, { ...posix, loginService: 'systemd' }, 'enable', async (command) => {
+    if (command === 'loginctl') return { stdout: 'yes\n' };
+    throw new Error('Command failed: systemctl --user daemon-reload\nFailed to connect to bus: No medium found');
+  });
+  assert.equal(result.code, 1);
+  assert.match(result.output, /user bus/);
+  assert.match(result.output, /enable-linger/);
+  assert.equal(fs.existsSync(path.join(directory, '.config', 'systemd', 'user', 'superagent.service')), false);
+});

@@ -12,10 +12,9 @@ import { bundledLarkCli } from '../src/lark-cli-bin.mjs';
 import { bundledRipgrep, RIPGREP_VERSION } from '../src/ripgrep-bin.mjs';
 import { bundledSlackCli, SLACK_CLI_VERSION } from '../src/slack/cli.mjs';
 import { agentCliCommands } from '../src/agent-clis.mjs';
-import { sanitizeCodexEnv } from '../src/codex.mjs';
-import { sanitizeClaudeEnv } from '../src/claude.mjs';
-import { sanitizePiEnv } from '../src/pi.mjs';
-import { sanitizeTraexEnv } from '../src/traex.mjs';
+import { sanitizeCodexEnv, sanitizeTraexEnv } from '../src/codex-runtime.mjs';
+import { sanitizeClaudeEnv } from '../src/claude-runtime.mjs';
+import { sanitizePiEnv } from '../src/pi-runtime.mjs';
 import { sanitizeAgentChildEnv, sanitizeNonArkChildEnv } from '../src/process-utils.mjs';
 import { findExecutable, hostPlatformId, supportsShellScripts, systemEnvironmentKeys } from '../src/platform/index.mjs';
 
@@ -141,6 +140,24 @@ test('CLI discovery preserves the agent credential boundary and leaves connector
   assert.equal(env.PERSONAL_AGENT_SOCKET, '/tmp/actions.sock');
   assert.equal(env.PERSONAL_AGENT_AUTHORITY, 'authority');
   assert.equal(sanitizeNonArkChildEnv(inherited).PATH, inherited.PATH);
+  assert.deepEqual(inherited, before);
+});
+
+test('a host agent workspace never reaches a connector or lark-cli child', () => {
+  const inherited = {
+    PATH: '/usr/bin:/bin', HERMES_HOME: '/home/me/.hermes', OPENCLAW_HOME: '/home/me/.openclaw',
+    CODEX_HOME: '/home/me/.codex', CLAUDE_CONFIG_DIR: '/home/me/.claude', LARK_APP_ID: 'keep',
+  };
+  const before = { ...inherited };
+  const nonArk = sanitizeNonArkChildEnv(inherited);
+  assert.equal(nonArk.HERMES_HOME, undefined);
+  assert.equal(nonArk.OPENCLAW_HOME, undefined);
+  // Only the two markers lark-cli refuses on are stripped: the other agents'
+  // homes still identify the runtime that needs them.
+  assert.equal(nonArk.CODEX_HOME, '/home/me/.codex');
+  assert.equal(nonArk.CLAUDE_CONFIG_DIR, '/home/me/.claude');
+  assert.equal(nonArk.LARK_APP_ID, 'keep');
+  assert.equal(sanitizeAgentChildEnv(inherited).HERMES_HOME, undefined);
   assert.deepEqual(inherited, before);
 });
 

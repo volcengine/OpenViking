@@ -88,16 +88,23 @@ describe('OpenViking tool client', () => {
     assert.deepEqual(request.body, {
       query: 'what do I know', limit: 20, target_uri: 'viking://resources', context_type: 'resource', score_threshold: 0.3,
     });
-    assert.match(found.text, /\[memory 81%\] viking:\/\/user\/u\/memories\/a\.md/);
+    assert.match(found.text, /\[memory, ranking score=0\.8123\] viking:\/\/user\/u\/memories\/a\.md/);
     // A person's preference says whose it is.
-    assert.match(found.text, /\[memory, preferences of 李四 70%\] viking:\/\/user\/u\/memories\/preferences\/李四\/保密\.md/);
+    assert.match(found.text, /\[memory, preferences of 李四, ranking score=0\.7\] viking:\/\/user\/u\/memories\/preferences\/李四\/保密\.md/);
     assert.equal(found.data.hits.find((hit) => hit.person).person, '李四');
     // Both skill files collapse onto the package's SKILL.md, keeping the better hit.
     assert.equal(found.data.hits.filter((hit) => hit.uri.endsWith('SKILL.md')).length, 1);
     assert.equal(found.data.hits.find((hit) => hit.type === 'skill').score, 0.75);
     assert.match(found.text, /Use openviking_read to expand a URI/);
 
-    await client(ov).search({ query: 'exact words', search_type: 'keywords' });
+    // BM25 scores can exceed one. Preserve the backend's scale in both outputs.
+    ov.state.searchResult = {
+      memories: [{ uri: 'viking://user/u/memories/a.md', score: 56.4831, abstract: 'literal match' }],
+      total: 1,
+    };
+    const searched = await client(ov).search({ query: 'exact words', search_type: 'keywords' });
+    assert.match(searched.text, /\[memory, ranking score=56\.4831\]/);
+    assert.equal(searched.data.hits[0].score, 56.4831);
     assert.deepEqual(requests(ov, 'POST /api/v1/search/search').at(-1).body, {
       query: 'exact words', limit: 10, search_type: 'keywords',
     });
@@ -275,7 +282,7 @@ describe('OpenViking tool client', () => {
     assert.equal(requests(ov, 'POST /api/v1/resources').length, 0);
   });
 
-  it('writes any plain viking:// file, waiting for it to land', async (t) => {
+  it('writes any plain viking:// file, waiting for it to land except at the user root', async (t) => {
     const ov = await fakeOV(t);
     const tools = client(ov);
     const written = await tools.write({ uri: 'viking://~/memories//soul.md', content: 'You are calm.' });
@@ -292,11 +299,18 @@ describe('OpenViking tool client', () => {
     ]);
     ov.state.errors.delete('POST /api/v1/content/write');
     await tools.write({ uri: 'viking://resources/team/soul.md', content: 'shared' });
+    // A file right at the user root, such as the soul, is not waited for: OV
+    // summarizes the whole root for it, which outlasts the request timeout.
+    await tools.write({ uri: 'viking://~/SOUL.md', content: 'You are calm.' });
+    await tools.write({ uri: 'viking://user/bot/SOUL.md', content: 'You are calm.' });
+    assert.deepEqual(requests(ov, 'POST /api/v1/content/write').slice(-3).map(({ body }) => [body.uri, body.wait]), [
+      ['viking://resources/team/soul.md', true], ['viking://~/SOUL.md', false], ['viking://user/bot/SOUL.md', false],
+    ]);
     for (const uri of ['viking://~/memories/../memories/preferences/owner/x.md', 'viking://~/./soul.md', 'viking://~/a%2e%2e/b.md']) {
       await assert.rejects(() => tools.write({ uri, content: 'x' }), (error) => error.code === 'invalid_input', uri);
     }
     await assert.rejects(() => tools.write({ uri: 'viking://~/x.md', content: 'x', mode: 'create' }), (error) => error.code === 'invalid_input');
-    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 5);
+    assert.equal(requests(ov, 'POST /api/v1/content/write').length, 7);
   });
 
   it('keeps a preference in the directory the Core names, one file per topic, replaced on change', async (t) => {
@@ -369,6 +383,35 @@ describe('OpenViking tool client', () => {
       ['viking://user/owner/memories/preferences/张三~aaaaaaaaaaaa/回复语言.md']);
     assert.match((await tools.forgetPreference({ person: { id: 'bbbbbbbbbbbb', directory: '张三~bbbbbbbbbbbb' }, topic: '回复语言' })).text,
       /No preference is stored for this person/, 'a namesake cannot withdraw it');
+  });
+
+  it('maps an explicit keyword capability failure and keeps unrelated failures distinct', async () => {
+    const message = 'Keyword search is not supported by the configured vector backend, or full-text indexing is not enabled for the content field.';
+    const response = { error: { code: 'INVALID_ARGUMENT', message } };
+    const ov = client({ url:'http://ov.test' }, { fetch:async () => Response.json(response, { status:400 }) });
+    await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
+      (e) => e.code === 'openviking_keywords_unavailable' && e.message.includes('openviking_find'));
+    await assert.rejects(() => ov.find({ query:'x' }), { code:'openviking_invalid_input' });
+    response.error.message = 'Private information ' + message;
+    await assert.rejects(() => ov.search({ query:'x', search_type:'keywords' }),
+      (e) => e.code === 'openviking_invalid_input' && !e.message.includes('Private'));
+  });
+
+  it('keeps the HTTP status and safe validation fields, including FastAPI validation errors', async () => {
+    const issue = { loc:['body','search_type'], type:'extra_forbidden', msg:'private input', input:'test-key' };
+    for (const [status, data, expected] of [
+      [400, {error:{code:'INVALID_ARGUMENT', details:{validation_errors:[issue]}}}, 'HTTP 400, INVALID_ARGUMENT, search_type / extra_forbidden'],
+      [422, {detail:[issue]}, 'HTTP 422, search_type / extra_forbidden'],
+      [400, {error:{code:'test-key', message:'private input'}}, 'HTTP 400)'],
+    ]) {
+      const ov = client({url:'http://ov.test'}, {fetch:async () => Response.json(data, {status})});
+      await assert.rejects(() => ov.search({query:'private input', search_type:'keywords'}), (error) => {
+        assert.equal(error.code, 'openviking_invalid_input');
+        assert.ok(error.message.includes(expected));
+        assert.doesNotMatch(error.message, /private input|test-key|ov\.test/);
+        return true;
+      });
+    }
   });
 
   it('maps every failure to one code without leaking the URL, the key or the body', async (t) => {

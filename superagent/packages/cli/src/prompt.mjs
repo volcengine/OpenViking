@@ -5,7 +5,7 @@ import readline from 'node:readline';
 import { list, t } from './i18n.mjs';
 import { SYMBOLS, padEnd, rowsOf, spinner, styler, width } from './ui.mjs';
 
-// Terminal questions for `ov-superagent setup`. On a TTY: arrow keys move, space ticks
+// Terminal questions for `ovsa setup`. On a TTY: arrow keys move, space ticks
 // a box, enter confirms, and an answered question folds into one line. On a
 // colour terminal the questions are drawn with symbols and colour. Without a
 // TTY (piped input): numbered choices read one line at a time, plain text, so
@@ -19,6 +19,18 @@ const ESC = '\x1b[';
 
 const NOTHING_TYPED = () => t('没有收到输入，再输一次（每个字符会显示成 *）', 'Nothing came through; type it again (each character shows as *)');
 const atLeast = (min) => t(`至少选 ${min} 项`, `Choose at least ${min}`);
+
+// The yes/no answer both terminals read: Enter takes the value in brackets, yes
+// and no are accepted in any case, and anything else is asked again with one
+// message - so the coloured and the plain question cannot drift apart.
+function yesNoAnswer(value, initial) {
+  if (value === '') return initial;
+  if (/^y(es)?$/i.test(value)) return true;
+  if (/^n(o)?$/i.test(value)) return false;
+  return null;
+}
+
+const NOT_YES_NO = (value) => t(`「${value}」不是 y 或 n：输入 y 或 n 再回车`, `"${value}" is not y or n: type y or n, then Enter`);
 
 export class PromptAborted extends Error {
   constructor() {
@@ -36,6 +48,16 @@ export class GoBack extends Error {
   }
 }
 
+// Nothing was typed before the question's time was up; the caller decides what
+// to do without an answer. Not an error in the flow: it means the keys never
+// arrived, as when the terminal stops delivering them.
+export class NoAnswer extends Error {
+  constructor() {
+    super('no answer');
+    this.name = 'NoAnswer';
+  }
+}
+
 export class Prompter {
   constructor({ input = process.stdin, output = process.stdout, env = process.env } = {}) {
     this.input = input;
@@ -47,6 +69,8 @@ export class Prompter {
     this.fancy = this.tty && Boolean(output.isTTY) && this.s.enabled;
     this.lines = null;
     this.transcript = [];
+    // Bytes read for a line question that the next one has not used yet.
+    this.pendingInput = '';
     // The first row of the questions' region, when something above it is
     // pinned (setup's banner); null when the questions just scroll.
     this.pageTop = null;
@@ -144,10 +168,16 @@ export class Prompter {
   }
 
   // Resolves with the result of onKey once it returns something other than
-  // undefined; raw mode is held only for the duration of one question.
-  keys(onKey, { back = true } = {}) {
+  // undefined; raw mode is held only for the duration of one question. A
+  // question that passes `timeoutMs` gives up with NoAnswer when nothing
+  // arrives: the terminal itself can stop delivering keys, and a question at
+  // the end of a flow must not be able to hold the owner there.
+  keys(onKey, { back = true, timeoutMs = 0 } = {}) {
     return new Promise((resolve, reject) => {
+      let timer = null;
       const finish = (error, value) => {
+        if (timer) clearTimeout(timer);
+        timer = null;
         this.input.off('keypress', handler);
         this.input.setRawMode(false);
         this.input.pause();
@@ -163,9 +193,62 @@ export class Prompter {
           finish(error);
         }
       };
+      // The listener comes first: keys already waiting are delivered as soon as
+      // the stream is resumed, and none of them may be dropped.
+      this.input.on('keypress', handler);
+      if (timeoutMs > 0) timer = setTimeout(() => finish(new NoAnswer()), timeoutMs);
       this.input.setRawMode(true);
       this.input.resume();
-      this.input.on('keypress', handler);
+    });
+  }
+
+  // One line in the terminal's own line mode: the console echoes what is typed,
+  // Backspace edits it, and Enter delivers the line, so nothing here depends on
+  // the terminal translating every key into a keypress event. An IME composing
+  // or a paste arrives as text, and a terminal whose raw keys go nowhere still
+  // delivers the line Enter completes.
+  lineAnswer({ timeoutMs = 0 } = {}) {
+    if (!this.tty) return this.nextLine();
+    const take = () => {
+      const end = this.pendingInput.search(/\r\n|\r|\n/);
+      if (end < 0) return null;
+      const value = this.pendingInput.slice(0, end);
+      this.pendingInput = this.pendingInput.slice(end).replace(/^(\r\n|\r|\n)/, '');
+      return value;
+    };
+    // A chunk can carry more than one line (a paste, or keys typed while the
+    // previous answer was being handled): the rest waits for the next question.
+    const buffered = take();
+    if (buffered !== null) return Promise.resolve(buffered);
+    return new Promise((resolve, reject) => {
+      let timer = null;
+      const finish = (error, value) => {
+        if (timer) clearTimeout(timer);
+        timer = null;
+        this.input.off('data', onData);
+        this.input.off('end', onEnd);
+        process.off('SIGINT', onSigint);
+        this.input.pause();
+        if (error) { this.pendingInput = ''; reject(error); } else resolve(value);
+      };
+      const onData = (chunk) => {
+        const text = String(chunk);
+        if (text.includes('\x03')) { finish(new PromptAborted()); return; }
+        this.pendingInput += text;
+        const line = take();
+        if (line === null) return;
+        finish(null, line);
+      };
+      const onEnd = () => finish(new PromptAborted());
+      const onSigint = () => finish(new PromptAborted());
+      this.input.on('data', onData);
+      this.input.on('end', onEnd);
+      process.once('SIGINT', onSigint);
+      if (timeoutMs > 0) timer = setTimeout(() => finish(new NoAnswer()), timeoutMs);
+      // Listeners first: bytes typed while the previous question had the stream
+      // paused are delivered the moment it resumes, and nothing may drop them.
+      this.input.setRawMode(false);
+      this.input.resume();
     });
   }
 
@@ -185,7 +268,10 @@ export class Prompter {
     const stop = () => {
       this.input.off('keypress', handler);
       this.input.setRawMode(false);
-      this.input.pause();
+      // Deliberately no pause(): on Windows a read resumed after one that was
+      // paused can go quiet, and the next question then takes nothing while the
+      // console still echoes the keys - the answer only counts once anything
+      // else is typed. The question that follows takes the stream over anyway.
       settle(false);
     };
     this.input.setRawMode(true);
@@ -316,35 +402,114 @@ export class Prompter {
     }
   }
 
-  async confirm(question, initial = true) {
+  // y/n is typed and then submitted, as text() is: the key shows on screen and
+  // only Enter answers, so a slip of the finger can be corrected. ← and → act
+  // while nothing is typed, as they do in a text field.
+  //
+  // `line` reads the answer through the terminal's own line editing instead of
+  // raw key events. The last question of a setup passes it: raw keys depend on
+  // the terminal turning every key into a keypress, and when that stops working
+  // the owner is left at a question nothing can answer. A line always arrives
+  // once Enter is pressed, whatever the terminal did with the keys before.
+  async confirm(question, initial = true, { timeoutMs = 0, line = false } = {}) {
     if (this.fancy) {
       this.asked += 1;
       const hint = initial ? 'Y/n' : 'y/N';
       const prompt = `${this.s.accent(SYMBOLS.active)} ${this.s.bold(question)} ${this.s.gray(`(${hint})`)} ${this.s.accent('›')} `;
+      if (line) {
+        for (;;) {
+          this.draw(prompt);
+          let typed;
+          try {
+            typed = await this.lineAnswer({ timeoutMs });
+          } catch (error) {
+            if (!(error instanceof NoAnswer)) throw error;
+            // The terminal never gave a line: the caller decides, and says so.
+            this.fold(rowsOf(prompt, this.columns), question, this.s.gray(t('（没有回答）', '(no answer)')));
+            return null;
+          }
+          const value = typed.trim();
+          const answer = yesNoAnswer(value, initial);
+          if (answer !== null) {
+            // The console drew the typed line and Enter moved below it.
+            this.fold(rowsOf(`${prompt}${typed}`, this.columns), question, answer ? t('是', 'yes') : t('否', 'no'), { below: true });
+            return answer;
+          }
+          // Not y/n: say what is expected and ask again (the typed line stays
+          // above, as the console drew it - nothing here answered).
+          this.write(`  ${this.s.yellow(SYMBOLS.warn)} ${NOT_YES_NO(value)}\n`);
+        }
+      }
       this.draw(prompt);
-      const answer = await this.keys((str, key) => {
-        if (key.name === 'left') return this.back();
-        if (key.name === 'return' || key.name === 'enter' || (key.name === 'right' && this.navigable)) return initial;
-        if (/^y$/i.test(str ?? '')) return true;
-        if (/^n$/i.test(str ?? '')) return false;
-        return undefined;
-      }).catch((error) => {
+      let typed = '';
+      let answer;
+      try {
+        answer = await this.keys((str, key) => {
+          if (key.name === 'left' && !typed) return this.back();
+          const forward = key.name === 'right' && !typed && this.navigable;
+          // Enter with nothing typed takes the value in brackets.
+          if (forward || key.name === 'return' || key.name === 'enter') return typed ? /^y/i.test(typed) : initial;
+          if (key.name === 'backspace') {
+            if (typed) { typed = ''; this.draw('\b \b'); }
+            return undefined;
+          }
+          // The last y/n typed wins, so the answer can be changed before Enter.
+          if (str && !key.ctrl && !key.meta && /^[yn]$/i.test(str)) {
+            if (typed) this.draw('\b \b');
+            typed = str;
+            this.draw(str);
+          }
+          return undefined;
+        }, { timeoutMs });
+      } catch (error) {
+        // Nothing arrived in time: the question is over, the caller says what
+        // it does without an answer.
+        if (error instanceof NoAnswer) {
+          this.fold(rowsOf(`${prompt}${typed}`, this.columns), question, this.s.gray(t('（没有回答）', '(no answer)')));
+          return null;
+        }
         this.abandon(error, rowsOf(prompt, this.columns), question);
         throw error;
-      });
-      this.fold(rowsOf(prompt, this.columns), question, answer ? t('是', 'yes') : t('否', 'no'));
+      }
+      this.fold(rowsOf(`${prompt}${typed}`, this.columns), question, answer ? t('是', 'yes') : t('否', 'no'));
       return answer;
     }
-    const answer = await this.text(`${question} ${initial ? '[Y/n]' : '[y/N]'}`, {
-      validate: (value) => (value === '' || /^(y|yes|n|no)$/i.test(value) ? null : t('请输入 y 或 n', 'Type y or n')),
-    });
-    return answer === '' ? initial : /^y/i.test(answer);
+    // Plain output (no colours) still ends on a line the console completes when
+    // the caller asks for one: the answer arrives on Enter, and two minutes
+    // without one ends the question the same way. Piped input has no keys to
+    // wait for and reads lines already; every other question keeps its keys,
+    // which is what ← and → need to go back and to take the value shown.
+    const hint = initial ? '[Y/n]' : '[y/N]';
+    if (!line || !this.tty) {
+      const answer = await this.text(`${question} ${hint}`, {
+        validate: (value) => (value === '' || /^(y|yes|n|no)$/i.test(value) ? null : t('请输入 y 或 n', 'Type y or n')),
+      });
+      return answer === '' ? initial : /^y/i.test(answer);
+    }
+    const prompt = `? ${question} ${hint}: `;
+    for (;;) {
+      this.draw(prompt);
+      let typed;
+      try {
+        typed = await this.lineAnswer({ timeoutMs });
+      } catch (error) {
+        if (!(error instanceof NoAnswer)) throw error;
+        this.draw('\n');
+        return null;
+      }
+      const value = typed.trim();
+      const answer = yesNoAnswer(value, initial);
+      if (answer !== null) return answer;
+      this.write(`  ${NOT_YES_NO(value)}\n`);
+    }
   }
 
   // choices: [{ label, value, hint?, disabled? }]. `back: false` for a
-  // question with nothing before it: ← and Esc do nothing there.
-  async select(question, choices, { initial = 0, label, back } = {}) {
-    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], label, back });
+  // question with nothing before it: ← and Esc do nothing there. `footer`:
+  // one line under the choices while the question is open (an address in it
+  // is a link on a terminal that draws them); it goes when it is answered.
+  async select(question, choices, { initial = 0, label, back, footer = '' } = {}) {
+    const [value] = await this.pick(question, choices, { multiple: false, initial: [initial], label, back, footer });
     return value;
   }
 
@@ -352,13 +517,13 @@ export class Prompter {
     return this.pick(question, choices, { multiple: true, initial, min, label });
   }
 
-  async pick(question, choices, { multiple, initial = [], min = 1, label = question, back = true }) {
+  async pick(question, choices, { multiple, initial = [], min = 1, label = question, back = true, footer = '' }) {
     const enabled = choices.map((choice, index) => (choice.disabled ? -1 : index)).filter((index) => index >= 0);
     if (enabled.length === 0) throw new Error(`${question}: nothing to choose from`);
     const selected = new Set(initial.filter((index) => enabled.includes(index)));
     this.asked += 1;
-    if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min });
-    if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back });
+    if (!this.tty) return this.pickByNumber(question, choices, { multiple, selected, min, footer });
+    if (this.fancy) return this.pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label, back, footer });
 
     let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
     const help = multiple ? t('（↑↓ 移动，空格勾选，回车确认）', ' (↑↓ move, space ticks, Enter confirms)')
@@ -368,10 +533,10 @@ export class Prompter {
       const box = multiple ? (selected.has(index) ? '[x] ' : '[ ] ') : '';
       const hint = choice.hint ? `  ${choice.hint}` : '';
       return choice.disabled ? `  ${box}${choice.label}${hint}` : `${pointer} ${box}${choice.label}${hint}`;
-    });
+    }).concat(footer ? [`  ${footer}`] : []);
     this.draw(`? ${question}${help}\n${ESC}?25l${lines().join('\n')}\n`);
     const redraw = (note = '') => {
-      this.draw(`${ESC}${choices.length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
+      this.draw(`${ESC}${lines().length + (redraw.noted ? 1 : 0)}A${ESC}0J${lines().join('\n')}\n${note ? `  ${note}\n` : ''}`);
       redraw.noted = Boolean(note);
     };
     const move = (step) => {
@@ -402,11 +567,22 @@ export class Prompter {
 
   // The colour version of a choice list: labels in a column, hints beside
   // them, unavailable rows dimmed; once answered it folds into one line.
-  async pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label: short, back }) {
+  // Every row is marked with a square: in a single choice the filled one is
+  // the row Enter takes, in a multiselect the ticked rows. The cursor is the
+  // highlighted row, one bar as wide as the widest row, so nothing else
+  // (no pointer) has to say where it is.
+  async pickDrawn(question, choices, { multiple, selected, min, enabled, initial, label: short, back, footer }) {
     const { s } = this;
     let cursor = enabled.includes(initial[0]) ? initial[0] : enabled[0];
     let note = '';
     const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
+    const hintOf = (choice) => (choice.hint ? `  ${choice.hint}` : '');
+    // Mark, space, label column and hint; the bar adds a space either side
+    // and stays inside the terminal when the rows fit in it.
+    const barWidth = Math.min(Math.max(...choices.map((choice) => 2 + labelWidth + width(hintOf(choice)))),
+      Math.max(1, (this.columns || 80) - 4));
+    const footerLine = footer
+      ? `   ${s.gray(footer.replace(/https?:\/\/\S+/g, (url) => s.link(url, url)))}` : '';
     const help = s.gray(t(
       `↑↓ 移动${multiple ? ' · 空格勾选' : ''} · 回车确认${this.navigable && back ? ' · ← 返回' : ''}`,
       `↑↓ move${multiple ? ' · space ticks' : ''} · enter confirms${this.navigable && back ? ' · ← back' : ''}`,
@@ -414,15 +590,24 @@ export class Prompter {
     const block = () => {
       const rows = choices.map((choice, index) => {
         const here = index === cursor;
-        const mark = multiple
-          ? (selected.has(index) ? s.accent(SYMBOLS.boxOn) : s.gray(SYMBOLS.boxOff))
-          : (here ? s.accent(SYMBOLS.radioOn) : s.gray(SYMBOLS.radioOff));
-        const label = padEnd(choice.label, labelWidth);
+        const on = multiple ? selected.has(index) : here;
+        // The label column is padded only where a hint follows it, or in the bar.
+        const label = choice.hint || here ? padEnd(choice.label, labelWidth) : choice.label;
+        if (here) {
+          // Plain text inside the highlight: a colour's reset would end it.
+          const hint = padEnd(hintOf(choice), barWidth - 2 - labelWidth);
+          return `  ${s.inverse(` ${on ? SYMBOLS.boxOn : SYMBOLS.boxOff} ${s.bold(label)}${hint} `)}`;
+        }
         const hint = choice.hint ? `  ${s.gray(choice.hint)}` : '';
-        if (choice.disabled) return `    ${s.gray(`${SYMBOLS.radioOff} ${label}`)}${hint}`;
-        return `  ${here ? s.accent(SYMBOLS.pointer) : ' '} ${mark} ${here ? s.bold(s.accent(label)) : label}${hint}`;
+        if (choice.disabled) return `   ${s.gray(`${SYMBOLS.boxOff} ${label}`)}${hint}`;
+        return `   ${on ? s.accent(SYMBOLS.boxOn) : s.gray(SYMBOLS.boxOff)} ${label}${hint}`;
       });
-      return [`${s.accent(SYMBOLS.active)} ${s.bold(question)}  ${help}`, ...rows, ...(note ? [`  ${s.yellow(SYMBOLS.warn)} ${note}`] : [])].join('\n');
+      return [
+        `${s.accent(SYMBOLS.active)} ${s.bold(question)}  ${help}`,
+        ...rows,
+        ...(footerLine ? [footerLine] : []),
+        ...(note ? [`  ${s.yellow(SYMBOLS.warn)} ${note}`] : []),
+      ].join('\n');
     };
     let drawn = block();
     this.draw(`${ESC}?25l${drawn}\n`);
@@ -463,12 +648,13 @@ export class Prompter {
     }
   }
 
-  async pickByNumber(question, choices, { multiple, selected, min }) {
+  async pickByNumber(question, choices, { multiple, selected, min, footer = '' }) {
     this.write(`? ${question}\n`);
     choices.forEach((choice, index) => {
       const hint = choice.hint ? `  ${choice.hint}` : '';
       this.write(`  ${index + 1}) ${choice.label}${hint}${choice.disabled ? t('（不可选）', ' (unavailable)') : ''}\n`);
     });
+    if (footer) this.write(`  ${footer}\n`);
     const fallback = [...selected].map((index) => index + 1).join(',');
     const answer = await this.text(multiple
       ? (min === 0 ? t('输入编号，多个用逗号分隔（0 为全不选）', 'Numbers, separated by commas (0 selects none)') : t('输入编号，多个用逗号分隔', 'Numbers, separated by commas'))

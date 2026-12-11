@@ -1,23 +1,41 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { dshInvocation } from '../../../managed-dsh.cjs';
+
 import { execFile as execFileCallback } from '../../daemon/src/platform/index.mjs';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { cleanPm2ControlEnv } from '../../console/src/pm2.mjs';
 import { safeError } from '../../daemon/src/logger.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
 import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
+import {
+  parseQoderVersion,
+  qoderAuthConfigured,
+  qoderCliBin,
+  qoderConfigDirEnv,
+  qoderDefaultCli,
+  qoderTokenEnvVars,
+} from '../../daemon/src/qoder-runtime.mjs';
+import {
+  resolveDeerflowConfigPath,
+  resolveDeerflowPython,
+} from '../../daemon/src/deerflow-runtime.mjs';
 import { t } from './i18n.mjs';
-import { probeAcp, probeAgyAcp, probeAppServer, probeDsh } from './runtime-probe.mjs';
+import { probeAcp, probeAgyAcp, probeAppServer, probeCopilotHeadless, probeDroidJsonRpc, probeDsh } from './runtime-probe.mjs';
 
 // Setup only checks the agent runtimes; installing and logging in to them is
 // the user's business. Pi ships with OpenViking SuperAgent and reuses the user's ~/.pi/agent.
 
 const execFile = promisify(execFileCallback);
+const require = createRequire(import.meta.url);
+const { DAEMON_SECRET_ENV_FIELDS, loadSecretsFile } = require('../../../deployment-config.cjs');
 
 export { findExecutable as which } from '../../daemon/src/platform/index.mjs';
 import { findExecutable as which } from '../../daemon/src/platform/index.mjs';
@@ -42,7 +60,163 @@ async function run(execFileImpl, command, args, env) {
   }
 }
 
-// [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
+// What ~/.ov-superagent/secrets.env gives the daemon (deployment-config.cjs), so
+// the probes see the keys the daemon will have. A file that cannot be read gives
+// nothing here; the daemon reports it when it starts.
+function daemonSecrets(env) {
+  try { return loadSecretsFile(env); } catch { return {}; }
+}
+
+// The environment the daemon starts a runtime in: what pm2 forwards from this
+// shell (cleanPm2ControlEnv, an allowlist) plus the secrets file. A login, an
+// endpoint or a config home that only this shell has never reaches the daemon,
+// so it cannot make a runtime usable there.
+function daemonEnv(env) {
+  return { ...daemonSecrets(env), ...cleanPm2ControlEnv(env) };
+}
+
+// config.toml as { 'table.name': { key: value } }, the top level under ''. Only
+// one-line string and boolean values are read, which is all the checks below
+// need; anything else is skipped rather than misread.
+function tomlTables(text) {
+  const tables = { '': {} };
+  let table = tables[''];
+  for (const line of text.split(/\r?\n/).map((entry) => entry.trim())) {
+    if (line.startsWith('[[')) { table = {}; continue; }
+    const header = /^\[([^\]]+)\]\s*(?:#.*)?$/.exec(line);
+    if (header) {
+      const name = header[1].split('.').map((part) => part.trim().replace(/^"(.*)"$/, '$1')).join('.');
+      table = tables[name] ??= {};
+      continue;
+    }
+    const pair = /^([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(true|false))\s*(?:#.*)?$/.exec(line);
+    if (pair) table[pair[1]] = pair[4] ? pair[4] === 'true' : pair[2] ?? pair[3];
+  }
+  return tables;
+}
+
+// `codex login status` answers the OpenAI login only, but Codex also runs on a
+// custom model provider (Ollama, OpenRouter, a self-hosted endpoint): the one
+// config.toml selects at its top level and defines under
+// [model_providers.<id>]. A provider set in a [profiles.<name>] table applies
+// only under `--profile`, which the daemon never passes (and Codex 0.166 refuses
+// to start on a top-level `profile = "<name>"`), so it does not count. Returns
+// { id, missingKey } for such a provider, missingKey naming the variable it
+// reads its key from (env_key) when `env` lacks it; null when Codex needs the
+// OpenAI login.
+function codexCustomProvider(env) {
+  let text;
+  try {
+    text = fs.readFileSync(path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'config.toml'), 'utf8');
+  } catch { return null; }
+  const tables = tomlTables(text);
+  const id = tables[''].model_provider;
+  if (typeof id !== 'string' || !id || id === 'openai') return null;
+  // Named but not defined, or defined as needing the OpenAI login: no way around it.
+  const provider = tables[`model_providers.${id}`];
+  if (!provider || provider.requires_openai_auth === true) return null;
+  const key = typeof provider.env_key === 'string' ? provider.env_key : '';
+  return { id, missingKey: key && !env[key]?.trim() ? key : '' };
+}
+
+async function detectCodex({ env, execFileImpl }) {
+  const bin = which('codex', env);
+  const result = { id: 'codex', label: 'Codex', model: 'codex:', bin, binEnv: 'CODEX_BIN', available: false, note: t('未安装', 'not installed') };
+  if (!bin) return result;
+  if ((await run(execFileImpl, bin, ['login', 'status'], env)).ok) return { ...result, available: true, note: t('已登录', 'logged in') };
+  const provider = codexCustomProvider(env);
+  if (!provider) {
+    return { ...result, note: t('未登录：先运行 codex login（或配置自定义 model provider）',
+      'not logged in: run codex login first (or configure a custom model provider)') };
+  }
+  const { id, missingKey } = provider;
+  if (missingKey) {
+    // A key the daemon forwards can go in the secrets file; any other never reaches it.
+    const fix = DAEMON_SECRET_ENV_FIELDS.includes(missingKey)
+      ? t('写进 ~/.ov-superagent/secrets.env', 'add it to ~/.ov-superagent/secrets.env')
+      : t('daemon 进程拿不到这个变量', 'the daemon process does not receive it');
+    return { ...result, note: t(`未登录 OpenAI；自定义 model provider「${id}」要用 ${missingKey}：${fix}`,
+      `no OpenAI login; the custom model provider "${id}" needs ${missingKey}: ${fix}`) };
+  }
+  return { ...result, available: true, note: t(`未登录 OpenAI，但配置了自定义 model provider「${id}」，可以直接用`,
+    `no OpenAI login, but the custom model provider "${id}" is configured: usable as is`) };
+}
+
+// `claude auth status` answers the Anthropic login only, but Claude Code also
+// runs on an Anthropic-compatible endpoint (ANTHROPIC_BASE_URL away from the
+// official host: a gateway, Ollama, OpenRouter) or on a key. Returns what it runs
+// on instead, for the note, or ''.
+function claudeWithoutLogin(env) {
+  const base = env.ANTHROPIC_BASE_URL?.trim();
+  if (base && !/^https?:\/\/api\.anthropic\.com(?:\/|$)/i.test(base)) return `ANTHROPIC_BASE_URL=${base}`;
+  return ['ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY'].find((key) => env[key]?.trim()) ?? '';
+}
+
+async function detectClaude({ env, execFileImpl }) {
+  const bin = which('claude', env);
+  const result = { id: 'claude', label: 'Claude Code', model: 'claude:', bin, binEnv: 'CLAUDE_BIN', available: false, note: t('未安装', 'not installed') };
+  if (!bin) return result;
+  const status = await run(execFileImpl, bin, ['auth', 'status'], env);
+  let loggedIn = false;
+  try { loggedIn = JSON.parse(status.stdout || '{}').loggedIn === true; } catch {}
+  if (loggedIn) return { ...result, available: true, note: t('已登录', 'logged in') };
+  const via = claudeWithoutLogin(env);
+  return via
+    ? { ...result, available: true, note: t(`未登录 Anthropic，但配置了 ${via}，可以直接用`, `no Anthropic login, but ${via} is configured: usable as is`) }
+    : { ...result, note: t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first') };
+}
+
+function qoderConfigFromEnv(env) {
+  return {
+    qoderSite: env.OV_SUPERAGENT_QODER_SITE,
+    qoderConfigDir: env[qoderConfigDirEnv({ qoderSite: env.OV_SUPERAGENT_QODER_SITE })],
+    qoderBin: env.QODER_BIN,
+  };
+}
+
+// Qoder is one CLI (the daemon driver speaks its private SDK protocol), so
+// setup checks the binary, its version and the sign-in. A PAT in the
+// environment counts as signed in.
+async function detectQoder({ env, execFileImpl }) {
+  const config = qoderConfigFromEnv(env);
+  const cliName = qoderDefaultCli(config);
+  const result = {
+    id: 'qoder', label: 'Qoder', model: 'qoder', bin: null, binEnv: 'QODER_BIN',
+    available: false, note: t('未安装', 'not installed'),
+  };
+  const bin = qoderCliBin(config, env, {
+    findExecutable: (name) => which(name, env),
+    exists: (file) => fs.existsSync(file),
+  });
+  if (!bin) {
+    return { ...result, note: t(`未安装 ${cliName}`, `${cliName} not installed`) };
+  }
+  const authenticated = qoderAuthConfigured(config, env);
+  const probe = await run(execFileImpl, bin, ['--version'], env);
+  const version = probe.ok ? parseQoderVersion(probe.stdout || probe.stderr) : null;
+  if (!version) {
+    return { ...result, bin, note: t(`${cliName} 版本无法识别`, `unrecognised ${cliName} version`) };
+  }
+  if (!authenticated) {
+    return {
+      ...result,
+      bin,
+      version: version.raw,
+      note: t(
+        `未登录或未配置 PAT：先运行 ${cliName} 登录，或设置 ${qoderTokenEnvVars(config)[0]}`,
+        `not logged in and no PAT: run ${cliName} login, or set ${qoderTokenEnvVars(config)[0]}`,
+      ),
+    };
+  }
+  return {
+    ...result,
+    bin,
+    available: true,
+    version: version.raw,
+    note: t(`已登录，v${version.raw}`, `logged in, v${version.raw}`),
+  };
+}
+
 // [{ id, label, model, bin, binEnv, available, note }], in the order setup offers them.
 export async function detectRuntimes({
   env = process.env,
@@ -52,105 +226,35 @@ export async function detectRuntimes({
   acpProbe = probeAcp,
   agyProbe = probeAgyAcp,
   dshProbe = probeDsh,
+  copilotProbe = probeCopilotHeadless,
+  droidProbe = probeDroidJsonRpc,
 } = {}) {
-  const runtimes = [];
-
-  const codex = which('codex', env);
-  const codexLogin = codex ? await run(execFileImpl, codex, ['login', 'status'], env) : null;
-  runtimes.push({
-    id: 'codex', label: 'Codex', model: 'codex:', bin: codex, binEnv: 'CODEX_BIN',
-    available: Boolean(codexLogin?.ok),
-    note: !codex ? t('未安装', 'not installed') : codexLogin.ok ? t('已登录', 'logged in') : t('未登录：先运行 codex login', 'not logged in: run codex login first'),
-  });
-
-  const claude = which('claude', env);
-  const claudeStatus = claude ? await run(execFileImpl, claude, ['auth', 'status'], env) : null;
-  let claudeLoggedIn = false;
-  try { claudeLoggedIn = JSON.parse(claudeStatus?.stdout || '{}').loggedIn === true; } catch {}
-  runtimes.push({
-    id: 'claude', label: 'Claude Code', model: 'claude:', bin: claude, binEnv: 'CLAUDE_BIN',
-    available: claudeLoggedIn,
-    note: !claude ? t('未安装', 'not installed') : claudeLoggedIn ? t('已登录', 'logged in') : t('未登录：先运行 claude auth login', 'not logged in: run claude auth login first'),
-  });
+  // Codex and Claude Code read their login and endpoint from the environment, so
+  // they are judged in the one the daemon will start them in.
+  const spawnEnv = daemonEnv(env);
+  const runtimes = [await detectCodex({ env: spawnEnv, execFileImpl }), await detectClaude({ env: spawnEnv, execFileImpl })];
 
   const piModels = await run(execFileImpl, process.execPath, [piBin, '--list-models'], { ...env, PI_OFFLINE: '1' });
   const models = piModels.stdout.split('\n').slice(1).map((line) => line.trim().split(/\s+/))
     .filter((columns) => columns.length >= 2).map(([provider, model]) => `${provider}/${model}`);
   runtimes.push({
-    id: 'pi', label: t('Pi（内置）', 'Pi (built in)'), model: 'pi', bin: null, binEnv: null,
+    id: 'pi', label: 'Pi', builtIn: true, model: 'pi', bin: null, binEnv: null,
     available: models.length > 0,
     note: models.length > 0 ? t(`用 ~/.pi/agent 里的 ${models[0]}`, `uses ${models[0]} from ~/.pi/agent`)
-      : t('没有可用模型：运行 ov-superagent pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ov-superagent pi and /login, or edit ~/.pi/agent/models.json'),
+      : t('没有可用模型：运行 ovsa pi 后 /login，或编辑 ~/.pi/agent/models.json', 'no model yet: run ovsa pi and /login, or edit ~/.pi/agent/models.json'),
   });
-
-  const durable = await detectDurable({ env, execFileImpl });
-  if (durable) runtimes.push(durable);
 
   const traex = await detectTraex({ env, execFileImpl, probe });
   runtimes.push(traex);
   const opencode = await detectOpencode({ env, execFileImpl, probe: acpProbe });
   if (opencode) runtimes.push(opencode);
   runtimes.push(await detectAgy({ env, execFileImpl, probe: agyProbe }));
-  const dsh = await detectDsh({ env, execFileImpl, probe: dshProbe });
-  runtimes.push(dsh);
+  runtimes.push(await detectQoder({ env: spawnEnv, execFileImpl }));
+  runtimes.push(await detectDsh({ env, execFileImpl, probe: dshProbe }));
+  runtimes.push(await detectCopilot({ env, execFileImpl, probe: copilotProbe }));
+  runtimes.push(await detectDroid({ env, execFileImpl, probe: droidProbe }));
+  runtimes.push(await detectDeerflow({ env: spawnEnv, execFileImpl }));
   return runtimes;
-}
-
-// The durable runtime ships with OpenViking SuperAgent (like Pi) and talks to provider APIs
-// directly, so availability is "the bundled host loads and one provider has
-// credentials", not a login on PATH. It reads the same models as the host:
-// pi-ai's built-in providers plus Pi's ~/.pi/agent, Pi's default model first.
-const DURABLE_PROBE = `
-import { availableChatModels, loadDurableModels } from ${JSON.stringify(new URL('../../daemon/src/durable-models.mjs', import.meta.url).href)};
-const { models } = await loadDurableModels();
-const chat = await availableChatModels(models);
-process.stdout.write(JSON.stringify(chat.map((model) => \`\${model.provider}/\${model.id}\`)));
-`;
-
-// The daemon may get provider keys from ~/.ov-superagent/secrets.env (see
-// deployment-config.cjs); the setup probe must see the same credentials or it
-// would offer a runtime that only looks unusable here.
-const DURABLE_PROVIDER_KEYS = [
-  'ANTHROPIC_API_KEY', 'ARK_API_KEY', 'DEEPSEEK_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY',
-  'GROQ_API_KEY', 'MISTRAL_API_KEY', 'OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'XAI_API_KEY',
-];
-
-function providerSecrets(env) {
-  const file = String(env.OV_SUPERAGENT_SECRETS_FILE || '').trim()
-    || ((env.HOME || env.USERPROFILE) ? path.join(env.HOME || env.USERPROFILE, '.ov-superagent', 'secrets.env') : '');
-  if (!file) return {};
-  let raw = '';
-  try { raw = fs.readFileSync(file, 'utf8'); } catch { return {}; }
-  const found = {};
-  for (const line of raw.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    const key = trimmed.slice(0, eq).trim();
-    if (DURABLE_PROVIDER_KEYS.includes(key)) found[key] = trimmed.slice(eq + 1).trim();
-  }
-  return found;
-}
-
-async function detectDurable({ env, execFileImpl }) {
-  const secrets = providerSecrets(env);
-  const probe = await run(execFileImpl, process.execPath, ['--input-type=module', '-e', DURABLE_PROBE], {
-    ...env,
-    ...Object.fromEntries(Object.entries(secrets).filter(([key]) => !env[key])),
-    PI_OFFLINE: '1',
-  });
-  let models = [];
-  if (probe.ok) {
-    try { models = JSON.parse(probe.stdout || '[]'); } catch { models = []; }
-  }
-  return {
-    id: 'durable', label: t('Durable（内置）', 'Durable (built in)'), model: 'durable', bin: null, binEnv: null,
-    available: models.length > 0,
-    note: models.length > 0 ? t(`自托管 durable harness，用 ${models[0]}（和 Pi 共用 ~/.pi/agent 的模型）`, `self-hosted durable harness, uses ${models[0]} (models shared with Pi in ~/.pi/agent)`)
-      : t('有可用模型才可选：运行 ov-superagent pi 后 /login 或编辑 ~/.pi/agent/models.json，或配置 OPENAI_API_KEY 等 provider 密钥',
-        'needs a model: run ov-superagent pi and /login, edit ~/.pi/agent/models.json, or set a provider key such as OPENAI_API_KEY'),
-  };
 }
 
 // TraeX installs under any of these names; the first one that passes is used.
@@ -226,22 +330,24 @@ export async function detectDsh({
   const bin = explicit ? locateBinary(explicit, env) : which('dsh', env);
   const result = {
     id: 'dsh', label: 'DeepSeek Harness', model: 'dsh', bin, binEnv: 'DSH_BIN',
-    installed: Boolean(bin), available: false, note: '', route: '', fallbackRoute: '',
+    installed: Boolean(bin), available: false, note: '', route: '', fallbackRoute: '', needsModel: false,
   };
   if (!bin) {
     result.note = explicit
       ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
         `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
-      : t('未安装：需要 dsh 0.2.x 和 Node 24.9+', 'Not installed: requires dsh 0.2.x and Node 24.9+');
+      : t('未安装：请先自行安装 dsh 0.2.2-rc.5（npm i -g @deepseek-ai/dsh@0.2.2-rc.5，Node 24.22.3）',
+        'Not installed: install dsh 0.2.2-rc.5 yourself first (npm i -g @deepseek-ai/dsh@0.2.2-rc.5, Node 24.22.3)');
     return result;
   }
-  let version = await run(execFileImpl, bin, ['--version'], env);
+  const invocation = dshInvocation(bin, ['--version']);
+  let version = await run(execFileImpl, invocation.command, invocation.args, env);
   for (let attempt = 0; attempt < 2 && version.ok && !version.stdout.trim(); attempt += 1) {
     // DSH Desktop's Electron launcher occasionally answers nothing on a cold
     // start (the same binary prints a version on the next try); retry twice
     // with a short pause before calling the install broken.
     await new Promise((resolve) => setTimeout(resolve, 250));
-    version = await run(execFileImpl, bin, ['--version'], env);
+    version = await run(execFileImpl, invocation.command, invocation.args, env);
   }
   if (!version.ok) {
     result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);
@@ -256,12 +362,12 @@ export async function detectDsh({
     try { assertSupportedDshVersion(versionText); } catch (error) { result.note = error.message; return result; }
   }
   const versionLabel = versionText || t('版本未知', 'unknown version');
-  const secrets = providerSecrets(env);
+  const secrets = daemonSecrets(env);
   const credential = env.DEEPSEEK_API_KEY || secrets.DEEPSEEK_API_KEY;
   const probeEnv = { ...env, ...secrets, ...(credential ? { DEEPSEEK_API_KEY: credential } : {}) };
   // Availability is the protocol: the binary answers, the bridge handshake
   // succeeds, and DSH can enumerate its own routes. Whether those routes carry
-  // credentials is DSH's configuration (`ov-superagent dsh model list`), not something a
+  // credentials is DSH's configuration (`ovsa dsh model list`), not something a
   // keyless probe can decide — so it is reported, never used to hide the runtime.
   const handshake = await probe(bin, { env: probeEnv, ...(dataDir ? { dataDir, dshHomeMode, homeDir } : {}) });
   result.route = handshake.route ?? '';
@@ -271,6 +377,10 @@ export async function detectDsh({
     return result;
   }
   result.available = true;
+  // No route served a model: setup adds one (ensureDshModel) before it saves
+  // the instance, so the runtime stays selectable but is not advertised as
+  // ready. The summary line says so instead of naming it like a finished choice.
+  result.needsModel = !handshake.route;
   const via = handshake.route || handshake.fallbackRoute || DSH_DEFAULT_MODEL;
   if (handshake.route) {
     result.note = t(`SDK bridge 兼容（${versionLabel}），model route ${via}`,
@@ -282,8 +392,8 @@ export async function detectDsh({
   // what was actually verified (the protocol) instead of claiming the instance
   // has no model.
   const detail = handshake.note ? `（${handshake.note}）` : '';
-  result.note = t(`SDK bridge 兼容（${versionLabel}）；model 目录由 DSH 自己管理（ov-superagent dsh model list），本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
-    `SDK bridge compatible (${versionLabel}); model routes belong to DSH itself (ov-superagent dsh model list), and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
+  result.note = t(`SDK bridge 兼容（${versionLabel}）；model 目录由 DSH 自己管理（ovsa dsh model list），本机内置 route ${via} 需要 DEEPSEEK_API_KEY${detail}`,
+    `SDK bridge compatible (${versionLabel}); model routes belong to DSH itself (ovsa dsh model list), and the built-in route ${via} needs DEEPSEEK_API_KEY${detail}`);
   return result;
 }
 
@@ -395,5 +505,125 @@ async function detectAgy({ env, execFileImpl, probe }) {
   const versionLabel = version.stdout.trim();
   result.note = t(`protocol 兼容（${versionLabel}），已登录`,
     `ACP compatible (${versionLabel}), logged in`);
+  return result;
+}
+
+// The start of detecting a CLI: an explicit `binEnv` is authoritative, else
+// `command` is looked up on PATH; then it must run `--version`. Returns the
+// result to report and the version's first line, or no version when the note
+// already says why the CLI cannot be used.
+async function locateCli({ id, label, command, binEnv, env, execFileImpl }) {
+  const explicit = env[binEnv]?.trim();
+  const bin = explicit ? locateBinary(explicit, env) : which(command, env);
+  const result = { id, label, model: id, bin: bin ?? null, binEnv, installed: Boolean(bin), available: false, note: '' };
+  if (!bin) {
+    result.note = explicit
+      ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
+        `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
+      : t('未安装', 'not installed');
+    return { result };
+  }
+  const version = await run(execFileImpl, bin, ['--version'], env);
+  if (!version.ok) {
+    result.note = t(`无法执行：${bin}`, `Cannot execute: ${bin}`);
+    return { result };
+  }
+  return { result, version: version.stdout.trim().split(/\r?\n/)[0] || 'unknown' };
+}
+
+// GitHub Copilot runs as its headless server; the probe also reads the login.
+export async function detectCopilot({ env = process.env, execFileImpl = execFile, probe = probeCopilotHeadless } = {}) {
+  const { result, version } = await locateCli({
+    id: 'copilot', label: 'GitHub Copilot', command: 'copilot', binEnv: 'COPILOT_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`headless 握手失败：${handshake.reason}`, `Headless handshake failed: ${handshake.reason}`);
+  } else if (!handshake.loggedIn) {
+    result.note = t('未登录：先运行 copilot login', 'not logged in: run copilot login first');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `Headless protocol compatible (${version}), logged in`);
+  }
+  return result;
+}
+
+// Droid's login is a FACTORY_API_KEY or one of these files in the Factory
+// home; their contents are opaque (on macOS a keychain-encrypted blob).
+const DROID_AUTH_FILES = ['auth.v2.loginkeychain', 'auth.v2.keyring', 'auth.v2.file', 'auth.v2.key', 'auth.json'];
+
+function hasDroidLogin(env) {
+  if (env.FACTORY_API_KEY?.trim()) return true;
+  const root = env.FACTORY_HOME_OVERRIDE?.trim() || env.HOME?.trim() || env.USERPROFILE?.trim() || os.homedir();
+  return DROID_AUTH_FILES.some((name) => fs.existsSync(path.join(root, '.factory', name)));
+}
+
+// Factory Droid runs in stream-jsonrpc mode. Nothing shows that its session
+// call proves a login (not measured signed out), so the login is read from
+// the environment and the Factory home instead.
+export async function detectDroid({ env = process.env, execFileImpl = execFile, probe = probeDroidJsonRpc } = {}) {
+  const { result, version } = await locateCli({
+    id: 'droid', label: 'Factory Droid', command: 'droid', binEnv: 'DROID_BIN', env, execFileImpl,
+  });
+  if (!version) return result;
+  const handshake = await probe(result.bin, { env });
+  if (!handshake.compatible) {
+    result.note = t(`stream-jsonrpc 握手失败：${handshake.reason}`, `stream-jsonrpc handshake failed: ${handshake.reason}`);
+  } else if (!hasDroidLogin(env)) {
+    result.note = t('未登录：先运行 droid 登录或设置 FACTORY_API_KEY', 'not logged in: run droid and sign in or set FACTORY_API_KEY');
+  } else {
+    result.available = true;
+    result.note = t(`protocol 兼容（${version}），已登录`, `stream-jsonrpc compatible (${version}), logged in`);
+  }
+  return result;
+}
+
+// DeerFlow runs embedded via deerflow-bridge.py using the Python environment
+// where `deerflow-harness` is installed (`DEERFLOW_PYTHON` or `DEERFLOW_BIN`'s shebang).
+export async function detectDeerflow({ env = process.env, execFileImpl = execFile } = {}) {
+  const result = {
+    id: 'deerflow',
+    label: 'DeerFlow',
+    model: 'deerflow',
+    bin: null,
+    binEnv: 'DEERFLOW_PYTHON',
+    available: false,
+    note: '',
+  };
+  const python = resolveDeerflowPython({}, env);
+  if (!python) {
+    result.note = t(
+      '未安装：请安装 deerflow-harness 或设置 DEERFLOW_PYTHON / DEERFLOW_BIN',
+      'not installed: install deerflow-harness or set DEERFLOW_PYTHON / DEERFLOW_BIN',
+    );
+    return result;
+  }
+  result.bin = python;
+  const check = await run(execFileImpl, python, [
+    '-c',
+    'import importlib.metadata, deerflow.client, langgraph.checkpoint.sqlite; print(importlib.metadata.version("deerflow-harness"))',
+  ], env);
+  if (!check.ok) {
+    result.note = t(
+      'Python 环境缺少 deerflow-harness 或 langgraph-checkpoint-sqlite',
+      'Python environment is missing deerflow-harness or langgraph-checkpoint-sqlite',
+    );
+    return result;
+  }
+  const version = check.stdout.trim().split(/\r?\n/)[0] || 'dev';
+  const cfgPath = resolveDeerflowConfigPath({}, env);
+  if (!cfgPath) {
+    result.note = t(
+      `已安装（${version}），但未找到 config.yaml：请设置 DEERFLOW_CONFIG 或 DEER_FLOW_CONFIG_PATH`,
+      `installed (${version}), but config.yaml not found: set DEERFLOW_CONFIG or DEER_FLOW_CONFIG_PATH`,
+    );
+    return result;
+  }
+  result.available = true;
+  result.note = t(
+    `已就绪（${version}），配置：${path.basename(cfgPath)}`,
+    `ready (${version}), config: ${path.basename(cfgPath)}`,
+  );
   return result;
 }

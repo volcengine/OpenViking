@@ -6,13 +6,18 @@ import { spawnDetached as defaultDetached } from './platform/index.mjs';
 import { spawn, normalizeEnvironment } from './platform/index.mjs';
 import path from 'node:path';
 import { agentCliCommands } from './agent-clis.mjs';
+import { applyDwsEnv } from './dws-env.mjs';
 import { applyOpenVikingChildEnv } from './openviking.mjs';
+import { isAgentWorkspaceEnvKey } from './agent-workspace-env.mjs';
 
 export function sanitizeNonArkChildEnv(environment) {
   const safeEnv = { ...environment };
   for (const key of Object.keys(safeEnv)) {
     if (/^(?:ARK|VOLCENGINE)_/i.test(key)
       || /^(?:OV_SUPERAGENT)_VOLC_/i.test(key)
+      // A host agent's workspace makes lark-cli refuse to run; see
+      // agent-workspace-env.mjs.
+      || isAgentWorkspaceEnvKey(key)
       || key === 'SESSION_ID') delete safeEnv[key];
   }
   return safeEnv;
@@ -33,10 +38,11 @@ export function sanitizeAgentChildEnv(environment, {
     NO_COLOR: '1',
   };
   for (const key of Object.keys(safeEnv)) {
-    if (/^(?:LARK|FEISHU|LARKSUITE|OV_SUPERAGENT)_/i.test(key)
+    if (/^(?:LARK|FEISHU|LARKSUITE|DINGTALK|DWS|OV_SUPERAGENT)_/i.test(key)
       || (stripClaudeCode && key === 'CLAUDECODE')) delete safeEnv[key];
   }
   if (profile) safeEnv.LARKSUITE_CLI_PROFILE = profile;
+  if (actions?.dws) applyDwsEnv(safeEnv, actions.dws);
   if (actions) {
     safeEnv.PERSONAL_AGENT_SOCKET = actions.socketPath;
     safeEnv.PERSONAL_AGENT_AUTHORITY = actions.authority ?? '';

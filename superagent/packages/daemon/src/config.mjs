@@ -4,13 +4,16 @@
 
 import { localSocketPath, supportsFileModes } from './platform/index.mjs';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { bundledDwsCli } from './dws-cli-bin.mjs';
 import { bundledLarkCli } from './lark-cli-bin.mjs';
 import { managedPiBin } from './pi-runtime.mjs';
 import { OV_SOUL_URI } from './conversation-policy.mjs';
 import { defaultDshSkillRoots, dshSkillRootChoices } from './dsh-config.mjs';
+import { qoderConfigDirEnv, qoderDefaultCli } from './qoder-runtime.mjs';
 import { RUNTIME_IDS } from './runtime-catalog.mjs';
 
 // A deployment manifest may name its storage directories with POSIX paths even
@@ -24,6 +27,7 @@ const manifestDirEnv = (name, value) => (MANIFEST_DIR_ENV.includes(name) && Stri
   ? path.posix.resolve(value) : path.resolve(value));
 
 const sourceDir = path.dirname(fileURLToPath(import.meta.url));
+const { LISTEN_JUDGE_APIS } = createRequire(import.meta.url)('../../../deployment-config.cjs');
 
 // TraeX installs under any of these names; without a configured binary, use
 // the first one on PATH.
@@ -62,7 +66,7 @@ function boolEnv(name, fallback) {
 }
 
 // OV_SUPERAGENT_SOUL_URI (agents[].soulUri): where the instance's soul is kept
-// in OpenViking. Unset, it is the instance's own viking://~/memories/soul.md.
+// in OpenViking. Unset, it is the instance's own viking://~/SOUL.md.
 function soulUriEnv() {
   const uri = (process.env.OV_SUPERAGENT_SOUL_URI ?? '').trim();
   if (!uri) return OV_SOUL_URI;
@@ -171,6 +175,25 @@ function externalConnectorsEnv() {
   }));
 }
 
+// agents[].listenJudge, as the manifest loader passes it with its defaults
+// applied: the backend the `smart` listen level asks, with its key read from
+// the process environment, where secrets.env puts it. null without one.
+function listenJudgeEnv() {
+  const raw = process.env.OV_SUPERAGENT_LISTEN_JUDGE_JSON;
+  if (raw === undefined || raw === '') return null;
+  let value = null;
+  try { value = JSON.parse(raw); } catch {}
+  const { api, model, baseUrl, threshold, apiKeyEnv, body } = value ?? {};
+  if (!Object.hasOwn(LISTEN_JUDGE_APIS, api ?? '') || typeof model !== 'string' || !model
+    || !/^https?:\/\//.test(baseUrl ?? '') || !(threshold > 0 && threshold <= 1) || !/^[A-Z][A-Z0-9_]*$/.test(apiKeyEnv ?? '')
+    || (body !== undefined && (!body || typeof body !== 'object' || Array.isArray(body)))) {
+    throw new Error('OV_SUPERAGENT_LISTEN_JUDGE_JSON is invalid');
+  }
+  const apiKey = (process.env[apiKeyEnv] ?? '').trim();
+  if (!apiKey) throw new Error(`listenJudge needs ${apiKeyEnv}: set it in secrets.env or the environment`);
+  return Object.freeze({ api, model, baseUrl, threshold, apiKey, ...(body ? { body } : {}) });
+}
+
 function assertLoopbackHost(host) {
   if (!['127.0.0.1', '::1', 'localhost'].includes(host)) {
     throw new Error('OV_SUPERAGENT_HOST must be a loopback address');
@@ -228,7 +251,11 @@ export function getConfig() {
   const dataDir = manifestDirEnv('OV_SUPERAGENT_DATA_DIR', configuredDataDir);
   const primaryRuntime = process.env.OV_SUPERAGENT_PRIMARY_RUNTIME
     ? enumEnv('OV_SUPERAGENT_PRIMARY_RUNTIME', '', RUNTIME_IDS) : '';
-  const fallbackRuntime = enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', 'codex', RUNTIME_IDS);
+  // No backup unless one is configured: switching spends another runtime's
+  // quota, often another account's, so by default the owner chooses
+  // (FailurePolicy tells them how).
+  const fallbackRuntime = process.env.OV_SUPERAGENT_FALLBACK_RUNTIME
+    ? enumEnv('OV_SUPERAGENT_FALLBACK_RUNTIME', '', RUNTIME_IDS) : '';
   const configuredTempDir = (process.env.OV_SUPERAGENT_TEMP_DIR ?? '').trim();
   if (configuredTempDir && !path.isAbsolute(configuredTempDir)) {
     throw new Error('OV_SUPERAGENT_TEMP_DIR must be an absolute path');
@@ -264,6 +291,7 @@ export function getConfig() {
   if (pathsOverlap(workspace, dataDir)) {
     throw new Error('OV_SUPERAGENT_WORKSPACE must not overlap OV_SUPERAGENT_DATA_DIR');
   }
+  const qoderSite = enumEnv('OV_SUPERAGENT_QODER_SITE', 'cn', ['cn', 'global']);
   const dshHomeMode = enumEnv('OV_SUPERAGENT_DSH_HOME_MODE', 'isolated', ['isolated', 'shared']);
   const dshSkillRoots = jsonStringArrayEnv('OV_SUPERAGENT_DSH_SKILL_ROOTS', defaultDshSkillRoots(dshHomeMode));
   const allowedDshSkillRoots = new Set(dshSkillRootChoices(dshHomeMode));
@@ -279,15 +307,6 @@ export function getConfig() {
   // of the agent workspace too. Bare command names keep their PATH semantics.
   const cliBin = (value) => (value?.includes('/') || value?.includes(path.sep))
     ? path.resolve(projectDir, value) : value;
-  const volcBaseUrl = (process.env.OV_SUPERAGENT_VOLC_BASE_URL
-    || 'https://ark.cn-beijing.volces.com/api/v3').replace(/\/+$/, '');
-  let parsedVolcBaseUrl;
-  try { parsedVolcBaseUrl = new URL(volcBaseUrl); } catch {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
-  if (parsedVolcBaseUrl.protocol !== 'https:') {
-    throw new Error('OV_SUPERAGENT_VOLC_BASE_URL must be a valid HTTPS URL');
-  }
 
   return {
     projectDir,
@@ -298,8 +317,16 @@ export function getConfig() {
     workspace,
     promptDir,
     soulUri: soulUriEnv(),
-    // On by default; agents[].naturalWriting: false turns it off.
-    naturalWriting: boolEnv('OV_SUPERAGENT_NATURAL_WRITING', true),
+    // Which group lines wake the agent, per chat (listen-config.mjs).
+    listenFile: path.join(dataDir, 'listen.json'),
+    // agents[].groupAddressedOnly, legacy: when on, the daemon writes
+    // "*": "mention" into a listen.json without "*" at start. Setup moves it
+    // into listen.json.
+    // TODO(2027-03-01): Remove no later than this date, with the manifest field.
+    groupAddressedOnly: boolEnv('OV_SUPERAGENT_GROUP_ADDRESSED_ONLY', false),
+    // { api, model, baseUrl, threshold, apiKey } or null; listen.json may use
+    // `smart` only with one.
+    listenJudge: listenJudgeEnv(),
     openVikingConfigPath: (process.env.OPENVIKING_CLI_CONFIG_FILE || '').trim(),
     // Opt-in per instance (agents[].ovAutoRecall, config file only): besides
     // the preferences it always shows, the daemon runs one OV search per line
@@ -319,6 +346,10 @@ export function getConfig() {
     actionSocketPath: localSocketPath(dataDir),
     actionMcpPath: path.join(sourceDir, 'actions', 'mcp.mjs'),
     larkCliBin: cliBin(process.env.LARK_CLI_BIN || bundledLarkCli()),
+    // Only advertise a bundled or explicitly configured DWS binary.
+    dwsCliBin: cliBin(process.env.DWS_CLI_BIN || bundledDwsCli()),
+    dwsConfigDir: path.join(dataDir, 'dws-cli'),
+    dwsAuthMode: enumEnv('OV_SUPERAGENT_DWS_AUTH_MODE', 'isolated', ['isolated', 'shared']),
     slackCliBin: cliBin(process.env.SLACK_CLI_BIN || undefined),
     ripgrepBin: cliBin(process.env.RIPGREP_BIN || undefined),
     emailAccounts,
@@ -332,11 +363,17 @@ export function getConfig() {
     piBin: process.env.PI_BIN || managedPiBin(),
     opencodeBin: process.env.OPENCODE_BIN || 'opencode',
     agyBin: process.env.AGY_BIN || 'agy',
+    copilotBin: process.env.COPILOT_BIN || 'copilot',
+    droidBin: process.env.DROID_BIN || 'droid',
+    deerflowBin: process.env.DEERFLOW_BIN || 'deerflow',
+    deerflowPython: process.env.DEERFLOW_PYTHON || '',
+    deerflowConfig: process.env.DEERFLOW_CONFIG || process.env.DEER_FLOW_CONFIG_PATH || '',
+    deerflowExtensionsConfig: process.env.DEERFLOW_EXTENSIONS_CONFIG || process.env.DEER_FLOW_EXTENSIONS_CONFIG_PATH || '',
     initialModel: process.env.OV_SUPERAGENT_MODEL || '',
     primaryRuntime,
     fallbackRuntime,
     fallbackReturnAfterMs: intEnv('OV_SUPERAGENT_FALLBACK_RETURN_AFTER_MS', 600_000, { min: 0, max: 86_400_000 }),
-    codexEffort: enumEnv('OV_SUPERAGENT_CODEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']),
+    codexEffort: enumEnv('OV_SUPERAGENT_CODEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']),
     traexEffort: enumEnv('OV_SUPERAGENT_TRAEX_EFFORT', 'medium', ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']),
     claudeModel: process.env.OV_SUPERAGENT_CLAUDE_MODEL || '',
     claudeEffort: enumEnv('OV_SUPERAGENT_CLAUDE_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
@@ -346,23 +383,33 @@ export function getConfig() {
       'medium',
       ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
     ),
-    // Durable harness (built-in @earendil-works/pi-durable host). The model is
-    // spoken as provider/modelId; the effort set matches pi-durable thinking
-    // levels.
-    durableModel: process.env.OV_SUPERAGENT_DURABLE_MODEL || '',
-    durableEffort: enumEnv(
-      'OV_SUPERAGENT_DURABLE_EFFORT',
-      'medium',
-      ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-    ),
     opencodeModel: process.env.OV_SUPERAGENT_OPENCODE_MODEL || '',
     agyModel: process.env.OV_SUPERAGENT_AGY_MODEL || '',
+    // Qoder CN by default (the package and the CLI are separate for Global);
+    // qoderConfigDir pins the CLI's config home.
+    qoderBin: process.env.QODER_BIN || process.env.QODERCLI_PATH || qoderDefaultCli({ qoderSite }),
+    qoderModel: process.env.OV_SUPERAGENT_QODER_MODEL || '',
+    qoderMcpConfig: process.env.OV_SUPERAGENT_QODER_MCP_CONFIG || '',
+    qoderSite,
+    qoderConfigDir: process.env[qoderConfigDirEnv({ qoderSite })] || '',
+    copilotModel: process.env.OV_SUPERAGENT_COPILOT_MODEL || '',
+    copilotEffort: enumEnv('OV_SUPERAGENT_COPILOT_EFFORT', 'medium', ['low', 'medium', 'high', 'xhigh', 'max']),
+    droidModel: process.env.OV_SUPERAGENT_DROID_MODEL || '',
+    droidEffort: enumEnv(
+      'OV_SUPERAGENT_DROID_EFFORT',
+      'medium',
+      ['off', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+    ),
+    deerflowModel: process.env.OV_SUPERAGENT_DEERFLOW_MODEL || '',
+    deerflowEffort: enumEnv('OV_SUPERAGENT_DEERFLOW_EFFORT', '', ['', 'minimal', 'low', 'medium', 'high']),
+    deerflowSubagents: boolEnv('OV_SUPERAGENT_DEERFLOW_SUBAGENTS', false),
     dshBin: process.env.DSH_BIN || 'dsh',
+    dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
     // Model routes are DSH's own settings document, not a daemon setting and not
     // a manifest field: DSH's own settings service is the only writer, and
-    // `ov-superagent dsh model` plus `/model` are the only callers. This is the effort a
+    // `ovsa dsh model` plus `/model` are the only callers. This is the effort a
     // fresh instance starts with; the union is what DSH understands for a route
     // (llm-pi-ai/src/catalog.ts).
     dshEffort: enumEnv(
@@ -378,28 +425,15 @@ export function getConfig() {
     // while an unpack and a second instance start at the same time. A start that
     // times out fails the daemon, so the bound is adjustable.
     dshStartTimeoutMs: intEnv('OV_SUPERAGENT_DSH_START_TIMEOUT_MS', 30_000, { min: 1_000 }),
-    volcApiKey: process.env.ARK_API_KEY || '',
-    volcSessionId: process.env.OV_SUPERAGENT_VOLC_SESSION_ID
-      || process.env.ARK_SESSION_ID
-      || process.env.SESSION_ID
-      || '',
-    volcEnvironmentId: (process.env.OV_SUPERAGENT_VOLC_ENVIRONMENT_ID || '').trim(),
-    volcBaseUrl,
-    volcRequestTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_REQUEST_TIMEOUT_MS', 30_000, {
-      min: 1_000,
-      max: 300_000,
-    }),
-    volcStreamIdleTimeoutMs: intEnv('OV_SUPERAGENT_VOLC_STREAM_IDLE_TIMEOUT_MS', 900_000, {
-      min: 30_000,
-      max: 3_600_000,
-    }),
-    // Only Codex uses the legacy model default; other backends keep their own
-    // saved/configured model and effort unless explicitly overridden.
-    fallbackModel: process.env.FALLBACK_MODEL || (fallbackRuntime === 'codex' ? 'gpt-5.6-sol' : ''),
+    // Every backup, Codex included, keeps its own saved/configured model and
+    // effort unless explicitly overridden (notices.mjs tryModelFallback).
+    fallbackModel: process.env.FALLBACK_MODEL || '',
     host,
     port: intEnv('OV_SUPERAGENT_PORT', 3738, { min: 1, max: 65535 }),
     httpEnabled: boolEnv('OV_SUPERAGENT_HTTP_ENABLED', true),
     logLevel: enumEnv('OV_SUPERAGENT_LOG_LEVEL', 'info', ['debug', 'info', 'warn', 'error']),
+    // Debugging only: every protocol frame of an engine runtime, prompts included (runtime/engine.mjs).
+    runtimeTraceFile: (process.env.OV_SUPERAGENT_RUNTIME_TRACE ?? '').trim(),
     profile: daemonProfile || cliProfile,
     ignoredSenderIds: csvEnv('OV_SUPERAGENT_IGNORED_SENDER_IDS'),
     sendTimeoutMs: intEnv('OV_SUPERAGENT_SEND_TIMEOUT_MS', 30_000, { min: 1_000 }),
@@ -407,6 +441,8 @@ export function getConfig() {
     maxReplyChars: intEnv('OV_SUPERAGENT_MAX_REPLY_CHARS', 30_000, { min: 100, max: 100_000 }),
     maxEventBytes: intEnv('OV_SUPERAGENT_MAX_EVENT_BYTES', 1_000_000, { min: 1_024, max: 10_000_000 }),
     maxEventAgeMs: intEnv('OV_SUPERAGENT_MAX_EVENT_AGE_MS', 86_400_000, { min: 60_000 }),
+    // 0 turns it off.
+    maxLarkDeliveryLagMs: intEnv('OV_SUPERAGENT_MAX_LARK_DELIVERY_LAG_MS', 600_000, { min: 0 }),
     idleReactionAfterMs: intEnv('OV_SUPERAGENT_IDLE_REACTION_AFTER_MS', 600_000, {
       min: 0,
       max: 604_800_000,
@@ -415,24 +451,32 @@ export function getConfig() {
       min: 1_000,
       max: 86_400_000,
     }),
-    // Per instance (agents[].explicitSilence; the manifest defaults it on except
-    // on Ark and always pins this env): the stay_silent tool, the decisions
-    // ledger and the turn-end decision check. Off, the daemon offers the same
-    // tools and assembles the same policy text as without them. Unpinned (a
-    // daemon started without a manifest) it stays off.
-    explicitSilence: boolEnv('OV_SUPERAGENT_EXPLICIT_SILENCE', false),
-    // Number of times an undecided chat input is offered again. Its seq comes
-    // with each reminder so the next turn end can settle it, up to this limit.
-    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 3, { min: 0, max: 100 }),
-    // Opt-in per instance (agents[].stagedReplies): a longer task may get an
-    // OnIt and interim findings before its final delivery.
-    stagedReplies: boolEnv('OV_SUPERAGENT_STAGED_REPLIES', false),
+    // Turn-end reminders an undecided chat input gets before it is recorded
+    // missing. Its seq comes with each reminder so the next turn end can
+    // settle it. One whose delivery the freshness fence held gets one more,
+    // first, from a timer.
+    decisionReminderLimit: intEnv('OV_SUPERAGENT_DECISION_REMINDER_LIMIT', 2, { min: 0, max: 100 }),
+    // How long after the fence held its delivery that timer reminds about a
+    // still undecided input (see DecisionPolicy).
+    decisionReminderDelayMs: intEnv('OV_SUPERAGENT_DECISION_REMINDER_DELAY_MS', 60_000, { min: 1_000, max: 3_600_000 }),
     ovCommitOnly: boolEnv('EXPERIMENTAL_OV_COMMIT_ONLY', false),
     // agents[].scheduler: legacy puts every input into the running turn at
     // once; inbox holds inputs while the model works, notifies it, and lets it
     // read them at a checkpoint (inbox.mjs); workers adds worker sessions
-    // the main session hands longer work to (tasks.mjs). Read at start only.
-    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'legacy', ['legacy', 'inbox', 'workers']),
+    // the main session hands longer work to (tasks.mjs), and is the default.
+    // Read at start only.
+    scheduler: enumEnv('OV_SUPERAGENT_SCHEDULER', 'workers', ['legacy', 'inbox', 'workers']),
+    // agents[].taskWorkerChoice: with the workers scheduler, whether the router
+    // may ask a task's own runtime, model and effort (task_create). Off, they
+    // are not in the tool at all, and the workers' settings decide.
+    taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
+    // Worker turns running at once, plus how many more only a follow-up to
+    // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /
+    // RESERVED_SLOTS these defaults must equal; worker-settings.mjs
+    // MAX_WORKER_SLOTS bounds both). Persisted slot settings override them for one
+    // instance.
+    workerSlots: intEnv('OV_SUPERAGENT_WORKER_SLOTS', 3, { min: 1, max: 64 }),
+    workerReservedSlots: intEnv('OV_SUPERAGENT_WORKER_RESERVED_SLOTS', 1, { min: 0, max: 64 }),
     // Directories of ended worker tasks (<workspace>/tasks): dependency
     // folders are deleted after the first number of days, the whole directory
     // and its worker sessions after the second; past the budget (GB) the
@@ -447,9 +491,21 @@ export function getConfig() {
     // agents[].larkMessageAccess: `bot` keeps every Lark read (history and
     // search) inside the chats the bot has joined, read as the bot.
     larkMessageAccess: enumEnv('OV_SUPERAGENT_LARK_MESSAGE_ACCESS', 'owner', ['owner', 'bot']),
+    // agents[].privacyConsent.capabilities: what the owner switched on at
+    // setup (conversation-policy.mjs ownerAllows); null for an instance set up before the question.
+    privacyConsent: jsonStringArrayEnv('OV_SUPERAGENT_PRIVACY_CONSENT_JSON', null),
     // agents[].larkOwnerOpenId: the owner of a bot-only instance, which has no
     // user login to tell them by (setup keeps who confirmed the app's scan).
     larkOwnerOpenId: openIdEnv('OV_SUPERAGENT_LARK_OWNER_OPEN_ID'),
+    // agents[].larkVoiceExactDuration: a voice message's length comes from the
+    // upload's own `duration`, which lark-cli computes and rounds up to whole
+    // seconds. On, the daemon uploads the Ogg Opus itself with the exact
+    // milliseconds and sends the file key, at the cost of one more CLI call.
+    larkVoiceExactDuration: boolEnv('OV_SUPERAGENT_LARK_VOICE_EXACT_DURATION', false),
+    // agents[].larkVoiceFileFallback: audio that cannot become a voice message
+    // (no ffmpeg, or a container it cannot read) is sent as a file attachment
+    // instead of failing the delivery. Off, it is an error.
+    larkVoiceFileFallback: boolEnv('OV_SUPERAGENT_LARK_VOICE_FILE_FALLBACK', false),
     // Opt-in per instance (agents[].meetingNotes), on one instance at most:
     // the owner's Feishu/Lark meeting notes are stored in OV.
     meetingNotes: boolEnv('OV_SUPERAGENT_MEETING_NOTES', false) && connectors.includes('lark'),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // Which runtime, model and effort the workers scheduler's tasks run on, apart
-// from the router's (/workers, worker-commands.mjs). A setting left unset
+// from the router's (/runtime card, worker-settings-actions.mjs). A setting left unset
 // follows the router, as workers did before they had settings of their own.
 //
 // A task takes its runtime, model and effort when it starts, or reopens for a
@@ -13,7 +13,7 @@
 // task, to another runtime, through a handover (tasks.mjs).
 
 import { classifyRuntimeFailure } from './notices.mjs';
-import { getRuntimeDefinition } from './runtime-catalog.mjs';
+import { classifyModelError, getRuntimeDefinition, MODEL_ERROR_KINDS } from './runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
 // How long a runtime whose quota ran out is left out of new work and of the
@@ -57,9 +57,32 @@ export function classifyWorkerFailure(error) {
   return { exhausted: false, recoverable: !blocked && recoverable };
 }
 
+// A CLI refusing the effort level it was given: Codex relays the API's
+// `unsupported_value` on `reasoning.effort`, DSH says it does not support the
+// reasoning effort.
+const EFFORT_REFUSED = /(?:unsupported|not supported|does not support|invalid)[^\n]{0,300}(?:reasoning[._ ]?effort|thinking[._ ]level)|(?:reasoning[._ ]?effort|thinking[._ ]level)[^\n]{0,300}(?:unsupported|not supported|invalid)/i;
+
+// What a failed worker turn's CLI refused of the model and effort it was
+// given: 'effort' (the model has no such level), 'model' (the CLI or the
+// account does not know it: Claude Code "There's an issue with the selected
+// model", Codex "The '…' model is not supported"), or null. A model refusal
+// must name the model, and an outage or a rejected key is never one
+// (classifyModelError).
+export function refusedSetting(error, { model = null, effort = null } = {}) {
+  const message = String(error ?? '');
+  if (!message || message === 'stopped') return null;
+  if (effort && EFFORT_REFUSED.test(message)) return 'effort';
+  if (model && message.includes(model) && classifyModelError({ message }).kind === MODEL_ERROR_KINDS.UNKNOWN_MODEL) return 'model';
+  return null;
+}
+
 export function isWorkerRuntime(runtime) {
   return WORKER_RUNTIMES.includes(runtime);
 }
+
+// The most worker slots, and the most reserved ones, an instance may set
+// (config.mjs bounds its env the same).
+export const MAX_WORKER_SLOTS = 64;
 
 export class WorkerSettings {
   // router(): the router's { runtime, model, effort } now.
@@ -76,7 +99,47 @@ export class WorkerSettings {
     this.store.setSetting(`worker_${key}`, value ?? '');
   }
 
-  // The runtime set with /workers runtime, or null: workers follow the router.
+  // Slots (tasks.mjs): how many worker turns run at once, plus how many more
+  // only a follow-up to an existing task may take. A count the owner has not
+  // set is the instance's (OV_SUPERAGENT_WORKER_SLOTS, ..._RESERVED_SLOTS).
+  limits(fallback = {}) {
+    return { slots: this.number('slots', fallback.slots), reservedSlots: this.number('reserved_slots', fallback.reservedSlots) };
+  }
+
+  number(key, fallback) {
+    const value = Number.parseInt(this.read(key), 10);
+    return Number.isInteger(value) ? value : fallback;
+  }
+
+  // Persisted per-instance slot overrides. Without `reservedSlots` that count stays as it is
+  // (the owner's, or the instance's); an invalid value changes nothing.
+  setSlots(slots, reservedSlots) {
+    if (!Number.isInteger(slots) || slots < 1 || slots > MAX_WORKER_SLOTS) {
+      return { ok: false, text: `槽位数要是 1 到 ${MAX_WORKER_SLOTS} 的整数` };
+    }
+    if (reservedSlots !== undefined && (!Number.isInteger(reservedSlots) || reservedSlots < 0 || reservedSlots > MAX_WORKER_SLOTS)) {
+      return { ok: false, text: `跟进预留要是 0 到 ${MAX_WORKER_SLOTS} 的整数` };
+    }
+    this.together(() => {
+      this.write('slots', String(slots));
+      if (reservedSlots !== undefined) this.write('reserved_slots', String(reservedSlots));
+    });
+    return { ok: true };
+  }
+
+  clearSlots() {
+    this.together(() => {
+      this.write('slots', '');
+      this.write('reserved_slots', '');
+    });
+  }
+
+  // Both counts or neither: a half-written pair would mix two settings.
+  together(fn) {
+    return this.store.transaction ? this.store.transaction(fn) : fn();
+  }
+
+  // The explicitly selected worker runtime, or null: workers follow the router.
   configuredRuntime() {
     const value = this.read('runtime');
     return isWorkerRuntime(value) ? value : null;
@@ -94,7 +157,7 @@ export class WorkerSettings {
     if (runtime) this.clearUnavailable(runtime);
   }
 
-  // Where a task goes when its runtime cannot serve: the /workers fallback
+  // Where a task goes when its runtime cannot serve: the saved fallback
   // setting ('off' for none), else the router's backup runtime when workers
   // can run there.
   fallback() {
@@ -119,7 +182,7 @@ export class WorkerSettings {
     if (isWorkerRuntime(value)) this.clearUnavailable(value);
   }
 
-  // The model and effort set with /workers for one runtime ('' when unset).
+  // The model and effort set for one runtime ('' when unset).
   own(runtime) {
     return { model: this.read(`model:${runtime}`), effort: this.read(`effort:${runtime}`) };
   }
@@ -132,7 +195,7 @@ export class WorkerSettings {
     this.write(`effort:${runtime}`, effort ?? '');
   }
 
-  // The model and effort a task starting on `runtime` takes: what /workers
+  // The model and effort a task starting on `runtime` takes: what the owner
   // set for that runtime, else the router's when it runs on the same one,
   // else the CLI's own default (null).
   modelFor(runtime) {
@@ -143,7 +206,7 @@ export class WorkerSettings {
     return {
       model: own.model || routerModel || null,
       effort: own.effort || (same ? router.effort || null : null),
-      // Where each value came from, for /workers.
+      // Where each displayed value came from.
       modelSource: own.model ? 'set' : routerModel ? 'router' : 'default',
       effortSource: own.effort ? 'set' : same && router.effort ? 'router' : 'default',
     };
@@ -174,7 +237,12 @@ export class WorkerSettings {
 
   // The runtime a new task, or a round that cannot go on in its session, starts on:
   // the preferred one, unless it is out of quota and the fallback is not.
-  forNewWork() {
+  // `asked`: the runtime task_create asked for the task, which goes first;
+  // while it is out, the task goes where a task leaving it would
+  // (switchTarget), so a task lands in one place whether it moves before its
+  // first turn or after one.
+  forNewWork(asked = null) {
+    if (isWorkerRuntime(asked)) return this.unavailable(asked) ? this.switchTarget(asked) ?? asked : asked;
     const preferred = this.preferred();
     if (!this.unavailable(preferred)) return preferred;
     const backup = this.fallback();
@@ -193,5 +261,11 @@ export class WorkerSettings {
 
   efforts(runtime) {
     return getRuntimeDefinition(runtime)?.efforts ?? [];
+  }
+
+  // agents[].taskWorkerChoice: whether task_create may ask a task's own
+  // runtime, model and effort (actions/service.mjs). Off by default.
+  taskChoice() {
+    return this.config.taskWorkerChoice === true;
   }
 }
