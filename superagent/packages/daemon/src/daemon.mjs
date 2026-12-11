@@ -15,7 +15,7 @@ import { WorkerExecutor } from './worker-executor.mjs';
 import { WorkerSettings } from './worker-settings.mjs';
 import { formatInboundLine, resolveReplyTarget, senderLabel } from './runtime-input.mjs';
 import { runtimeAvailability } from './runtime-availability.mjs';
-import { executeCommand, statusHeadline } from './commands.mjs';
+import { executeCommand, skillsCommandReply, statusHeadline } from './commands.mjs';
 import { COMMAND_CARD_ICON, commandFeedback } from './command-cards.mjs';
 import { settingsModels, workerModels } from './settings-models.mjs';
 import { SETTINGS_CARD, applySettings, listenStatusText, nextDraft, settingsCard, settledCard, statusCard, workerStatusLine } from './settings-card.mjs';
@@ -296,6 +296,8 @@ export class PersonalAgentDaemon {
         onTimersChanged: () => this.timerConnector?.wake(),
         // A stored or removed preference shows from the person's next line.
         onPreferencesChanged: () => this.harness?.recall?.forgetPreferences(),
+        // An added or removed Skill drops cached per-conversation Skill recall.
+        onSkillsChanged: () => this.harness?.recall?.forgetSkills(),
         // A model that keeps redoing a settled decision: end its turn so the
         // inputs it holds go on (AgentRuntime.breakLoop).
         onNoProgress: (info) => this.agentRuntime?.breakLoop(info),
@@ -387,6 +389,7 @@ export class PersonalAgentDaemon {
       // policies, so a changed preference reaches both.
       this.recall = this.config.openVikingConfigPath
         ? new OVRecall({ configPath: this.config.openVikingConfigPath, autoRecall: this.config.ovAutoRecall,
+          skillRecall: this.config.ovSkillRecall,
           store: this.store, logger: this.logger.child({ component: 'ov-recall' }) })
         : null;
       // The workers scheduler: tasks the router hands to worker sessions on
@@ -398,6 +401,13 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
+          skills: async (task, prompt) => {
+            if (!this.recall?.skillRecall) return '';
+            const query = String(prompt ?? '').trim().slice(0, 2_000);
+            if (!query) return '';
+            const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
+            return this.recall.skillSummary(skills ?? []) ?? '';
+          },
         });
         // What workers run on, apart from the router.
         this.workerSettings = new WorkerSettings({
@@ -674,6 +684,7 @@ export class PersonalAgentDaemon {
         }),
         tasks: (parsed) => executeTasksCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, publicView }),
         worker: (parsed) => executeWorkerCommand(parsed, { event, connectors: this.connectors, tasks: this.tasks, settings: this.workerSettings }),
+        skills: () => this.executeSkillsCommand(),
         statusExtra: () => [workerStatusLine(this.workerSettings ?? null), taskStatusLine(this.tasks), listenStatusText(listen)].filter(Boolean).join('\n'),
         // The status card is shared by groups and direct chats; settings stay private.
         runtimeCard: publicView ? null : async (snapshot) => settingsCard({ snapshot: await settingsModels(snapshot, [snapshot.runtime, this.workerSettings?.preferred()], this.config), settings: this.connectors.isOwner(event) ? this.workerSettings ?? null : null,
@@ -903,6 +914,18 @@ export class PersonalAgentDaemon {
     } catch (error) {
       entry.settled = false;
       throw error;
+    }
+  }
+
+  async executeSkillsCommand() {
+    if (!this.recall) {
+      return { ok: false, text: '当前实例未配置 OpenViking，无法查看 Skills。' };
+    }
+    try {
+      const { skills } = await this.recall.listSkills();
+      return skillsCommandReply({ skills, recallEnabled: this.recall.skillRecall });
+    } catch (error) {
+      return skillsCommandReply({ recallEnabled: this.recall.skillRecall, error: safeError(error) });
     }
   }
 

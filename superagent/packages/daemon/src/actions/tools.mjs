@@ -581,6 +581,18 @@ export const TOOLS = [
     annotations: READ,
   },
   {
+    name: 'openviking_download',
+    workerShared: true,
+    openviking: true,
+    title: 'Download OpenViking Skill files',
+    description: 'Copy one file under your OpenViking Skill directory, or synchronize one whole Skill package, into the fixed workspace Skill cache. Use this before a script, template or binary must be consumed locally; execution still uses the normal shell and its permissions.',
+    inputSchema: schema({
+      uri: { type: 'string', ...VIKING_URI, description: 'One file URI under your private OpenViking Skills directory.' },
+      skill: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: 'One private Skill name to synchronize with all of its package files.' },
+    }),
+    annotations: LOCAL_WRITE,
+  },
+  {
     name: 'openviking_add_resource',
     openviking: true,
     title: 'Add an OpenViking resource',
@@ -592,6 +604,26 @@ export const TOOLS = [
       parent: { type: 'string', ...VIKING_URI, description: 'Directory to store under; the leaf name comes from the source, collisions get a suffix. Exclusive with to.' },
       description: { type: 'string', maxLength: 500, description: 'Optional short reason, kept with the resource.' },
     }),
+    annotations: WRITE,
+  },
+  {
+    name: 'openviking_manage_skill',
+    openviking: true,
+    title: 'Manage an OpenViking Skill',
+    description: 'Install (action="add") or remove (action="remove") a Skill in your private OpenViking Skill root. For add, pass exactly one source: full SKILL.md text (data), a supported Git repository URL (git_url), or a workspace .zip/.skill package (file_path). For remove, pass skill with the Skill name. It carries out an undecided owner request in the current turn (see response_to_id).',
+    inputSchema: schema({
+      action: { type: 'string', enum: ['add', 'remove'], description: 'Whether to add (install) or remove (delete) a private Skill.' },
+      skill: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$', description: 'Skill name to remove when action is "remove".' },
+      data: { type: 'string', minLength: 1, maxLength: 100_000, description: 'Full SKILL.md text, including YAML frontmatter (action="add").' },
+      git_url: { type: 'string', maxLength: 4096, pattern: '^https?://\\S+$', description: 'Supported Git repository or subdirectory URL (action="add").' },
+      file_path: { type: 'string', minLength: 1, maxLength: 1024, description: 'Workspace-relative .zip or .skill package path (action="add").' },
+      skills: {
+        type: 'array', minItems: 1, maxItems: 50,
+        items: { type: 'string', minLength: 1, maxLength: 64, pattern: '^[A-Za-z0-9_-]+$' },
+        description: 'Optional Skill names to select from a multi-Skill Git repository or package (action="add").',
+      },
+      ...OWNER_FIELDS,
+    }, ['action', 'decision_id']),
     annotations: WRITE,
   },
   {

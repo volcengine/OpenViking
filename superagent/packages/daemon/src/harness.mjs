@@ -21,7 +21,8 @@ function recallScope(event, mention) {
   const fromPerson = !BOT_SENDERS.has(event.senderType) && !['recall', 'reaction'].includes(event.messageType);
   const likelyAnswered = !event.chatId || event.chatType === 'p2p' || event.chatType === 'doc_comment'
     || mention === 'me' || mention === 'mixed';
-  return { sender: fromPerson, search: fromPerson && event.messageType !== 'card_action' && likelyAnswered };
+  const humanMessage = fromPerson && event.messageType !== 'card_action';
+  return { sender: fromPerson, search: humanMessage && likelyAnswered, skills: humanMessage, freshSkills: likelyAnswered };
 }
 
 // Whom a line calls, as far as the daemon can tell, for the event_delivered
@@ -333,9 +334,11 @@ export class Harness {
       if (!event.senderName) await warming;
     }
     // Bounded like the warm-up above, and never rejects.
-    const recall = this.recall ? await this.recall.forEvent(event, {
-      owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
-    }) : '';
+    const { recall, skills } = this.recall
+      ? await this.recall.forEventResult(event, {
+        owner, ...recallScope(event, mention), report: (attached) => this.recordAttachedMemory(event, inbound.seq, attached),
+      })
+      : { recall: '', skills: '' };
     await this.runtime.prepareInputContext?.();
     const line = formatInboundLine(event, null, {
       ...(idleHint ?? {}),
@@ -350,14 +353,17 @@ export class Harness {
     const block = context ? scopeContext(this.store, event, inbound.seq, {
       isOwner: (message) => this.isOwner(message), canList: this.canListMessages(event),
     }) : '';
-    this.route(eventDeliveryItem(event, inbound.seq, { text: [line, hint, block, recall].filter(Boolean).join('\n') }),
+    this.route(eventDeliveryItem(event, inbound.seq, {
+      text: [line, hint, block, recall].filter(Boolean).join('\n'),
+      ...(skills ? { skills } : {}),
+    }),
       inputMeta(event, { owner, mention }));
   }
 
   // What recall attached to a line, for the console's memory page. Nothing was
   // attached and nothing searched: nothing to record.
   recordAttachedMemory(event, seq, attached) {
-    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off') return;
+    if (!attached.ownerFiles && !attached.senderFiles && attached.search === 'off' && !(attached.skills?.length)) return;
     const found = { hits: `搜到 ${attached.hits.length} 条`, none: '搜索没有命中', timeout: '搜索超时', failed: '搜索失败' }[attached.search];
     this.recordActivity('memory.attached', {
       conversationKey: event.conversationKey,
@@ -365,6 +371,7 @@ export class Harness {
       summary: [
         attached.ownerFiles ? `主人偏好 ${attached.ownerFiles} 个文件` : null,
         attached.senderFiles ? `发送者偏好 ${attached.senderFiles} 个文件` : null,
+        attached.skills?.length ? `Skill ${attached.skills.length} 个` : null,
         found,
       ].filter(Boolean).join('，'),
       metadata: { ...attached, from: event.senderId || event.senderName ? senderLabel(event) : null },

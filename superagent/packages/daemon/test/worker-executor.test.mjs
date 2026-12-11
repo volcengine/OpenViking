@@ -84,6 +84,24 @@ const AGY_TURN = [
 ];
 
 describe('WorkerExecutor', () => {
+  it('passes discovered Skills in the worker user input, not the system policy', async (t) => {
+    const { dir, config, task } = setup(t);
+    config.piBin = fakeCli(dir, 'pi', [
+      { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'ok' }] } },
+      { type: 'agent_settled' },
+    ]);
+    const executor = new WorkerExecutor({
+      config,
+      skills: async () => '<openviking_skills>\n- test-skill: test viking://~/skills/test-skill/SKILL.md\n</openviking_skills>',
+    });
+    await executor.start({ task: task(), prompt: 'Use the report workflow', authority: 'x' }).done;
+    const argv = calls(dir, 'pi')[0].argv;
+    assert.match(argv.at(-1), /Use the report workflow[\s\S]*<openviking_skills>\n- test-skill: test viking:\/\/~\/skills\/test-skill\/SKILL\.md\n<\/openviking_skills>$/);
+    const policy = fs.readFileSync(path.join(config.dataDir, 'workers', 't1', 'worker-policy.md'), 'utf8');
+    assert.doesNotMatch(policy, /test-skill: test/);
+    assert.match(policy, /openviking_download/);
+  });
+
   it('reads the remaining CLI output after process exit before completing a turn', async (t) => {
     const { config, task } = setup(t);
     config.piBin = 'fake-pi';

@@ -23,6 +23,7 @@ import { OV_PREFERENCES, directoryPerson, findPersonDirectory, personDirectory, 
 // says what each part means for disclosure.
 
 const DEFAULT_TIMEOUT_MS = 3_000;
+const DEFAULT_SKILL_TIMEOUT_MS = 1_500;
 const MAX_TOKENS = 1_600;
 const SCORE_THRESHOLD = 0.35;
 // Entries served for the session's last few turns are not served again.
@@ -34,7 +35,24 @@ const OWNER_CHARS = 3_000;
 const PERSON_CHARS = 1_500;
 const READ_BATCH = 8;
 const CACHE_TTL_MS = 10 * 60_000;
+const SKILL_CACHE_TTL_MS = 3 * 60_000;
 const MIN_QUERY_CHARS = 2;
+const SKILL_QUERY_MAX_CHARS = 2_000;
+const SKILL_LIMIT = 8;
+const SKILL_DESCRIPTION_CHARS = 200;
+const SKILL_BLOCK_BYTES = 3_200;
+
+function skillCacheKey(event) {
+  if (event?.conversationKey) return `skills:${event.conversationKey}`;
+  if (event?.scopeKey) return `skills:${event.scopeKey}`;
+  if (!event?.chatId) return null;
+  return `skills:${JSON.stringify([
+    event.connectorInstance ?? event.source ?? null,
+    event.tenantKey ?? null,
+    event.chatId,
+    event.threadId ?? null,
+  ])}`;
+}
 
 const escapeAttribute = (value) => String(value).replace(/[&"<>]/g, (char) => (
   { '&': '&amp;', '"': '&quot;', '<': '&lt;', '>': '&gt;' }[char]));
@@ -44,17 +62,21 @@ const leaf = (uri) => String(uri).replace(/\/+$/, '').split('/').pop() ?? '';
 const withoutFields = (text) => String(text).replace(/\n*<!-- MEMORY_FIELDS[\s\S]*?-->\s*$/, '').trim();
 
 export class OVRecall {
-  constructor({ configPath, autoRecall = false, store = null, logger, fetchImpl = globalThis.fetch,
-    timeoutMs = DEFAULT_TIMEOUT_MS, clock = Date.now } = {}) {
+  constructor({ configPath, autoRecall = false, skillRecall = true, store = null, logger, fetchImpl = globalThis.fetch,
+    timeoutMs = DEFAULT_TIMEOUT_MS, skillTimeoutMs = null, skillCacheTtlMs = SKILL_CACHE_TTL_MS, clock = Date.now } = {}) {
     this.configPath = configPath;
     this.fetchImpl = fetchImpl;
     this.connectionValue = null;
     this.autoRecall = Boolean(autoRecall);
+    this.skillRecall = Boolean(skillRecall);
     this.store = store;
     this.logger = logger;
     this.timeoutMs = timeoutMs;
+    this.skillTimeoutMs = skillTimeoutMs ?? Math.min(timeoutMs, DEFAULT_SKILL_TIMEOUT_MS);
+    this.skillCacheTtlMs = skillCacheTtlMs;
     this.clock = clock;
     this.cache = new Map();
+    this.lastSkillListSignature = null;
   }
 
   // The instance's connection, built on first use so a daemon whose OV config
@@ -70,12 +92,14 @@ export class OVRecall {
   // the search. `report`, when given, is told what was attached (the console's
   // memory page shows it): how many preference files of the owner and of the
   // sender, and how the search went with what it found. Never rejects.
-  async forEvent(event, { owner = false, sender: withSender = true, search: withSearch = true, report = null } = {}) {
+  async forEventResult(event, { owner = false, sender: withSender = true, search: withSearch = true, skills: withSkills = true,
+    freshSkills = null, report = null } = {}) {
     const query = String(event.content ?? '').trim();
     const sender = owner || !withSender ? null : personId(event);
     const senderDirectory = sender ? personDirectory(event) : null;
     const searching = withSearch && this.autoRecall && query.length >= MIN_QUERY_CHARS;
-    const [ownerPreferences, senderPreferences, found] = await this.bounded([
+    const refreshSkills = freshSkills ?? (!event?.chatId || event?.chatType === 'p2p' || event?.chatType === 'doc_comment');
+    const [ownerPreferences, senderPreferences, found, skills] = await this.bounded([
       this.preferences({ owner: true }),
       sender ? this.preferences({ id: sender, directory: senderDirectory }) : null,
       // A failed search is told apart from one the deadline cut off.
@@ -83,15 +107,27 @@ export class OVRecall {
         this.logger.debug('ov_recall_skipped', { status: error.httpStatus ?? null });
         return { entries: [], failed: true };
       }) : null,
+      withSkills && this.skillRecall && query.length >= MIN_QUERY_CHARS
+        ? this.findSkills(query, event, { fresh: refreshSkills }) : null,
     ]);
     const entries = (found?.entries ?? []).filter((entry) => entry.uri);
+    const skillCandidates = this.validSkills(skills ?? [], { limit: SKILL_LIMIT });
     report?.({
       ownerFiles: ownerPreferences?.files ?? 0,
       senderFiles: senderPreferences?.files ?? 0,
       search: !searching ? 'off' : !found ? 'timeout' : found.failed ? 'failed' : entries.length ? 'hits' : 'none',
       hits: entries.map((entry) => ({ uri: String(entry.uri), category: String(entry.category ?? ''), score: Number(entry.score) || 0 })),
+      ...(skillCandidates.length ? { skills: skillCandidates.map((skill) => String(skill.name)) } : {}),
     });
-    return this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries });
+    return {
+      recall: this.render(event, { sender, ownerPreferences: ownerPreferences?.text, senderPreferences: senderPreferences?.text, entries }),
+      skills: this.skillSummary(skillCandidates) ?? '',
+    };
+  }
+
+  async forEvent(event, options = {}) {
+    const { recall, skills } = await this.forEventResult(event, options);
+    return [recall, skills].filter(Boolean).join('\n');
   }
 
   // A worker's Standing preferences (worker-executor.mjs): the owner's, and the
@@ -134,6 +170,79 @@ export class OVRecall {
     return Array.isArray(result?.entries) ? result.entries : [];
   }
 
+  async hasInstalledSkills({ timeoutMs = this.skillTimeoutMs } = {}) {
+    const hit = this.cache.get('skills-present');
+    if (hit && this.clock() - hit.atMs < this.skillCacheTtlMs) return hit.value;
+    try {
+      const { result } = await this.connection.json(
+        `/api/v1/skills?target_uri=${encodeURIComponent('viking://~/skills')}`,
+        undefined,
+        { timeoutMs },
+      );
+      if (!Array.isArray(result?.skills)) {
+        this.cache.set('skills-present', { value: true, atMs: this.clock() });
+        return true;
+      }
+      const present = this.validSkills(result.skills).length > 0;
+      this.cache.set('skills-present', { value: present, atMs: this.clock() });
+      return present;
+    } catch (error) {
+      // Older OV without GET /api/v1/skills: fail open and cache for TTL so we don't re-probe.
+      if (error?.httpStatus === 404 || error?.httpStatus === 405) {
+        this.cache.set('skills-present', { value: true, atMs: this.clock() });
+        return true;
+      }
+      // Timeout / network / 5xx: propagate so findSkills falls back to valid cache without double-waiting.
+      throw error;
+    }
+  }
+
+  async findSkills(query, event = null, { fresh = true } = {}) {
+    const key = skillCacheKey(event);
+    const cached = key ? this.cache.get(key) : null;
+    const validCached = cached && this.clock() - cached.atMs < this.skillCacheTtlMs ? cached.value : null;
+    if (!fresh && validCached) return validCached;
+    const startedAt = this.clock();
+    const boundedQuery = String(query ?? '').slice(0, SKILL_QUERY_MAX_CHARS);
+    try {
+      if (!(await this.hasInstalledSkills({ timeoutMs: this.skillTimeoutMs }))) return [];
+      const remainingMs = Math.max(1, this.skillTimeoutMs - Math.max(0, this.clock() - startedAt));
+      const { result } = await this.connection.json('/api/v1/skills/find', {
+        query: boundedQuery, limit: SKILL_LIMIT, score_threshold: SCORE_THRESHOLD, target_uri: 'viking://~/skills',
+      }, { timeoutMs: remainingMs });
+      const skills = Array.isArray(result?.skills) ? result.skills : [];
+      // Cache normal responses (including empty results); timeouts/errors throw before reaching here.
+      if (key) this.cache.set(key, { value: skills, atMs: this.clock() });
+      return skills;
+    } catch (error) {
+      if (validCached) {
+        this.logger.debug('ov_skill_recall_fallback_cache', { status: error.httpStatus ?? null });
+        return validCached;
+      }
+      throw error;
+    }
+  }
+
+  async listSkills() {
+    const { result } = await this.connection.json(
+      `/api/v1/skills?target_uri=${encodeURIComponent('viking://~/skills')}`,
+      undefined,
+      { timeoutMs: this.timeoutMs },
+    );
+    const items = Array.isArray(result?.skills) ? result.skills : [];
+    const skills = this.validSkills(items)
+      .sort((left, right) => String(left.name).localeCompare(String(right.name)));
+    const signature = skills
+      .map((skill) => `${skill.name}\0${skill.root_uri || skill.uri}\0${skill.description ?? ''}`)
+      .join('\n');
+    if (this.lastSkillListSignature !== signature) {
+      this.forgetSkills();
+      this.lastSkillListSignature = signature;
+    }
+    this.cache.set('skills-present', { value: skills.length > 0, atMs: this.clock() });
+    return { skills, rootUri: result?.root_uri ?? 'viking://~/skills' };
+  }
+
   // The OV session this daemon mirrors the conversation into, once OV has it:
   // the server keeps which entries it already served there. The ledger is a
   // file of its own, never a session message.
@@ -144,6 +253,14 @@ export class OVRecall {
   // Preferences changed (openviking_remember): read them afresh next time.
   forgetPreferences() {
     for (const key of this.cache.keys()) if (key.startsWith('preferences:')) this.cache.delete(key);
+  }
+
+  // Skills changed (openviking_manage_skill or /skills observed list change):
+  // drop cached per-conversation Skill lookups so the next line sees the update.
+  forgetSkills() {
+    for (const key of this.cache.keys()) {
+      if (key.startsWith('skills:') || key === 'skills-present') this.cache.delete(key);
+    }
   }
 
   // A cached read, a missing value too; a failure is not cached.
@@ -234,6 +351,63 @@ export class OVRecall {
     if (whose?.owner) return 'owner';
     if (sender && whose?.id === sender) return 'sender';
     return match[1];
+  }
+
+  validSkills(skills, { limit = null } = {}) {
+    const filtered = (Array.isArray(skills) ? skills : [])
+      .filter((skill) => {
+        if (!skill?.name || !(skill.root_uri || skill.uri)) return false;
+        const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '').replace(/\/+$/, '');
+        return !/\/skills$/.test(root);
+      });
+    return limit ? filtered.slice(0, limit) : filtered;
+  }
+
+  skillSummary(skills) {
+    const candidates = this.validSkills(skills, { limit: SKILL_LIMIT });
+    if (!candidates.length) return null;
+    const open = '<openviking_skills>';
+    const close = '</openviking_skills>';
+    const lines = [];
+    const bytes = (value) => Buffer.byteLength(value, 'utf8');
+    const render = (items, note = null) => `${open}\n${[...items, ...(note ? [note] : [])].join('\n')}\n${close}`;
+    const formatFull = (skill) => {
+      const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '');
+      const description = [...String(skill.description ?? '').replace(/\s+/g, ' ').trim()];
+      const short = description.length > SKILL_DESCRIPTION_CHARS
+        ? `${description.slice(0, SKILL_DESCRIPTION_CHARS - 1).join('')}…` : description.join('');
+      return `- ${escapeAttribute(skill.name)}: ${escapeAttribute(short)} ${escapeAttribute(`${root}/SKILL.md`)}`;
+    };
+    const formatCompact = (skill) => {
+      const root = String(skill.root_uri || skill.uri).replace(/\/SKILL\.md$/, '');
+      return `- ${escapeAttribute(skill.name)} ${escapeAttribute(`${root}/SKILL.md`)}`;
+    };
+    for (let index = 0; index < candidates.length; index += 1) {
+      const line = formatFull(candidates[index]);
+      const remaining = candidates.length - index - 1;
+      const note = remaining > 0 ? `- ${remaining} more Skill(s) not shown` : null;
+      if (bytes(render([...lines, line], note)) <= SKILL_BLOCK_BYTES) {
+        lines.push(line);
+        continue;
+      }
+      if (!lines.length) {
+        const compact = formatCompact(candidates[index]);
+        if (bytes(render([compact], note)) <= SKILL_BLOCK_BYTES) lines.push(compact);
+      }
+      break;
+    }
+    const omitted = candidates.length - lines.length;
+    if (omitted) {
+      let count = omitted;
+      let note = `- ${count} more Skill(s) not shown`;
+      while (lines.length && bytes(render(lines, note)) > SKILL_BLOCK_BYTES) {
+        lines.pop();
+        count += 1;
+        note = `- ${count} more Skill(s) not shown`;
+      }
+      return render(lines, note);
+    }
+    return render(lines);
   }
 
   render(event, { sender, ownerPreferences, senderPreferences, entries }) {

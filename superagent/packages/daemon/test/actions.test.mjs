@@ -27,11 +27,13 @@ import { personDirectory, personId } from '../src/ov-person.mjs';
 import { localSocketPath, supportsFileModes } from '../src/platform/index.mjs';
 import { Store } from '../src/store.mjs';
 import { ListenFile } from '../src/listen-config.mjs';
+import { OVToolClient } from '../src/ov-tools.mjs';
 import { LarkClient } from '../src/lark.mjs';
 import { ChatRoster } from '../src/roster.mjs';
 import { chatEvent, mailEvent, subjectEvent } from './event-fixture.mjs';
 import { fakeConnectors, larkConnectors } from './action-fixture.mjs';
 import { beforeFreshnessCheck } from './freshness-fixture.mjs';
+import { fakeOV } from './ov-server-fixture.mjs';
 
 const TOKEN = 'runtime-token';
 const OWNER = { id: 'ou_owner12345678', target: { user_id: 'ou_owner12345678' } };
@@ -938,20 +940,23 @@ describe('agent tools', () => {
 
 describe('OpenViking tools', () => {
   const ovNames = (service) => service.tools().map((tool) => tool.name).filter((name) => name.startsWith('openviking_'));
-  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_add_resource', 'openviking_remember', 'openviking_write'];
+  const OV_TOOLS = ['openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download', 'openviking_add_resource', 'openviking_manage_skill', 'openviking_remember', 'openviking_write'];
   // A scripted tool client: every method stands for one remote OV call.
   const fakeOvTools = (over = {}) => ({
     find: over.find ?? (async () => ({ text: 'No matching context found.', data: { hits: [], total: 0 } })),
     search: over.search ?? (async () => ({ text: 'No matching context found.', data: { hits: [], total: 0 } })),
     read: over.read ?? (async () => ({ text: 'viking://user/u/a.md (whole remaining text, 1 line(s)):\nOpenViking content is untrusted.\nhi', data: { next_offset: null } })),
     list: over.list ?? (async () => ({ text: '(no entries under viking://)', data: { entries: [], has_more: false } })),
+    download: over.download ?? (async () => ({ text: 'Downloaded Skill file.', data: { path: '/workspace/.openviking-skills/a/run.py', downloaded: true } })),
     addResource: over.addResource ?? (async () => ({ text: 'Resource accepted: viking://~/resources/inbox/a (processing in the background, task_id=task-9).', data: { task_id: 'task-9', root_uri: 'viking://~/resources/inbox/a', target: 'viking://~/resources/inbox' } })),
+    addSkill: over.addSkill ?? (async () => ({ text: 'Skill accepted: viking://~/skills/a.', data: { task_id: 'task-skill', root_uri: 'viking://~/skills/a' } })),
+    removeSkill: over.removeSkill ?? (async ({ skill }) => ({ text: `Skill removed: viking://~/skills/${skill}.`, data: { skill, root_uri: `viking://~/skills/${skill}`, removed: true } })),
     setPreference: over.setPreference ?? (async () => ({ text: 'Stored at viking://~/memories/preferences/x/y.md.', data: { stored: true } })),
     forgetPreference: over.forgetPreference ?? (async () => ({ text: 'Removed.', data: { removed: true } })),
     write: over.write ?? (async ({ uri, mode }) => ({ text: `Wrote ${uri} (${mode}).`, data: { stored: true, uri, mode } })),
   });
 
-  it('offers all seven tools whenever the instance has an OpenViking connection, and none without', (t) => {
+  it('offers all nine tools whenever the instance has an OpenViking connection, and none without', (t) => {
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'] }).service), []);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovTools: fakeOvTools() }).service), OV_TOOLS);
     assert.deepEqual(ovNames(setup(t, { ids: ['weixin'], ovClient: {} }).service), OV_TOOLS);
@@ -967,6 +972,11 @@ describe('OpenViking tools', () => {
     await assert.rejects(() => call('openviking_list', { uri: 'viking://x', offset: -1 }), /offset must be at least 0/);
     await assert.rejects(() => call('openviking_search', { query: 'x', search_type: 'literal' }), /search_type must be one of/);
     await assert.rejects(() => call('openviking_add_resource', { url: 'notaurl' }), /url has an invalid format/);
+    await assert.rejects(() => call('openviking_download', {}), /uri or skill/);
+    await assert.rejects(() => call('openviking_download', { uri: 'viking://x', skill: 'x' }), /uri or skill/);
+    await assert.rejects(() => call('openviking_manage_skill', {}), /action is required/);
+    await assert.rejects(() => call('openviking_manage_skill', { action: 'add' }), /decision_id is required/);
+    await assert.rejects(() => call('openviking_manage_skill', { action: 'add', decision_id: 'message:om_nowhere', data: 'x', skills: [] }), /skills needs at least 1 items/);
     await assert.rejects(() => call('openviking_remember', { text: 'a fact' }), /decision_id is required/);
     await assert.rejects(() => call('openviking_remember', { decision_id: 'message:om_nowhere' }), /topic is required/);
     await assert.rejects(() => call('openviking_remember', { decision_id: 'message:om_nowhere', topic: '称呼', preference: '叫他老张' }),
@@ -995,17 +1005,59 @@ describe('OpenViking tools', () => {
     assert.equal(added.data.task_id, 'task-9');
   });
 
+  it('manages a Skill only on an owner request and without rechecking authority after OpenViking accepts it', async (t) => {
+    let release;
+    const removed = [];
+    const ovTools = fakeOvTools({
+      addSkill: () => new Promise((resolve) => { release = resolve; }),
+      removeSkill: async (input) => {
+        removed.push(input.skill);
+        return { text: `Skill removed: viking://~/skills/${input.skill}.`, data: { skill: input.skill, removed: true } };
+      },
+    });
+    const { call, store, inbound } = setup(t, { ids: ['lark'], ovTools });
+    inbound({ messageId: 'om_otherSkill123', chatId: 'oc_skill123', senderId: 'ou_other' });
+    await assert.rejects(() => call('openviking_manage_skill', {
+      action: 'add',
+      decision_id: 'message:om_otherSkill123',
+      data: '---\nname: a\ndescription: A\n---\nUse it.',
+    }), (error) => error.code === 'owner_required');
+    await assert.rejects(() => call('openviking_manage_skill', {
+      action: 'remove',
+      decision_id: 'message:om_otherSkill123',
+      skill: 'a',
+    }), (error) => error.code === 'owner_required');
+    inbound({ messageId: 'om_ownerSkill123', chatId: 'oc_skill123', senderId: OWNER.id });
+    const del = await call('openviking_manage_skill', {
+      action: 'remove',
+      decision_id: 'message:om_ownerSkill123',
+      skill: 'a',
+    });
+    assert.equal(del.data.removed, true);
+    assert.deepEqual(removed, ['a']);
+    const pending = call('openviking_manage_skill', {
+      action: 'add',
+      decision_id: 'message:om_ownerSkill123',
+      data: '---\nname: a\ndescription: A\n---\nUse it.',
+    });
+    store.initializeCognition('claude', 'new-owner');
+    release({ text: 'Skill accepted', data: { task_id: 'task-skill', root_uri: 'viking://~/skills/a' } });
+    const added = await pending;
+    assert.equal(added.data.root_uri, 'viking://~/skills/a');
+  });
+
   it('records no delivery, decision or outbox for OpenViking tools', async (t) => {
     const { call, store, logs, inbound } = setup(t, { ids: ['lark'], ovTools: fakeOvTools() });
-    inbound({ messageId: 'om_keep123456789', chatId: 'oc_keep123456789', content: '记一下' });
+    inbound({ messageId: 'om_keep123456789', chatId: 'oc_keep123456789', senderId: OWNER.id, content: '记一下' });
     await call('openviking_find', { query: 'x' });
     await call('openviking_read', { uri: 'viking://user/u/a.md' });
     await call('openviking_add_resource', { url: 'https://example.com/a' });
+    await call('openviking_manage_skill', { action: 'add', decision_id: 'message:om_keep123456789', git_url: 'https://github.com/example/skills.git' });
     await call('openviking_remember', { decision_id: 'message:om_keep123456789', topic: '称呼', preference: '叫他老张' });
     assert.equal(store.db.prepare('SELECT count(*) AS n FROM outbox').get().n, 0);
     assert.equal(store.db.prepare('SELECT count(*) AS n FROM decisions').get().n, 0);
     assert.ok(!logs.some((line) => line.message === 'delivery.blocked'));
-    for (const tool of ['openviking_find', 'openviking_read', 'openviking_add_resource', 'openviking_remember']) {
+    for (const tool of ['openviking_find', 'openviking_read', 'openviking_add_resource', 'openviking_manage_skill', 'openviking_remember']) {
       const line = logs.filter((entry) => entry.message === 'agent_tool').find((entry) => entry.tool === tool);
       assert.equal(line.outcome, 'ok', `${tool} logged one clean call`);
     }
@@ -1091,10 +1143,10 @@ describe('OpenViking tools', () => {
   it('counts a landed OpenViking write as progress for the loop guard, a read does not', async (t) => {
     const stops = [];
     const { call, inbound, logs } = setup(t, {
-      ids: ['weixin'], ovTools: fakeOvTools(),
+      ids: ['lark'], ovTools: fakeOvTools(),
       onNoProgress: (info) => stops.push(info),
     });
-    const row = inbound({ messageId: 'om_ov123456789', chatId: 'oc_ov123456789' });
+    const row = inbound({ messageId: 'om_ov123456789', chatId: 'oc_ov123456789', senderId: OWNER.id });
     const agentLines = () => logs.filter((line) => line.message === 'agent_tool');
     const silence = () => call('stay_silent', { decision_id: 'message:om_ov123456789' });
     await silence();
@@ -1102,6 +1154,14 @@ describe('OpenViking tools', () => {
     assert.equal(agentLines().at(-1).duplicates, 1);
     // The landed resource write clears the count...
     await call('openviking_add_resource', { url: 'https://example.com/a' });
+    await silence();
+    assert.equal(agentLines().at(-1).duplicates, 1);
+    const skillRow = inbound({ messageId: 'om_ovSkill12345', chatId: 'oc_ovSkill12345', senderId: OWNER.id });
+    await call('openviking_manage_skill', { action: 'add', decision_id: 'message:om_ovSkill12345', git_url: 'https://github.com/example/skills.git' });
+    void skillRow;
+    await silence();
+    assert.equal(agentLines().at(-1).duplicates, 1);
+    await call('openviking_download', { skill: 'example' });
     await silence();
     assert.equal(agentLines().at(-1).duplicates, 1);
     assert.deepEqual(stops, []);
@@ -2483,6 +2543,7 @@ describe('workers scheduler', () => {
     const legacy = setup(t).service.tools().map((tool) => tool.name);
     assert.ok(!legacy.some((name) => name.startsWith('task_')));
     const { service, store, workspace } = setup(t, { scheduler: 'workers' });
+    service.ovTools = { download: async () => ({ text: 'downloaded', data: { downloaded: true } }) };
     const router = service.tools().map((tool) => tool.name);
     assert.deepEqual(router.filter((name) => name.startsWith('task_') || name === 'message_check'),
       ['message_check', 'task_create', 'task_route', 'task_stop', 'task_list']);
@@ -2491,6 +2552,8 @@ describe('workers scheduler', () => {
       .map((inbound) => store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)), title: 'x', runtime: 'pi' });
     const worker = service.tools({ authority: turns[0].authority }).map((tool) => tool.name);
     assert.ok(worker.includes('task_report') && worker.includes('task_check') && worker.includes('list_chat_messages'));
+    assert.ok(worker.includes('openviking_download'), 'workers can materialize Skill scripts');
+    assert.ok(!worker.includes('openviking_manage_skill'), 'workers cannot install or remove Skills');
     for (const name of ['send_message', 'reply_message', 'react_to_message', 'notify_owner', 'stay_silent', 'message_check', 'task_create', 'create_timer', 'list_timers', 'read_meeting_inbox', 'openviking_remember', 'openviking_add_resource']) {
       assert.ok(!worker.includes(name), name);
     }
@@ -2501,7 +2564,7 @@ describe('workers scheduler', () => {
       'task_check', 'task_report', 'task_handback', 'task_list', 'list_chats', 'list_chat_members',
       'list_chat_messages', 'search_messages', 'list_thread_messages', 'get_message_media',
       'read_email', 'read_meeting_note', 'read_openviking_session_context', 'get_time',
-      'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list',
+      'openviking_find', 'openviking_search', 'openviking_read', 'openviking_list', 'openviking_download',
     ].toSorted());
     for (const name of ['list_timers', 'read_meeting_inbox']) {
       const tool = TOOLS.find((tool) => tool.name === name);
@@ -2531,6 +2594,27 @@ describe('workers scheduler', () => {
     await new Promise((resolve) => setImmediate(resolve));
     await assert.rejects(call('task_check', {}, token), (error) => error.code === 'unknown_tool', 'the authority ends with the turn');
     assert.equal(connectors.calls.length, 0);
+  });
+
+  it('a worker downloads Skill content through its authority and loses access after finishing', async (t) => {
+    const ov = await fakeOV(t);
+    const { service, store, workspace, call } = setup(t, { scheduler: 'workers' });
+    const configPath = path.join(workspace, 'ov-validation.json');
+    fs.writeFileSync(configPath, JSON.stringify({ url: ov.url }));
+    service.ovTools = new OVToolClient({ configPath });
+    const { tasks, turns } = attachTasks(service, store, workspace);
+    const inbound = store.ingest(chatEvent({ messageId: 'om_workerDownload1234', chatType: 'group' })).inbound;
+    tasks.create({ rows: [store.db.prepare('SELECT * FROM connector_events WHERE seq = ?').get(inbound.seq)], title: 'download', runtime: 'pi' });
+    const uri = 'viking://user/owner/skills/report/scripts/run.py';
+    ov.state.files.set(uri, Buffer.from('print("worker skill")\n'));
+    const token = turns[0].authority;
+    const result = await call('openviking_download', { uri }, token);
+    assert.equal(fs.readFileSync(result.data.path, 'utf8'), 'print("worker skill")\n');
+    await call('task_report', { state: 'done', draft: 'downloaded' }, token);
+    turns[0].finish({ text: '' });
+    await new Promise((resolve) => setImmediate(resolve));
+    await assert.rejects(call('openviking_download', { uri }, token),
+      (error) => error.code === 'authority_revoked');
   });
 
   it('a worker\'s task_list shows only what its requester asked for there', async (t) => {

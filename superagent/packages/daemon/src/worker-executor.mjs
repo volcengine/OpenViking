@@ -466,8 +466,8 @@ export class WorkerExecutor {
   // a model of its own follows on the router's runtime (tasks from before
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, skills });
   }
 
   // Read for every turn, so a preference changed while the task works counts
@@ -543,7 +543,15 @@ export class WorkerExecutor {
       // its native session predates this fixed policy; do not fork that policy.
       const compatibleFork = fork?.taskId && cachedPolicy(fork.taskId) === policy ? fork : null;
       const preferences = workerPreferencesContext(await this.preferencesFor(task));
-      const turnPrompt = [prompt, preferences].filter(Boolean).join('\n\n');
+      let skills = '';
+      if (this.skills) {
+        try {
+          skills = await this.skills(task, prompt) || '';
+        } catch (error) {
+          this.logger?.warn?.('worker_skills_failed', { task: task.id, error: safeError(error) });
+        }
+      }
+      const turnPrompt = [prompt, preferences, skills].filter(Boolean).join('\n\n');
       fs.writeFileSync(policyFile, policy, { mode: 0o600 });
       const { model, effort } = this.modelFor(task);
       const { command, args, env } = await definition.command({
