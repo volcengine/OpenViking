@@ -690,16 +690,17 @@ class _GrepMixin:
                 continue
 
             remaining_limit = node_limit - len(results) if node_limit else None
-            results.extend(
-                await self._grep_matching_lines(
-                    file_uri,
-                    content.splitlines(),
-                    compiled_pattern,
-                    remaining_limit,
-                    before_context,
-                    after_context,
-                )
+            matches = await self._grep_matching_lines(
+                file_uri,
+                content.splitlines(),
+                compiled_pattern,
+                remaining_limit,
+                before_context,
+                after_context,
             )
+            for match in matches:
+                match["size"] = len(content_bytes)
+            results.extend(matches)
             if results and node_limit and len(results) >= node_limit:
                 break
 
@@ -1155,6 +1156,7 @@ class _GrepMixin:
                 if authorized
                 else await self.read(entry_uri, ctx=ctx)
             )
+            size = len(content)
             if isinstance(content, bytes):
                 content = content.decode("utf-8", errors="replace")
             if content_transform is not None:
@@ -1168,6 +1170,8 @@ class _GrepMixin:
                 before_context,
                 after_context,
             )
+            for match in matches:
+                match["size"] = size
             return matches, 1
         except Exception as e:
             logger.debug(
