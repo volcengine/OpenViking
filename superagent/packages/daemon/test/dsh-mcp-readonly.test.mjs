@@ -38,7 +38,7 @@ const mcpPath = fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)
 // test instead of silently widening what a scoped child agent can do.
 const DEFAULT_WRITE_TOOLS = [
   'send_message', 'notify_owner', 'reply_message', 'react_to_message', 'retract_message',
-  'stay_silent', 'review_new_inputs', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
+  'stay_silent', 'create_timer', 'cancel_timer', 'finish_timer_occurrence', 'read_meeting_inbox',
   'listen_set',
 ];
 
@@ -117,9 +117,6 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     // A withheld name is refused whether or not this instance lists it.
     const silent = await call({ readOnly: true }, 3, 'stay_silent', { decision_id: 'message:om_decision123456' });
     assert.equal(silent.result.isError, true);
-    const review = await call({ readOnly: true }, 6, 'review_new_inputs', {});
-    assert.match(review.result.content[0].text, /cannot call review_new_inputs/);
-    assert.equal(review.result.isError, true);
     assert.equal(connectors.calls.length, 0, 'a withheld tool must never reach the connector');
 
     // The same request through the daemon's own surface is delivered: the
@@ -135,8 +132,6 @@ describe('the read-only MCP instance a DSH child agent gets', () => {
     const readonly = await listed({ readOnly: true, writeTools: ['list_chats'] });
     assert.ok(readonly.includes('list_chats') === false, 'the named tool must be withheld');
     assert.ok(readonly.includes('send_message'), 'an unnamed tool must stay listed');
-    const restricted = await listed({ readOnly: true, writeTools: ['reply_message'] });
-    assert.ok(!restricted.includes('review_new_inputs'), 'a batch decision must not restore a withheld reply');
     const refused = await call({ readOnly: true, writeTools: ['list_chats'] }, 5, 'list_chats', {});
     assert.equal(refused.result.isError, true);
     assert.match(refused.result.content[0].text, /cannot call list_chats/);

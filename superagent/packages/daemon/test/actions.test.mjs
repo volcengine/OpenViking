@@ -898,9 +898,9 @@ describe('agent tools', () => {
       content: 'Change the date.', mentions: [{ key: '@_1', id: 'ou_bot12345678' }] });
     const latest = inbound({ ...scope, eventId: 'evt-cancel', messageId: 'om_latest1234567',
       content: 'Cancel the post.', mentions: [{ key: '@_2', id: 'ou_other12345678' }] });
-    inbound({ ...scope, threadId: 'omt_other1234567', messageId: 'om_elsewhere1234' });
-    const send = { chat_id: scope.chatId, decision_id: earlier.eventId, markdown: 'answer' };
-    await assert.rejects(call('send_message', send), error => {
+    const sibling = inbound({ ...scope, threadId: 'omt_other1234567', messageId: 'om_elsewhere1234' });
+    const draft = { decision_id: earlier.eventId, markdown: 'answer' };
+    const assertQuoted = error => {
       assert.equal(error.code, 'stale_decision');
       assert.doesNotMatch(error.message, /om_latest1234567|evt-cancel|om_change1234567|evt-change|\{.*decision_id/);
       const lines = error.detail.split('\n');
@@ -911,9 +911,12 @@ describe('agent tools', () => {
       }
       assert.doesNotMatch(error.detail, /om_elsewhere1234/);
       return true;
-    });
-    await assert.rejects(call('send_message', { ...send, chat_id: 'oc_another123456' }),
-      error => error.code === 'stale_decision' && !error.detail.includes('message_id='));
+    };
+    await assert.rejects(call('send_message', { ...draft, chat_id: scope.chatId }), assertQuoted);
+    await assert.rejects(call('reply_message', { ...draft, message_id: earlier.messageId }), assertQuoted);
+    const assertGeneric = error => error.code === 'stale_decision' && !error.detail.includes('message_id=');
+    await assert.rejects(call('send_message', { ...draft, chat_id: 'oc_another123456' }), assertGeneric);
+    await assert.rejects(call('reply_message', { ...draft, message_id: sibling.messageId }), assertGeneric);
     assert.equal(connectors.calls.length, 0);
   });
 
@@ -953,8 +956,7 @@ describe('agent tools', () => {
     await assert.rejects(call('send_message', { ...post, interim: true }), /interim message goes only where decision_id is/);
     await assert.rejects(call('send_message', post), (error) => {
       assert.equal(error.code, 'thread_target_mismatch');
-      assert.match(error.message, /request you are answering/);
-      assert.doesNotMatch(error.message, new RegExp(request.messageId));
+      assert.match(error.message, new RegExp(`reply_message, message_id=${request.messageId}, reply_in_thread=true`));
       return true;
     });
     assert.equal(connectors.calls.length, 0);

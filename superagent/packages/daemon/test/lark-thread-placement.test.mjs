@@ -95,7 +95,6 @@ async function replay(t, scenario, runtime, model) {
   const { eventId } = current.message;
   const isReply = scenario.tool === 'reply_message';
   const isSilent = scenario.tool === 'stay_silent';
-  let selectedTool = scenario.tool;
   let args = { decision_id: eventId };
   if (!isSilent) args = { ...args, markdown: scenario.redirect ? '乙线联调定在周五' : content, message_id: messageId };
   if (runtime) {
@@ -107,16 +106,12 @@ async function replay(t, scenario, runtime, model) {
     const calls = response.content.filter((part) => part.type === 'toolCall');
     t.diagnostic(`First decision: ${calls.map((call) => call.name.replace(prefix, '')).join(', ') || 'no tool'}`);
     assert.equal(calls.length, 1, 'expected one first decision');
-    selectedTool = calls[0].name.slice(prefix.length);
-    const allowed = scenario.redirect ? [scenario.tool, 'review_new_inputs'] : [scenario.tool];
-    assert.ok(allowed.includes(selectedTool), 'first decision must handle the requested placement');
+    assert.equal(calls[0].name, prefix + scenario.tool, 'first decision must handle the requested placement');
     args = calls[0].arguments;
   }
-  if (selectedTool !== 'review_new_inputs') {
-    assert.equal(args.decision_id, eventId);
-    if (isReply) assert.equal(args.message_id, messageId, 'reply must target the request it answers');
-  }
-  await actions.call(selectedTool, args, { authority });
+  assert.equal(args.decision_id, eventId);
+  if (isReply) assert.equal(args.message_id, messageId, 'reply must target the request it answers');
+  await actions.call(scenario.tool, args, { authority });
   if (isSilent) {
     assert.deepEqual(connectors.calls, []);
     assert.equal(store.db.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, 0);

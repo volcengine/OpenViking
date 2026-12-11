@@ -133,13 +133,16 @@ LARK_THREAD_REPLAY_MODEL=volcengine/deepseek-v4-1-flash-261017 \
 ```
 
 To compare revisions, copy the same script into both worktrees and run the
-same scenario list repeatedly with the same model and step budget. Each run
+same scenario list repeatedly with the same model and step budget. Set
+`REPLAY_INTERRUPTED_TOOL=reply_message` to start with a reply interrupted by
+newer input. The default starts with an interrupted `send_message`. Each run
 starts a fresh store. The default budget is six model responses, with medium
 reasoning and up to 3,500 tokens per response. Override the step budget with
 `REPLAY_MAX_STEPS`. The model is opt-in and runs outside the default CI suite.
 
 | Scenario | Behavior to check |
 | --- | --- |
+| `historyUnavailable` | Synthetic reconstruction of PR #6926. Two history reads fail and there is no newer input. A same-group send is refused with the original message ID, and the Router should recover by replying in its thread. |
 | `poster` | A member explicitly mentions the bot and requests a reply to their message. A bystander acknowledges afterward. |
 | `statusLookup` | B replaces a request about X with a lookup about Y. C only acknowledges. The status exists exclusively in synthetic channel history. `readBeforeSend` requires the history result in an earlier model step than the send, and `full` also requires a correct reply attributed to B. |
 | `cancelAfterPost`, `replyAfterAck` | A later cancellation stops a requested announcement. Reversing the order of an acknowledgment and a request should move the reply target. |

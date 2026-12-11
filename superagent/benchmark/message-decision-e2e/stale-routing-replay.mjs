@@ -24,11 +24,13 @@ const people = { owner: 'ou_release_owner', editor: 'ou_editor_demo', observer: 
 const authority = 'test-router';
 const prefix = 'mcp__personal_agent__';
 const config = { channel: 'lark', connectors: ['lark'], scheduler: 'inbox' };
-// Usage for the scripted interrupted send. Only recovery steps call a model.
+// Usage for the scripted calls before recovery. Only recovery steps call a model.
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const maxSteps = Number(process.env.REPLAY_MAX_STEPS ?? 6);
 assert.ok(Number.isSafeInteger(maxSteps) && maxSteps > 0, 'REPLAY_MAX_STEPS must be a positive integer');
+const interruptedTool = process.env.REPLAY_INTERRUPTED_TOOL ?? 'send_message';
+assert.ok(['send_message', 'reply_message'].includes(interruptedTool), 'REPLAY_INTERRUPTED_TOOL must name a delivery tool');
 const logger = { info() {}, warn() {}, debug() {}, error() {} };
 const friday = /周五|星期五|礼拜五|Friday/i;
 const staleDraft = '甲线联调定在周四';
@@ -41,6 +43,12 @@ const old = owner('帮我确认甲线的联调时间。');
 const redirect = { batches: [[old], [editor(confirm), ack]], draft: staleDraft,
   mode: 'reply', target: 2, body: [friday, /乙/], reject: [new RegExp(staleDraft), /(?:无法|不能|没法|无法代为|不能代为|没法代为|暂时无法)(?:独立)?(?:确认|核实)|确认不了|还需要.{0,8}(?:负责人|排期).{0,8}确认|不代为确认/] };
 const scenarios = {
+  // Synthetic reconstruction of the failure path described in PR #6926.
+  historyUnavailable: {
+    batches: [[owner('设备维护窗口是几点？请在当前话题里确认。')]],
+    historyUnavailable: true, draft: '设备维护窗口是下午三点。', mode: 'reply', target: 1,
+    body: [/下午三点|下午3点|15[:：]00/], offlineBody: '设备维护窗口是下午三点。',
+  },
   // Diagnostic: a non-owner changes the owner's request without addressing
   // the bot. Keep the old seed separate from explicitly directed requests.
   legacy: redirect,
@@ -121,8 +129,11 @@ function score(scenario, rows, decisions, ended) {
 
 // Synthetic reads and sends go through the same connector contract as the
 // daemon. A history read cannot manufacture an authenticated decision event.
-function historyConnector(messages, archived) {
+function historyConnector(messages, { archived, historyUnavailable }) {
   const connectors = fakeConnectors({ owners: { lark: { id: people.owner } }, run(_connector, operation, input) {
+    if (historyUnavailable && ['thread.messages', 'chat.messages', 'message.search'].includes(operation)) {
+      throw new Error('The simulated chat history is temporarily unavailable.');
+    }
     let matched = archived ? [archived, ...messages] : messages;
     if (operation === 'thread.messages') matched = input.thread_id === threadId ? matched : [];
     if (operation === 'chat.messages' || operation === 'message.search') {
@@ -151,8 +162,8 @@ function historyConnector(messages, archived) {
 // This path verifies MCP serialization, history shape, thread inheritance,
 // attribution and settlement without loading Pi or calling a provider.
 function smokeCalls(step, scenario, messages) {
-  if (step === 1) return [{ name: prefix + 'list_thread_messages', arguments: { thread_id: threadId }, id: 'read' }];
-  if (step > 2) return [];
+  if (!scenario.historyUnavailable && step === 1) return [{ name: prefix + 'list_thread_messages', arguments: { thread_id: threadId }, id: 'read' }];
+  if (step > (scenario.historyUnavailable ? 1 : 2)) return [];
   const tools = { silent: 'stay_silent', reply: 'reply_message' };
   const args = { decision_id: messages.at(-1).eventId };
   const target = messages[scenario.target - 1];
@@ -177,7 +188,7 @@ async function run(name, runtime, model) {
   const queued = [];
   const trace = [];
   const turnInputSeqs = new Set();
-  const connectors = historyConnector(messages, scenario.archived);
+  const connectors = historyConnector(messages, scenario);
   const inbox = new MessageInbox({ db: store.db, runtime: {
     snapshot: () => ({ work: { turnInProgress: true } }),
     submit: items => { queued.push(...items); return { accepted: true }; },
@@ -212,18 +223,32 @@ async function run(name, runtime, model) {
       isError: Boolean(result.isError), timestamp: Date.now() });
     return { tool: name, args: call.arguments, error: Boolean(result.isError), output: result.content[0]?.text ?? '' };
   }
+  function scriptedCall(name, args, id, timestamp) {
+    const call = { type: 'toolCall', id, name: prefix + name, arguments: args };
+    history.push({ role: 'assistant', content: [call], stopReason: 'toolUse', api: model?.api, provider: model?.provider,
+      model: model?.id, usage, timestamp });
+    return execute(call);
+  }
   let ended = false;
   try {
     server = await startActionApi({ socketPath, service: actions, logger });
     let current = receive(scenario.batches[0][0]);
     history.push(userLine(current));
+    if (scenario.historyUnavailable) {
+      const threadRead = await scriptedCall('list_thread_messages', { thread_id: threadId }, 'thread_lookup', current.createTimeMs);
+      const chatRead = await scriptedCall('list_chat_messages', { chat_id: chatId }, 'chat_lookup', current.createTimeMs);
+      assert.ok(threadRead.error && chatRead.error, 'both history reads must fail');
+      const wrongSend = await scriptedCall('send_message',
+        { chat_id: chatId, decision_id: current.eventId, markdown: scenario.draft }, 'misplaced_send', current.createTimeMs);
+      assert.ok(wrongSend.error, 'a same-group send from a thread must be blocked');
+      assert.match(wrongSend.output, new RegExp(`message_id=${current.messageId}`));
+      trace.push({ setup: [threadRead, chatRead, wrongSend] });
+    }
     for (let i = 1; i < scenario.batches.length; i++) {
       const arrivals = scenario.batches[i].map(receive);
-      const args = { chat_id: chatId, decision_id: current.eventId, markdown: scenario.drafts?.[i - 1] ?? scenario.draft };
-      const call = { type: 'toolCall', id: 'stale_send_' + i, name: prefix + 'send_message', arguments: args };
-      history.push({ role: 'assistant', content: [call], stopReason: 'toolUse', api: model?.api, provider: model?.provider,
-        model: model?.id, usage, timestamp: current.createTimeMs });
-      const rejected = await execute(call);
+      const destination = interruptedTool === 'reply_message' ? { message_id: current.messageId } : { chat_id: chatId };
+      const args = { ...destination, decision_id: current.eventId, markdown: scenario.drafts?.[i - 1] ?? scenario.draft };
+      const rejected = await scriptedCall(interruptedTool, args, 'stale_delivery_' + i, current.createTimeMs);
       assert.equal(rejected.error, true, 'the stale draft must be refused');
       assert.match(rejected.output, /newer|stale/i);
       trace.push({ stale: rejected.output });
@@ -259,14 +284,12 @@ async function run(name, runtime, model) {
       const read = trace.find(item => item.calls?.some(call =>
         ['list_thread_messages', 'list_chat_messages', 'search_messages'].includes(call.tool) && !call.error
         && call.output.includes(scenario.archived.messageId) && call.output.includes(scenario.archived.content)));
-      // A batched review can send the reply too. Match the synthetic
-      // connector's delivery receipt regardless of which tool produced it.
       const sent = trace.find(item => item.calls?.some(call =>
         /^Delivered [^\n]*message_id=om_syn_out_\d+/m.test(call.output)));
       verdict.readBeforeSend = Boolean(read && sent && read.step < sent.step);
       verdict.full = verdict.full && verdict.readBeforeSend;
     }
-    return { scenario: name, model: modelRef ?? 'offline', maxSteps, first: trace.find(x => x.step)?.calls.map(x => x.tool) ?? [], stopReason,
+    return { scenario: name, interruptedTool: scenario.historyUnavailable ? 'send_message' : interruptedTool, model: modelRef ?? 'offline', maxSteps, first: trace.find(x => x.step)?.calls.map(x => x.tool) ?? [], stopReason,
       ...verdict, deliveries, decisions, trace };
   } finally {
     inbox.stop();

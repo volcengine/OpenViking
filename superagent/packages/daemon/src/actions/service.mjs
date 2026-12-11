@@ -22,7 +22,6 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
-import { InputReviews } from './input-reviews.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
@@ -50,7 +49,6 @@ const HANDLERS = {
   react_to_message: 'reactToMessage',
   retract_message: 'retractMessage',
   stay_silent: 'staySilent',
-  review_new_inputs: 'reviewNewInputs',
   message_check: 'messageCheck',
   task_create: 'taskCreate',
   task_route: 'taskRoute',
@@ -224,7 +222,6 @@ export class ActionService {
     });
     // Loop guard: no-progress outcomes in the current turn, cleared
     // by resetLoopGuard() at every turn end.
-    this.inputReviews = new InputReviews();
     this.noProgressCounts = new Map();
     this.loopBroken = false;
     this.routerToolBudget = new RouterToolBudget();
@@ -587,10 +584,10 @@ export class ActionService {
   // error with a `code`. Each call logs one `agent_tool` line whose seqs and
   // outbox id line up with connector_events/outbox; a blocked delivery is also
   // kept as a delivery.blocked activity.
-  async call(name, input = {}, { authority = null, via = null, beforeReserve = null } = {}) {
+  async call(name, input = {}, { authority = null, via = null } = {}) {
     const startedAt = Date.now();
     const trace = { tool: name, via };
-    const caller = { authority, trace, beforeReserve };
+    const caller = { authority, trace };
     const tool = TOOLS.find((candidate) => candidate.name === name);
     // A refused stay_silent is shown like a blocked delivery.
     const silence = name === 'stay_silent';
@@ -910,11 +907,15 @@ export class ActionService {
   // Freshness fence: the decision must resolve to exactly one accepted inbound
   // event with nothing newer accepted in its scope (the chat/thread, or the
   // subject of a non-chat event).
-  fence(input, caller) {
+  fence(input, caller, replyTarget = null) {
     const row = this.resolveDecision(input, caller);
     // Left out, covers is the input the delivery answers: attribution() sets it.
     caller.covers = input.covers === undefined ? null : this.resolveCovers(input, row);
-    if (!this.isTimerReminder(row)) this.assertFresh(row, caller, input.chat_id);
+    if (row.source === 'lark' && row.chat_type === 'group' && row.thread_id && caller.trace.connector === row.connector_instance) {
+      caller.quoteReplyTargets = (caller.trace.tool === 'send_message' && input.chat_id === row.chat_id)
+        || (caller.trace.tool === 'reply_message' && replyTarget?.conv_key === row.conv_key);
+    }
+    if (!this.isTimerReminder(row)) this.assertFresh(row, caller);
     return row;
   }
 
@@ -1082,17 +1083,14 @@ export class ActionService {
   // Checks the event the decision first resolved to, by its own scope and seq.
   // Looking the alias up again could land on a newer event under the same id
   // and let a stale decision through.
-  assertFresh(decision, caller, destinationChat) {
+  assertFresh(decision, caller) {
     const newerSeq = this.store.newerAcceptedSeq(decision.scope_key, decision.seq);
     if (newerSeq !== null) {
       caller.trace.newerSeq = newerSeq;
-      const groupSendFromThread = caller.trace.tool === 'send_message' && caller.trace.connector === decision.connector_instance
-        && destinationChat === decision.chat_id && decision.source === 'lark' && Boolean(decision.thread_id);
-      const next = this.saidThere(decision.scope_key, decision.seq, caller, groupSendFromThread && !caller.task);
+      const next = this.saidThere(decision.scope_key, decision.seq, caller);
       for (const row of new Map([decision, ...(caller.covers ?? [])].map((row) => [row.seq, row])).values()) {
         this.staleDecision(row);
       }
-      if (next.review) throw blocked('stale_decision', next.review.text, next.review.quote);
       throw blocked('stale_decision', `Delivery blocked: a newer authenticated input arrived in the same chat/thread, or about the same subject; reconsider it and list this input in covers if the new decision settles it too. ${next.text}`, next.quote);
     }
   }
@@ -1111,7 +1109,7 @@ export class ActionService {
   // now; else those accepted there after `seq` are quoted (the last few), since
   // ones it was shown before are no longer in its inbox and no tool reads them
   // back by event=. Replyable Lark quotes carry their own message metadata.
-  saidThere(scopeKey, seq, caller, includeReplyTargets) {
+  saidThere(scopeKey, seq, caller) {
     const waiting = this.deliverWaiting(scopeKey);
     if (waiting > 0) {
       caller.trace.inboxDelivered = waiting;
@@ -1133,28 +1131,19 @@ export class ActionService {
     const lineFor = (event, display = event) => formatInboundLine(display, null, {
       owner: this.isOwnerEvent(event), mention: this.connectors.mentionTarget?.(event), replyTo: resolveReplyTarget(this.store, event),
     });
-    if (includeReplyTargets && rows.length >= 2 && rows.length === total) {
-      const batch = [this.store.inboundBySeq(seq), ...rows];
-      if (batch.every(row => replyable(row) && !row.attachments?.length && row.threadId
-        && row.scopeKey === scopeKey && row.connectorInstance === batch[0].connectorInstance)
-        && new Set(batch.map(row => row.messageId)).size === batch.length) {
-        const review = this.inputReviews.offer(caller.authority, batch, batch.map(row => lineFor(row)), this.clock());
-        if (review) return { review };
-      }
-    }
     const quote = (event) => {
       const chars = [...oneLine([event.title, event.content, ...(event.attachments ?? [])
         .map((item) => `[${item.type || 'attachment'}]`)].filter(Boolean).join(' '))];
       const text = chars.length > QUOTE_CHARS ? `${chars.slice(0, QUOTE_CHARS).join('')}…` : chars.join('');
-      if (includeReplyTargets && replyable(event)) return lineFor(event, { ...event, title: '', content: text, attachments: [] });
+      if (caller.quoteReplyTargets && replyable(event)) return lineFor(event, { ...event, title: '', content: text, attachments: [] });
       const line = `event=${metadataTag(event.eventId)} time=${isoMinute(event.createTimeMs)} from=${senderLabel(event)}: ${text}`;
       const edit = larkEditNotice(event);
       return edit ? `${edit} ${line}` : line;
     };
-    if (includeReplyTargets) {
+    if (caller.quoteReplyTargets) {
       // The action API clips long errors. Put the latest instruction ahead of older context.
       return {
-        text: 'Read the messages below (newest first) as incoming messages. Reassess the draft against each request, correction or cancellation. If a thread reply is still called for, use reply_message with the message_id of the message you choose to answer. A request to reply to a particular message determines that target. Use the newest event as decision_id even if it was only an acknowledgment.',
+        text: 'Read the updates below (newest first) and reconsider the draft. Use the relevant read tools first if a request needs verification. If you reply in the thread, set message_id to the message you mean to quote and decision_id to the newest event you considered. If the request you are answering is on a different line from the reply target, set response_to_id to that request’s event. Use covers only for inputs the action actually handles.',
         quote: rows.reverse().map(quote).join('\n'),
       };
     }
@@ -1162,10 +1151,6 @@ export class ActionService {
       text: `Reconsider with what was said there, quoted below oldest first${total > rows.length ? ` (the last ${rows.length} of ${total})` : ''}, then use the newest event= as decision_id if the action still fits.`,
       quote: rows.map(quote).join('\n'),
     };
-  }
-
-  reviewNewInputs(input, caller) {
-    return this.inputReviews.execute(input, caller, this);
   }
 
   // A safety fuse, not a rule the agent works by: whether to answer a bot is
@@ -1257,10 +1242,6 @@ export class ActionService {
   // requested in another chat keep their own destination.
   assertStaysInThread(fence, connector, chatId) {
     if (!fence.thread_id || connector !== fence.connector_instance || chatId !== fence.chat_id) return;
-    if (fence.source === 'lark' && fence.chat_type === 'group') {
-      throw blocked('thread_target_mismatch',
-        `Delivery blocked: send_message would leave the requesting thread. To answer there, use reply_message with the message_id of the request you are answering. ${NO_ACTION}`);
-    }
     // A card action's message_id= is internal (ca_...); replies go to its card= id.
     const target = ['card_action', 'reaction'].includes(fence.message_type) ? fence.parent_id : fence.message_id;
     throw blocked('thread_target_mismatch',
@@ -1391,7 +1372,6 @@ export class ActionService {
         this.assertNoBotLoop(fence, action, scope, caller);
       }
     }
-    caller.beforeReserve?.();
     if (this.config.dryRun) {
       this.settleDecision(caller, fence, final);
       return { dry_run: true };
@@ -1554,7 +1534,7 @@ export class ActionService {
     if (input.reply_in_thread === true && !spec.thread) {
       throw blocked('unsupported', `${connector} does not support thread replies. ${NO_ACTION}`);
     }
-    const fence = this.fence(input, caller);
+    const fence = this.fence(input, caller, target);
     // The reply lands where its target is. A target outside any chat (a mail)
     // has no chat: it never borrows the decision's.
     const chatId = target ? target.chat_id : fence.chat_id;

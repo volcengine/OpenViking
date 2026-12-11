@@ -10,7 +10,6 @@ import { parseUniqueJson } from '../unique-json.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 
 const MAX_BODY_BYTES = 300_000;
-export const MAX_ACTION_ERROR_CHARS = 2_000;
 export const AUTHORITY_HEADER = 'x-agent-authority';
 export const CLIENT_HEADER = 'x-agent-client';
 
@@ -73,7 +72,7 @@ export async function startActionApi({ socketPath, service, logger }) {
       // ActionService.call already logged the refusal with its code. Its detail
       // (an input it quotes) is for the model only.
       const text = error instanceof Error ? [error.message, error.detail].filter(Boolean).join('\n') : String(error);
-      const message = redactSensitive(text).slice(0, MAX_ACTION_ERROR_CHARS);
+      const message = redactSensitive(text).slice(0, 2_000);
       send(response, 200, { ok: false, error: message });
     }
   });
