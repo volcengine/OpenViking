@@ -1362,60 +1362,6 @@ class CompileLifecycle:
             return False
         return bool((record.get("progress") or {}).get("source_commit"))
 
-    async def _skill_output_contract(self, skill: str, previous: str, ctx: RequestContext) -> tuple[bool, bool]:
-        """Whether this Skill may update what ``previous`` produced, and whether it says so.
-
-        A Skill declares its page contract in the frontmatter of its SKILL.md:
-
-            format_version: 2
-            updates_output_of: viking://system/compile/example-skills/llm-wiki
-
-        With a declaration, a run stays incremental when the previous output came from the
-        same Skill or from one it names, and edits to the Skill that keep the version do
-        not force a full compile. Bumping the version is how a contract change is announced.
-        Without a declaration the rule stays strict: the same Skill, unchanged.
-
-        Returns (declared, same output).
-        """
-        if skill == previous:
-            declared, _ = await self._read_skill_contract(skill, ctx)
-            return declared, True
-        declared, contract = await self._read_skill_contract(skill, ctx)
-        if not declared or not previous:
-            return False, False
-        previous_declared, previous_contract = await self._read_skill_contract(previous, ctx)
-        same_family = (
-            previous_declared
-            and previous_contract.get("name") == contract.get("name")
-            and previous_contract.get("format_version") == contract.get("format_version")
-        )
-        return True, same_family or previous in contract.get("updates_output_of", ())
-
-    async def _read_skill_contract(self, skill: str, ctx: RequestContext) -> tuple[bool, dict]:
-        """The frontmatter fields of a Skill that describe the pages it writes."""
-        try:
-            head = await self._fs.read_file_bytes(
-                skill.rstrip("/") + "/SKILL.md", ctx=ctx, max_bytes=4096
-            )
-        except Exception:
-            return False, {}
-        text = head.decode("utf-8", "replace")
-        if not text.startswith("---"):
-            return False, {}
-        end = text.find("\n---", 3)
-        front = text[3 : end if end != -1 else len(text)]
-        version = re.search(r"(?m)^format_version:\s*(\S+)\s*$", front)
-        if not version:
-            return False, {}
-        name = re.search(r"(?m)^name:\s*(.+?)\s*$", front)
-        sources = re.search(r"(?m)^updates_output_of:\s*(.+)$", front)
-        named = re.findall(r"viking://[^\s,\[\]']+", sources.group(1)) if sources else []
-        return True, {
-            "name": name.group(1).strip().strip("\"'") if name else "",
-            "format_version": version.group(1),
-            "updates_output_of": tuple(named),
-        }
-
     async def _noop_start(self, task: Any, run: dict) -> ExternalTaskSnapshot:
         """Publish a completed no-op run without creating snapshots or calling Runtime."""
         from openviking.service.task_tracker import get_task_tracker
@@ -1556,17 +1502,14 @@ class CompileLifecycle:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
         previous = progress.get("skill_snapshot") or {}
-        declared_contract, same_skill_output = await self._skill_output_contract(
-            request["skill"], previous.get("uri") or "", ctx
-        )
         incremental = bool(
             compile_name
             and progress.get("source_commit")
             and (request.get("instruction") or "") == (progress.get("instruction") or "")
             and (request.get("args") or {}).get("model_name", "") == progress.get("model_name")
-            and same_skill_output
+            and previous.get("uri") == request["skill"]
         )
-        if incremental and not declared_contract and not classify_uri(request["skill"]).is_system:
+        if incremental and not classify_uri(request["skill"]).is_system:
             base, head = previous.get("snapshot_id"), meta["skill_snapshot_id"]
             incremental = bool(
                 base
