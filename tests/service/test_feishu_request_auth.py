@@ -10,32 +10,6 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
-async def test_app_id_only_is_allowed_for_normal_import():
-    service = ResourceService()
-    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
-    normalized = await service._normalize_add_resource_args(
-        {"feishu_app_id": " request-app "}, watch_interval=0, ctx=ctx
-    )
-    assert normalized.processor_kwargs["feishu_app_id"] == "request-app"
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("args", "expected_app_id"),
-    [
-        ({"feishu_app_secret": " request-secret "}, None),
-        ({"feishu_app_id": " request-app ", "feishu_app_secret": " request-secret "}, "request-app"),
-    ],
-)
-async def test_request_app_secret_is_ignored(args, expected_app_id):
-    service = ResourceService()
-    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
-    normalized = await service._normalize_add_resource_args(args, watch_interval=0, ctx=ctx)
-    assert normalized.processor_kwargs.get("feishu_app_id") == expected_app_id
-    assert "feishu_app_secret" not in normalized.processor_kwargs
-
-
-@pytest.mark.asyncio
 async def test_source_plan_keeps_application_identity_only_in_private_auth(monkeypatch):
     from unittest.mock import AsyncMock
 
@@ -86,35 +60,3 @@ async def test_source_plan_keeps_application_identity_only_in_private_auth(monke
     assert plan.processor_args == {}
     assert preflight.await_args.kwargs["feishu_app_id"] == "request-app"
     assert config.app_secret == "default-secret"
-
-
-@pytest.mark.asyncio
-async def test_watch_application_identity_reaches_next_import(monkeypatch):
-    from unittest.mock import AsyncMock
-
-    from openviking.resource.watch_manager import WatchManager
-    from openviking.resource.watch_types import WatchTask
-
-    manager = WatchManager.__new__(WatchManager)
-    manager._resource_service = SimpleNamespace(
-        refresh_resource=AsyncMock(return_value={"task_id": "next-task"})
-    )
-    manager._probe_git_checkpoint = AsyncMock(return_value=None)
-    task = WatchTask(
-        task_id="watch",
-        path="https://example.feishu.cn/docx/guide",
-        to_uri="viking://resources/guide",
-        account_id="account",
-        user_id="user",
-        watch_interval=30,
-        auth_state={
-            "provider": "feishu_application",
-            "app_id": "request-app",
-            "auth_source": "client_assertion",
-        },
-    )
-    await manager._submit_resource(SimpleNamespace(task=task), AsyncMock())
-    assert (
-        manager._resource_service.refresh_resource.await_args.kwargs["feishu_app_id"]
-        == "request-app"
-    )

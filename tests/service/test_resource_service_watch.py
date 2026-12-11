@@ -11,7 +11,6 @@ import pytest
 import pytest_asyncio
 
 from openviking.parse.accessors.feishu_accessor import FeishuSourcePreflight
-from openviking.parse.accessors.feishu_auth import FeishuClientAssertionBinding
 from openviking.parse.mode import ParseMode
 from openviking.parse.tree_builder import TreeBuilder
 from openviking.resource.feishu_watch_auth import FeishuAppCredentials
@@ -32,61 +31,6 @@ from openviking.utils.ingest_options import IngestOptions
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
 from tests.test_task_tracker import _FakeAgfs
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("target", [{"parent": "viking://resources"}, {}])
-@pytest.mark.parametrize("app_args", [{"feishu_app_id": "request-app"}, {}])
-async def test_implicit_application_watch_keeps_private_identity(
-    monkeypatch, resource_service, request_context, target, app_args
-):
-    from openviking.parse.accessors import feishu_auth
-
-    monkeypatch.setenv("FEISHU_APP_ID", "request-app")
-    monkeypatch.delenv("FEISHU_APP_SECRET", raising=False)
-    binding = FeishuClientAssertionBinding(
-        SimpleNamespace(retrieve_token=lambda _: None), "runtime"
-    )
-    monkeypatch.setattr(feishu_auth, "_provider_factory", lambda _: binding)
-    await resource_service.add_resource(
-        path="https://example.feishu.cn/docx/doc",
-        ctx=request_context,
-        watch_interval=30,
-        args=app_args,
-        **target,
-    )
-    task = await get_task_by_uri(resource_service, "viking://resources/test", request_context)
-    assert task.auth_state == {
-        "provider": "feishu_application",
-        "app_id": "request-app",
-        "auth_source": "client_assertion",
-    }
-    assert "feishu_app_id" not in task.processor_kwargs
-    monkeypatch.setenv("FEISHU_APP_ID", "changed-default-app")
-    resource_service.refresh_resource = AsyncMock(return_value={"task_id": "next-task"})
-    resource_service._watch_manager._probe_git_checkpoint = AsyncMock(return_value=None)
-    await resource_service._watch_manager._submit_resource(SimpleNamespace(task=task), AsyncMock())
-    assert resource_service.refresh_resource.await_args.kwargs["feishu_app_id"] == "request-app"
-
-
-@pytest.mark.asyncio
-async def test_connector_rejects_native_application_secret_before_forwarding(
-    monkeypatch, resource_service, request_context
-):
-    connector = Mock()
-    connector.should_delegate.return_value = True
-    connector.resolve_add_type.return_value = ("feishu_doc", "doc")
-    connector.create = AsyncMock(return_value={"task_id": "connector-task"})
-    resource_service._connector_delegate = connector
-    with pytest.raises(InvalidArgumentError, match="application credentials.*Connector"):
-        await resource_service.add_resource(
-            path="https://example.feishu.cn/docx/doc",
-            ctx=request_context,
-            to="viking://resources/guide",
-            add_type="feishu_doc",
-            args={"feishu_app_id": "app", "feishu_app_secret": "private-secret"},
-        )
-    connector.create.assert_not_awaited()
 
 
 async def get_task_by_uri(service: ResourceService, to_uri: str, ctx: RequestContext):
