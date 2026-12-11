@@ -122,8 +122,18 @@ async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pendin
     "error,retry_count,outcome,needle",
     [
         (InvalidArgumentError("Directory summary is empty"), 0, ProcessOutcome.FAILED, "empty"),
-        (OSError("store offline"), tag_module.MAX_RETRY_ATTEMPTS - 1, ProcessOutcome.FAILED, "limit"),
-        (LockAcquisitionError("busy"), tag_module.MAX_RETRY_ATTEMPTS + 10, ProcessOutcome.REQUEUED, None),
+        (
+            OSError("store offline"),
+            tag_module.MAX_RETRY_ATTEMPTS - 1,
+            ProcessOutcome.FAILED,
+            "limit",
+        ),
+        (
+            LockAcquisitionError("busy"),
+            tag_module.MAX_RETRY_ATTEMPTS + 10,
+            ProcessOutcome.REQUEUED,
+            None,
+        ),
     ],
 )
 async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outcome, needle):
@@ -133,8 +143,12 @@ async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outco
     monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
     monkeypatch.setattr(tag_module, "sleep", AsyncMock())
     payload = {
-        "uri": "viking://resources/output", "account_id": "account", "user_id": "user",
-        "task_id": "tag-task", "_task_work_id": "tag-work", "retry_count": retry_count,
+        "uri": "viking://resources/output",
+        "account_id": "account",
+        "user_id": "user",
+        "task_id": "tag-task",
+        "_task_work_id": "tag-work",
+        "retry_count": retry_count,
     }
     result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
     assert result.outcome is outcome
@@ -146,18 +160,28 @@ async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outco
 
 
 async def test_finalize_regenerates_empty_abstract():
-    agfs = SimpleNamespace(pathlock_acquire_tree=AsyncMock(return_value={}), pathlock_release=AsyncMock())
+    agfs = SimpleNamespace(
+        pathlock_acquire_tree=AsyncMock(return_value={}), pathlock_release=AsyncMock()
+    )
     vfs = SimpleNamespace(
-        stat_raw=AsyncMock(return_value={"isDir": True}), _ensure_access=AsyncMock(),
-        _async_agfs=agfs, _uri_to_path=lambda *a, **k: "/p", write_file=AsyncMock(),
-        read_file=AsyncMock(side_effect=["---\ndirectory: viking://resources/out/\n---\n", FileNotFoundError()]),
+        stat=AsyncMock(return_value={"isDir": True}),
+        _ensure_access=AsyncMock(),
+        _async_agfs=agfs,
+        _uri_to_path=lambda *a, **k: "/p",
+        write_file=AsyncMock(),
+        read_file=AsyncMock(
+            side_effect=["---\ndirectory: viking://resources/out/\n---\n", FileNotFoundError()]
+        ),
     )
     svc = SimpleNamespace(
-        _ensure_initialized=lambda: vfs, _reject_storage_internal_target=lambda u: None,
+        _ensure_initialized=lambda: vfs,
+        _reject_storage_internal_target=lambda u: None,
         _directory_index_records=AsyncMock(side_effect=RuntimeError("stop")),
     )
     with pytest.raises(RuntimeError, match="stop"):
-        await FSService.finalize_compile_directories(svc, "viking://resources/out", _ctx(), progress={})
+        await FSService.finalize_compile_directories(
+            svc, "viking://resources/out", _ctx(), progress={}
+        )
     assert "compile generated folder" in vfs.write_file.await_args.args[1]
 
 

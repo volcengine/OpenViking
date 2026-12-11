@@ -133,8 +133,7 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                     if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
                         self._log_terminal(payload, exc, "finalize")
                         return ProcessResult.failed(
-                            "Compile target tag retry limit reached: "
-                            f"{type(exc).__name__}"
+                            f"Compile target tag retry limit reached: {type(exc).__name__}"
                         )
                     self._warn(payload, retry, exc, "finalize")
                 if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
@@ -144,9 +143,7 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                     )
                 delay_cap = 10.0 if lock_wait else 60.0
                 payload["retry_count"] = retry + 1
-                return await self._requeue(
-                    payload, min(delay_cap, 5.0 * 2 ** min(retry, 4)), guard
-                )
+                return await self._requeue(payload, min(delay_cap, 5.0 * 2 ** min(retry, 4)), guard)
         except CancelledError:
             if guard.lease is None and not guard.transferred:
                 await run_to_completion(lambda: self.on_cancelled(payload))
