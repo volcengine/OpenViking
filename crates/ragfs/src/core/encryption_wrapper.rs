@@ -505,6 +505,7 @@ impl FileSystem for EncryptionWrappedFS {
         let root_key = self.root_key;
         let account_keys = Arc::clone(&self.account_keys);
         let concurrency = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let concurrency = options.max_threads.unwrap_or(concurrency).clamp(1, concurrency);
         let reservation = Arc::new(GrepThreadReservation::acquire(concurrency));
         let parallelism = reservation.threads();
         let matches = files.map(|path| {
