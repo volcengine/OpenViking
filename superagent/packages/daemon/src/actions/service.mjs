@@ -22,6 +22,7 @@ import {
   parseApprovalReply, settledApprovalCard,
 } from './approval.mjs';
 import { resolveContent } from './content.mjs';
+import { toolCallTimeoutMs } from './api.mjs';
 import { unsendableVideoError } from '../lark-video.mjs';
 import { TOOLS, isWorkerTool, publicTool, toolDefinition, validateInput } from './tools.mjs';
 import { WORKER_RUNTIMES } from '../worker-executor.mjs';
@@ -558,11 +559,16 @@ export class ActionService {
   }
 
   // The tools this authority may call: a worker's own set, or the instance's.
+  // Each carries the budget one call may take, so a host that can enforce a
+  // per-tool deadline has it from the tool surface rather than from a number of
+  // its own (api.mjs, toolCallTimeoutMs). A tool may declare its own instead.
   tools({ authority = null } = {}) {
+    const budget = toolCallTimeoutMs(this.config.sendTimeoutMs);
+    const publish = (tool) => ({ ...publicTool(this.definition(tool)), timeoutMs: tool.timeoutMs ?? budget });
     if (this.workerTask(authority)) {
-      return TOOLS.filter((tool) => this.workerMay(tool)).map((tool) => publicTool(this.definition(tool)));
+      return TOOLS.filter((tool) => this.workerMay(tool)).map(publish);
     }
-    return TOOLS.filter((tool) => this.offered(tool)).map((tool) => publicTool(this.definition(tool)));
+    return TOOLS.filter((tool) => this.offered(tool)).map(publish);
   }
 
   workerTask(authority) {
