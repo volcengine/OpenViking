@@ -11,6 +11,7 @@
 // home-level and shared, so key references keep working.
 
 import fs from 'node:fs';
+import { parse as parseYaml } from 'yaml';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
 
@@ -147,186 +148,21 @@ function migrationRefused(routes, reason) {
 
 // The patch document reader.
 //
-// The settings service writes YAML and this daemon ships no YAML dependency.
-// Only the subset DSH emits is read: block maps and sequences, scalars, and
-// empty flow collections. Anything else is refused with its line, so the caller
-// points at the repair command instead of a half-migrated profile.
-
-/**
- * Parse a DSH patch document: JSON is a YAML subset, so it is tried first.
- * @returns the document value (usually an array of patch entries).
- */
+// DSH writes YAML, and the daemon already ships a parser for it, so only the
+// failure shape is ours: a malformed document names its line and the repair
+// command instead of surfacing a half-migrated profile.
 export function parseDshPatch(text, source = 'dsh patch') {
   const value = String(text ?? '');
-  try { return JSON.parse(value); } catch {}
-  return parseYamlSubset(value, source);
-}
-
-function yamlError(source, line, message) {
-  return new DshSettingsError(`${source}:${line}: ${message}; run \`${DSH_SETTINGS_MIGRATE_COMMAND}\``);
-}
-
-function stripComment(line) {
-  let quoted = null;
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (quoted === '"') {
-      if (char === '\\') index += 1;
-      else if (char === '"') quoted = null;
-      continue;
-    }
-    if (quoted === "'") {
-      if (char === "'") {
-        if (line[index + 1] === "'") index += 1;
-        else quoted = null;
-      }
-      continue;
-    }
-    if (char === '"' || char === "'") { quoted = char; continue; }
-    if (char === '#' && (index === 0 || line[index - 1] === ' ' || line[index - 1] === '\t')) {
-      return line.slice(0, index);
-    }
+  if (value.trim() === '') return null;
+  try {
+    return parseYaml(value);
+  } catch (error) {
+    const line = error?.linePos?.[0]?.line;
+    const reason = String(error.reason ?? error.message)
+      .split('\n')[0]
+      .replace(/\s+at line \d+, column \d+:?$/, '');
+    throw new DshSettingsError(
+      `${source}${line ? `:${line}` : ''}: ${reason}; run \`${DSH_SETTINGS_MIGRATE_COMMAND}\``,
+    );
   }
-  return line;
-}
-
-function tokenize(text, source) {
-  const tokens = [];
-  String(text).split(/\r?\n/).forEach((raw, index) => {
-    const line = stripComment(raw).replace(/\s+$/, '');
-    if (!line.trim()) return;
-    if (/^---\s*$/.test(line)) return;
-    const lead = /^[ \t]*/.exec(line)[0];
-    if (lead.includes('\t')) throw yamlError(source, index + 1, 'tab indentation is not supported');
-    tokens.push({ indent: lead.length, text: line.slice(lead.length), line: index + 1 });
-  });
-  return tokens;
-}
-
-function parseYamlSubset(text, source) {
-  const tokens = tokenize(text, source);
-  if (tokens.length === 0) return null;
-  const { value, index } = parseNode(tokens, 0, tokens[0].indent, source);
-  if (index !== tokens.length) throw yamlError(source, tokens[index].line, 'unexpected trailing content');
-  return value;
-}
-
-function parseNode(tokens, index, indent, source) {
-  const token = tokens[index];
-  if (token.text === '-' || token.text.startsWith('- ')) return parseSequence(tokens, index, indent, source);
-  return parseMapping(tokens, index, indent, source);
-}
-
-function parseSequence(tokens, index, indent, source) {
-  const items = [];
-  let cursor = index;
-  while (cursor < tokens.length) {
-    const token = tokens[cursor];
-    if (token.indent < indent) break;
-    if (token.indent > indent) throw yamlError(source, token.line, 'unexpected indentation');
-    if (token.text !== '-' && !token.text.startsWith('- ')) break;
-    const rest = token.text.slice(1).trimStart();
-    if (rest === '') {
-      const next = tokens[cursor + 1];
-      if (!next || next.indent <= indent) { items.push(null); cursor += 1; continue; }
-      const parsed = parseNode(tokens, cursor + 1, next.indent, source);
-      items.push(parsed.value);
-      cursor = parsed.index;
-      continue;
-    }
-    if (looksLikeKey(rest)) {
-      // `- id: x` starts a mapping whose keys align two columns deeper.
-      const itemIndent = indent + (token.text.length - rest.length);
-      const rewritten = tokens.slice();
-      rewritten[cursor] = { indent: itemIndent, text: rest, line: token.line };
-      const parsed = parseMapping(rewritten, cursor, itemIndent, source);
-      items.push(parsed.value);
-      cursor = parsed.index;
-      continue;
-    }
-    items.push(parseScalar(rest, source, token.line));
-    cursor += 1;
-  }
-  return { value: items, index: cursor };
-}
-
-function looksLikeKey(text) {
-  const { key, rest, found } = splitKey(text);
-  return found && key.length > 0 && rest !== undefined;
-}
-
-function splitKey(text) {
-  let quoted = null;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (quoted === '"') {
-      if (char === '\\') index += 1;
-      else if (char === '"') quoted = null;
-      continue;
-    }
-    if (quoted === "'") {
-      if (char === "'") {
-        if (text[index + 1] === "'") index += 1;
-        else quoted = null;
-      }
-      continue;
-    }
-    if (char === '"' || char === "'") { quoted = char; continue; }
-    if (char === ':' && (index + 1 === text.length || text[index + 1] === ' ')) {
-      return { key: text.slice(0, index).trim(), rest: text.slice(index + 1).trim(), found: true };
-    }
-  }
-  return { key: '', rest: '', found: false };
-}
-
-function parseMapping(tokens, index, indent, source) {
-  const value = {};
-  let cursor = index;
-  while (cursor < tokens.length) {
-    const token = tokens[cursor];
-    if (token.indent < indent) break;
-    if (token.indent > indent) throw yamlError(source, token.line, 'unexpected indentation');
-    if (token.text === '-' || token.text.startsWith('- ')) break;
-    const { key, rest, found } = splitKey(token.text);
-    if (!found || key === '') throw yamlError(source, token.line, 'expected `key: value`');
-    if (rest === '') {
-      const next = tokens[cursor + 1];
-      if (next && next.indent > indent) {
-        const parsed = parseNode(tokens, cursor + 1, next.indent, source);
-        value[key] = parsed.value;
-        cursor = parsed.index;
-      } else {
-        value[key] = null;
-        cursor += 1;
-      }
-      continue;
-    }
-    value[key] = parseScalar(rest, source, token.line);
-    cursor += 1;
-  }
-  return { value, index: cursor };
-}
-
-function parseScalar(text, source, line) {
-  const value = text.trim();
-  if (value === '{}') return {};
-  if (value === '[]') return [];
-  if (value.startsWith('{') || value.startsWith('[')) {
-    throw yamlError(source, line, 'non-empty flow collections are not supported');
-  }
-  if (value.startsWith('&') || value.startsWith('*') || value.startsWith('!') || value.startsWith('|') || value.startsWith('>')) {
-    throw yamlError(source, line, `unsupported YAML construct ${JSON.stringify(value.slice(0, 8))}`);
-  }
-  if (value.startsWith('"')) {
-    try { return JSON.parse(value); } catch { throw yamlError(source, line, 'malformed double-quoted string'); }
-  }
-  if (value.startsWith("'")) {
-    if (!value.endsWith("'") || value.length < 2) throw yamlError(source, line, 'malformed single-quoted string');
-    return value.slice(1, -1).replaceAll("''", "'");
-  }
-  if (value === '' || value === '~' || value === 'null' || value === 'Null' || value === 'NULL') return null;
-  if (value === 'true' || value === 'True') return true;
-  if (value === 'false' || value === 'False') return false;
-  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?$/.test(value)) return Number(value);
-  return value;
 }

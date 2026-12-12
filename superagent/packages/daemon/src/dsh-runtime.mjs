@@ -15,35 +15,23 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-// The native SDK composition (`dsh --profile sdk-preset`) exists from 0.3.0 on;
-// earlier lines carry a host-plane profile this daemon no longer drives.
+// The native SDK composition exists from 0.3.0 on.
 const DSH_SUPPORTED = Object.freeze(['0.3.0-alpha.1']);
-// The profile a session runs on. Every model settings document is stored per
-// profile, so the name is a parameter everywhere, never a path literal.
+// The active profile; every settings document is stored per profile.
 export const DSH_PROFILE = 'sdk-preset';
-// The 0.2.x host profile. Only the settings migration reads it, as the source
-// document of a route the new profile does not have yet.
+// The 0.2.x host profile; only the settings migration reads it.
 export const DSH_LEGACY_PROFILE = 'sdk';
-// The full set DSH understands for a route (`llm-pi-ai/src/catalog.ts`); which
-// of them a model offers is answered per model by `superagent/llm/model/info`.
+// The effort names DSH understands; a model answers which it offers.
 export const DSH_EFFORTS = RUNTIME?.efforts
   ?? Object.freeze(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 // The built-in route the adapter falls back on when a requested one is unknown.
-// Operator routes live in DSH's own settings document, not in this process.
 export const DSH_DEFAULT_MODEL = 'deepseek-official/deepseek-flash';
 
-// DSH's settings service writes this file; it is the single source of truth for
-// model configuration (design §1), so the daemon only ever reads it.
+// DSH's settings service writes this file; the daemon only ever reads it.
 const DSH_PROFILE_PATCH_FILE = 'cordis.patch.yml';
 const PROFILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
-/**
- * The `llm-pi-ai` settings document of one profile in one instance.
- * @param {object} options
- * @param {string} options.dataDir - the instance data directory.
- * @param {string} [options.profile] - profile name; defaults to the active one.
- * @returns {string} the absolute path, whether or not it exists yet.
- */
+/** The `llm-pi-ai` settings document of one profile in one instance. */
 export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_PROFILE } = {}) {
   if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
     throw new Error(`invalid DSH profile name: ${String(profile)}`);
@@ -52,14 +40,8 @@ export function dshProfilePatchPath({ dataDir, dshHomeMode = 'isolated', homeDir
   return path.join(home, 'profiles', profile, DSH_PROFILE_PATCH_FILE);
 }
 
-/**
- * Content hash of the settings document, never its mtime: DSH rewrites the
- * document through its settings service, and a touched-but-identical file must
- * not restart the process (design §4.4).
- * @param {object} options
- * @param {string} options.dataDir - the instance data directory.
- * @returns {string|null} lowercase sha256 hex, or null when there is no document.
- */
+// Content hash, never mtime: a touched-but-identical file must not restart the
+// process (design §4.4).
 export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_PROFILE } = {}) {
   try {
     return createHash('sha256').update(fs.readFileSync(dshProfilePatchPath({ dataDir, dshHomeMode, homeDir, profile }))).digest('hex');
@@ -68,15 +50,10 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
   }
 }
 
-// The bridge's own protocol version and the methods each caller depends on.
-// v2 adds the model catalogue, model selection, the `llm-pi-ai` settings
-// document, and credential writes. Names live under `superagent/` so a future SDK
-// method with the same purpose can never be shadowed by this bridge.
-//
-// The daemon additionally speaks `ovsa/session/*`: a bind must precede every
-// session creation or resume, and a release seals it without disposing it. The
-// bridge advertises its routed methods by construction, so this list is the
-// handshake both sides compare against (never a version number alone).
+// The bridge protocol version and the methods each caller depends on. v2 adds
+// the catalogue, model selection, settings and credentials; `ovsa/session/*`
+// binds before creation or resume and seals on release. The bridge advertises
+// these by construction, so this list is the handshake, not a version number.
 export const DSH_BRIDGE_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_VERSION = 2;
 export const DSH_SESSION_BIND_METHOD = 'ovsa/session/bind';
@@ -93,12 +70,7 @@ export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   'superagent/credentials/set', 'superagent/credentials/unset',
 ]);
 
-/**
- * Whether a `superagent/hello` reply is the bridge this release drives.
- * @param hello - the reply result.
- * @param methods - methods the caller will use.
- * @returns true when the bridge id, version, and every method match.
- */
+/** Whether a `superagent/hello` reply carries the bridge and every method. */
 export function bridgeHelloSupports(hello, methods) {
   return hello?.bridge === DSH_BRIDGE_ID
     && Number.isSafeInteger(hello?.version) && hello.version >= DSH_BRIDGE_VERSION
@@ -106,35 +78,18 @@ export function bridgeHelloSupports(hello, methods) {
     && methods.every(method => hello.methods.includes(method));
 }
 
-// JSON-RPC code the bridge answers while a DSH service has not activated yet.
-// `credentials` is the one that lags: it appeared ~1s after the bridge began
-// answering, so every caller retries this code and nothing else.
+// JSON-RPC code the bridge answers while a service has not activated yet.
 export const DSH_NOT_READY_CODE = -32002;
-// 100/200/400 then a 400ms floor, bounded by a 3s ceiling: the observed
-// activation window is ~1s, and an unbounded retry would outlive the caller's
-// own timeout.
+// 100/200/400 then a 400ms floor, bounded by 3s: the window is ~1s.
 const NOT_READY_BACKOFF_MS = Object.freeze([100, 200, 400]);
 const NOT_READY_CEILING_MS = 3_000;
 
-/**
- * Whether an error is the bridge's "service not mounted yet" answer.
- * @param error - the rejection from an SDK request.
- * @returns true for the retryable NOT_READY code only.
- */
+/** Whether an error is the bridge's retryable "not mounted yet" answer. */
 export function isDshNotReady(error) {
   return error?.code === DSH_NOT_READY_CODE || error?.rpcCode === DSH_NOT_READY_CODE;
 }
 
-/**
- * Retry a request while the bridge reports NOT_READY. Every other error is
- * rethrown on the first attempt, so a real failure never costs 3 seconds.
- * @param run - issues one request attempt.
- * @param options.backoff - backoff schedule in milliseconds.
- * @param options.ceilingMs - total retry budget.
- * @param options.sleep - injectable timer for tests.
- * @param options.now - injectable clock for tests.
- * @returns the first successful result.
- */
+/** Retry a request while the bridge reports NOT_READY; rethrow every other error. */
 export async function retryDshNotReady(run, {
   backoff = NOT_READY_BACKOFF_MS, ceilingMs = NOT_READY_CEILING_MS,
   sleep = defaultSleep, now = Date.now,
@@ -165,8 +120,7 @@ function numeric(value, version) {
   return number;
 }
 
-// DSH Desktop's Electron launcher sometimes prints nothing on stdout and logs
-// the version to stderr; setup and the daemon read version text the same way.
+// DSH Desktop sometimes prints the version to stderr instead of stdout.
 export function dshVersionText(stdout, stderr = '') {
   const direct = String(stdout ?? '').trim();
   if (direct) return direct;
@@ -279,12 +233,7 @@ export function escapeDshTemplate(text) {
   return String(text ?? '').replaceAll('{{', '{\u2060{');
 }
 
-/**
- * The launch arguments of one DSH process.
- * @param options.profile - profile name; defaults to the active one.
- * @param options.patchPath - the overlay document this process boots with.
- * @returns the argument vector, without the executable.
- */
+/** The launch arguments of one DSH process, without the executable. */
 export function dshLaunchArgs({ profile = DSH_PROFILE, patchPath } = {}) {
   if (!patchPath) throw new Error('dsh patchPath is required');
   if (typeof profile !== 'string' || !PROFILE_NAME.test(profile)) {
