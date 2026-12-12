@@ -37,6 +37,16 @@ function removeReplacedTrees(target) {
   }
 }
 
+// Move the published tree aside. A host that is still running its files keeps
+// them busy on Windows: say what to do instead of surfacing a bare EPERM.
+function moveAside(from, to, version) {
+  try { fs.renameSync(from, to); }
+  catch (error) {
+    if (!['EPERM', 'EBUSY', 'EACCES'].includes(error?.code)) throw error;
+    throw new Error(`Could not replace the DSH ${version} install while a running host may be using it (${error.code}). Stop the instances that use it and retry.`);
+  }
+}
+
 // Only the selected, reviewed version is fetched. Stage next to the final
 // directory so publication is atomic; failed downloads cannot become runnable.
 export async function installManagedDsh({ version, env = process.env, run = exec, probe = probeDsh } = {}) {
@@ -92,7 +102,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
     fs.mkdirSync(target, { recursive: true, mode: 0o700 });
     const previous = `${installed}.replaced-${process.pid}-${Date.now()}`;
     const hadPrevious = fs.existsSync(installed);
-    if (hadPrevious) fs.renameSync(installed, previous);
+    if (hadPrevious) moveAside(installed, previous, version);
     try {
       fs.renameSync(path.join(stage, 'node_modules'), installed);
     } catch (error) {

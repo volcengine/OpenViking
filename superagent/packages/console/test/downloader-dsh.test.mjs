@@ -85,3 +85,25 @@ test('removes a backup an interrupted replacement left behind', async t => {
   await installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) });
   assert.equal(fs.existsSync(path.join(root, 'node_modules.replaced-1-2')), false);
 });
+
+test('explains a replacement blocked by a running host instead of a bare EPERM', async t => {
+  const { env } = fixture(t);
+  const root = dshInstallRoot(version, env);
+  packageAt(root, '0.2.2-rc.5');
+  const run = async (_command, args, options) => {
+    if (args.includes('install')) packageAt(options.cwd);
+    return { stdout: version };
+  };
+  const rename = fs.renameSync;
+  fs.renameSync = (from, to) => {
+    if (String(to).includes('node_modules.replaced-')) {
+      throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    }
+    return rename(from, to);
+  };
+  t.after(() => { fs.renameSync = rename; });
+  await assert.rejects(installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) }),
+    /running host may be using it \(EBUSY\).*Stop the instances/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8')).version,
+    '0.2.2-rc.5', 'the old tree is untouched when it cannot be moved aside');
+});
