@@ -8,7 +8,7 @@
 import { createMcpHandler } from '../actions/mcp.mjs';
 import {
   DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_PRESET_IDS, DSH_SESSION_SERVICE,
-  DSH_SESSIONS_ROW_ID, normalizeDshBindSpec,
+  DSH_SESSIONS_ROW_ID, normalizeDshBindAttempt, normalizeDshBindSpec, sameDshBindSpec,
 } from '../dsh-contract.mjs';
 import { routerShellRefusal } from '../dsh-profile.mjs';
 import { ROUTER_WORK_TOOL_BUDGET, RouterToolBudget } from '../router-tool-budget.mjs';
@@ -37,12 +37,48 @@ export async function apply(ctx) {
   /** One session's bind: its spec, seal/release state, agent and endpoint. */
   /** @type {Map<string, BindRecord>} */
   const binds = new Map();
+  // A bind whose answer was lost may be rolled back before the request lands.
+  // The tombstone keeps that late attempt from reserving the id again; it is
+  // scoped to the attempt, so a fresh lease can still bind the same id.
+  /** @type {Map<string, string[]>} */
+  const abandoned = new Map();
+  const ABANDONED_ATTEMPTS_PER_SESSION = 8;
+  const ABANDONED_SESSIONS = 256;
+
+  function rememberAbandoned(sessionId, attempt) {
+    if (!attempt) return;
+    const attempts = abandoned.get(sessionId) ?? [];
+    if (!attempts.includes(attempt)) attempts.push(attempt);
+    while (attempts.length > ABANDONED_ATTEMPTS_PER_SESSION) attempts.shift();
+    abandoned.delete(sessionId);
+    abandoned.set(sessionId, attempts);
+    while (abandoned.size > ABANDONED_SESSIONS) abandoned.delete(abandoned.keys().next().value);
+  }
+
+  function wasAbandoned(sessionId, attempt) {
+    return Boolean(attempt) && (abandoned.get(sessionId)?.includes(attempt) ?? false);
+  }
 
   /** Insert one bind before creation or resume: `agent/created` reads it. */
   function bind(params) {
     const sessionId = typeof params?.sessionId === 'string' ? params.sessionId.trim() : '';
     if (!sessionId) throw new Error('ovsa/session/bind requires a non-empty sessionId');
-    if (binds.has(sessionId)) throw new Error(`OVSA session ${sessionId} is already bound`);
+    const attempt = normalizeDshBindAttempt(params?.attempt);
+    const existing = binds.get(sessionId);
+    if (existing) {
+      if (attempt && existing.attempt === attempt) {
+        if (existing.closed) throw new Error(`OVSA session ${sessionId} is sealed`);
+        const spec = normalizeDshBindSpec(params?.spec);
+        if (!sameDshBindSpec(existing.spec, spec)) {
+          throw new Error(`OVSA session ${sessionId} bind attempt ${attempt} conflicts with its bound spec`);
+        }
+        return { sessionId, role: spec.role, reused: true };
+      }
+      throw new Error(`OVSA session ${sessionId} is already bound`);
+    }
+    if (wasAbandoned(sessionId, attempt)) {
+      throw new Error(`OVSA session ${sessionId} bind attempt ${attempt} was abandoned`);
+    }
     // A session the native server already owns cannot change role in place.
     if (ctx.get('agents')?.get?.(sessionId) !== undefined) {
       throw new Error(`OVSA session ${sessionId} already exists`);
@@ -54,6 +90,7 @@ export async function apply(ctx) {
       budget: spec.role === 'router' ? new RouterToolBudget(ROUTER_WORK_TOOL_BUDGET) : null,
       agent: null,
       authority: spec.authority,
+      attempt,
       endpoint: { socketPath: spec.socketPath, authority: spec.authority, client: 'ovsa' },
     });
     return { sessionId, role: spec.role };
@@ -100,19 +137,28 @@ export async function apply(ctx) {
   // otherwise leaves the id reserved, and every retry answers "already bound".
   // A bind whose agent exists cannot be removed safely (its guards and tool
   // closures still reference it), so it is sealed and kept instead.
-  async function abandon(sessionId) {
+  async function abandon(sessionId, attempt) {
     const id = typeof sessionId === 'string' ? sessionId.trim() : '';
     if (!id) throw new Error('ovsa/session/abandon requires a non-empty sessionId');
+    const fence = normalizeDshBindAttempt(attempt);
     const rec = binds.get(id);
-    if (!rec) return { sessionId: id, abandoned: false };
+    if (!rec) {
+      rememberAbandoned(id, fence);
+      return { sessionId: id, abandoned: false };
+    }
+    // An abandon from an older attempt must not remove the bind a newer
+    // attempt just made for the same id.
+    if (fence && rec.attempt !== fence) return { sessionId: id, abandoned: false, stale: true };
     if (rec.releasing) await rec.releasing.catch(() => {});
     if (rec.agent || ctx.get('agents')?.get?.(id) !== undefined) {
       await release(id);
+      rememberAbandoned(id, fence);
       return { sessionId: id, abandoned: false, sealed: true };
     }
     rec.closed = true;
     rec.abort.abort(new Error('OVSA session abandoned'));
     binds.delete(id);
+    rememberAbandoned(id, fence);
     return { sessionId: id, abandoned: true };
   }
 

@@ -39,7 +39,7 @@ process.stdin.on('data', (chunk) => {
     if (frame.method === 'shutdown') { process.exit(0); }
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', id: frame.id,
-      result: { bridge: 'superagent-dsh-bridge', version: 3, methods: METHODS },
+      result: { bridge: 'superagent-dsh-bridge', version: 4, methods: METHODS },
     }) + '\\n');
   }
 });

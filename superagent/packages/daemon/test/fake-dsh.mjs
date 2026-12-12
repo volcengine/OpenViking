@@ -261,6 +261,12 @@ function main() {
   let revision = Object.keys(providers).length > 0 ? 1 : 0;
   // Sessions live for one process, like the native SDK server's table.
   const sessions = new Map();
+  const abandonedAttempts = new Map();
+  function rememberAbandonedAttempt(id, attempt) {
+    const attempts = abandonedAttempts.get(id) ?? new Set();
+    attempts.add(attempt);
+    abandonedAttempts.set(id, attempts);
+  }
   let sessionSeq = 0;
   let messageSeq = 0;
   let createFailedOnce = false;
@@ -390,7 +396,7 @@ function main() {
     const existing = sessions.get(id);
     if (existing) return existing;
     if (!create) throw new Error(`unknown SDK session: ${id}`);
-    const session = { id, bound: null, created: false, sealed: false };
+    const session = { id, bound: null, attempt: null, created: false, sealed: false };
     sessions.set(id, session);
     return session;
   }
@@ -419,7 +425,7 @@ function main() {
 
   const handlers = {
     initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
-    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 3, methods: [...METHODS] }),
+    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 4, methods: [...METHODS] }),
     'superagent/settings/describe': (params) => {
       const ns = typeof params.ns === 'string' && params.ns.trim() ? params.ns.trim() : SETTINGS_NS;
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
@@ -572,24 +578,42 @@ function main() {
       if (!id) throw invalid('sessionId must be a non-empty string');
       const spec = params.spec;
       if (!spec || typeof spec !== 'object' || Array.isArray(spec)) throw invalid('spec must be an object');
+      const attempt = typeof params.attempt === 'string' && params.attempt ? params.attempt : null;
       const session = sessionOf({ sessionId: id }, { create: true });
-      if (session.bound) throw new Error(`session ${id} is already bound`);
+      if (session.bound) {
+        if (attempt && session.attempt === attempt) {
+          if (session.sealed) throw new Error(`session ${id} is sealed`);
+          return { sessionId: id, role: spec.role, reused: true };
+        }
+        throw new Error(`session ${id} is already bound`);
+      }
+      if (attempt && abandonedAttempts.get(id)?.has(attempt)) {
+        throw new Error(`session ${id} bind attempt ${attempt} was abandoned`);
+      }
       if (session.sealed) throw new Error(`session ${id} is sealed`);
       session.bound = clone(spec);
+      session.attempt = attempt;
       return {};
     },
     'ovsa/session/abandon': (params) => {
       const id = typeof params.sessionId === 'string' ? params.sessionId.trim() : '';
       if (!id) throw invalid('sessionId must be a non-empty string');
+      const attempt = typeof params.attempt === 'string' && params.attempt ? params.attempt : null;
       const session = sessions.get(id);
-      if (!session) return { sessionId: id, abandoned: false };
+      if (!session) {
+        if (attempt) rememberAbandonedAttempt(id, attempt);
+        return { sessionId: id, abandoned: false };
+      }
+      if (attempt && session.attempt !== attempt) return { sessionId: id, abandoned: false, stale: true };
       // A created session cannot be disposed here; seal it instead, exactly as
       // the real plugin does.
       if (session.created) {
         session.sealed = true;
+        if (attempt) rememberAbandonedAttempt(id, attempt);
         return { sessionId: id, abandoned: false, sealed: true };
       }
       sessions.delete(id);
+      if (attempt) rememberAbandonedAttempt(id, attempt);
       return { sessionId: id, abandoned: true };
     },
     'ovsa/session/authority': (params) => {

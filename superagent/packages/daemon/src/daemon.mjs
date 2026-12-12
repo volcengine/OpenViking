@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { DshSessionClient } from './dsh-client.mjs';
+import { DshSessionBook } from './dsh-session-book.mjs';
 import { writeDshOverlay } from './dsh-profile.mjs';
 import {
   DSH_DEFAULT_MODEL, DSH_PROFILE, dshLaunchArgs, parseDshModel, sanitizeDshEnv,
@@ -415,6 +416,14 @@ export class PersonalAgentDaemon {
       // an instance that boots on DSH (that first start opens the router
       // session), and otherwise on the first DSH lease.
       this.dshClient = this.createDshClient();
+      // One session book for the router and every worker task: the router's
+      // lease, each task's lease and the durable session ledger behind them
+      // share one owner fence.
+      this.dshSessions = new DshSessionBook({
+        client: this.dshClient,
+        store: this.store,
+        logger: this.logger.child({ component: 'dsh-sessions' }),
+      });
       // The client answers the server's own requests with a refusal; only the
       // fact is recorded, never the request's contents.
       this.dshClient.onServerRequest((frame) => {
@@ -444,6 +453,7 @@ export class PersonalAgentDaemon {
         // (SPEC §5.3); the factory starts it first when it is still stopped.
         dshClient: this.dshClient,
         dshClientReady: () => this.ensureDshClient(),
+        dshSessions: this.dshSessions,
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
         onTurnFailed: (info) => {
@@ -533,6 +543,7 @@ export class PersonalAgentDaemon {
           settings: router,
           preferences: (task) => this.workerPreferences(task),
           dshClient: this.dshClient,
+          sessionBook: this.dshSessions,
         });
         this.workerExecutor = executor;
         // What workers run on, apart from the router.
@@ -547,6 +558,7 @@ export class PersonalAgentDaemon {
           reservedSlots: this.config.workerReservedSlots,
           executor,
           inbox: this.inbox,
+          sessionBook: this.dshSessions,
           lineFor: (row) => {
             const event = this.store.inboundBySeq(row.seq);
             return formatInboundLine(event, null, {

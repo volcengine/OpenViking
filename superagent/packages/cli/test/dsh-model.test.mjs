@@ -1241,7 +1241,7 @@ function startSettingsEndpoint(t, f, { providers = {}, revision = 0, refuse = nu
         response.end(payload);
       };
       if (body.op === 'hello') {
-        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 3, methods: CLIENT_BRIDGE } });
+        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 4, methods: CLIENT_BRIDGE } });
         return;
       }
       if (refuse && body.op === refuse.op) {

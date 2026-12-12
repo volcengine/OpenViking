@@ -201,7 +201,7 @@ export function createBridgeHandlers({
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
       const sessionId = text(params?.sessionId);
       if (!sessionId) throw invalid('sessionId must be a non-empty string');
-      return sessions.abandon(sessionId);
+      return sessions.abandon(sessionId, params?.attempt);
     },
     // A reused session keeps its MCP closure; the token moves per turn.
     [DSH_METHODS.authority](params) {

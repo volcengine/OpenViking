@@ -428,11 +428,11 @@ export class WorkerExecutor {
   // settings(): the router's { runtime, model, effort }, followed by a task
   // without a model of its own; preferences(task): the turn's policy context;
   // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3).
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, dshClient = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences });
+  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, dshClient = null, sessionBook = null }) {
+    Object.assign(this, { config, logger, settings, spawn, preferences, sessionBook });
     this.dshWorkerLimit = dshWorkerConcurrency(config);
     this.dshPool = dshClient
-      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger })
+      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook })
       : null;
   }
 

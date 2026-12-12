@@ -4,6 +4,7 @@
 // The DSH driver speaks the SDK's own session protocol (SPEC §5.1) over the
 // engine's transport: a lease on the shared `dsh --profile sdk-preset` client,
 // which binds the role before creating or resuming the session.
+import { randomUUID } from 'node:crypto';
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshBindSpec, dshHostHome } from '../../dsh-config.mjs';
 import {
@@ -15,6 +16,7 @@ import {
   dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
+import { routerScope } from '../../dsh-session-book.mjs';
 import {
   applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState, waitForDshTurn,
 } from '../../dsh-turn.mjs';
@@ -28,12 +30,14 @@ const live = (link, current) => link === current && !current.peer.closed;
  * client before the first lease; `kill()` seals it and reports the exit.
  */
 export class DshLeaseTransport {
-  constructor(client, ready = null) {
+  constructor(client, ready = null, book = null) {
     if (!client || typeof client.lease !== 'function') throw new TypeError('dsh lease transport requires a DshSessionClient');
     this.client = client;
     this.ready = typeof ready === 'function' ? ready : null;
+    this.book = book;
     this.state = 'new';
     this.lease = null;
+    this.entry = null;
     this.unsubscribeLost = null;
     this.request = null;
     this.pending = false;
@@ -71,7 +75,13 @@ export class DshLeaseTransport {
     if (!spec || typeof spec.spec !== 'object') throw new Error('dsh lease request is missing its bind spec');
     this.request = request;
     this.state = 'starting';
-    this.lease = client.lease(spec.spec);
+    // The book registers every DSH lease. A /new replacement keeps a second
+    // router lease beside the old one, so the owner separates them, not the
+    // scope.
+    this.entry = this.book
+      ? this.book.createLease(routerScope(), `router:${randomUUID()}`, spec.spec)
+      : null;
+    this.lease = this.entry?.lease ?? client.lease(spec.spec);
     this.unsubscribeLost = typeof client.onConnectionLost === 'function'
       ? client.onConnectionLost(error => this._exit(error)) : null;
     this.lease.onNotification(frame => this._emit(frame));
@@ -79,6 +89,7 @@ export class DshLeaseTransport {
       const opened = spec.resumeSessionId
         ? await this.lease.resume(spec.resumeSessionId)
         : await this.lease.open();
+      this.book?.adopt(this.entry, opened.sessionId);
       request.session = opened;
       await handshake();
       this.state = 'running';
@@ -93,7 +104,7 @@ export class DshLeaseTransport {
       }
       this.unsubscribeLost?.();
       this.unsubscribeLost = null;
-      await this.lease?.release().catch(() => {});
+      await this._releaseLease();
       this.state = 'ended';
       throw error;
     }
@@ -132,7 +143,7 @@ export class DshLeaseTransport {
     this.unsubscribeLost = null;
     const lease = this.lease;
     if (!lease) { this._exit(this.fault); return; }
-    lease.release().catch(() => {}).then(() => this._exit(this.fault));
+    this._releaseLease().then(() => this._exit(this.fault));
   }
 
   async stop() {
@@ -141,6 +152,13 @@ export class DshLeaseTransport {
     this.state = 'ended';
     this.unsubscribeLost?.();
     this.unsubscribeLost = null;
+    await this._releaseLease();
+  }
+
+  async _releaseLease() {
+    const entry = this.entry;
+    this.entry = null;
+    if (entry) { await this.book.close(entry); return; }
     await this.lease?.release().catch(() => {});
   }
 

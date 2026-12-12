@@ -334,6 +334,10 @@ export class SessionLease {
     this.client = client;
     this.spec = spec;
     this._sessionId = sessionId;
+    // One bind/abandon pair for this attempt. A retry after a lost answer
+    // carries the same id, so the plugin can tell it apart from a new attempt
+    // (and refuse a bind that an abandon already rolled back).
+    this.attempt = randomUUID();
     // The token the session's MCP closure carries; `setAuthority` moves it.
     this.authority = spec.authority;
     this.state = 'new';
@@ -376,9 +380,7 @@ export class SessionLease {
     let bindAttempted = false;
     try {
       bindAttempted = true;
-      await this.client._call(
-        DSH_METHODS.bind, { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs,
-      );
+      await this._bind();
       bound = true;
       const result = await run();
       this.state = 'open';
@@ -395,13 +397,29 @@ export class SessionLease {
     }
   }
 
+  // The bind may have been applied before its answer was lost. The attempt id
+  // makes the retry idempotent: the plugin answers the same record instead of
+  // reserving a second one, and a concurrent rollback leaves a tombstone that
+  // refuses the late call rather than resurrecting the id.
+  async _bind() {
+    const params = { sessionId: this._sessionId, attempt: this.attempt, spec: this.spec };
+    try {
+      return await this.client._call(DSH_METHODS.bind, params, this.client.timeouts.startTimeoutMs);
+    } catch (error) {
+      if (error?.rpcTimeout !== true) throw error;
+      return this.client._call(DSH_METHODS.bind, params, this.client.timeouts.startTimeoutMs);
+    }
+  }
+
   // Best effort: the caller sees the original failure. A lost connection took
   // the whole bind table with it, so only a live process needs the request.
   async _abandon(cause) {
     if (isDshConnectionLost(cause) || !this.client.running) return;
     try {
       const answer = await this.client.request(
-        DSH_SESSION_ABANDON_METHOD, { sessionId: this._sessionId }, this.client.timeouts.releaseTimeoutMs,
+        DSH_SESSION_ABANDON_METHOD,
+        { sessionId: this._sessionId, attempt: this.attempt },
+        this.client.timeouts.releaseTimeoutMs,
       );
       // The agent already existed, so the plugin sealed the bind instead of
       // removing it: the id stays reserved until the process is recycled.
@@ -481,7 +499,10 @@ export class SessionLease {
         // A failed open/resume may have rolled back already; abandon is
         // idempotent, so retrying it here closes the window where the first
         // best-effort call was lost.
-        await this.client.request(DSH_SESSION_ABANDON_METHOD, { sessionId: this._sessionId },
+        // The attempt fence: an abandon from an older lease cannot remove a
+        // newer bind for the same id.
+        await this.client.request(DSH_SESSION_ABANDON_METHOD,
+          { sessionId: this._sessionId, attempt: this.attempt },
           timeoutMs ?? this.client.timeouts.releaseTimeoutMs);
       }
     } catch (error) {

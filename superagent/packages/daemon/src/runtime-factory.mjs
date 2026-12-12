@@ -47,7 +47,7 @@ export function createRuntimeFactories(config, store, logger, overrides = {}) {
         // client, which starts (and migrates its routes) before the first bind;
         // every other runtime keeps the default per-session process.
         ...(definition.id === 'dsh' && overrides.dshClient
-          ? { createTransport: () => new DshLeaseTransport(overrides.dshClient, overrides.dshClientReady) }
+          ? { createTransport: () => new DshLeaseTransport(overrides.dshClient, overrides.dshClientReady, overrides.dshSessions) }
           : {}),
       }, createDriver);
     }];

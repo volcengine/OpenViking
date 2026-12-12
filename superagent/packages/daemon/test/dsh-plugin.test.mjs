@@ -357,3 +357,44 @@ test('abandon seals instead of removing a bind whose agent exists', async t => {
   assert.throws(() => h.sessions.bind({ sessionId: 'router', spec: h.spec('worker') }), /already bound/);
   assert.deepEqual(h.drained, [[router.agent]]);
 });
+
+test('a bind retried with the same attempt is idempotent', async t => {
+  const h = await harness(t);
+  assert.deepEqual(h.sessions.bind({ sessionId: 's1', attempt: 'attempt-1', spec: h.spec('worker') }),
+    { sessionId: 's1', role: 'worker' });
+  assert.deepEqual(h.sessions.bind({ sessionId: 's1', attempt: 'attempt-1', spec: h.spec('worker') }),
+    { sessionId: 's1', role: 'worker', reused: true },
+    'the lost answer can be retried without reserving a second record');
+  assert.throws(
+    () => h.sessions.bind({ sessionId: 's1', attempt: 'attempt-1', spec: h.spec('worker', { policy: 'different' }) }),
+    /conflicts with its bound spec/,
+  );
+  assert.throws(
+    () => h.sessions.bind({ sessionId: 's1', attempt: 'attempt-2', spec: h.spec('worker') }),
+    /already bound/,
+    'another live attempt is not a retry',
+  );
+});
+
+test('an abandoned attempt leaves a tombstone that refuses its late bind', async t => {
+  const h = await harness(t);
+  h.sessions.bind({ sessionId: 's1', attempt: 'attempt-1', spec: h.spec('worker') });
+  assert.deepEqual(await h.sessions.abandon('s1', 'attempt-1'), { sessionId: 's1', abandoned: true });
+  assert.throws(
+    () => h.sessions.bind({ sessionId: 's1', attempt: 'attempt-1', spec: h.spec('worker') }),
+    /was abandoned/,
+    'a request that lost the race with its own rollback must not resurrect the id',
+  );
+  // A fresh lease is a fresh attempt and may bind the same id at once.
+  assert.deepEqual(h.sessions.bind({ sessionId: 's1', attempt: 'attempt-2', spec: h.spec('worker') }),
+    { sessionId: 's1', role: 'worker' });
+});
+
+test('an abandon from an older attempt never removes the newer bind', async t => {
+  const h = await harness(t);
+  h.sessions.bind({ sessionId: 's1', attempt: 'attempt-new', spec: h.spec('worker') });
+  assert.deepEqual(await h.sessions.abandon('s1', 'attempt-old'),
+    { sessionId: 's1', abandoned: false, stale: true });
+  assert.equal(h.sessions.get('s1').attempt, 'attempt-new');
+  assert.deepEqual(await h.sessions.abandon('s1', 'attempt-new'), { sessionId: 's1', abandoned: true });
+});

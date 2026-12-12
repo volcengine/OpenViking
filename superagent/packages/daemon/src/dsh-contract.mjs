@@ -20,7 +20,7 @@ export const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_ID = DSH_BRIDGE_ROW_ID;
 
 /** Bumped only when a caller-visible part of the bridge surface changes. */
-export const DSH_BRIDGE_VERSION = 3;
+export const DSH_BRIDGE_VERSION = 4;
 
 /** The sessions plugin's loader row id and the two services the rows share. */
 export const DSH_SESSIONS_ROW_ID = 'ovsa-sessions';
@@ -63,6 +63,34 @@ export function normalizeDshBindSpec(spec) {
     role, owner, policy, cwd: path.resolve(cwd), socketPath,
     skillDirs: Object.freeze([...skillDirs]), authority,
   });
+}
+
+/**
+ * The bind attempt is the caller's fence across a retried bind and a rollback:
+ * one open/resume uses one attempt, a new attempt is a new lease. It is
+ * optional on the wire so a 0.5.8 daemon can still bind to a v4 bridge; the
+ * daemon's own client always sends it.
+ */
+export function normalizeDshBindAttempt(attempt) {
+  if (attempt === undefined || attempt === null || attempt === '') return undefined;
+  if (typeof attempt !== 'string' || attempt.length > 128) {
+    throw new Error('ovsa/session/bind attempt must be a string of at most 128 characters');
+  }
+  return attempt;
+}
+
+/** Whether two normalized bind specs are the same record (retry comparison). */
+export function sameDshBindSpec(left, right) {
+  if (left === right) return true;
+  return Boolean(left && right)
+    && left.role === right.role
+    && left.owner === right.owner
+    && left.policy === right.policy
+    && left.cwd === right.cwd
+    && left.socketPath === right.socketPath
+    && left.authority === right.authority
+    && left.skillDirs.length === right.skillDirs.length
+    && left.skillDirs.every((dir, index) => dir === right.skillDirs[index]);
 }
 
 /** The overlay file name inside `<dataDir>/dsh/run/`. */
