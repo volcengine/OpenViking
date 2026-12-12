@@ -41,6 +41,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { normalizeDshBindSpec, sameDshBindSpec } from '../src/dsh-contract.mjs';
 
 const VERSION = process.env.FAKE_DSH_VERSION || '0.3.0-rc.1';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -583,6 +584,9 @@ function main() {
       if (session.bound) {
         if (attempt && session.attempt === attempt) {
           if (session.sealed) throw new Error(`session ${id} is sealed`);
+          if (!sameDshBindSpec(normalizeDshBindSpec(session.bound), normalizeDshBindSpec(spec))) {
+            throw new Error(`session ${id} bind attempt ${attempt} conflicts with its bound spec`);
+          }
           return { sessionId: id, role: spec.role, reused: true };
         }
         throw new Error(`session ${id} is already bound`);

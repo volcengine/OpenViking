@@ -1220,12 +1220,13 @@ export class TaskManager {
       this.db.prepare('DELETE FROM task_input_claims WHERE task_id = ?').run(task.id);
       // Only a successful turn is a checkpoint we can resume. After an
       // interrupted/failed turn, reconstruct from our ledger in a new session.
-      const ledgerSession = task.runtime === 'dsh' && this.sessionBook
-        ? this.sessionBook.taskSession(task.id)?.sessionId ?? null
+      const ledgerRecord = task.runtime === 'dsh' && this.sessionBook
+        ? this.sessionBook.taskSession(task.id)
         : null;
+      const ledgerSession = ledgerRecord?.sessionId ?? null;
       const session = result.error ? null
         : (task.runtime === 'dsh' && this.sessionBook
-          ? ledgerSession ?? result.nativeSession ?? null
+          ? (ledgerRecord ? ledgerSession : result.nativeSession ?? null)
           : result.nativeSession ?? (['codex', 'agy'].includes(task.runtime) ? null : task.session_id));
       // The session this turn ran in, failed or not: a handover points to it.
       const ran = result.nativeSession

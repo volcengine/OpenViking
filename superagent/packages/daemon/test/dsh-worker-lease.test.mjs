@@ -496,6 +496,44 @@ describe('DshWorkerPool', () => {
     assert.equal(client.leases[0].releases, 0);
   });
 
+  it('keeps the ledger session when a turn is stopped with the daemon', async (t) => {
+    const { config, task } = setup(t);
+    let hold = false;
+    const client = fakeClient({
+      holdCancelWait: true,
+      wait: (lease) => (hold
+        ? new Promise((resolve) => { lease.releaseWait = resolve; })
+        : Promise.resolve({})),
+    });
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const book = new DshSessionBook({ client, store });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    const first = await pool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(first.error, null);
+    const session = first.nativeSession;
+    hold = true;
+    const second = pool.start({ task: task({ native_session: session, turns: 2 }), prompt: 'long',
+      authority: 'tok-2', policy: 'P', model: null, effort: null });
+    await new Promise((resolve) => setImmediate(resolve));
+    let settled = false;
+    second.done.then(() => { settled = true; });
+    second.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(settled, false);
+    client.leases[0].releaseCancelWait({});
+    const result = await second.done;
+    assert.equal(result.error, 'stopped');
+    const record = book.taskSession('t1');
+    assert.equal(record.sessionId, session, 'a stopped turn keeps the session it ran in');
+    assert.equal(record.sessionReady, true);
+    assert.equal(client.leases[0].releases, 0);
+  });
+
   it('treats max-tokens as a truncated success, not a failed turn', async (t) => {
     const { config, task } = setup(t);
     const client = fakeClient({

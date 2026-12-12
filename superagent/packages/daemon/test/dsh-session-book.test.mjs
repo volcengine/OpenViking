@@ -154,6 +154,20 @@ describe('the durable ledger', () => {
     }), false);
     assert.equal(store.getGlobalSession().sessionReady, true);
   });
+
+  it('forgets a whole task scope, not just the session in it', () => {
+    const client = fakeClient();
+    const book = new DshSessionBook({ client, store });
+    const claim = book.claimTask('t1', 'attempt-old');
+    assert.equal(book.publishTask(claim, { sessionId: 'retired' }), true);
+    assert.equal(book.taskSession('t1').sessionId, 'retired');
+
+    assert.equal(book.forgetTask('t1'), true);
+    assert.equal(book.taskSession('t1'), null, 'the row is gone, so a task back on dsh starts fresh');
+    const next = book.claimTask('t1', 'attempt-new');
+    assert.equal(next.generation, 1, 'the next claim starts a new generation');
+    assert.equal(book.taskSession('t1').sessionId, null);
+  });
 });
 
 describe('the lease registry', () => {
@@ -191,4 +205,5 @@ describe('the lease registry', () => {
     assert.equal(book.entries.size, 0);
     assert.equal(client.leases[0].released, 0);
   });
+
 });

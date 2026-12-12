@@ -173,6 +173,10 @@ export class DshLeaseTransport {
     this.state = 'ended';
     this.unsubscribeLost?.();
     this.unsubscribeLost = null;
+    // A lost process took the lease with it; the registry must not keep the
+    // dead entry until the next transport happens to stop.
+    this.book?.forget(this.entry);
+    this.entry = null;
     try { this.onExit({ code: null, signal: null, error: error ?? null }); } catch {}
   }
 }
