@@ -28,6 +28,11 @@ Session API 按认证用户作用域访问会话，并返回 canonical user sess
 3. 在存储中创建会话目录结构
 4. 返回会话信息
 
+原生记忆插件通过 `User-Agent: openviking-memory-<harness>/<version>` 标识自身。
+创建会话的响应返回规范化后的 `harness` 标签，无法识别时返回 `null`。
+创建会话或追加消息时获取的首个有效标签会被保存，并在后续获取会话的响应中返回。
+此标签由客户端提供，用于诊断。
+
 **代码入口**：
 - `openviking/session/session.py:Session.__init__()` - Session 核心类
 - `openviking/session/auto_commit_policy.py:AutoCommitPolicy` - 自动 commit 策略的默认值与校验
