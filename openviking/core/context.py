@@ -7,10 +7,19 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
-from openviking.core.namespace import context_type_for_uri, owner_fields_for_uri
+from openviking.core.namespace import (
+    classify_uri,
+    context_type_for_uri,
+    owner_fields_for_uri,
+    uri_parts,
+)
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.uri import VikingURI
+
+_MEMORY_CATEGORIES = frozenset(
+    {"patterns", "cases", "profile", "preferences", "entities", "events"}
+)
 
 
 class ResourceContentType(str, Enum):
@@ -119,19 +128,28 @@ class Context:
         self.vectorize = Vectorize(abstract)
 
     def _derive_category(self) -> str:
-        """Derive category from URI using substring matching."""
-        if "/patterns" in self.uri:
-            return "patterns"
-        elif "/cases" in self.uri:
-            return "cases"
-        elif "/profile" in self.uri:
+        """Derive a memory category from an exact ``memories`` path segment."""
+        parts = uri_parts(self.uri)
+        classification = classify_uri(self.uri)
+        if classification.is_memory and classification.content_index is not None:
+            memory_index = classification.content_index
+        elif parts[:1] == ["memories"]:
+            memory_index = 0
+        elif parts[:2] == ["~", "memories"]:
+            memory_index = 1
+        elif parts[:2] == ["~", "peers"] and parts[3:4] == ["memories"]:
+            memory_index = 3
+        else:
+            return ""
+
+        category_index = memory_index + 1
+        if category_index >= len(parts):
+            return ""
+        category = parts[category_index]
+        if category == "profile.md":
             return "profile"
-        elif "/preferences" in self.uri:
-            return "preferences"
-        elif "/entities" in self.uri:
-            return "entities"
-        elif "/events" in self.uri:
-            return "events"
+        if category in _MEMORY_CATEGORIES:
+            return category
         return ""
 
     def get_context_type(self) -> str:
