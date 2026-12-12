@@ -81,6 +81,7 @@
 - Rust 1.91.1+
 - C++ 编译器
 - CMake
+- OpenSSL 开发头文件和 `pkg-config`（例如 Debian/Ubuntu 上的 `libssl-dev`）
 
 ### 2. 提问
 

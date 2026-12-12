@@ -105,12 +105,13 @@ def _load_rust_module():
     Prefers the pip-installed ``ragfs_python`` package (e.g. from maturin develop),
     then falls back to the vendored native extension in openviking/lib/.
     """
+    import_error = None
     try:
         import ragfs_python as rust_module
 
         return rust_module
-    except ImportError:
-        pass
+    except ImportError as exc:
+        import_error = exc
 
     # Fallback: vendored .so in openviking/lib/
     try:
@@ -122,9 +123,11 @@ def _load_rust_module():
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             return mod
-    except Exception:
-        pass
+    except Exception as exc:
+        import_error = exc
 
+    if import_error is not None:
+        raise ImportError(f"Rust binding not available: {import_error}") from import_error
     raise ImportError("Rust binding not available")
 
 
@@ -215,9 +218,10 @@ try:
     # Backward compatibility alias
     AGFSBindingClient = RAGFSBindingClient
 except Exception as _log_error:
-    _logger.info(
-        "Failed to initialize RAGFSBindingClient during module import; RAGFSBindingClient will be None. Use get_binding_client() for explicit handling. error_type=%s",
+    _logger.warning(
+        "Failed to initialize RAGFSBindingClient during module import; RAGFSBindingClient will be None. Use get_binding_client() for explicit handling. error_type=%s error=%s",
         type(_log_error).__name__,
+        str(_log_error),
     )
     RAGFSBindingClient = None
     AGFSBindingClient = None
