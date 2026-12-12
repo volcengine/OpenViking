@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createDshDriver, DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
+import { DshSessionBook, routerScope } from '../src/dsh-session-book.mjs';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 const quiet = { info() {}, warn() {}, error() {}, debug() {} };
@@ -123,7 +124,8 @@ async function fixture(t, options = {}) {
   const driver = createDshDriver({ config, logger: quiet, host,
     timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.3.0-rc.1' }) });
   const fake = fakeClient(options);
-  const transport = new DshLeaseTransport(fake.client);
+  const book = options.bookFactory?.(fake.client) ?? null;
+  const transport = new DshLeaseTransport(fake.client, null, book);
   const exits = [];
   transport.onStdout = chunk => driver.receive(chunk);
   transport.onExit = exit => exits.push(exit);
@@ -142,7 +144,7 @@ async function fixture(t, options = {}) {
     },
   );
   const f = {
-    driver, config, transport, fake, exits, seen, params, requests, dir,
+    driver, config, transport, fake, book, exits, seen, params, requests, dir,
     start,
     get session() { return requests.at(-1); },
     calls: method => fake.calls.filter(frame => frame.method === method),
@@ -197,6 +199,29 @@ test('launch asks for a bound lease and carries no authority outside the bind sp
 test('legacy main session requests the worker composition', async t => {
   const f = await fixture(t, { config: { scheduler: 'legacy' } });
   assert.equal(f.transport.request.lease.spec.role, 'worker');
+});
+
+test('the transport registers and releases its router lease through the book', async t => {
+  const f = await fixture(t, { bookFactory: (client) => new DshSessionBook({ client }) });
+  const entries = f.book.entriesOf(routerScope());
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].sessionId, f.session.sessionId,
+    'the opened session is adopted into the registry');
+  const entry = entries[0];
+  await f.transport.stop();
+  assert.equal(f.book.entriesOf(routerScope()).length, 0);
+  assert.equal(entry.lease.state, 'sealed');
+});
+
+test('a lost process drops the router entry without releasing it', async t => {
+  const f = await fixture(t, { bookFactory: (client) => new DshSessionBook({ client }) });
+  const entry = f.book.entriesOf(routerScope())[0];
+  assert.ok(entry);
+  f.fake.client.lose(Object.assign(new Error('dsh exited'), { code: 'DSH_CONNECTION_LOST' }));
+  await flush();
+  assert.equal(f.book.entriesOf(routerScope()).length, 0,
+    'a dead process leaves no live entry in the registry');
+  assert.equal(entry.lease.state, 'lost');
 });
 
 test('consumption before ACK is recognized; turn/end alone does not finish', async t => {

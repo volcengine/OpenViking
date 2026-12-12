@@ -105,6 +105,13 @@ export class DshSessionBook {
     this.entries.clear();
   }
 
+  /** Forget one entry without releasing it: its process already took it. */
+  forget(entry) {
+    if (!entry) return;
+    const key = registryKey(entry.scope, entry.owner);
+    if (this.entries.get(key) === entry) this.entries.delete(key);
+  }
+
   /** Release every live lease of one scope kind (the worker pool's tasks). */
   async closeKind(kind) {
     const entries = [...this.entries.values()].filter(entry => entry.scope.kind === kind);
