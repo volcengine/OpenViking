@@ -42,3 +42,33 @@ test('installation resolves only the selected DSH version, validates, publishes,
   assert.equal(calls.filter(args => args.includes('install')).length, 1);
   assert.equal(fs.existsSync(path.join(env.HOME, '.dsh')), false);
 });
+
+test('replaces a fixed managed install of another version instead of failing', async t => {
+  const { env } = fixture(t);
+  const root = dshInstallRoot(version, env);
+  packageAt(root, '0.2.2-rc.5');
+  let installs = 0;
+  const run = async (command, args, options) => {
+    if (args.includes('install')) {
+      installs += 1;
+      packageAt(options.cwd);
+    }
+    return { stdout: version };
+  };
+  const bin = await installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) });
+  assert.equal(bin, managedDshBin(version, env));
+  assert.equal(installs, 1);
+  const pkg = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', '@deepseek-ai', 'dsh', 'package.json'), 'utf8'));
+  assert.equal(pkg.version, version, 'the stale tree is replaced, not kept');
+  assert.deepEqual(fs.readdirSync(root).filter((name) => name.includes('.replaced-')), [],
+    'the replaced tree is removed after the swap');
+});
+
+test('resolves a versioned install when the fixed directory holds another version', t => {
+  const { env } = fixture(t);
+  const root = dshInstallRoot(version, env);
+  packageAt(root, '0.2.2-rc.5');
+  packageAt(path.join(root, version));
+  assert.equal(managedDshBin(version, env),
+    path.join(root, version, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
+});

@@ -43,10 +43,16 @@ export async function installManagedDsh({ version, env = process.env, run = exec
   }
   let stage;
   try {
-    if (fs.existsSync(path.join(target, 'node_modules'))) {
-      const bin = installedDshBin(target, version);
-      await verify(bin);
-      return bin;
+    const installed = path.join(target, 'node_modules');
+    if (fs.existsSync(installed)) {
+      // Reuse what is there only when it is this version and passes the SDK
+      // check. A stale managed directory (an older pinned version, a partial
+      // install) is replaced below instead of failing every later install.
+      try {
+        const bin = installedDshBin(target, version);
+        await verify(bin);
+        return bin;
+      } catch { /* replace the stale tree */ }
     }
     stage = fs.mkdtempSync(path.join(parent, `.${version}-`));
     fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({
@@ -70,8 +76,23 @@ export async function installManagedDsh({ version, env = process.env, run = exec
     await verify(installedDshBin(stage, version));
     // Publish only the verified dependency tree into the fixed directory.
     // Keep legacy version subdirectories untouched for already-running hosts.
+    // The old fixed tree is moved aside first, so a failed swap can put it
+    // back and no reader ever sees a half-written node_modules.
     fs.mkdirSync(target, { recursive: true, mode: 0o700 });
-    fs.renameSync(path.join(stage, 'node_modules'), path.join(target, 'node_modules'));
+    const previous = `${installed}.replaced-${process.pid}-${Date.now()}`;
+    const hadPrevious = fs.existsSync(installed);
+    if (hadPrevious) fs.renameSync(installed, previous);
+    try {
+      fs.renameSync(path.join(stage, 'node_modules'), installed);
+    } catch (error) {
+      if (hadPrevious) fs.renameSync(previous, installed);
+      throw error;
+    }
+    if (hadPrevious) {
+      // Clean-up is best effort: the new tree is already published, and a
+      // leftover backup must not turn a successful install into a failure.
+      try { fs.rmSync(previous, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* leave it for the operator */ }
+    }
     return installedDshBin(target, version);
   } finally {
     if (stage) fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
