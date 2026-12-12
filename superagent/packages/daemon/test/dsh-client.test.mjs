@@ -6,65 +6,20 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
-  DshConnectionLostError, DshSessionClient, SessionLeaseTransport,
+  DshConnectionLostError, SessionLeaseTransport,
 } from '../src/dsh-client.mjs';
-import { dshCommand, dshLaunchArgs, sanitizeDshEnv } from '../src/dsh-runtime.mjs';
+import { dshCommand } from '../src/dsh-runtime.mjs';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import { spawn, spawnDetached, terminateProcessTree } from '../src/platform/index.mjs';
-import { installNodeCommand } from './fake-executable.mjs';
 import {
   cleanupLiveDshRoot, dshHomePath, hermeticDshEnv, prepareLiveDshRoot, realDshAvailability,
 } from './real-dsh.mjs';
+import { createDshClientFixture as fixture } from './dsh-client-fixture.mjs';
 
-const FAKE_DSH = path.join(path.dirname(new URL(import.meta.url).pathname), 'fake-dsh.mjs');
 const realDsh = await realDshAvailability();
-const SPEC = Object.freeze({
-  role: 'router', owner: 'router', policy: 'policy text', cwd: '',
-  skillDirs: [], socketPath: '/tmp/ovsa.sock', authority: 'token-1',
-});
-
-function fixture(t, { recycleSealedSessions, env = {} } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-client-'));
-  fs.chmodSync(root, 0o700);
-  const binDirectory = path.join(root, 'bin');
-  fs.mkdirSync(binDirectory, { mode: 0o700 });
-  const bin = installNodeCommand(binDirectory, 'dsh', { file: FAKE_DSH });
-  const dataDir = path.join(root, 'data');
-  const workspace = path.join(root, 'workspace');
-  fs.mkdirSync(workspace, { mode: 0o700 });
-  const run = path.join(dataDir, 'dsh', 'run');
-  fs.mkdirSync(run, { recursive: true, mode: 0o700 });
-  const overlay = path.join(run, 'ovsa-overlay.json');
-  fs.writeFileSync(overlay, '[]\n', { mode: 0o600 });
-  const logPath = path.join(root, 'fake-dsh.jsonl');
-  const client = new DshSessionClient({
-    launch: {
-      bin,
-      args: dshLaunchArgs({ patchPath: overlay }),
-      cwd: workspace,
-      env: { ...sanitizeDshEnv(process.env, { dataDir }), FAKE_DSH_LOG: logPath, ...env },
-    },
-    handshake: { cwd: workspace, provider: 'deepseek-official', model: 'deepseek-flash' },
-    timeouts: { startTimeoutMs: 20_000, controlTimeoutMs: 10_000, recycleGraceMs: 2_000 },
-    ...(recycleSealedSessions === undefined ? {} : { recycleSealedSessions }),
-  });
-  t.after(async () => {
-    await client.stop().catch(() => {});
-    fs.rmSync(root, { recursive: true, force: true });
-  });
-  return {
-    root, dataDir, workspace, logPath, client, overlay,
-    spec: { ...SPEC, cwd: workspace },
-    requests() {
-      if (!fs.existsSync(logPath)) return [];
-      return fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
-    },
-  };
-}
 
 function waitFor(predicate, { timeoutMs = 5_000, label = 'condition' } = {}) {
   return new Promise((resolve, reject) => {

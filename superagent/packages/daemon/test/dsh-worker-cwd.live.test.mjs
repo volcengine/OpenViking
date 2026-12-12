@@ -17,19 +17,14 @@ import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { createLogger } from '../src/logger.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
-import { realDshAvailability } from './real-dsh.mjs';
+import { liveWorkerDaemonConfig, prepareLiveWorkerRoot, realDshAvailability } from './real-dsh.mjs';
 
 const availability = await realDshAvailability();
 const liveSkip = availability.ok ? false : availability.reason;
 const logger = createLogger('error');
 
 test('a bound worker session opens in its task directory, not the shared workspace', { skip: liveSkip }, async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-dsh-cwd-'));
-  const dataDir = path.join(root, 'data');
-  const workspace = path.join(root, 'workspace');
-  const home = path.join(root, 'home');
-  const taskDir = path.join(workspace, 'tasks', 't24');
-  for (const dir of [dataDir, workspace, home, taskDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const { root, dataDir, workspace, home, taskDir } = prepareLiveWorkerRoot({ prefix: 'ovsa-dsh-cwd-', taskId: 't24' });
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   const socketPath = localSocketPath(dataDir);
@@ -45,12 +40,8 @@ test('a bound worker session opens in its task directory, not the shared workspa
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
-  const daemon = new PersonalAgentDaemon({
-    dataDir, workspace, lockPath: path.join(dataDir, 'daemon.lock'), connectors: [],
-    profile: '', actionSocketPath: socketPath, dshBin: availability.bin, dshHomeMode: 'isolated',
-    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 6,
-    dshSkillRoots: ['workspace-dsh', 'data-dsh'],
-  }, logger);
+  const daemon = new PersonalAgentDaemon(
+    liveWorkerDaemonConfig({ dataDir, workspace, socketPath, bin: availability.bin }), logger);
   client = daemon.createDshClient();
   await client.start();
 

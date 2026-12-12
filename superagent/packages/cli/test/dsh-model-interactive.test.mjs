@@ -105,7 +105,7 @@ async function run(f, argv, { script = [], tty = true, env = {} } = {}) {
 // same way a fresh home is seeded (JSON is valid YAML) instead of asking the
 // wizard first.
 function seedDocument(f, id, providers) {
-  const file = path.join(f.dataDirOf(id), 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
+  const file = f.profilePatch(id);
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   fs.writeFileSync(file, `${JSON.stringify([{ id: 'llm-pi-ai', config: { providers } }])}\n`, { mode: 0o600 });
   return file;

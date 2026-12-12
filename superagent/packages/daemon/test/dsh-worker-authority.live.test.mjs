@@ -18,7 +18,7 @@ import { DshWorkerPool } from '../src/dsh-worker.mjs';
 import { createLogger } from '../src/logger.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
-import { realDshAvailability } from './real-dsh.mjs';
+import { liveWorkerDaemonConfig, prepareLiveWorkerRoot, realDshAvailability } from './real-dsh.mjs';
 
 const availability = await realDshAvailability();
 const liveSkip = availability.ok ? false : availability.reason;
@@ -37,12 +37,7 @@ function toolCall(body) {
 }
 
 test('a reused worker session calls MCP with the authority of each turn', { skip: liveSkip }, async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-dsh-authority-'));
-  const dataDir = path.join(root, 'data');
-  const workspace = path.join(root, 'workspace');
-  const home = path.join(root, 'home');
-  const taskDir = path.join(workspace, 'tasks', 't25');
-  for (const dir of [dataDir, workspace, home, taskDir]) fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const { root, dataDir, workspace, home, taskDir } = prepareLiveWorkerRoot({ prefix: 'ovsa-dsh-authority-', taskId: 't25' });
   const previous = {
     HOME: process.env.HOME,
     DEEPSEEK_BASE_URL: process.env.DEEPSEEK_BASE_URL,
@@ -82,12 +77,8 @@ test('a reused worker session calls MCP with the authority of each turn', { skip
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   });
 
-  const daemon = new PersonalAgentDaemon({
-    dataDir, workspace, lockPath: path.join(dataDir, 'daemon.lock'), connectors: [],
-    profile: '', actionSocketPath: socketPath, dshBin: availability.bin, dshHomeMode: 'isolated',
-    dshStartTimeoutMs: 120_000, dshRecycleSealedSessions: 64, dshWorkerConcurrency: 6,
-    dshSkillRoots: ['workspace-dsh', 'data-dsh'],
-  }, logger);
+  const daemon = new PersonalAgentDaemon(
+    liveWorkerDaemonConfig({ dataDir, workspace, socketPath, bin: availability.bin }), logger);
   client = daemon.createDshClient();
   await client.start();
 

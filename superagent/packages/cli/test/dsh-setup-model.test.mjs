@@ -17,6 +17,7 @@ import test from 'node:test';
 import { DEFAULT_RUNTIME_ID, resolveRuntimeModelTarget } from '../../daemon/src/runtime-catalog.mjs';
 import { supportsFileModes } from '../../daemon/src/platform/index.mjs';
 import { installNodeCommand } from '../../daemon/test/fake-executable.mjs';
+import { profilePatchPath } from '../../daemon/test/cli-fixture.mjs';
 import { Prompter } from '../src/prompt.mjs';
 import { setupCommand } from '../src/setup.mjs';
 import { validateDshModelDraft, writeDshModelDraft } from '../src/dsh-model-wizard.mjs';
@@ -180,7 +181,7 @@ test('DSH setup keeps an independent profile while selecting a host skill root',
   assert.equal(skills.length, 6);
   assert.equal(h.prompter.questions.includes('DSH configuration'), false);
   assert.equal(fs.existsSync(path.join(h.home, '.dsh')), false, 'host configuration is untouched');
-  assert.equal(fs.existsSync(path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml')), true);
+  assert.equal(fs.existsSync(profilePatchPath(h.dataDir)), true);
 });
 
 test('choosing DSH with no usable route offers the add-model step and writes it at save', async (t) => {
@@ -203,7 +204,7 @@ test('choosing DSH with no usable route offers the add-model step and writes it 
   assert.deepEqual(manifest.env, { DSH_BIN: '/opt/dsh/bin/dsh' });
 
   // The Cordis patch holds the route, and the credential holds the pasted key.
-  const settings = path.join(h.dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
+  const settings = profilePatchPath(h.dataDir);
   const document = JSON.parse(fs.readFileSync(settings, 'utf8'));
   assert.deepEqual(document.map((row) => row.id), ['llm-pi-ai']);
   const profile = document[0].config.providers.deepseek;
@@ -513,7 +514,7 @@ test('the draft check seeds a throwaway DSH home, then removes it', async (t) =>
       seen = {
         bin,
         dataDir,
-        settings: JSON.parse(fs.readFileSync(path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml'), 'utf8')),
+        settings: JSON.parse(fs.readFileSync(profilePatchPath(dataDir), 'utf8')),
         credentials: fs.readFileSync(path.join(dataDir, 'dsh', 'home', '.credentials.yaml'), 'utf8'),
       };
       return { compatible: true, route: 'deepseek/deepseek-chat', routes: [{ provider: 'deepseek', models: ['deepseek-chat'], credential: true, error: '' }] };
@@ -562,7 +563,7 @@ test('an instance home that already has a settings document keeps every other ro
   const { FAKE_DSH } = await import('../../daemon/test/cli-fixture.mjs');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-setup-dsh-merge-'));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  const document = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml');
+  const document = profilePatchPath(dataDir);
   fs.mkdirSync(path.dirname(document), { recursive: true, mode: 0o700 });
   fs.writeFileSync(document, `${JSON.stringify([{
     id: 'llm-pi-ai',
