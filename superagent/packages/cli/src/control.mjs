@@ -245,7 +245,8 @@ export async function startCommand(target, options) {
 async function relaunchApp(spec, context) {
   const appEnv = context.pm2Env;
   const current = context.restarting.get(spec.app);
-  const execPath = await realpath(current?.pm2_env?.pm_exec_path || '').catch(() => null);
+  const recordedPath = current?.pm2_env?.pm_exec_path;
+  const execPath = recordedPath && await realpath(recordedPath).catch(() => null);
   if (execPath && isInside(context.release, execPath)) {
     await context.execFileImpl(context.pm2Bin, ['startOrRestart', context.configPath, '--only', spec.app, '--update-env'], {
       timeout: pm2StopTimeout(current),
@@ -253,8 +254,13 @@ async function relaunchApp(spec, context) {
     });
     return;
   }
-  await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: appEnv });
-  await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: appEnv });
+  if (current) {
+    await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: appEnv });
+  }
+  await launchApp(spec, context);
+  // The pre-restart dump still points at the old script or lacks this app.
+  // Persist the new registration before readiness can time out.
+  await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: appEnv });
 }
 
 // A restart run from a session that lives inside the app deletes the entry it
@@ -271,9 +277,7 @@ export async function restartCommand(target, options) {
   await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
   for (const spec of apps) {
     await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
-      // Nothing registered to restart: start it, as `start` would.
-      if (context.restarting.has(spec.app)) await relaunchApp(spec, context);
-      else await context.execFileImpl(context.pm2Bin, ['start', context.configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: context.pm2Env });
+      await relaunchApp(spec, context);
       await waitUntilOnline({ app: spec.app, release: context.release, pm2Bin: context.pm2Bin, execFileImpl: context.execFileImpl, pm2Env: context.pm2Env }, context.readyOptions);
       await awaitAppReady(spec, context);
     });

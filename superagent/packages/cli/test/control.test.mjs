@@ -29,6 +29,7 @@ function fixture(t, online = []) {
   fs.symlinkSync(release, releaseLink, windows ? 'junction' : 'dir');
   const apps = new Map(online.map((name) => [name, 'online']));
   const execPaths = new Map();
+  const savedPaths = new Map();
   const commands = [];
   const timeouts = [];
   const execFileImpl = async (bin, args, execOptions = {}) => {
@@ -37,6 +38,10 @@ function fixture(t, online = []) {
     const [verb] = args;
     if (verb === 'jlist') {
       return { stdout: JSON.stringify([...apps].map(([name, status]) => ({ name, pm2_env: { status, pm_exec_path: execPaths.get(name) ?? script, kill_timeout: 30000 } }))) };
+    }
+    if (verb === 'save') {
+      savedPaths.clear();
+      for (const name of apps.keys()) savedPaths.set(name, execPaths.get(name) ?? script);
     }
     if (verb === 'start') {
       apps.set(args[3], 'online');
@@ -59,7 +64,7 @@ function fixture(t, online = []) {
     stdout: { write: (text) => { output += text; } },
     stderr: { write: (text) => { errors += text; } },
   };
-  return { options, commands, timeouts, ready, apps, output: () => output, stderr: () => errors };
+  return { options, commands, timeouts, ready, apps, savedPaths, output: () => output, stderr: () => errors };
 }
 
 test('a target names one instance, the console, or everything', () => {
@@ -191,9 +196,18 @@ test('restart re-registers an app whose recorded script sits outside the current
 
   await restartCommand('alpha', { ...f.options, readyOptions: { attempts: 2, intervalMs: 1 } });
   assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ')[0]),
-    ['save', 'delete', 'start']);
+    ['save', 'delete', 'start', 'save']);
+  assert.equal(f.savedPaths.get('superagent-alpha'), fs.realpathSync(path.join(release, 'packages', 'daemon', 'src', 'main.mjs')));
   assert.match(f.commands.find((command) => command.startsWith('start ')), new RegExp(`^start ${fs.realpathSync(path.join(release, 'ecosystem.config.cjs'))} --only superagent-alpha --update-env$`));
   assert.ok(f.apps.has('superagent-alpha'), 'the app is registered again on the new release');
+});
+
+test('restart saves a newly registered app for pm2 resurrect', async (t) => {
+  const f = fixture(t);
+  await restartCommand('alpha', f.options);
+  assert.deepEqual(f.commands.filter((command) => !command.startsWith('jlist')).map((command) => command.split(' ')[0]),
+    ['save', 'start', 'save']);
+  assert.equal(f.savedPaths.get('superagent-alpha'), fs.realpathSync(path.join(f.options.releaseLink, 'packages', 'daemon', 'src', 'main.mjs')));
 });
 
 test('restart and stop wait longer than the app kill_timeout', async (t) => {
