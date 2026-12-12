@@ -2128,6 +2128,9 @@ The `volcengine` backend supports two managed VikingDB services. Both use the sa
 - **Volcengine VikingDB** (Mainland China service)
 - **BytePlus VikingDB** (Global service). Set `console_host` and `data_host` to the BytePlus hosts.
 
+With AK/SK authentication, `region` selects the default Volcengine endpoints for `cn-beijing`, `cn-shanghai`, `cn-guangzhou`, or `ap-southeast-1`.
+Use `console_host` to override the management endpoint and `data_host` to override the data endpoint.
+
 **BytePlus VikingDB (Global service)**
 
 ```json
