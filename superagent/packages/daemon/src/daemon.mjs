@@ -45,6 +45,7 @@ import { Listen } from './listen.mjs';
 import { createJudge } from './listen-judge.mjs';
 import { OWNER_NOTICE_DIR, OwnerNoticeInbox } from './owner-notices.mjs';
 import { IdleLivenessExtension } from './extensions/idle-liveness.mjs';
+import { TaskProgress } from './extensions/task-progress.mjs';
 import { OVSessionClient, OVSessionContext } from './ov-session-context.mjs';
 import { OVUnavailableError } from './ov-connection.mjs';
 import { OVRecall } from './ov-recall.mjs';
@@ -405,6 +406,15 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
+          progress: this.config.taskProgressGroups?.length ? new TaskProgress({
+            groups: this.config.taskProgressGroups, instanceId: this.config.instanceId,
+            intervalMs: this.config.taskProgressIntervalMs,
+            eventFor: (seq) => this.store.inboundBySeq(seq),
+            isInternalGroup: async (event) => !this.config.dryRun && await this.connectors.invoke(
+              event.connectorInstance, 'chat.external.get', { chat_id: event.chatId }, 15_000) === false,
+            deliver: (...args) => this.actions.replyTaskProgress(...args),
+            logger: this.logger.child({ component: 'task-progress' }),
+          }) : null,
           db: this.store.db,
           config: this.config,
           slots: this.config.workerSlots,

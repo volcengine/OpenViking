@@ -475,9 +475,13 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    if (input.public_progress !== undefined && input.state !== 'progress') {
+      throw blocked('invalid_input', 'public_progress is only for state=progress.');
+    }
     try {
       this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
+        publicProgress: input.public_progress ?? '',
       });
     } catch (error) {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
@@ -709,10 +713,11 @@ export class ActionService {
   }
 
   // Daemon-authored reply (slash command result, failure notice) on an event's
-  // own reply route. Never carries model output; keyed once per event+purpose.
+  // own reply route. Keyed once per event+purpose; the optional progress
+  // caller supplies only a validated, explicitly public checkpoint.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null, headerIcon = null } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false, plainText = false } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -728,7 +733,7 @@ export class ActionService {
           scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
           inboundSeq: event.seq ?? null,
           // Non-chat history is rendered from the event it answers.
-          metadata: event.chatId ? {} : { event: event.envelope },
+          metadata: event.chatId ? (interim ? { interim: true } : {}) : { event: event.envelope },
         });
         this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
         // A card is registered where it landed, so a choice made on it comes
@@ -749,7 +754,20 @@ export class ActionService {
       if (sent.ok) return sent;
       return send({ type: 'markdown', text }, `${purpose}:text`);
     }
-    return send({ type: 'markdown', text }, purpose);
+    return send({ type: 'markdown', text, ...(plainText ? { plain_text: true } : {}) }, purpose);
+  }
+
+  replyTaskProgress(event, text, purpose, fallback) {
+    const route = event.replyRoute;
+    const spec = this.actionSpec(event.connectorInstance, route?.action, event.chatId);
+    const inThread = Boolean(event.threadId || event.threadRootId);
+    if (this.config.dryRun || event.external || event.chatType !== 'group' || event.source !== 'lark'
+      || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId
+      || !spec?.content?.includes('markdown') || (inThread && !spec.thread)) return { ok: false };
+    const body = text.length <= this.config.maxReplyChars ? text : fallback;
+    if (!body || body.length > this.config.maxReplyChars) return { ok: false };
+    return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
+      body, purpose, { interim: true, plainText: true });
   }
 
   // Daemon-authored operational notice to the owner's primary IM. Unlike the
