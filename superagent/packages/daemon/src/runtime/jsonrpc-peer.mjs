@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { safeError as safe } from '../logger.mjs';
+import { StringDecoder } from 'node:string_decoder';
 
 const DEFAULT_MAX_FRAME_BYTES = 5_000_000;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -64,6 +65,8 @@ export class JsonRpcPeer {
     this.pending = new Map();
     this.seq = 0;
     this.text = '';
+    // A chunk can end inside a multi-byte character: decode across chunks.
+    this.decoder = new StringDecoder('utf8');
     this.bytes = Buffer.alloc(0);
     this.closed = false;
   }
@@ -92,7 +95,10 @@ export class JsonRpcPeer {
       const timer = Number.isFinite(timeoutMs)
         ? setTimeout(() => {
           this.pending.delete(id);
-          reject(new Error(`${this.label} rpc timed out: ${method}`));
+          const error = new Error(`${this.label} rpc timed out: ${method}`);
+          error.rpcTimeout = true;
+          error.method = method;
+          reject(error);
         }, timeoutMs)
         : null;
       timer?.unref();
@@ -133,7 +139,7 @@ export class JsonRpcPeer {
 
   // A chunk of the process's stdout, as a string or a Buffer.
   read(chunk) {
-    if (this.framing === 'ndjson') this._readLines(String(chunk));
+    if (this.framing === 'ndjson') this._readLines(chunk);
     else this._readFramed(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, 'utf8'));
   }
 
@@ -144,7 +150,7 @@ export class JsonRpcPeer {
   }
 
   _readLines(chunk) {
-    this.text += chunk;
+    this.text += Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : String(chunk);
     let index;
     while ((index = this.text.indexOf('\n')) >= 0) {
       const line = this.text.slice(0, index);

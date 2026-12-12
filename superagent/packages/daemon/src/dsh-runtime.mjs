@@ -140,32 +140,6 @@ export function parseDshVersion(value) {
   });
 }
 
-function compareIdentifiers(left, right) {
-  if (left === right) return 0;
-  if (typeof left === 'number' && typeof right === 'string') return -1;
-  if (typeof left === 'string' && typeof right === 'number') return 1;
-  return left < right ? -1 : 1;
-}
-
-export function compareDshVersions(left, right) {
-  const a = typeof left === 'string' ? parseDshVersion(left) : left;
-  const b = typeof right === 'string' ? parseDshVersion(right) : right;
-  for (const field of ['major', 'minor', 'patch']) {
-    if (a[field] !== b[field]) return a[field] < b[field] ? -1 : 1;
-  }
-  if (a.prerelease.length === 0 || b.prerelease.length === 0) {
-    if (a.prerelease.length === b.prerelease.length) return 0;
-    return a.prerelease.length === 0 ? 1 : -1;
-  }
-  for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index += 1) {
-    if (a.prerelease[index] === undefined) return -1;
-    if (b.prerelease[index] === undefined) return 1;
-    const comparison = compareIdentifiers(a.prerelease[index], b.prerelease[index]);
-    if (comparison) return comparison;
-  }
-  return 0;
-}
-
 export function assertSupportedDshVersion(value) {
   const version = parseDshVersion(value);
   if (!DSH_SUPPORTED.includes(version.raw)) {
@@ -189,6 +163,23 @@ export function parseDshModel(value) {
   const model = slash < 0 ? raw : raw.slice(slash + 1);
   if (!provider || !model) throw new Error(`invalid DSH model: ${raw}; expected provider/model`);
   return { provider, model };
+}
+
+/**
+ * The `session/model/select` params for one turn: an explicit route with an
+ * optional effort, or only an effort over the process's own default route.
+ * @param options.model - `provider/model`; empty asks for the process default.
+ * @param options.effort - a DSH effort name; empty leaves the route's own.
+ * @param fallback - the handshake's `{ provider, model }` default route.
+ * @returns the request params, or null when there is nothing to apply.
+ */
+export function dshModelSelection({ model = '', effort = '' } = {}, fallback = null) {
+  if (model) return { ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) };
+  if (!effort || !fallback?.model) return null;
+  const route = fallback.provider
+    ? { provider: fallback.provider, model: fallback.model }
+    : parseDshModel(fallback.model);
+  return { ...route, reasoningEffort: effort };
 }
 
 export function prepareDshEnvironment(dataDir, { dshHomeMode = 'isolated', homeDir } = {}) {

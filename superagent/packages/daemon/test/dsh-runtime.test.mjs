@@ -12,7 +12,7 @@ import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_DEFAULT_MODEL,
   DSH_EFFORTS, DSH_LEGACY_PROFILE, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
-  buildDshPatch, compareDshVersions, dshCommand, dshLaunchArgs, dshProfilePatchHash, dshProfilePatchPath,
+  buildDshPatch, dshCommand, dshLaunchArgs, dshProfilePatchHash, dshProfilePatchPath,
   dshVersionText, escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
   writeDshPatch,
 } from '../src/dsh-runtime.mjs';
@@ -27,9 +27,6 @@ function temp(t) {
 test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
   // The native composition exists from 0.3.0-alpha.1 on; that one line only.
   assert.equal(assertSupportedDshVersion(' 0.3.0-alpha.1\n'), '0.3.0-alpha.1');
-  assert.ok(compareDshVersions('0.3.0-alpha.1', '0.3.0-alpha.0') > 0);
-  assert.ok(compareDshVersions('0.3.0-alpha.1', '0.3.0') < 0);
-  assert.ok(compareDshVersions('0.3.0-alpha.10', '0.3.0-alpha.2') > 0);
   assert.deepEqual(parseDshVersion('0.3.0-alpha.1').prerelease, ['alpha', 1]);
   // The 0.2.x host profile is gone; a bare 0.3.0 and a newer prerelease are both refused.
   for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.2', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '', 'v0.3.0', '0.3', '0.3.0-alpha.01', '1.0.0', '0.3.0-alpha..1']) {

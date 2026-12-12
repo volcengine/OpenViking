@@ -16,7 +16,7 @@ import { createLogger } from '../src/logger.mjs';
 import { PersonalAgentDaemon } from '../src/daemon.mjs';
 import { buildDshOverlay, dshOverlayPath } from '../src/dsh-profile.mjs';
 import { dshAgentsHomePath, dshHomePath } from '../src/dsh-config.mjs';
-import { LazyDshLeaseTransport } from '../src/runtime-factory.mjs';
+import { DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
 
 function fixture() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-wiring-'));
@@ -84,7 +84,7 @@ describe('the daemon owns one native DSH process', { concurrency: false }, () =>
       },
       onConnectionLost() { return () => {}; },
     };
-    const transport = new LazyDshLeaseTransport(client, async () => {
+    const transport = new DshLeaseTransport(client, async () => {
       calls.push('ready');
       client.running = true;
       return client;

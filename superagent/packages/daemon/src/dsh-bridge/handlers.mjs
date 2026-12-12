@@ -2,13 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { DSH_SESSION_SERVICE } from '../dsh-profile.mjs';
+import { DSH_SETTINGS_NS } from '../dsh-settings.mjs';
 
 export const BRIDGE_ID = 'superagent-dsh-bridge';
 export const BRIDGE_VERSION = 2;
-
-// The only settings namespace OpenViking SuperAgent may write. The models page owns the same
-// namespace, so a narrower bridge surface keeps both on one document.
-const SETTINGS_NS = 'llm-pi-ai';
 
 // One provider query may hit the network, so one hung route must not hold the list.
 const MODELS_ROUTE_TIMEOUT_MS = 10_000;
@@ -144,7 +141,7 @@ function credentialRefs(settings) {
   const refs = new Map();
   if (!settings) return refs;
   try {
-    const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === SETTINGS_NS);
+    const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === DSH_SETTINGS_NS);
     const providers = descriptor?.value?.providers;
     if (!providers || typeof providers !== 'object') return refs;
     for (const [route, profile] of Object.entries(providers)) {
@@ -280,15 +277,15 @@ export function createBridgeHandlers({
       return { provider, model, reasoningEffort: effort ?? null };
     },
     'superagent/settings/describe'(params) {
-      const ns = text(params.ns) || SETTINGS_NS;
-      if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+      const ns = text(params.ns) || DSH_SETTINGS_NS;
+      if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
       const settings = requireService(ctx, 'settings');
       const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === ns);
       return { ns, descriptor: descriptor ?? null };
     },
     async 'superagent/settings/mutate'(params) {
-      const ns = text(params.ns) || SETTINGS_NS;
-      if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+      const ns = text(params.ns) || DSH_SETTINGS_NS;
+      if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
       if (!Array.isArray(params.ops) || params.ops.length === 0) {
         throw invalid('ops must be a non-empty array');
       }

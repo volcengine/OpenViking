@@ -14,8 +14,8 @@ import fs from 'node:fs';
 import { parse as parseYaml } from 'yaml';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
+import { DSH_SETTINGS_NS, dshSettingsRequest } from './dsh-settings.mjs';
 
-const DSH_SETTINGS_NS = 'llm-pi-ai';
 // R6's command; the daemon only names it in a hint or an error.
 export const DSH_SETTINGS_MIGRATE_COMMAND = 'ovsa dsh model migrate';
 
@@ -91,8 +91,14 @@ export async function migrateDshSettings({ client, config, logger = null }) {
   return { status: 'migrated', routes: legacy.routes, wrote: legacy.routes, missing: [], legacyPath: legacy.path };
 }
 
+// One settings bridge call on the client the caller has open.
+function bridge(client, name, args) {
+  const { method, params } = dshSettingsRequest(name, args);
+  return client.request(method, params);
+}
+
 async function describeRoutes(client) {
-  const answer = await client.request('superagent/settings/describe', { ns: DSH_SETTINGS_NS });
+  const answer = await bridge(client, 'describe');
   const descriptor = answer?.descriptor ?? answer;
   if (!descriptor || typeof descriptor !== 'object') {
     throw new DshSettingsError('DSH settings service returned no llm-pi-ai descriptor');
@@ -105,9 +111,7 @@ async function describeRoutes(client) {
 async function mutateWithRetry(client, ops, revision) {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      await client.request('superagent/settings/mutate', {
-        ns: DSH_SETTINGS_NS, ops, ...(Number.isSafeInteger(revision) ? { expectedRevision: revision } : {}),
-      });
+      await bridge(client, 'mutate', { ops, expectedRevision: revision });
       return;
     } catch (error) {
       if (attempt > 0 || error?.data?.code !== 'SETTINGS_CONFLICT') throw error;
@@ -125,7 +129,7 @@ async function verifyRoutes(client, routes) {
   }
   let catalogue;
   try {
-    catalogue = await client.request('superagent/llm/models', {});
+    catalogue = await bridge(client, 'models');
   } catch (error) {
     throw migrationRefused(routes, `the model catalogue could not be read (${error.message})`);
   }
