@@ -327,6 +327,43 @@ describe('DshWorkerPool', () => {
       'another task scope is untouched');
   });
 
+  it('a later failed turn clears the session an earlier turn published', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    let failing = false;
+    const client = fakeClient({
+      prompt: (lease) => {
+        if (failing) {
+          lease.emit({ type: 'turn/end', data: { reason: { kind: 'error',
+            error: { message: 'rate limited', code: 'RATE_LIMIT', status: 429 } } } });
+          return;
+        }
+        lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'done' }] } } });
+        lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
+      },
+    });
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const book = new DshSessionBook({ client, store });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    const first = await pool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(first.error, null);
+    const session = first.nativeSession;
+    assert.equal(book.taskSession('t1').sessionId, session);
+    failing = true;
+    const second = task({ native_session: session, turns: 2 });
+    cachePolicy(second);
+    const failed = await pool.start({ task: second, prompt: 'two', authority: 'tok-2', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(failed.error, 'rate limited');
+    assert.equal(book.taskSession('t1').sessionId, null,
+      'the failed turn drops the session the earlier turn published');
+    assert.equal(client.leases[0].releases, 1);
+  });
+
   it('resumes the ledger session even when the task row still names another', async (t) => {
     const { config, task, cachePolicy } = setup(t);
     const client = fakeClient();
