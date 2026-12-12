@@ -120,11 +120,11 @@ export class DshLeaseTransport {
     }
   }
 
-  write(text) {
+  write(text, timeoutMs) {
     if (this.state !== 'running' && this.state !== 'starting') {
       throw new Error('dsh lease transport is not connected');
     }
-    this.inner.write(text);
+    this.inner.write(text, timeoutMs);
   }
 
   // The owner cannot use what this session sends: seal it and report the exit,

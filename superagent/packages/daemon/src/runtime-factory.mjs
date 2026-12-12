@@ -55,7 +55,7 @@ export class LazyDshLeaseTransport {
     }
   }
 
-  write(text) { return this.inner.write(text); }
+  write(text, timeoutMs) { return this.inner.write(text, timeoutMs); }
 
   async stop() {
     this.stopped = true;

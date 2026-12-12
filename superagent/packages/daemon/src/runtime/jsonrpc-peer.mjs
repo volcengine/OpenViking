@@ -17,10 +17,11 @@ const MAX_HEADER_BYTES = 8_192;
 // the process is attached and closes it when the process is gone, so a reply
 // can never be matched to a request made to another process.
 //
-// `write(text)` puts one encoded frame on the process's stdin and throws when
-// it cannot. `trace(dir, frame)` is told of every frame sent ('out', once
-// written) and received ('in', before it is parsed) as its JSON text, without
-// the framing. Both come from the `io` the engine gives a driver's `attach`,
+// `write(text, timeoutMs)` puts one encoded frame on the process's stdin and
+// throws when it cannot; `timeoutMs` is the deadline the caller asked for, so a
+// transport that reissues the frame (a shared client) can keep it.
+// `trace(dir, frame)` is told of every frame sent ('out', once written) and
+// received ('in', before it is parsed) as its JSON text, without the framing. Both come from the `io` the engine gives a driver's `attach`,
 // which the driver passes on whole (`...io`), so no driver can leave a frame
 // out of the trace (engine.mjs, OV_SUPERAGENT_RUNTIME_TRACE). `framing` is how a message is delimited on the pipe: 'ndjson'
 // (one JSON object per line: ACP, Factory stream-jsonrpc) or 'content-length'
@@ -67,11 +68,11 @@ export class JsonRpcPeer {
     this.closed = false;
   }
 
-  _send(frame, kind) {
+  _send(frame, kind, timeoutMs) {
     const body = JSON.stringify(this.envelope({ jsonrpc: '2.0', ...frame }, kind));
     this.write(this.framing === 'ndjson'
       ? `${body}\n`
-      : `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`);
+      : `Content-Length: ${Buffer.byteLength(body, 'utf8')}\r\n\r\n${body}`, timeoutMs);
     this.trace('out', body);
   }
 
@@ -97,7 +98,7 @@ export class JsonRpcPeer {
       timer?.unref();
       this.pending.set(id, { resolve, reject, timer });
       try {
-        this._send({ id, method, ...(params !== undefined ? { params } : {}) }, 'request');
+        this._send({ id, method, ...(params !== undefined ? { params } : {}) }, 'request', timeoutMs);
       } catch (error) {
         clearTimeout(timer);
         this.pending.delete(id);

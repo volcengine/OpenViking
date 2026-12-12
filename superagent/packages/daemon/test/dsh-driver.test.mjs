@@ -38,9 +38,9 @@ function fakeClient(options = {}) {
       leases.push(lease);
       return lease;
     },
-    request(method, params) { return client.answer(method, params); },
-    answer(method, params) {
-      calls.push({ method, params });
+    request(method, params, timeoutMs) { return client.answer(method, params, timeoutMs); },
+    answer(method, params, timeoutMs) {
+      calls.push({ method, params, timeoutMs });
       const override = options.answer?.(method, params);
       if (override?.pending) {
         return new Promise(resolve => waits.push(() => resolve(override.result ?? {})));
@@ -91,7 +91,9 @@ class FakeLease {
     return { sessionId };
   }
 
-  request(method, params) { return this.client.request(method, params); }
+  request(method, params = {}, timeoutMs = this.client.timeouts.controlTimeoutMs) {
+    return this.client.request(method, params, timeoutMs);
+  }
 
   onNotification(fn) { this.notifications.add(fn); return () => { this.notifications.delete(fn); }; }
 
@@ -128,7 +130,8 @@ async function fixture(t, options = {}) {
   const params = { model: 'test/model', effort: 'high', systemPrompt: 'POLICY', authorityToken: 'task-token' };
   const requests = [];
   await driver.preflight();
-  driver.attach({ write: text => transport.write(text), trace: () => {} });
+  // The engine forwards the caller's deadline through the transport.
+  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: () => {} });
   const start = transport.start(
     () => driver.launch({ dir: null, resume: options.resume, ...params }),
     async () => {
@@ -373,6 +376,20 @@ test('oversized input is refused before writing any SDK frame', async t => {
   const result = f.seen.find(([name]) => name === 'end')[1];
   assert.equal(result.refused, true);
   assert.match(result.error.message, /frame limit/);
+});
+
+test('a wait the driver leaves unbounded keeps its deadline through the lease transport', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('hello', f.turn());
+  assert.equal(f.calls('session/steer').length, 1);
+  await f.acknowledge(0);
+  // `session/wait` answers when the whole agent tree is idle, so the driver
+  // asks for no deadline; the lease transport must not impose its own control
+  // timeout on it, or a long model step is read as a lost connection.
+  const wait = f.calls('session/wait').at(-1);
+  assert.equal(wait.timeoutMs, Infinity);
+  // Every other request keeps the engine's finite control timeout.
+  assert.equal(f.calls('session/steer')[0].timeoutMs, 100);
 });
 
 test('the lease transport seals the session on kill and reports one exit', async t => {

@@ -577,16 +577,16 @@ export class SessionLeaseTransport {
    * through the lease and its answer comes back on `onStdout`; a notification
    * is sent without an answer.
    */
-  write(text) {
+  write(text, timeoutMs) {
     if (!this.lease || this.lease.state !== 'open') throw new Error('dsh lease transport is not open');
     let frame;
     try { frame = JSON.parse(text); } catch { throw new Error('dsh lease transport received a malformed frame'); }
     if (!frame || typeof frame.method !== 'string') return;
     if (frame.id === undefined) {
-      this.lease.request(frame.method, frame.params ?? {}).catch(() => {});
+      this.lease.request(frame.method, frame.params ?? {}, timeoutMs).catch(() => {});
       return;
     }
-    this.lease.request(frame.method, frame.params ?? {})
+    this.lease.request(frame.method, frame.params ?? {}, timeoutMs)
       .then(result => this._emit({ jsonrpc: '2.0', id: frame.id, result: result === undefined ? null : result }))
       .catch(error => this._emit({
         jsonrpc: '2.0', id: frame.id,
