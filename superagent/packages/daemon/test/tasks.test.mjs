@@ -991,6 +991,18 @@ describe('TaskManager', () => {
       'the ledger names the session to resume; the turn result only records what ran');
   });
 
+  it('treats an empty dsh ledger row as no session, even after a successful turn', async (t) => {
+    const book = {
+      taskSession: (id) => (id === 't1' ? { sessionId: null } : null),
+    };
+    const { tasks, executor } = setup(t, { sessionBook: book });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    executor.turns[0].finish({ text: 'a', nativeSession: 'turn-result' });
+    await settle();
+    assert.equal(tasks.get('t1').native_session, null,
+      'an existing row with no session is authoritative over the turn result');
+  });
+
   it('retires the dsh ledger row when the task moves to another runtime', (t) => {
     const forgotten = [];
     const { tasks } = setup(t, { sessionBook: { forgetTask: (id) => forgotten.push(id) } });
