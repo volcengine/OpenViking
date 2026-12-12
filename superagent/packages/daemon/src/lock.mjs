@@ -316,6 +316,7 @@ function withReclaimMutex(lockPath, { mutexStaleMs = DEFAULT_MUTEX_STALE_MS, now
 // release ran only at the end of a graceful shutdown, so a start that failed
 // after taking the lock left the file behind for the next one to trip over.
 const heldLocks = new Set();
+let exitHookInstalled = false;
 const releaseHeldLocks = () => {
   for (const lock of heldLocks) {
     try { lock.release(); } catch {}
@@ -413,7 +414,10 @@ export class InstanceLock {
         this.record = record;
         this.held = true;
         heldLocks.add(this);
-        if (heldLocks.size === 1) process.once('exit', releaseHeldLocks);
+        if (!exitHookInstalled) {
+          exitHookInstalled = true;
+          process.once('exit', releaseHeldLocks);
+        }
         return decision;
       } catch (error) {
         if (error.code !== 'EEXIST') throw error;
