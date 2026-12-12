@@ -155,6 +155,16 @@ export class DshSessionBook {
   }
 
   /**
+   * Undo a claim whose lease never ran. Only the row this claim created is
+   * deleted: a pre-ledger task keeps its projection as the resume target, and
+   * a row an earlier claim owns is left for its own lifecycle.
+   */
+  releaseTaskClaim(claim) {
+    if (!claim?.created) return false;
+    return this.store?.deleteOwnedScopedSession?.({ scopeKey: claim.scopeKey, owner: claim.owner }) ?? false;
+  }
+
+  /**
    * Retire a task scope wholesale, e.g. when the task moves to another
    * runtime: its dsh session must not be resumed if it ever comes back.
    */

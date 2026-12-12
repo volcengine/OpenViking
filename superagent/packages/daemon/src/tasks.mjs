@@ -1001,7 +1001,10 @@ export class TaskManager {
     // What task_create asked for stays with the task, applied where it can be.
     const settings = this.settingsFor(to, task);
     if (task.turns > 0) {
-      const session = task.last_session ?? task.native_session ?? null;
+      // The ledger is authoritative for a dsh task; the projection can still be
+      // empty after a crash between its publish and settleInputs.
+      const ledgerSession = from === 'dsh' ? this.sessionBook?.taskSession?.(task.id)?.sessionId ?? null : null;
+      const session = ledgerSession ?? task.last_session ?? task.native_session ?? null;
       let transcript = null;
       try { transcript = session ? this.executor.transcriptFile?.(from, task.id, session) ?? null : null; } catch { transcript = null; }
       this.db.prepare(`INSERT INTO task_handovers(task_id, round, turn, from_runtime, from_model, from_session, transcript, to_runtime,

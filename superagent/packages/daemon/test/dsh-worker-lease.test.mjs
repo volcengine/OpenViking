@@ -40,6 +40,7 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
     lostHandlers: new Set(),
     failOpen: null,
     failResume: null,
+    failAuthority: null,
     prompt: prompt ?? ((lease) => {
       lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'finished' }] },
         usage: { inputTokens: 10, cacheReadTokens: 4, outputTokens: 2, reasoningTokens: 1 } } });
@@ -71,6 +72,7 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
           return { sessionId };
         },
         async setAuthority(authority) {
+          if (client.failAuthority) throw client.failAuthority;
           if (lease.authority === authority) return { authority };
           lease.calls.push({ method: 'ovsa/session/authority', params: { authority } });
           lease.authorityUpdates.push(authority);
@@ -443,6 +445,57 @@ describe('DshWorkerPool', () => {
     assert.equal(retried.nativeSession, session, 'the next turn resumes the checkpoint it kept');
   });
 
+  it('does not shadow a pre-ledger task\'s checkpoint when its first lease never runs', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const client = fakeClient();
+    client.failResume = new Error('dsh is temporarily unavailable');
+    const book = new DshSessionBook({ client, store });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+    const pre = task({ native_session: 'pre-ledger-session', turns: 2 });
+    cachePolicy(pre);
+    const failed = await pool.start({ task: pre, prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.match(failed.error, /temporarily unavailable/);
+    assert.equal(book.taskSession('t1'), null,
+      'a row the failed claim created must not become the authoritative empty session');
+
+    client.failResume = null;
+    const retried = await pool.start({ task: task({ native_session: 'pre-ledger-session', turns: 3 }), prompt: 'two',
+      authority: 'tok-2', policy: 'P', model: null, effort: null }).done;
+    assert.equal(retried.error, null);
+    assert.equal(retried.nativeSession, 'pre-ledger-session',
+      'the projection stays the resume target until a turn really runs');
+    assert.equal(book.taskSession('t1').sessionId, 'pre-ledger-session');
+  });
+
+  it('releases the empty row a pre-ledger claim created when setAuthority fails', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const client = fakeClient();
+    client.failAuthority = new Error('authority endpoint unavailable');
+    const book = new DshSessionBook({ client, store });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+    const pre = task({ native_session: 'pre-ledger-session', turns: 2 });
+    cachePolicy(pre);
+    const failed = await pool.start({ task: pre, prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.match(failed.error, /authority endpoint unavailable/);
+    assert.equal(book.taskSession('t1'), null);
+
+    client.failAuthority = null;
+    const retried = await pool.start({ task: task({ native_session: 'pre-ledger-session', turns: 3 }), prompt: 'two',
+      authority: 'tok-2', policy: 'P', model: null, effort: null }).done;
+    assert.equal(retried.error, null);
+    assert.equal(retried.nativeSession, 'pre-ledger-session');
+  });
+
   it('restores a recorded session instead of opening one', async (t) => {
     const { config, task, cachePolicy } = setup(t);
     const client = fakeClient();
@@ -740,6 +793,27 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.equal(result.error, null);
     assert.equal(result.truncated, true, 'the executor does not drop the field the task report reads');
     assert.equal(result.text, 'cut');
+  });
+
+  it('fences a changed worker policy on the ledger session while the projection is empty', async (t) => {
+    const { config, task } = setup(t);
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const client = fakeClient();
+    const book = new DshSessionBook({ client, store });
+    const claim = book.claimTask('t1', 'attempt-old');
+    book.publishTask(claim, { sessionId: 'ledger-session' });
+    const policyFile = path.join(config.dataDir, 'workers', 't1', 'worker-policy.md');
+    fs.mkdirSync(path.dirname(policyFile), { recursive: true });
+    fs.writeFileSync(policyFile, 'OLD POLICY');
+    const executor = new WorkerExecutor({ config, dshClient: client, sessionBook: book });
+    t.after(() => executor.close());
+    const result = await executor.start({ task: task({ native_session: null, turns: 2 }), prompt: 'work',
+      authority: 'tok' }).done;
+    assert.equal(result.sessionLost, true);
+    assert.match(result.error, /policy changed/);
+    assert.equal(client.leases.length, 0, 'a session with a changed policy is not resumed');
   });
 
   it('retries a turn the scheduler admits while the shared client is down', async (t) => {
