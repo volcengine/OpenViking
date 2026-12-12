@@ -90,6 +90,10 @@ def is_index_source_uri(uri: str, *, is_directory: bool) -> bool:
         return False
     if not parts or parts[0] in NON_INDEX_SCOPES or is_session_uri(uri):
         return False
+    # The bare agent root is not a valid reindex target, so its level=0/1
+    # records can never be created. Its children remain indexable.
+    if parts == ["agent"]:
+        return False
     if (not is_directory and parts[-1].startswith(".")) or is_skill_history_uri(uri):
         return False
     if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
