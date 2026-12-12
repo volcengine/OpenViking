@@ -231,6 +231,14 @@ export function createBridgeHandlers({
       if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
       return sessions.bind(params);
     },
+    // A reused session keeps the MCP closure its creation decorated, but the
+    // authority token is per turn; this is how the daemon hands the live
+    // session the token the current turn's tool calls must carry.
+    'ovsa/session/authority'(params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
+      return sessions.setAuthority(params);
+    },
     'ovsa/session/release'(params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
       const sessionId = text(params.sessionId);

@@ -11,6 +11,11 @@
 // one session alone owns: the policy section, the per-session MCP closure, the
 // execution guard, skills, and the permission preset.
 //
+// A turn's authority token is minted by the daemon and revoked when that turn
+// ends. A session reused by a later turn keeps the MCP closure its creation
+// decorated, so the daemon refreshes the closed-over endpoint through
+// `ovsa/session/authority` before the turn's first request.
+//
 // Deleted with the private host path (SPEC §5.6): `register()`, `tools.restrict`,
 // the private `{channel, frame}` framer, bind/release envelopes, request
 // dispatch, `open()/creating`, `wait()`, failure tracking, event forwarding,
@@ -84,6 +89,9 @@ export async function apply(ctx) {
    * @property {AbortController} abort
    * @property {RouterToolBudget|null} budget - router work budget, one per session.
    * @property {object|null} agent - root agent, once the native server announced it.
+   * @property {string} authority - the token of the turn this session is working for.
+   * @property {{socketPath: string, authority: string, client: string}} endpoint -
+   *   the MCP endpoint every closure of this bind shares; its authority is updated in place.
    */
   /** @type {Map<string, BindRecord>} */
   const binds = new Map();
@@ -108,8 +116,31 @@ export async function apply(ctx) {
       abort: new AbortController(),
       budget: spec.role === 'router' ? new RouterToolBudget(ROUTER_WORK_TOOL_BUDGET) : null,
       agent: null,
+      authority: spec.authority,
+      endpoint: { socketPath: spec.socketPath, authority: spec.authority, client: 'ovsa' },
     });
     return { sessionId, role: spec.role };
+  }
+
+  /**
+   * Point a live session at the authority token of its current turn. The
+   * endpoint object is shared by every closure of the bind, so updating it here
+   * reaches the MCP tools registered when the session was created (and the
+   * read-only closures of its subagents) before the next tool call.
+   * @param {{sessionId: string, authority: string}} params - the wire params.
+   * @returns {{sessionId: string, authority: 'current'}}
+   */
+  function setAuthority(params) {
+    const sessionId = typeof params?.sessionId === 'string' ? params.sessionId.trim() : '';
+    if (!sessionId) throw new Error('ovsa/session/authority requires a non-empty sessionId');
+    const rec = binds.get(sessionId);
+    if (!rec) throw new Error(`OVSA session ${sessionId} is not bound`);
+    if (rec.closed) throw new Error(`OVSA session ${sessionId} is sealed`);
+    const authority = typeof params?.authority === 'string' ? params.authority.trim() : '';
+    if (!authority) throw new Error('ovsa/session/authority requires a non-empty authority');
+    rec.authority = authority;
+    rec.endpoint.authority = authority;
+    return { sessionId, authority: 'current' };
   }
 
   /**
@@ -161,15 +192,15 @@ export async function apply(ctx) {
   }
 
   /**
-   * Register the session-local MCP closure. The endpoint (socket + authority)
-   * is captured here and never inherited from the host environment.
+   * Register the session-local MCP closure on the bind's endpoint: its socket
+   * is fixed and its authority moves with each turn. Neither is inherited from
+   * the host environment.
    * @param {object} agent - the live agent.
    * @param {BindRecord} rec - the bind that owns it.
    * @param {boolean} readOnly - a subagent keeps the closure read-only.
    */
   async function registerMcpClosure(agent, rec, readOnly) {
-    const endpoint = { socketPath: rec.spec.socketPath, authority: rec.spec.authority, client: 'ovsa' };
-    const handle = createMcpHandler(endpoint, { readOnly });
+    const handle = createMcpHandler(rec.endpoint, { readOnly });
     const { result: { tools } } = await handle(
       { jsonrpc: '2.0', id: 1, method: 'tools/list' },
       { signal: AbortSignal.any([rec.abort.signal, AbortSignal.timeout(MCP_LIST_TIMEOUT_MS)]) },
@@ -271,6 +302,7 @@ export async function apply(ctx) {
 
   ctx.provide(DSH_SESSION_SERVICE, {
     bind,
+    setAuthority,
     release,
     get: sessionId => binds.get(sessionId),
     get size() { return binds.size; },

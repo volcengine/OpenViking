@@ -34,7 +34,7 @@ ovsa dsh model --instance <实例>
 
 ## 会话、回收与 Worker
 
-每个实例最多一个 DSH 进程（`dsh --profile sdk-preset --patch <dataDir>/dsh/run/ovsa-overlay.json`），router 和 worker 都在这个进程里开会话，`ovsa-router` 和 `ovsa-worker` 两个 preset 由 overlay 声明。建会话和 resume 之前先 `ovsa/session/bind`，插件据此决定角色；会话 id 由 daemon 指定，resume 时 preset 从会话日志里恢复。
+每个实例最多一个 DSH 进程（`dsh --profile sdk-preset --patch <dataDir>/dsh/run/ovsa-overlay.json`），router 和 worker 都在这个进程里开会话，`ovsa-router` 和 `ovsa-worker` 两个 preset 由 overlay 声明。建会话和 resume 之前先 `ovsa/session/bind`，插件据此决定角色；会话 id 由 daemon 指定，resume 时 preset 从会话日志里恢复。worker 的会话会被后续轮次复用，但 authority token 只在一轮内有效：daemon 在每轮 `session/prompt` 前用 `ovsa/session/authority` 把会话里 MCP 闭包的 token 换成该轮新 token，避免第二轮起工具调用带着已作废的旧 token。
 
 DSH 的 release 只能封存：会话被 `tools.guard` 拒绝、子会话排空，但仍留在进程的表里，同进程也不能 resume。所以没有存活会话、且封存数达到阈值（默认 64）时，daemon 在空闲边界换一个新进程，正在跑的轮次不被打断。
 

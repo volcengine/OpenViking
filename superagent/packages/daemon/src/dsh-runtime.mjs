@@ -79,11 +79,12 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 export const DSH_BRIDGE_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_VERSION = 2;
 export const DSH_SESSION_BIND_METHOD = 'ovsa/session/bind';
+export const DSH_SESSION_AUTHORITY_METHOD = 'ovsa/session/authority';
 export const DSH_SESSION_RELEASE_METHOD = 'ovsa/session/release';
 export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  DSH_SESSION_BIND_METHOD, DSH_SESSION_RELEASE_METHOD,
+  DSH_SESSION_BIND_METHOD, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_RELEASE_METHOD,
 ]);
 export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   ...DSH_BRIDGE_DAEMON_METHODS,
@@ -356,4 +357,3 @@ export function writeDshPatch({
   fs.renameSync(temporary, patchPath);
   return patchPath;
 }
-

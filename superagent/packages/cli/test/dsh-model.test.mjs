@@ -39,7 +39,7 @@ const mode = process.env.FAKE_DSH_MODE || 'normal';
 const METHODS = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
@@ -1526,7 +1526,7 @@ test('the usage text warns that an interrupted import can leave an orphan creden
 const CLIENT_BRIDGE = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];

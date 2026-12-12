@@ -47,8 +47,10 @@ function fakeClient({ prompt = null, wait = null } = {}) {
       const lease = {
         spec,
         sessionId: randomUUID(),
+        authority: spec.authority,
         state: 'new',
         calls: [],
+        authorityUpdates: [],
         notifications: new Set(),
         releases: 0,
         failOpen: () => client.failOpen,
@@ -63,6 +65,13 @@ function fakeClient({ prompt = null, wait = null } = {}) {
           if (client.failResume) { lease.state = 'failed'; throw client.failResume; }
           lease.state = 'open';
           return { sessionId };
+        },
+        async setAuthority(authority) {
+          if (lease.authority === authority) return { authority };
+          lease.calls.push({ method: 'ovsa/session/authority', params: { authority } });
+          lease.authorityUpdates.push(authority);
+          lease.authority = authority;
+          return { authority };
         },
         request(method, params) {
           lease.calls.push({ method, params });
@@ -198,10 +207,18 @@ describe('DshWorkerPool', () => {
     const session = first.nativeSession;
     cachePolicy(task());
     const second = await pool.start({ task: task({ native_session: session, turns: 2 }), prompt: 'two',
-      authority: 'tok', policy: 'P', model: null, effort: null }).done;
+      authority: 'tok-2', policy: 'P', model: null, effort: null }).done;
     assert.equal(second.error, null);
     assert.equal(client.leases.length, 1);
     assert.equal(calls(client.leases[0], 'session/prompt').length, 2);
+    // The session keeps its MCP closure, so its authority must move to this
+    // turn's token before the prompt, not stay on the revoked one.
+    assert.deepEqual(client.leases[0].authorityUpdates, ['tok-2']);
+    assert.equal(client.leases[0].authority, 'tok-2');
+    const methods = client.leases[0].calls.map((call) => call.method);
+    assert.ok(methods.lastIndexOf('ovsa/session/authority') > methods.indexOf('session/wait'),
+      'authority moves after the first turn and before the second prompt');
+    assert.ok(methods.lastIndexOf('ovsa/session/authority') < methods.lastIndexOf('session/prompt'));
     assert.equal(client.leases[0].releases, 0);
     assert.equal(second.nativeSession, session);
   });

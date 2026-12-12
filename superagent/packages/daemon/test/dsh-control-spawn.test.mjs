@@ -31,7 +31,7 @@ const BRIDGE_PEER = `
 let buffer = '';
 const METHODS = ['session/steer', 'session/cancel', 'superagent/llm/models',
   'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset'];
 process.stdin.on('data', (chunk) => {
