@@ -7,11 +7,17 @@ import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 
 const quietLogger = { debug() {}, info() {}, warn() {}, error() {} };
 
-// A peer writing into an array, as a process's stdin would receive it.
+// A peer writing into an array, as a process's stdin would receive it. Each
+// write keeps the deadline the request asked for, which a transport reissuing
+// the frame (a shared client) has to honour.
 function newPeer(options = {}) {
   const writes = [];
-  const peer = new JsonRpcPeer({ write: (text) => writes.push(text), label: 'thing', logger: quietLogger, ...options });
-  return { peer, writes };
+  const deadlines = [];
+  const peer = new JsonRpcPeer({
+    write: (text, timeoutMs) => { writes.push(text); deadlines.push(timeoutMs); },
+    label: 'thing', logger: quietLogger, ...options,
+  });
+  return { peer, writes, deadlines };
 }
 
 const framed = (message) => {
@@ -44,6 +50,18 @@ describe('JsonRpcPeer', () => {
       { jsonrpc: '2.0', id: 9, result: { fine: true } },
       { jsonrpc: '2.0', method: 'bye', params: { n: 2 } },
     ]);
+  });
+
+  it('hands every write the deadline its caller asked for, so a transport can keep it', async () => {
+    const { peer, deadlines } = newPeer({ idPrefix: 't' });
+    // A prompt answers when its turn ends: no deadline at all.
+    void peer.request('slow', {}, Infinity).catch(() => {});
+    // A control request keeps its own bound; a notification and an answer have none.
+    void peer.request('control', {}, 25).catch(() => {});
+    peer.notify('note', {});
+    peer.respond('t-9', { result: {} });
+    assert.deepEqual(deadlines, [Infinity, 25, undefined, undefined]);
+    assert.equal(peer.pending.size, 2);
   });
 
   it('reads and writes Content-Length frames, whatever the chunking and with multi-byte text', async () => {

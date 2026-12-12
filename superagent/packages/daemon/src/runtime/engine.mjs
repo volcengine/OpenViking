@@ -412,7 +412,7 @@ export class SessionRuntime {
       this.driver.receive(chunk);
     };
     transport.onExit = (exit) => this._processExited(exit);
-    this.driver.attach({ write: (text) => transport.write(text), trace: this.trace });
+    this.driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace: this.trace });
     let opened;
     try {
       await transport.start(
