@@ -305,24 +305,28 @@ Setup guides for each integration:
 <sub>Connector</sub>
 </td>
 <td align="center" valign="bottom" width="16%">
-<a href="https://docs.openviking.ai/en/agent-integrations/07-langchain-langgraph"><img src="docs/images/integrations/logos/langchain.svg" width="32" height="32" alt=""><br><strong>LangChain</strong></a><br>
-<sub>Tools&nbsp;+&nbsp;store</sub>
+<a href="https://docs.openviking.ai/en/agent-integrations/25-antigravity"><img src="docs/images/integrations/logos/antigravity.svg" width="32" height="32" alt=""><br><strong>Antigravity</strong></a><br>
+<sub>Hooks&nbsp;+&nbsp;MCP</sub>
 </td>
 </tr>
 </tbody>
 </table>
 
-The installer also sets up these coding agents, each with its own guide: [CodeBuddy Code](https://docs.openviking.ai/en/agent-integrations/20-codebuddy), [Qoder CLI](https://docs.openviking.ai/en/agent-integrations/21-qoder), [GitHub Copilot](https://docs.openviking.ai/en/agent-integrations/22-copilot), [ZCode](https://docs.openviking.ai/en/agent-integrations/23-zcode), [Kimi Code](https://docs.openviking.ai/en/agent-integrations/24-kimicode) and [Antigravity](https://docs.openviking.ai/en/agent-integrations/25-antigravity).
+The installer also sets up these coding agents, each with its own guide: [CodeBuddy Code](https://docs.openviking.ai/en/agent-integrations/20-codebuddy), [Qoder CLI](https://docs.openviking.ai/en/agent-integrations/21-qoder), [GitHub Copilot](https://docs.openviking.ai/en/agent-integrations/22-copilot), [ZCode](https://docs.openviking.ai/en/agent-integrations/23-zcode) and [Kimi Code](https://docs.openviking.ai/en/agent-integrations/24-kimicode).
 
 **General integrations**
 
 <table>
 <tr>
-<td align="center" valign="bottom" width="50%">
+<td align="center" valign="top" width="33%">
 <a href="https://docs.openviking.ai/en/agent-integrations/15-agent-plugins"><img src="docs/images/integrations/logos/agent-plugins.svg" width="32" height="32" alt=""><br><strong>Agent&nbsp;Plugins&nbsp;1.0</strong></a>
 </td>
-<td align="center" valign="bottom" width="50%">
+<td align="center" valign="top" width="33%">
 <a href="https://docs.openviking.ai/en/agent-integrations/06-mcp-clients"><img src="docs/images/integrations/logos/mcp.svg" width="32" height="32" alt=""><br><strong>MCP&nbsp;clients</strong></a>
+</td>
+<td align="center" valign="top" width="33%">
+<a href="https://docs.openviking.ai/en/agent-integrations/07-langchain-langgraph"><img src="docs/images/integrations/logos/langchain.svg" width="32" height="32" alt=""><br><strong>LangChain</strong></a><br>
+<sub>Tools&nbsp;+&nbsp;store</sub>
 </td>
 </tr>
 </table>
