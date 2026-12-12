@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from openviking.pyagfs.exceptions import AGFSRefTipError
 from openviking.server.identity import Role
 from openviking.service.compile_service import CompileService
 from openviking.service.compile_store_sqlite import SQLiteCompileStore
@@ -1554,6 +1555,32 @@ async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch
     failing.clear()
     assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert path not in setup.files.files
+
+
+async def test_tombstone_keeps_ref_tip_until_deletable(setup):
+    record = new_record(PARAMS)
+    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
+    task = make_task(setup, compile_name=name, record=record)
+    run = new_run(task)
+    run.update(status="completed", finished_at=100)
+    run["meta"].update(start_snapshot="c" * 40, finish_snapshot="d" * 40)
+    await setup.store.put_run("acme", "alice", name, run)
+    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
+
+    async def refuse_tip(**kwargs):
+        if "d" * 40 in kwargs["commit_ids"]:
+            raise AGFSRefTipError("cannot delete d, tip of refs/heads/main")
+        return {"deleted": []}
+
+    setup.fs.delete_snapshots.side_effect = refuse_tip
+    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    assert json.loads(setup.files.files[path])["oids"] == ["d" * 40]
+
+    setup.fs.delete_snapshots.side_effect = None
+    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["d" * 40]
     assert path not in setup.files.files
 
 

@@ -17,7 +17,11 @@ from collections.abc import AsyncIterator, Mapping
 from typing import Any, Optional, Protocol
 
 from openviking.core.namespace import classify_uri
-from openviking.pyagfs.exceptions import AGFSInvalidOperationError, AGFSNotFoundError
+from openviking.pyagfs.exceptions import (
+    AGFSInvalidOperationError,
+    AGFSNotFoundError,
+    AGFSRefTipError,
+)
 from openviking.server.identity import RequestContext, Role
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -526,6 +530,8 @@ class CompileSnapshotCleanup:
                 except AGFSNotFoundError:
                     # The batch is already gone; nothing left to reclaim.
                     pass
+                except AGFSRefTipError:
+                    pass  # Fall through to per-oid deletes so only the ref tip stays.
                 except Exception as exc:
                     logger.warning(
                         "Compile snapshot tombstone batch retry account=%s user=%s "
@@ -534,9 +540,9 @@ class CompileSnapshotCleanup:
                         user_id,
                         type(exc).__name__,
                     )
-                # A branch/tag tip or a Skill commit can never be removed
-                # through the generic snapshot API. Drop only that oid so one
-                # permanent failure cannot pin the rest of the tombstone.
+                # A Skill commit can never be removed through the generic
+                # snapshot API. Drop only that oid so one permanent failure
+                # cannot pin the rest of the tombstone.
                 for index, oid in enumerate(batch):
                     try:
                         await self._fs.delete_snapshots(
@@ -544,6 +550,17 @@ class CompileSnapshotCleanup:
                         )
                     except AGFSNotFoundError:
                         continue
+                    except AGFSRefTipError as exc:
+                        # A ref tip becomes deletable once a newer commit moves the ref.
+                        logger.info(
+                            "Compile snapshot tombstone deferred oid=%s account=%s "
+                            "user=%s error_type=%s",
+                            oid,
+                            account_id,
+                            user_id,
+                            type(exc).__name__,
+                        )
+                        retry_oids.append(oid)
                     except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
                         logger.info(
                             "Compile snapshot tombstone dropped oid=%s account=%s "
