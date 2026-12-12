@@ -256,7 +256,7 @@ function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 
 // Each runtime: how to build one turn's command, and how to read its result.
 const RUNTIMES = {
   // A DSH task runs as a lease on the daemon's shared client (dshPool);
-  // there is no per-turn private host any more.
+  // one turn never spawns a DSH process of its own.
   dsh: { command: () => { throw new Error('a dsh task requires the daemon DSH client'); }, reader: dshWorkerReader },
   pi: {
     async command({ config, task, prompt, authority, model, effort, policyFile, fork }) {
@@ -476,8 +476,7 @@ export class WorkerExecutor {
   // workers had settings of their own). preferences(task): the owner's and
   // the requester's preferences for the turn's policy (daemon.mjs), or null.
   // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
-  // worker turn is a lease on it, and without it the old per-turn host stands
-  // in until the composition root is switched over.
+  // worker turn is a lease on it.
   constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null }) {
     Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage });
     this.dshWorkerLimit = dshWorkerConcurrency(config);

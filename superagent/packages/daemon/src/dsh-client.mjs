@@ -2,18 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The daemon's DSH connection: one `dsh --profile sdk-preset` process per data
-// directory, many sessions on it.
-//
-// DSH 0.3.0's native SDK server owns session creation and resume, so the daemon
-// no longer needs a private host protocol: it binds a session's role before
-// creating or resuming it, then speaks the SDK's own methods. Two things are
-// still this side's job:
-//
-//   - `ovsa/session/release` seals a session (guard refuses it, descendants
-//     drain, the server keeps it resident); it cannot dispose one, so sealed
-//     sessions accumulate until the process is recycled.
-//   - recycling: with no live lease and enough sealed sessions, the process is
-//     replaced at an idle boundary. A running turn is never interrupted.
+// directory, many sessions on it. The native SDK server creates and resumes
+// sessions, so this side only binds a session's role first and seals it with
+// `ovsa/session/release`. A sealed session stays resident, so the process is
+// recycled at an idle boundary once enough of them accumulate; a running turn
+// is never interrupted.
 
 import { randomUUID } from 'node:crypto';
 import { dshInvocation } from '../../../managed-dsh.cjs';
@@ -24,20 +17,17 @@ import {
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from './dsh-runtime.mjs';
 
-// The SDK frame limit (SPEC §5.1): a session's payload may reach a large model
-// transcript, and a partially read line must be bounded locally as well.
-export const DSH_MAX_FRAME_BYTES = 16_000_000;
-// D3 default: how many sealed sessions may stay resident before the process is
-// replaced. Files and notes never enter the wire, so this is only about the
-// native server's table growing.
-export const DSH_RECYCLE_SEALED_SESSIONS = 64;
+// The SDK frame limit (SPEC §5.1): a transcript may be large, but a partially
+// read line is still bounded locally.
+const DSH_MAX_FRAME_BYTES = 16_000_000;
+// Sealed sessions that may stay resident before the process is recycled (D3).
+const DSH_RECYCLE_SEALED_SESSIONS = 64;
 const STDERR_TAIL_BYTES = 4_000;
 const TERMINATE_GRACE_MS = 2_000;
 
 /**
- * A failure the daemon must treat as "this process is gone", never as a
- * request-level error: every live input is lost and the session must be
- * rebuilt against a new process.
+ * A failure meaning "this process is gone", never a request-level error: every
+ * live input is lost and the session must be rebuilt against a new process.
  */
 export class DshConnectionLostError extends Error {
   constructor(message, options) {
@@ -47,7 +37,7 @@ export class DshConnectionLostError extends Error {
   }
 }
 
-function connectionLost(child, code, signal) {
+function connectionLost(code, signal) {
   return new DshConnectionLostError(`dsh exited (code ${code ?? 'null'}, signal ${signal ?? 'null'})`);
 }
 
@@ -65,17 +55,14 @@ function delay(ms) {
   return new Promise((resolve) => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 }
 
-// One process, shared by every session of this data directory. `start()` is
-// idempotent and `lease()` only answers while it runs; a lost connection ends
-// every lease and is reported once through `onConnectionLost`.
+// One process, shared by every session of this data directory. A lost
+// connection ends every lease and is reported once through `onConnectionLost`.
 export class DshSessionClient {
   /**
-   * @param options.launch - `{ bin, args, cwd, env }` for the process; `args`
-   *   comes from `dshLaunchArgs()`.
-   * @param options.handshake - the `initialize` parameters (cwd, provider,
-   *   model, optional reasoningEffort/maxTokens/approvalRequests).
-   * @param options.timeouts - `{ startTimeoutMs, controlTimeoutMs, releaseTimeoutMs, recycleGraceMs }`.
-   * @param options.recycleSealedSessions - threshold from D3.
+   * @param options.launch - `{ bin, args, cwd, env }` for the process.
+   * @param options.handshake - `initialize` parameters (cwd, provider, model, ...).
+   * @param options.timeouts - per-phase bounds in milliseconds.
+   * @param options.recycleSealedSessions - sealed sessions that trigger a recycle.
    * @param options.spawnChild - injectable spawn for tests.
    */
   constructor({
@@ -127,8 +114,7 @@ export class DshSessionClient {
   stderrTail() { return this.stderrText; }
 
   /**
-   * Register a loss handler: called once when the process goes away without
-   * `stop()` asking it to. A handler must not throw; it fails live turns.
+   * Register a handler for a process that goes away without `stop()` asking.
    * @returns an unsubscribe function.
    */
   onConnectionLost(fn) {
@@ -144,8 +130,7 @@ export class DshSessionClient {
     return () => { this.serverRequestHandler = null; };
   }
 
-  // Lifecycle changes are serialized: a start during a stop waits for it, and
-  // two starts spawn one process.
+  // Lifecycle changes are serialized: two starts spawn one process.
   _serial(run) {
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => {});
@@ -200,7 +185,7 @@ export class DshSessionClient {
     child.stdout.on('data', chunk => this.peer?.read(chunk));
     child.once('error', error => this._lost(error instanceof DshConnectionLostError
       ? error : new DshConnectionLostError(`dsh failed: ${error.message}`, { cause: error })));
-    child.once('exit', (code, signal) => this._lost(connectionLost(child, code, signal)));
+    child.once('exit', (code, signal) => this._lost(connectionLost(code, signal)));
     this.exitPromise = new Promise(resolve => child.once('exit', resolve));
   }
 
@@ -260,8 +245,7 @@ export class DshSessionClient {
 
   _dispatch(frame) {
     if (frame.id !== undefined && frame.method) {
-      // The daemon runs unattended: a permission prompt is a decline, never a
-      // silent grant, and every other server request is refused.
+      // Unattended: a permission prompt is a decline, every other request refused.
       const reply = frame.method === 'approval/request'
         ? { result: { outcome: 'rejected' } }
         : { error: { code: -32601, message: 'Unsupported unattended request' } };
@@ -281,8 +265,7 @@ export class DshSessionClient {
   _lost(error) {
     const child = this.child;
     if (!child) return;
-    // A child that already exited keeps its exit event; tearing down once is
-    // what makes the notification single-shot.
+    // A child that already exited keeps its exit event; this runs once.
     this.child = null;
     this._teardownPeer(error);
     terminateProcessTree(child, 'SIGKILL');
@@ -313,8 +296,7 @@ export class DshSessionClient {
   }
 
   /**
-   * Ask the process to drain, then end its tree. Sessions are gone afterwards,
-   * so every lease is marked lost and the sealed count resets.
+   * Ask the process to drain, then end its tree; every lease is marked lost.
    * @param options.graceMs - budget for `shutdown` to end the process.
    */
   stop({ graceMs = this.timeouts.recycleGraceMs } = {}) {
@@ -380,17 +362,16 @@ export class DshSessionClient {
 }
 
 /**
- * One bound session on a shared client. `open()` creates, `resume()` restores;
- * either way the bind precedes the session call, which is what lets the plugin
- * know the role before the first turn composes.
+ * One bound session on a shared client. `open()` creates and `resume()`
+ * restores; the bind precedes either call, so the plugin knows the role before
+ * the first turn composes.
  */
-export class SessionLease {
+class SessionLease {
   constructor(client, spec, sessionId) {
     this.client = client;
     this.spec = spec;
     this._sessionId = sessionId;
-    // The token the session's MCP closure carries. The daemon mints one per
-    // turn; `setAuthority` moves it without touching the session.
+    // The token the session's MCP closure carries; `setAuthority` moves it.
     this.authority = spec.authority;
     this.state = 'new';
     this.notifications = new Set();
@@ -399,8 +380,7 @@ export class SessionLease {
   get sessionId() { return this._sessionId; }
 
   /**
-   * Create the session: bind, then let the server create it (the working
-   * directory request is the creation path) and read its effective directory.
+   * Create the session: bind, then let the working-directory request create it.
    * @returns `{ sessionId, cwd }`.
    */
   async open() {
@@ -421,8 +401,7 @@ export class SessionLease {
   }
 
   /**
-   * Restore an existing session under this role. The preset comes from the
-   * session log, so a resumed session keeps the role it was created with.
+   * Restore an existing session; its preset comes from the session log.
    * @param sessionId - a persisted session identity.
    * @param options.permissionMode - optional permission preset.
    * @returns `{ sessionId }`.
@@ -447,14 +426,9 @@ export class SessionLease {
   }
 
   /**
-   * Give the live session the authority token of its current turn.
-   *
-   * DSH keeps a session across turns, and the MCP closure it was decorated
-   * with closes over the bind's endpoint. The daemon revokes a worker token
-   * when its turn ends, so a reused session would otherwise present a dead
-   * token on its second turn and every tool call would fail. The plugin owns
-   * the bind table; this request updates the endpoint it shares with the
-   * session's tools before the turn's first prompt.
+   * Point the reused session at the authority token of its current turn. The
+   * MCP closure still reads the bind's endpoint, and the previous turn's token
+   * is revoked, so refresh it before the turn's first prompt.
    * @param authority - the token minted for the turn.
    * @returns `{ authority }`.
    */
@@ -478,8 +452,7 @@ export class SessionLease {
   }
 
   /**
-   * One session-scoped request. The session id is filled in here, so a caller
-   * can never address another session's turn.
+   * One session-scoped request; the session id is filled in here.
    * @param method - a `session/*` or `superagent/session/*` method.
    * @param params - its params, without `sessionId`.
    */
@@ -495,8 +468,7 @@ export class SessionLease {
   }
 
   /**
-   * Notifications of this session and of its subagents (routed by the parent's
-   * id). `fn({ method, params })`.
+   * Notifications of this session and its subagents. `fn({ method, params })`.
    * @returns an unsubscribe function.
    */
   onNotification(fn) {
@@ -519,8 +491,8 @@ export class SessionLease {
   }
 
   /**
-   * Seal the session: the guard refuses it from now on and its descendants
-   * drain. Idempotent, and the session stays resident until a recycle.
+   * Seal the session: its guard refuses from now on and descendants drain.
+   * Idempotent; the session stays resident until a recycle.
    */
   async release({ timeoutMs } = {}) {
     if (this.state === 'sealed' || this.state === 'lost') return;
@@ -550,9 +522,8 @@ export class SessionLease {
 }
 
 /**
- * The `RuntimeTransport` implementation for DSH sessions (SPEC §5.3): the
- * engine drives one lease through the same start/write/stop surface it drives
- * a supervised process, and reads replies and notifications from `onStdout`.
+ * The `RuntimeTransport` for DSH sessions (SPEC §5.3): the engine drives one
+ * lease through start/write/stop and reads frames from `onStdout`.
  */
 export class SessionLeaseTransport {
   /**
@@ -578,7 +549,7 @@ export class SessionLeaseTransport {
   get starting() { return this.started && (this.client.starting || this.lease?.state === 'opening'); }
 
   /**
-   * Acquire the lease and create or restore its session.
+   * Acquire the lease, then create or restore its session.
    * @param launch - `{ resumeSessionId }` overrides the constructor's.
    * @param handshake - `{ model }` selects the session route after open/resume.
    * @returns `{ sessionId, cwd?, model? }`.
@@ -607,9 +578,8 @@ export class SessionLeaseTransport {
   }
 
   /**
-   * One encoded JSON-RPC frame from the engine's peer. A request is routed
-   * through the lease and its answer comes back on `onStdout`; a notification
-   * is sent without an answer.
+   * One encoded JSON-RPC frame from the engine's peer; a request's answer comes
+   * back on `onStdout`, a notification is sent without one.
    */
   write(text, timeoutMs) {
     if (!this.lease || this.lease.state !== 'open') throw new Error('dsh lease transport is not open');

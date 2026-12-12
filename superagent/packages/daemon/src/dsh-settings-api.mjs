@@ -3,65 +3,48 @@
 
 // `ovsa dsh model` reaches the instance's own DSH process through this module.
 //
-// Model routes live in DSH's `llm-pi-ai` settings document, and only DSH's
-// settings service may write it. Two processes could do that: a short-lived DSH
-// the CLI starts for itself (dsh-control.mjs), or the one the daemon already
-// holds for every session (DshSessionClient). The second is the one that is
-// right -- one writer per instance, the change visible to the running agent
-// without a restart, no second DSH boot on the same home -- and it is what the
-// CLI uses whenever the daemon answers. Only a daemon that is not running falls
-// back to the short-lived process (SPEC §10 D7), and then the CLI says the
-// instance picks the change up on its next start.
+// Only DSH's settings service may write the `llm-pi-ai` document, and the
+// daemon already holds the one process every session uses. The CLI therefore
+// reaches that process over a loopback HTTP endpoint when the daemon answers,
+// and starts a short-lived DSH only when no daemon does (SPEC §10 D7).
 //
-// The daemon side is a loopback HTTP endpoint, because the CLI is a different
-// process. It is not the console's surface: its own ephemeral port bound to
-// 127.0.0.1, its own per-process token written to the instance data directory
-// with mode 0600, and a discovery document beside it (the same shape
-// console-router.mjs uses for the console's router token). The document is
-// removed when the endpoint stops, and a document whose daemon is gone is
-// treated as absent, which is what lets the CLI fall back instead of hanging on
-// a dead port.
-//
-// What crosses the wire is a bridge method and its params, nothing else: this
-// module adds no settings semantics of its own, so `ovsa dsh model` and the
-// daemon cannot disagree about what a write means. A credential value does cross
-// it (the CLI's `key set`), over loopback, under the token, and it is never
-// logged or echoed on either side.
+// The endpoint binds an ephemeral 127.0.0.1 port and authenticates with a
+// per-process token written 0600 beside a discovery document. What crosses the
+// wire is a bridge method and its params unchanged, so the CLI and the daemon
+// cannot disagree about a write. A credential value crosses under the token and
+// is never logged or echoed.
 
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
-// The discovery document beside the instance's other control files. Its presence
-// means "a daemon with a settings endpoint is running on this data directory";
-// its contents are only useful to a process that can read a 0600 file.
+// Presence means "a daemon with a settings endpoint runs on this data directory";
+// the contents still need a 0600 read.
 export const DSH_SETTINGS_ENDPOINT_FILE = 'dsh-settings.json';
 export const DSH_SETTINGS_ENDPOINT_VERSION = 1;
-export const DSH_SETTINGS_PATH = '/settings';
+const DSH_SETTINGS_PATH = '/settings';
 export const DSH_SETTINGS_HEADER = 'x-superagent-dsh-settings';
-export const DSH_SETTINGS_NAMESPACE = 'llm-pi-ai';
+const DSH_SETTINGS_NAMESPACE = 'llm-pi-ai';
 
-// A settings document with every route and every model field is a few hundred
-// kilobytes at worst; the bound exists so a broken caller cannot grow the
-// daemon's heap, not to fit a real document.
+// A bound against a broken caller, not a fit for a real document.
 const MAX_BODY_BYTES = 512 * 1024;
-// How long the CLI waits for the daemon before deciding it is not there. It
-// covers a loaded daemon answering a loopback request, and is short enough that
-// `ovsa dsh model` does not look hung while it decides to start its own DSH.
-export const DSH_SETTINGS_CONNECT_TIMEOUT_MS = 3_000;
+// Covers a loaded daemon answering a loopback request, without making
+// `ovsa dsh model` look hung while it decides to start its own DSH.
+const CONNECT_TIMEOUT_MS = 3_000;
 // A settings call is a bridge round trip inside the daemon, not a model turn.
-export const DSH_SETTINGS_REQUEST_TIMEOUT_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 60_000;
 // The bridge bounds each provider round trip at 10s, and `llm/models` asks every
 // route, so its answer may legitimately take a multiple of that.
-export const DSH_SETTINGS_MODELS_TIMEOUT_MS = 120_000;
+const MODELS_TIMEOUT_MS = 120_000;
 
 const SERVER_TIMEOUTS = Object.freeze({
-  hello: 60_000,
-  request: 60_000,
-  models: 120_000,
+  hello: REQUEST_TIMEOUT_MS,
+  request: REQUEST_TIMEOUT_MS,
+  models: MODELS_TIMEOUT_MS,
 });
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
@@ -76,10 +59,9 @@ export class DshSettingsApiError extends Error {
   /**
    * @param message - what went wrong, already safe to show a user.
    * @param options.code - the numeric JSON-RPC code, when the bridge sent one.
-   * @param options.data - the bridge's structured `data` (a `code` taxonomy
-   *   such as SETTINGS_CONFLICT travels here).
-   * @param options.unreachable - no usable daemon answered at all; the caller
-   *   may fall back to its own DSH process (D7).
+   * @param options.data - the bridge's structured `data` taxonomy.
+   * @param options.unreachable - no usable daemon answered; the caller may fall
+   *   back to its own DSH process (D7).
    */
   constructor(message, { code = null, data = undefined, unreachable = false } = {}) {
     super(message);
@@ -105,11 +87,8 @@ function isPath(value) {
     && value.every(part => typeof part === 'string' || (Number.isSafeInteger(part) && part >= 0));
 }
 
-/**
- * The operations of one `settings/mutate`, refused as a whole when one of them
- * is not shaped like a path write. Sending a malformed op would leave the
- * document half-edited whenever the bridge applied the earlier ones.
- */
+// One `settings/mutate`'s operations, refused as a whole unless every one is a
+// path write: the bridge would otherwise apply the earlier ones and stop.
 function readOperations(value) {
   if (!Array.isArray(value) || value.length === 0 || value.length > 512) {
     throw new DshSettingsApiError('settings/mutate needs between 1 and 512 operations');
@@ -142,11 +121,7 @@ function readReference(value) {
   return value;
 }
 
-/**
- * Read one request body. Refuses a body that is not JSON, repeats a key, or is
- * larger than a settings document can be.
- * @returns {object} the parsed body.
- */
+// Refuse a body that is not JSON, repeats a key, or is too large.
 async function readBody(request) {
   if (!/^application\/json\b/i.test(String(request.headers['content-type'] ?? ''))) {
     throw new DshSettingsApiError('the settings endpoint takes application/json');
@@ -169,14 +144,9 @@ async function readBody(request) {
 }
 
 /**
- * The request handler of the settings endpoint.
- *
- * It is exported on its own so the daemon can mount it wherever it likes (the
- * console router is mounted the same way) and so tests can drive it without a
- * socket; `startDshSettingsApi` below is the loopback server around it.
- *
- * @param options.client - the running `DshSessionClient` (SPEC §5.3). Only
- *   `request()` is used: settings are not session calls.
+ * The endpoint's request handler, exported so the daemon can mount it and tests
+ * can drive it without a socket; `startDshSettingsApi` is the server around it.
+ * @param options.client - a running `DshSessionClient`; only `request()` is used.
  * @param options.token - the 32 bytes a request must carry.
  * @param options.logger - receives one line per refused or failed call.
  * @param options.timeouts - per-operation bounds; the defaults match the CLI's.
@@ -214,8 +184,7 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
     if (url && url.pathname !== DSH_SETTINGS_PATH) {
       return { status: 404, body: { ok: false, error: { message: 'not found' } } };
     }
-    // A page in a browser must not be able to reach this, even with a token it
-    // should not have: no origin is allowed, and the socket must be loopback.
+    // No browser page may reach this, even with a token: no origin, loopback only.
     if (request.headers.origin !== undefined || !LOOPBACK.has(request.socket?.remoteAddress)) {
       return { status: 403, body: { ok: false, error: { message: 'forbidden' } } };
     }
@@ -238,8 +207,8 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
           const answer = await call('superagent/hello', {}, bounds.hello);
           if (!answer.ok) return { status: 200, body: answer };
           if (!bridgeHelloSupports(answer.result, DSH_BRIDGE_CLI_METHODS)) {
-            // The daemon answers, so this is not "no daemon": falling back to a
-            // second DSH would write a document the running one never reads.
+            // The daemon answers, so this is not "no daemon": a fallback would
+            // write a document the running one never reads.
             return {
               status: 200,
               body: {
@@ -295,8 +264,7 @@ export function dshSettingsEndpointPath(dataDir) {
   return path.join(dataDir, DSH_SETTINGS_ENDPOINT_FILE);
 }
 
-// Whether the process that published an endpoint is still around. A zombie or a
-// pid we may not signal counts as alive: the endpoint's own answer decides.
+// A zombie or a pid we may not signal counts as alive; the endpoint decides.
 function processIsAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -308,10 +276,8 @@ function processIsAlive(pid) {
 }
 
 /**
- * The endpoint a running daemon published for this instance, or null when none
- * is running. A document that does not parse, or whose daemon is gone, is treated
- * as absent: it can only be a leftover of a daemon that died between writing and
- * removing it.
+ * The endpoint a running daemon published for this instance, or null. A
+ * malformed document or a dead pid is a leftover and counts as absent.
  * @returns {{port: number, token: string, pid: number|null}|null}
  */
 export function readDshSettingsEndpoint({ dataDir } = {}) {
@@ -335,21 +301,12 @@ export function readDshSettingsEndpoint({ dataDir } = {}) {
 }
 
 function writeEndpoint(file, endpoint) {
-  const temporary = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  try {
-    fs.writeFileSync(temporary, `${JSON.stringify(endpoint, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-    fs.chmodSync(temporary, 0o600);
-    fs.renameSync(temporary, file);
-  } catch (error) {
-    try { fs.rmSync(temporary, { force: true }); } catch {}
-    throw error;
-  }
+  writeFileAtomic(file, `${JSON.stringify(endpoint, null, 2)}\n`);
 }
 
-// Removing the document is best effort and never unconditional: a daemon that
-// started after this one has already published its own endpoint, and deleting
-// that would make the CLI fall back for no reason.
+// Best effort and token-checked: a newer daemon may have published its own
+// endpoint, and deleting that would make the CLI fall back for no reason.
 function removeEndpoint(file, token) {
   try {
     const current = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -360,11 +317,6 @@ function removeEndpoint(file, token) {
 
 /**
  * Start the loopback settings endpoint of one instance.
- *
- * Bound to 127.0.0.1 on an ephemeral port, so it never widens what the instance
- * exposes, and authenticated by a token that only a process able to read the
- * instance data directory can learn.
- *
  * @param options.client - the running `DshSessionClient`.
  * @param options.config - `{ dataDir }` of the instance.
  * @param options.logger - optional; one line per refused or failed call.
@@ -456,14 +408,8 @@ export async function startDshSettingsApi({
 }
 
 /**
- * Start the settings endpoint for one instance and keep its lifetime tied to the
- * DSH connection that serves it.
- *
- * This is the one call the daemon's composition root needs: while the shared
- * `DshSessionClient` runs, `ovsa dsh model` reaches the same process the agent
- * uses; when that process goes away, the discovery document goes with it, so the
- * CLI falls back (D7) instead of talking to an endpoint whose client is gone.
- *
+ * Start the endpoint and tie its lifetime to the DSH connection that serves it,
+ * so the discovery document goes away with the client.
  * @param options.client - the running, or soon to be started, `DshSessionClient`.
  * @param options.config - `{ dataDir }` of the instance.
  * @returns {Promise<{close: Function, endpointPath: string, port: number}|null>}
@@ -494,12 +440,9 @@ export async function attachDshSettingsApi({ client, config, logger = null } = {
 }
 
 /**
- * The CLI's handle on a running daemon's settings endpoint.
- *
- * It answers the same calls as `DshControlClient` (dsh-control.mjs), so
- * `ovsa dsh model` does not know which of the two it is talking to. `close()`
- * releases nothing on the daemon: the connection is one request per call, and
- * the process it talks to is the instance, not this command's.
+ * The CLI's handle on a running daemon's settings endpoint. It answers the same
+ * calls as `DshControlClient`, so the command does not know which it talks to.
+ * `close()` releases nothing on the daemon.
  */
 export class DshSettingsClient {
   /** @param endpoint - `{ port, token, pid }` from {@link readDshSettingsEndpoint}. */
@@ -508,8 +451,7 @@ export class DshSettingsClient {
     this.port = endpoint.port;
     this.token = endpoint.token;
     this.pid = endpoint.pid ?? null;
-    // Both transports report a DSH that never answered; the CLI prints that
-    // text, so keep the shape it reads.
+    // Both transports report a DSH that never answered; the CLI prints this.
     this.stderr = '';
   }
 
@@ -517,18 +459,14 @@ export class DshSettingsClient {
   get live() { return true; }
 
   /**
-   * The endpoint of a daemon that is running, or null when none answers.
-   *
-   * Only "no usable daemon" answers null: an absent or stale document, a
-   * refused connection, or no answer in time. A daemon that answers and refuses
-   * the call is an error the caller must see -- falling back there would start a
-   * second DSH on the same home, and the running process would never read what
-   * it wrote.
+   * The endpoint of a running daemon, or null when none answers. Only "no
+   * usable daemon" answers null; a daemon that answers and refuses is an error,
+   * because a fallback would write a document the running process never reads.
    * @param options.dataDir - the instance data directory.
    * @param options.timeoutMs - how long to wait for the first answer.
    * @returns {Promise<DshSettingsClient|null>}
    */
-  static async connect({ dataDir, timeoutMs = DSH_SETTINGS_CONNECT_TIMEOUT_MS } = {}) {
+  static async connect({ dataDir, timeoutMs = CONNECT_TIMEOUT_MS } = {}) {
     const endpoint = readDshSettingsEndpoint({ dataDir });
     if (!endpoint) return null;
     const client = new DshSettingsClient(endpoint);
@@ -541,7 +479,7 @@ export class DshSettingsClient {
     }
   }
 
-  _call(body, timeoutMs = DSH_SETTINGS_REQUEST_TIMEOUT_MS) {
+  _call(body, timeoutMs = REQUEST_TIMEOUT_MS) {
     const payload = JSON.stringify(body);
     return new Promise((resolve, reject) => {
       const request = http.request({
@@ -569,8 +507,7 @@ export class DshSettingsClient {
             return;
           }
           if (status === 403 || status === 404 || status === 405) {
-            // Something answered on the port the document names, but it is not
-            // this instance's settings endpoint: the document is stale.
+            // Something else answered on this port: the document is stale.
             reject(unreachableError(`the daemon settings endpoint refused this command (${status})`));
             return;
           }
@@ -605,7 +542,7 @@ export class DshSettingsClient {
   }
 
   /** Verify the endpoint runs the bridge surface this command edits through. */
-  async hello({ timeoutMs = DSH_SETTINGS_CONNECT_TIMEOUT_MS } = {}) {
+  async hello({ timeoutMs = CONNECT_TIMEOUT_MS } = {}) {
     return this._call({ op: 'hello' }, timeoutMs);
   }
 
@@ -637,7 +574,7 @@ export class DshSettingsClient {
 
   /** Ask the instance's DSH for its current provider and model catalogue. */
   async listModels() {
-    return this._call({ op: 'models' }, DSH_SETTINGS_MODELS_TIMEOUT_MS);
+    return this._call({ op: 'models' }, MODELS_TIMEOUT_MS);
   }
 
   /** Nothing to shut down: the process is the instance, not this command. */

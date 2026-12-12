@@ -15,7 +15,7 @@ import test from 'node:test';
 import {
   DSH_DEFAULT_PRESET_ID, DSH_DISABLED_HOST_ROWS, DSH_OFFICIAL_PRESETS, DSH_OVERLAY_FILENAME,
   DSH_PRESET_IDS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID, DSH_TOOL_SURFACE,
-  buildDshOverlay, dshOverlayPath, dshRolePatch, dshToolSurface, rolePreset,
+  buildDshOverlay, dshOverlayPath, dshToolSurface, rolePreset,
   routerShellRefusal, writeDshOverlay,
 } from '../src/dsh-profile.mjs';
 import { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET } from '../src/router-tool-budget.mjs';
@@ -144,11 +144,29 @@ test('the overlay is written where the launch names it, private and stable', t =
   assert.equal(fs.readFileSync(file, 'utf8'), before);
 });
 
+// The pre-switch `--profile sdk` role patch is a frozen snapshot: the private
+// host path that consumed it is gone, so the builder lives here with its test.
+function preSwitchRolePatch(role, surface = 'sdk') {
+  if (!['router', 'worker'].includes(role)) throw new Error(`unknown DSH role: ${role}`);
+  const disabled = [
+    'tool-ask-user', 'schedule', 'tool-schedule', 'tool-plugin-manager',
+    'session-title-llm', 'present', 'tool-subagent-fork', 'plan-mode', 'tool-goal', 'tool-workflow',
+  ];
+  if (role === 'router') disabled.push('tool-subagent', 'tool-subagent-control', 'tool-web', 'tool-fs-search', 'tool-todo');
+  return [
+    ...disabled.filter(id => surface !== 'headless' || !['tool-ask-user', 'schedule', 'tool-schedule', 'present'].includes(id))
+      .map(id => ({ id, disabled: true })),
+    { id: 'bash-sandbox', config: { timeoutMs: 5000, maxTimeoutMs: 5000 } },
+    { id: 'pwsh-sandbox', config: { timeoutMs: 5000, maxTimeoutMs: 5000 } },
+    { id: 'tool-jobs', config: { waitTimeoutMs: 5000, maxWaitTimeoutMs: 5000 } },
+    { id: 'tool-fs', config: { write: role === 'worker', edit: role === 'worker' } },
+    { id: 'tool-result-pruner', config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 } },
+  ];
+}
+
 test('the pre-switch private patch is unchanged', () => {
-  // `dsh-runtime.mjs` still builds the old `--profile sdk` patch until the
-  // switch commit; moving the role composition must not change it.
-  const router = dshRolePatch('router');
-  const worker = dshRolePatch('worker');
+  const router = preSwitchRolePatch('router');
+  const worker = preSwitchRolePatch('worker');
   assert.deepEqual(router.filter(row => row.disabled).map(row => row.id), [
     'tool-ask-user', 'schedule', 'tool-schedule', 'tool-plugin-manager',
     'session-title-llm', 'present', 'tool-subagent-fork', 'plan-mode', 'tool-goal', 'tool-workflow',
@@ -160,7 +178,7 @@ test('the pre-switch private patch is unchanged', () => {
   ]);
   assert.deepEqual(routeConfig(router, 'tool-fs'), { write: false, edit: false });
   assert.deepEqual(routeConfig(worker, 'tool-fs'), { write: true, edit: true });
-  assert.throws(() => dshRolePatch('manager'), /unknown DSH role/);
+  assert.throws(() => preSwitchRolePatch('manager'), /unknown DSH role/);
 });
 
 function routeConfig(patch, id) {

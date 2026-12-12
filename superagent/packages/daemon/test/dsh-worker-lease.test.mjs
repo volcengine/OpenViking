@@ -407,7 +407,7 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.equal(client.leases.length, 0);
   });
 
-  it('keeps the old per-turn host when no shared client is handed over yet', () => {
+  it('creates no worker pool when no shared client is handed over', () => {
     const executor = new WorkerExecutor({ config: {} });
     assert.equal(executor.dshPool, null);
     assert.equal(executor.dshWorkerLimit, 6);

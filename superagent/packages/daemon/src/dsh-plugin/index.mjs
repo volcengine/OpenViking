@@ -1,49 +1,33 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The OVSA sessions plugin: the only OVSA code that runs inside the DSH
-// process (SPEC §5.6).
-//
-// DSH's native SDK server creates and resumes sessions; this plugin does not
-// own them. It keeps the in-memory bind table that `ovsa/session/bind` fills,
-// and on `agent/created` — the serial hook that runs before the first turn —
-// corrects the role for a router session, then decorates the agent with what
-// one session alone owns: the policy section, the per-session MCP closure, the
-// execution guard, skills, and the permission preset.
-//
-// A turn's authority token is minted by the daemon and revoked when that turn
-// ends. A session reused by a later turn keeps the MCP closure its creation
-// decorated, so the daemon refreshes the closed-over endpoint through
-// `ovsa/session/authority` before the turn's first request.
-//
-// Deleted with the private host path (SPEC §5.6): `register()`, `tools.restrict`,
-// the private `{channel, frame}` framer, bind/release envelopes, request
-// dispatch, `open()/creating`, `wait()`, failure tracking, event forwarding,
-// the owner binding file, and process-exit handling. The native server answers
-// session methods; the bridge answers `superagent/*` and `ovsa/*`.
+// The OVSA sessions plugin: the only OVSA code that runs inside the DSH process
+// (SPEC §5.6). It keeps the bind table `ovsa/session/bind` fills and, on
+// `agent/created` before the first turn, corrects a router's preset and
+// decorates the agent with its policy, MCP closure, guard, skills and permission
+// preset. A reused session gets the current turn's authority token through
+// `ovsa/session/authority` before its first request.
 
 import path from 'node:path';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import {
-  DSH_MODULES_SERVICE, DSH_PRESET_IDS, DSH_SESSION_SERVICE, ROUTER_WORK_TOOL_BUDGET, routerShellRefusal,
+  DSH_MODULES_SERVICE, DSH_PRESET_IDS, DSH_SESSION_SERVICE, routerShellRefusal,
 } from '../dsh-profile.mjs';
-import { RouterToolBudget } from '../router-tool-budget.mjs';
+import { ROUTER_WORK_TOOL_BUDGET, RouterToolBudget } from '../router-tool-budget.mjs';
 
 export const name = 'ovsa-sessions';
-// `agentPresets` for the role correction; the bridge's module service for the
-// two DSH packages this plugin decorates with. Neither OpenViking SuperAgent's
-// nor a copied DSH install may be resolved from this file (SPEC §5.6).
+// `agentPresets` for the role correction, the bridge's module service for the
+// DSH packages this plugin decorates with. Neither OVSA's nor a copied DSH
+// install may be resolved from this file (SPEC §5.6).
 export const inject = ['agentPresets', DSH_MODULES_SERVICE];
 
 const ROLES = new Set(Object.keys(DSH_PRESET_IDS));
 const MCP_TOOL_PREFIX = 'mcp__personal_agent__';
-// A tools/list that never answers must fail the session's creation instead of
-// hanging the hook that the first turn waits on.
+// A tools/list that never answers fails creation instead of hanging the hook.
 const MCP_LIST_TIMEOUT_MS = 30_000;
 
 /**
- * Validate one `BindSpec` (SPEC §5.2). `authority` stays in this closure: it is
- * never logged, written to a file, or put in an event (SPEC §5.7.1).
+ * Validate one `BindSpec` (SPEC §5.2); `authority` never leaves this closure.
  * @param spec - the `ovsa/session/bind` spec.
  * @returns a frozen, normalized bind spec.
  */
@@ -87,18 +71,17 @@ export async function apply(ctx) {
    * @property {boolean} closed - sealed by release; the guard refuses from here on.
    * @property {Promise<object>|null} releasing
    * @property {AbortController} abort
-   * @property {RouterToolBudget|null} budget - router work budget, one per session.
-   * @property {object|null} agent - root agent, once the native server announced it.
-   * @property {string} authority - the token of the turn this session is working for.
+   * @property {RouterToolBudget|null} budget - router budget, one per session.
+   * @property {object|null} agent - the root agent, once created.
+   * @property {string} authority - the token of the current turn.
    * @property {{socketPath: string, authority: string, client: string}} endpoint -
-   *   the MCP endpoint every closure of this bind shares; its authority is updated in place.
+   *   shared by every closure of this bind; its authority moves with the turn.
    */
   /** @type {Map<string, BindRecord>} */
   const binds = new Map();
 
   /**
-   * Insert one bind. Must precede the session's creation or resume, because the
-   * `agent/created` hook decides the role and decorates the agent.
+   * Insert one bind before creation or resume: `agent/created` reads it.
    * @param {{sessionId: string, spec: object}} params - the wire params.
    * @returns {{sessionId: string, role: string}}
    */
@@ -123,10 +106,8 @@ export async function apply(ctx) {
   }
 
   /**
-   * Point a live session at the authority token of its current turn. The
-   * endpoint object is shared by every closure of the bind, so updating it here
-   * reaches the MCP tools registered when the session was created (and the
-   * read-only closures of its subagents) before the next tool call.
+   * Point a live session at the current turn's token. Every closure shares the
+   * endpoint object, so this reaches the registered tools before the next call.
    * @param {{sessionId: string, authority: string}} params - the wire params.
    * @returns {{sessionId: string, authority: 'current'}}
    */
@@ -144,10 +125,9 @@ export async function apply(ctx) {
   }
 
   /**
-   * Seal one session, in the only order DSH allows (SPEC §5.1, EVIDENCE S3):
-   * stop admitting work, drain descendants, and stay resident. The native
-   * server has no `session/close`, so the daemon recycles the process later.
-   * Idempotent.
+   * Seal one session (SPEC §5.1, EVIDENCE S3): stop admitting work, drain
+   * descendants, stay resident. The server has no `session/close`, so the
+   * daemon recycles the process later. Idempotent.
    * @param {string} sessionId - the bound session.
    * @returns {Promise<{sealed: true}>}
    */
@@ -172,8 +152,8 @@ export async function apply(ctx) {
   }
 
   /**
-   * The execution guard: monotonic, so no later listener can turn a denial
-   * back into permission (SPEC §5.5, §5.7.3).
+   * The execution guard, monotonic so no later listener can undo a denial
+   * (SPEC §5.5, §5.7.3).
    * @param {BindRecord} rec - owning bind.
    * @param {RouterToolBudget|null} budget - this agent's router budget, when it has one.
    * @param {object} execution - the tool execution.
@@ -192,9 +172,8 @@ export async function apply(ctx) {
   }
 
   /**
-   * Register the session-local MCP closure on the bind's endpoint: its socket
-   * is fixed and its authority moves with each turn. Neither is inherited from
-   * the host environment.
+   * Register the session-local MCP closure on the bind's endpoint; neither its
+   * socket nor its authority is inherited from the host environment.
    * @param {object} agent - the live agent.
    * @param {BindRecord} rec - the bind that owns it.
    * @param {boolean} readOnly - a subagent keeps the closure read-only.
@@ -234,9 +213,8 @@ export async function apply(ctx) {
    */
   async function decorate(agent, rec, { readOnly, budget }) {
     if (rec.closed) throw new Error('OVSA task authority ended');
-    // DSH creates the session in the shared process's cwd. The bind spec names
-    // the session's own directory (a task's workdir for a worker), so move the
-    // session before the first turn composes its workspace and system prompt.
+    // DSH creates the session in the shared cwd; move it to the bind's own
+    // directory before the first turn composes its workspace and prompt.
     const workingDirectory = ctx.get('workingDirectory');
     if (!workingDirectory || typeof workingDirectory.set !== 'function') {
       throw new Error('OVSA: the DSH working-directory service is not mounted');
@@ -255,20 +233,16 @@ export async function apply(ctx) {
     ctx.get('permissionPresets')?.set(agent.session, 'danger-full-access');
   }
 
-  // The native server mounts the registry default before this hook runs, so a
-  // fresh router arrives as `ovsa-worker` and moves onto its own preset here. A
-  // resumed session keeps the preset its log records: it must already match.
-  // A resume is never repaired by selecting a preset — no record or a
-  // mismatched one is refused, and the daemon reopens the session fresh with
-  // catch-up instead (SPEC §5.6, §5.9).
+  // A fresh router arrives on the registry default and moves onto its own preset
+  // here. A resume is never repaired: a missing or mismatched recorded preset is
+  // refused, and the daemon reopens the session fresh instead (SPEC §5.6, §5.9).
   ctx.on('agent/created', async ({ agent, source }) => {
     const header = agent.session.header;
     const rec = binds.get(agent.id);
     if (!rec) {
       if (header.origin !== 'subagent') {
-        // Refusing here aborts the creation: the session never runs. On 0.3.0
-        // the id stays registered (unusable); the invariant is "refused", not
-        // "removed" (SPEC §5.7.6, R7-G2 finding 4).
+        // Refusing aborts creation; the id stays registered but unusable
+        // (SPEC §5.7.6, R7-G2 finding 4).
         throw new Error(`OVSA: refusing to create unbound root session ${agent.id}`);
       }
       const parent = binds.get(header.parentSession);
