@@ -1682,13 +1682,19 @@ def _uris_for_merge_group_operation(
     try:
         from openviking.session.memory.utils.uri import generate_uri
 
-        return [
-            generate_uri(
-                memory_type=schema,
-                fields=fields,
-                user_space=user_space,
-            )
-        ]
+        candidate_uri = generate_uri(
+            memory_type=schema,
+            fields=fields,
+            user_space=user_space,
+        )
+        old_uri = getattr(getattr(op, "old_memory_file_content", None), "uri", None)
+        if (
+            old_uri
+            and candidate_uri != old_uri
+            and candidate_uri.rstrip("/").casefold() == old_uri.rstrip("/").casefold()
+        ):
+            return [old_uri]
+        return [candidate_uri]
     except Exception as exc:
         tracer.info(
             "[streaming_memory_updater] failed to enforce merge group uri "

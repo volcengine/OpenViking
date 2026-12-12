@@ -1381,6 +1381,57 @@ def test_enforce_merge_group_reapplies_portable_uri_without_changing_memory_name
     assert op.uris == ["viking://user/u/peers/conv-42/memories/notes/Desktop__new.md"]
 
 
+def test_enforce_merge_group_preserves_legacy_case_uri_for_existing_memory():
+    registry = MemoryTypeRegistry(load_schemas=False)
+    registry.register(
+        MemoryTypeSchema(
+            memory_type="preferences",
+            description="preference memory",
+            directory="viking://user/{{ user_space }}/memories/preferences",
+            filename_template="{{ user|lower }}/{{ topic|lower }}.md",
+            fields=[
+                MemoryField(
+                    name="user",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="topic",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.IMMUTABLE,
+                ),
+                MemoryField(
+                    name="content",
+                    field_type=FieldType.STRING,
+                    merge_op=MergeOp.REPLACE,
+                ),
+            ],
+        )
+    )
+    legacy_uri = "viking://user/u/memories/preferences/Alice/food.md"
+    op = ResolvedOperation(
+        old_memory_file_content=MemoryFile(
+            uri=legacy_uri,
+            content="old preference",
+            memory_type="preferences",
+            extra_fields={"topic": "food"},
+        ),
+        memory_fields={"user": "Alice", "topic": "food", "content": "new preference"},
+        memory_type="preferences",
+        uris=[legacy_uri],
+    )
+
+    enforce_merge_group_peer_id(
+        [op],
+        peer_id=None,
+        memory_type="preferences",
+        registry=registry,
+        ctx=_ctx(),
+    )
+
+    assert op.uris == [legacy_uri]
+
+
 def test_enforce_merge_group_self_scope_removes_peer_id():
     op = ResolvedOperation(
         old_memory_file_content=None,
