@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { appsFor, pm2StopTimeout, restartCommand, startCommand, statusCommand, stopCommand } from '../src/control.mjs';
+import { appsFor, lockCommand, pm2StopTimeout, restartCommand, startCommand, statusCommand, stopCommand } from '../src/control.mjs';
 
 import { capabilities } from '../../daemon/src/capabilities.mjs';
 
@@ -300,3 +300,134 @@ test('status names the manifest settings this version ignores', async (t) => {
   assert.match(f.output(), /已忽略.*config\.json 删掉：env\.OV_SUPERAGENT_COGNITION_MAX_CHARS/);
 });
 
+
+// One pm2 entry as `jlist` prints it, with the facts `status` now shows.
+function pm2Entry(app, {
+  status = 'online', pid = 3410, uptime = Date.now() - 90_000, restarts = 0, exitCode = 0,
+} = {}) {
+  return {
+    name: app,
+    pid,
+    pm2_env: {
+      status,
+      pm_exec_path: path.join(process.cwd(), 'packages', 'daemon', 'src', 'main.mjs'),
+      pm_uptime: uptime,
+      restart_time: restarts,
+      exit_code: exitCode,
+      pm_err_log_path: `/tmp/logs/${app}-error.log`,
+    },
+  };
+}
+
+// A home with a manifest naming `alpha`, so the instance directory is known.
+function manifestHome(f, agents = ['alpha']) {
+  const home = f.options.env.HOME;
+  const agent = (id, port) => ({
+    id, displayName: id, profile: `superagent-${id}`, port, model: 'codex',
+    dataDir: path.join(home, 'data', id), workspace: path.join(home, 'workspace', id), ovConfig: path.join(home, `${id}.json`),
+  });
+  fs.writeFileSync(path.join(home, '.ov-superagent', 'config.json'), JSON.stringify({
+    version: 1, defaultInstance: agents[0], env: {}, agents: agents.map((id, index) => agent(id, 3738 + index)),
+  }));
+}
+
+function withPm2(f, entries) {
+  // Inside the installed release, so `start` accepts the entry it is told about.
+  const script = fs.realpathSync(path.join(f.options.releaseLink, 'packages', 'daemon', 'src', 'main.mjs'));
+  const listed = entries.map((entry) => ({ ...entry, pm2_env: { ...entry.pm2_env, pm_exec_path: script } }));
+  f.options.execFileImpl = async (bin, args) => {
+    if (args[0] === 'jlist') return { stdout: JSON.stringify(listed) };
+    return { stdout: '' };
+  };
+  return f;
+}
+
+test('status shows the process, when it started, how often it restarted and why it is not serving', async (t) => {
+  const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { status: 'errored', restarts: 10, exitCode: 1 })]);
+  manifestHome(f);
+  const dataDir = path.join(f.options.env.HOME, 'data', 'alpha');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'daemon.lock'), JSON.stringify({ pid: 1522, hostname: os.hostname(), startedAt: '2026-12-12T16:58:03.000Z' }));
+  fs.writeFileSync(path.join(dataDir, 'daemon.last-start.json'), JSON.stringify({
+    at: '2026-12-12T17:03:02.000Z', message: 'another ov-superagent instance is running (pid 1522)',
+  }));
+
+  await statusCommand(f.options);
+  const output = f.output();
+  assert.match(output, /superagent-alpha\s+出错了\s+\S+\s+pid 3410.*重启 10 次.*退出码 1/);
+  // A pid that no longer exists: the lock is reported as reclaimable, not as a
+  // running instance, and the failure that kept the instance down is quoted.
+  assert.match(output, /锁 .*daemon\.lock：写锁的进程已经不在了/);
+  assert.match(output, /最近一次启动失败 \S+ another ov-superagent instance is running \(pid 1522\)/);
+  assert.match(output, /日志 \/tmp\/logs\/superagent-alpha-error\.log/);
+});
+
+test('status reports what a ready instance says about itself', async (t) => {
+  const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { restarts: 1 })]);
+  manifestHome(f);
+  await statusCommand({
+    ...f.options,
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ uptimeSeconds: 7200, router: { model: 'claude-sonnet-4.5' }, connectors: { lark: 'running' } }),
+    }),
+  });
+  assert.match(f.output(), /superagent-alpha\s+运行中\s+就绪\s+pid 3410/);
+  assert.match(f.output(), /重启 1 次/);
+  assert.match(f.output(), /model claude-sonnet-4\.5/);
+  assert.match(f.output(), /实例报告运行 2 小时 0 分/);
+});
+
+test('status --json carries the same facts for scripts', async (t) => {
+  const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { restarts: 2 })]);
+  manifestHome(f);
+  const dataDir = path.join(f.options.env.HOME, 'data', 'alpha');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'daemon.last-start.json'), JSON.stringify({ at: '2026-12-12T17:03:02.000Z', message: 'boom' }));
+  await statusCommand({
+    ...f.options,
+    json: true,
+    fetchImpl: async () => ({ ok: false, status: 503 }),
+  });
+  const parsed = JSON.parse(f.output());
+  const alpha = parsed.apps.find(({ app }) => app === 'alpha' || app === 'superagent-alpha');
+  assert.equal(alpha.pid, 3410);
+  assert.equal(alpha.restarts, 2);
+  assert.equal(alpha.ready, false);
+  assert.equal(alpha.lastStart.message, 'boom');
+  assert.equal(alpha.lock.state, 'free');
+});
+
+test('lock --check names the verdict, --break reclaims only what the evidence calls stale', async (t) => {
+  const f = withPm2(fixture(t), []);
+  manifestHome(f);
+  const dataDir = path.join(f.options.env.HOME, 'data', 'alpha');
+  const lockPath = path.join(dataDir, 'daemon.lock');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(lockPath, JSON.stringify({ pid: 999_999, hostname: os.hostname(), startedAt: '2026-12-12T16:58:03.000Z' }));
+
+  await lockCommand('alpha', f.options);
+  assert.match(f.output(), /过期：写锁的进程已经不在了/);
+  assert.match(f.output(), /ovsa lock --break/);
+  assert.ok(fs.existsSync(lockPath), '--check only reads');
+
+  await lockCommand('alpha', { ...f.options, break: true });
+  assert.match(f.output(), /已回收/);
+  assert.ok(!fs.existsSync(lockPath));
+  assert.ok(fs.existsSync(`${lockPath}.reclaimed`), 'the reason stays readable afterwards');
+});
+
+test('start quotes the last start failure instead of only pm2\'s exit code', async (t) => {
+  const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { restarts: 10, exitCode: 1 })]);
+  manifestHome(f);
+  const dataDir = path.join(f.options.env.HOME, 'data', 'alpha');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'daemon.last-start.json'), JSON.stringify({
+    at: '2026-12-12T17:03:02.000Z', message: 'cannot decide whether the daemon lock is stale (lock-unreadable)',
+  }));
+  const code = await startCommand('alpha', { ...f.options, fetchImpl: async () => ({ ok: false, status: 503 }) });
+  assert.equal(code, 1);
+  assert.match(f.stderr(), /superagent-alpha: daemon did not become ready/);
+  assert.match(f.stderr(), /最近一次启动失败 \S+ cannot decide whether the daemon lock is stale/);
+});

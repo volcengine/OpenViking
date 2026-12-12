@@ -5,6 +5,8 @@
 
 import { onShutdown } from './platform/index.mjs';
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { getConfig, publicConfig } from './config.mjs';
 import { createLogger } from './logger.mjs';
@@ -65,11 +67,38 @@ process.on('unhandledRejection', (error) => {
   void daemon.shutdown('unhandled_rejection', 1).then(() => process.exit(1));
 });
 
+// Why the last start did not happen, for `ovsa status` and `ovsa start`. An
+// instance that exits before its connectors run leaves nothing but a line in
+// the pm2 log, and that log is exactly what nobody reads while the instance is
+// down. pm2's own account of the failure (exit code, restart count) says
+// nothing about a lock left by an earlier boot.
+const startFailurePath = path.join(config.dataDir, 'daemon.last-start.json');
+
+function recordStartFailure(error) {
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(startFailurePath, `${JSON.stringify({
+      at: new Date().toISOString(),
+      message: String(error?.message ?? error),
+      code: error?.code ?? null,
+      lock: error?.decision
+        ? { state: error.decision.state, reason: error.decision.reason, pid: error.decision.record?.pid ?? null }
+        : null,
+    }, null, 2)}\n`, { mode: 0o600 });
+  } catch {}
+}
+
+function clearStartFailure() {
+  try { fs.rmSync(startFailurePath, { force: true }); } catch {}
+}
+
 logger.info('daemon_starting', { config: publicConfig(config) });
 try {
   await daemon.start();
+  clearStartFailure();
   if (typeof process.send === 'function') process.send('ready');
 } catch (error) {
   logger.error('daemon_start_failed', { error });
+  recordStartFailure(error);
   process.exit(1);
 }
