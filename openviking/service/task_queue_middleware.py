@@ -257,6 +257,7 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             )
 
     async def clear(self, ctx: ClearContext, call_next: ClearNext) -> None:
+        """Settle work after a committed clear, even when the caller cancels."""
         tracked = [
             metadata
             for message in ctx.messages
@@ -264,15 +265,18 @@ class TaskWorkQueueMiddleware(QueueMiddleware):
             and metadata.account_id
             and metadata.user_id
         ]
-        await call_next(ctx)
-        if not ctx.committed:
-            return
-        for metadata in tracked:
-            await run_to_completion(
-                lambda metadata=metadata: self._tracker.settle_work(
+
+        async def settle_cleared_work() -> None:
+            for metadata in tracked:
+                await self._tracker.settle_work(
                     metadata.task_id,
                     metadata.work_id,
                     account_id=metadata.account_id,
                     user_id=metadata.user_id,
                 )
-            )
+
+        try:
+            await call_next(ctx)
+        finally:
+            if ctx.committed:
+                await run_to_completion(settle_cleared_work)
