@@ -323,6 +323,25 @@ const releaseHeldLocks = () => {
   heldLocks.clear();
 };
 
+// What a lock file (or an endpoint's owner file) says about the process that
+// wrote it: enough for a later `inspect()` to tell it from a recycled pid.
+export function processIdentity({ procRoot = '/proc', now = Date.now } = {}) {
+  const signature = readProcSignature(process.pid, procRoot);
+  const at = now();
+  return {
+    version: RECORD_VERSION,
+    pid: process.pid,
+    uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
+    startTicks: signature.state === 'present' ? signature.startTicks : undefined,
+    bootId: bootIdentity(procRoot) ?? undefined,
+    entry: entryPoint() ?? undefined,
+    hostname: os.hostname(),
+    startedAt: new Date(at).toISOString(),
+    // For the platforms without /proc, where the OS reports a start time.
+    startMs: at,
+  };
+}
+
 export class InstanceLock {
   constructor(lockPath, options = {}) {
     this.lockPath = lockPath;
@@ -333,20 +352,7 @@ export class InstanceLock {
   }
 
   buildRecord() {
-    const signature = readProcSignature(process.pid, this.options.procRoot ?? '/proc');
-    const now = this.options.now ? this.options.now() : Date.now();
-    return {
-      version: RECORD_VERSION,
-      pid: process.pid,
-      uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
-      startTicks: signature.state === 'present' ? signature.startTicks : undefined,
-      bootId: bootIdentity(this.options.procRoot ?? '/proc') ?? undefined,
-      entry: entryPoint() ?? undefined,
-      hostname: os.hostname(),
-      startedAt: new Date(now).toISOString(),
-      // For the platforms without /proc, where the OS reports a start time.
-      startMs: now,
-    };
+    return processIdentity(this.options);
   }
 
   // The record has to appear complete or not at all: hard-link a fully written

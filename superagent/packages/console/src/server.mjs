@@ -13,6 +13,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
+import { inspect as inspectIdentity, processIdentity } from '../../daemon/src/lock.mjs';
 import {
   assertUpgradeTarget,
   defaultReleaseLink,
@@ -565,6 +566,31 @@ export async function stopApps(target, {
   return { apps: specs.map((spec) => spec.app), stopped, status: 'stopped' };
 }
 
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// What is on the other end of an endpoint, by asking it the one question it
+// answers without doing anything: `answering` is a live console, `refused` is a
+// name nobody holds, `silent` is a socket that accepts but never answers.
+function probeConsole(socketPath, { timeoutMs = 500 } = {}) {
+  return new Promise((resolve) => {
+    const request = http.request({ socketPath, path: '/ready', method: 'GET', timeout: timeoutMs, agent: false }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => {
+        let body = null;
+        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
+        resolve({ state: 'answering', status: response.statusCode, body });
+      });
+    });
+    request.once('timeout', () => { request.destroy(); resolve({ state: 'silent' }); });
+    request.once('error', (error) => {
+      if (error?.code === 'ECONNREFUSED' || error?.code === 'ENOENT') resolve({ state: 'refused', code: error.code });
+      else resolve({ state: 'error', code: error?.code ?? String(error?.message) });
+    });
+    request.end();
+  });
+}
+
 async function removeStaleSocket(socketPath) {
   const info = await lstat(socketPath).catch((error) => {
     if (error?.code === 'ENOENT') return null;
@@ -572,23 +598,16 @@ async function removeStaleSocket(socketPath) {
   });
   if (!info) return;
   if (!info.isSocket()) throw new Error(`refusing to replace non-socket path: ${socketPath}`);
-  const stale = await new Promise((resolve, reject) => {
-    const socket = net.createConnection(socketPath);
-    socket.setTimeout(500);
-    socket.once('connect', () => {
-      socket.destroy();
-      reject(new Error(`console is already listening on ${socketPath}`));
-    });
-    socket.once('timeout', () => {
-      socket.destroy();
-      reject(new Error(`console socket is busy: ${socketPath}`));
-    });
-    socket.once('error', (error) => {
-      if (error?.code === 'ECONNREFUSED' || error?.code === 'ENOENT') resolve(true);
-      else reject(error);
-    });
-  });
-  if (!stale) return;
+  const answer = await probeConsole(socketPath);
+  if (answer.state === 'answering') {
+    // Name who is there: "already listening" alone sent whoever read it looking
+    // through ps for a pid the message did not have.
+    const pid = answer.body?.pid;
+    throw new Error(`console is already listening on ${socketPath}`
+      + `${pid ? ` (pid ${pid}${answer.body?.release ? `, ${answer.body.release}` : ''})` : ''}`);
+  }
+  if (answer.state === 'silent') throw new Error(`console socket is busy: ${socketPath}`);
+  if (answer.state === 'error') throw new Error(`console socket cannot be checked (${answer.code}): ${socketPath}`);
   const confirmed = await lstat(socketPath).catch((error) => {
     if (error?.code === 'ENOENT') return null;
     throw error;
@@ -603,6 +622,52 @@ async function removeStaleSocket(socketPath) {
     throw new Error(`console socket changed during stale check: ${socketPath}`);
   }
   await rm(socketPath);
+}
+
+// The console that wrote this record is alive, while the endpoint it served has
+// no name: a client that resolves the path can never reach it again, and pm2
+// keeps it online because the process never exited. Nothing can hand that name
+// back, so stop it before taking the endpoint. The record is enough to be sure
+// it is ours (same boot, same account, same entry, same start time).
+async function reapOrphanConsole(ownerPath, { socketPath = null, log = () => {} } = {}) {
+  const decision = inspectIdentity(ownerPath);
+  if (decision.state !== 'live' || decision.record?.pid === process.pid) return null;
+  // Only the console that served this endpoint: a record naming another socket
+  // belongs to a console we have no business stopping.
+  if (socketPath && decision.record?.socket && decision.record.socket !== socketPath) return null;
+  const pid = Number(decision.record.pid);
+  try {
+    process.kill(pid, 'SIGTERM');
+  } catch {
+    return null;
+  }
+  let gone = false;
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    await sleep(100);
+    try {
+      process.kill(pid, 0);
+    } catch {
+      gone = true;
+      break;
+    }
+  }
+  log({ event: 'console_socket_orphan_reaped', pid, reason: decision.reason, exited: gone });
+  return { pid, exited: gone };
+}
+
+// Who serves this endpoint, for the next console that starts. Written after
+// listen succeeds, so a record existing without a socket is exactly the orphan
+// case above.
+async function writeSocketOwner(ownerPath, { release, ino }) {
+  const record = {
+    ...processIdentity(),
+    release,
+    ino,
+    socket: ownerPath.replace(/\.owner$/, ''),
+  };
+  await mkdir(path.dirname(ownerPath), { recursive: true, mode: 0o700 });
+  await writeFile(ownerPath, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+  return record;
 }
 
 // A named pipe cannot say who is on the other end, so the console keeps a token
@@ -669,6 +734,10 @@ export async function createUpgradeServer({
   restartGraceMs = RESTART_GRACE_MS,
   requestBodyTimeoutMs = 5000,
   tokenPath = consoleTokenPath(),
+  // How often this console checks that the endpoint path still names its own
+  // socket, and how its own events reach the log (main.mjs writes JSON lines).
+  socketCheckMs = 5_000,
+  log = (event) => process.stderr.write(`${JSON.stringify({ time: new Date().toISOString(), level: 'warn', ...event })}\n`),
 } = {}) {
   const realSelfRelease = await realpath(selfRelease).catch(() => selfRelease);
   // One piece of work at a time: the blocking self-update or one job. Holding
@@ -916,19 +985,65 @@ export async function createUpgradeServer({
   const namedPipe = platform.isNamedPipe(socketPath);
   pipeToken = namedPipe ? await ensureConsoleToken(tokenPath) : '';
   const resolvedSocketPath = namedPipe ? socketPath : path.resolve(socketPath);
+  const ownerPath = namedPipe ? null : `${resolvedSocketPath}.owner`;
+  let socketIdentity = null;
+  let socketHealth = 'listening';
+  let closing = false;
+
+  async function bind() {
+    await new Promise((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(resolvedSocketPath, () => {
+        server.off('error', reject);
+        resolve();
+      });
+    });
+    await chmod(resolvedSocketPath, 0o600);
+    socketIdentity = await lstat(resolvedSocketPath);
+    if (ownerPath) await writeSocketOwner(ownerPath, { release: realSelfRelease, ino: socketIdentity.ino });
+  }
+
   if (!namedPipe) {
     await mkdir(path.dirname(resolvedSocketPath), { recursive: true, mode: 0o700 });
+    // An answering console is reported by name; a name nobody holds is
+    // removed; a console whose name was taken away is stopped, because no
+    // client can reach it again (reapOrphanConsole).
     await removeStaleSocket(resolvedSocketPath);
+    await reapOrphanConsole(ownerPath, { socketPath: resolvedSocketPath, log });
   }
-  await new Promise((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(resolvedSocketPath, () => {
-      server.off('error', reject);
-      resolve();
-    });
-  });
-  if (!namedPipe) await chmod(resolvedSocketPath, 0o600);
-  const socketIdentity = namedPipe ? null : await lstat(resolvedSocketPath);
+  await bind();
+
+  // The path is a name for an inode. Whoever removes the file leaves this
+  // process listening on something no client can resolve, while pm2 still sees
+  // an online app: keep the name or take it back.
+  async function verifySocketName() {
+    if (namedPipe || closing) return;
+    const current = await lstat(resolvedSocketPath).catch(() => null);
+    if (socketHealth === 'listening' && current && socketIdentity && current.ino === socketIdentity.ino) return;
+    if (socketHealth === 'listening') {
+      log({
+        event: 'console_socket_lost',
+        path: resolvedSocketPath,
+        ino: socketIdentity?.ino ?? null,
+        present: Boolean(current),
+      });
+      socketHealth = 'detached';
+      if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+      await new Promise((resolve) => (server.listening ? server.close(() => resolve()) : resolve()));
+    }
+    try {
+      await removeStaleSocket(resolvedSocketPath);
+      await bind();
+      socketHealth = 'listening';
+      log({ event: 'console_socket_rebound', path: resolvedSocketPath, ino: socketIdentity?.ino ?? null });
+    } catch (error) {
+      // Another console took the name, or the path is not ours to replace:
+      // keep the process (and its jobs) alive and try again.
+      log({ event: 'console_socket_rebind_failed', path: resolvedSocketPath, error: String(error?.message ?? error) });
+    }
+  }
+  const socketCheck = namedPipe ? null : setInterval(() => { void verifySocketName(); }, socketCheckMs);
+  socketCheck?.unref?.();
 
   return {
     server,
@@ -940,8 +1055,16 @@ export async function createUpgradeServer({
     },
     async close() {
       clearTimeout(restartTimer);
+      closing = true;
+      if (socketCheck) clearInterval(socketCheck);
       await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
       if (namedPipe) return;
+      // The owner file goes with the endpoint, and only if it still names this
+      // process: a successor's record is not ours to delete.
+      try {
+        const owner = JSON.parse(await readFile(ownerPath, 'utf8'));
+        if (Number(owner.pid) === process.pid) await rm(ownerPath, { force: true });
+      } catch {}
       const current = await lstat(resolvedSocketPath).catch((error) => {
         if (error?.code === 'ENOENT') return null;
         throw error;
