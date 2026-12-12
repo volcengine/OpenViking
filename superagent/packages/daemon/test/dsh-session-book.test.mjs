@@ -174,6 +174,32 @@ describe('the durable ledger', () => {
     assert.equal(store.getGlobalSession().sessionId, 'owned');
   });
 
+  it('re-owns the router row at boot so the next generation can publish and accept', () => {
+    const first = store.initializeCognition('dsh', 'token-1');
+    store.setGlobalSession('router-1', 'policy', { runtime: 'dsh', epoch: first.epoch });
+    assert.equal(store.publishOwnedSession({
+      runtime: 'dsh', authorityToken: 'token-1', sessionId: 'router-1',
+      policyHash: 'policy', epoch: first.epoch,
+    }), true);
+    store.close();
+
+    store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    const second = store.initializeCognition('dsh', 'token-2');
+    assert.equal(store.getScopedSession('router').owner, 'dsh:token-2:1');
+    assert.equal(store.publishOwnedSession({
+      runtime: 'dsh', authorityToken: 'token-2', sessionId: 'router-1',
+      policyHash: 'policy', epoch: second.epoch,
+    }), true, 'the new generation owns the row it inherited');
+    assert.equal(store.advanceOwnedSessionAcceptance({
+      runtime: 'dsh', authorityToken: 'token-2', sessionId: 'router-1',
+      epoch: second.epoch, acceptedThroughSeq: 7,
+    }), true, 'the acceptance watermark keeps persisting after a restart');
+    assert.equal(store.markOwnedSessionUnresumable({
+      runtime: 'dsh', authorityToken: 'token-2', sessionId: 'router-1', epoch: second.epoch,
+    }), true, 'a mid-turn stop can still demote the session after a restart');
+    assert.equal(store.getGlobalSession().sessionReady, false);
+  });
+
   it('reconciles a downgrade that wrote only the old meta keys', () => {
     store.setGlobalSession('before', 'policy-1', { runtime: 'dsh', epoch: 1 });
     // A 0.5.8 daemon knows nothing about the ledger: it writes meta only.
