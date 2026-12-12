@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 // The DSH driver over its lease transport: the protocol frames it writes, the
 // turn it settles, and the lease it asks for. No process, no host: the client
-// is a fake with the surface `SessionLeaseTransport` uses, and every request
+// is a fake with the surface the lease transport uses, and every request
 // the driver makes is answered by the test.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ const quiet = { info() {}, warn() {}, error() {}, debug() {} };
 const MODELS = { providers: [{ provider: 'test', models: [{ id: 'model', name: 'model' }] }] };
 const EFFORTS = { reasoning: { efforts: [{ id: 'low' }, { id: 'high' }] } };
 
-// The `DshSessionClient` surface `SessionLeaseTransport` calls, plus what the
+// The `DshSessionClient` surface the lease transport calls, plus what the
 // test needs to see: every request in order, the bind spec of every lease, and
 // a way to lose the connection. An answer may be `{ result }`, `{ reject }` or
 // `{ pending: true }` (settled by `idle()`), so a test can hold a turn open.

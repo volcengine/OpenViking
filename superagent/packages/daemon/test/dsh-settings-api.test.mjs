@@ -11,7 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   DSH_SETTINGS_ENDPOINT_FILE, DSH_SETTINGS_ENDPOINT_VERSION, DSH_SETTINGS_HEADER,
-  DshSettingsApiError, DshSettingsClient, attachDshSettingsApi, createDshSettingsApi,
+  DshSettingsApiError, DshSettingsClient, createDshSettingsApi,
   dshSettingsEndpointPath, readDshSettingsEndpoint, startDshSettingsApi,
 } from '../src/dsh-settings-api.mjs';
 import { supportsFileModes } from '../src/platform/index.mjs';
@@ -228,7 +228,7 @@ test('a discovery document whose daemon is gone counts as absent', async (t) => 
   assert.equal(readDshSettingsEndpoint({ dataDir }), null);
 });
 
-test('attachDshSettingsApi unpublishes when the DSH connection is lost', async (t) => {
+test('the endpoint unpublishes when the DSH connection is lost', async (t) => {
   const dataDir = tempDataDir(t);
   let lost = null;
   const client = {
@@ -238,7 +238,7 @@ test('attachDshSettingsApi unpublishes when the DSH connection is lost', async (
       return () => { lost = null; };
     },
   };
-  const handle = await attachDshSettingsApi({ client, config: { dataDir } });
+  const handle = await startDshSettingsApi({ client, config: { dataDir } });
   t.after(() => handle?.close());
   assert.ok(handle, 'the endpoint is attached');
   assert.equal(fs.existsSync(handle.endpointPath), true);

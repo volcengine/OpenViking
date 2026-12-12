@@ -2,11 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The daemon's DSH connection: one `dsh --profile sdk-preset` process per data
-// directory, many sessions on it. The native SDK server creates and resumes
-// sessions, so this side only binds a session's role first and seals it with
-// `ovsa/session/release`. A sealed session stays resident, so the process is
-// recycled at an idle boundary once enough of them accumulate; a running turn
-// is never interrupted.
+// directory, many sessions on it. A sealed session stays resident, so the
+// process is recycled at an idle boundary; a running turn is never interrupted.
 
 import { randomUUID } from 'node:crypto';
 import { dshInvocation } from '../../../managed-dsh.cjs';
@@ -24,10 +21,7 @@ const DSH_MAX_FRAME_BYTES = 16_000_000;
 const DSH_RECYCLE_SEALED_SESSIONS = 64;
 const TERMINATE_GRACE_MS = 2_000;
 
-/**
- * A failure meaning "this process is gone", never a request-level error: every
- * live input is lost and the session must be rebuilt against a new process.
- */
+/** This process is gone: every live input is lost and sessions must be rebuilt. */
 export class DshConnectionLostError extends Error {
   constructor(message, options) {
     super(message, options);
@@ -53,16 +47,13 @@ function delay(ms) {
 // One process, shared by every session of this data directory. A lost
 // connection ends every lease and is reported once through `onConnectionLost`.
 export class DshSessionClient {
-  /**
-   * @param options.launch - `{ bin, args, cwd, env }` for the process.
-   * @param options.handshake - `initialize` parameters (cwd, provider, model, ...).
-   * @param options.timeouts - per-phase bounds in milliseconds.
-   * @param options.recycleSealedSessions - sealed sessions that trigger a recycle.
-   * @param options.spawnChild - injectable spawn for tests.
-   */
+  // `initialize: false` serves the short-lived control process; `helloMethods`
+  // is the bridge surface that caller needs; `onSpawn` observes the child.
   constructor({
     launch, handshake = {}, logger = null, timeouts = {}, recycleSealedSessions = DSH_RECYCLE_SEALED_SESSIONS,
-    spawnChild = spawn,
+    spawnChild = spawn, initialize = true, helloMethods = DSH_BRIDGE_DAEMON_METHODS,
+    helloMismatch = 'incompatible DSH SDK bridge: ovsa/session/bind and ovsa/session/release are required',
+    killOnTimeout = false, onSpawn = null,
   } = {}) {
     if (!launch || !Array.isArray(launch.args)) throw new Error('dsh client requires launch args');
     this.launch = launch;
@@ -76,6 +67,11 @@ export class DshSessionClient {
     };
     this.recycleSealedSessions = recycleSealedSessions;
     this.spawnChild = spawnChild;
+    this.initialize = initialize;
+    this.helloMethods = helloMethods;
+    this.helloMismatch = helloMismatch;
+    this.killOnTimeout = killOnTimeout;
+    this.onSpawn = onSpawn;
     this.state = 'stopped';
     this.child = null;
     this.peer = null;
@@ -104,10 +100,7 @@ export class DshSessionClient {
   /** Open leases, sealed ones excluded. */
   get sessionCount() { return this.leases.size; }
 
-  /**
-   * Register a handler for a process that goes away without `stop()` asking.
-   * @returns an unsubscribe function.
-   */
+  /** A handler for a process that goes away without `stop()` asking. */
   onConnectionLost(fn) {
     if (typeof fn !== 'function') throw new TypeError('onConnectionLost requires a function');
     this.lostHandlers.add(fn);
@@ -161,6 +154,7 @@ export class DshSessionClient {
     child.stderr.setEncoding('utf8');
     child.stderr.on('error', () => {});
     child.stderr.on('data', () => {});
+    this.onSpawn?.(child);
     this.peer = new JsonRpcPeer({
       write: text => child.stdin.write(text),
       label: 'dsh',
@@ -180,49 +174,39 @@ export class DshSessionClient {
 
   async _handshake() {
     const hello = await this._call('superagent/hello', {}, this.timeouts.startTimeoutMs);
-    if (!bridgeHelloSupports(hello, DSH_BRIDGE_DAEMON_METHODS)) {
-      throw new Error('incompatible DSH SDK bridge: ovsa/session/bind and ovsa/session/release are required');
-    }
-    const handshake = { approvalRequests: true, ...this.handshake };
-    await this._call('initialize', handshake, this.timeouts.startTimeoutMs);
+    if (!bridgeHelloSupports(hello, this.helloMethods)) throw new Error(this.helloMismatch);
+    if (this.initialize) await this._call('initialize', { approvalRequests: true, ...this.handshake }, this.timeouts.startTimeoutMs);
     this.serverInfo = hello;
     return hello;
   }
 
   // One request on this connection, with the bridge's NOT_READY window retried.
-  _call(method, params, timeoutMs) {
+  async _call(method, params, timeoutMs) {
     if (!this.peer) throw closedError(this.state);
-    return retryDshNotReady(
-      () => this.peer.request(method, params, timeoutMs),
-      { ceilingMs: Math.min(3_000, timeoutMs) },
-    );
+    try {
+      return await retryDshNotReady(
+        () => this.peer.request(method, params, timeoutMs),
+        { ceilingMs: Math.min(3_000, timeoutMs) },
+      );
+    } catch (error) {
+      if (error?.rpcTimeout && this.killOnTimeout) terminateProcessTree(this.child, 'SIGKILL');
+      throw error;
+    }
   }
 
-  /**
-   * One non-session request on this connection (settings, catalogue, bind).
-   * @param params - JSON-RPC params.
-   * @returns the result.
-   */
+  /** One non-session request on this connection (settings, catalogue, bind). */
   request(method, params = {}, timeoutMs = this.timeouts.controlTimeoutMs) {
     if (this.state !== 'running') return Promise.reject(closedError(this.state));
     return this._call(method, params, timeoutMs);
   }
 
-  /**
-   * A session bound to one role. The caller opens or resumes it.
-   * @param spec - the BindSpec (role/owner/policy/cwd/skillDirs/socketPath/authority).
-   * @returns the lease; it is registered until released.
-   */
+  /** A session bound to one role; the caller opens or resumes it. */
   lease(spec) {
     if (this.state !== 'running') throw closedError(this.state);
     if (!spec || typeof spec !== 'object') throw new TypeError('dsh lease requires a bind spec');
     const lease = new SessionLease(this, spec, randomUUID());
     this.leases.set(lease.sessionId, lease);
     return lease;
-  }
-
-  async _bind(sessionId, spec) {
-    await this._call('ovsa/session/bind', { sessionId, spec }, this.timeouts.startTimeoutMs);
   }
 
   _rekey(lease, sessionId) {
@@ -288,10 +272,7 @@ export class DshSessionClient {
     this._settle(error);
   }
 
-  /**
-   * Ask the process to drain, then end its tree; every lease is marked lost.
-   * @param options.graceMs - budget for `shutdown` to end the process.
-   */
+  /** Ask the process to drain, then end its tree; every lease is marked lost. */
   stop({ graceMs = this.timeouts.recycleGraceMs } = {}) {
     return this._serial(async () => {
       if (this.state === 'stopped') return;
@@ -346,11 +327,7 @@ export class DshSessionClient {
   }
 }
 
-/**
- * One bound session on a shared client. `open()` creates and `resume()`
- * restores; the bind precedes either call, so the plugin knows the role before
- * the first turn composes.
- */
+// One bound session on a shared client; the bind precedes open or resume.
 class SessionLease {
   constructor(client, spec, sessionId) {
     this.client = client;
@@ -364,14 +341,11 @@ class SessionLease {
 
   get sessionId() { return this._sessionId; }
 
-  /**
-   * Create the session: bind, then let the working-directory request create it.
-   * @returns `{ sessionId, cwd }`.
-   */
+  /** Create the session: bind, then let the working-directory request create it. */
   async open() {
     this._assertNew('open');
     return this._begin(async () => {
-      await this.client._bind(this._sessionId, this.spec);
+      await this.client._call('ovsa/session/bind', { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
       const result = await this.client._call(
         'session/working-directory/get', { sessionId: this._sessionId }, this.client.timeouts.startTimeoutMs,
       );
@@ -379,18 +353,13 @@ class SessionLease {
     });
   }
 
-  /**
-   * Restore an existing session; its preset comes from the session log.
-   * @param sessionId - a persisted session identity.
-   * @param options.permissionMode - optional permission preset.
-   * @returns `{ sessionId }`.
-   */
+  /** Restore an existing session; its preset comes from the session log. */
   async resume(sessionId, { permissionMode } = {}) {
     this._assertNew('resume');
     if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('dsh resume requires a non-empty sessionId');
     this.client._rekey(this, sessionId);
     return this._begin(async () => {
-      await this.client._bind(sessionId, this.spec);
+      await this.client._call('ovsa/session/bind', { sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
       await this.client._call('session/resume', {
         sessionId, ...(permissionMode === undefined ? {} : { permissionMode }),
       }, this.client.timeouts.startTimeoutMs);
@@ -412,13 +381,8 @@ class SessionLease {
     }
   }
 
-  /**
-   * Point the reused session at the authority token of its current turn. The
-   * MCP closure still reads the bind's endpoint, and the previous turn's token
-   * is revoked, so refresh it before the turn's first prompt.
-   * @param authority - the token minted for the turn.
-   * @returns `{ authority }`.
-   */
+  // Point the reused session at this turn's token: its MCP closure still reads
+  // the bind's endpoint and the previous turn's token is revoked.
   async setAuthority(authority) {
     if (typeof authority !== 'string' || authority.trim() === '') {
       throw new TypeError('dsh session authority must be a non-empty string');
@@ -438,11 +402,7 @@ class SessionLease {
     return { authority };
   }
 
-  /**
-   * One session-scoped request; the session id is filled in here.
-   * @param method - a `session/*` or `superagent/session/*` method.
-   * @param params - its params, without `sessionId`.
-   */
+  /** One session-scoped request; the session id is filled in here. */
   request(method, params = {}, timeoutMs = this.client.timeouts.controlTimeoutMs) {
     if (this.state !== 'open') {
       const error = new Error(`dsh session ${this._sessionId} is ${this.state}`);
@@ -454,10 +414,7 @@ class SessionLease {
     return this.client.request(method, body, timeoutMs);
   }
 
-  /**
-   * Notifications of this session and its subagents. `fn({ method, params })`.
-   * @returns an unsubscribe function.
-   */
+  /** Notifications of this session and its subagents. `fn({ method, params })`. */
   onNotification(fn) {
     if (typeof fn !== 'function') throw new TypeError('onNotification requires a function');
     this.notifications.add(fn);
@@ -472,15 +429,11 @@ class SessionLease {
     }
   }
 
-  _lost(error) {
+  _lost() {
     this.state = 'lost';
-    this.lastError = error;
   }
 
-  /**
-   * Seal the session: its guard refuses from now on and descendants drain.
-   * Idempotent; the session stays resident until a recycle.
-   */
+  /** Seal the session: its guard refuses from now on and descendants drain. */
   async release({ timeoutMs } = {}) {
     if (this.state === 'sealed' || this.state === 'lost') return;
     const live = this.state === 'open' || this.state === 'opening';

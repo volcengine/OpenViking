@@ -47,12 +47,7 @@ export const DSH_OFFICIAL_PRESETS = Object.freeze(['standard', 'chat', 'ptc', 'm
 // Declaration order inside the registry; neither role is the other's predecessor.
 const PRESET_ORDER = Object.freeze({ router: 90, worker: 91 });
 
-/**
- * The native tools one OVSA agent may see, in contract order (SPEC §5.5).
- * Both roles share it and exactly one shell appears.
- * @param {string} shell - `codingShell` value; defaults to this platform's.
- * @returns {string[]} tool names as the model sees them.
- */
+/** The native tools one OVSA agent may see (SPEC §5.5); both roles share it. */
 export function dshToolSurface(shell = codingShell) {
   return [
     'read', 'read_image', shell === 'powershell' ? 'pwsh' : 'bash',
@@ -69,11 +64,7 @@ export const DSH_TOOL_SURFACE = Object.freeze(dshToolSurface());
 // shell may not sleep or wait, because waiting is what a task is for.
 const ROUTER_SLEEP = /(^|[\s;&|(`])(?:sleep|Start-Sleep|Wait-(?:Event|Process|Job|Debugger))\b/i;
 
-/**
- * The model-facing reason a router's shell call is refused, if it is.
- * @param {unknown} command - the tool call's `command` argument.
- * @returns {string|undefined} the model-facing reason, or undefined to allow.
- */
+/** The model-facing reason a router's shell call is refused, if it is. */
 export function routerShellRefusal(command) {
   if (typeof command !== 'string' || !ROUTER_SLEEP.test(command)) return undefined;
   return 'Your own shell may not sleep or wait; hand work that waits to a task (task_create).';
@@ -83,11 +74,7 @@ function row(id, config) {
   return { id, name: `@deepseek-ai/dsh-${id}`, ...(config ? { config } : {}) };
 }
 
-/**
- * One role's declarative preset: the plugin rows it mounts, in order.
- * @param {'router'|'worker'} role - the OVSA role.
- * @returns {{id: string, name: string, plugins: object[]}} the preset definition.
- */
+/** One role's declarative preset: the plugin rows it mounts, in order. */
 export function rolePreset(role) {
   if (!Object.hasOwn(DSH_PRESET_IDS, role)) throw new Error(`Unknown DSH role: ${role}`);
   const shell = codingShell === 'powershell' ? 'tool-pwsh' : 'tool-bash';
@@ -137,11 +124,7 @@ export function rolePreset(role) {
   };
 }
 
-/**
- * The registry row that declares one role; `preset-` prefixes the loader id.
- * @param {'router'|'worker'} role - the OVSA role.
- * @returns the `insert` row.
- */
+/** The registry row that declares one role; `preset-` prefixes the loader id. */
 function presetDeclaration(role) {
   const { id, plugins } = rolePreset(role);
   return {
@@ -151,14 +134,8 @@ function presetDeclaration(role) {
   };
 }
 
-/**
- * The whole overlay, deterministic so a snapshot test can compare it byte for
- * byte (SPEC §5.4).
- * @param {object} [options]
- * @param {string} [options.bridgePath] - bridge module the row loads.
- * @param {string} [options.sessionsPath] - OVSA sessions plugin the row loads.
- * @returns {object[]} loader rows.
- */
+// The whole overlay, deterministic so a snapshot test can compare it byte for
+// byte (SPEC §5.4); each path names the module a row loads.
 export function buildDshOverlay({
   bridgePath = DSH_BRIDGE_PATH, sessionsPath = DSH_SESSIONS_PATH,
 } = {}) {
@@ -188,22 +165,13 @@ export function buildDshOverlay({
   ];
 }
 
-/**
- * `<dataDir>/dsh/run/ovsa-overlay.json`, the launch patch's path.
- * @param {object} options
- * @param {string} options.dataDir - the instance data directory.
- * @returns {string} the absolute path, whether or not it exists yet.
- */
+/** `<dataDir>/dsh/run/ovsa-overlay.json`, whether or not it exists yet. */
 export function dshOverlayPath({ dataDir } = {}) {
   if (typeof dataDir !== 'string' || !dataDir) throw new Error('dsh dataDir is required');
   return path.join(dataDir, 'dsh', 'run', DSH_OVERLAY_FILENAME);
 }
 
-/**
- * Write the overlay where the launch names it, atomically and private.
- * @param {object} options - `dshOverlayPath` options plus `buildDshOverlay` overrides.
- * @returns {string} the written path.
- */
+/** Write the overlay where the launch names it, atomically and private. */
 export function writeDshOverlay({ dataDir, ...overrides } = {}) {
   const patchPath = dshOverlayPath({ dataDir });
   const run = preparePrivateDirectory(path.dirname(patchPath));

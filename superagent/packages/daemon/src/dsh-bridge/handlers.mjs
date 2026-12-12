@@ -102,6 +102,21 @@ function sessionAgent(agents, sessionId) {
   return agent;
 }
 
+// The provider/model of one model request, both non-empty.
+function route(params) {
+  const provider = text(params?.provider);
+  const model = text(params?.model);
+  if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+  return { provider, model };
+}
+
+// The one settings namespace OpenViking SuperAgent may write.
+function settingsNamespace(params) {
+  const ns = text(params?.ns) || DSH_SETTINGS_NS;
+  if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+  return ns;
+}
+
 // Model selection belongs to a root session: a subagent shares its parent's route.
 function rootSessionAgent(agents, sessionId) {
   const agent = sessionAgent(agents, sessionId);
@@ -248,9 +263,7 @@ export function createBridgeHandlers({
       };
     },
     async 'superagent/llm/model/info'(params) {
-      const provider = text(params.provider);
-      const model = text(params.model);
-      if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+      const { provider, model } = route(params);
       const llm = requireService(ctx, 'llm');
       // Bounded locally so a hung adapter fails this request, not the caller.
       return withTimeout(
@@ -259,9 +272,7 @@ export function createBridgeHandlers({
     },
     async 'superagent/session/model/select'(params) {
       const agent = rootSessionAgent(agents, params.sessionId);
-      const provider = text(params.provider);
-      const model = text(params.model);
-      if (!provider || !model) throw invalid('provider and model must be non-empty strings');
+      const { provider, model } = route(params);
       const effort = params.reasoningEffort;
       if (effort !== undefined && (typeof effort !== 'string' || effort.length === 0)) {
         throw invalid('reasoningEffort must be a non-empty string');
@@ -277,15 +288,13 @@ export function createBridgeHandlers({
       return { provider, model, reasoningEffort: effort ?? null };
     },
     'superagent/settings/describe'(params) {
-      const ns = text(params.ns) || DSH_SETTINGS_NS;
-      if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+      const ns = settingsNamespace(params);
       const settings = requireService(ctx, 'settings');
       const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === ns);
       return { ns, descriptor: descriptor ?? null };
     },
     async 'superagent/settings/mutate'(params) {
-      const ns = text(params.ns) || DSH_SETTINGS_NS;
-      if (ns !== DSH_SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
+      const ns = settingsNamespace(params);
       if (!Array.isArray(params.ops) || params.ops.length === 0) {
         throw invalid('ops must be a non-empty array');
       }

@@ -98,15 +98,13 @@ export class DshWorkerPool {
 
   // Start one turn; `done` resolves with a CLI worker turn's result shape.
   start({ task, prompt, authority, policy, model, effort, onSession = null }) {
-    let stopped = false;
-    let cancel = null;
-    const done = this._turn({ task, prompt, authority, policy, model, effort, onSession,
-      isStopped: () => stopped, setCancel: (fn) => { cancel = fn; } });
+    const control = { stopped: false, cancel: null };
+    const done = this._turn({ task, prompt, authority, policy, model, effort, onSession, control });
     return {
       done,
       stop: () => {
-        stopped = true;
-        try { cancel?.(); } catch { /* the turn already settled */ }
+        control.stopped = true;
+        try { control.cancel?.(); } catch { /* the turn already settled */ }
       },
     };
   }
@@ -152,10 +150,7 @@ export class DshWorkerPool {
     // Reuse only the session the task still points at: after a failed turn
     // the task records none, and its next turn must start a new session.
     if (cached?.lease.state === 'open' && wanted && cached.sessionId === wanted) return cached.lease;
-    if (cached) {
-      this.sessions.delete(task.id);
-      if (cached.lease.state === 'open') void cached.lease.release().catch(() => {});
-    }
+    if (cached) this._drop(task.id, cached.lease);
     const lease = this.client.lease(dshWorkerSpec({ config: this.config, task, policy, authority }));
     try {
       if (wanted) await lease.resume(wanted);
@@ -175,10 +170,10 @@ export class DshWorkerPool {
     return lease;
   }
 
-  async _turn({ task, prompt, authority, policy, model, effort, onSession, isStopped, setCancel }) {
+  async _turn({ task, prompt, authority, policy, model, effort, onSession, control }) {
     await this._acquire();
     try {
-      if (isStopped()) return { text: '', error: 'stopped' };
+      if (control.stopped) return { text: '', error: 'stopped' };
       // A stopped client is a process that is gone (or being restarted): the
       // same passing failure as a lost connection, not the task's verdict.
       if (!this.client.running) {
@@ -196,8 +191,8 @@ export class DshWorkerPool {
         return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };
       }
       // A stop that arrived while the session was being opened sends no input.
-      if (isStopped()) return { text: '', error: 'stopped' };
-      return await this._run({ task, lease, prompt, model, effort, onSession, isStopped, setCancel });
+      if (control.stopped) return { text: '', error: 'stopped' };
+      return await this._run({ task, lease, prompt, model, effort, onSession, control });
     } finally {
       this._release();
     }
@@ -205,13 +200,12 @@ export class DshWorkerPool {
 
   // A turn that failed records no session to resume, so the lease is sealed
   // right away: the next turn opens a new session from the task record.
-  _retire(taskId, lease) {
-    const cached = this.sessions.get(taskId);
-    if (cached?.lease === lease) this.sessions.delete(taskId);
+  _drop(taskId, lease) {
+    if (this.sessions.get(taskId)?.lease === lease) this.sessions.delete(taskId);
     if (lease.state === 'open') void lease.release().catch(() => {});
   }
 
-  async _run({ task, lease, prompt, model, effort, onSession, isStopped, setCancel }) {
+  async _run({ task, lease, prompt, model, effort, onSession, control }) {
     const reader = dshWorkerReader();
     const turn = { tail: '', reason: null };
     const off = lease.onNotification(({ method, params }) => {
@@ -220,7 +214,7 @@ export class DshWorkerPool {
     const finish = (error = reader.state.error, extra = {}) => {
       off();
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
-      if (error && error !== 'stopped') this._retire(task.id, lease);
+      if (error && error !== 'stopped') this._drop(task.id, lease);
       return {
         ...reader.state,
         error,
@@ -230,17 +224,17 @@ export class DshWorkerPool {
     };
     let settle;
     const stopped = new Promise((resolve) => { settle = resolve; });
-    setCancel(() => {
+    control.cancel = () => {
       settle(true);
       void lease.request('session/cancel', { keepInbox: false }).catch(() => {});
-    });
+    };
     try {
       reader.line({ type: 'session', sessionId: lease.sessionId });
       onSession?.(lease.sessionId);
       const selection = dshModelSelection({ model, effort }, this.client.handshake);
       if (selection) await lease.request('superagent/session/model/select', selection);
       await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: prompt }] });
-      if (isStopped?.()) return finish('stopped');
+      if (control.stopped) return finish('stopped');
       const waited = await Promise.race([
         lease.request('session/wait', {}, Infinity).then(() => false),
         stopped,
@@ -250,7 +244,7 @@ export class DshWorkerPool {
         reason: turn.reason ?? { kind: 'error', error: { message: 'Missing terminal event' } } });
       return finish();
     } catch (error) {
-      if (isStopped?.()) return finish('stopped');
+      if (control.stopped) return finish('stopped');
       const lost = isDshConnectionLost(error);
       return finish(`dsh ${lost ? 'connection lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
         { nativeSession: reader.state.nativeSession ?? lease.sessionId, ...(lost ? { connectionLost: true } : {}) });

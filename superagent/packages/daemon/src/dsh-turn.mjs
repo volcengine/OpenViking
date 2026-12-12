@@ -18,7 +18,7 @@ export function addDshUsage(target, usage = {}) {
 }
 
 /** The text and reasoning of one assistant message, joined across its blocks. */
-export function assistantBlocks(message) {
+function assistantBlocks(message) {
   const blocks = message?.content ?? [];
   return {
     text: blocks.filter(block => block.type === 'text').map(block => block.text).join('\n'),
