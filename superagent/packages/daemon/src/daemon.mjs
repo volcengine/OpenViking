@@ -7,7 +7,7 @@ import {
   DSH_DEFAULT_MODEL, DSH_PROFILE, dshLaunchArgs, parseDshModel, sanitizeDshEnv,
 } from './dsh-runtime.mjs';
 import { migrateDshSettings } from './dsh-settings-migrate.mjs';
-import { attachDshSettingsApi } from './dsh-settings-api.mjs';
+import { startDshSettingsApi } from './dsh-settings-api.mjs';
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv } from './actions/api.mjs';
 import fs from 'node:fs';
@@ -250,7 +250,7 @@ export class PersonalAgentDaemon {
       // `ovsa dsh model` reaches this daemon over a loopback endpoint, so the
       // CLI writes through the same DSH connection the sessions use (D7: only
       // an absent daemon falls back to a one-off DSH).
-      this.dshSettingsApi ??= await attachDshSettingsApi({
+      this.dshSettingsApi ??= await startDshSettingsApi({
         client: this.dshClient, config: this.config,
         logger: this.logger.child({ component: 'dsh-settings-api' }),
       });

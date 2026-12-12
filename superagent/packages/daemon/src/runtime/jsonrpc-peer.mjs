@@ -98,6 +98,7 @@ export class JsonRpcPeer {
           const error = new Error(`${this.label} rpc timed out: ${method}`);
           error.rpcTimeout = true;
           error.method = method;
+          error.timeoutMs = timeoutMs;
           reject(error);
         }, timeoutMs)
         : null;

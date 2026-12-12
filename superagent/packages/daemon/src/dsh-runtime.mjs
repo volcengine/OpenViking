@@ -201,11 +201,10 @@ export function sanitizeDshEnv(environment, {
   dshHomeMode = 'isolated', homeDir = dshHostHome(environment),
 } = {}) {
   const safeEnv = sanitizeAgentChildEnv(environment, { profile, actions, cliBins });
-  for (const key of Object.keys(safeEnv)) if (/^DSH_/i.test(key)) delete safeEnv[key];
   // The daemon's own authority and task inputs are not DSH's: a shell in the
   // DSH process could print them into a tool result and from there into the
-  // model's context (§5.7.1). Nothing under this prefix may be inherited.
-  for (const key of Object.keys(safeEnv)) if (/^PERSONAL_AGENT_/i.test(key)) delete safeEnv[key];
+  // model's context (§5.7.1). Neither prefix may be inherited.
+  for (const key of Object.keys(safeEnv)) if (/^(?:DSH_|PERSONAL_AGENT_)/i.test(key)) delete safeEnv[key];
   if (!dataDir) throw new Error('dsh dataDir is required');
   const directories = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
   Object.assign(safeEnv, {
@@ -286,11 +285,11 @@ export function buildDshPatch({
 export function writeDshPatch({
   dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
   skillDirs = [], includeDefaultSkillRoots = true,
-  dshHomeMode = 'isolated', homeDir, runDir,
+  dshHomeMode = 'isolated', homeDir, runDir, fileName = 'patch.yml',
 } = {}) {
   const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
   const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots });
-  const patchPath = path.join(runDir ? preparePrivateDirectory(runDir) : run, 'patch.yml');
+  const patchPath = path.join(runDir ? preparePrivateDirectory(runDir) : run, fileName);
   writeFileAtomic(patchPath, `${JSON.stringify(patch, null, 2)}\n`);
   return patchPath;
 }

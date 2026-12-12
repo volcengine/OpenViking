@@ -63,10 +63,8 @@ export function wireDshBridge({ ctx, stock, createUserMessage, config = {}, inpu
       console.error(`[${BRIDGE_ID}] response write failed`, error);
     }
   };
-  const respond = (id, { result, error }) => {
-    if (error) writeFrame({ jsonrpc: '2.0', id, error });
-    else writeFrame({ jsonrpc: '2.0', id, result: result === undefined ? null : result });
-  };
+  const respond = (id, { result, error }) => writeFrame({ jsonrpc: '2.0', id,
+    ...(error ? { error } : { result: result === undefined ? null : result }) });
   const forward = line => {
     if (forwarded.writableEnded || forwarded.destroyed) return;
     try {

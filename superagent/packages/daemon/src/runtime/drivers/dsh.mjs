@@ -1,12 +1,9 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// The DSH driver speaks the SDK's own session protocol (SPEC §5.1) over
-// whichever transport the engine gave it. It owns no process and no host: the
-// session is a lease on the shared `dsh --profile sdk-preset` client
-// (`dsh-client.mjs`), which binds the role before creating or resuming it.
-// `launch()` only issues the lease request; `connect`, `open` and `resume`
-// report what the client did and take the session's model route from there.
+// The DSH driver speaks the SDK's own session protocol (SPEC §5.1) over the
+// engine's transport: a lease on the shared `dsh --profile sdk-preset` client,
+// which binds the role before creating or resuming the session.
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshBindSpec, dshHostHome } from '../../dsh-config.mjs';
 import {
@@ -22,23 +19,9 @@ import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 const live = (link, current) => link === current && !current.peer.closed;
 
 /**
- * The lease request `launch()` hands the transport; `session` is filled in by
- * `DshLeaseTransport` once the client has opened or resumed it.
- * @typedef {object} DshLeaseRequest
- * @property {string} command  empty: no process is spawned for a lease
- * @property {string[]} args
- * @property {object} env
- * @property {{spec: object, resumeSessionId: string|null, model: string, effort: string}} lease
- * @property {{sessionId: string, cwd?: string, model?: string}|null} session
- */
-
-/**
  * The one `RuntimeTransport` for DSH sessions (SPEC §5.3): a lease on the
- * instance's shared client, carrying the engine's JSON-RPC frames. A `ready`
- * callback starts the client before the first lease (an instance that booted
- * on another runtime), so the bind follows the client and its route migration.
- * `kill()` seals the lease and reports the exit, so engine fallback 6 rebuilds
- * the session on a new lease.
+ * shared client carrying the engine's JSON-RPC frames. `ready` starts the
+ * client before the first lease; `kill()` seals it and reports the exit.
  */
 export class DshLeaseTransport {
   constructor(client, ready = null) {
@@ -171,10 +154,8 @@ export class DshLeaseTransport {
   }
 }
 
-// The SDK bridge exposes the session protocol over the client connection this
-// driver's transport carries. The driver owns only protocol frames and their
-// meaning; Engine owns input queues, receipts, policy, session ledger and
-// reconnect, and the client owns the process, the bind and the session.
+// The driver owns protocol frames and their meaning; Engine owns queues,
+// receipts, policy and reconnect; the client owns the process and the session.
 export function createDshDriver({ config, logger, host, timeouts, probe }) {
   let link;
   let lease = null;
@@ -324,12 +305,6 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     return opened;
   }
 
-  // The one-off version probe's environment: instance DSH roots, and nothing of
-  // a task or router authority (it must never reach a DSH process or its shell).
-  function probeEnvironment() {
-    return sanitizeDshEnv(process.env, home);
-  }
-
   // A model's native effort list; null when the model service could not answer
   // (the catalogue stays usable, the entry only lacks capability metadata).
   async function modelEfforts(attached, id, timeout, event) {
@@ -343,18 +318,15 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   }
 
   return {
-    // No `needsReload`: one client serves every session, and the plugin refuses
-    // a second bind of a sealed session, so a per-session relaunch could not
-    // resume it. Model and effort changes apply in place with `select`, and a
-    // settings document change goes through the native settings service
-    // (SPEC §5.9), not a relaunch.
+    // No `needsReload`: one client serves every session, and a sealed one
+    // cannot be rebound, so model and settings changes apply in place.
     id: 'dsh', policyVersion: 'dsh-shared-host-v1', clearsEffort: true,
     async preflight() {
       assertDshNodeVersion();
       const invocation = dshInvocation(config.dshBin || 'dsh', ['--version']);
       // The version probe carries no authority and no action socket: nothing of
       // this instance's environment may reach a one-shot run.
-      const answer = await probe(invocation.command, invocation.args, probeEnvironment());
+      const answer = await probe(invocation.command, invocation.args, sanitizeDshEnv(process.env, home));
       version = dshVersionText(answer.stdout, answer.stderr);
       if (version) assertSupportedDshVersion(version);
     },
@@ -394,15 +366,13 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const opened = leasedSession('connect');
       attached.sessionId = opened.sessionId;
       const requested = lease?.lease?.model || DSH_DEFAULT_MODEL;
-      // The client owns the connection handshake (hello and initialize); the
-      // catalogue entry comes from the model service on the open session.
+      // The client owns hello/initialize; the catalogue comes from the model service.
       const efforts = await modelEfforts(attached, requested, timeouts.startTimeoutMs, 'dsh_initial_model_info_failed');
       if (efforts) {
         attached.models = [{ id: requested, isDefault: true, effortsKnown: true,
           efforts }];
       }
-      // The session's route is the driver's to set before the first prompt; a
-      // failed select leaves it unknown, so the start fails here.
+      // A failed select leaves the route unknown, so the start fails here.
       await select(attached, requested, lease?.lease?.effort || '', timeouts.startTimeoutMs);
       return { version, steer: true };
     },
@@ -419,8 +389,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         throw new Error(`dsh lease resumed ${opened.sessionId}, not ${sessionId}`);
       }
       attached.sessionId = sessionId;
-      // The preset is never selected on resume (SPEC §5.6); only the model
-      // route is, and only when the request differs from what was selected.
+      // The preset is never selected on resume (SPEC §5.6), only the model.
       if (params.model && params.model !== attached.model) {
         await select(attached, params.model, attached.effort, timeouts.startTimeoutMs);
       }
@@ -437,8 +406,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         isDefault: `${provider.provider}/${model.id}` === attached.model,
         input: model.inputModalities ?? undefined, effortsKnown: false, efforts: [],
       })));
-      // Native capability metadata, not a static guess. Bound concurrency so
-      // a large catalogue cannot flood the SDK with hundreds of requests.
+      // Native metadata, four lookups at a time so a large catalogue is bounded.
       let next = 0;
       await Promise.all(Array.from({ length: Math.min(4, models.length) }, async () => {
         while (next < models.length) {

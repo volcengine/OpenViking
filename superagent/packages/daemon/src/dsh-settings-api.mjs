@@ -1,18 +1,11 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// `ovsa dsh model` reaches the instance's own DSH process through this module.
-//
-// Only DSH's settings service may write the `llm-pi-ai` document, and the
-// daemon already holds the one process every session uses. The CLI therefore
-// reaches that process over a loopback HTTP endpoint when the daemon answers,
-// and starts a short-lived DSH only when no daemon does (SPEC §10 D7).
-//
-// The endpoint binds an ephemeral 127.0.0.1 port and authenticates with a
-// per-process token written 0600 beside a discovery document. What crosses the
-// wire is a bridge method and its params unchanged, so the CLI and the daemon
-// cannot disagree about a write. A credential value crosses under the token and
-// is never logged or echoed.
+// `ovsa dsh model` reaches the instance's own DSH process here when a daemon
+// answers, and starts a short-lived DSH only when none does (SPEC §10 D7). The
+// loopback endpoint binds 127.0.0.1 and authenticates with a per-process token
+// written 0600 beside its discovery document; a credential value crosses under
+// that token and is never logged or echoed.
 
 import fs from 'node:fs';
 import http from 'node:http';
@@ -20,7 +13,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
-import { DSH_SETTINGS_NS, dshSettingsRequest } from './dsh-settings.mjs';
+import { DSH_SETTINGS_NS, DshSettingsFailure, DshSettingsSession, dshSettingsRequest } from './dsh-settings.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 // Presence means "a daemon with a settings endpoint runs on this data directory";
@@ -55,36 +48,20 @@ const TOKEN_PATTERN = /^[0-9a-f]{64}$/;
 const OPERATIONS = new Set(['set', 'unset']);
 
 /** A settings call the daemon answered with a refusal. */
-export class DshSettingsApiError extends Error {
-  /**
-   * @param message - what went wrong, already safe to show a user.
-   * @param options.code - the numeric JSON-RPC code, when the bridge sent one.
-   * @param options.data - the bridge's structured `data` taxonomy.
-   * @param options.unreachable - no usable daemon answered; the caller may fall
-   *   back to its own DSH process (D7).
-   */
-  constructor(message, { code = null, data = undefined, unreachable = false } = {}) {
-    super(message);
-    this.name = 'DshSettingsApiError';
-    if (code !== null) this.code = code;
-    if (data !== undefined) this.data = data;
+export class DshSettingsApiError extends DshSettingsFailure {
+  /** `unreachable`: no usable daemon answered, so the caller may fall back (D7). */
+  constructor(message, { code = null, data = undefined, unreachable = false, cause } = {}) {
+    super(message, { code, data, cause });
     if (unreachable) this.unreachable = true;
   }
 }
 
 function unreachableError(message, cause) {
-  const error = new DshSettingsApiError(message, { unreachable: true });
-  if (cause !== undefined) error.cause = cause;
-  return error;
+  return new DshSettingsApiError(message, { unreachable: true, cause });
 }
 
 function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function isPath(value) {
-  return Array.isArray(value) && value.length > 0 && value.length <= 16
-    && value.every(part => typeof part === 'string' || (Number.isSafeInteger(part) && part >= 0));
 }
 
 // One `settings/mutate`'s operations, refused as a whole unless every one is a
@@ -94,7 +71,9 @@ function readOperations(value) {
     throw new DshSettingsApiError('settings/mutate needs between 1 and 512 operations');
   }
   return value.map((operation) => {
-    if (!isPlainObject(operation) || !OPERATIONS.has(operation.op) || !isPath(operation.path)) {
+    if (!isPlainObject(operation) || !OPERATIONS.has(operation.op)
+      || !Array.isArray(operation.path) || operation.path.length < 1 || operation.path.length > 16
+      || !operation.path.every(part => typeof part === 'string' || (Number.isSafeInteger(part) && part >= 0))) {
       throw new DshSettingsApiError('settings/mutate got an operation that is not {op: set|unset, path: [...]}');
     }
     if (operation.op === 'set' && !('value' in operation)) {
@@ -106,20 +85,16 @@ function readOperations(value) {
   });
 }
 
-function readNamespace(value) {
-  if (value === undefined) return DSH_SETTINGS_NS;
-  if (typeof value !== 'string' || value.length === 0 || value.length > 64 || /[\r\n\u0000]/.test(value)) {
-    throw new DshSettingsApiError('the settings namespace must be a short name');
+function readName(value, label, fallback, max) {
+  if (value === undefined && fallback !== undefined) return fallback;
+  if (typeof value !== 'string' || value.length === 0 || value.length > max || /[\r\n\u0000]/.test(value)) {
+    throw new DshSettingsApiError(`${label} must be a short name`);
   }
   return value;
 }
 
-function readReference(value) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > 200 || /[\r\n\u0000]/.test(value)) {
-    throw new DshSettingsApiError('a credential reference must be a short name');
-  }
-  return value;
-}
+const readNamespace = value => readName(value, 'the settings namespace', DSH_SETTINGS_NS, 64);
+const readReference = value => readName(value, 'a credential reference', undefined, 200);
 
 // Refuse a body that is not JSON, repeats a key, or is too large.
 async function readBody(request) {
@@ -162,15 +137,8 @@ const ENDPOINTS = Object.freeze({
   models: { call: 'models', timeout: 'models' },
 });
 
-/**
- * The endpoint's request handler, exported so the daemon can mount it and tests
- * can drive it without a socket; `startDshSettingsApi` is the server around it.
- * @param options.client - a running `DshSessionClient`; only `request()` is used.
- * @param options.token - the 32 bytes a request must carry.
- * @param options.logger - receives one line per refused or failed call.
- * @param options.timeouts - per-operation bounds; the defaults match the CLI's.
- * @returns {(request: import('node:http').IncomingMessage, url?: URL|null) => Promise<{status: number, body: object}>}
- */
+// The request handler, mountable without a socket; `startDshSettingsApi` is
+// the server around it. `client` only needs `request()`.
 export function createDshSettingsApi({ client, token, logger = null, timeouts = {} } = {}) {
   if (!client || typeof client.request !== 'function') {
     throw new TypeError('the DSH settings endpoint needs a session client with request()');
@@ -274,28 +242,16 @@ function processIsAlive(pid) {
  * @returns {{port: number, token: string, pid: number|null}|null}
  */
 export function readDshSettingsEndpoint({ dataDir } = {}) {
-  let text;
   try {
-    text = fs.readFileSync(dshSettingsEndpointPath(dataDir), 'utf8');
+    const value = JSON.parse(fs.readFileSync(dshSettingsEndpointPath(dataDir), 'utf8'));
+    if (!isPlainObject(value) || value.version !== DSH_SETTINGS_ENDPOINT_VERSION) return null;
+    if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65_535) return null;
+    if (typeof value.token !== 'string' || !TOKEN_PATTERN.test(value.token)) return null;
+    if (!processIsAlive(value.pid)) return null;
+    return { port: value.port, token: value.token, pid: value.pid };
   } catch {
     return null;
   }
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return null;
-  }
-  if (!isPlainObject(value) || value.version !== DSH_SETTINGS_ENDPOINT_VERSION) return null;
-  if (!Number.isInteger(value.port) || value.port < 1 || value.port > 65_535) return null;
-  if (typeof value.token !== 'string' || !TOKEN_PATTERN.test(value.token)) return null;
-  if (!processIsAlive(value.pid)) return null;
-  return { port: value.port, token: value.token, pid: value.pid };
-}
-
-function writeEndpoint(file, endpoint) {
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  writeFileAtomic(file, `${JSON.stringify(endpoint, null, 2)}\n`);
 }
 
 // Best effort and token-checked: a newer daemon may have published its own
@@ -308,24 +264,14 @@ function removeEndpoint(file, token) {
   } catch {}
 }
 
-/**
- * Start the loopback settings endpoint of one instance.
- * @param options.client - the running `DshSessionClient`.
- * @param options.config - `{ dataDir }` of the instance.
- * @param options.logger - optional; one line per refused or failed call.
- * @param options.port - 0 (default) asks the kernel for a free port.
- * @param options.host - overridden only by tests that need a specific address.
- * @returns {Promise<{port: number, token: string, url: string, endpointPath: string, handler: Function, close: Function}>}
- */
-export async function startDshSettingsApi({
-  client, config, logger = null, host = '127.0.0.1', port = 0, timeouts = {},
-} = {}) {
+/** Start the loopback settings endpoint of one instance; port 0 asks the kernel. */
+export async function startDshSettingsApi({ client, config, logger = null, host = '127.0.0.1', port = 0 } = {}) {
   const dataDir = config?.dataDir;
   if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
     throw new Error('the DSH settings endpoint needs the instance data directory');
   }
   const token = randomBytes(32);
-  const handler = createDshSettingsApi({ client, token, logger, timeouts });
+  const handler = createDshSettingsApi({ client, token, logger });
   const respond = (response, status, body) => {
     const payload = JSON.stringify(body);
     response.writeHead(status, {
@@ -373,90 +319,56 @@ export async function startDshSettingsApi({
   const endpointPath = dshSettingsEndpointPath(dataDir);
   const hex = token.toString('hex');
   try {
-    writeEndpoint(endpointPath, {
+    fs.mkdirSync(path.dirname(endpointPath), { recursive: true, mode: 0o700 });
+    writeFileAtomic(endpointPath, `${JSON.stringify({
       version: DSH_SETTINGS_ENDPOINT_VERSION,
       pid: process.pid,
       port: actualPort,
       token: hex,
       startedAt: Date.now(),
-    });
+    }, null, 2)}\n`);
   } catch (error) {
     await closeServer();
     throw error;
   }
   let closing = null;
-  return {
+  let unsubscribe = null;
+  const close = () => {
+    closing ??= (async () => {
+      unsubscribe?.();
+      removeEndpoint(endpointPath, hex);
+      await closeServer();
+    })();
+    return closing;
+  };
+  const handle = {
     port: actualPort,
     token: hex,
     url: `http://${host}:${actualPort}${DSH_SETTINGS_PATH}`,
     endpointPath,
     handler,
-    close() {
-      closing ??= (async () => { removeEndpoint(endpointPath, hex); await closeServer(); })();
-      return closing;
-    },
+    close,
   };
+  unsubscribe = typeof client.onConnectionLost === 'function' ? client.onConnectionLost(() => { void close(); }) : null;
+  return handle;
 }
 
-/**
- * Start the endpoint and tie its lifetime to the DSH connection that serves it,
- * so the discovery document goes away with the client.
- * @param options.client - the running, or soon to be started, `DshSessionClient`.
- * @param options.config - `{ dataDir }` of the instance.
- * @returns {Promise<{close: Function, endpointPath: string, port: number}|null>}
- *   null when the client is not running; the caller may attach it again after
- *   the next start.
- */
-export async function attachDshSettingsApi({ client, config, logger = null } = {}) {
-  if (!client || typeof client.request !== 'function') return null;
-  const api = await startDshSettingsApi({ client, config, logger });
-  let released = false;
-  const release = () => {
-    if (released) return;
-    released = true;
-    unsubscribe?.();
-    void api.close();
-  };
-  const unsubscribe = typeof client.onConnectionLost === 'function'
-    ? client.onConnectionLost(release)
-    : null;
-  return {
-    port: api.port,
-    endpointPath: api.endpointPath,
-    close: async () => {
-      release();
-      await api.close();
-    },
-  };
-}
-
-/**
- * The CLI's handle on a running daemon's settings endpoint. It answers the same
- * calls as `DshControlClient`, so the command does not know which it talks to.
- * `close()` releases nothing on the daemon.
- */
-export class DshSettingsClient {
+// The CLI's handle on a running daemon's endpoint; it answers the same calls as
+// `DshControlClient`. `close()` releases nothing on the daemon.
+export class DshSettingsClient extends DshSettingsSession {
   /** @param endpoint - `{ port, token, pid }` from {@link readDshSettingsEndpoint}. */
   constructor(endpoint) {
+    super();
     this.endpoint = endpoint;
     this.port = endpoint.port;
     this.token = endpoint.token;
-    this.pid = endpoint.pid ?? null;
-    // Both transports report a DSH that never answered; the CLI prints this.
-    this.stderr = '';
   }
 
   /** Settings written here are read by the running process on its next turn. */
   get live() { return true; }
 
-  /**
-   * The endpoint of a running daemon, or null when none answers. Only "no
-   * usable daemon" answers null; a daemon that answers and refuses is an error,
-   * because a fallback would write a document the running process never reads.
-   * @param options.dataDir - the instance data directory.
-   * @param options.timeoutMs - how long to wait for the first answer.
-   * @returns {Promise<DshSettingsClient|null>}
-   */
+  // The endpoint of a running daemon, or null when none answers. A daemon that
+  // answers and refuses is an error: a fallback would write behind its back.
   static async connect({ dataDir, timeoutMs = CONNECT_TIMEOUT_MS } = {}) {
     const endpoint = readDshSettingsEndpoint({ dataDir });
     if (!endpoint) return null;
@@ -475,7 +387,7 @@ export class DshSettingsClient {
     try {
       response = await fetch(`http://127.0.0.1:${this.port}${DSH_SETTINGS_PATH}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', [DSH_SETTINGS_HEADER]: this.token },
+        headers: { 'content-type': 'application/json', connection: 'close', [DSH_SETTINGS_HEADER]: this.token },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -513,35 +425,17 @@ export class DshSettingsClient {
     return this._call({ op: 'hello' }, timeoutMs);
   }
 
-  /** Read the `llm-pi-ai` settings document as DSH sees it. */
-  async describeSettings() {
-    return this._call({ op: 'describe', ns: DSH_SETTINGS_NS });
+  _settings(name, args = {}) {
+    const op = {
+      describe: 'describe', mutate: 'mutate', credentialsSet: 'credential/set',
+      credentialsUnset: 'credential/unset', models: 'models',
+    }[name];
+    const body = name === 'describe' || name === 'mutate' ? { op, ns: DSH_SETTINGS_NS, ...args } : { op, ...args };
+    return this._call(body, name === 'models' ? MODELS_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   }
 
-  /** Apply path operations to the `llm-pi-ai` document. */
-  async mutateSettings(ops, expectedRevision) {
-    if (!Array.isArray(ops) || ops.length === 0) throw new DshSettingsApiError('no settings operations were generated');
-    return this._call({
-      op: 'mutate',
-      ns: DSH_SETTINGS_NS,
-      ops,
-      ...(expectedRevision === undefined ? {} : { expectedRevision }),
-    });
-  }
-
-  /** Store one credential literal under its reference. */
-  async setCredential(ref, value) {
-    return this._call({ op: 'credential/set', ref, value });
-  }
-
-  /** Remove one credential reference. Idempotent in the bridge. */
-  async unsetCredential(ref) {
-    return this._call({ op: 'credential/unset', ref });
-  }
-
-  /** Ask the instance's DSH for its current provider and model catalogue. */
-  async listModels() {
-    return this._call({ op: 'models' }, MODELS_TIMEOUT_MS);
+  _settingsError(message) {
+    return new DshSettingsApiError(message);
   }
 
   /** Nothing to shut down: the process is the instance, not this command. */

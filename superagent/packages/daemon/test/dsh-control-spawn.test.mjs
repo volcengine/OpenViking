@@ -77,7 +77,7 @@ test('the control client defaults to the platform launcher, not a raw child_proc
   assert.deepEqual(seen[0].args.slice(0, 2), ['--profile', 'sdk-preset']);
   // The default the module uses when no spawnImpl is supplied.
   const moduleSource = fs.readFileSync(new URL('../src/dsh-control.mjs', import.meta.url), 'utf8');
-  assert.match(moduleSource, /import \{ spawn, spawnDetached \} from '\.\/platform\/index\.mjs'/);
+  assert.match(moduleSource, /import \{ spawn \} from '\.\/platform\/index\.mjs'/);
   assert.doesNotMatch(moduleSource, /from 'node:child_process'/);
   assert.equal(typeof platformSpawn, 'function');
 });

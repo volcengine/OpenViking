@@ -87,19 +87,8 @@ export function dshSkillDirectories({
 // The bind spec a DSH session is created with (SPEC §5.2): the role and owner
 // differ per caller, the skill roots and action socket come from the instance.
 export function dshBindSpec({ config = {}, role, owner, workspace, policy, authority }) {
-  return {
-    role,
-    owner,
-    policy,
-    cwd: workspace,
-    skillDirs: dshSkillDirectories({
-      workspace,
-      dataDir: config.dataDir,
-      mode: config.dshHomeMode,
-      selected: config.dshSkillRoots,
-      homeDir: dshHostHome(),
-    }),
-    socketPath: config.actionSocketPath,
-    authority,
-  };
+  const skillDirs = dshSkillDirectories({
+    workspace, dataDir: config.dataDir, mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir: dshHostHome(),
+  });
+  return { role, owner, policy, cwd: workspace, skillDirs, socketPath: config.actionSocketPath, authority };
 }

@@ -37,14 +37,10 @@ function codexTaskInputHookArgs() {
     ...TASK_INPUT_EVENTS.flatMap((event) => ['-c', `hooks.${event}=[{hooks=[{type="command",command=${JSON.stringify(command)}}]}]`])];
 }
 
-// One worker turn is one run of the router's own runtime CLI in its
-// non-interactive mode, resuming the task's own session: `pi --mode json -p`,
-// `codex exec --json [resume]`, `claude --print --resume`,
-// `agy -p --output-format stream-json [--conversation]`. Nothing runs
-// between turns, so an idle task holds no process, and a crash or restart
-// loses at most the turn in flight. The worker reaches the Core through the
-// same MCP adapter as the router, with an authority that allows only its task
-// tools and reads (ActionService.workerTools).
+// One worker turn is one run of the router's own CLI in its non-interactive
+// mode, resuming the task's session. Nothing runs between turns, so an idle
+// task holds no process; the worker reaches the Core through the router's MCP
+// adapter with an authority limited to its task tools (ActionService.workerTools).
 
 export const WORKER_RUNTIMES = Object.freeze(RUNTIME_IDS.filter((id) => RUNTIME_CATALOG[id].capabilities.worker));
 const MAX_OUTPUT_BYTES = 20_000_000;
@@ -90,18 +86,11 @@ function jsonLines(stream, onLine) {
   });
 }
 
-// A task that follows another starts from a copy of that task's own session
-// (its whole conversation, and so the provider's prefix cache) unless the
-// session is this large or gone; then the brief's summary of it is the start.
-// Pi copies the file (--fork), Claude Code forks a session it keeps
-// (--resume --fork-session), Codex and TraeX a thread they keep (exec fork).
-// Claude Code records the new directory as an update after the copied
-// history; for Pi, whose providers may fold that update into the first system
-// message, the worker's system prompt names one directory for every task
-// (pi-mcp-extension.mjs). TraeX keeps the copy cached. Codex keys its prompt
-// cache by thread, so a fork there starts with the copied history uncached;
-// resuming a task's own thread (a later turn or round) does not. agy cannot
-// fork a conversation: its first turn starts from the brief.
+// A task that follows another starts from a copy of that task's session (and
+// so its provider prefix cache) unless the session is this large or gone: Pi
+// copies the file, Claude Code/Codex/TraeX fork a session or thread they keep.
+// Codex keys its prompt cache by thread, so a fork there starts uncached; agy
+// cannot fork and starts from the brief.
 export const FORK_MAX_BYTES = 4 * 1024 * 1024;
 
 // A Pi worker session's file in its task's session directory, if it is there.
@@ -143,10 +132,9 @@ function rolloutFile(root, threadId) {
   return walk(root, 3);
 }
 
-// agy keeps a conversation's transcript in its own home, which a worker's
-// config home links (prepareAgyGeminiDir). When a worker created its own
-// antigravity-cli directory before ~/.gemini/antigravity-cli existed, check
-// the task's isolated config home as well.
+// agy keeps a transcript in its own home, linked by a worker's config home;
+// a worker that created one before ~/.gemini/antigravity-cli existed keeps it
+// under the task's isolated home.
 function agySessionFile(config, env, taskId, conversationId) {
   const roots = [path.join(env.HOME || os.homedir(), '.gemini', 'antigravity-cli')];
   if (config?.dataDir && taskId) roots.push(path.join(config.dataDir, 'workers', taskId, 'gemini', 'antigravity-cli'));
@@ -251,8 +239,8 @@ function readAgyEvent(state, event) {
 }
 
 // A turn of Codex or TraeX: `exec --json`, then `exec resume <thread>`; the
-// first turn of a task that follows one on the same runtime forks its thread.
-// New task inputs reach the run through -c hook overrides (task-input-hook.mjs).
+// first turn of a following task forks its thread. New inputs arrive through
+// -c hook overrides (task-input-hook.mjs).
 function appServerExec({ runtime, bin, configFile, sanitizeEnv, shellTimeoutS = 0 }) {
   return {
     async command({ config, task, prompt, authority, model, effort, policy, fork }) {
@@ -315,16 +303,13 @@ const RUNTIMES = {
         ...(model ? ['--model', model] : []),
         prompt,
       ];
-      const command = piCommand(config.piBin, args);
-      return { ...command, env };
+      return { ...piCommand(config.piBin, args), env };
     },
     reader: () => cliReader(readPiEvent),
   },
   codex: appServerExec({ runtime: 'codex', bin: 'codexBin', configFile: codexConfigFile, sanitizeEnv: sanitizeCodexEnv }),
-  // TraeX's exec is Codex's: the same flags, events, hooks and thread files,
-  // its own binary, config and home. Unlike Codex it waits for a command to
-  // end, so one that never ends would hold the task: each is stopped after the
-  // longest a Pi worker's may run (its policy says so).
+  // TraeX's exec is Codex's, with its own binary and home; unlike Codex it
+  // waits for a command to end, so each is bounded like a Pi worker's.
   traex: appServerExec({ runtime: 'traex', bin: 'traexBin', configFile: traexConfigFile, sanitizeEnv: sanitizeTraexEnv, shellTimeoutS: PI_SHELL_MAX_S }),
   claude: {
     async command({ config, task, prompt, authority, model, effort, policyFile, scratch, fork }) {
@@ -349,14 +334,10 @@ const RUNTIMES = {
     },
     reader: () => cliReader(readClaudeEvent),
   },
-  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session,
-  // resumed with --resume after the first. Session lookup is per working
-  // directory (the CLI searches only the current project), so it cannot resume
-  // a session another task's directory started: a task that follows one starts
-  // from the brief, as an Antigravity one does. The launch isolation is the
-  // router's: no settings sources, so neither the owner's
-  // OpenViking plugin nor an MCP server of theirs joins the turn, and the only
-  // server is this turn's Core tools.
+  // A Qoder worker is one `qoderclicn --print` turn of the CLI's own session.
+  // Session lookup is per working directory, so a following task starts from
+  // the brief; the launch isolation is the router's, with only this turn's
+  // Core tools as an MCP server.
   qoder: {
     async command({ config, task, prompt, authority, model, policyFile, scratch }) {
       const mcpConfig = writeMcpConfig(scratch, config, authority);
@@ -414,12 +395,9 @@ const RUNTIMES = {
       };
     },
   },
-  // agy takes its MCP servers and rules only from its config home, so each
-  // turn builds its own, as the router's is built, and adds this turn's tools
-  // and the worker policy (always-on rules). Print mode spells the flag
-  // --gemini_dir. The conversation id is the CLI's own; the first turn reports
-  // it. No task-input hook is attached: new task inputs reach the worker when
-  // it calls task_check, or on its next turn.
+  // agy takes MCP servers and rules only from its config home, so each turn
+  // builds one with this turn's tools and the worker policy. The conversation
+  // id is the CLI's own; no task-input hook is attached.
   agy: {
     async command({ config, task, prompt, authority, model, policy, scratch }) {
       const home = prepareAgyGeminiDir(path.join(scratch, 'gemini'), process.env);
@@ -447,12 +425,9 @@ const RUNTIMES = {
 };
 
 export class WorkerExecutor {
-  // settings(): the router's { runtime, model, effort }, which a task without
-  // a model of its own follows on the router's runtime (tasks from before
-  // workers had settings of their own). preferences(task): the owner's and
-  // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
-  // worker turn is a lease on it.
+  // settings(): the router's { runtime, model, effort }, followed by a task
+  // without a model of its own; preferences(task): the turn's policy context;
+  // dshClient: the shared DSH client a DSH turn leases (SPEC §5.3).
   constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, dshClient = null }) {
     Object.assign(this, { config, logger, settings, spawn, preferences });
     this.dshWorkerLimit = dshWorkerConcurrency(config);
@@ -493,9 +468,7 @@ export class WorkerExecutor {
   }
 
   // Whether a task's last session can go on into a new round: 'kept',
-  // 'deleted' (no longer on disk) or 'large'. Pi's sessions are files the
-  // daemon keeps (and the sweep deletes); Claude Code and Codex keep their own,
-  // and clean them up themselves (Claude Code after 30 days by default).
+  // 'deleted' or 'large'. Each CLI keeps its own sessions and cleans them up.
   sessionState(task, { maxBytes = FORK_MAX_BYTES } = {}) {
     if (!task.native_session || !WORKER_RUNTIMES.includes(task.runtime)) return 'kept';
     // DSH owns its persistence layout; session/resume is the existence check.
@@ -505,10 +478,8 @@ export class WorkerExecutor {
     try { return fs.statSync(file).size > maxBytes ? 'large' : 'kept'; } catch { return 'deleted'; }
   }
 
-  // The model and effort a task took when it started, reopened or moved to
-  // another runtime (worker-settings.mjs; '' is the CLI's own default). A
-  // task from before that follows the router's, when it runs on the router's
-  // runtime.
+  // The model and effort a task took when it started ('' is the CLI default);
+  // a task from before that follows the router's on the router's runtime.
   modelFor(task) {
     if (task.model != null || task.effort != null) return { model: task.model || null, effort: task.effort || null };
     const { runtime, model, effort } = this.settings();
