@@ -77,9 +77,13 @@ export class RuntimeProcessTransport {
 }
 
 // What a turn-end callback reports for `items`.
-function outcomeOf(items, error = null) {
+function outcomeOf(items, error = null, { truncated = false } = {}) {
   return withReceiptIds(
-    withFailure({ inboundSeqs: inboundSeqsOf(items), ...(error ? { error: safe(error) } : {}) }, error),
+    withFailure({
+      inboundSeqs: inboundSeqsOf(items),
+      ...(error ? { error: safe(error) } : {}),
+      ...(!error && truncated ? { truncated: true } : {}),
+    }, error),
     receiptIds(items),
   );
 }
@@ -141,10 +145,11 @@ function outcomeOf(items, error = null) {
  *
  * @typedef {object} TurnHandle  made by the engine for one prompt; dead once its turn is over
  * @property {() => void} acknowledged  the CLI has the prompt in its transcript
- * @property {(outcome?: {error?: Error, refused?: boolean}) => void} ended  exactly once, and not
- *   while a steer may still be read or dropped. `refused`: turned away without running. An
- *   `error.failure` (runtime-input.mjs turnFailure) is what the CLI reported of the model request
- *   the turn died on
+ * @property {(outcome?: {error?: Error, refused?: boolean, truncated?: boolean}) => void} ended
+ *   exactly once, and not while a steer may still be read or dropped. `refused`: turned away
+ *   without running. `truncated`: the answer hit the CLI's output limit (`max-tokens`); the turn
+ *   still succeeded. An `error.failure` (runtime-input.mjs turnFailure) is what the CLI reported of
+ *   the model request the turn died on
  *
  * @typedef {object} SteerHandle
  * @property {() => void} taken  the CLI was seen to have the steer. Before `ended` for every steer
@@ -513,9 +518,9 @@ export class SessionRuntime {
   }
 
   // The end of a live turn, in the activity log and to the coordinator.
-  _reportTurn(items, error) {
-    this.telemetry.turnCompleted(inboundSeqsOf(items), error);
-    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error));
+  _reportTurn(items, error, { truncated = false } = {}) {
+    this.telemetry.turnCompleted(inboundSeqsOf(items), error, { truncated });
+    this._notify(error ? 'onTurnFailed' : 'onTurnSucceeded', outcomeOf(items, error, { truncated }));
   }
 
   // Inputs that never reached a turn.
@@ -693,7 +698,7 @@ export class SessionRuntime {
     }
   }
 
-  _endTurn(turn, { error = null, refused = false }) {
+  _endTurn(turn, { error = null, refused = false, truncated = false }) {
     // The engine alone names the ending: a turn it cancelled is cancelled,
     // whatever the CLI answered (OpenCode 1.19.5 answers end_turn to a cancel
     // that lands while it retries a provider error).
@@ -715,7 +720,8 @@ export class SessionRuntime {
     this.phase = 'idle';
     // The callback runs before the queue drains: an input submitted inside it
     // joins the turn the queue opens.
-    this._reportTurn(itemsOf(prompts), failure);
+    // A cancelled turn is not a cut-short answer, whatever the CLI reported.
+    this._reportTurn(itemsOf(prompts), failure, { truncated: !failure && truncated });
     this._advance();
   }
 

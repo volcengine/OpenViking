@@ -216,6 +216,24 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t2').status, 'failed');
   });
 
+  it('marks a cut-short answer, so the router does not relay it as complete', async (t) => {
+    const { tasks, executor, relayed, activities, db } = setup(t);
+    tasks.create({ rows: [row()], title: 'Long answer', runtime: 'dsh' });
+    tasks.create({ rows: [row()], title: 'Reported before the cut', runtime: 'dsh' });
+    executor.turns[0].finish({ text: '前半段', truncated: true });
+    tasks.report('t2', { state: 'done', summary: 'done', draft: '完整答案' });
+    executor.turns[1].finish({ text: '收尾被截断', truncated: true });
+    await settle();
+    assert.match(relayed[0].item.text, /state=done .* unstructured=1\n(?:[^\n]*\n)*truncated: the worker's last turn hit the model output limit[^\n]*\n(?:[^\n]*\n)*draft:\n\| 前半段/);
+    assert.equal(db.prepare('SELECT truncated FROM task_reports WHERE task_id = ? AND state = ?').get('t1', 'done').truncated, 1);
+    assert.deepEqual(activities.filter((entry) => entry.kind === 'task.turn_completed').map((entry) => entry.metadata.truncated),
+      [true, true], 'both cut-short turns are in the activity log');
+    // A final report filed before the CLI hit its limit stands complete: the
+    // cut only affects the closing words after it.
+    assert.doesNotMatch(relayed[1].item.text, /truncated:/);
+    assert.equal(db.prepare('SELECT truncated FROM task_reports WHERE task_id = ? AND structured = 1').get('t2').truncated, 0);
+  });
+
   it('delivers the complete execution summary and this report\'s handoff files to the Router', async (t) => {
     const { tasks, executor, relayed, db } = setup(t);
     tasks.create({ rows: [row()], title: 'Publish comments', requester: 'Alice', runtime: 'pi' });

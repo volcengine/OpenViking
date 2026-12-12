@@ -178,8 +178,9 @@ export function dshTurnTerminal(turn, { fallback = 'dsh turn ended: missing term
 /**
  * The turn's fields plus its one terminal verdict, in the shape both edges use.
  * `truncated` is carried on the edge result (the driver outcome and the worker
- * result); how a delivery later announces a cut-short answer is outside the
- * turn reducer and is not a second verdict.
+ * result). The engine puts it on TurnInfo, and a task report with no final
+ * report marks its answer cut short; those are carriers of this one verdict,
+ * not a second one.
  */
 export function dshTurnOutcome(turn, options) {
   const terminal = dshTurnTerminal(turn, options);
