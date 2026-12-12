@@ -10,6 +10,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { enqueue, listPending } from "../../agent-hook-plugin/lib/pending-queue.mjs";
 
 const EXTENSION_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 const EXTENSION_URL = pathToFileURL(EXTENSION_DIR + "/").href;
@@ -55,7 +56,7 @@ const MANAGED_ENV = [
 async function startServer() {
   const initializes = [];
   const requests = [];
-  const gate = { rest: null, result: {} };
+  const gate = { rest: null, replay: null, releaseReplay: null, messagesStatus: 200, result: {} };
   const server = createServer((req, res) => {
     const chunks = [];
     req.on("data", (chunk) => chunks.push(chunk));
@@ -74,7 +75,16 @@ async function startServer() {
         res.end(JSON.stringify({ detail: "root key cannot reach /mcp" }));
         return;
       }
-      await gate.rest;
+      if (/\/messages(?:\/batch)?$/.test(path)) {
+        await gate.replay;
+        if (gate.messagesStatus !== 200) {
+          res.writeHead(gate.messagesStatus, { "content-type": "application/json" });
+          res.end(JSON.stringify({ status: "error", error: { message: "message rejected" } }));
+          return;
+        }
+      } else {
+        await gate.rest;
+      }
       // Everything the REST half touches: the profile fetch, recall, capture.
       // An empty result keeps each of them a no-op.
       res.writeHead(200, { "content-type": "application/json" });
@@ -88,7 +98,7 @@ async function startServer() {
     initializes,
     requests,
     gate,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () => { gate.releaseReplay?.(); return new Promise((resolve) => server.close(resolve)); },
   };
 }
 
@@ -96,17 +106,21 @@ async function startServer() {
 function fakePi() {
   const handlers = new Map();
   const tools = [];
+  const commands = new Map();
+  const entries = [];
   return {
     pi: {
       on(event, handler) { handlers.set(event, handler); },
       registerTool(tool) { tools.push(tool?.name); },
-      registerCommand() {},
-      appendEntry() {},
+      registerCommand(name, command) { commands.set(name, command); },
+      appendEntry(customType, data) { entries.push({ id: `custom-${entries.length}`, type: "custom", customType, data }); },
       getAllTools() { return []; },
       sendMessage() {},
     },
     handlers,
     tools,
+    commands,
+    entries,
   };
 }
 
@@ -126,7 +140,7 @@ function fakeCtx(notified = [], statuses = []) {
 }
 
 /** Boot one extension instance against a throwaway config and a fake server. */
-async function withExtension(t, fn) {
+async function withExtension(t, fn, plugin = {}) {
   const server = await startServer();
   const dir = await mkdtemp(join(tmpdir(), "ov-pi-handshake-"));
   const saved = Object.fromEntries(MANAGED_ENV.map((name) => [name, process.env[name]]));
@@ -138,7 +152,7 @@ async function withExtension(t, fn) {
   process.env.OPENVIKING_CONFIG_FILE = join(dir, "ov.conf");
   process.env.OPENVIKING_PENDING_DIR = join(dir, "pending");
   process.env.OPENVIKING_HOOK_STATE_DIR = join(dir, "state");
-  await writeFile(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: {} } }), "utf8");
+  await writeFile(join(dir, "ovcli.conf"), JSON.stringify({ plugin: { pi: plugin } }), "utf8");
 
   t.after(async () => {
     for (const [name, value] of Object.entries(saved)) {
@@ -155,25 +169,35 @@ async function withExtension(t, fn) {
   const mod = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
   assert.equal(typeof mod.default, "function");
 
-  const { pi, handlers, tools } = fakePi();
+  const { pi, handlers, tools, commands, entries } = fakePi();
   await mod.default(pi);
   const notified = [];
   const statuses = [];
+  const branch = [];
+  const makeCtx = () => {
+    const ctx = fakeCtx(notified, statuses);
+    ctx.sessionManager.getBranch = () => [...branch, ...entries];
+    return ctx;
+  };
   return fn({
     server,
     handlers,
     tools,
     notified,
     statuses,
-    ctx: fakeCtx(notified, statuses),
+    ctx: makeCtx(),
+    makeCtx,
+    branch,
+    commands,
+    entries,
     configPath: join(dir, "ovcli.conf"),
     turn: (prompt) => handlers.get("before_agent_start")(
       { type: "before_agent_start", messageType: "user", prompt, systemPrompt: "BASE" },
-      fakeCtx(notified, statuses),
+      makeCtx(),
     ),
     shutdown: () => handlers.get("session_shutdown")(
       { type: "session_shutdown", reason: "reload" },
-      fakeCtx(notified, statuses),
+      makeCtx(),
     ),
   });
 }
@@ -322,5 +346,129 @@ for (const plugin of [{ autoCapture: false }, { autoCapture: false, takeoverEnab
       await handlers.get("session_shutdown")({ type: "session_shutdown", reason: "quit" }, fakeCtx());
       assert.deepEqual(server.requests.filter((r) => r.startsWith("POST")), []);
     });
+  });
+}
+
+
+async function waitFor(predicate, message = "condition did not settle") {
+  const deadline = Date.now() + 3000;
+  while (!await predicate()) {
+    assert.ok(Date.now() < deadline, message);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function holdReplay(server) {
+  server.gate.replay = new Promise((resolve) => { server.gate.releaseReplay = resolve; });
+  return () => server.gate.releaseReplay();
+}
+
+function userEntry(id, content) {
+  return { id, type: "message", message: { role: "user", content, timestamp: Date.now() } };
+}
+
+test("an abort-on-settle host can recall on the first turn", async (t) => {
+  await withExtension(t, async ({ handlers, server, makeCtx, shutdown }) => {
+    const controller = new AbortController();
+    const startupCtx = makeCtx();
+    startupCtx.signal = controller.signal;
+    startupCtx.ui = new Proxy(startupCtx.ui, {
+      get(target, key) {
+        assert.equal(controller.signal.aborted, false, "retired startup context was reused");
+        return target[key];
+      },
+    });
+    await handlers.get("session_start")({ reason: "new" }, startupCtx);
+    controller.abort();
+    assert.deepEqual(server.requests, []);
+    await handlers.get("before_agent_start")({ prompt: "desktop startup recall probe", systemPrompt: "BASE" }, makeCtx());
+    await handlers.get("context")({ messages: [{ role: "user", content: "desktop startup recall probe" }] }, makeCtx());
+    assert.ok(server.requests.some((request) => /search/.test(request)));
+    await shutdown();
+  });
+});
+
+test("native pi still prefetches its startup", async (t) => {
+  await withExtension(t, async ({ handlers, server, ctx, turn, shutdown }) => {
+    await handlers.get("session_start")({ reason: "new" }, ctx);
+    await waitFor(() => server.requests.length > 0);
+    await turn("first native turn");
+    assert.equal(server.initializes.length, 1);
+    await shutdown();
+  });
+});
+
+test("first-turn recall and durable capture do not wait for startup replay", async (t) => {
+  await withExtension(t, async ({ server, turn, handlers, makeCtx, branch, entries, commands, shutdown }) => {
+    const sid = "pi-pi-session-handshake";
+    await enqueue("addMessage", sid, { role: "user", content: "queued before startup" }, { createdAt: Date.now() + 10000 });
+    const release = holdReplay(server);
+    try {
+      await turn("first query while old writes are pending");
+      await waitFor(() => server.requests.some((request) => /messages/.test(request)));
+      await handlers.get("context")({ messages: [{ role: "user", content: "first query while old writes are pending" }] }, makeCtx());
+      assert.ok(server.requests.some((request) => /search/.test(request)));
+      branch.push(userEntry("user-1", "identical captured text with enough detail"));
+      branch.push(userEntry("user-2", "identical captured text with enough detail"));
+      await handlers.get("turn_end")({ message: { role: "assistant" } }, makeCtx());
+      const queued = (await listPending()).filter(({ entry }) => entry.sessionId === sid);
+      assert.deepEqual(queued.map(({ entry }) => entry.payload.turn_id), ["user-1", "user-2"]);
+      assert.ok(queued.every(({ entry }) => entry.createdAt > Date.now()));
+      assert.notEqual(queued[0].entry.dedupKey, queued[1].entry.dedupKey);
+      await commands.get("viking").handler("commit", makeCtx());
+      assert.equal(server.requests.filter((request) => request.endsWith("/commit")).length, 0);
+
+      await Promise.race([
+        shutdown(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("shutdown waited on background replay")), 1000)),
+      ]);
+      assert.ok(entries.some((entry) => entry.data?.captureGap === true));
+      assert.equal(server.requests.filter((request) => request.endsWith("/commit")).length, 0);
+    } finally {
+      release();
+      await waitFor(async () => (await listPending()).length === 0);
+    }
+  }, { takeoverEnabled: true });
+});
+
+test("an empty desktop branch is reported and a later branch restores capture", async (t) => {
+  await withExtension(t, async ({ turn, handlers, makeCtx, branch, statuses, commands, notified, shutdown }) => {
+    await turn("desktop branch probe");
+    await handlers.get("turn_end")({ message: { role: "assistant" } }, makeCtx());
+    assert.match(statuses.at(-1)[1], /capture ✗/);
+    await commands.get("viking").handler("", makeCtx());
+    assert.match(notified.at(-1)[0], /capture: unavailable/);
+    branch.push(userEntry("working-user", "capturable branch is now available"));
+    await handlers.get("turn_end")({ message: { role: "assistant" } }, makeCtx());
+    assert.doesNotMatch(statuses.at(-1)[1], /capture ✗/);
+    await shutdown();
+  });
+});
+
+for (const takeoverEnabled of [false, true]) {
+  test("permanent replay loss survives restart and blocks commits with takeover=" + takeoverEnabled, async (t) => {
+    await withExtension(t, async ({ server, turn, handlers, makeCtx, entries, commands, shutdown, notified }) => {
+      await enqueue("addMessage", "pi-pi-session-handshake", { role: "user", content: "permanently refused old message" });
+      server.gate.messagesStatus = 400;
+      await turn("query after a permanent replay failure");
+      await waitFor(async () => {
+        await commands.get("viking").handler("", makeCtx());
+        return entries.some((entry) => entry.data?.captureGap === true);
+      });
+      await commands.get("viking").handler("commit", makeCtx());
+      assert.match(notified.at(-1)[0], /cannot commit/);
+      await shutdown();
+      assert.equal(server.requests.filter((request) => request.endsWith("/commit")).length, 0);
+
+      server.gate.messagesStatus = 200;
+      const { default: extension } = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
+      const next = fakePi();
+      await extension(next.pi);
+      await next.handlers.get("before_agent_start")({ prompt: "resumed after capture loss", systemPrompt: "BASE" }, makeCtx());
+      await next.commands.get("viking").handler("commit", makeCtx());
+      assert.match(notified.at(-1)[0], /cannot commit/);
+      await next.handlers.get("session_shutdown")({}, makeCtx());
+      assert.equal(server.requests.filter((request) => request.endsWith("/commit")).length, 0);
+    }, { takeoverEnabled });
   });
 }

@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { isCaptureEnabled } from "./shared/capture-utils.mjs";
 import { createLogger } from "./shared/debug-log.mjs";
 import { runStage, type Outcome } from "./shared/flow/index.mjs";
+import { listPending, replayPending as replayQueue } from "./shared/pending-queue.mjs";
 import { EXTENSION_VERSION, loadConfig, buildBridgeProxyConfig, type OVConfig } from "./config.js";
 import { OVClient } from "./client.js";
 import piHost, { ovSessionIdFor } from "./host.mjs";
@@ -23,7 +24,7 @@ import { isBypassed } from "./shared/session-model.mjs";
 import { guardVikingUriToolCall, noticeVikingUriToolResult } from "./lib/uri-guard-adapter.mjs";
 import { createMcpBridge, DEFAULT_HANDSHAKE_BUDGET_MS } from "./lib/mcp-bridge.mjs";
 import { registerMcpTools } from "./tools.js";
-import { createTakeoverManager } from "./takeover.js";
+import { createSessionDrain, createTakeoverManager } from "./takeover.js";
 import { HANDLER_BUDGET_MS, estimatePayloadTokens, type SyncBranchResult } from "./lib/takeover-core.mjs";
 import { createSealHandlers, createSealPost } from "./lib/seal-adapter.mjs";
 import { featureStatus, healthVersion } from "./shared/server-features.mjs";
@@ -38,6 +39,7 @@ interface Probe {
 
 const host = {
   ...piHost,
+  facts: { ...piHost.facts, replayOnStart: false },
   decode(input: any) {
     const decoded = piHost.decode(input);
     if (input.payload?.probe) input.payload.probe.turns = decoded.turns;
@@ -100,37 +102,64 @@ export default async function (pi: ExtensionAPI) {
   let watermark = 0;
   let dropped = 0;
 
-  const branchOf = (ctx: any): any[] =>
-    typeof ctx?.sessionManager?.getBranch === "function" ? ctx.sessionManager.getBranch() : [];
+  let branchUnavailable = false;
+  let replayPending = false;
+  let replaySettled = false;
+  let replayError = "";
+  let replayNeedsCaptureGap = false;
+  let replayCreatedAfter = 0;
+  let queuedCaptureChain: Promise<void> = Promise.resolve();
+
+  const readBranch = (ctx: any): any[] | null => {
+    if (typeof ctx?.sessionManager?.getBranch !== "function") return null;
+    try {
+      const branch = ctx.sessionManager.getBranch();
+      return Array.isArray(branch) ? branch : null;
+    } catch (error) {
+      logger.logError("getBranch", error);
+      return null;
+    }
+  };
+  const branchOf = (ctx: any): any[] => readBranch(ctx) ?? [];
+  const captureUnavailable = () => branchUnavailable || dropped > 0 || takeover.state.captureGap;
+  const replayStatus = () => replayPending ? (replayError ? "failed" : "pending") : "";
 
   const run = (ctx: any, event: string, extra: Record<string, unknown> = {}, outcome: Outcome = {}) => runStage(
     host,
     event,
     { sessionId: piSessionId || ctx?.sessionManager?.getSessionId?.(), cwd, ...extra },
-    { cfg: flowCfg, outcome },
+    { cfg: {
+      ...flowCfg,
+      ...(replayPending ? { queueOnly: true, createdAfter: replayCreatedAfter } : {}),
+      ...(replayPending || takeover.state.captureGap ? { commitTokenThreshold: 0, commitIdleSeconds: 0 } : {}),
+    }, outcome },
   );
 
   /** Capture the branch through the flow, as takeover reads the result. */
   const capture = async (branch: any[], ctx: any = null): Promise<SyncBranchResult> => {
-    const probe: Probe = {};
-    const outcome: Outcome = {};
-    await run(ctx, "turn_end", { branch, probe }, outcome);
-    const turns = probe.turns ?? [];
-    const result = outcome.capture;
-    if (!probe.turns) return { added: 0, tokens: 0, allDelivered: false, queued: 0, permanentFailures: 0 };
-    const held = result?.held ?? 0;
-    const accepted = result ? turns.length - held : turns.length;
-    if (held === 0) watermark = branch.length;
-    dropped += result?.failed ?? 0;
-    let tokens = 0;
-    for (const turn of turns.slice(0, accepted)) tokens += estimatePayloadTokens(turn.payload);
-    return {
-      added: result ? result.sent + result.queued : 0,
-      tokens,
-      allDelivered: !result || (result.queued === 0 && result.failed === 0 && held === 0),
-      queued: result?.queued ?? 0,
-      permanentFailures: result?.failed ?? 0,
-    };
+    const task = queuedCaptureChain.then(async () => {
+      const probe: Probe = {};
+      const outcome: Outcome = {};
+      await run(ctx, "turn_end", { branch, probe }, outcome);
+      const turns = probe.turns ?? [];
+      const result = outcome.capture;
+      if (!probe.turns) return { added: 0, tokens: 0, allDelivered: false, queued: 0, permanentFailures: 0 };
+      const held = result?.held ?? 0;
+      const accepted = result ? turns.length - held : turns.length;
+      if (held === 0) watermark = branch.length;
+      dropped += result?.failed ?? 0;
+      let tokens = 0;
+      for (const turn of turns.slice(0, accepted)) tokens += estimatePayloadTokens(turn.payload);
+      return {
+        added: result ? result.sent + result.queued : 0,
+        tokens,
+        allDelivered: !result || (result.queued === 0 && result.failed === 0 && held === 0),
+        queued: result?.queued ?? 0,
+        permanentFailures: result?.failed ?? 0,
+      };
+    });
+    queuedCaptureChain = task.then(() => {}, () => {});
+    return task;
   };
 
   const takeover = createTakeoverManager({
@@ -139,6 +168,68 @@ export default async function (pi: ExtensionAPI) {
     sessionId: () => ovSessionId,
     log: (message: string) => logger.log("takeover", message),
   });
+
+  const startupDrain = createSessionDrain({
+    fetchJSON: (path, init, options) => client.fetchJSON(path, init, options),
+    sessionId: () => ovSessionId,
+    log: (stage, data) => logger.log(stage, data),
+  });
+
+  // Only a live event persists Pi entries. The background task only sets flags.
+  const finishReplay = (): void => {
+    if (!replaySettled) return;
+    if (replayNeedsCaptureGap) {
+      takeover.recordCaptureGap();
+      replayNeedsCaptureGap = false;
+    }
+    if (!replayError) replayPending = false;
+    replaySettled = false;
+  };
+
+  const startReplay = async (): Promise<void> => {
+    if (!isCaptureEnabled(config)) return;
+    const initial = await listPending();
+    if (closed) return;
+    replayCreatedAfter = initial.reduce((latest: number, { entry }: any) => Math.max(latest, Number(entry.createdAt) || 0), 0);
+    replayPending = true;
+    void (async () => {
+      try {
+        // A live capture can append while this first snapshot is in flight.
+        // The final drain below confirms those later rows as well.
+        await startupDrain.flush();
+        if (startupDrain.dropped() > 0) throw new Error("session messages were permanently lost during replay");
+        // The generic replay cannot attribute permanent loss to this session.
+        const otherSessions = new Set(initial.map(({ entry }: any) => entry.sessionId).filter((sid: string) => sid !== ovSessionId));
+        for (const sessionId of otherSessions) {
+          await replayQueue((path: string, init?: any) => client.fetchJSON(path, init),
+            (stage: string, data: unknown) => logger.log(stage, data), { sessionId });
+        }
+        // Live captures finish their disk writes before each final drain.
+        // Keep the network drain out of their chain so shutdown never waits on it.
+        let observed: Promise<void>;
+        do {
+          observed = queuedCaptureChain;
+          await observed;
+          if (!await startupDrain.flush()) throw new Error("pending session messages could not be delivered");
+          if (startupDrain.dropped() > 0) throw new Error("session messages were permanently lost during replay");
+          // Existing commits may replay here. New captures remain queued behind
+          // them; a generic replay that skips one leaves a conservative gap.
+          if (ovSessionId) {
+            const result = await replayQueue((path: string, init?: any) => client.fetchJSON(path, init),
+              (stage: string, data: unknown) => logger.log(stage, data), { sessionId: ovSessionId });
+            if (result.skipped > 0 || result.failed > 0) throw new Error("session replay could not confirm every queued write");
+          }
+        } while (queuedCaptureChain !== observed);
+      } catch (error) {
+        replayError = error instanceof Error ? error.message : String(error);
+        logger.logError("replay_pending", error);
+      } finally {
+        dropped += startupDrain.dropped();
+        replayNeedsCaptureGap = dropped > 0 || Boolean(replayError);
+        replaySettled = true;
+      }
+    })();
+  };
 
   // Re-read credentials before connecting or invoking a tool.
   const bridge = mcpEnabled
@@ -237,7 +328,8 @@ export default async function (pi: ExtensionAPI) {
       recall.openLedger(piSessionId);
 
       const branch = branchOf(ctx);
-      if (config.takeoverEnabled) takeover.restore(branch);
+      takeover.restore(branch);
+      await startReplay();
       const output = await run(ctx, "session_start", {
         branch,
         reason: startReason,
@@ -250,7 +342,7 @@ export default async function (pi: ExtensionAPI) {
       // for pi -c continuations, which never fire session_start).
       if (handshake) adoptBridgeTools(ctx, await handshake);
       if (closed) return;
-      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady);
+      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady, captureUnavailable(), replayStatus());
 
       started = true;
       if (config.logLevel === "info") {
@@ -266,6 +358,9 @@ export default async function (pi: ExtensionAPI) {
   // --- session_start ---
   pi.on("session_start", async (event, ctx) => {
     startReason = String((event as any)?.reason || "");
+    // Operation-scoped hosts retire this context when the handler returns.
+    // Their startup stays inside before_agent_start's awaited lifetime.
+    if ((ctx as any)?.signal) return;
     // Fire-and-forget: blocking session_start on the session opening delays
     // every pi startup. start() is memoized via startPromise, so
     // before_agent_start awaits the same in-flight chain before the first
@@ -290,6 +385,7 @@ export default async function (pi: ExtensionAPI) {
 
     // session_start doesn't fire for pi -c continuations.
     await start(ctx);
+    finishReplay();
 
     // Retry the handshake when the session is live but toolless — a server
     // started after pi, or a credential fixed mid-session. `bridge` is null
@@ -298,14 +394,14 @@ export default async function (pi: ExtensionAPI) {
     // hands back the state it already has.
     if (bridge && wasStarted && started && !bypassed && !closed && !toolsRegistered) {
       adoptBridgeTools(ctx, await bridge.connect(DEFAULT_HANDSHAKE_BUDGET_MS));
-      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady);
+      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady, captureUnavailable(), replayStatus());
     }
 
     if (!started || bypassed || closed) return;
 
     // A summary that finished since the last turn — or in the last `pi -p`
     // process — trims this prompt's request already.
-    if (config.takeoverEnabled) {
+    if (config.takeoverEnabled && !captureUnavailable() && !replayPending) {
       await takeover.resumePending(() => ctx.sessionManager.getBranch(), { deadline });
     }
 
@@ -343,6 +439,7 @@ export default async function (pi: ExtensionAPI) {
   // --- context ---
   pi.on("context", async (event, ctx) => {
     if (!started || bypassed) return;
+    finishReplay();
 
     // Recall stays synchronous with the provider request so the current prompt
     // still receives current-query memory; later requests of the run reuse it.
@@ -375,7 +472,7 @@ export default async function (pi: ExtensionAPI) {
 
     // Takeover's boundary is a branch entry id; it maps it onto these messages
     // through pi's context projection of the branch.
-    const afterTakeover = config.takeoverEnabled
+    const afterTakeover = config.takeoverEnabled && !captureUnavailable() && !replayPending
       ? takeover.transformContext(event.messages as any, branchOf(ctx))
       : event.messages;
     const messages = recall.injectRecall(
@@ -413,23 +510,44 @@ export default async function (pi: ExtensionAPI) {
   });
 
   // --- turn_end ---
-  pi.on("turn_end", async (_event, ctx) => {
+  pi.on("turn_end", async (event, ctx) => {
     if (!started || bypassed || closed || !isCaptureEnabled(config)) return;
+    finishReplay();
+    const branch = readBranch(ctx);
+    if (!branch?.length) {
+      if ((event as any)?.message || branch === null) branchUnavailable = true;
+      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady, captureUnavailable(), replayStatus());
+      return;
+    }
+    branchUnavailable = false;
 
     // The host's 30s cap covers this whole handler, capture included.
     const deadline = Date.now() + HANDLER_BUDGET_MS;
-    const result = await capture(branchOf(ctx), ctx);
+    const result = await capture(branch, ctx);
     logger.log("turn_end", { added: result.added, tokens: result.tokens });
     if ((result.permanentFailures ?? 0) > 0) takeover.recordCaptureGap();
     // The branch is what the boundary is frozen against and re-confirmed on, so
     // takeover needs it, not just the token delta.
-    await takeover.onTurnSynced(result.tokens, () => ctx.sessionManager.getBranch(), { deadline });
-    updateStatus(ctx, result.added, ovSessionId, config, takeover.state, toolsReady);
+    if (replayPending) {
+      takeover.recordQueuedTokens(result.tokens);
+    } else if (!captureUnavailable()) {
+      await takeover.onTurnSynced(result.tokens, () => branchOf(ctx), { deadline });
+    }
+    updateStatus(ctx, result.added, ovSessionId, config, takeover.state, toolsReady, captureUnavailable(), replayStatus());
   });
 
   // --- session_before_compact ---
   pi.on("session_before_compact", async (event, ctx) => {
     if (!started || bypassed || !isCaptureEnabled(config)) return;
+    finishReplay();
+    const branch = readBranch(ctx);
+    if (branch?.length) branchUnavailable = false;
+    if (replayPending || dropped > 0 || takeover.state.captureGap) return;
+    if (!branch?.length) {
+      branchUnavailable = true;
+      updateStatus(ctx, 0, ovSessionId, config, takeover.state, toolsReady, captureUnavailable(), replayStatus());
+      return;
+    }
 
     if (config.takeoverEnabled) {
       const deadline = Date.now() + HANDLER_BUDGET_MS;
@@ -471,6 +589,11 @@ export default async function (pi: ExtensionAPI) {
 
     if (!ovSessionId || bypassed) return;
 
+    await queuedCaptureChain;
+    finishReplay();
+    // An unfinished replay may still lose old writes after this handler ends.
+    if (replayPending) takeover.recordCaptureGap();
+    if (captureUnavailable() || replayPending) return;
     if (config.takeoverEnabled) {
       await takeover.shutdown();
     } else {
@@ -492,12 +615,24 @@ export default async function (pi: ExtensionAPI) {
   pi.registerCommand("viking", {
     description: "OpenViking status and manual operations. Use 'commit' to force a sync.",
     handler: async (args, ctx) => {
+      finishReplay();
       if (!started || bypassed) {
         ctx.ui.notify(`OpenViking: ${bypassed ? "bypassed in this directory" : "not started"}`, "warning");
         return;
       }
 
       if (args?.trim() === "commit") {
+        if (captureUnavailable() || replayPending) {
+          ctx.ui.notify(`OpenViking: cannot commit — ${replayPending ? "startup replay is pending" : "capture is unavailable or incomplete"}`, "warning");
+          return;
+        }
+        const branch = readBranch(ctx);
+        if (!branch?.length) {
+          branchUnavailable = true;
+          ctx.ui.notify("OpenViking: cannot commit — session branch is unavailable", "warning");
+          return;
+        }
+        branchUnavailable = false;
         if (config.takeoverEnabled) {
           // Manual commit freezes and confirms the boundary against the current
           // branch, exactly like the automatic path.
@@ -542,7 +677,7 @@ export default async function (pi: ExtensionAPI) {
         ? ` | takeover: ${t.coveredUserTurns}/${t.lastSeenUserTurns} turns archived, ~${t.pendingTokens} tokens pending`
         : "";
       ctx.ui.notify(
-        `OpenViking: session ${sid.slice(0, 12)}...${takeoverInfo} | ${toolsStatusLine()}`,
+        `OpenViking: session ${sid.slice(0, 12)}...${takeoverInfo}${captureUnavailable() ? " | capture: unavailable or incomplete" : ""}${replayPending ? " | replay: " + (replayError || "pending") : ""} | ${toolsStatusLine()}`,
         "info",
       );
     },
@@ -591,6 +726,8 @@ function updateStatus(
   config: OVConfig,
   takeoverState?: { pendingTokens?: number; coveredUserTurns?: number },
   toolsReady?: boolean,
+  captureUnavailable = false,
+  replayStatus = "",
 ): void {
   const setter = ctx?.ui?.setStatus;
   if (typeof setter !== "function") return;
@@ -603,7 +740,10 @@ function updateStatus(
   // Only worth a segment when tools were expected and are missing;
   // `mcpEnabled: false` asked for that and is not a fault.
   const tools = (config as any).mcpEnabled !== false && !toolsReady ? " · tools ✗" : "";
-  const status = `OV${tools} · ↩${added}${pending} · ${sessionId ? sessionId.slice(0, 12) : "none"}`;
+  const capture = captureUnavailable && isCaptureEnabled(config)
+    ? ` · capture ✗${config.takeoverEnabled ? " · takeover ✗" : ""}` : "";
+  const replay = replayStatus === "pending" ? " · replay …" : replayStatus === "failed" ? " · replay ✗" : "";
+  const status = `OV${tools}${capture}${replay} · ↩${added}${pending} · ${sessionId ? sessionId.slice(0, 12) : "none"}`;
   try {
     setter("openviking", status);
   } catch {
