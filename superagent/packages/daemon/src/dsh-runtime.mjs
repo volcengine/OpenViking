@@ -16,7 +16,7 @@ import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './
 const RUNTIME = getRuntimeDefinition('dsh');
 export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
 // The native SDK composition exists from 0.3.0 on.
-const DSH_SUPPORTED = Object.freeze(['0.3.0-alpha.1']);
+const DSH_SUPPORTED = Object.freeze(['0.3.0-rc.1']);
 // The active profile; every settings document is stored per profile.
 export const DSH_PROFILE = 'sdk-preset';
 // The 0.2.x host profile; only the settings migration reads it.

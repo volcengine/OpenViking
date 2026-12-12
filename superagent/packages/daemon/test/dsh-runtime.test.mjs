@@ -25,16 +25,16 @@ function temp(t) {
 }
 
 test('DSH semver accepts prereleases and rejects out-of-range or malformed releases', () => {
-  // The native composition exists from 0.3.0-alpha.1 on; that one line only.
-  assert.equal(assertSupportedDshVersion(' 0.3.0-alpha.1\n'), '0.3.0-alpha.1');
-  assert.deepEqual(parseDshVersion('0.3.0-alpha.1').prerelease, ['alpha', 1]);
+  // The native composition exists from 0.3.0 on; the gate pins the tested build.
+  assert.equal(assertSupportedDshVersion(' 0.3.0-rc.1\n'), '0.3.0-rc.1');
+  assert.deepEqual(parseDshVersion('0.3.0-rc.1').prerelease, ['rc', 1]);
   // The 0.2.x host profile is gone; a bare 0.3.0 and a newer prerelease are both refused.
-  for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.2', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '', 'v0.3.0', '0.3', '0.3.0-alpha.01', '1.0.0', '0.3.0-alpha..1']) {
+  for (const value of ['0.2.2-rc.5', '0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0-rc.2', '0.3.0', '0.3.1-alpha.1', '0.3.99+private', '', 'v0.3.0', '0.3', '0.3.0-rc.01', '1.0.0', '0.3.0-rc..1']) {
     assert.throws(() => assertSupportedDshVersion(value));
   }
   // Version text from stderr is read whatever the 0.x line is.
-  assert.equal(dshVersionText('', 'dsh 0.3.0-alpha.1 (node 24)'), '0.3.0-alpha.1');
-  assert.equal(dshVersionText('0.3.0-alpha.1\n', ''), '0.3.0-alpha.1');
+  assert.equal(dshVersionText('', 'dsh 0.3.0-rc.1 (node 24)'), '0.3.0-rc.1');
+  assert.equal(dshVersionText('0.3.0-rc.1\n', ''), '0.3.0-rc.1');
 });
 
 test('DSH model parser preserves explicit provider routes', () => {
