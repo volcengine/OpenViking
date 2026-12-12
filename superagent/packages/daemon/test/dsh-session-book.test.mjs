@@ -147,6 +147,12 @@ describe('the durable ledger', () => {
     assert.equal(store.getMetaStatement.get('global_session_id')?.value, 'router-2',
       'the meta keys stay a downgrade mirror of the ledger row');
     assert.equal(store.publishOwnedSession({
+      runtime: 'dsh', authorityToken: 'token-1', sessionId: 'router-2',
+      policyHash: 'policy', epoch: cognition.epoch, nativeSessionId: 'native-2',
+    }), true);
+    assert.equal(store.getNativeSessionId(), 'native-2',
+      'the native handle mirror belongs to the ledger session');
+    assert.equal(store.publishOwnedSession({
       runtime: 'dsh', authorityToken: 'token-0', sessionId: 'stale',
       policyHash: 'policy', epoch: cognition.epoch,
     }), false);
