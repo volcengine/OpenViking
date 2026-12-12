@@ -28,7 +28,7 @@ function lostError(message = 'dsh exited (code 1, signal null)') {
 // The lease surface the daemon's client exposes (SPEC §5.3), with a scripted
 // DSH side: what a prompt makes the session emit, and when `session/wait`
 // answers.
-function fakeClient({ prompt = null, wait = null } = {}) {
+function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCancelWait = false } = {}) {
   const client = {
     running: true,
     handshake: { provider: 'deepseek-official', model: 'deepseek-flash' },
@@ -76,12 +76,33 @@ function fakeClient({ prompt = null, wait = null } = {}) {
         request(method, params) {
           lease.calls.push({ method, params });
           if (method === 'session/prompt') {
+            const messageId = randomUUID();
+            lease.promptId = messageId;
+            // DSH reports the prompt's user message; the worker proves the
+            // accepted input was consumed against this id.
+            if (consumePrompt) lease.emit({ type: 'user/message', data: { id: messageId } });
             client.prompt(lease, params);
-            return Promise.resolve({ messageId: randomUUID() });
+            return Promise.resolve({ messageId });
           }
-          if (method === 'session/wait') return client.wait(lease);
+          if (method === 'session/wait') {
+            // After a cancel the session is idle; a test can hold the cancel's
+            // own wait to prove the stop path really waits for it.
+            if (lease.cancelSettled) {
+              return holdCancelWait
+                ? new Promise((resolve) => { lease.releaseCancelWait = resolve; })
+                : Promise.resolve({});
+            }
+            return client.wait(lease);
+          }
           if (method === 'session/cancel') {
             lease.cancelled = (lease.cancelled ?? 0) + 1;
+            if (!lease.cancelSettled) {
+              lease.cancelSettled = true;
+              lease.emit({ type: 'turn/end', data: { reason: { kind: 'aborted' } } });
+            }
+            // The turn's own main wait is released by the abort; the cancel's
+            // separate idle wait is the one the stop path must not skip.
+            lease.releaseWait?.({});
             return Promise.resolve({ cancelled: true });
           }
           return Promise.resolve({});
@@ -319,17 +340,122 @@ describe('DshWorkerPool', () => {
 
   it('stops a turn by cancelling it, and reports it as stopped', async (t) => {
     const { config, task } = setup(t);
-    const client = fakeClient({ wait: (lease) => new Promise((_resolve, reject) => { lease.rejectWait = reject; }) });
+    const client = fakeClient({
+      holdCancelWait: true,
+      wait: (lease) => new Promise((resolve) => { lease.releaseWait = resolve; }),
+    });
     const pool = new DshWorkerPool({ client, config });
     t.after(() => pool.close());
     const handle = pool.start({ task: task(), prompt: 'long', authority: 'tok', policy: 'P',
       model: null, effort: null });
     await new Promise((resolve) => setImmediate(resolve));
+    let settled = false;
+    handle.done.then(() => { settled = true; });
     handle.stop();
+    await new Promise((resolve) => setImmediate(resolve));
+    // The abort released the turn's main wait; only the cancel's own idle wait
+    // is still pending, and `done` must wait for it.
+    assert.equal(settled, false, 'stop does not report before the session is idle');
+    client.leases[0].releaseCancelWait({});
     const result = await handle.done;
     assert.equal(result.error, 'stopped');
     assert.equal(client.leases[0].cancelled, 1);
+    assert.deepEqual(calls(client.leases[0], 'session/cancel')[0].params,
+      { sessionId: client.leases[0].sessionId, keepInbox: false });
     assert.equal(client.leases[0].releases, 0);
+  });
+
+  it('treats max-tokens as a truncated success, not a failed turn', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({
+      prompt: (lease) => {
+        lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'cut' }] },
+          usage: { inputTokens: 2, outputTokens: 1 } } });
+        lease.emit({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } });
+      },
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: task(), prompt: 'long answer', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    assert.equal(result.truncated, true);
+    assert.equal(result.text, 'cut');
+  });
+
+  it('sends neither a prompt nor a cancel when stopped before the first input', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    let handle;
+    let sessions = 0;
+    handle = pool.start({
+      task: task(), prompt: 'never sent', authority: 'tok', policy: 'P', model: null, effort: null,
+      onSession: () => { sessions += 1; handle.stop(); },
+    });
+    const result = await handle.done;
+    assert.equal(result.error, 'stopped');
+    assert.equal(sessions, 1);
+    assert.equal(client.leases.length, 1);
+    assert.equal(calls(client.leases[0], 'session/prompt').length, 0);
+    assert.equal(calls(client.leases[0], 'session/cancel').length, 0);
+    assert.equal(client.leases[0].releases, 0);
+  });
+
+  it('reports an aborted turn as a failure and drops the lease', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({
+      prompt: (lease) => lease.emit({ type: 'turn/end', data: { reason: { kind: 'aborted' } } }),
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: task(), prompt: 'work', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    assert.equal(result.error, 'dsh turn ended: aborted');
+    assert.equal(result.truncated, false);
+    // A failed turn drops the lease, so the next turn opens a new session.
+    assert.equal(client.leases[0].releases, 1);
+  });
+
+  it('waits again after a forked turn/end for the parent turn to finish', async (t) => {
+    const { config, task } = setup(t);
+    let waits = 0;
+    const client = fakeClient({
+      prompt: (lease) => {
+        lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'parent' }] } } });
+      },
+      wait: (lease) => {
+        waits += 1;
+        lease.emit({ type: 'turn/end', data: { reason: { kind: waits === 1 ? 'forked' : 'completed' } } });
+        return Promise.resolve();
+      },
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: task(), prompt: 'fork', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    assert.equal(result.text, 'parent');
+    // The forked event does not end the turn; the completed one does.
+    assert.equal(waits, 2);
+  });
+
+  it('never reports an accepted prompt as successful when DSH did not confirm consuming it', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({
+      consumePrompt: false,
+      prompt: (lease) => lease.emit({ type: 'turn/end', data: { reason: { kind: 'completed' } } }),
+    });
+    const pool = new DshWorkerPool({ client, config });
+    t.after(() => pool.close());
+    const result = await pool.start({ task: task(), prompt: 'dropped', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    assert.match(result.error, /confirm consumption/);
+    assert.equal(result.unconfirmed, true);
+    assert.equal(calls(client.leases[0], 'session/wait').length, 3);
+    // The input is not replayed in the same session and the turn is not a success.
+    assert.equal(client.leases[0].releases, 1);
   });
 
   it('caps turns at D5’s default and hard ceiling', async (t) => {

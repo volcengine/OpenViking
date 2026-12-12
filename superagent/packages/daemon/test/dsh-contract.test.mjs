@@ -26,12 +26,13 @@ import {
 } from '../src/dsh-runtime.mjs';
 import { dshBindSpec } from '../src/dsh-config.mjs';
 import { buildDshOverlay, dshOverlayPath } from '../src/dsh-profile.mjs';
+import { DshWorkerPool } from '../src/dsh-worker.mjs';
 import { DSH_SETTINGS_HEADER, createDshSettingsApi } from '../src/dsh-settings-api.mjs';
 import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../src/dsh-settings.mjs';
 import { DshSettingsClient } from '../src/dsh-settings-api.mjs';
 import { MAX_FRAME_BYTES, DshBridgeFramer, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
 import { NOT_READY_CODE } from '../src/dsh-bridge/handlers.mjs';
-import { dshWorkerReader, readDshTurnEvent } from '../src/dsh-worker.mjs';
+import { applyDshTurnEvent, dshTurnState, dshTurnTerminal, dshTurnOutcome } from '../src/dsh-turn.mjs';
 import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
 import { MODEL_ERROR_KINDS, classifyModelError } from '../src/runtime-catalog.mjs';
 
@@ -41,6 +42,50 @@ const daemonSource = path.join(superagentRoot, 'packages', 'daemon', 'src');
 const fixturePath = path.join(here, 'fixtures', 'dsh-0.3.0-rc.1-turn.json');
 const quiet = { debug() {}, info() {}, warn() {}, error() {} };
 const flush = () => new Promise(resolve => setImmediate(resolve));
+
+// Replay one captured frame list through the real worker pool. The prompt
+// answer names the message the session must report consuming, and the worker
+// sends the turn exactly as the daemon edge would.
+async function replayWorkerTurn(t, { frames, sessionId, messageId, prompt, config, workdir, taskId = 't1' }) {
+  const events = frames
+    .filter(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent)
+    .map(entry => JSON.parse(JSON.stringify(entry.frame.params.event)));
+  const lease = {
+    spec: null, sessionId, state: 'new', calls: [], notifications: new Set(),
+    async open() { this.state = 'open'; return { sessionId }; },
+    async resume() { this.state = 'open'; return { sessionId }; },
+    async release() { this.state = 'sealed'; },
+    async setAuthority() { return {}; },
+    onNotification(fn) { this.notifications.add(fn); return () => this.notifications.delete(fn); },
+    emit(event) {
+      const params = { sessionId, event };
+      for (const fn of this.notifications) fn({ method: 'session.event', params });
+    },
+    request(method, params) {
+      this.calls.push({ method, params });
+      if (method === DSH_METHODS.prompt) {
+        for (const event of events) this.emit(event);
+        return Promise.resolve({ messageId });
+      }
+      if (method === DSH_METHODS.wait) return Promise.resolve({});
+      return Promise.resolve({});
+    },
+  };
+  const client = {
+    running: true,
+    handshake: {},
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100, releaseTimeoutMs: 100 },
+    lease(spec) { lease.spec = spec; return lease; },
+    onConnectionLost() { return () => {}; },
+  };
+  const pool = new DshWorkerPool({ client, config });
+  t.after(() => pool.close());
+  const result = await pool.start({
+    task: { id: taskId, runtime: 'dsh', workdir, native_session: null, turns: 1 },
+    prompt, authority: 'capture-authority', policy: 'CAPTURE POLICY', model: null, effort: null,
+  }).done;
+  return { result, lease };
+}
 
 // The files that run inside the DSH process or speak its wire. `dsh-contract`
 // is the one place a literal is allowed.
@@ -328,22 +373,22 @@ test('the captured prompt turn reduces to the same text, usage and session', () 
   const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
   const turn = fixture.turns.prompt;
   const sessionId = turn[0].frame.params.sessionId;
-  const reader = dshWorkerReader();
-  const readerTurn = { tail: '', reason: null };
+  const state = dshTurnState();
   for (const entry of turn) {
     if (entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent) {
-      readDshTurnEvent(reader, entry.frame.params, readerTurn);
+      applyDshTurnEvent(state, entry.frame.params);
     }
   }
-  reader.line({ type: 'session', sessionId });
-  reader.line({ type: 'final', sessionId, text: readerTurn.tail, reason: readerTurn.reason });
+  state.nativeSession = sessionId;
+  const outcome = dshTurnOutcome(state);
 
-  assert.equal(reader.state.text, 'Hello! Nice to meet you.');
-  assert.equal(reader.state.nativeSession, sessionId);
-  assert.deepEqual(reader.state.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
-  assert.equal(reader.state.error, null);
-  assert.equal(reader.failure, null);
-  assert.equal(readerTurn.reason.kind, 'completed');
+  assert.equal(outcome.text, 'Hello! Nice to meet you.');
+  assert.equal(outcome.nativeSession, sessionId);
+  assert.deepEqual(outcome.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.equal(outcome.error, null);
+  assert.equal(outcome.failure, null);
+  assert.equal(outcome.terminal.kind, 'completed');
+  assert.equal(dshTurnTerminal(state).kind, 'completed');
 });
 
 test('the captured steer turn ends the real driver with the same text and usage', async t => {
@@ -442,6 +487,53 @@ test('the captured steer turn ends the real driver with the same text and usage'
   assert.equal(usage.outputTokens, 9);
   assert.equal(usage.reasoningTokens, 0);
   assert.equal(seen.some(([name]) => name === 'fatal'), false);
+
+  // The same captured stream through the worker consumer must reach the same
+  // verdict: one reducer, not two readings of the same events.
+  const { result: worker, lease: workerLease } = await replayWorkerTurn(t, {
+    frames: turn, sessionId, messageId,
+    prompt: 'Now say goodbye in one short sentence.', config, workdir: dir, taskId: 'steer',
+  });
+  assert.equal(worker.text, 'Goodbye! See you next time.');
+  assert.deepEqual(worker.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.equal(worker.nativeSession, sessionId);
+  assert.equal(worker.error, null);
+  assert.equal(worker.truncated, false);
+  assert.equal(workerLease.calls.some(call => call.method === DSH_METHODS.prompt), true);
+  assert.equal(workerLease.calls.some(call => call.method === DSH_METHODS.steer), false);
+});
+
+test('the captured prompt turn reduces through the worker consumer too', async t => {
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  const frames = fixture.turns.prompt;
+  const sessionId = frames[0].frame.params.sessionId;
+  const answer = frames.find(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_METHODS.prompt);
+  const captured = frames.find(entry => entry.dir === 'daemon->dsh' && entry.method === DSH_METHODS.prompt);
+  assert.ok(answer?.frame.result.messageId, 'the captured prompt answers with the input message id');
+  const messageId = answer.frame.result.messageId;
+  const consumed = frames.find(entry => entry.dir === 'dsh->daemon'
+    && entry.method === DSH_NOTIFICATIONS.sessionEvent
+    && entry.frame.params.event.type === 'user/message'
+    && entry.frame.params.event.data.id === messageId);
+  assert.ok(consumed, 'the prompt turn reports the accepted input as consumed');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-contract-worker-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = {
+    dataDir: dir, workspace: dir, connectors: [], actionMcpPath: '/fake/mcp.mjs',
+    actionSocketPath: path.join(dir, 'actions.sock'), dshSkillRoots: [],
+  };
+  const promptText = captured.frame.params.contentBlocks[0].text;
+  const { result, lease } = await replayWorkerTurn(t, {
+    frames, sessionId, messageId, prompt: promptText, config, workdir: dir, taskId: 'prompt',
+  });
+  assert.equal(result.text, 'Hello! Nice to meet you.');
+  assert.deepEqual(result.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.equal(result.nativeSession, sessionId);
+  assert.equal(result.error, null);
+  assert.equal(result.truncated, false);
+  const sent = lease.calls.find(call => call.method === DSH_METHODS.prompt);
+  assert.deepEqual(sent.params.contentBlocks, captured.frame.params.contentBlocks);
 });
 
 test('one bind spec schema serves the daemon and the sessions plugin', () => {

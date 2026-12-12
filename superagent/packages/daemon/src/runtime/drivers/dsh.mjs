@@ -15,8 +15,9 @@ import {
   dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
-import { addDshUsage } from '../../dsh-turn.mjs';
-import { turnFailure } from '../../runtime-input.mjs';
+import {
+  applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState, waitForDshTurn,
+} from '../../dsh-turn.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
 const live = (link, current) => link === current && !current.peer.closed;
@@ -170,7 +171,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     retryDshNotReady(() => attached.peer.request(method, params, timeout));
 
   function observed(turn, entry) {
-    if (entry.observed || !entry.id || !turn.seen.has(entry.id)) return;
+    if (entry.observed || !entry.id || !turn.state.seen.has(entry.id)) return;
     entry.observed = true;
     if (entry.primary) turn.handle.acknowledged();
     else entry.handle.taken();
@@ -193,67 +194,50 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       return;
     }
     if (frame.method !== DSH_NOTIFICATIONS.sessionEvent) return;
-    const { type, data = {} } = frame.params.event ?? {};
-    if (type === 'user/message') {
-      turn.seen.add(data.id);
-      for (const entry of turn.entries) observed(turn, entry);
-    } else if (type === 'assistant/message') {
-      for (const block of data.message?.content ?? []) {
-        if (block.type === 'text') host.note(block.text || '');
-        else if (block.type === 'reasoning') host.thinking(block.text || '');
+    for (const effect of applyDshTurnEvent(turn.state, frame.params)) {
+      if (effect.type === 'text') host.note(effect.text);
+      else if (effect.type === 'reasoning') host.thinking(effect.text);
+      else if (effect.type === 'usage') host.usage(effect.usage);
+      else if (effect.type === 'tool-call') {
+        host.modelWorking(false);
+        host.toolCalled({ id: effect.id, name: effect.name, server: effect.server, input: effect.input });
+      } else if (effect.type === 'tool-result') {
+        host.toolEnded({ id: effect.id, failed: effect.failed, output: effect.output });
+        host.modelWorking(true);
+      } else if (effect.type === 'user-message') {
+        for (const entry of turn.entries) observed(turn, entry);
       }
-      if (data.usage) {
-        host.usage(addDshUsage(turn.usage, data.usage));
-      }
-    } else if (type === 'tool/call') {
-      host.modelWorking(false);
-      let input;
-      try { input = JSON.parse(data.arguments); } catch { input = data.arguments; }
-      const parts = /^mcp__(.*?)__(.+)$/.exec(data.name ?? '');
-      host.toolCalled({ id: data.callId, name: parts?.[2] ?? data.name, server: parts?.[1], input });
-    } else if (type === 'tool/result') {
-      const message = data.message ?? {};
-      host.toolEnded({ id: message.toolCallId, failed: message.isError === true || Boolean(data.error),
-        output: (message.content ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n') });
-      host.modelWorking(true);
-    } else if (type === 'turn/end' && data.reason?.kind !== 'forked') turn.reason = data.reason;
+    }
   }
 
   function outcome(turn) {
-    const reason = turn.reason;
-    if (reason?.kind === 'completed' || reason?.kind === 'max-tokens') return {};
-    const detail = reason?.error;
-    const error = new Error(detail?.message || detail?.reason || `dsh turn ended: ${reason?.kind || 'missing terminal event'}`);
-    error.failure = turnFailure({ status: detail?.status, code: detail?.code });
-    return { error };
+    const outcome = dshTurnOutcome(turn.state);
+    if (!outcome.error) return outcome.truncated ? { truncated: true } : {};
+    if (outcome.failure) outcome.error.failure = outcome.failure;
+    return { error: outcome.error };
   }
 
   async function settle(attached, turn) {
-    let unobserved = 0;
-    while (live(link, attached) && attached.turn === turn) {
-      const revision = turn.entries.length;
-      try {
-        // Idle is over the complete agent tree, not one turn/end event. It
-        // covers child jobs and a steer accepted while the previous wait ran.
-        await attached.peer.request(DSH_METHODS.wait, { sessionId: attached.sessionId }, Infinity);
-        await Promise.all(turn.entries.map(entry => entry.sent));
-        if (!live(link, attached) || attached.turn !== turn) return;
-        if (revision !== turn.entries.length) continue;
-        const unknown = turn.entries.filter(entry => !entry.observed);
-        if (unknown.length && !turn.cancelled) {
-          if (++unobserved < 3) continue;
-          // Never replay input the SDK accepted but did not report consuming.
-          host.fatal(new Error('dsh did not confirm consumption of accepted input'));
-          return;
-        }
-        attached.turn = null;
-        turn.handle.ended(outcome(turn));
-        return;
-      } catch (error) {
-        if (live(link, attached) && attached.turn === turn) host.fatal(error);
-        return;
-      }
+    if (!live(link, attached) || attached.turn !== turn) return;
+    const waited = await waitForDshTurn({
+      request: (method, params, timeout) => attached.peer.request(method, params, timeout),
+      sessionId: attached.sessionId,
+      turn: turn.state,
+      entries: turn.entries,
+      isCurrent: () => live(link, attached) && attached.turn === turn,
+    });
+    if (!live(link, attached) || attached.turn !== turn || waited.status === 'stale') return;
+    if (waited.status === 'failed') {
+      host.fatal(waited.error);
+      return;
     }
+    if (waited.status === 'unconfirmed') {
+      // Never replay input the SDK accepted but did not report consuming.
+      host.fatal(new Error('dsh did not confirm consumption of accepted input'));
+      return;
+    }
+    attached.turn = null;
+    turn.handle.ended(outcome(turn));
   }
 
   function send(attached, turn, body, handle, primary) {
@@ -423,20 +407,21 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     },
     prompt(body, handle) {
       const attached = link;
-      const turn = { handle, entries: [], seen: new Set(), cancelled: false, reason: null,
-        usage: { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0, reasoningTokens: 0 } };
+      const turn = { handle, entries: [], state: dshTurnState({ sessionId: attached.sessionId }) };
       attached.turn = turn;
       send(attached, turn, body, handle, true);
       void settle(attached, turn);
     },
-    canSteer: () => Boolean(link?.turn && !link.turn.cancelled),
+    canSteer: () => Boolean(link?.turn && !link.turn.state.cancelled),
     steer(body, handle) { send(link, link.turn, body, handle, false); },
     async cancel() {
       const attached = link;
       if (!attached?.turn) return;
-      attached.turn.cancelled = true;
-      await request(attached, DSH_METHODS.cancel, { sessionId: attached.sessionId, keepInbox: false });
-      await attached.peer.request(DSH_METHODS.wait, { sessionId: attached.sessionId }, Infinity);
+      await cancelDshTurn({
+        request: (method, params, timeout = timeouts.controlTimeoutMs) => request(attached, method, params, timeout),
+        sessionId: attached.sessionId,
+        turn: attached.turn.state,
+      });
     },
   };
 }
