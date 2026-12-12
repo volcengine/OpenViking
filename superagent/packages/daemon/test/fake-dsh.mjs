@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // A fake `dsh` executable for tests. It speaks the same LF-framed JSON-RPC
-// stdio contract as the real process and answers the bridge v2 methods a
+// stdio contract as the real process and answers the bridge methods a
 // control client uses (`superagent/hello`, `superagent/settings/*`, `superagent/credentials/*`,
 // `superagent/llm/models`, `superagent/llm/model/info`), persisting state into the same
 // two files the real settings and credentials services write:
@@ -23,6 +23,8 @@
 //   FAKE_DSH_COLD_REFUSALS   answer this many service calls with -32002 first
 //   FAKE_DSH_DEBUG           print diagnostics to stderr
 //   FAKE_DSH_FAIL_RESUME     answer `session/resume` with an error
+//   FAKE_DSH_FAIL_RESUME_ONCE  answer the first `session/resume` with an error
+//   FAKE_DSH_FAIL_CREATE_ONCE  answer the first `session/working-directory/get` with an error
 //   FAKE_DSH_TURN_DELAY_MS   delay between a prompt's notifications (default 0)
 //   FAKE_DSH_CONFLICT_ONCE   answer the first `settings/mutate` with SETTINGS_CONFLICT
 //   FAKE_DSH_HIDE_ROUTE_MODELS  omit custom routes from `superagent/llm/models`
@@ -48,7 +50,7 @@ const METHODS = Object.freeze([
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
-  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
 ]);
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
@@ -162,7 +164,7 @@ function applyPathOp(section, op) {
   node[last] = clone(op.value);
 }
 
-// The bridge's wire taxonomy (bridge v2.1): a numeric JSON-RPC code stays on
+// The bridge's wire taxonomy: a numeric JSON-RPC code stays on
 // the frame, and a typed failure class rides in `data.code`. A fake that
 // answered bare -32603 would let a caller pass by matching message text.
 //
@@ -261,6 +263,8 @@ function main() {
   const sessions = new Map();
   let sessionSeq = 0;
   let messageSeq = 0;
+  let createFailedOnce = false;
+  let resumeFailedOnce = false;
   const requireBind = process.env.FAKE_DSH_REQUIRE_BIND !== '0';
   let conflictOnce = process.env.FAKE_DSH_CONFLICT_ONCE === '1';
   const hideRouteModels = process.env.FAKE_DSH_HIDE_ROUTE_MODELS === '1';
@@ -415,7 +419,7 @@ function main() {
 
   const handlers = {
     initialize: () => ({ serverInfo: { name: 'fake-dsh', version: VERSION } }),
-    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 2, methods: [...METHODS] }),
+    'superagent/hello': () => ({ bridge: 'superagent-dsh-bridge', version: 3, methods: [...METHODS] }),
     'superagent/settings/describe': (params) => {
       const ns = typeof params.ns === 'string' && params.ns.trim() ? params.ns.trim() : SETTINGS_NS;
       if (ns !== SETTINGS_NS) throw invalid(`unsupported settings namespace: ${ns}`);
@@ -508,6 +512,10 @@ function main() {
       const session = sessionOf(params, { create: true });
       assertBound(session);
       if (session.sealed) throw new Error(`session ${session.id} is sealed`);
+      if (process.env.FAKE_DSH_FAIL_CREATE_ONCE === '1' && !createFailedOnce) {
+        createFailedOnce = true;
+        throw new Error(`session ${session.id} could not be created`);
+      }
       session.created = true;
       return { cwd: session.bound?.cwd ?? process.cwd() };
     },
@@ -516,6 +524,10 @@ function main() {
       assertBound(session);
       if (session.sealed) throw new Error(`session ${session.id} is sealed`);
       if (process.env.FAKE_DSH_FAIL_RESUME === '1') throw new Error(`session ${session.id} could not be resumed`);
+      if (process.env.FAKE_DSH_FAIL_RESUME_ONCE === '1' && !resumeFailedOnce) {
+        resumeFailedOnce = true;
+        throw new Error(`session ${session.id} could not be resumed`);
+      }
       session.created = true;
       return {};
     },
@@ -565,6 +577,20 @@ function main() {
       if (session.sealed) throw new Error(`session ${id} is sealed`);
       session.bound = clone(spec);
       return {};
+    },
+    'ovsa/session/abandon': (params) => {
+      const id = typeof params.sessionId === 'string' ? params.sessionId.trim() : '';
+      if (!id) throw invalid('sessionId must be a non-empty string');
+      const session = sessions.get(id);
+      if (!session) return { sessionId: id, abandoned: false };
+      // A created session cannot be disposed here; seal it instead, exactly as
+      // the real plugin does.
+      if (session.created) {
+        session.sealed = true;
+        return { sessionId: id, abandoned: false, sealed: true };
+      }
+      sessions.delete(id);
+      return { sessionId: id, abandoned: true };
     },
     'ovsa/session/authority': (params) => {
       const session = sessionOf(params);

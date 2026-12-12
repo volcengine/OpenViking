@@ -12,17 +12,17 @@ import test from 'node:test';
 import {
   DSH_SETTINGS_ENDPOINT_FILE, DSH_SETTINGS_ENDPOINT_VERSION, DSH_SETTINGS_HEADER,
   DshSettingsApiError, DshSettingsClient, createDshSettingsApi,
-  dshSettingsEndpointPath, readDshSettingsEndpoint, startDshSettingsApi,
+  dshSettingsEndpointPath, ensureDshSettingsApi, readDshSettingsEndpoint, startDshSettingsApi,
 } from '../src/dsh-settings-api.mjs';
 import { supportsFileModes } from '../src/platform/index.mjs';
 
 const HELLO = {
   bridge: 'superagent-dsh-bridge',
-  version: 2,
+  version: 3,
   methods: [
     'session/steer', 'session/cancel',
     'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-    'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
+    'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
     'superagent/settings/describe', 'superagent/settings/mutate',
     'superagent/credentials/set', 'superagent/credentials/unset',
   ],
@@ -228,26 +228,68 @@ test('a discovery document whose daemon is gone counts as absent', async (t) => 
   assert.equal(readDshSettingsEndpoint({ dataDir }), null);
 });
 
-test('the endpoint unpublishes when the DSH connection is lost', async (t) => {
+test('the endpoint outlives a DSH connection loss and answers again after it', async (t) => {
   const dataDir = tempDataDir(t);
-  let lost = null;
-  const client = {
-    ...stubClient(),
-    onConnectionLost(fn) {
-      lost = fn;
-      return () => { lost = null; };
-    },
-  };
+  const client = stubClient({ answer: () => HELLO });
+  const request = client.request.bind(client);
   const handle = await startDshSettingsApi({ client, config: { dataDir } });
   t.after(() => handle?.close());
   assert.ok(handle, 'the endpoint is attached');
   assert.equal(fs.existsSync(handle.endpointPath), true);
-  assert.equal(typeof lost, 'function', 'the endpoint follows the connection');
 
-  lost();
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.equal(fs.existsSync(handle.endpointPath), false, 'a dead client leaves no endpoint behind');
-  assert.equal(lost, null, 'the listener was released too');
+  // While DSH is down the daemon still answers, with a refusal: the CLI must
+  // not fall back to a one-off process that writes a document this instance
+  // may never read.
+  client.request = () => Promise.reject(Object.assign(new Error('dsh client is stopped'), {
+    code: 'DSH_CLIENT_NOT_RUNNING',
+  }));
+  const down = await post({ port: handle.port, token: handle.token, body: { op: 'hello' } });
+  assert.equal(down.status, 200);
+  assert.equal(down.body.ok, false);
+  assert.match(down.body.error.message, /dsh client is stopped/);
+  assert.equal(down.body.error.data?.code, 'DSH_CLIENT_NOT_RUNNING', 'the string taxonomy crosses the endpoint');
+  assert.equal(fs.existsSync(handle.endpointPath), true, 'a dead connection leaves the endpoint in place');
+
+  // The same client is restarted in place; the same endpoint answers.
+  client.request = request;
+  const up = await post({ port: handle.port, token: handle.token, body: { op: 'hello' } });
+  assert.equal(up.status, 200);
+  assert.equal(up.body.ok, true);
+});
+
+test('one endpoint per client: a replaced client gets a rebuilt endpoint', async (t) => {
+  const dataDir = tempDataDir(t);
+  const firstClient = stubClient({ answer: () => HELLO });
+  const first = await ensureDshSettingsApi({ client: firstClient, config: { dataDir } });
+  t.after(() => first.close());
+  assert.equal(await ensureDshSettingsApi({ current: first, client: firstClient, config: { dataDir } }), first,
+    'the same client keeps its endpoint');
+
+  const secondClient = stubClient({ answer: () => HELLO });
+  const second = await ensureDshSettingsApi({ current: first, client: secondClient, config: { dataDir } });
+  t.after(() => second.close());
+  assert.notEqual(second, first);
+  assert.equal(first.closed, true);
+  assert.equal(readDshSettingsEndpoint({ dataDir })?.port, second.port, 'the new endpoint is published');
+
+  // A handle closed by shutdown is rebuilt, not handed back dead.
+  await second.close();
+  const third = await ensureDshSettingsApi({ current: second, client: secondClient, config: { dataDir } });
+  t.after(() => third.close());
+  assert.notEqual(third, second);
+  assert.equal(third.closed, false);
+});
+
+test('concurrent ensure calls start one endpoint, not two', async (t) => {
+  const dataDir = tempDataDir(t);
+  const client = stubClient({ answer: () => HELLO });
+  const [first, second] = await Promise.all([
+    ensureDshSettingsApi({ client, config: { dataDir } }),
+    ensureDshSettingsApi({ client, config: { dataDir } }),
+  ]);
+  t.after(() => first.close());
+  assert.equal(first, second, 'both callers share the one endpoint');
+  assert.equal(readDshSettingsEndpoint({ dataDir })?.port, first.port);
 });
 
 test('the CLI handle speaks the endpoint and reports unreachable separately from refusal', async (t) => {

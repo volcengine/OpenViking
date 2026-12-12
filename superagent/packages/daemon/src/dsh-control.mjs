@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The one client that changes DSH model settings without a running daemon: a
-// short-lived DSH on the instance's own home over the v2 bridge. The patch
+// short-lived DSH on the instance's own home over the bridge. The patch
 // names neither MCP clients nor providers (that would make `settings.mutate`
 // answer "overridden by a patch"), and `initialize` is never sent.
 
 import path from 'node:path';
 import { DshSessionClient } from './dsh-client.mjs';
+import { DSH_ERROR_CODES, dshErrorCode, dshExitCode } from './dsh-contract.mjs';
 import { spawn } from './platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_PATH,
@@ -89,7 +90,7 @@ export class DshControlClient extends DshSettingsSession {
       },
       initialize: false,
       helloMethods: DSH_BRIDGE_CLI_METHODS,
-      helloMismatch: `this DSH does not expose the superagent bridge v2 configuration methods (${DSH_BRIDGE_CLI_METHODS.join(', ')}); `
+      helloMismatch: `this DSH does not expose the superagent bridge configuration methods (${DSH_BRIDGE_CLI_METHODS.join(', ')}); `
         + 'upgrade DSH or check that the bridge module loads',
       spawnChild: spawnImpl,
       killOnTimeout: true,
@@ -157,17 +158,18 @@ export class DshControlClient extends DshSettingsSession {
     if (error?.rpcTimeout) {
       return new DshControlError(`DSH did not answer ${method} within ${timeoutMs}ms`, { stderr: this.stderr });
     }
-    const exited = error?.code === 'DSH_CONNECTION_LOST' ? /dsh exited \(code ([^,)]+)/.exec(String(error.message)) : null;
-    if (exited) {
-      return new DshControlError(`the DSH control process exited (code ${exited[1]}) before answering`, { stderr: this.stderr });
+    const code = dshErrorCode(error);
+    const exitCode = code === DSH_ERROR_CODES.connectionLost ? dshExitCode(error) : null;
+    if (exitCode !== null) {
+      return new DshControlError(`the DSH control process exited (code ${exitCode}) before answering`, { stderr: this.stderr });
     }
-    if (error?.code === 'DSH_CONNECTION_LOST') return new DshControlError(error.message, { stderr: this.stderr });
-    if (error?.code === 'DSH_CLIENT_NOT_RUNNING') return new DshControlError('the DSH control process was closed', { stderr: this.stderr });
-    const code = Number.isSafeInteger(error?.code) ? error.code : null;
-    const denied = code !== null || error?.data !== undefined;
+    if (code === DSH_ERROR_CODES.connectionLost) return new DshControlError(error.message, { stderr: this.stderr });
+    if (code === DSH_ERROR_CODES.clientNotRunning) return new DshControlError('the DSH control process was closed', { stderr: this.stderr });
+    const numeric = Number.isSafeInteger(error?.code) ? error.code : null;
+    const denied = numeric !== null || error?.data !== undefined;
     return new DshControlError(
       denied ? `${method}: ${error?.message ?? 'the bridge refused the request'}` : String(error?.message ?? error),
-      { code, ...(error?.data === undefined ? {} : { data: error.data }), stderr: this.stderr },
+      { code: numeric, ...(error?.data === undefined ? {} : { data: error.data }), stderr: this.stderr },
     );
   }
 }

@@ -79,7 +79,7 @@ async function finish(error = null) {
     process.stderr.write(`${error.message}\n${stderr.slice(-4000)}\n`);
     process.exitCode = 1;
   } else {
-    process.stdout.write('DSH bridge v2: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel and shutdown passed.\n');
+    process.stdout.write('DSH bridge: hello, settings, credentials, models, select, initialize, steer (incl. U+2028/U+2029), cancel and shutdown passed.\n');
   }
 }
 

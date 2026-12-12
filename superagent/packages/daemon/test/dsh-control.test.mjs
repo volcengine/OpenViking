@@ -116,7 +116,7 @@ test('a bridge without the configuration methods is refused and its process stop
   const fake = fakeDsh(t, { mode: 'old-bridge' });
   await assert.rejects(
     DshControlClient.open({ dataDir, bin: fake.script, env: fake.env }),
-    (error) => error instanceof DshControlError && /bridge v2/.test(error.message),
+    (error) => error instanceof DshControlError && /does not expose the superagent bridge/.test(error.message),
   );
   const pid = fake.calls().find((call) => call.event === 'start').pid;
   await waitUntil(() => !isAlive(pid), 'the refused process to exit');

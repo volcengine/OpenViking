@@ -13,7 +13,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
-import { DSH_SETTINGS_OPERATIONS } from './dsh-contract.mjs';
+import { DSH_ERROR_CODES, DSH_SETTINGS_OPERATIONS, dshErrorCode } from './dsh-contract.mjs';
 import { DSH_SETTINGS_NS, DshSettingsFailure, DshSettingsSession, dshSettingsRequest } from './dsh-settings.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
@@ -155,12 +155,23 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
       return { ok: true, result: await client.request(method, params, timeoutMs) };
     } catch (error) {
       if (error?.unreachable) throw error;
+      // Keep the JSON-RPC numeric code where there is one, and carry the
+      // string taxonomy in data.code so the CLI can route on it (a stopped
+      // client is DSH_CLIENT_NOT_RUNNING, not an anonymous refusal).
+      let data = error?.data;
+      if (data !== undefined && typeof data === 'object' && data !== null && !Array.isArray(data)) data = { ...data };
+      const stringCode = dshErrorCode(error);
+      if (stringCode) {
+        data = data !== null && typeof data === 'object' && !Array.isArray(data)
+          ? { ...data, code: stringCode }
+          : { code: stringCode };
+      }
       return {
         ok: false,
         error: {
           message: String(error?.message ?? error),
           ...(Number.isSafeInteger(error?.code) ? { code: error.code } : {}),
-          ...(error?.data === undefined ? {} : { data: error.data }),
+          ...(data === undefined ? {} : { data }),
         },
       };
     }
@@ -206,7 +217,7 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
             error: {
               message: 'this DSH does not expose the superagent bridge configuration methods; '
                 + 'upgrade DSH or check that the bridge module loads',
-              data: { code: 'BRIDGE_INCOMPATIBLE' },
+              data: { code: DSH_ERROR_CODES.bridgeIncompatible },
             },
           },
         };
@@ -333,25 +344,58 @@ export async function startDshSettingsApi({ client, config, logger = null, host 
     throw error;
   }
   let closing = null;
-  let unsubscribe = null;
+  let closed = false;
   const close = () => {
-    closing ??= (async () => {
-      unsubscribe?.();
+    if (closing) return closing;
+    closed = true;
+    closing = (async () => {
       removeEndpoint(endpointPath, hex);
       await closeServer();
     })();
     return closing;
   };
   const handle = {
+    // The client this endpoint speaks through; a replaced client gets its own
+    // endpoint, created by ensureDshSettingsApi.
+    client,
     port: actualPort,
     token: hex,
     url: `http://${host}:${actualPort}${DSH_SETTINGS_PATH}`,
     endpointPath,
     handler,
     close,
+    get closed() { return closed; },
   };
-  unsubscribe = typeof client.onConnectionLost === 'function' ? client.onConnectionLost(() => { void close(); }) : null;
   return handle;
+}
+
+/**
+ * Keep the settings endpoint alive for the daemon's whole lifetime. Its job is
+ * to let `ovsa dsh model` reach the instance's own DSH; a crashed DSH is
+ * restarted on the same client, so closing the endpoint on connection loss
+ * would make the CLI fall back to a one-off process that writes a document the
+ * instance may never read (D7). A replaced client still gets a new endpoint.
+ */
+const pendingEndpoints = new Map();
+
+export async function ensureDshSettingsApi({
+  current = null, client, config, logger = null, start = startDshSettingsApi,
+} = {}) {
+  const dataDir = config?.dataDir;
+  if (typeof dataDir !== 'string' || !path.isAbsolute(dataDir)) {
+    throw new Error('the DSH settings endpoint needs the instance data directory');
+  }
+  // One instance has one endpoint: two concurrent ensure calls (a restart and
+  // the first lease, say) must not start two servers and leak one.
+  const inFlight = pendingEndpoints.get(dataDir);
+  if (inFlight) return inFlight;
+  const run = (async () => {
+    if (current && !current.closed && current.client === client) return current;
+    if (current) await current.close();
+    return start({ client, config, logger });
+  })().finally(() => { pendingEndpoints.delete(dataDir); });
+  pendingEndpoints.set(dataDir, run);
+  return run;
 }
 
 // The CLI's handle on a running daemon's endpoint; it answers the same calls as

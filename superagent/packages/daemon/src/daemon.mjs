@@ -7,7 +7,7 @@ import {
   DSH_DEFAULT_MODEL, DSH_PROFILE, dshLaunchArgs, parseDshModel, sanitizeDshEnv,
 } from './dsh-runtime.mjs';
 import { migrateDshSettings } from './dsh-settings-migrate.mjs';
-import { startDshSettingsApi } from './dsh-settings-api.mjs';
+import { ensureDshSettingsApi } from './dsh-settings-api.mjs';
 import { agentCliCommands } from './agent-clis.mjs';
 import { agentToolEnv } from './actions/api.mjs';
 import fs from 'node:fs';
@@ -280,10 +280,23 @@ export class PersonalAgentDaemon {
   // Start the shared client once and, still before the first lease, migrate the
   // instance's model routes into the sdk-preset profile (SPEC §5.9). The boot
   // path and the engine's first lease share one start.
+  async ensureSettingsEndpoint() {
+    this.dshSettingsApi = await ensureDshSettingsApi({
+      current: this.dshSettingsApi, client: this.dshClient, config: this.config,
+      logger: this.logger.child({ component: 'dsh-settings-api' }),
+    });
+    return this.dshSettingsApi;
+  }
+
   async ensureDshClient() {
     if (this.shuttingDown) throw new Error('daemon is stopping');
     this.dshClient ??= this.createDshClient();
-    if (this.dshClient.running) return this.dshClient;
+    if (this.dshClient.running) {
+      // A previous endpoint start may have failed after the client came up;
+      // retry it here instead of leaving `ovsa dsh model` permanently blind.
+      if (!this.dshSettingsApi || this.dshSettingsApi.closed) await this.ensureSettingsEndpoint();
+      return this.dshClient;
+    }
     this.dshStart ??= (async () => {
       await this.dshClient.start();
       const migration = await migrateDshSettings({
@@ -296,10 +309,11 @@ export class PersonalAgentDaemon {
       // `ovsa dsh model` reaches this daemon over a loopback endpoint, so the
       // CLI writes through the same DSH connection the sessions use (D7: only
       // an absent daemon falls back to a one-off DSH).
-      this.dshSettingsApi ??= await startDshSettingsApi({
-        client: this.dshClient, config: this.config,
-        logger: this.logger.child({ component: 'dsh-settings-api' }),
-      });
+      // The endpoint lives as long as the daemon, not one DSH process: a
+      // crashed DSH restarts on the same client, and a replaced client gets a
+      // fresh endpoint. Closing it on connection loss would send the CLI to a
+      // one-off DSH that writes a document this instance never reads.
+      await this.ensureSettingsEndpoint();
       return this.dshClient;
     })().finally(() => { this.dshStart = null; });
     return this.dshStart;

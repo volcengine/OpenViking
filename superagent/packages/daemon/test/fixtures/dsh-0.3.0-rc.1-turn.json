@@ -1,13 +1,14 @@
 {
   "dshVersion": "0.3.0-rc.1",
-  "capturedAt": "2026-12-12T14:35:00.419Z",
-  "sourceRef": "feat/ovsa-dsh-v2-rebase 848d01fbf7ec861424c44c585c3568be07f0e67b",
+  "capturedAt": "2026-12-12T15:05:36.307Z",
+  "sourceRef": "refactor/ovsa-dsh-p3a (working tree off 2f88c9524)",
   "source": "A real DSH process loaded the OVSA overlay; the model route was a local fake OpenAI-compatible SSE endpoint. Paths are normalized; every other frame field is as captured.",
   "bridge": {
     "id": "superagent-dsh-bridge",
-    "version": 2,
+    "version": 3,
     "methods": [
       "ovsa/session/bind",
+      "ovsa/session/abandon",
       "ovsa/session/authority",
       "ovsa/session/release",
       "session/steer",
@@ -33,7 +34,7 @@
           "id": "capture-8",
           "method": "session/prompt",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "contentBlocks": [
               {
                 "type": "text",
@@ -42,7 +43,7 @@
             ]
           }
         },
-        "ts": 1797086105481
+        "ts": 1797087941440
       },
       {
         "seq": 20,
@@ -53,11 +54,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "agent/inbox/spliced",
               "seq": 4,
-              "time": 1797086105485,
+              "time": 1797087941443,
               "data": {
                 "target": "next-turn",
                 "start": 0,
@@ -74,14 +75,14 @@
                       "clientTimeZone": "UTC"
                     },
                     "role": "user",
-                    "id": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+                    "id": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
                   }
                 ]
               }
             }
           }
         },
-        "ts": 1797086105486
+        "ts": 1797087941444
       },
       {
         "seq": 21,
@@ -92,11 +93,11 @@
           "jsonrpc": "2.0",
           "method": "session.status",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "status": "running"
           }
         },
-        "ts": 1797086105486
+        "ts": 1797087941444
       },
       {
         "seq": 22,
@@ -107,18 +108,18 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "turn/start",
               "seq": 5,
-              "time": 1797086105487,
+              "time": 1797087941445,
               "data": {
                 "turn": 1
               }
             }
           }
         },
-        "ts": 1797086105488
+        "ts": 1797087941446
       },
       {
         "seq": 23,
@@ -129,11 +130,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "agent/inbox/spliced",
               "seq": 6,
-              "time": 1797086105488,
+              "time": 1797087941446,
               "data": {
                 "target": "next-turn",
                 "start": 0,
@@ -143,7 +144,7 @@
             }
           }
         },
-        "ts": 1797086105488
+        "ts": 1797087941447
       },
       {
         "seq": 24,
@@ -154,10 +155,10 @@
           "jsonrpc": "2.0",
           "id": "capture-8",
           "result": {
-            "messageId": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+            "messageId": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
           }
         },
-        "ts": 1797086105494
+        "ts": 1797087941452
       },
       {
         "seq": 25,
@@ -169,10 +170,10 @@
           "id": "capture-9",
           "method": "session/wait",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079"
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a"
           }
         },
-        "ts": 1797086105495
+        "ts": 1797087941453
       },
       {
         "seq": 26,
@@ -183,11 +184,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "step/start",
               "seq": 7,
-              "time": 1797086105520,
+              "time": 1797087941487,
               "data": {
                 "turn": 1,
                 "step": 1
@@ -195,7 +196,7 @@
             }
           }
         },
-        "ts": 1797086105521
+        "ts": 1797087941488
       },
       {
         "seq": 27,
@@ -206,11 +207,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "system/message",
               "seq": 8,
-              "time": 1797086105524,
+              "time": 1797087941491,
               "data": {
                 "turn": 1,
                 "step": 1,
@@ -373,14 +374,14 @@
                       }
                     ]
                   },
-                  "id": "0dc0d04b-f784-4b70-87e3-6746227a8eaf"
+                  "id": "bf395f97-e69d-4c62-9b5d-42df5d6b5841"
                 }
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105526
+        "ts": 1797087941493
       },
       {
         "seq": 28,
@@ -391,11 +392,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "user/message",
               "seq": 9,
-              "time": 1797086105526,
+              "time": 1797087941493,
               "data": {
                 "content": [
                   {
@@ -408,13 +409,13 @@
                   "clientTimeZone": "UTC"
                 },
                 "role": "user",
-                "id": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+                "id": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105527
+        "ts": 1797087941495
       },
       {
         "seq": 29,
@@ -425,16 +426,16 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "user/message",
               "seq": 10,
-              "time": 1797086105528,
+              "time": 1797087941495,
               "data": {
                 "content": [
                   {
                     "type": "text",
-                    "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n</system-reminder>"
+                    "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/tmp/ovsa-dsh-capture\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n</system-reminder>"
                   }
                 ],
                 "source": {
@@ -443,7 +444,7 @@
                   "sections": [
                     {
                       "name": "working-directory:current",
-                      "text": "Current working directory: \"/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace\"."
+                      "text": "Current working directory: \"/tmp/ovsa-dsh-capture\"."
                     },
                     {
                       "name": "sandbox:policy",
@@ -460,13 +461,13 @@
                   ]
                 },
                 "role": "user",
-                "id": "341b6820-18c6-456b-a109-3feb4c6f4757"
+                "id": "00972122-73a4-48eb-ab08-a86ae9bb4a1a"
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105528
+        "ts": 1797087941496
       },
       {
         "seq": 30,
@@ -477,11 +478,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "user/message",
               "seq": 11,
-              "time": 1797086105528,
+              "time": 1797087941496,
               "data": {
                 "content": [
                   {
@@ -508,13 +509,13 @@
                   ]
                 },
                 "role": "user",
-                "id": "5894cc7e-ed2b-4bb9-8f5c-7201de413775"
+                "id": "c039bb1b-d6b1-4986-a638-3861693f9b2a"
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105529
+        "ts": 1797087941496
       },
       {
         "seq": 31,
@@ -525,16 +526,16 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "user/message",
               "seq": 12,
-              "time": 1797086105529,
+              "time": 1797087941496,
               "data": {
                 "content": [
                   {
                     "type": "text",
-                    "text": "<system-reminder>\nTime sampled while preparing turn 1, step 1: 2026-12-12T14:35:05+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable.\n</system-reminder>"
+                    "text": "<system-reminder>\nTime sampled while preparing turn 1, step 1: 2026-12-12T15:05:41+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable.\n</system-reminder>"
                   }
                 ],
                 "source": {
@@ -543,18 +544,18 @@
                   "sections": [
                     {
                       "name": "time-context",
-                      "text": "Time sampled while preparing turn 1, step 1: 2026-12-12T14:35:05+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable."
+                      "text": "Time sampled while preparing turn 1, step 1: 2026-12-12T15:05:41+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable."
                     }
                   ]
                 },
                 "role": "user",
-                "id": "901d3ff5-03a8-474c-9caa-7ab2c273cf00"
+                "id": "3b5bce03-bb4f-4a54-8033-eb1fbdfd5ede"
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105530
+        "ts": 1797087941497
       },
       {
         "seq": 32,
@@ -565,11 +566,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "request/header",
               "seq": 13,
-              "time": 1797086105531,
+              "time": 1797087941498,
               "data": {
                 "header": {
                   "config": {
@@ -1065,7 +1066,7 @@
             }
           }
         },
-        "ts": 1797086105534
+        "ts": 1797087941501
       },
       {
         "seq": 33,
@@ -1076,11 +1077,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "request/context",
               "seq": 14,
-              "time": 1797086105533,
+              "time": 1797087941501,
               "data": {
                 "provider": "capture-route",
                 "model": "capture-model",
@@ -1089,7 +1090,7 @@
             }
           }
         },
-        "ts": 1797086105534
+        "ts": 1797087941502
       },
       {
         "seq": 34,
@@ -1100,11 +1101,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "session/title",
               "seq": 15,
-              "time": 1797086105537,
+              "time": 1797087941504,
               "data": {
                 "title": "Say hello in one short",
                 "messageSeqs": [
@@ -1117,7 +1118,7 @@
             }
           }
         },
-        "ts": 1797086105537
+        "ts": 1797087941505
       },
       {
         "seq": 35,
@@ -1128,11 +1129,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "assistant/message",
               "seq": 16,
-              "time": 1797086105726,
+              "time": 1797087941711,
               "data": {
                 "turn": 1,
                 "step": 1,
@@ -1165,7 +1166,7 @@
                       ]
                     }
                   },
-                  "id": "a47f5752-0a5b-45b8-b2ac-129d1c2d6a1a"
+                  "id": "df3e447d-e908-48b4-9994-46061f7d04c8"
                 },
                 "usage": {
                   "inputTokens": 128,
@@ -1175,7 +1176,7 @@
                 "stream": [
                   {
                     "type": "chunk",
-                    "time": 1797086105719,
+                    "time": 1797087941705,
                     "chunk": {
                       "type": "block-start",
                       "index": 0,
@@ -1184,10 +1185,10 @@
                   },
                   {
                     "type": "text-chunks",
-                    "time0": 1797086105723,
+                    "time0": 1797087941709,
                     "index": 0,
                     "dt": [
-                      1
+                      0
                     ],
                     "texts": [
                       "Hello! Nice ",
@@ -1196,7 +1197,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105724,
+                    "time": 1797087941709,
                     "chunk": {
                       "type": "block-end",
                       "index": 0,
@@ -1208,7 +1209,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105724,
+                    "time": 1797087941709,
                     "chunk": {
                       "type": "usage",
                       "usage": {
@@ -1220,7 +1221,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105724,
+                    "time": 1797087941710,
                     "chunk": {
                       "type": "finish",
                       "reason": {
@@ -1250,7 +1251,7 @@
             }
           }
         },
-        "ts": 1797086105728
+        "ts": 1797087941713
       },
       {
         "seq": 36,
@@ -1261,11 +1262,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "step/end",
               "seq": 17,
-              "time": 1797086105728,
+              "time": 1797087941713,
               "data": {
                 "turn": 1,
                 "step": 1
@@ -1273,7 +1274,7 @@
             }
           }
         },
-        "ts": 1797086105728
+        "ts": 1797087941714
       },
       {
         "seq": 37,
@@ -1284,11 +1285,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "turn/end",
               "seq": 18,
-              "time": 1797086105728,
+              "time": 1797087941714,
               "data": {
                 "turn": 1,
                 "reason": {
@@ -1298,7 +1299,7 @@
             }
           }
         },
-        "ts": 1797086105730
+        "ts": 1797087941715
       },
       {
         "seq": 38,
@@ -1309,11 +1310,11 @@
           "jsonrpc": "2.0",
           "method": "session.status",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "status": "idle"
           }
         },
-        "ts": 1797086105731
+        "ts": 1797087941716
       },
       {
         "seq": 39,
@@ -1325,7 +1326,7 @@
           "id": "capture-9",
           "result": {}
         },
-        "ts": 1797086105732
+        "ts": 1797087941717
       }
     ],
     "steer": [
@@ -1339,7 +1340,7 @@
           "id": "capture-10",
           "method": "session/steer",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "contentBlocks": [
               {
                 "type": "text",
@@ -1348,7 +1349,7 @@
             ]
           }
         },
-        "ts": 1797086105735
+        "ts": 1797087941719
       },
       {
         "seq": 41,
@@ -1359,11 +1360,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "agent/inbox/spliced",
               "seq": 19,
-              "time": 1797086105736,
+              "time": 1797087941719,
               "data": {
                 "target": "next-step",
                 "start": 0,
@@ -1379,14 +1380,14 @@
                       "kind": "user"
                     },
                     "role": "user",
-                    "id": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+                    "id": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
                   }
                 ]
               }
             }
           }
         },
-        "ts": 1797086105737
+        "ts": 1797087941720
       },
       {
         "seq": 42,
@@ -1397,11 +1398,11 @@
           "jsonrpc": "2.0",
           "method": "session.status",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "status": "running"
           }
         },
-        "ts": 1797086105737
+        "ts": 1797087941720
       },
       {
         "seq": 43,
@@ -1412,18 +1413,18 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "turn/start",
               "seq": 20,
-              "time": 1797086105737,
+              "time": 1797087941720,
               "data": {
                 "turn": 2
               }
             }
           }
         },
-        "ts": 1797086105738
+        "ts": 1797087941721
       },
       {
         "seq": 44,
@@ -1434,11 +1435,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "agent/inbox/spliced",
               "seq": 21,
-              "time": 1797086105737,
+              "time": 1797087941721,
               "data": {
                 "target": "next-step",
                 "start": 0,
@@ -1448,7 +1449,7 @@
             }
           }
         },
-        "ts": 1797086105740
+        "ts": 1797087941721
       },
       {
         "seq": 45,
@@ -1459,10 +1460,10 @@
           "jsonrpc": "2.0",
           "id": "capture-10",
           "result": {
-            "messageId": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+            "messageId": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
           }
         },
-        "ts": 1797086105741
+        "ts": 1797087941724
       },
       {
         "seq": 46,
@@ -1474,10 +1475,10 @@
           "id": "capture-11",
           "method": "session/wait",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079"
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a"
           }
         },
-        "ts": 1797086105742
+        "ts": 1797087941724
       },
       {
         "seq": 47,
@@ -1488,11 +1489,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "step/start",
               "seq": 22,
-              "time": 1797086105752,
+              "time": 1797087941737,
               "data": {
                 "turn": 2,
                 "step": 1
@@ -1500,7 +1501,7 @@
             }
           }
         },
-        "ts": 1797086105752
+        "ts": 1797087941738
       },
       {
         "seq": 48,
@@ -1511,11 +1512,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "user/message",
               "seq": 23,
-              "time": 1797086105753,
+              "time": 1797087941739,
               "data": {
                 "content": [
                   {
@@ -1527,13 +1528,13 @@
                   "kind": "user"
                 },
                 "role": "user",
-                "id": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+                "id": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
               },
               "surfaceOp": "append"
             }
           }
         },
-        "ts": 1797086105754
+        "ts": 1797087941740
       },
       {
         "seq": 49,
@@ -1544,11 +1545,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "assistant/message",
               "seq": 24,
-              "time": 1797086105766,
+              "time": 1797087941753,
               "data": {
                 "turn": 2,
                 "step": 1,
@@ -1581,7 +1582,7 @@
                       ]
                     }
                   },
-                  "id": "039f42c0-96f4-4038-bc9c-6f44c877985a"
+                  "id": "73fa1ff5-5199-4f88-bf34-b0e0c031e62e"
                 },
                 "usage": {
                   "inputTokens": 128,
@@ -1591,7 +1592,7 @@
                 "stream": [
                   {
                     "type": "chunk",
-                    "time": 1797086105765,
+                    "time": 1797087941751,
                     "chunk": {
                       "type": "block-start",
                       "index": 0,
@@ -1600,7 +1601,7 @@
                   },
                   {
                     "type": "text-chunks",
-                    "time0": 1797086105765,
+                    "time0": 1797087941752,
                     "index": 0,
                     "dt": [
                       0
@@ -1612,7 +1613,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105765,
+                    "time": 1797087941752,
                     "chunk": {
                       "type": "block-end",
                       "index": 0,
@@ -1624,7 +1625,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105765,
+                    "time": 1797087941752,
                     "chunk": {
                       "type": "usage",
                       "usage": {
@@ -1636,7 +1637,7 @@
                   },
                   {
                     "type": "chunk",
-                    "time": 1797086105765,
+                    "time": 1797087941752,
                     "chunk": {
                       "type": "finish",
                       "reason": {
@@ -1666,7 +1667,7 @@
             }
           }
         },
-        "ts": 1797086105767
+        "ts": 1797087941754
       },
       {
         "seq": 50,
@@ -1677,11 +1678,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "step/end",
               "seq": 25,
-              "time": 1797086105767,
+              "time": 1797087941754,
               "data": {
                 "turn": 2,
                 "step": 1
@@ -1689,7 +1690,7 @@
             }
           }
         },
-        "ts": 1797086105767
+        "ts": 1797087941754
       },
       {
         "seq": 51,
@@ -1700,11 +1701,11 @@
           "jsonrpc": "2.0",
           "method": "session.event",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "event": {
               "type": "turn/end",
               "seq": 26,
-              "time": 1797086105767,
+              "time": 1797087941754,
               "data": {
                 "turn": 2,
                 "reason": {
@@ -1714,7 +1715,7 @@
             }
           }
         },
-        "ts": 1797086105768
+        "ts": 1797087941755
       },
       {
         "seq": 52,
@@ -1725,11 +1726,11 @@
           "jsonrpc": "2.0",
           "method": "session.status",
           "params": {
-            "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+            "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
             "status": "idle"
           }
         },
-        "ts": 1797086105770
+        "ts": 1797087941756
       },
       {
         "seq": 53,
@@ -1741,7 +1742,7 @@
           "id": "capture-11",
           "result": {}
         },
-        "ts": 1797086105771
+        "ts": 1797087941756
       }
     ]
   },
@@ -1757,7 +1758,7 @@
         "method": "superagent/hello",
         "params": {}
       },
-      "ts": 1797086100610
+      "ts": 1797087936498
     },
     {
       "seq": 2,
@@ -1769,9 +1770,10 @@
         "id": "capture-1",
         "result": {
           "bridge": "superagent-dsh-bridge",
-          "version": 2,
+          "version": 3,
           "methods": [
             "ovsa/session/bind",
+            "ovsa/session/abandon",
             "ovsa/session/authority",
             "ovsa/session/release",
             "session/steer",
@@ -1786,7 +1788,7 @@
           ]
         }
       },
-      "ts": 1797086102956
+      "ts": 1797087938775
     },
     {
       "seq": 3,
@@ -1798,13 +1800,13 @@
         "id": "capture-2",
         "method": "initialize",
         "params": {
-          "cwd": "/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace",
+          "cwd": "/tmp/ovsa-dsh-capture",
           "provider": "deepseek-official",
           "model": "deepseek-flash",
           "approvalRequests": false
         }
       },
-      "ts": 1797086102957
+      "ts": 1797087938777
     },
     {
       "seq": 4,
@@ -1821,7 +1823,7 @@
           }
         }
       },
-      "ts": 1797086102978
+      "ts": 1797087938800
     },
     {
       "seq": 5,
@@ -1843,7 +1845,7 @@
               ],
               "value": {
                 "api": "openai-completions",
-                "baseURL": "http://127.0.0.1:39899/v1",
+                "baseURL": "http://127.0.0.1:34599/v1",
                 "apiKeyEnv": "CAPTURE_ROUTE_KEY",
                 "displayName": "Capture Route",
                 "models": [
@@ -1862,7 +1864,7 @@
           ]
         }
       },
-      "ts": 1797086102979
+      "ts": 1797087938800
     },
     {
       "seq": 6,
@@ -1876,7 +1878,7 @@
           "ok": true
         }
       },
-      "ts": 1797086103420
+      "ts": 1797087939242
     },
     {
       "seq": 7,
@@ -1892,7 +1894,7 @@
           "value": "capture-route-secret"
         }
       },
-      "ts": 1797086103421
+      "ts": 1797087939242
     },
     {
       "seq": 8,
@@ -1906,7 +1908,7 @@
           "ok": true
         }
       },
-      "ts": 1797086103428
+      "ts": 1797087939250
     },
     {
       "seq": 9,
@@ -1918,19 +1920,19 @@
         "id": "capture-5",
         "method": "ovsa/session/bind",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "spec": {
             "role": "worker",
             "owner": "capture",
             "policy": "CAPTURE POLICY",
-            "cwd": "/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace",
-            "socketPath": "/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/ovsa-action.sock",
+            "cwd": "/tmp/ovsa-dsh-capture",
+            "socketPath": "/tmp/ovsa-dsh-capture",
             "authority": "capture-authority",
             "skillDirs": []
           }
         }
       },
-      "ts": 1797086103429
+      "ts": 1797087939250
     },
     {
       "seq": 10,
@@ -1941,11 +1943,11 @@
         "jsonrpc": "2.0",
         "id": "capture-5",
         "result": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "role": "worker"
         }
       },
-      "ts": 1797086103431
+      "ts": 1797087939251
     },
     {
       "seq": 11,
@@ -1957,10 +1959,10 @@
         "id": "capture-6",
         "method": "session/working-directory/get",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079"
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a"
         }
       },
-      "ts": 1797086103431
+      "ts": 1797087939252
     },
     {
       "seq": 12,
@@ -1971,18 +1973,18 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "permission/preset",
             "seq": 0,
-            "time": 1797086103447,
+            "time": 1797087939267,
             "data": {
               "preset": "danger-full-access"
             }
           }
         }
       },
-      "ts": 1797086103452
+      "ts": 1797087939272
     },
     {
       "seq": 13,
@@ -1993,18 +1995,18 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "sandbox/mode",
             "seq": 1,
-            "time": 1797086103452,
+            "time": 1797087939272,
             "data": {
               "mode": "danger-full-access"
             }
           }
         }
       },
-      "ts": 1797086103453
+      "ts": 1797087939273
     },
     {
       "seq": 14,
@@ -2015,18 +2017,18 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "approval/policy",
             "seq": 2,
-            "time": 1797086103453,
+            "time": 1797087939273,
             "data": {
               "policy": "never"
             }
           }
         }
       },
-      "ts": 1797086103453
+      "ts": 1797087939274
     },
     {
       "seq": 15,
@@ -2037,10 +2039,10 @@
         "jsonrpc": "2.0",
         "id": "capture-6",
         "result": {
-          "cwd": "/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace"
+          "cwd": "/tmp/ovsa-dsh-capture"
         }
       },
-      "ts": 1797086105475
+      "ts": 1797087941434
     },
     {
       "seq": 16,
@@ -2052,12 +2054,12 @@
         "id": "capture-7",
         "method": "superagent/session/model/select",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "provider": "capture-route",
           "model": "capture-model"
         }
       },
-      "ts": 1797086105476
+      "ts": 1797087941435
     },
     {
       "seq": 17,
@@ -2068,11 +2070,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "model/selection",
             "seq": 3,
-            "time": 1797086105479,
+            "time": 1797087941437,
             "data": {
               "provider": "capture-route",
               "model": "capture-model"
@@ -2080,7 +2082,7 @@
           }
         }
       },
-      "ts": 1797086105480
+      "ts": 1797087941439
     },
     {
       "seq": 18,
@@ -2096,7 +2098,7 @@
           "reasoningEffort": null
         }
       },
-      "ts": 1797086105481
+      "ts": 1797087941440
     },
     {
       "seq": 19,
@@ -2108,7 +2110,7 @@
         "id": "capture-8",
         "method": "session/prompt",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "contentBlocks": [
             {
               "type": "text",
@@ -2117,7 +2119,7 @@
           ]
         }
       },
-      "ts": 1797086105481
+      "ts": 1797087941440
     },
     {
       "seq": 20,
@@ -2128,11 +2130,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "agent/inbox/spliced",
             "seq": 4,
-            "time": 1797086105485,
+            "time": 1797087941443,
             "data": {
               "target": "next-turn",
               "start": 0,
@@ -2149,14 +2151,14 @@
                     "clientTimeZone": "UTC"
                   },
                   "role": "user",
-                  "id": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+                  "id": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
                 }
               ]
             }
           }
         }
       },
-      "ts": 1797086105486
+      "ts": 1797087941444
     },
     {
       "seq": 21,
@@ -2167,11 +2169,11 @@
         "jsonrpc": "2.0",
         "method": "session.status",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "status": "running"
         }
       },
-      "ts": 1797086105486
+      "ts": 1797087941444
     },
     {
       "seq": 22,
@@ -2182,18 +2184,18 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "turn/start",
             "seq": 5,
-            "time": 1797086105487,
+            "time": 1797087941445,
             "data": {
               "turn": 1
             }
           }
         }
       },
-      "ts": 1797086105488
+      "ts": 1797087941446
     },
     {
       "seq": 23,
@@ -2204,11 +2206,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "agent/inbox/spliced",
             "seq": 6,
-            "time": 1797086105488,
+            "time": 1797087941446,
             "data": {
               "target": "next-turn",
               "start": 0,
@@ -2218,7 +2220,7 @@
           }
         }
       },
-      "ts": 1797086105488
+      "ts": 1797087941447
     },
     {
       "seq": 24,
@@ -2229,10 +2231,10 @@
         "jsonrpc": "2.0",
         "id": "capture-8",
         "result": {
-          "messageId": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+          "messageId": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
         }
       },
-      "ts": 1797086105494
+      "ts": 1797087941452
     },
     {
       "seq": 25,
@@ -2244,10 +2246,10 @@
         "id": "capture-9",
         "method": "session/wait",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079"
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a"
         }
       },
-      "ts": 1797086105495
+      "ts": 1797087941453
     },
     {
       "seq": 26,
@@ -2258,11 +2260,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "step/start",
             "seq": 7,
-            "time": 1797086105520,
+            "time": 1797087941487,
             "data": {
               "turn": 1,
               "step": 1
@@ -2270,7 +2272,7 @@
           }
         }
       },
-      "ts": 1797086105521
+      "ts": 1797087941488
     },
     {
       "seq": 27,
@@ -2281,11 +2283,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "system/message",
             "seq": 8,
-            "time": 1797086105524,
+            "time": 1797087941491,
             "data": {
               "turn": 1,
               "step": 1,
@@ -2448,14 +2450,14 @@
                     }
                   ]
                 },
-                "id": "0dc0d04b-f784-4b70-87e3-6746227a8eaf"
+                "id": "bf395f97-e69d-4c62-9b5d-42df5d6b5841"
               }
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105526
+      "ts": 1797087941493
     },
     {
       "seq": 28,
@@ -2466,11 +2468,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "user/message",
             "seq": 9,
-            "time": 1797086105526,
+            "time": 1797087941493,
             "data": {
               "content": [
                 {
@@ -2483,13 +2485,13 @@
                 "clientTimeZone": "UTC"
               },
               "role": "user",
-              "id": "2ef7d9cf-afec-4781-9aec-2212269836ae"
+              "id": "a71f60dd-59c2-4fd7-85f5-d578c63e9021"
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105527
+      "ts": 1797087941495
     },
     {
       "seq": 29,
@@ -2500,16 +2502,16 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "user/message",
             "seq": 10,
-            "time": 1797086105528,
+            "time": 1797087941495,
             "data": {
               "content": [
                 {
                   "type": "text",
-                  "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n</system-reminder>"
+                  "text": "<system-reminder>\nThe following information describes your current session:\n\nCurrent working directory: \"/tmp/ovsa-dsh-capture\".\n\nCurrent DSH file policy: danger-full-access. The DSH file sandbox does not restrict file modifications by available operations.\n\nApproval prompts are disabled in this session: actions that require approval are rejected automatically — do not request sandbox escalation (do not set `sandbox_permissions`).\n\nYou are the root agent. Your name is \"lead\".\n\nTo message other agents, use send_message({ agent: \"<agent-name>\", message: \"...\" }).\nUse list_agents({}) to find your collaborator agents and their names.\n</system-reminder>"
                 }
               ],
               "source": {
@@ -2518,7 +2520,7 @@
                 "sections": [
                   {
                     "name": "working-directory:current",
-                    "text": "Current working directory: \"/home/bennett/data/vika/workspace/agent2/tasks/t34/capture/data-wvWXkc/workspace\"."
+                    "text": "Current working directory: \"/tmp/ovsa-dsh-capture\"."
                   },
                   {
                     "name": "sandbox:policy",
@@ -2535,13 +2537,13 @@
                 ]
               },
               "role": "user",
-              "id": "341b6820-18c6-456b-a109-3feb4c6f4757"
+              "id": "00972122-73a4-48eb-ab08-a86ae9bb4a1a"
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105528
+      "ts": 1797087941496
     },
     {
       "seq": 30,
@@ -2552,11 +2554,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "user/message",
             "seq": 11,
-            "time": 1797086105528,
+            "time": 1797087941496,
             "data": {
               "content": [
                 {
@@ -2583,13 +2585,13 @@
                 ]
               },
               "role": "user",
-              "id": "5894cc7e-ed2b-4bb9-8f5c-7201de413775"
+              "id": "c039bb1b-d6b1-4986-a638-3861693f9b2a"
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105529
+      "ts": 1797087941496
     },
     {
       "seq": 31,
@@ -2600,16 +2602,16 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "user/message",
             "seq": 12,
-            "time": 1797086105529,
+            "time": 1797087941496,
             "data": {
               "content": [
                 {
                   "type": "text",
-                  "text": "<system-reminder>\nTime sampled while preparing turn 1, step 1: 2026-12-12T14:35:05+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable.\n</system-reminder>"
+                  "text": "<system-reminder>\nTime sampled while preparing turn 1, step 1: 2026-12-12T15:05:41+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable.\n</system-reminder>"
                 }
               ],
               "source": {
@@ -2618,18 +2620,18 @@
                 "sections": [
                   {
                     "name": "time-context",
-                    "text": "Time sampled while preparing turn 1, step 1: 2026-12-12T14:35:05+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable."
+                    "text": "Time sampled while preparing turn 1, step 1: 2026-12-12T15:05:41+00:00[UTC]\nBrowser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.\nElapsed since the preceding model-visible message: unavailable."
                   }
                 ]
               },
               "role": "user",
-              "id": "901d3ff5-03a8-474c-9caa-7ab2c273cf00"
+              "id": "3b5bce03-bb4f-4a54-8033-eb1fbdfd5ede"
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105530
+      "ts": 1797087941497
     },
     {
       "seq": 32,
@@ -2640,11 +2642,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "request/header",
             "seq": 13,
-            "time": 1797086105531,
+            "time": 1797087941498,
             "data": {
               "header": {
                 "config": {
@@ -3140,7 +3142,7 @@
           }
         }
       },
-      "ts": 1797086105534
+      "ts": 1797087941501
     },
     {
       "seq": 33,
@@ -3151,11 +3153,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "request/context",
             "seq": 14,
-            "time": 1797086105533,
+            "time": 1797087941501,
             "data": {
               "provider": "capture-route",
               "model": "capture-model",
@@ -3164,7 +3166,7 @@
           }
         }
       },
-      "ts": 1797086105534
+      "ts": 1797087941502
     },
     {
       "seq": 34,
@@ -3175,11 +3177,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "session/title",
             "seq": 15,
-            "time": 1797086105537,
+            "time": 1797087941504,
             "data": {
               "title": "Say hello in one short",
               "messageSeqs": [
@@ -3192,7 +3194,7 @@
           }
         }
       },
-      "ts": 1797086105537
+      "ts": 1797087941505
     },
     {
       "seq": 35,
@@ -3203,11 +3205,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "assistant/message",
             "seq": 16,
-            "time": 1797086105726,
+            "time": 1797087941711,
             "data": {
               "turn": 1,
               "step": 1,
@@ -3240,7 +3242,7 @@
                     ]
                   }
                 },
-                "id": "a47f5752-0a5b-45b8-b2ac-129d1c2d6a1a"
+                "id": "df3e447d-e908-48b4-9994-46061f7d04c8"
               },
               "usage": {
                 "inputTokens": 128,
@@ -3250,7 +3252,7 @@
               "stream": [
                 {
                   "type": "chunk",
-                  "time": 1797086105719,
+                  "time": 1797087941705,
                   "chunk": {
                     "type": "block-start",
                     "index": 0,
@@ -3259,10 +3261,10 @@
                 },
                 {
                   "type": "text-chunks",
-                  "time0": 1797086105723,
+                  "time0": 1797087941709,
                   "index": 0,
                   "dt": [
-                    1
+                    0
                   ],
                   "texts": [
                     "Hello! Nice ",
@@ -3271,7 +3273,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105724,
+                  "time": 1797087941709,
                   "chunk": {
                     "type": "block-end",
                     "index": 0,
@@ -3283,7 +3285,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105724,
+                  "time": 1797087941709,
                   "chunk": {
                     "type": "usage",
                     "usage": {
@@ -3295,7 +3297,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105724,
+                  "time": 1797087941710,
                   "chunk": {
                     "type": "finish",
                     "reason": {
@@ -3325,7 +3327,7 @@
           }
         }
       },
-      "ts": 1797086105728
+      "ts": 1797087941713
     },
     {
       "seq": 36,
@@ -3336,11 +3338,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "step/end",
             "seq": 17,
-            "time": 1797086105728,
+            "time": 1797087941713,
             "data": {
               "turn": 1,
               "step": 1
@@ -3348,7 +3350,7 @@
           }
         }
       },
-      "ts": 1797086105728
+      "ts": 1797087941714
     },
     {
       "seq": 37,
@@ -3359,11 +3361,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "turn/end",
             "seq": 18,
-            "time": 1797086105728,
+            "time": 1797087941714,
             "data": {
               "turn": 1,
               "reason": {
@@ -3373,7 +3375,7 @@
           }
         }
       },
-      "ts": 1797086105730
+      "ts": 1797087941715
     },
     {
       "seq": 38,
@@ -3384,11 +3386,11 @@
         "jsonrpc": "2.0",
         "method": "session.status",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "status": "idle"
         }
       },
-      "ts": 1797086105731
+      "ts": 1797087941716
     },
     {
       "seq": 39,
@@ -3400,7 +3402,7 @@
         "id": "capture-9",
         "result": {}
       },
-      "ts": 1797086105732
+      "ts": 1797087941717
     },
     {
       "seq": 40,
@@ -3412,7 +3414,7 @@
         "id": "capture-10",
         "method": "session/steer",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "contentBlocks": [
             {
               "type": "text",
@@ -3421,7 +3423,7 @@
           ]
         }
       },
-      "ts": 1797086105735
+      "ts": 1797087941719
     },
     {
       "seq": 41,
@@ -3432,11 +3434,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "agent/inbox/spliced",
             "seq": 19,
-            "time": 1797086105736,
+            "time": 1797087941719,
             "data": {
               "target": "next-step",
               "start": 0,
@@ -3452,14 +3454,14 @@
                     "kind": "user"
                   },
                   "role": "user",
-                  "id": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+                  "id": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
                 }
               ]
             }
           }
         }
       },
-      "ts": 1797086105737
+      "ts": 1797087941720
     },
     {
       "seq": 42,
@@ -3470,11 +3472,11 @@
         "jsonrpc": "2.0",
         "method": "session.status",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "status": "running"
         }
       },
-      "ts": 1797086105737
+      "ts": 1797087941720
     },
     {
       "seq": 43,
@@ -3485,18 +3487,18 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "turn/start",
             "seq": 20,
-            "time": 1797086105737,
+            "time": 1797087941720,
             "data": {
               "turn": 2
             }
           }
         }
       },
-      "ts": 1797086105738
+      "ts": 1797087941721
     },
     {
       "seq": 44,
@@ -3507,11 +3509,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "agent/inbox/spliced",
             "seq": 21,
-            "time": 1797086105737,
+            "time": 1797087941721,
             "data": {
               "target": "next-step",
               "start": 0,
@@ -3521,7 +3523,7 @@
           }
         }
       },
-      "ts": 1797086105740
+      "ts": 1797087941721
     },
     {
       "seq": 45,
@@ -3532,10 +3534,10 @@
         "jsonrpc": "2.0",
         "id": "capture-10",
         "result": {
-          "messageId": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+          "messageId": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
         }
       },
-      "ts": 1797086105741
+      "ts": 1797087941724
     },
     {
       "seq": 46,
@@ -3547,10 +3549,10 @@
         "id": "capture-11",
         "method": "session/wait",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079"
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a"
         }
       },
-      "ts": 1797086105742
+      "ts": 1797087941724
     },
     {
       "seq": 47,
@@ -3561,11 +3563,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "step/start",
             "seq": 22,
-            "time": 1797086105752,
+            "time": 1797087941737,
             "data": {
               "turn": 2,
               "step": 1
@@ -3573,7 +3575,7 @@
           }
         }
       },
-      "ts": 1797086105752
+      "ts": 1797087941738
     },
     {
       "seq": 48,
@@ -3584,11 +3586,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "user/message",
             "seq": 23,
-            "time": 1797086105753,
+            "time": 1797087941739,
             "data": {
               "content": [
                 {
@@ -3600,13 +3602,13 @@
                 "kind": "user"
               },
               "role": "user",
-              "id": "0c670bc2-1c41-4207-b603-0a10b484dc79"
+              "id": "ecbace1d-5c39-42a1-8d4b-c9e3da6b01fd"
             },
             "surfaceOp": "append"
           }
         }
       },
-      "ts": 1797086105754
+      "ts": 1797087941740
     },
     {
       "seq": 49,
@@ -3617,11 +3619,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "assistant/message",
             "seq": 24,
-            "time": 1797086105766,
+            "time": 1797087941753,
             "data": {
               "turn": 2,
               "step": 1,
@@ -3654,7 +3656,7 @@
                     ]
                   }
                 },
-                "id": "039f42c0-96f4-4038-bc9c-6f44c877985a"
+                "id": "73fa1ff5-5199-4f88-bf34-b0e0c031e62e"
               },
               "usage": {
                 "inputTokens": 128,
@@ -3664,7 +3666,7 @@
               "stream": [
                 {
                   "type": "chunk",
-                  "time": 1797086105765,
+                  "time": 1797087941751,
                   "chunk": {
                     "type": "block-start",
                     "index": 0,
@@ -3673,7 +3675,7 @@
                 },
                 {
                   "type": "text-chunks",
-                  "time0": 1797086105765,
+                  "time0": 1797087941752,
                   "index": 0,
                   "dt": [
                     0
@@ -3685,7 +3687,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105765,
+                  "time": 1797087941752,
                   "chunk": {
                     "type": "block-end",
                     "index": 0,
@@ -3697,7 +3699,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105765,
+                  "time": 1797087941752,
                   "chunk": {
                     "type": "usage",
                     "usage": {
@@ -3709,7 +3711,7 @@
                 },
                 {
                   "type": "chunk",
-                  "time": 1797086105765,
+                  "time": 1797087941752,
                   "chunk": {
                     "type": "finish",
                     "reason": {
@@ -3739,7 +3741,7 @@
           }
         }
       },
-      "ts": 1797086105767
+      "ts": 1797087941754
     },
     {
       "seq": 50,
@@ -3750,11 +3752,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "step/end",
             "seq": 25,
-            "time": 1797086105767,
+            "time": 1797087941754,
             "data": {
               "turn": 2,
               "step": 1
@@ -3762,7 +3764,7 @@
           }
         }
       },
-      "ts": 1797086105767
+      "ts": 1797087941754
     },
     {
       "seq": 51,
@@ -3773,11 +3775,11 @@
         "jsonrpc": "2.0",
         "method": "session.event",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "event": {
             "type": "turn/end",
             "seq": 26,
-            "time": 1797086105767,
+            "time": 1797087941754,
             "data": {
               "turn": 2,
               "reason": {
@@ -3787,7 +3789,7 @@
           }
         }
       },
-      "ts": 1797086105768
+      "ts": 1797087941755
     },
     {
       "seq": 52,
@@ -3798,11 +3800,11 @@
         "jsonrpc": "2.0",
         "method": "session.status",
         "params": {
-          "sessionId": "a4385ca9-b959-4a8b-9bde-62bcd9db6079",
+          "sessionId": "d9322d38-7074-49e1-98ad-e1f073b6b84a",
           "status": "idle"
         }
       },
-      "ts": 1797086105770
+      "ts": 1797087941756
     },
     {
       "seq": 53,
@@ -3814,7 +3816,7 @@
         "id": "capture-11",
         "result": {}
       },
-      "ts": 1797086105771
+      "ts": 1797087941756
     },
     {
       "seq": 54,
@@ -3827,7 +3829,7 @@
         "method": "shutdown",
         "params": {}
       },
-      "ts": 1797086105773
+      "ts": 1797087941756
     },
     {
       "seq": 55,
@@ -3839,7 +3841,7 @@
         "id": "capture-12",
         "result": {}
       },
-      "ts": 1797086105780
+      "ts": 1797087941765
     }
   ]
 }

@@ -9,7 +9,7 @@
 // removes, or renames a tool must turn this red, and a human updates the
 // snapshot deliberately instead of a runtime allowlist hiding it.
 //
-// This test needs DSH 0.3.0-rc.1 (the only supported version, SPEC §5.8).
+// This test needs a tested DSH release (DSH_TESTED, SPEC §5.8).
 // Set DSH_BIN to an isolated install; `OV_SUPERAGENT_REQUIRE_DSH=1` turns a
 // missing install into a failure instead of a skip.
 
@@ -22,13 +22,12 @@ import test from 'node:test';
 import { startActionApi, stopActionApi } from '../src/actions/api.mjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 import { DSH_TOOL_SURFACE, writeDshOverlay } from '../src/dsh-profile.mjs';
-import { retryDshNotReady, sanitizeDshEnv } from '../src/dsh-runtime.mjs';
+import { DSH_TESTED, retryDshNotReady, sanitizeDshEnv } from '../src/dsh-runtime.mjs';
 import { localSocketPath, spawnDetached } from '../src/platform/index.mjs';
 import { terminateProcessTree } from '../src/process-utils.mjs';
 import { cleanupLiveDshRoot, prepareLiveDshRoot } from './real-dsh.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
-const DSH_VERSION = '0.3.0-rc.1';
 const BIN = process.env.DSH_BIN || 'dsh';
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const MCP_PREFIX = 'mcp__personal_agent__';
@@ -52,8 +51,8 @@ const reason = probe.error
   ? `dsh is unavailable (${BIN}: ${probe.error.message})`
   : probe.code !== 0
     ? `${BIN} --version exited ${probe.code}`
-    : probe.stdout.trim().split('\n')[0].trim() !== DSH_VERSION
-      ? `${BIN} is ${probe.stdout.trim() || 'unknown'}, not ${DSH_VERSION}`
+    : !DSH_TESTED.includes(probe.stdout.trim().split('\n')[0].trim())
+      ? `${BIN} is ${probe.stdout.trim() || 'unknown'}, not a tested release (${DSH_TESTED.join(', ')})`
       : false;
 if (reason && process.env.OV_SUPERAGENT_REQUIRE_DSH === '1') throw new Error(reason);
 
@@ -141,7 +140,7 @@ function surfaceOf(requests, marker) {
   return request?.body?.tools;
 }
 
-test(`both OVSA roles compose the frozen tool surface on DSH ${DSH_VERSION}`, {
+test('both OVSA roles compose the frozen tool surface on a tested DSH release', {
   skip: reason, timeout: 300_000,
 }, async t => {
   const root = prepareLiveDshRoot({ prefix: 'ovsa-tool-surface-' });
@@ -191,6 +190,7 @@ test(`both OVSA roles compose the frozen tool surface on DSH ${DSH_VERSION}`, {
   // The daemon validates this list; the plugin's two methods must be in it.
   const hello = await dsh.rpc('superagent/hello');
   assert.ok(hello.methods.includes('ovsa/session/bind'), JSON.stringify(hello.methods));
+  assert.ok(hello.methods.includes('ovsa/session/abandon'), JSON.stringify(hello.methods));
   assert.ok(hello.methods.includes('ovsa/session/release'), JSON.stringify(hello.methods));
 
   const spec = role => ({

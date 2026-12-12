@@ -12,14 +12,19 @@ import { fileURLToPath } from 'node:url';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
   DSH_BRIDGE_ROW_ID, DSH_BRIDGE_VERSION, DSH_DISABLED_HOST_ROWS, DSH_FRAME_LIMIT_BYTES,
-  DSH_METHODS, DSH_METHOD_OWNER, DSH_MODULES_SERVICE, DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME,
-  DSH_SESSION_SERVICE, DSH_SESSIONS_PATH, DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS,
+  DSH_ERROR_CODES, DSH_METHODS, DSH_METHOD_OWNER, DSH_MODULES_SERVICE, DSH_NODE_MINIMUM,
+  DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME, DSH_PRESET_IDS,
+  DSH_SESSION_ABANDON_METHOD, DSH_SESSION_ROLES, DSH_SESSION_SERVICE, DSH_SESSIONS_PATH,
+  DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS, DSH_SUPPORTED_VERSIONS,
   DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_OPERATIONS, DSH_STOCK_METHODS, DSH_STOCK_SERVER_ROW_ID,
+  dshErrorCode, dshExitCode, isDshConnectionLost, isDshNotReady, isDshSessionLost,
+  normalizeDshBindSpec,
 } from '../src/dsh-contract.mjs';
 import {
   DSH_BRIDGE_ID as RUNTIME_BRIDGE_ID, DSH_BRIDGE_VERSION as RUNTIME_BRIDGE_VERSION,
-  assertSupportedDshVersion,
+  assertDshNodeVersion, assertSupportedDshVersion,
 } from '../src/dsh-runtime.mjs';
+import { dshBindSpec } from '../src/dsh-config.mjs';
 import { buildDshOverlay, dshOverlayPath } from '../src/dsh-profile.mjs';
 import { DSH_SETTINGS_HEADER, createDshSettingsApi } from '../src/dsh-settings-api.mjs';
 import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../src/dsh-settings.mjs';
@@ -28,6 +33,7 @@ import { MAX_FRAME_BYTES, DshBridgeFramer, createBridgeHandlers } from '../src/d
 import { NOT_READY_CODE } from '../src/dsh-bridge/handlers.mjs';
 import { dshWorkerReader, readDshTurnEvent } from '../src/dsh-worker.mjs';
 import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
+import { MODEL_ERROR_KINDS, classifyModelError } from '../src/runtime-catalog.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const superagentRoot = path.join(here, '..', '..', '..');
@@ -57,6 +63,7 @@ const DSH_WIRE_FILES = Object.freeze([
   'packages/daemon/src/runtime/drivers/dsh.mjs',
   // The setup probe speaks the same handshake from the CLI package.
   'packages/cli/src/runtime-probe.mjs',
+  'packages/cli/src/runtimes.mjs',
   'packages/cli/src/dsh-model-wizard.mjs',
   'packages/cli/src/dsh-model.mjs',
   'packages/cli/src/dsh-model-store.mjs',
@@ -435,4 +442,97 @@ test('the captured steer turn ends the real driver with the same text and usage'
   assert.equal(usage.outputTokens, 9);
   assert.equal(usage.reasoningTokens, 0);
   assert.equal(seen.some(([name]) => name === 'fatal'), false);
+});
+
+test('one bind spec schema serves the daemon and the sessions plugin', () => {
+  assert.deepEqual(Object.keys(DSH_PRESET_IDS), [...DSH_SESSION_ROLES]);
+  const config = { dataDir: '/data', actionSocketPath: '/data/actions.sock', dshSkillRoots: [] };
+  const built = dshBindSpec({
+    config, role: 'worker', owner: 'task:t1', workspace: '/workspace', policy: 'POLICY', authority: 'token',
+  });
+  assert.equal(Object.isFrozen(built), true);
+  assert.deepEqual(built, normalizeDshBindSpec(built));
+  assert.deepEqual(normalizeDshBindSpec({ ...built, cwd: 'relative' }).cwd, path.resolve('relative'));
+  assert.throws(() => normalizeDshBindSpec(null), /requires a spec object/);
+  for (const field of ['owner', 'policy', 'cwd', 'socketPath', 'authority']) {
+    assert.throws(() => normalizeDshBindSpec({ ...built, [field]: '' }), new RegExp(`non-empty ${field}`));
+  }
+  assert.throws(() => normalizeDshBindSpec({ ...built, role: 'manager' }), /role router or worker/);
+  assert.throws(() => normalizeDshBindSpec({ ...built, skillDirs: 'x' }), /skillDirs/);
+  assert.deepEqual(normalizeDshBindSpec({ ...built, skillDirs: undefined }).skillDirs, []);
+});
+
+test('the error taxonomy is one closed table and classification never guesses', () => {
+  const codes = Object.values(DSH_ERROR_CODES);
+  assert.equal(new Set(codes).size, codes.length);
+  assert.ok(codes.every(code => typeof code === 'string' && code.length > 0));
+
+  const lost = Object.assign(new Error('dsh exited (code 1, signal null)'), { code: DSH_ERROR_CODES.connectionLost });
+  assert.equal(isDshConnectionLost(lost), true);
+  assert.equal(dshExitCode(lost), '1');
+  assert.equal(isDshConnectionLost(new Error('socket hang up')), true);
+  assert.equal(isDshConnectionLost(Object.assign(new Error('other'), { name: 'DshConnectionLostError' })), true);
+  assert.equal(isDshConnectionLost(new Error('settings conflict')), false);
+
+  // A string code in data.code wins over the error's own code.
+  assert.equal(dshErrorCode({ code: 'X', data: { code: DSH_ERROR_CODES.settingsConflict } }),
+    DSH_ERROR_CODES.settingsConflict);
+  assert.equal(dshErrorCode({ code: DSH_ERROR_CODES.clientNotRunning }), DSH_ERROR_CODES.clientNotRunning);
+  assert.equal(dshErrorCode(new Error('plain')), null);
+
+  assert.equal(isDshNotReady({ code: DSH_NOT_READY_CODE }), true);
+  assert.equal(isDshNotReady({ rpcCode: DSH_NOT_READY_CODE }), true);
+  assert.equal(isDshNotReady({ code: -32603 }), false);
+
+  // The catalog classifies a DSH connection loss as transient by the same code;
+  // the literal cannot drift because runtime-catalog.mjs may not import (its own
+  // dependency-direction test), so this assertion is the join.
+  assert.equal(classifyModelError({ code: DSH_ERROR_CODES.connectionLost }).kind, MODEL_ERROR_KINDS.TRANSIENT);
+  for (const message of ['method not found', 'provider not found']) {
+    assert.equal(isDshSessionLost(new Error(message)), false, message);
+  }
+
+  for (const message of [
+    'session abc does not exist',
+    'unknown session: abc',
+    'no such session',
+    'missing session record',
+    'no session found',
+    'SDK session is not found',
+  ]) assert.equal(isDshSessionLost(new Error(message)), true, message);
+  for (const message of [
+    'SDK session is already open or opening: abc',
+    'session abc is sealed',
+    'session abc is already bound',
+    'settings conflict',
+  ]) assert.equal(isDshSessionLost(new Error(message)), false, message);
+});
+
+test('the version policy has one definition, and every gate reads it', () => {
+  assert.deepEqual([...DSH_SUPPORTED_VERSIONS], ['0.3.0-rc.1']);
+  // The managed-install manifest is the same list; a release that moves one
+  // without the other would install a version the gate refuses.
+  const managed = JSON.parse(fs.readFileSync(path.join(superagentRoot, 'dsh-versions.json'), 'utf8'));
+  assert.deepEqual(managed.map(entry => entry.version), [...DSH_SUPPORTED_VERSIONS]);
+  for (const version of DSH_SUPPORTED_VERSIONS) assert.equal(assertSupportedDshVersion(version), version);
+  for (const version of ['0.3.0', '0.3.0-rc.2', '0.2.3-alpha.4', '1.0.0']) {
+    assert.throws(() => assertSupportedDshVersion(version), /unsupported DSH version/);
+  }
+  assert.equal(assertDshNodeVersion(`${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor}.0`),
+    `${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor}.0`);
+  assert.throws(() => assertDshNodeVersion(`${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor - 1}.99`),
+    /requires Node >=/);
+
+  // No entry point keeps its own tested-version list or node bound.
+  for (const file of DSH_WIRE_FILES) {
+    const text = sourceText(file);
+    assert.doesNotMatch(text, /DSH_SUPPORTED\s*=/, file);
+    assert.doesNotMatch(text, /0\.3\.0-rc\.1/, `${file} must read the contract's version list`);
+    assert.doesNotMatch(text, /requires Node >= 24\.9/, `${file} must read the contract's node bound`);
+  }
+  // The old aliases still resolve to the one definition.
+  assert.equal(RUNTIME_BRIDGE_VERSION, DSH_BRIDGE_VERSION);
+  assert.equal(DSH_SESSION_ABANDON_METHOD, DSH_METHODS.abandon);
+  assert.ok(DSH_BRIDGE_DAEMON_METHODS.includes(DSH_METHODS.abandon));
+  assert.ok(DSH_BRIDGE_CLI_METHODS.includes(DSH_METHODS.abandon));
 });

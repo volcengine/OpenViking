@@ -15,18 +15,16 @@ import { preparePrivateDirectory } from './private-temp.mjs';
 import { ROUTER_SHELL_LIMIT_S } from './router-tool-budget.mjs';
 import {
   DSH_BRIDGE_PATH, DSH_DISABLED_HOST_ROWS, DSH_MODULES_SERVICE, DSH_OVERLAY_FILENAME,
-  DSH_SESSION_SERVICE, DSH_SESSIONS_PATH, DSH_SESSIONS_ROW_ID, dshBridgeRow, dshSessionsRow,
+  DSH_PRESET_IDS, DSH_SESSION_SERVICE, DSH_SESSIONS_PATH, DSH_SESSIONS_ROW_ID,
+  dshBridgeRow, dshSessionsRow,
 } from './dsh-contract.mjs';
 
 // The row ids, service names, paths and host rows are the DSH contract; they
 // are re-exported here because this module is the overlay's public entry point.
 export {
   DSH_BRIDGE_PATH, DSH_DISABLED_HOST_ROWS, DSH_MODULES_SERVICE, DSH_OVERLAY_FILENAME,
-  DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID,
+  DSH_PRESET_IDS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID,
 };
-
-/** Preset ids are frozen: session logs record them, and resume mounts the recorded id. */
-export const DSH_PRESET_IDS = Object.freeze({ router: 'ovsa-router', worker: 'ovsa-worker' });
 
 /** New sessions mount this preset; a router session is moved onto its own before its first turn. */
 export const DSH_DEFAULT_PRESET_ID = DSH_PRESET_IDS.worker;

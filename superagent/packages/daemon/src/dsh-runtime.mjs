@@ -12,14 +12,16 @@ import { preparePrivateDirectory } from './private-temp.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './dsh-config.mjs';
 import {
+  DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
+  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
+  dshVersionText, isDshNotReady, parseDshVersion, retryDshNotReady,
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
-  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
+  DSH_SESSION_BIND_METHOD,
   DSH_SESSION_RELEASE_METHOD, DSH_STOCK_SERVER_ROW_ID, dshBridgeRow,
 } from './dsh-contract.mjs';
 
 const RUNTIME = getRuntimeDefinition('dsh');
-// The native SDK composition exists from 0.3.0 on.
-const DSH_SUPPORTED = Object.freeze(['0.3.0-rc.1']);
 // The active profile; every settings document is stored per profile.
 export const DSH_PROFILE = 'sdk-preset';
 // The 0.2.x host profile; only the settings migration reads it.
@@ -53,102 +55,19 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
   }
 }
 
-// The bridge protocol version and the methods each caller depends on. v2 adds
-// the catalogue, model selection, settings and credentials; `ovsa/session/*`
-// binds before creation or resume and seals on release. The bridge advertises
-// these by construction, so this list is the handshake, not a version number.
+// The bridge protocol version, the methods each caller depends on, the bind
+// spec, the error taxonomy and the version policy all live in dsh-contract.mjs.
 // They are re-exported here because this module is the daemon's DSH entry
-// point; the single definitions live in dsh-contract.mjs so the bridge and the
-// sessions plugin can import them without loading daemon code.
+// point; the bridge and the sessions plugin import the contract directly.
 export {
+  DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
+  assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports,
+  dshVersionText, isDshNotReady, parseDshVersion, retryDshNotReady,
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
-  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
+  DSH_SESSION_BIND_METHOD,
   DSH_SESSION_RELEASE_METHOD,
 };
-
-/** Whether a `superagent/hello` reply carries the bridge and every method. */
-export function bridgeHelloSupports(hello, methods) {
-  return hello?.bridge === DSH_BRIDGE_ID
-    && Number.isSafeInteger(hello?.version) && hello.version >= DSH_BRIDGE_VERSION
-    && Array.isArray(hello?.methods)
-    && methods.every(method => hello.methods.includes(method));
-}
-
-// 100/200/400 then a 400ms floor, bounded by 3s: the window is ~1s.
-const NOT_READY_BACKOFF_MS = Object.freeze([100, 200, 400]);
-const NOT_READY_CEILING_MS = 3_000;
-
-/** Whether an error is the bridge's retryable "not mounted yet" answer. */
-export function isDshNotReady(error) {
-  return error?.code === DSH_NOT_READY_CODE || error?.rpcCode === DSH_NOT_READY_CODE;
-}
-
-/** Retry a request while the bridge reports NOT_READY; rethrow every other error. */
-export async function retryDshNotReady(run, {
-  backoff = NOT_READY_BACKOFF_MS, ceilingMs = NOT_READY_CEILING_MS,
-  sleep = defaultSleep, now = Date.now,
-} = {}) {
-  const deadline = now() + ceilingMs;
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      return await run();
-    } catch (error) {
-      if (!isDshNotReady(error)) throw error;
-      const wait = backoff[attempt] ?? backoff[backoff.length - 1];
-      if (now() + wait > deadline) throw error;
-      await sleep(wait);
-    }
-  }
-}
-
-function defaultSleep(ms) {
-  return new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
-}
-
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-
-function numeric(value, version) {
-  if (!/^(?:0|[1-9]\d*)$/.test(value)) throw new Error(`invalid DSH version: ${version}`);
-  const number = Number(value);
-  if (!Number.isSafeInteger(number)) throw new Error(`invalid DSH version: ${version}`);
-  return number;
-}
-
-// DSH Desktop sometimes prints the version to stderr instead of stdout.
-export function dshVersionText(stdout, stderr = '') {
-  const direct = String(stdout ?? '').trim();
-  if (direct) return direct;
-  return String(stderr ?? '').match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] ?? '';
-}
-
-export function parseDshVersion(value) {
-  const raw = String(value ?? '').trim();
-  const match = SEMVER.exec(raw);
-  if (!match) throw new Error(`invalid DSH version: ${raw || '(empty)'}; expected semver such as 0.2.2-rc.1`);
-  return Object.freeze({
-    raw,
-    major: numeric(match[1], raw),
-    minor: numeric(match[2], raw),
-    patch: numeric(match[3], raw),
-    prerelease: Object.freeze((match[4] ?? '').split('.').filter(Boolean).map(part => /^\d+$/.test(part) ? numeric(part, raw) : part)),
-  });
-}
-
-export function assertSupportedDshVersion(value) {
-  const version = parseDshVersion(value);
-  if (!DSH_SUPPORTED.includes(version.raw)) {
-    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED.join(', ')}`);
-  }
-  return version.raw;
-}
-
-export function assertDshNodeVersion(value = process.versions.node) {
-  const version = parseDshVersion(value);
-  if (version.major < 24 || (version.major === 24 && version.minor < 9)) {
-    throw new Error(`dsh requires Node >= 24.9 (daemon runs ${version.raw})`);
-  }
-  return version.raw;
-}
 
 export function parseDshModel(value) {
   const raw = String(value ?? '').trim() || DSH_DEFAULT_MODEL;

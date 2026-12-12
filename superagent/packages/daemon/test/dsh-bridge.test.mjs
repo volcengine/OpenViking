@@ -11,6 +11,7 @@ import {
   createBridgeHandlers, DshBridgeFramer, MAX_FRAME_BYTES, wireDshBridge,
 } from '../src/dsh-bridge/protocol.mjs';
 import { bridgeErrorFrame } from '../src/dsh-bridge/handlers.mjs';
+import { DSH_BRIDGE_VERSION } from '../src/dsh-contract.mjs';
 
 function createUserMessage({ content, source }) {
   return Object.freeze({ id: randomUUID(), role: 'user', content: structuredClone(content), source });
@@ -93,7 +94,7 @@ test('bridge hello, steer and cancel use native agent operations', () => {
   const { handlers, agent } = fixture();
   const hello = handlers['superagent/hello']();
   assert.equal(hello.bridge, 'superagent-dsh-bridge');
-  assert.equal(hello.version, 2);
+  assert.equal(hello.version, DSH_BRIDGE_VERSION);
   // The advertised list IS the routing surface, so the two can never drift.
   assert.deepEqual(
     [...hello.methods].sort(),
@@ -103,6 +104,7 @@ test('bridge hello, steer and cancel use native agent operations', () => {
   assert.ok(hello.methods.includes('session/cancel'));
   // OVSA's own methods are advertised the same way: the list IS the surface.
   assert.ok(hello.methods.includes('ovsa/session/bind'));
+  assert.ok(hello.methods.includes('ovsa/session/abandon'));
   assert.ok(hello.methods.includes('ovsa/session/authority'));
   assert.ok(hello.methods.includes('ovsa/session/release'));
   const result = handlers['session/steer']({ sessionId: 'session', contentBlocks: [{ type: 'text', text: 'continue' }] });
@@ -169,20 +171,21 @@ test('bridge handles its own requests without forwarding them', async t => {
   h.input.end();
   await waitUntil(() => h.frames().length === 4, 'four bridge responses');
   const frames = h.frames();
-  assert.equal(frames.find(frame => frame.id === 'a').result.version, 2);
+  assert.equal(frames.find(frame => frame.id === 'a').result.version, DSH_BRIDGE_VERSION);
   assert.equal(frames.find(frame => frame.id === 'b').result.messageId, agent.steered[0].id);
   assert.equal(frames.find(frame => frame.id === 'c').error.code, -32602);
   assert.deepEqual(frames.find(frame => frame.id === 'd').result, { cancelled: true });
   assert.equal(h.forwardedText(), '{"method":"superagent/hello"}\n');
 });
 
-test('ovsa session bind, authority and release reach the sessions plugin over the wire', async t => {
+test('ovsa session bind, abandon, authority and release reach the sessions plugin over the wire', async t => {
   const calls = [];
   const sessions = {
     bind(params) {
       calls.push(['bind', params.sessionId, params.spec.role]);
       return { sessionId: params.sessionId, role: params.spec.role };
     },
+    abandon(sessionId) { calls.push(['abandon', sessionId]); return { sessionId, abandoned: true }; },
     setAuthority(params) {
       calls.push(['authority', params.sessionId, params.authority]);
       return { sessionId: params.sessionId, authority: 'current' };
@@ -191,15 +194,17 @@ test('ovsa session bind, authority and release reach the sessions plugin over th
   };
   const h = harness(t, { services: { ovsaSessions: sessions } });
   h.input.write(request('ovsa/session/bind', { sessionId: 'session', spec: { role: 'router' } }, 'bind'));
+  h.input.write(request('ovsa/session/abandon', { sessionId: 'session' }, 'abandon'));
   h.input.write(request('ovsa/session/authority', { sessionId: 'session', authority: 'tok-2' }, 'authority'));
   h.input.write(request('ovsa/session/release', { sessionId: 'session' }, 'release'));
   h.input.write(request('ovsa/session/release', { sessionId: '' }, 'empty'));
   h.input.write(request('ovsa/session/bind', { spec: {} }, 'no-id'));
   h.input.write(request('ovsa/session/authority', { authority: 'tok-2' }, 'authority-no-id'));
   h.input.end();
-  await waitUntil(() => h.frames().length === 6, 'six bridge responses');
+  await waitUntil(() => h.frames().length === 7, 'seven bridge responses');
   const frames = h.frames();
   assert.deepEqual(frames.find(frame => frame.id === 'bind').result, { sessionId: 'session', role: 'router' });
+  assert.deepEqual(frames.find(frame => frame.id === 'abandon').result, { sessionId: 'session', abandoned: true });
   assert.deepEqual(frames.find(frame => frame.id === 'authority').result,
     { sessionId: 'session', authority: 'current' });
   assert.deepEqual(frames.find(frame => frame.id === 'release').result, { sealed: true });
@@ -208,7 +213,8 @@ test('ovsa session bind, authority and release reach the sessions plugin over th
   assert.equal(frames.find(frame => frame.id === 'authority-no-id').error.code, -32602);
   // The plugin owns validation and the bind table; the bridge only carries it.
   assert.deepEqual(calls, [
-    ['bind', 'session', 'router'], ['authority', 'session', 'tok-2'], ['release', 'session'],
+    ['bind', 'session', 'router'], ['abandon', 'session'],
+    ['authority', 'session', 'tok-2'], ['release', 'session'],
   ]);
   assert.equal(h.forwardedBytes().length, 0, 'ovsa methods are the bridge\'s own');
 });
@@ -219,6 +225,10 @@ test('ovsa session methods answer NOT_READY until the sessions plugin activates'
   // activating, so a bind cannot be lost to startup ordering.
   assert.throws(
     () => handlers['ovsa/session/bind']({ sessionId: 'session', spec: {} }),
+    error => error.code === -32002,
+  );
+  assert.throws(
+    () => handlers['ovsa/session/abandon']({ sessionId: 'session' }),
     error => error.code === -32002,
   );
   assert.throws(
@@ -316,7 +326,7 @@ test('a final frame without a trailing newline is delivered at EOF', async t => 
   h.input.end();
   await waitUntil(() => h.frames().length === 1, 'tail frame response');
   assert.equal(h.frames()[0].id, 'tail');
-  assert.equal(h.frames()[0].result.version, 2);
+  assert.equal(h.frames()[0].result.version, DSH_BRIDGE_VERSION);
   await waitUntil(() => h.applied()?.input.writableEnded === true, 'forwarded EOF');
 });
 
@@ -672,7 +682,7 @@ test('superagent/credentials validates the reference and never echoes the value'
   assert.deepEqual(stored, [['DEEPSEEK_KEY', 'k']]);
 });
 
-// --- v2.1: error classification on the wire --------------------------------
+// --- settings error classification on the wire -------------------------------
 
 test('bridge keeps DSH string error codes in data.code and translates settings failures', async t => {
   const agents = new Map();
