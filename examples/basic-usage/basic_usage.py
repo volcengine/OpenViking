@@ -230,7 +230,7 @@ def main():
 
             # Show first 3 matches
             for match in matches[:3]:
-                print(f"   - {match.get('uri', 'N/A')}: {match.get('count', 0)} occurrences")
+                print(f"   - {match.get('uri', 'N/A')}: line {match['line']}")
 
         except Exception as e:
             print(f"   Error during grep: {e}")
