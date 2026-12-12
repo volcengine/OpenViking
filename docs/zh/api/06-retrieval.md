@@ -91,7 +91,7 @@ VikingDB 集合需按 `account_id` 分片，`uri` 为 path 类型。两个 Item 
 | args | object | 否 | null | Item 聚合参数，例如 `{"aggregation":"sum"}`。省略时取 `max`。 |
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
-| tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
+| tags | List[str] | 否 | None | 显式检索标签，格式为 `key=value`；保留输入大小写，value 可以包含 `=`，长度最多 512 个字符。多个 tags 之间是 AND 关系 |
 | limit | int | 否 | 10 | 最大返回结果数 |
 | node_limit | int | 否 | None | 可选 HTTP 别名；如果提供，会覆盖 limit |
 | score_threshold | float | 否 | None | 最低相关性分数阈值 |
@@ -215,7 +215,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
     }'
 ```
 
-Tags 必须使用严格的 `k=v` 字符串。传入多个 tags 时，`find()` 会要求全部命中；上面的例子只返回显式检索标签同时包含 `env=prod` 和 `team=search` 的上下文。
+Tags 使用 `key=value` 字符串，保留输入大小写，并以第一个 `=` 分隔 key 和 value；value 可以继续包含 `=`。传入多个 tags 时，`find()` 会要求全部命中；上面的例子只返回显式检索标签同时包含 `env=prod` 和 `team=search` 的上下文。
 
 完整索引记录写回或显式标签字段更新时，会丢弃存储中的遗留非法标签。读取只过滤非法标签，不修改存储。如需修复已知受影响的文件或目录，同时保留合法标签且不重新生成向量，可调用 `POST /api/v1/content/set_tags`，请求体为 `{"uri": "<affected-uri>", "tags": [], "mode": "append"}`。仅在需要同时修复目录后代时添加 `"recursive": true`。`default` 等裸值会被移除，不会通过猜测键名进行转换。
 
@@ -440,7 +440,7 @@ ov find "红色海报风格" --image ./poster.png --uri "viking://resources/imag
 | events_time_decay_protection | str \| null | 否 | null | 不传或传 `null` 关闭衰减；传 `"0"` 立即衰减；传 `"7d"` 等时长则在保护期内保持原分，之后衰减。支持非负整数 `Xm`/`Xh`/`Xd` |
 | args | Dict | 否 | null | `search_type="keywords"` 且 `mode="list"` 时的高级引擎参数，以及 Item 模式下的 `aggregation`。关键词支持 `bm25_k1`（float，> 0）、`bm25_b`（float，`[0, 1]`）、`post_process_input_limit`（int，有效 `limit`/`node_limit` 到 `2000000`）。未知 key 会被拒绝 |
 | context_type | str \| List[str] | 否 | None | 限定一个或多个 `ContextType` 取值：`memory`、`resource` 或 `skill` |
-| tags | List[str] | 否 | None | 显式检索标签，必须是严格的 `k=v` 格式。多个 tags 之间是 AND 关系，结果必须同时包含所有请求的标签 |
+| tags | List[str] | 否 | None | 显式检索标签，格式为 `key=value`；保留输入大小写，value 可以包含 `=`，长度最多 512 个字符。多个 tags 之间是 AND 关系 |
 | limit | int | 否 | 10 | 普通 list 检索为每条规划查询的结果上限，总数可能超过此值；Item 模式为分类前的总 Item 数上限 |
 | node_limit | int | 否 | None | 可选 HTTP 别名；如果提供，会覆盖 limit |
 | score_threshold | float | 否 | None | 最低相关性分数阈值 |

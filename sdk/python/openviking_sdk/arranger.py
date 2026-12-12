@@ -755,12 +755,14 @@ def _applied_change_display(
 def _normalize_tags(tags: Iterable[str]) -> Tuple[str, ...]:
     values: Dict[str, str] = {}
     for raw_tag in tags:
-        tag = str(raw_tag).strip().lower()
-        if tag.count("=") != 1:
-            raise ValueError(f"Context tag must use strict k=v format: {raw_tag}")
+        tag = str(raw_tag).strip()
+        if "=" not in tag:
+            raise ValueError(f"Context tag must use key=value format: {raw_tag}")
         key, value = tag.split("=", 1)
         if not key or not value:
             raise ValueError(f"Context tag key and value must be non-empty: {raw_tag}")
+        if len(value) > 512:
+            raise ValueError("Context tag value must not exceed 512 characters")
         if key in _RESERVED_TAG_KEYS:
             raise ValueError(f"Context tag key is reserved: {key}")
         values[key] = value
@@ -770,8 +772,8 @@ def _normalize_tags(tags: Iterable[str]) -> Tuple[str, ...]:
 def _tags_by_key(tags: Iterable[Any]) -> Dict[str, str]:
     result = {}
     for raw_tag in tags:
-        tag = str(raw_tag).strip().lower()
-        if tag.count("=") == 1:
+        tag = str(raw_tag).strip()
+        if "=" in tag:
             key, value = tag.split("=", 1)
             result[key] = value
     return result

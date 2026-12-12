@@ -59,7 +59,7 @@ def experience_source_tag(experience_uri: str) -> str:
 
 
 def _escape_search_tag_key(value: str) -> str:
-    """Preserve URI identity through lowercase-only strict k=v tag normalization."""
+    """Preserve URI identity in stable lineage tag keys."""
     escaped: list[str] = []
     for character in value:
         if character in {"%", "="} or character.lower() != character:

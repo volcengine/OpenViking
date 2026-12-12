@@ -12,20 +12,25 @@ from typing import Any, Iterable
 from openviking_cli.exceptions import InvalidArgumentError
 
 logger = logging.getLogger(__name__)
+MAX_SEARCH_TAG_VALUE_LENGTH = 512
 
 
 def normalize_search_tag(tag: str) -> str:
     """Validate and normalize a single k=v search tag."""
-    value = str(tag).strip().lower()
+    value = str(tag).strip()
     if not value:
         raise InvalidArgumentError("search tag must be a non-empty k=v string")
-    if value.count("=") != 1:
-        raise InvalidArgumentError(f"invalid search tag '{tag}': expected strict k=v format")
+    if "=" not in value:
+        raise InvalidArgumentError(f"invalid search tag '{tag}': expected key=value format")
 
     key, raw_value = value.split("=", 1)
     if not key or not raw_value:
         raise InvalidArgumentError(
             f"invalid search tag '{tag}': key and value must both be non-empty"
+        )
+    if len(raw_value) > MAX_SEARCH_TAG_VALUE_LENGTH:
+        raise InvalidArgumentError(
+            f"search tag value must not exceed {MAX_SEARCH_TAG_VALUE_LENGTH} characters"
         )
     return f"{key}={raw_value}"
 
