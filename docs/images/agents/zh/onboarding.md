@@ -365,6 +365,7 @@ ov add-resource ./docs/design.md --parent-auto-create viking://user/<user_id>/re
 | TRAE / TRAE CN | `trae` / `trae-cn` | 完全退出应用后重新打开；无需批准 hook | 开新会话 | MCP 设置里 `openviking` 显示已连接 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
 | ZCode | `zcode` | 重启 ZCode | 开新会话 | 无文档说明 | 转成 JSONL；会话位置未确认 | 应用设置里的个人规则，请用户粘贴 |
 | Kimi Code | `kimicode` | 退出 Kimi Code；不要用 `/reload` | 开新会话，不要恢复当前会话 | 无文档说明 | 转成 JSONL；会话在 `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下） | `~/.kimi-code/AGENTS.md`（同上） |
+| Antigravity (`agy`) | `antigravity` | 重启桌面应用或重新运行 `agy` | 开新会话 | `~/.gemini/antigravity-cli/log/` 下的 CLI 日志中有 `loaded 1 named hooks` | 将会话记录转成 JSONL | 未确认 |
 | OpenCode | `opencode` | 重启 OpenCode | 开新会话 | 无文档说明 | 转成 JSONL；会话在 SQLite 库 `~/.local/share/opencode/opencode.db` | `~/.config/opencode/AGENTS.md` |
 | pi | `pi` | 重启 pi | 开新会话 | 底栏显示 `OV ✓`；`/viking` 查看状态 | 转成 JSONL；会话在 `~/.pi/agent/sessions/*/*.jsonl` | `~/.pi/agent/AGENTS.md` |
 | DeepSeek Harness | `dsh` | 用安装器输出中 `DeepSeek Harness profile：` 那一行的 profile 新开会话：`dsh --profile <profile>` | 开新会话 | 会话顶部显示「上下文注入 · openviking-memory」 | 转成 JSONL；会话在 `~/.dsh/sessions/` | 未确认 |

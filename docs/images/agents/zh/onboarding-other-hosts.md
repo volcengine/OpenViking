@@ -14,6 +14,7 @@
    |---|---|---|
    | TraeCode CLI 2.0 | `trae-cli` | `~/.trae/cli/sessions/`，和 Codex 相同的 rollout 格式 |
    | Kimi Code | `kimicode` | `~/.kimi-code/sessions/`（设置了 `$KIMI_CODE_HOME` 时在该目录下），每个会话的 `state.json` 带 cwd，消息在 `agents/main/wire.jsonl` |
+   | Antigravity (`agy`) | `antigravity` | 从 Hook 提供的 `transcriptPath` 定位会话记录。同目录有 `transcript_full.jsonl` 时优先使用完整版，避免内容截断。 |
    | OpenCode | `opencode` | SQLite 库 `~/.local/share/opencode/opencode.db`，没有 `sqlite3` 时可用 Node 22 的 `node:sqlite` 只读打开；`synthetic` 的文本是注入内容，`parent_id` 非空的是子代理会话 |
    | pi | `pi` | `~/.pi/agent/sessions/*/*.jsonl`，每个文件第一行 `{"type":"session"}` 带 id 和 cwd |
    | DeepSeek Harness | `dsh` | `~/.dsh/sessions/` |

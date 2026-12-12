@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-10-13",
+  "updatedAt": "2026-12-12",
   "cdnBaseUrl": "https://docs.openviking.net/",
   "accessMethods": [
     {
@@ -163,6 +163,14 @@
       "logo": "https://docs.openviking.net/agents/image/kimi-code/logo.png",
       "summary": "A native Kimi Code plugin for automatic context recall and turn capture, with OpenViking MCP tools.",
       "detailPath": "https://docs.openviking.net/agents/en/kimi-code.md"
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "tags": ["Plugin"],
+      "logo": "https://docs.openviking.net/agents/image/antigravity/logo.png",
+      "summary": "Install once for the Antigravity desktop app and agy CLI to recall context, capture conversations and use OpenViking MCP tools.",
+      "detailPath": "https://docs.openviking.net/agents/en/antigravity.md"
     }
   ]
 }

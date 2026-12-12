@@ -9,6 +9,7 @@ Docs sidebar additions (2026-10-03):
 - `langchain.svg`: the framework's chain-link icon from the [official LangChain product page](https://www.langchain.com/langchain), reused in both themes. The corporate LangChain symbol is a different mark and is not used for this framework entry.
 - The sidebar reuses `openclaw.jpg`, `hermes-agent.png`, and `pi.svg` below. All images are served locally, have empty alt text beside their product names, and keep their aspect ratio.
 
+- `antigravity.svg` and the Agent Connect SVG reuse the Antigravity mark from [OpenViking integrations](https://openviking.ai/integrations). The catalog uses a 128×128 transparent PNG rendered from this mark.
 - `codex.png`: [documentation catalog artwork](https://lf3-static.bytednsdoc.com/obj/eden-cn/lm_sth/ljhwZthlaukjlkulzlp/agent_logo/codex.png), referenced by `docs/images/agents/en/index.json`.
 - `openclaw.jpg`, `hermes-agent.png`, `pi.svg`: reused from `openviking_playground/src/assets/brand/` (`ca4fb82`). The OpenClaw file contains JPEG data and uses the matching extension here.
 - `pi-dark.svg`: the same monochrome pi mark with a light foreground for dark backgrounds.
