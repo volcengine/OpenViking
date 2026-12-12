@@ -19,8 +19,8 @@ import {
   isInside,
   pm2Processes,
   resolveRelease,
-  startApp,
   verifyPm2App,
+  waitUntilOnline,
   waitUntilReady,
 } from '../../console/src/pm2.mjs';
 import { defaultReleaseLink, defaultConsoleEndpoint, loadTargets, readConsoleToken } from '../../console/src/targets.mjs';
@@ -134,17 +134,6 @@ async function retireLegacyConsole(apps, running, context) {
   running.delete(LEGACY_CONSOLE_APP);
 }
 
-async function startOne(spec, context) {
-  const { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env, socketPath } = context;
-  if (spec.app !== CONSOLE_APP) {
-    await startApp(spec, { release, configPath, pm2Bin, execFileImpl, fetchImpl, readyOptions, pm2Env });
-    return;
-  }
-  await execFileImpl(pm2Bin, ['start', configPath, '--only', spec.app, '--update-env'], { timeout: 60_000, env: pm2Env });
-  await verifyPm2App({ app: spec.app, release, pm2Bin, execFileImpl, pm2Env });
-  await waitForConsole(socketPath, readyOptions);
-}
-
 // One app's start, with a spinner on a terminal; the line says how it ended.
 async function step(context, label, done, run) {
   const spinning = spinner(context.stdout, label, { env: context.env });
@@ -245,21 +234,54 @@ export async function startCommand(target, options) {
   return 1;
 }
 
+// Restarts a registered app without deleting it in the common case: the entry
+// stays, so the PM2 daemon owns the restart even when the CLI asking for it is a
+// child of the process being restarted. PM2 keeps the script path it first
+// recorded, though — `startOrRestart`/`restart`/`startOrReload` only refresh the
+// environment of the existing entry — so after the release link moves the app
+// would come back on the previous release's script. Only that case drops the
+// entry and lets `start` register the new script; refreshing in place is kept
+// whenever the recorded path already lives in the current release.
+async function relaunchApp(spec, context) {
+  const appEnv = context.pm2Env;
+  const current = context.restarting.get(spec.app);
+  const recordedPath = current?.pm2_env?.pm_exec_path;
+  const execPath = recordedPath && await realpath(recordedPath).catch(() => null);
+  if (execPath && isInside(context.release, execPath)) {
+    await context.execFileImpl(context.pm2Bin, ['startOrRestart', context.configPath, '--only', spec.app, '--update-env'], {
+      timeout: pm2StopTimeout(current),
+      env: appEnv,
+    });
+    return;
+  }
+  if (current) {
+    await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(current), env: appEnv });
+  }
+  await launchApp(spec, context);
+  // The pre-restart dump still points at the old script or lacks this app.
+  // Persist the new registration before readiness can time out.
+  await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: appEnv });
+}
+
+// A restart run from a session that lives inside the app deletes the entry it
+// is about to start again: `pm2 delete` tree-kills the CLI along with the app,
+// and the unregistered app never comes back (#8171). One supervised operation
+// instead, with the list saved before the bounce so the dump never records a
+// half-restarted set.
 export async function restartCommand(target, options) {
   const context = defaults(options);
   const apps = appsFor(target, loadTargets(context.env));
   Object.assign(context, await installedRelease(context.releaseLink));
-  const running = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
-  await retireLegacyConsole(apps, running, context);
+  context.restarting = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
+  await retireLegacyConsole(apps, context.restarting, context);
+  await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
   for (const spec of apps) {
     await step(context, t(`重启 ${spec.app}`, `Restarting ${spec.app}`), t(`${spec.app} 已就绪`, `${spec.app} is ready`), async () => {
-      if (running.has(spec.app)) {
-        await context.execFileImpl(context.pm2Bin, ['delete', spec.app], { timeout: pm2StopTimeout(running.get(spec.app)), env: context.pm2Env });
-      }
-      await startOne(spec, context);
+      await relaunchApp(spec, context);
+      await waitUntilOnline({ app: spec.app, release: context.release, pm2Bin: context.pm2Bin, execFileImpl: context.execFileImpl, pm2Env: context.pm2Env }, context.readyOptions);
+      await awaitAppReady(spec, context);
     });
   }
-  await context.execFileImpl(context.pm2Bin, ['save'], { timeout: 30_000, env: context.pm2Env });
   return 0;
 }
 
