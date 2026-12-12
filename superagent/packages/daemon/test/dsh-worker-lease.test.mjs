@@ -726,6 +726,22 @@ describe('WorkerExecutor over the shared DSH client', () => {
     assert.match(result.error, /connection lost/);
   });
 
+  it('carries a cut-short answer through the executor result unchanged', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({
+      prompt: (lease) => {
+        lease.emit({ type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'cut' }] } } });
+        lease.emit({ type: 'turn/end', data: { reason: { kind: 'max-tokens' } } });
+      },
+    });
+    const executor = new WorkerExecutor({ config, dshClient: client });
+    t.after(() => executor.close());
+    const result = await executor.start({ task: task(), prompt: 'long answer', authority: 'tok' }).done;
+    assert.equal(result.error, null);
+    assert.equal(result.truncated, true, 'the executor does not drop the field the task report reads');
+    assert.equal(result.text, 'cut');
+  });
+
   it('retries a turn the scheduler admits while the shared client is down', async (t) => {
     const { config, task } = setup(t);
     const client = fakeClient();
