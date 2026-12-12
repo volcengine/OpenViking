@@ -72,3 +72,16 @@ test('resolves a versioned install when the fixed directory holds another versio
   assert.equal(managedDshBin(version, env),
     path.join(root, version, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'));
 });
+
+test('removes a backup an interrupted replacement left behind', async t => {
+  const { env } = fixture(t);
+  const root = dshInstallRoot(version, env);
+  packageAt(root);
+  fs.mkdirSync(path.join(root, 'node_modules.replaced-1-2', 'stale'), { recursive: true });
+  const run = async (_command, args) => {
+    assert.equal(args.includes('install'), false, 'a verified install is reused');
+    return { stdout: version };
+  };
+  await installManagedDsh({ version, env, run, probe: async () => ({ compatible: true }) });
+  assert.equal(fs.existsSync(path.join(root, 'node_modules.replaced-1-2')), false);
+});
