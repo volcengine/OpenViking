@@ -4,8 +4,10 @@
 import { dshBindSpec } from './dsh-config.mjs';
 import { DSH_METHODS, DSH_NOTIFICATIONS, isDshSessionLost } from './dsh-contract.mjs';
 import { dshModelSelection } from './dsh-runtime.mjs';
-import { addDshUsage, dshSessionEvent, isDshConnectionLost } from './dsh-turn.mjs';
-import { turnFailure } from './runtime-input.mjs';
+import {
+  applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState,
+  isDshConnectionLost, waitForDshTurn,
+} from './dsh-turn.mjs';
 
 // One worker turn on the shared DSH process. A task keeps its session across
 // turns: the lease is never released (release seals a session in DSH 0.3.0, and
@@ -31,46 +33,6 @@ export function dshWorkerSpec({ config, task, policy, authority }) {
   });
 }
 
-export function dshWorkerReader() {
-  const state = { text: '', error: null, nativeSession: null,
-    usage: { outputTokens: 0, reasoningTokens: 0 } };
-  let final = false;
-  let failure = null;
-  return {
-    state,
-    get failure() { return failure; },
-    get incompleteError() { return final ? null : 'dsh exited without a final event'; },
-    line(event) {
-      if (event.type === 'session') state.nativeSession = event.sessionId;
-      if (event.type === 'status' && event.phase === 'step_end' && event.usage) {
-        addDshUsage(state.usage, event.usage);
-      }
-      if (event.type === 'error') state.error = event.message || 'dsh failed';
-      if (event.type !== 'final') return;
-      final = true;
-      state.text = event.text || '';
-      state.nativeSession = event.sessionId || state.nativeSession;
-      if (event.reason?.kind !== 'completed') {
-        state.error = event.reason?.error?.message || `dsh turn ended: ${event.reason?.kind || 'missing terminal event'}`;
-        failure = turnFailure({ status: event.reason?.error?.status, code: event.reason?.error?.code });
-      }
-    },
-  };
-}
-
-// One `session.event` from the lease: a later assistant message replaces the
-// turn's text, each one's usage is a step, and `turn/end` carries the reason.
-// Exported so the contract test can replay a captured stream through the same
-// glue the worker uses, not a copy of it.
-export function readDshTurnEvent(reader, params, turn) {
-  const { type, data, text } = dshSessionEvent(params);
-  if (type === 'assistant/message') {
-    if (text) turn.tail = text;
-    if (data.usage) reader.line({ type: 'status', phase: 'step_end', usage: data.usage });
-    return;
-  }
-  if (type === 'turn/end') turn.reason = data.reason ?? turn.reason;
-}
 
 // The worker turns of one data directory, run as leases on its shared client.
 export class DshWorkerPool {
@@ -205,48 +167,77 @@ export class DshWorkerPool {
   }
 
   async _run({ task, lease, prompt, model, effort, onSession, control }) {
-    const reader = dshWorkerReader();
-    const turn = { tail: '', reason: null };
+    const state = dshTurnState({ sessionId: lease.sessionId });
     const off = lease.onNotification(({ method, params }) => {
-      if (method === DSH_NOTIFICATIONS.sessionEvent) readDshTurnEvent(reader, params, turn);
+      if (method === DSH_NOTIFICATIONS.sessionEvent) applyDshTurnEvent(state, params);
     });
-    const finish = (error = reader.state.error, extra = {}) => {
+    const finish = (error = null, extra = {}) => {
       off();
+      const outcome = dshTurnOutcome(state);
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
       if (error && error !== 'stopped') this._drop(task.id, lease);
       return {
-        ...reader.state,
+        text: state.text,
+        nativeSession: state.nativeSession,
+        usage: state.usage,
         error,
-        ...(error !== 'stopped' && reader.failure ? { failure: reader.failure } : {}),
+        truncated: outcome.truncated,
+        ...(error && error !== 'stopped' && outcome.failure ? { failure: outcome.failure } : {}),
         ...extra,
       };
     };
-    let settle;
-    const stopped = new Promise((resolve) => { settle = resolve; });
-    control.cancel = () => {
-      settle(true);
-      void lease.request(DSH_METHODS.cancel, { keepInbox: false }).catch(() => {});
+    // A stop sends the cancel at once but resolves its promise only when the
+    // session is idle, so the task's next prompt cannot race the old turn.
+    const cancellation = { requested: false, promise: null };
+    let promptSent = false;
+    const cancel = () => {
+      if (cancellation.requested) return cancellation.promise;
+      cancellation.requested = true;
+      state.cancelled = true;
+      // Nothing reached the session yet: there is no turn to cancel, and the
+      // main flow will not send the prompt once it sees the request.
+      if (!promptSent) {
+        cancellation.promise = Promise.resolve();
+        return cancellation.promise;
+      }
+      cancellation.promise = cancelDshTurn({
+        request: (method, params, timeout) => lease.request(method, params, timeout),
+        sessionId: lease.sessionId, turn: state,
+      }).catch(() => {});
+      return cancellation.promise;
     };
+    control.cancel = () => { void cancel(); };
     try {
-      reader.line({ type: 'session', sessionId: lease.sessionId });
       onSession?.(lease.sessionId);
+      if (cancellation.requested) return finish('stopped');
       const selection = dshModelSelection({ model, effort }, this.client.handshake);
       if (selection) await lease.request(DSH_METHODS.modelSelect, selection);
-      await lease.request(DSH_METHODS.prompt, { contentBlocks: [{ type: 'text', text: prompt }] });
-      if (control.stopped) return finish('stopped');
-      const waited = await Promise.race([
-        lease.request(DSH_METHODS.wait, {}, Infinity).then(() => false),
-        stopped,
-      ]);
-      if (waited) return finish('stopped');
-      reader.line({ type: 'final', sessionId: lease.sessionId, text: turn.tail,
-        reason: turn.reason ?? { kind: 'error', error: { message: 'Missing terminal event' } } });
-      return finish();
+      if (cancellation.requested) return finish('stopped');
+      // From here a cancel must reach the session: the prompt is about to be
+      // written, and frames on this connection stay in order.
+      promptSent = true;
+      const sent = await lease.request(DSH_METHODS.prompt, { contentBlocks: [{ type: 'text', text: prompt }] });
+      if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
+      if (!sent?.messageId) return finish('dsh prompt returned no messageId');
+      const entry = { id: sent.messageId, observed: false, sent: Promise.resolve() };
+      const waited = await waitForDshTurn({
+        request: (method, params, timeout) => lease.request(method, params, timeout),
+        sessionId: lease.sessionId, turn: state, entries: [entry],
+      });
+      if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
+      if (waited.status === 'failed') throw waited.error;
+      if (waited.status === 'unconfirmed') {
+        return finish('dsh did not confirm consumption of accepted input', { unconfirmed: true });
+      }
+      const outcome = dshTurnOutcome(state);
+      return finish(outcome.error?.message ?? null, {
+        ...(outcome.failure ? { failure: outcome.failure } : {}),
+      });
     } catch (error) {
-      if (control.stopped) return finish('stopped');
+      if (cancellation.requested) { await cancellation.promise; return finish('stopped'); }
       const lost = isDshConnectionLost(error);
       return finish(`dsh ${lost ? 'connection lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
-        { nativeSession: reader.state.nativeSession ?? lease.sessionId, ...(lost ? { connectionLost: true } : {}) });
+        { nativeSession: state.nativeSession ?? lease.sessionId, ...(lost ? { connectionLost: true } : {}) });
     }
   }
 }

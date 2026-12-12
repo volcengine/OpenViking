@@ -327,15 +327,66 @@ test('a server request that reaches the session is declined, not answered by a p
 
 test('cancel clears the SDK inbox and waits for whole-agent idle', async t => {
   const f = await fixture(t);
-  f.driver.prompt('input', f.turn());
+  const handle = f.turn();
+  f.driver.prompt('input', handle);
   await f.acknowledge();
   const cancelled = f.driver.cancel();
   await flush();
+  let settled = false;
+  cancelled.then(() => { settled = true; });
+  await flush();
+  assert.equal(settled, false, 'cancel waits for the session idle, not just the acknowledgement');
   assert.equal(f.calls('session/cancel')[0].params.keepInbox, false);
+  assert.equal(f.calls('session/cancel')[0].params.sessionId, f.session.sessionId);
   assert.equal(f.driver.canSteer(), false);
   f.event('turn/end', { reason: { kind: 'aborted' } });
   await f.idle(2);
   await cancelled;
+  const ended = f.seen.find(([name]) => name === 'end')[1];
+  assert.match(ended.error.message, /cancelled|aborted/);
+});
+
+test('max-tokens is a truncated success, not a failed router turn', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  await f.acknowledge();
+  f.event('assistant/message', { message: { content: [{ type: 'text', text: 'cut' }] },
+    usage: { inputTokens: 2, outputTokens: 1 } });
+  f.event('turn/end', { reason: { kind: 'max-tokens' } });
+  await f.idle();
+  assert.deepEqual(f.seen.find(([name]) => name === 'end')[1], { truncated: true });
+});
+
+test('an error event is only the verdict when no turn/end arrives', async t => {
+  const success = await fixture(t);
+  success.driver.prompt('input', success.turn());
+  await success.acknowledge();
+  success.event('error', { message: 'provider hiccup' });
+  success.event('turn/end', { reason: { kind: 'completed' } });
+  await success.idle();
+  assert.deepEqual(success.seen.find(([name]) => name === 'end')[1], {});
+
+  const failed = await fixture(t);
+  failed.driver.prompt('input', failed.turn());
+  await failed.acknowledge();
+  failed.event('error', { message: 'provider hiccup' });
+  await failed.idle();
+  const ended = failed.seen.find(([name]) => name === 'end')[1];
+  assert.equal(ended.error.message, 'provider hiccup');
+});
+
+test('a forked turn/end keeps the router waiting for the parent terminal', async t => {
+  const f = await fixture(t);
+  f.driver.prompt('input', f.turn());
+  await f.acknowledge();
+  f.event('turn/end', { reason: { kind: 'forked' } });
+  await f.idle();
+  assert.equal(f.seen.some(([name]) => name === 'end'), false);
+  f.event('assistant/message', { message: { content: [{ type: 'text', text: 'parent' }] } });
+  f.event('turn/end', { reason: { kind: 'completed' } });
+  await f.idle();
+  assert.deepEqual(f.seen.find(([name]) => name === 'end')[1], {});
+  assert.equal(f.calls('session/wait').length, 2);
 });
 
 test('preflight refuses any DSH but 0.3.0-rc.1 before a lease is asked for', async t => {
