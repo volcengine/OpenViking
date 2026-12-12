@@ -41,7 +41,8 @@ function clock() {
   };
 }
 
-function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFields = {}, dryRun = false } = {}) {
+function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFields = {}, dryRun = false,
+  maxReplyChars = 1000, isInternalGroup = () => true } = {}) {
   const time = clock();
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-progress-'));
   const store = new Store(':memory:', logger);
@@ -49,8 +50,9 @@ function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFi
   const inbound = chatEvent({ eventId: 'evt-test-oncall', chatId: GROUP, chatType: 'group',
     messageId: 'om_test_oncall', threadId: 'omt_test_oncall', createTimeMs: time.now(), ...eventFields });
   const accepted = store.ingest(inbound).inbound;
-  const config = { workspace, tempDir: workspace, channel: 'lark', scheduler: 'workers', maxReplyChars: 1000, dryRun };
-  const connectors = fakeConnectors({ run: connectorSend ?? (() => ({ message_id: `om_test_outbox_${connectors.calls.length}` })) });
+  const config = { workspace, tempDir: workspace, channel: 'lark', scheduler: 'workers', maxReplyChars, dryRun };
+  const connectors = fakeConnectors({ owners: { lark: { id: 'ou_owner' } },
+    run: connectorSend ?? (() => ({ message_id: `om_test_outbox_${connectors.calls.length}` })) });
   const service = new ActionService({ config, store, connectors, logger, clock: time.now });
   const inbox = new MessageInbox({ db: store.db, runtime: { snapshot: () => ({ work: { turnInProgress: true } }) } });
   const turns = [];
@@ -63,7 +65,7 @@ function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFi
     },
   };
   const progress = new TaskProgress({ groups, instanceId: 'primary', eventFor: (seq) => store.inboundBySeq(seq),
-    deliver: (event, text, purpose) => service.replyTaskProgress(event, text, purpose), ...time });
+    isInternalGroup, deliver: (...args) => service.replyTaskProgress(...args), ...time });
   const tasks = new TaskManager({ config, db: store.db, executor, inbox, progress, lineFor: (row) => row.content, now: time.now });
   service.attachTasks(tasks, { runtime: () => 'codex', supports: (id) => id === 'codex' });
   const call = (name, args, authority = TOKEN) => service.call(name, args, { authority });
@@ -81,7 +83,7 @@ test('scheduled group progress replies in the original thread and preserves the 
   const id = await s.start();
   assert.match(s.turns[0].prompt, /public_progress/);
   await s.report({ state: 'progress', summary: 'private evidence', draft: 'not public progress',
-    public_progress: 'Verified one stage completed <at user_id="all">@everyone</at>' });
+    public_progress: 'Verified one stage completed in payment_api <at user_id="all">@everyone</at>' });
   assert.equal(s.tasks.get(id).draft, '');
   assert.equal(s.taskDeliveries().length, 0);
   await s.time.advance(299_999);
@@ -91,7 +93,8 @@ test('scheduled group progress replies in the original thread and preserves the 
   const checkpoint = s.connectors.calls[0];
   assert.equal(checkpoint.input.message_id, s.accepted.messageId);
   assert.equal(checkpoint.input.reply_in_thread, true);
-  assert.match(body(checkpoint), /本轮已运行 5 分钟.*Verified one stage completed/);
+  assert.equal(checkpoint.input.content.plain_text, true);
+  assert.match(body(checkpoint), /本轮已运行 5 分钟.*Verified one stage completed in payment_api/);
   assert.doesNotMatch(body(checkpoint), /private evidence|not public progress|<at/);
   assert.equal(s.taskDeliveries().length, 0);
   await s.time.advance(300_000);
@@ -129,6 +132,195 @@ for (const [label, options] of [
   });
 }
 
+test('checks group visibility at each delivery and skips unverified groups', async (t) => {
+  let internal = null;
+  const s = setup(t, { isInternalGroup: async () => internal });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'Checkpoint for the internal group' });
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 0);
+  internal = true;
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[0]), /Checkpoint for the internal group/);
+  internal = false;
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+test('a final report does not wait for a group lookup or allow a late update', async (t) => {
+  let finishLookup;
+  const s = setup(t, { isInternalGroup: () => new Promise((resolve) => { finishLookup = resolve; }) });
+  const id = await s.start();
+  await s.time.advance(300_000);
+  assert.equal(typeof finishLookup, 'function');
+  await s.report({ state: 'done', draft: 'Final answer' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  assert.equal(s.tasks.get(id).status, 'done');
+  assert.equal(s.taskDeliveries().length, 1);
+  finishLookup(true);
+  await settle();
+  assert.equal(s.connectors.calls.length, 0);
+});
+
+test('falls back to elapsed time if the composed update exceeds the reply limit', async (t) => {
+  const s = setup(t, { maxReplyChars: 100 });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'a*'.repeat(45) });
+  await s.time.advance(300_000);
+  const text = body(s.connectors.calls[0]);
+  assert.match(text, /本轮已运行 5 分钟/);
+  assert.ok(text.length <= 100);
+  assert.doesNotMatch(text, /a\*/);
+});
+
+test('an owner follow-up invalidates a pending checkpoint until the worker reads the new input', async (t) => {
+  const s = setup(t);
+  const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'Finding from the old scope' });
+  const followUp = chatEvent({ eventId: 'evt-test-oncall-refinement', chatId: GROUP, chatType: 'group',
+    messageId: 'om_test_refinement', threadId: s.accepted.threadId, createTimeMs: s.time.now() + 1,
+    content: 'Use the new scope instead' });
+  s.store.ingest(followUp);
+  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[0]), /暂无新确认/);
+  assert.doesNotMatch(body(s.connectors.calls[0]), /old scope/);
+  await s.report({ state: 'progress', public_progress: 'Another finding from the old scope' });
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[1]), /暂无新确认/);
+  assert.doesNotMatch(body(s.connectors.calls[1]), /old scope/);
+  await s.call('task_check', {}, s.turns[0].authority);
+  await s.report({ state: 'progress', public_progress: 'Verified under the new scope' });
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[2]), /Verified under the new scope/);
+});
+
+test('a private follow-up keeps the automatic group update status-only', async (t) => {
+  const s = setup(t);
+  const id = await s.start();
+  const privateNote = chatEvent({ eventId: 'evt-progress-private', senderId: 'ou_owner',
+    chatId: 'oc_private', messageId: 'om_progress_private', createTimeMs: s.time.now(), content: 'Private context marker' });
+  s.store.ingest(privateNote);
+  await s.call('task_route', { task_id: id, trigger_ids: [privateNote.eventId], role: 'context' });
+  const newInput = await s.call('task_check', {}, s.turns[0].authority);
+  assert.match(newInput.text, /Private context marker/);
+  await s.report({ state: 'progress', public_progress: 'Private context marker' });
+  await s.time.advance(300_000);
+  assert.doesNotMatch(body(s.connectors.calls[0]), /Private context marker/);
+  assert.match(body(s.connectors.calls[0]), /暂无新确认/);
+});
+
+test('a checkpoint without an internal report does not write an empty task report', async (t) => {
+  const s = setup(t);
+  const id = await s.start();
+  const before = s.tasks.get(id).updated_at_ms;
+  await s.time.advance(1_000);
+  await s.report({ state: 'progress', public_progress: 'Same-thread checkpoint' });
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM task_reports WHERE task_id = ?').get(id).n, 0);
+  assert.equal(s.tasks.get(id).updated_at_ms, before);
+  await s.time.advance(299_000);
+  assert.match(body(s.connectors.calls[0]), /Same-thread checkpoint/);
+  await s.report({ state: 'progress', summary: 'Useful internal record' });
+  assert.equal(s.store.db.prepare('SELECT summary FROM task_reports WHERE task_id = ?').get(id).summary, 'Useful internal record');
+});
+
+test('the progress clock does not re-read the original message body every tick', async (t) => {
+  const s = setup(t);
+  await s.start();
+  const reads = t.mock.method(s.store, 'inboundBySeq');
+  await s.time.advance(300_000);
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 2);
+  assert.equal(reads.mock.callCount(), 0);
+});
+
+test('a delivery with an unknown outcome does not replay the same checkpoint under a new key', async (t) => {
+  let attempts = 0;
+  const s = setup(t, { connectorSend: () => {
+    if (++attempts === 1) throw new Error('connector response lost after dispatch');
+    return { message_id: 'om_test_confirmed' };
+  } });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'Checkpoint already attempted' });
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[0]), /Checkpoint already attempted/);
+  assert.equal(s.store.db.prepare('SELECT status FROM outbox ORDER BY id DESC LIMIT 1').get().status, 'UNCERTAIN');
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[1]), /暂无新确认/);
+  assert.doesNotMatch(body(s.connectors.calls[1]), /Checkpoint already attempted/);
+  await s.report({ state: 'progress', public_progress: 'A genuinely new checkpoint' });
+  await s.time.advance(300_000);
+  assert.match(body(s.connectors.calls[2]), /A genuinely new checkpoint/);
+});
+
+test('uses the thread opened later on the original group message', async (t) => {
+  const s = setup(t, { eventFields: { threadId: null } });
+  const id = await s.start();
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls[0].input.reply_in_thread, false);
+  assert.deepEqual(s.tasks.threadTasks(GROUP, 'omt_opened_later', s.accepted.messageId), [id]);
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls[1].input.message_id, s.accepted.messageId);
+  assert.equal(s.connectors.calls[1].input.reply_in_thread, true);
+  const { conv_key } = s.store.db.prepare('SELECT conv_key FROM outbox ORDER BY id DESC LIMIT 1').get();
+  assert.equal(JSON.parse(conv_key).at(-1), 'omt_opened_later');
+
+  const followUp = chatEvent({ eventId: 'evt-thread-follow-up', chatId: GROUP, chatType: 'group',
+    messageId: 'om_thread_follow_up', threadId: 'omt_opened_later', createTimeMs: s.time.now(), content: 'Continue in this thread' });
+  s.store.ingest(followUp);
+  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  assert.equal(s.turns.length, 2);
+  await s.report({ state: 'progress', public_progress: 'Verified in the opened thread' });
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls[2].input.reply_in_thread, true);
+  assert.match(body(s.connectors.calls[2]), /Verified in the opened thread/);
+});
+
+test('a completed worker is not restarted while its final report waits for progress delivery', async (t) => {
+  let release;
+  const s = setup(t, { connectorSend: () => new Promise((resolve) => { release = resolve; }) });
+  const id = await s.start();
+  await s.time.advance(300_000);
+  await s.report({ state: 'done', draft: 'Final answer' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  s.tasks.shutdown();
+  release({ message_id: 'om_test_delayed' });
+  await settle();
+  let starts = 0;
+  const next = new TaskManager({ db: s.store.db, config: s.tasks.config, inbox: s.inbox,
+    executor: { start: () => { starts++; throw new Error('unexpected worker restart'); } } });
+  t.after(() => next.shutdown());
+  next.restore();
+  assert.equal(starts, 0);
+  assert.equal(next.get(id).status, 'done');
+  assert.ok(s.taskDeliveries()[0].inbox_id, 'the restarted daemon offered the durable final report');
+});
+
+test('a catch-up turn resumes once the previous progress reply drains', async (t) => {
+  let release;
+  const s = setup(t, { connectorSend: () => new Promise((resolve) => { release = resolve; }) });
+  const id = await s.start();
+  await s.time.advance(300_000);
+  const followUp = chatEvent({ eventId: 'evt-progress-catch-up', chatId: GROUP, chatType: 'group',
+    messageId: 'om_progress_catch_up', threadId: s.accepted.threadId, createTimeMs: s.time.now(), content: 'Use the new scope' });
+  s.store.ingest(followUp);
+  await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
+  await s.report({ state: 'done', draft: 'Old result' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  assert.equal(s.tasks.get(id).status, 'queued');
+  assert.equal(s.turns.length, 1);
+  release({ message_id: 'om_test_progress_drained' });
+  await settle();
+  assert.equal(s.turns.length, 2);
+  assert.match(s.turns[1].prompt, /Use the new scope/);
+  assert.equal(s.taskDeliveries().length, 0);
+});
+
 test('a worker waiting for a person stops emitting progress', async (t) => {
   const s = setup(t);
   const id = await s.start();
@@ -149,9 +341,11 @@ test('in-flight progress drains before the final is offered', async (t) => {
   s.turns[0].finish({ text: '' });
   await s.time.advance(900_000);
   assert.equal(s.connectors.calls.length, 1);
-  assert.equal(s.taskDeliveries().length, 0);
+  assert.equal(s.tasks.get(id).status, 'done');
+  assert.equal(s.taskDeliveries()[0].inbox_id, null);
+  s.tasks.flushReports();
+  assert.equal(s.taskDeliveries()[0].inbox_id, null);
   release({ message_id: 'om_test_delayed' });
   await settle();
-  assert.equal(s.taskDeliveries().length, 1);
-  assert.equal(s.tasks.get(id).status, 'done');
+  assert.ok(s.taskDeliveries()[0].inbox_id);
 });

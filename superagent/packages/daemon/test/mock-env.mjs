@@ -165,6 +165,13 @@ function fakeLarkSource(dir) {
       console.log(JSON.stringify({ ok: true, data: { items } }));
       process.exit(0);
     }
+    if (args.includes('chats') && args.includes('get')) {
+      let visibility = {};
+      try { visibility = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(dir, 'chat-visibility.json'))}, 'utf8')); } catch {}
+      const chatId = args[args.indexOf('--chat-id') + 1];
+      console.log(JSON.stringify({ ok: true, data: { external: visibility[chatId] } }));
+      process.exit(0);
+    }
     if (args.includes('+chat-members-list')) {
       console.log(JSON.stringify({ ok: true, data: { users: [], bots: [] } }));
       process.exit(0);

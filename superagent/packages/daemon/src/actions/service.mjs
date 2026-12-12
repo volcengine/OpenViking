@@ -717,7 +717,7 @@ export class ActionService {
   // caller supplies only a validated, explicitly public checkpoint.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false, plainText = false } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -754,18 +754,20 @@ export class ActionService {
       if (sent.ok) return sent;
       return send({ type: 'markdown', text }, `${purpose}:text`);
     }
-    return send({ type: 'markdown', text }, purpose);
+    return send({ type: 'markdown', text, ...(plainText ? { plain_text: true } : {}) }, purpose);
   }
 
-  replyTaskProgress(event, text, purpose) {
+  replyTaskProgress(event, text, purpose, fallback) {
     const route = event.replyRoute;
     const spec = this.actionSpec(event.connectorInstance, route?.action, event.chatId);
     const inThread = Boolean(event.threadId || event.threadRootId);
     if (this.config.dryRun || event.external || event.chatType !== 'group' || event.source !== 'lark'
       || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId
       || !spec?.content?.includes('markdown') || (inThread && !spec.thread)) return { ok: false };
+    const body = text.length <= this.config.maxReplyChars ? text : fallback;
+    if (!body || body.length > this.config.maxReplyChars) return { ok: false };
     return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
-      text, purpose, { interim: true });
+      body, purpose, { interim: true, plainText: true });
   }
 
   // Daemon-authored operational notice to the owner's primary IM. Unlike the

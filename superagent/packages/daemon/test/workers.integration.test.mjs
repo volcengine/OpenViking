@@ -3,12 +3,38 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { startMockEnv, textMessage } from './mock-env.mjs';
 
 // The fake codex's 'workers' behavior: as the router it turns a TASK line
 // into task_create and relays a [task report] with reply_message; as
 // `codex exec` (a worker turn) it reports the request back as its draft.
 describe('workers scheduler end to end', () => {
+  it('enables progress from the deployment environment allowlist', async (t) => {
+    const name = 'OV_SUPERAGENT_TASK_PROGRESS_GROUPS';
+    const original = process.env[name];
+    process.env[name] = 'progress-test:oc_test, other-instance:oc_other';
+    t.after(() => {
+      if (original === undefined) delete process.env[name];
+      else process.env[name] = original;
+    });
+    const env = await startMockEnv({ config: { scheduler: 'workers', instanceId: 'progress-test' } });
+    try {
+      const progress = env.daemon.tasks.progress;
+      assert.deepEqual(progress?.chats, new Set(['oc_test']));
+      const event = { connectorInstance: 'lark', chatId: 'oc_test' };
+      assert.equal(await progress.isInternalGroup(event), false);
+      const file = path.join(env.dir, 'chat-visibility.json');
+      fs.writeFileSync(file, JSON.stringify({ oc_test: false }));
+      assert.equal(await progress.isInternalGroup(event), true);
+      fs.writeFileSync(file, JSON.stringify({ oc_test: true }));
+      assert.equal(await progress.isInternalGroup(event), false);
+    } finally {
+      await env.stop();
+    }
+  });
+
   it('hands a request to a worker and relays its report where the request was made', async () => {
     const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
     try {

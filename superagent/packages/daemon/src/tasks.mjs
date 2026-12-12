@@ -858,7 +858,10 @@ export class TaskManager {
       this.recordActivity('task.reopened', { summary: `${taskId} round ${opened.round}`, inboundSeq: rows[0].seq ?? null,
         metadata: { task: taskId, round: opened.round, from: task.status, workdir: opened.workdir_state, session: opened.session_state } });
     }
-    if (role === 'owner') this.request(taskId);
+    if (role === 'owner') {
+      this.progress?.invalidate(taskId);
+      this.request(taskId);
+    }
     return this.get(taskId);
   }
 
@@ -1221,29 +1224,49 @@ export class TaskManager {
     });
   }
 
+  allowsPublicCheckpoint(task, event) {
+    // Inherited sessions, routing notes and memory leads do not carry a
+    // conversation scope the task can attest to for automatic publication.
+    if (task.parent_id || task.note || task.leads) return false;
+    return !this.db.prepare(`SELECT 1 FROM task_inputs i LEFT JOIN connector_events e ON e.seq = i.seq
+      WHERE i.task_id = ? AND i.seq IS NOT ?
+        AND (e.seq IS NULL OR e.connector_instance IS NOT ? OR e.tenant_key IS NOT ?
+          OR e.chat_id IS NOT ? OR e.thread_id IS NOT ?) LIMIT 1`)
+      .get(task.id, event.seq, event.connectorInstance, event.tenantKey, event.chatId, event.threadId ?? null);
+  }
+
   report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
     if (state === 'progress' && this.running.get(taskId)?.finalReported) return task;
-    const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
-      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
-      JSON.stringify(reportArtifacts), this.workerLine(task));
-    const known = JSON.parse(task.artifacts_json);
-    const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
-    this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
-      .run(clip(summary || task.summary, 4_000), state === 'progress' ? task.question : state === 'needs_user' ? clip(question, 2_000) : '',
-        state === 'progress' ? task.draft : clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
+    // The public-only checkpoint lives on the current turn, not in the task
+    // ledger. There is no internal report or task change to save for it.
+    const publicOnly = state === 'progress' && publicProgress && !summary && !draft && !question && !artifacts.length;
+    if (!publicOnly) {
+      const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
+      this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+        JSON.stringify(reportArtifacts), this.workerLine(task));
+      const known = JSON.parse(task.artifacts_json);
+      const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
+      this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
+        .run(clip(summary || task.summary, 4_000), state === 'progress' ? task.question : state === 'needs_user' ? clip(question, 2_000) : '',
+          state === 'progress' ? task.draft : clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
+    }
     if (state === 'progress') {
-      this.progress?.update(taskId, publicProgress);
+      // The worker must at least have read any change to the request before
+      // we publish an update based on its work.
+      if (this.progress && publicProgress && this.unseen(taskId).length === 0) {
+        this.progress.update(taskId, publicProgress);
+      }
     } else {
       const slot = this.running.get(taskId);
       if (slot) slot.finalReported = true;
       this.progress?.stop(taskId);
       this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
     }
-    return this.get(taskId);
+    return publicOnly ? task : this.get(taskId);
   }
 
   // ---- scheduling -----------------------------------------------------------
@@ -1469,13 +1492,23 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
-    if (origin) this.progress.start(task.id, task.round, task.turns + 1, origin, slot.startedAt, () => {
-      const current = this.get(task.id);
-      return !this.stopped && !slot.finalReported && this.running.get(task.id) === slot
-        && current?.status === 'running' && current.round === task.round;
-    });
+    if (origin) {
+      const route = this.db.prepare(`SELECT r.origin_thread FROM tasks t
+        JOIN task_rounds r ON r.task_id = t.id AND r.round = t.round
+        JOIN connector_events e ON e.seq = r.origin_seq AND e.status = 'DONE'
+        WHERE t.id = ? AND t.status = 'running' AND t.round = ? AND r.origin_seq = ?`);
+      this.progress.start(task.id, task.round, task.turns + 1, slot.startedAt, {
+        currentOrigin: () => {
+          if (this.stopped || slot.finalReported || this.running.get(task.id) !== slot) return null;
+          const current = route.get(task.id, task.round, origin.seq);
+          return current ? this.progress.onThread(origin, current.origin_thread) : null;
+        },
+        allowsCheckpoint: (event) => this.allowsPublicCheckpoint(task, event),
+      });
+    }
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
     let result;
+    let sending;
     try {
       slot.handle = this.executor.start({
         task: this.get(task.id), prompt, authority: token, fork,
@@ -1491,17 +1524,25 @@ export class TaskManager {
       result = { text: '', error: safeError(error) };
     } finally {
       this.tokens.delete(token);
-      const sending = this.progress?.end(task.id);
-      // One in-flight progress delivery can finish before a final is offered.
-      if (sending) await sending;
-      this.running.delete(task.id);
+      sending = this.progress?.end(task.id);
+      if (sending) slot.progressDraining = true;
+      else this.running.delete(task.id);
     }
-    // Shutting down: the task stays `running`, and restore() resumes it.
-    if (this.stopped) return;
-    try {
-      this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
-    } catch (error) {
-      this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
+    // Persist the completed turn before waiting on the connector. Only the
+    // final report's offer to the router waits for an in-flight progress reply.
+    if (!this.stopped) {
+      try {
+        this.afterTurn(task.id, result ?? {}, reportsBefore, slot);
+      } catch (error) {
+        this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
+      }
+    }
+    if (sending) {
+      await sending.catch(() => {}); // TaskProgress already handles the failure.
+      this.running.delete(task.id);
+      if (this.stopped) return;
+      this.flushReports();
+      if (this.get(task.id)?.status === 'queued') this.request(task.id);
     }
     this.pump();
   }
@@ -1780,6 +1821,7 @@ export class TaskManager {
     let failed = false;
     for (const report of this.db.prepare(`SELECT r.* FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
       WHERE d.inbox_id IS NULL AND d.settled_at_ms IS NULL ORDER BY r.id`).all()) {
+      if (this.running.get(report.task_id)?.progressDraining) continue;
       try {
         this.relayReport(this.get(report.task_id), report);
       } catch (error) {

@@ -98,10 +98,10 @@ work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
 unless the owner set another on the `/runtime` card). The worker never talks to
-people; it reports, and the router relays the report where the request was
-made. The router stays the only outlet, so every check on the delivery path
-(authority, freshness fence, thread placement, bot fuse, approvals, outbox
-idempotency) applies to what a worker produced, without a second copy.
+people; it reports, and the router relays the final report where the request was
+made. Final reports and external actions go through the router's normal delivery
+checks, including authority, freshness, placement, approvals and outbox idempotency.
+The daemon can send opt-in periodic group updates as described below.
 
 ```
 input ─▶ inbox ─▶ router ──task_create / task_route──▶ task (SQLite) ──▶ worker turn
@@ -671,14 +671,19 @@ delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
 **Scheduled group updates.** Leave `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` unset to disable.
 Set it in the deployment manifest's `env` to a comma-separated list of `<instance-id>:<Lark chat id>` entries.
-Only accepted human messages in an internal allowlisted Lark group qualify. The default interval is 300,000 ms
+Only accepted human messages in an internal allowlisted Lark group qualify. The bot reads group details before each
+send (`im:chat:read`); an external or unverified group receives no update. The default interval is 300,000 ms
 (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000). It starts when a worker turn starts, not while it queues.
-The daemon replies on the current round's original message/thread with a per-turn idempotency key, without settling
-the final report, starting a model turn, or touching user timers. `task_report` can provide an explicitly public
-`public_progress` checkpoint. Neither `summary` nor `draft` is auto-forwarded. With no new checkpoint the daemon
-reports elapsed time and no new confirmation. A final report or stop cancels future ticks. A reply already handed
-to the connector can finish before the final report is offered. Restart/retry starts a fresh worker-turn interval and
-does not replay missed ticks. Retire any manual per-task progress timers that would duplicate it; leave unrelated timers alone.
+The daemon replies on the current round's original message/thread with an idempotency key for each worker-turn tick,
+without settling the final report, starting a model turn, or touching user timers. `task_report` can provide an explicitly
+public `public_progress` checkpoint for the current turn. It stays in memory until a tick; neither `summary` nor `draft`
+is auto-forwarded. If task inputs come from outside the original chat or thread, their scope cannot be verified, or the
+worker inherits a parent task, routing note or memory leads, automatic updates carry only the daemon's status text.
+A follow-up that changes the task invalidates the pending checkpoint until the worker reads it and posts a new one.
+A checkpoint already attempted is not replayed under another key if the connector receipt is lost. A final report or
+stop cancels future ticks. A reply already handed to the connector can finish before the final report is offered.
+Restart/retry starts a fresh worker-turn interval and does not replay missed ticks. Retire only manual per-task progress
+timers that would duplicate it; leave unrelated timers alone.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,
