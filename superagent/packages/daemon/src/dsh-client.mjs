@@ -20,7 +20,7 @@ import { dshInvocation } from '../../../managed-dsh.cjs';
 import { spawn, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
 import {
-  DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_RELEASE_METHOD,
+  DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_RELEASE_METHOD,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from './dsh-runtime.mjs';
 
@@ -389,6 +389,9 @@ export class SessionLease {
     this.client = client;
     this.spec = spec;
     this._sessionId = sessionId;
+    // The token the session's MCP closure carries. The daemon mints one per
+    // turn; `setAuthority` moves it without touching the session.
+    this.authority = spec.authority;
     this.state = 'new';
     this.notifications = new Set();
   }
@@ -441,6 +444,37 @@ export class SessionLease {
       this.client.leases.delete(sessionId);
       throw error;
     }
+  }
+
+  /**
+   * Give the live session the authority token of its current turn.
+   *
+   * DSH keeps a session across turns, and the MCP closure it was decorated
+   * with closes over the bind's endpoint. The daemon revokes a worker token
+   * when its turn ends, so a reused session would otherwise present a dead
+   * token on its second turn and every tool call would fail. The plugin owns
+   * the bind table; this request updates the endpoint it shares with the
+   * session's tools before the turn's first prompt.
+   * @param authority - the token minted for the turn.
+   * @returns `{ authority }`.
+   */
+  async setAuthority(authority) {
+    if (typeof authority !== 'string' || authority.trim() === '') {
+      throw new TypeError('dsh session authority must be a non-empty string');
+    }
+    if (this.state !== 'open') {
+      const error = new Error(`dsh session ${this._sessionId} is ${this.state}`);
+      error.code = 'DSH_SESSION_NOT_OPEN';
+      throw error;
+    }
+    if (this.authority === authority) return { authority };
+    await this.client.request(
+      DSH_SESSION_AUTHORITY_METHOD,
+      { sessionId: this._sessionId, authority },
+      this.client.timeouts.controlTimeoutMs,
+    );
+    this.authority = authority;
+    return { authority };
   }
 
   /**

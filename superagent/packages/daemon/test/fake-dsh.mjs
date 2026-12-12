@@ -48,7 +48,7 @@ const METHODS = Object.freeze([
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
-  'ovsa/session/bind', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
 ]);
 const SETTINGS_NS = 'llm-pi-ai';
 // Methods that resolve a DSH service, so they can be refused before the boot
@@ -565,6 +565,15 @@ function main() {
       if (session.sealed) throw new Error(`session ${id} is sealed`);
       session.bound = clone(spec);
       return {};
+    },
+    'ovsa/session/authority': (params) => {
+      const session = sessionOf(params);
+      assertBound(session);
+      if (session.sealed) throw new Error(`session ${session.id} is sealed`);
+      const authority = typeof params.authority === 'string' ? params.authority.trim() : '';
+      if (!authority) throw invalid('authority must be a non-empty string');
+      session.bound.authority = authority;
+      return { sessionId: session.id, authority: 'current' };
     },
     'ovsa/session/release': (params) => {
       const session = sessionOf(params);

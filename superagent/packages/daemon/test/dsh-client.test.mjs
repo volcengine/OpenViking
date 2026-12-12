@@ -125,6 +125,32 @@ test('a lease binds before creating, and the bind carries the role and cwd', asy
   await client.stop();
 });
 
+test('a reused lease moves to the current turn’s authority without reopening', async t => {
+  const { client, spec, requests } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  await lease.open();
+  assert.equal(lease.authority, 'token-1');
+
+  assert.deepEqual(await lease.setAuthority('token-2'), { authority: 'token-2' });
+  assert.equal(lease.authority, 'token-2');
+  const update = requests().filter(entry => entry.event === 'request')
+    .filter(entry => entry.method === 'ovsa/session/authority');
+  assert.equal(update.length, 1);
+  assert.equal(update[0].params.sessionId, lease.sessionId);
+  assert.equal(update[0].params.authority, 'token-2');
+
+  // The same token is not sent again, and the session is not re-created or
+  // resumed to change it.
+  await lease.setAuthority('token-2');
+  assert.equal(requests().filter(entry => entry.event === 'request'
+    && entry.method === 'ovsa/session/authority').length, 1);
+  await assert.rejects(lease.setAuthority(''), /non-empty string/);
+  await assert.rejects(lease.setAuthority('   '), /non-empty string/);
+  await lease.release();
+  await assert.rejects(lease.setAuthority('token-3'), error => error.code === 'DSH_SESSION_NOT_OPEN');
+});
+
 test('a prompt returns a messageId and its turn notifications reach the lease', async t => {
   const { client, spec } = fixture(t);
   await client.start();

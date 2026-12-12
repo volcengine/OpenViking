@@ -48,12 +48,15 @@ function makeAgent({ id, origin = 'root', parentSession = null }) {
   return { agent, registered, guards, sections, plugins };
 }
 
-async function harness(t, { tools = [{ name: 'task_report', description: 'report', inputSchema: { type: 'object' } }] } = {}) {
+async function harness(t, {
+  tools = [{ name: 'task_report', description: 'report', inputSchema: { type: 'object' } }],
+  service = null,
+} = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ovsa-dsh-plugin-'));
   const api = await startActionApi({
     socketPath: localSocketPath(dir),
     logger,
-    service: { tools: () => tools },
+    service: service ?? { tools: () => tools },
   });
   const { loader: _unused, ...rest } = {};
   const services = new Map([['ovsaDshModules', modulesStub()]]);
@@ -216,6 +219,62 @@ test('a subagent is decorated from its parent bind, read-only', async t => {
 
   const orphan = makeAgent({ id: 'orphan', origin: 'subagent', parentSession: 'unknown' });
   await assert.rejects(h.dispatch('agent/created', { agent: orphan.agent, source: 'startup' }), /unknown subagent owner/);
+});
+
+test('a reused session’s MCP closure takes the authority of the current turn', async t => {
+  const calls = [];
+  let current = 'worker-authority-1';
+  const h = await harness(t, {
+    service: {
+      tools: ({ authority }) => {
+        calls.push(['tools', authority]);
+        return [{ name: 'task_report', description: 'report', inputSchema: { type: 'object' } }];
+      },
+      async call(tool, input, { authority }) {
+        calls.push(['call', tool, authority]);
+        if (authority !== current) throw new Error(`authority ${authority} is not current`);
+        return { text: 'reported' };
+      },
+    },
+  });
+  h.sessions.bind({ sessionId: 'worker', spec: h.spec('worker', { authority: 'worker-authority-1' }) });
+  const worker = makeAgent({ id: 'worker' });
+  await h.dispatch('agent/created', { agent: worker.agent, source: 'startup' });
+  const tool = worker.registered[0];
+  const execution = { signal: new AbortController().signal, name: tool.rawName };
+  assert.deepEqual(await tool.call({}, execution), { content: [{ type: 'text', text: 'reported' }] });
+
+  // The daemon revokes turn 1's token when the turn ends and mints a new one;
+  // the reused session must present the new one without being recreated.
+  current = 'worker-authority-2';
+  assert.deepEqual(await tool.call({}, execution), {
+    content: [{ type: 'text', text: 'authority worker-authority-1 is not current' }], isError: true,
+  });
+  assert.deepEqual(
+    h.sessions.setAuthority({ sessionId: 'worker', authority: 'worker-authority-2' }),
+    { sessionId: 'worker', authority: 'current' },
+  );
+  assert.equal(h.sessions.get('worker').authority, 'worker-authority-2');
+  assert.deepEqual(await tool.call({}, execution), { content: [{ type: 'text', text: 'reported' }] });
+  assert.deepEqual(calls.filter(([kind]) => kind === 'call').slice(-2),
+    [['call', 'task_report', 'worker-authority-1'], ['call', 'task_report', 'worker-authority-2']]);
+  // A subagent sharing the parent bind sees the same moved endpoint.
+  const child = makeAgent({ id: 'child', origin: 'subagent', parentSession: 'worker' });
+  await h.dispatch('agent/created', { agent: child.agent, source: 'startup' });
+  await child.registered[0].call({}, execution);
+  assert.deepEqual(calls.at(-1), ['call', 'task_report', 'worker-authority-2']);
+});
+
+test('authority refresh is refused for an unknown or sealed session and an empty token', async t => {
+  const h = await harness(t);
+  h.sessions.bind({ sessionId: 'router', spec: h.spec('router') });
+  h.recorded.set('router', 'ovsa-worker');
+  await h.dispatch('agent/created', { agent: makeAgent({ id: 'router' }).agent, source: 'startup' });
+  assert.throws(() => h.sessions.setAuthority({ sessionId: '', authority: 'x' }), /non-empty sessionId/);
+  assert.throws(() => h.sessions.setAuthority({ sessionId: 'unknown', authority: 'x' }), /not bound/);
+  assert.throws(() => h.sessions.setAuthority({ sessionId: 'router', authority: ' ' }), /non-empty authority/);
+  await h.sessions.release('router');
+  assert.throws(() => h.sessions.setAuthority({ sessionId: 'router', authority: 'x' }), /sealed/);
 });
 
 test('the router budget allows six local work calls per turn and never replenishes on steer', async t => {

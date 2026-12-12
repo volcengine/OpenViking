@@ -256,6 +256,10 @@ export class DshWorkerPool {
       let lease;
       try {
         lease = await this._leaseFor({ task, policy, authority });
+        // A reused session keeps the MCP closure its creation decorated, but
+        // the token in it was revoked when the previous turn ended. Hand the
+        // live session this turn's token before its first request.
+        await lease.setAuthority(authority);
       } catch (error) {
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };
         return { text: '', error: error?.message ?? String(error), connectionLost: this._isLost(error) };
