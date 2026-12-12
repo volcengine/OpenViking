@@ -1298,6 +1298,36 @@ async function confirmUnshared({ prompter, larkCli, appId, others }) {
   if (!await prompter.confirm(t('仍然用这个应用？', 'Use this app anyway?'), false)) throw new GoBack();
 }
 
+// `finishUserLogin` reports exit code 3 as a partial-scope result. Do not
+// report setup success until auth status names the owner and matches the
+// completed login; the completion payload owns the authoritative missing list.
+async function verifyLarkLogin({ larkCli, profile, prompter, completion, loginStartedAt }) {
+  const identity = typeof larkCli.userIdentity === 'function'
+    ? await larkCli.userIdentity({ profile })
+    : null;
+  const ownerOpenId = identity?.openId ?? await larkCli.userOpenId({ profile });
+  if (!ownerOpenId) throw new Error('lark-cli authorization finished without a user identity');
+  if (completion?.userOpenId && ownerOpenId !== completion.userOpenId) {
+    throw new Error('lark-cli authorization status did not match the completed login');
+  }
+  if (loginStartedAt && completion?.partialScopes) {
+    const grantedAt = Date.parse(identity?.grantedAt ?? '');
+    if (!identity?.grantedAt || !Number.isFinite(grantedAt) || grantedAt < loginStartedAt - 30_000) {
+      throw new Error('lark-cli authorization status is older than the completed login');
+    }
+  }
+  if (!completion?.partialScopes) return ownerOpenId;
+  const missing = Array.isArray(completion.missingScopes) ? completion.missingScopes : [];
+  if (missing.length) {
+    prompter.warn(t(`授权已完成（lark-cli 返回码 ${completion.code ?? 3}），但有 ${missing.length} 个权限未授予（${list(missing.slice(0, 5))}${missing.length > 5 ? ' 等' : ''}）；相关功能可能不可用`,
+      `Authorization completed (lark-cli exit ${completion.code ?? 3}), but ${missing.length} ${missing.length === 1 ? 'permission was' : 'permissions were'} not granted (${list(missing.slice(0, 5))}${missing.length > 5 ? ', …' : ''}); related features may be unavailable`));
+  } else {
+    prompter.warn(t(`授权已完成（lark-cli 返回码 ${completion.code ?? 3}），但部分权限未授予；相关功能可能不可用`,
+      `Authorization completed (lark-cli exit ${completion.code ?? 3}), but some permissions were not granted; related features may be unavailable`));
+  }
+  return ownerOpenId;
+}
+
 // The app from `source`: a scan, or `app` typed in with the questions. It is
 // checked against what OpenViking SuperAgent needs and written to the
 // lark-cli profile. With full access the owner then authorizes as a user (the
@@ -1366,20 +1396,24 @@ export async function connectLark({
     prompter.success(t('飞书已接好（仅机器人权限）', 'Feishu/Lark is connected (bot only)'));
     return { profile, ownerOpenId: app.ownerOpenId, name: inspected?.botName ?? inspected?.name ?? null };
   }
+  const requestedScopes = grantedUserScopes(scopes, inspected);
   await larkCli.configureProfile({ profile, ...app });
-  const login = await larkCli.beginUserLogin({ profile, scopes: grantedUserScopes(scopes, inspected) });
+  const login = await larkCli.beginUserLogin({ profile, scopes: requestedScopes });
   const what = t('授权 OpenViking SuperAgent 使用你的完整用户权限', 'let OpenViking SuperAgent use your full user access');
   const scan = showScan(prompter, {
     url: login.url, where: IM_LABELS.lark, label: t('等待授权', 'Waiting for authorization'),
     title: source === 'manual' ? t(`扫码${what}`, `Scan to ${what}`) : t(`第 2 次扫码：${what}`, `Scan 2 of 2: ${what}`),
   });
+  const loginStartedAt = Date.now();
+  let completion;
   try {
-    await larkCli.finishUserLogin({ profile, deviceCode: login.deviceCode });
+    completion = await larkCli.finishUserLogin({ profile, deviceCode: login.deviceCode });
   } finally {
     scan.stop();
   }
-  const ownerOpenId = await larkCli.userOpenId({ profile });
-  if (!ownerOpenId) throw new Error('lark-cli authorization finished without a user identity');
+  const ownerOpenId = await verifyLarkLogin({
+    larkCli, profile, prompter, completion, loginStartedAt,
+  });
   if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
     prompter.warn(t('两次扫码的不是同一个飞书账号；机器人会把第 2 次扫码的人当作主人。',
       'The two scans came from different Feishu/Lark accounts; the bot takes the second as its owner.'));
@@ -1461,17 +1495,23 @@ export async function completeLarkApp({ agent, prompter, larkCli, scopes = larkS
 // the app has.
 export async function reauthorizeOwner({ agent, prompter, larkCli, scopes = larkScopes(agent.larkMessageAccess), inspected = null }) {
   if (scopes.user.length === 0) return;
-  const login = await larkCli.beginUserLogin({ profile: agent.profile, scopes: grantedUserScopes(scopes, inspected) });
+  const requestedScopes = grantedUserScopes(scopes, inspected);
+  const login = await larkCli.beginUserLogin({ profile: agent.profile, scopes: requestedScopes });
   const scan = showScan(prompter, {
     url: login.url, where: IM_LABELS.lark, label: t('等待授权', 'Waiting for authorization'),
     title: t(`扫码重新授权 ${agent.displayName}（${agent.profile}）使用你的完整用户权限`,
       `Scan to let ${agent.displayName} (${agent.profile}) use your full user access again`),
   });
+  const loginStartedAt = Date.now();
+  let completion;
   try {
-    await larkCli.finishUserLogin({ profile: agent.profile, deviceCode: login.deviceCode });
+    completion = await larkCli.finishUserLogin({ profile: agent.profile, deviceCode: login.deviceCode });
   } finally {
     scan.stop();
   }
+  await verifyLarkLogin({
+    larkCli, profile: agent.profile, prompter, completion, loginStartedAt,
+  });
   prompter.success(t(`${agent.profile} 已重新授权；运行中的实例会自动用上新的登录`, `${agent.profile} is authorized again; the running instance picks it up by itself`));
 }
 
