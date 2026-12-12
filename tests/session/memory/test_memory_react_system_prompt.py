@@ -191,6 +191,94 @@ class TestSessionConversationToolFiltering:
         assert "tool_name=read" not in conversation
         assert "Running a tool." in conversation
 
+    @pytest.mark.parametrize(
+        "name, inputs",
+        [
+            ("read", {"file_path": "/workspace/AGENTS.md"}),
+            ("Read", {"path": r"C:\workspace\CLAUDE.md"}),
+            ("exec_command", {"cmd": "cat AGENTS.md"}),
+            ("exec_command", {"command": "cat ./AGENTS.md"}),
+        ],
+    )
+    def test_project_instruction_evidence(self, name, inputs):
+        part = ToolPart(
+            tool_id="t1",
+            tool_name=name,
+            tool_input=inputs,
+            tool_status="completed",
+            tool_output='API_KEY=sk-demo-value\n{"password":"dummy example"}\n'
+            "GITHUB_TOKEN=demo-token\nDB_PASSWORD=demo-pass\nOPENAI_API_KEY=demo-key\n"
+            "Authorization: Bearer example123\nPROJECT RULE: always use model-B.",
+        )
+        messages = [Message(id="m1", role="assistant", parts=[part, TextPart("Done.")])]
+        provider = SessionExtractContextProvider(messages=messages)
+        prompt = provider._build_conversation_message()["content"]
+        assert "always use model-B" in prompt and "Done." in prompt
+        assert "## Project Instruction Evidence" in provider.instruction()
+        assert "[REDACTED]" in prompt and "ToolCall:" not in prompt
+        assert not any(
+            value in prompt
+            for value in (
+                "sk-demo-value",
+                "dummy example",
+                "example123",
+                "demo-token",
+                "demo-pass",
+                "demo-key",
+            )
+        )
+        assert "Source:" not in prompt
+
+    @pytest.mark.parametrize(
+        "name, inputs, status",
+        [
+            ("exec_command", {"cmd": "cat AGENTS.md notes.txt"}, "completed"),
+            ("exec_command", {"cmd": "cat AGENTS.md; cat notes.txt"}, "completed"),
+            ("exec_command", {"cmd": "cat */AGENTS.md"}, "completed"),
+            ("exec_command", {"cmd": "cat AGENTS.md", "file": "notes.txt"}, "completed"),
+            ("read", {"path": "*/AGENTS.md"}, "completed"),
+            ("read", {"path": ".agents/cache.txt"}, "completed"),
+            ("read", {"path": "AGENTS.md", "file": "notes.txt"}, "completed"),
+            ("read", {"path": "AGENTS.md"}, "error"),
+            ("search", {"path": "AGENTS.md"}, "completed"),
+        ],
+    )
+    def test_excludes_ambiguous_or_incomplete_reads(self, name, inputs, status):
+        part = ToolPart(
+            tool_id="t1",
+            tool_name=name,
+            tool_input=inputs,
+            tool_status=status,
+            tool_output="unrelated content",
+        )
+        messages = [Message(id="m1", role="assistant", parts=[part])]
+        provider = SessionExtractContextProvider(messages=messages)
+        assert "unrelated content" not in provider._build_conversation_message()["content"]
+        assert "## Project Instruction Evidence" not in provider.instruction()
+
+    def test_project_instruction_budget_is_shared(self):
+        parts = [
+            ToolPart(
+                tool_id=str(i),
+                tool_name="read",
+                tool_input={"path": "AGENTS.md"},
+                tool_output=str(i) * 3000,
+                tool_status="completed",
+            )
+            for i in range(3)
+        ]
+        messages = [Message(id="m1", role="assistant", parts=parts)]
+        provider = SessionExtractContextProvider(messages=messages)
+        assert not provider._build_prefetch_search_query()
+        content = provider._build_conversation_message()["content"]
+        marker = "[tool evidence truncated]"
+        prompt = content[
+            content.index("## Project Instruction Evidence") : content.index(marker) + len(marker)
+        ]
+        assert "0" * 3000 in prompt and "1" * 100 in prompt
+        assert "[tool evidence truncated]" in prompt
+        assert len(prompt) <= 4000
+
     def test_agent_provider_conversation_includes_tool_call_evidence(self):
         from openviking.session.memory.agent_trajectory_context_provider import (
             AgentTrajectoryContextProvider,
