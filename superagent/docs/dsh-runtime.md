@@ -51,4 +51,4 @@ setup 里可勾选 6 个技能根：`<workspace>/.dsh/skills`、`<projectRoot>/.
 - 聊天里没有 `/compact` 和 `/goal`。
 - 工具结果里的图片只有在当前模型声明了 `image` 输入时才会交给模型。
 - 会话日志没有自动归档或磁盘配额，长期运行请自己留意磁盘。
-- 自检：`DSH_BIN=/path/to/dsh npm run check:dsh`，不需要真实 API key。
+- 自检：`npm run check:dsh`，不需要真实 API key。依次用 `DSH_BIN`、托管安装、PATH 上的 `dsh`；托管目录版本不符时会打印原因并回退到 PATH，版本门仍会在实际 binary 上执行。要指定某个安装就用 `DSH_BIN=/path/to/dsh npm run check:dsh`。
