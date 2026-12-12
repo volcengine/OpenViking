@@ -20,6 +20,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
+import { DSH_SETTINGS_NS, dshSettingsRequest } from './dsh-settings.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
 // Presence means "a daemon with a settings endpoint runs on this data directory";
@@ -28,7 +29,6 @@ export const DSH_SETTINGS_ENDPOINT_FILE = 'dsh-settings.json';
 export const DSH_SETTINGS_ENDPOINT_VERSION = 1;
 const DSH_SETTINGS_PATH = '/settings';
 export const DSH_SETTINGS_HEADER = 'x-superagent-dsh-settings';
-const DSH_SETTINGS_NAMESPACE = 'llm-pi-ai';
 
 // A bound against a broken caller, not a fit for a real document.
 const MAX_BODY_BYTES = 512 * 1024;
@@ -107,7 +107,7 @@ function readOperations(value) {
 }
 
 function readNamespace(value) {
-  if (value === undefined) return DSH_SETTINGS_NAMESPACE;
+  if (value === undefined) return DSH_SETTINGS_NS;
   if (typeof value !== 'string' || value.length === 0 || value.length > 64 || /[\r\n\u0000]/.test(value)) {
     throw new DshSettingsApiError('the settings namespace must be a short name');
   }
@@ -143,6 +143,25 @@ async function readBody(request) {
   return body;
 }
 
+// One HTTP envelope per settings operation: its bridge call, its bound, and
+// the validation that runs before anything is sent.
+const ENDPOINTS = Object.freeze({
+  hello: { call: 'hello', timeout: 'hello' },
+  describe: { call: 'describe', timeout: 'request', args: body => ({ ns: readNamespace(body.ns) }) },
+  mutate: {
+    call: 'mutate', timeout: 'request',
+    args: body => ({ ns: readNamespace(body.ns), ops: readOperations(body.ops), expectedRevision: body.expectedRevision }),
+  },
+  'credential/set': {
+    call: 'credentialsSet', timeout: 'request',
+    args: body => ({ ref: readReference(body.ref), value: typeof body.value === 'string' ? body.value : '' }),
+  },
+  'credential/unset': {
+    call: 'credentialsUnset', timeout: 'request', args: body => ({ ref: readReference(body.ref) }),
+  },
+  models: { call: 'models', timeout: 'models' },
+});
+
 /**
  * The endpoint's request handler, exported so the daemon can mount it and tests
  * can drive it without a socket; `startDshSettingsApi` is the server around it.
@@ -161,7 +180,8 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
   }
   const bounds = { ...SERVER_TIMEOUTS, ...timeouts };
 
-  async function call(method, params, timeoutMs) {
+  async function call(name, args, timeoutMs) {
+    const { method, params } = dshSettingsRequest(name, args);
     try {
       return { ok: true, result: await client.request(method, params, timeoutMs) };
     } catch (error) {
@@ -202,54 +222,27 @@ export function createDshSettingsApi({ client, token, logger = null, timeouts = 
     }
 
     try {
-      switch (body.op) {
-        case 'hello': {
-          const answer = await call('superagent/hello', {}, bounds.hello);
-          if (!answer.ok) return { status: 200, body: answer };
-          if (!bridgeHelloSupports(answer.result, DSH_BRIDGE_CLI_METHODS)) {
-            // The daemon answers, so this is not "no daemon": a fallback would
-            // write a document the running one never reads.
-            return {
-              status: 200,
-              body: {
-                ok: false,
-                error: {
-                  message: 'this DSH does not expose the superagent bridge configuration methods; '
-                    + 'upgrade DSH or check that the bridge module loads',
-                  data: { code: 'BRIDGE_INCOMPATIBLE' },
-                },
-              },
-            };
-          }
-          return { status: 200, body: { ok: true, result: answer.result } };
-        }
-        case 'describe':
-          return { status: 200, body: await call('superagent/settings/describe', { ns: readNamespace(body.ns) }, bounds.request) };
-        case 'mutate': {
-          const params = {
-            ns: readNamespace(body.ns),
-            ops: readOperations(body.ops),
-            ...(Number.isSafeInteger(body.expectedRevision) ? { expectedRevision: body.expectedRevision } : {}),
-          };
-          return { status: 200, body: await call('superagent/settings/mutate', params, bounds.request) };
-        }
-        case 'credential/set':
-          return {
-            status: 200,
-            body: await call('superagent/credentials/set',
-              { ref: readReference(body.ref), value: typeof body.value === 'string' ? body.value : '' },
-              bounds.request),
-          };
-        case 'credential/unset':
-          return {
-            status: 200,
-            body: await call('superagent/credentials/unset', { ref: readReference(body.ref) }, bounds.request),
-          };
-        case 'models':
-          return { status: 200, body: await call('superagent/llm/models', {}, bounds.models) };
-        default:
-          return { status: 400, body: { ok: false, error: { message: `unknown settings operation ${String(body.op)}` } } };
+      const operation = ENDPOINTS[body.op];
+      if (!operation) {
+        return { status: 400, body: { ok: false, error: { message: `unknown settings operation ${String(body.op)}` } } };
       }
+      const answer = await call(operation.call, operation.args ? operation.args(body) : {}, bounds[operation.timeout]);
+      if (body.op === 'hello' && answer.ok && !bridgeHelloSupports(answer.result, DSH_BRIDGE_CLI_METHODS)) {
+        // The daemon answers, so this is not "no daemon": a fallback would
+        // write a document the running one never reads.
+        return {
+          status: 200,
+          body: {
+            ok: false,
+            error: {
+              message: 'this DSH does not expose the superagent bridge configuration methods; '
+                + 'upgrade DSH or check that the bridge module loads',
+              data: { code: 'BRIDGE_INCOMPATIBLE' },
+            },
+          },
+        };
+      }
+      return { status: 200, body: answer };
     } catch (error) {
       if (error?.unreachable) throw error;
       logger?.warn?.('dsh_settings_call_failed', { op: String(body.op), error: error.message });
@@ -333,6 +326,22 @@ export async function startDshSettingsApi({
   }
   const token = randomBytes(32);
   const handler = createDshSettingsApi({ client, token, logger, timeouts });
+  const respond = (response, status, body) => {
+    const payload = JSON.stringify(body);
+    response.writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-length': Buffer.byteLength(payload),
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    });
+    response.end(payload);
+  };
+  // A CLI that dies mid-request must not hold the endpoint open; the requests
+  // are small and the answer is one JSON document.
+  const closeServer = async () => {
+    server.closeAllConnections?.();
+    await new Promise((resolve) => server.close(() => resolve()));
+  };
   const server = http.createServer((request, response) => {
     let url = null;
     try {
@@ -340,28 +349,15 @@ export async function startDshSettingsApi({
     } catch {
       url = null;
     }
-    handler(request, url).then(({ status, body }) => {
-      const payload = JSON.stringify(body);
-      response.writeHead(status, {
-        'content-type': 'application/json; charset=utf-8',
-        'content-length': Buffer.byteLength(payload),
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      });
-      response.end(payload);
-    }).catch((error) => {
+    handler(request, url).then(({ status, body }) => respond(response, status, body)).catch((error) => {
       logger?.warn?.('dsh_settings_endpoint_failed', { error: String(error?.message ?? error) });
       if (!response.headersSent) {
-        const payload = JSON.stringify({ ok: false, error: { message: 'the daemon could not answer the settings call' } });
-        response.writeHead(500, { 'content-type': 'application/json; charset=utf-8', 'content-length': Buffer.byteLength(payload) });
-        response.end(payload);
+        respond(response, 500, { ok: false, error: { message: 'the daemon could not answer the settings call' } });
       } else {
         response.destroy();
       }
     });
   });
-  // A CLI that dies mid-request must not hold the endpoint open; the requests
-  // are small and the answer is one JSON document.
   server.keepAliveTimeout = 1_000;
   server.headersTimeout = 10_000;
   server.requestTimeout = 180_000;
@@ -385,8 +381,7 @@ export async function startDshSettingsApi({
       startedAt: Date.now(),
     });
   } catch (error) {
-    server.closeAllConnections?.();
-    await new Promise((resolve) => server.close(() => resolve()));
+    await closeServer();
     throw error;
   }
   let closing = null;
@@ -397,11 +392,7 @@ export async function startDshSettingsApi({
     endpointPath,
     handler,
     close() {
-      closing ??= (async () => {
-        removeEndpoint(endpointPath, hex);
-        server.closeAllConnections?.();
-        await new Promise((resolve) => server.close(() => resolve()));
-      })();
+      closing ??= (async () => { removeEndpoint(endpointPath, hex); await closeServer(); })();
       return closing;
     },
   };
@@ -479,66 +470,42 @@ export class DshSettingsClient {
     }
   }
 
-  _call(body, timeoutMs = REQUEST_TIMEOUT_MS) {
-    const payload = JSON.stringify(body);
-    return new Promise((resolve, reject) => {
-      const request = http.request({
-        host: '127.0.0.1',
-        port: this.port,
+  async _call(body, timeoutMs = REQUEST_TIMEOUT_MS) {
+    let response;
+    try {
+      response = await fetch(`http://127.0.0.1:${this.port}${DSH_SETTINGS_PATH}`, {
         method: 'POST',
-        path: DSH_SETTINGS_PATH,
-        agent: false,
-        headers: {
-          'content-type': 'application/json',
-          'content-length': Buffer.byteLength(payload),
-          [DSH_SETTINGS_HEADER]: this.token,
-          connection: 'close',
-        },
-      }, (response) => {
-        const chunks = [];
-        response.on('data', (chunk) => chunks.push(chunk));
-        response.on('end', () => {
-          const status = response.statusCode ?? 0;
-          let answer;
-          try {
-            answer = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-          } catch {
-            reject(new DshSettingsApiError(`the daemon settings endpoint answered ${status} with no JSON`));
-            return;
-          }
-          if (status === 403 || status === 404 || status === 405) {
-            // Something else answered on this port: the document is stale.
-            reject(unreachableError(`the daemon settings endpoint refused this command (${status})`));
-            return;
-          }
-          if (status !== 200 || !isPlainObject(answer)) {
-            reject(new DshSettingsApiError(
-              `the daemon settings endpoint answered ${status}${answer?.error?.message ? `: ${answer.error.message}` : ''}`));
-            return;
-          }
-          if (answer.ok) {
-            resolve(answer.result);
-            return;
-          }
-          const error = answer.error ?? {};
-          reject(new DshSettingsApiError(
-            typeof error.message === 'string' ? error.message : 'the daemon refused the settings call',
-            {
-              code: Number.isSafeInteger(error.code) ? error.code : null,
-              data: error.data,
-            },
-          ));
-        });
+        headers: { 'content-type': 'application/json', [DSH_SETTINGS_HEADER]: this.token },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
       });
-      request.setTimeout(timeoutMs, () => {
-        request.destroy(unreachableError(`the daemon did not answer the settings endpoint within ${timeoutMs}ms`));
-      });
-      request.once('error', (error) => {
-        if (error instanceof DshSettingsApiError) reject(error);
-        else reject(unreachableError(`cannot reach the daemon settings endpoint: ${error.message}`, error));
-      });
-      request.end(payload);
-    });
+    } catch (error) {
+      if (error?.name === 'TimeoutError') {
+        throw unreachableError(`the daemon did not answer the settings endpoint within ${timeoutMs}ms`);
+      }
+      throw unreachableError(`cannot reach the daemon settings endpoint: ${error?.cause?.message ?? error.message}`, error);
+    }
+    const status = response.status;
+    let answer;
+    try {
+      answer = await response.json();
+    } catch {
+      throw new DshSettingsApiError(`the daemon settings endpoint answered ${status} with no JSON`);
+    }
+    if (status === 403 || status === 404 || status === 405) {
+      // Something else answered on this port: the document is stale.
+      throw unreachableError(`the daemon settings endpoint refused this command (${status})`);
+    }
+    if (status !== 200 || !isPlainObject(answer)) {
+      throw new DshSettingsApiError(
+        `the daemon settings endpoint answered ${status}${answer?.error?.message ? `: ${answer.error.message}` : ''}`);
+    }
+    if (answer.ok) return answer.result;
+    const error = answer.error ?? {};
+    throw new DshSettingsApiError(
+      typeof error.message === 'string' ? error.message : 'the daemon refused the settings call',
+      { code: Number.isSafeInteger(error.code) ? error.code : null, data: error.data },
+    );
   }
 
   /** Verify the endpoint runs the bridge surface this command edits through. */
@@ -548,7 +515,7 @@ export class DshSettingsClient {
 
   /** Read the `llm-pi-ai` settings document as DSH sees it. */
   async describeSettings() {
-    return this._call({ op: 'describe', ns: DSH_SETTINGS_NAMESPACE });
+    return this._call({ op: 'describe', ns: DSH_SETTINGS_NS });
   }
 
   /** Apply path operations to the `llm-pi-ai` document. */
@@ -556,7 +523,7 @@ export class DshSettingsClient {
     if (!Array.isArray(ops) || ops.length === 0) throw new DshSettingsApiError('no settings operations were generated');
     return this._call({
       op: 'mutate',
-      ns: DSH_SETTINGS_NAMESPACE,
+      ns: DSH_SETTINGS_NS,
       ops,
       ...(expectedRevision === undefined ? {} : { expectedRevision }),
     });

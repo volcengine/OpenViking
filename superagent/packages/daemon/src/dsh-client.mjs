@@ -22,7 +22,6 @@ import {
 const DSH_MAX_FRAME_BYTES = 16_000_000;
 // Sealed sessions that may stay resident before the process is recycled (D3).
 const DSH_RECYCLE_SEALED_SESSIONS = 64;
-const STDERR_TAIL_BYTES = 4_000;
 const TERMINATE_GRACE_MS = 2_000;
 
 /**
@@ -45,10 +44,6 @@ function closedError(state) {
   const error = new Error(`dsh client is ${state}`);
   error.code = 'DSH_CLIENT_NOT_RUNNING';
   return error;
-}
-
-function tail(text, limit = STDERR_TAIL_BYTES) {
-  return text.length <= limit ? text : text.slice(text.length - limit);
 }
 
 function delay(ms) {
@@ -89,7 +84,6 @@ export class DshSessionClient {
     this.sealed = new Set();
     this.lostHandlers = new Set();
     this.serverRequestHandler = null;
-    this.stderrText = '';
     this.queue = Promise.resolve();
     this.expectedExit = false;
     this.recycling = null;
@@ -109,9 +103,6 @@ export class DshSessionClient {
 
   /** Open leases, sealed ones excluded. */
   get sessionCount() { return this.leases.size; }
-
-  /** The last DSH stderr text, for a local error message only. */
-  stderrTail() { return this.stderrText; }
 
   /**
    * Register a handler for a process that goes away without `stop()` asking.
@@ -146,12 +137,10 @@ export class DshSessionClient {
         this._spawn();
         await this._handshake();
         this.sealed.clear();
-        this.stderrText = '';
         this.state = 'running';
         return this;
       } catch (error) {
-        this._teardown();
-        this.state = 'stopped';
+        this._close(new DshConnectionLostError('dsh client stopped'));
         throw error;
       }
     });
@@ -165,13 +154,13 @@ export class DshSessionClient {
     });
     this.child = child;
     this.expectedExit = false;
-    // Only the private pipe carries the protocol; a diagnostic must never
-    // reach a visible log (SPEC §5.7.5), so stderr is kept for local context.
+    // Only the private pipe carries the protocol; stderr is drained, never logged
+    // (SPEC §5.7.5).
     child.stdin.on('error', () => {});
     child.stdout.on('error', () => {});
     child.stderr.setEncoding('utf8');
     child.stderr.on('error', () => {});
-    child.stderr.on('data', chunk => { this.stderrText = tail(`${this.stderrText}${chunk}`); });
+    child.stderr.on('data', () => {});
     this.peer = new JsonRpcPeer({
       write: text => child.stdin.write(text),
       label: 'dsh',
@@ -263,19 +252,10 @@ export class DshSessionClient {
   }
 
   _lost(error) {
-    const child = this.child;
-    if (!child) return;
+    if (!this.child) return;
     // A child that already exited keeps its exit event; this runs once.
-    this.child = null;
-    this._teardownPeer(error);
-    terminateProcessTree(child, 'SIGKILL');
     const expected = this.expectedExit;
-    this.state = 'stopped';
-    const live = [...this.leases.values()];
-    this.leases.clear();
-    this.sealed.clear();
-    this.recycling = null;
-    for (const lease of live) lease._lost(error);
+    this._close(error);
     if (!expected) {
       for (const fn of this.lostHandlers) {
         try { fn(error); } catch (handlerError) { this.logger?.warn?.('dsh_loss_handler_failed', { error: handlerError.message }); }
@@ -288,11 +268,24 @@ export class DshSessionClient {
     this.peer = null;
   }
 
-  _teardown() {
+  // Every live lease fails with `error`; sealed ones were already released.
+  _settle(error) {
+    const live = [...this.leases.values()];
+    this.leases.clear();
+    this.sealed.clear();
+    for (const lease of live) lease._lost(error);
+  }
+
+  // End the process and every lease: a lost connection, a stop, a failed start.
+  _close(error) {
     const child = this.child;
     this.child = null;
-    this._teardownPeer(new DshConnectionLostError('dsh client stopped'));
+    this.recycling = null;
+    this._teardownPeer(error);
     if (child) terminateProcessTree(child, 'SIGKILL');
+    this.state = 'stopped';
+    this.expectedExit = false;
+    this._settle(error);
   }
 
   /**
@@ -315,17 +308,9 @@ export class DshSessionClient {
           }
         }
       }
-      const live = [...this.leases.values()];
-      this.leases.clear();
-      const sealed = [...this.sealed];
-      this.sealed.clear();
-      this.child = null;
-      this._teardownPeer(new DshConnectionLostError('dsh client stopped'));
-      this.state = 'stopped';
-      this.expectedExit = false;
-      const error = new DshConnectionLostError('dsh client stopped');
-      for (const lease of live) lease._lost(error);
-      return { sealed: sealed.length };
+      const sealed = this.sealed.size;
+      this._close(new DshConnectionLostError('dsh client stopped'));
+      return { sealed };
     });
   }
 
@@ -385,19 +370,13 @@ class SessionLease {
    */
   async open() {
     this._assertNew('open');
-    this.state = 'opening';
-    try {
+    return this._begin(async () => {
       await this.client._bind(this._sessionId, this.spec);
       const result = await this.client._call(
         'session/working-directory/get', { sessionId: this._sessionId }, this.client.timeouts.startTimeoutMs,
       );
-      this.state = 'open';
       return { sessionId: this._sessionId, cwd: result?.cwd ?? this.spec.cwd };
-    } catch (error) {
-      this.state = error.code === 'DSH_CONNECTION_LOST' ? 'lost' : 'failed';
-      this.client.leases.delete(this._sessionId);
-      throw error;
-    }
+    });
   }
 
   /**
@@ -410,17 +389,25 @@ class SessionLease {
     this._assertNew('resume');
     if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('dsh resume requires a non-empty sessionId');
     this.client._rekey(this, sessionId);
-    this.state = 'opening';
-    try {
+    return this._begin(async () => {
       await this.client._bind(sessionId, this.spec);
       await this.client._call('session/resume', {
         sessionId, ...(permissionMode === undefined ? {} : { permissionMode }),
       }, this.client.timeouts.startTimeoutMs);
-      this.state = 'open';
       return { sessionId };
+    });
+  }
+
+  // Bind and create/restore share the opening/closed/failed transitions.
+  async _begin(run) {
+    this.state = 'opening';
+    try {
+      const result = await run();
+      this.state = 'open';
+      return result;
     } catch (error) {
       this.state = error.code === 'DSH_CONNECTION_LOST' ? 'lost' : 'failed';
-      this.client.leases.delete(sessionId);
+      this.client.leases.delete(this.sessionId);
       throw error;
     }
   }
@@ -496,15 +483,13 @@ class SessionLease {
    */
   async release({ timeoutMs } = {}) {
     if (this.state === 'sealed' || this.state === 'lost') return;
-    if (this.state !== 'open' && this.state !== 'opening') {
-      this.state = 'sealed';
-      this.client._sealed(this);
-      return;
-    }
+    const live = this.state === 'open' || this.state === 'opening';
     this.state = 'sealed';
     try {
-      await this.client.request(DSH_SESSION_RELEASE_METHOD, { sessionId: this._sessionId },
-        timeoutMs ?? this.client.timeouts.releaseTimeoutMs);
+      if (live) {
+        await this.client.request(DSH_SESSION_RELEASE_METHOD, { sessionId: this._sessionId },
+          timeoutMs ?? this.client.timeouts.releaseTimeoutMs);
+      }
     } catch (error) {
       // A process that is already gone has sealed everything with it; any other
       // answer is the server's refusal and the caller should see it.
@@ -518,121 +503,5 @@ class SessionLease {
 
   _assertNew(operation) {
     if (this.state !== 'new') throw new Error(`dsh session ${this._sessionId} cannot ${operation} while ${this.state}`);
-  }
-}
-
-/**
- * The `RuntimeTransport` for DSH sessions (SPEC §5.3): the engine drives one
- * lease through start/write/stop and reads frames from `onStdout`.
- */
-export class SessionLeaseTransport {
-  /**
-   * @param client - a running `DshSessionClient`.
-   * @param options.spec - the bind spec of the session this transport owns.
-   * @param options.resumeSessionId - restore this session instead of opening one.
-   */
-  constructor(client, { spec, resumeSessionId = null } = {}) {
-    this.client = client;
-    this.spec = spec;
-    this.resumeSessionId = resumeSessionId;
-    this.lease = null;
-    this.stdoutHandlers = new Set();
-    this.exitHandlers = new Set();
-    this.started = false;
-    this._unsubscribeLost = null;
-  }
-
-  get sessionId() { return this.lease?.sessionId ?? null; }
-
-  get running() { return this.started && this.lease?.state === 'open' && this.client.running; }
-
-  get starting() { return this.started && (this.client.starting || this.lease?.state === 'opening'); }
-
-  /**
-   * Acquire the lease, then create or restore its session.
-   * @param launch - `{ resumeSessionId }` overrides the constructor's.
-   * @param handshake - `{ model }` selects the session route after open/resume.
-   * @returns `{ sessionId, cwd?, model? }`.
-   */
-  async start(launch = {}, handshake = {}) {
-    if (this.started) throw new Error('dsh lease transport already started');
-    this.started = true;
-    this.lease = this.client.lease(this.spec);
-    this._unsubscribeLost = this.client.onConnectionLost(error => this._exit(error));
-    const resumeSessionId = launch.resumeSessionId ?? this.resumeSessionId;
-    const opened = resumeSessionId
-      ? await this.lease.resume(resumeSessionId)
-      : await this.lease.open();
-    this.lease.onNotification(frame => this._emit(frame));
-    let model;
-    if (handshake.model) {
-      const slash = handshake.model.indexOf('/');
-      model = slash > 0
-        ? { provider: handshake.model.slice(0, slash), model: handshake.model.slice(slash + 1) }
-        : { provider: 'deepseek-official', model: handshake.model };
-      await this.lease.request('superagent/session/model/select', {
-        ...model, ...(handshake.effort ? { reasoningEffort: handshake.effort } : {}),
-      }, this.client.timeouts.startTimeoutMs);
-    }
-    return { ...opened, ...(model ? { model: `${model.provider}/${model.model}` } : {}) };
-  }
-
-  /**
-   * One encoded JSON-RPC frame from the engine's peer; a request's answer comes
-   * back on `onStdout`, a notification is sent without one.
-   */
-  write(text, timeoutMs) {
-    if (!this.lease || this.lease.state !== 'open') throw new Error('dsh lease transport is not open');
-    let frame;
-    try { frame = JSON.parse(text); } catch { throw new Error('dsh lease transport received a malformed frame'); }
-    if (!frame || typeof frame.method !== 'string') return;
-    if (frame.id === undefined) {
-      this.lease.request(frame.method, frame.params ?? {}, timeoutMs).catch(() => {});
-      return;
-    }
-    this.lease.request(frame.method, frame.params ?? {}, timeoutMs)
-      .then(result => this._emit({ jsonrpc: '2.0', id: frame.id, result: result === undefined ? null : result }))
-      .catch(error => this._emit({
-        jsonrpc: '2.0', id: frame.id,
-        error: {
-          code: Number.isSafeInteger(error.code) ? error.code : -32603,
-          message: error.message,
-          ...(error.data === undefined ? {} : { data: error.data }),
-        },
-      }));
-  }
-
-  /** `fn(text)` for every frame this session produced, one line each. */
-  onStdout(fn) {
-    this.stdoutHandlers.add(fn);
-    return () => { this.stdoutHandlers.delete(fn); };
-  }
-
-  /** `fn(error)` once when the connection or the session is gone. */
-  onExit(fn) {
-    this.exitHandlers.add(fn);
-    return () => { this.exitHandlers.delete(fn); };
-  }
-
-  _emit(frame) {
-    const text = `${JSON.stringify(frame)}\n`;
-    for (const fn of this.stdoutHandlers) {
-      try { fn(text); } catch (error) { this.client.logger?.warn?.('dsh_transport_stdout_failed', { error: error.message }); }
-    }
-  }
-
-  _exit(error) {
-    for (const fn of this.exitHandlers) {
-      try { fn(error); } catch {}
-    }
-  }
-
-  async stop() {
-    if (!this.started) return;
-    this.started = false;
-    this._unsubscribeLost?.();
-    this._unsubscribeLost = null;
-    await this.lease?.release();
-    this.lease = null;
   }
 }

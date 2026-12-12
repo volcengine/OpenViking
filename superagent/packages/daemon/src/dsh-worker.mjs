@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { dshHostHome, dshSkillDirectories } from './dsh-config.mjs';
-import { parseDshModel } from './dsh-runtime.mjs';
+import { dshBindSpec } from './dsh-config.mjs';
+import { dshModelSelection } from './dsh-runtime.mjs';
+import { addDshUsage, dshSessionEvent, isDshConnectionLost } from './dsh-turn.mjs';
 import { turnFailure } from './runtime-input.mjs';
 
 // One worker turn on the shared DSH process. A task keeps its session across
@@ -24,42 +25,14 @@ export function dshWorkerConcurrency(config = {}) {
 
 // What the DSH plugin decorates this session with before its first turn (§5.2).
 export function dshWorkerSpec({ config, task, policy, authority }) {
-  return {
-    role: 'worker',
-    owner: `task:${task.id}`,
-    policy,
-    cwd: task.workdir,
-    skillDirs: dshSkillDirectories({
-      workspace: task.workdir,
-      dataDir: config.dataDir,
-      mode: config.dshHomeMode,
-      selected: config.dshSkillRoots,
-      homeDir: dshHostHome(),
-    }),
-    socketPath: config.actionSocketPath,
-    authority,
-  };
+  return dshBindSpec({
+    config, role: 'worker', owner: `task:${task.id}`, workspace: task.workdir, policy, authority,
+  });
 }
 
 // What DSH says when the session a turn restores is gone: start a new one from
 // the task record (SPEC §5.9).
 const RESUME_LOST = /does not exist|not found|unknown session|no such session|missing session|no session/i;
-
-// A model change is a request on the open session. A task without a model only
-// needs one when it has an effort to apply; the process default is the model.
-function sessionSelection(model, effort, client) {
-  if (model) {
-    const parsed = parseDshModel(model);
-    return effort ? { ...parsed, reasoningEffort: effort } : parsed;
-  }
-  // The process handshake names the default route with separate fields.
-  if (!effort || !client?.handshake?.model) return null;
-  const provider = client.handshake.provider;
-  const parsed = provider
-    ? { provider, model: client.handshake.model }
-    : parseDshModel(client.handshake.model);
-  return { ...parsed, reasoningEffort: effort };
-}
 
 export function dshWorkerReader() {
   const state = { text: '', error: null, nativeSession: null,
@@ -73,10 +46,7 @@ export function dshWorkerReader() {
     line(event) {
       if (event.type === 'session') state.nativeSession = event.sessionId;
       if (event.type === 'status' && event.phase === 'step_end' && event.usage) {
-        state.usage.inputTokens += (event.usage.inputTokens || 0) + (event.usage.cacheReadTokens || 0);
-        state.usage.cachedInputTokens += event.usage.cacheReadTokens || 0;
-        state.usage.outputTokens += event.usage.outputTokens || 0;
-        state.usage.reasoningTokens += event.usage.reasoningTokens || 0;
+        addDshUsage(state.usage, event.usage);
       }
       if (event.type === 'error') state.error = event.message || 'dsh failed';
       if (event.type !== 'final') return;
@@ -94,9 +64,8 @@ export function dshWorkerReader() {
 // One `session.event` from the lease: a later assistant message replaces the
 // turn's text, each one's usage is a step, and `turn/end` carries the reason.
 function readTurnEvent(reader, params, turn) {
-  const { type, data = {} } = params?.event ?? {};
+  const { type, data, text } = dshSessionEvent(params);
   if (type === 'assistant/message') {
-    const text = (data.message?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n');
     if (text) turn.tail = text;
     if (data.usage) reader.line({ type: 'status', phase: 'step_end', usage: data.usage });
     return;
@@ -112,7 +81,7 @@ export class DshWorkerPool {
     this.client = client;
     this.config = config;
     this.logger = logger;
-    this.limit = Math.max(1, Math.min(Number(limit) || DSH_WORKER_DEFAULT_CONCURRENCY, DSH_WORKER_MAX_CONCURRENCY));
+    this.limit = dshWorkerConcurrency({ dshWorkerConcurrency: limit });
     this.active = 0;
     this.waiting = [];
     // task id → { lease, sessionId }, the session each task's turns go on.
@@ -175,43 +144,27 @@ export class DshWorkerPool {
     this.logger?.warn?.('dsh_worker_connection_lost', { error: error?.message ?? String(error) });
   }
 
-  _isLost(error) {
-    return error?.code === 'DSH_CONNECTION_LOST'
-      || error?.name === 'DshConnectionLostError'
-      || /dsh (?:exited|connection lost|disconnected)|connection lost|socket hang up/i.test(String(error?.message ?? ''));
-  }
-
   // The open lease of a task's current session, restoring that session when
   // the process has not seen it yet.
   async _leaseFor({ task, policy, authority }) {
     const wanted = task.native_session ?? null;
     const cached = this.sessions.get(task.id);
+    // Reuse only the session the task still points at: after a failed turn
+    // the task records none, and its next turn must start a new session.
+    if (cached?.lease.state === 'open' && wanted && cached.sessionId === wanted) return cached.lease;
     if (cached) {
-      // Reuse only the session the task still points at: after a failed turn
-      // the task records none, and its next turn must start a new session.
-      if (cached.lease.state === 'open' && wanted && cached.sessionId === wanted) return cached.lease;
       this.sessions.delete(task.id);
       if (cached.lease.state === 'open') void cached.lease.release().catch(() => {});
     }
-    if (!wanted) {
-      const created = this.client.lease(dshWorkerSpec({ config: this.config, task, policy, authority }));
-      try {
-        await created.open();
-      } catch (error) {
-        void created.release().catch(() => {});
-        throw error;
-      }
-      this.sessions.set(task.id, { lease: created, sessionId: created.sessionId });
-      return created;
-    }
     const lease = this.client.lease(dshWorkerSpec({ config: this.config, task, policy, authority }));
     try {
-      await lease.resume(wanted);
+      if (wanted) await lease.resume(wanted);
+      else await lease.open();
     } catch (error) {
       void lease.release().catch(() => {});
       // A session DSH no longer has is not a failed task: the turn starts a new
       // session from the task record (the caller clears the checkpoint).
-      if (RESUME_LOST.test(String(error?.message ?? ''))) {
+      if (wanted && RESUME_LOST.test(String(error?.message ?? ''))) {
         const missing = new Error(`dsh session ${wanted} does not exist`);
         missing.sessionLost = true;
         throw missing;
@@ -240,7 +193,7 @@ export class DshWorkerPool {
         await lease.setAuthority(authority);
       } catch (error) {
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };
-        return { text: '', error: error?.message ?? String(error), connectionLost: this._isLost(error) };
+        return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };
       }
       // A stop that arrived while the session was being opened sends no input.
       if (isStopped()) return { text: '', error: 'stopped' };
@@ -264,39 +217,43 @@ export class DshWorkerPool {
     const off = lease.onNotification(({ method, params }) => {
       if (method === 'session.event') readTurnEvent(reader, params, turn);
     });
-    const finish = (result) => {
+    const finish = (error = reader.state.error, extra = {}) => {
       off();
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
-      if (result.error && result.error !== 'stopped') this._retire(task.id, lease);
-      return result;
+      if (error && error !== 'stopped') this._retire(task.id, lease);
+      return {
+        ...reader.state,
+        error,
+        ...(error !== 'stopped' && reader.failure ? { failure: reader.failure } : {}),
+        ...extra,
+      };
     };
     let settle;
     const stopped = new Promise((resolve) => { settle = resolve; });
     setCancel(() => {
-      settle({ ...reader.state, error: 'stopped' });
+      settle(true);
       void lease.request('session/cancel', { keepInbox: false }).catch(() => {});
     });
     try {
       reader.line({ type: 'session', sessionId: lease.sessionId });
       onSession?.(lease.sessionId);
-      const selection = sessionSelection(model, effort, this.client);
+      const selection = dshModelSelection({ model, effort }, this.client.handshake);
       if (selection) await lease.request('superagent/session/model/select', selection);
       await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: prompt }] });
-      if (isStopped?.()) return finish({ ...reader.state, error: 'stopped' });
+      if (isStopped?.()) return finish('stopped');
       const waited = await Promise.race([
-        lease.request('session/wait', {}, Infinity).then(() => ({ waited: true })),
-        stopped.then((result) => ({ result })),
+        lease.request('session/wait', {}, Infinity).then(() => false),
+        stopped,
       ]);
-      if (waited.result) return finish(waited.result);
+      if (waited) return finish('stopped');
       reader.line({ type: 'final', sessionId: lease.sessionId, text: turn.tail,
         reason: turn.reason ?? { kind: 'error', error: { message: 'Missing terminal event' } } });
-      return finish({ ...reader.state, ...(reader.failure ? { failure: reader.failure } : {}) });
+      return finish();
     } catch (error) {
-      if (isStopped?.()) return finish({ ...reader.state, error: 'stopped' });
-      const lost = this._isLost(error);
-      return finish({ ...reader.state, nativeSession: reader.state.nativeSession ?? lease.sessionId,
-        error: `dsh ${lost ? 'connection lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
-        ...(reader.failure ? { failure: reader.failure } : {}), ...(lost ? { connectionLost: true } : {}) });
+      if (isStopped?.()) return finish('stopped');
+      const lost = isDshConnectionLost(error);
+      return finish(`dsh ${lost ? 'connection lost' : 'turn failed'}: ${error?.message ?? String(error)}`,
+        { nativeSession: reader.state.nativeSession ?? lease.sessionId, ...(lost ? { connectionLost: true } : {}) });
     }
   }
 }

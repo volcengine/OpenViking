@@ -8,9 +8,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import {
-  DshConnectionLostError, SessionLeaseTransport,
-} from '../src/dsh-client.mjs';
+import { DshConnectionLostError } from '../src/dsh-client.mjs';
+import { DshLeaseTransport } from '../src/runtime/drivers/dsh.mjs';
 import { dshCommand } from '../src/dsh-runtime.mjs';
 import { JsonRpcPeer } from '../src/runtime/jsonrpc-peer.mjs';
 import { spawn, spawnDetached, terminateProcessTree } from '../src/platform/index.mjs';
@@ -202,17 +201,19 @@ test('the process is replaced at an idle boundary once enough sessions are seale
   await client.stop();
 });
 
-test('a lease transport routes frames and notifications through one session', async t => {
+test('the lease transport routes frames and notifications through one session', async t => {
   const { client, spec } = fixture(t);
   await client.start();
-  const transport = new SessionLeaseTransport(client, { spec });
+  const transport = new DshLeaseTransport(client);
   const frames = [];
-  transport.onStdout(text => frames.push(JSON.parse(text)));
+  transport.onStdout = text => frames.push(JSON.parse(text));
   const exited = [];
-  transport.onExit(error => exited.push(error));
-  const opened = await transport.start({}, { model: 'deepseek-official/deepseek-flash' });
-  assert.ok(opened.sessionId);
-  assert.equal(opened.model, 'deepseek-official/deepseek-flash');
+  transport.onExit = error => exited.push(error);
+  await transport.start(
+    () => ({ lease: { spec, resumeSessionId: null } }),
+    async () => {},
+  );
+  assert.ok(transport.sessionId);
   assert.equal(transport.running, true);
 
   transport.write(JSON.stringify({

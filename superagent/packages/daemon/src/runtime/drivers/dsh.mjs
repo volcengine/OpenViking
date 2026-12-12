@@ -8,38 +8,18 @@
 // `launch()` only issues the lease request; `connect`, `open` and `resume`
 // report what the client did and take the session's model route from there.
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
-import { SessionLeaseTransport } from '../../dsh-client.mjs';
-import { dshSkillDirectories, dshHostHome } from '../../dsh-config.mjs';
+import { dshBindSpec, dshHostHome } from '../../dsh-config.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion,
-  DSH_DEFAULT_MODEL, DSH_EFFORTS,
+  DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelSelection,
   dshVersionText, parseDshModel,
   retryDshNotReady, sanitizeDshEnv,
 } from '../../dsh-runtime.mjs';
+import { addDshUsage } from '../../dsh-turn.mjs';
 import { turnFailure } from '../../runtime-input.mjs';
 import { JsonRpcPeer } from '../jsonrpc-peer.mjs';
 
-const number = value => Number.isFinite(value) ? value : 0;
 const live = (link, current) => link === current && !current.peer.closed;
-const selection = (model, effort) => ({ ...parseDshModel(model), ...(effort ? { reasoningEffort: effort } : {}) });
-
-// The bind spec of one lease (SPEC §5.2). The authority stays in the plugin's
-// closure on the DSH side: it never enters the environment, a log or a frame.
-function bindSpec({ config, systemPrompt, authorityToken }) {
-  const homeDir = dshHostHome(process.env);
-  return {
-    role: config.scheduler === 'legacy' ? 'worker' : 'router',
-    owner: 'router',
-    policy: systemPrompt,
-    cwd: config.workspace,
-    skillDirs: dshSkillDirectories({
-      workspace: config.workspace, dataDir: config.dataDir,
-      mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir,
-    }),
-    socketPath: config.actionSocketPath,
-    authority: authorityToken,
-  };
-}
 
 /**
  * The lease request `launch()` hands the transport; `session` is filled in by
@@ -53,17 +33,24 @@ function bindSpec({ config, systemPrompt, authorityToken }) {
  */
 
 /**
- * The `RuntimeTransport` for one DSH session (SPEC §5.3), over the shared
- * client's `SessionLeaseTransport`. `kill()` seals the lease and reports the
- * exit, so engine fallback 6 rebuilds the session on a fresh lease.
+ * The one `RuntimeTransport` for DSH sessions (SPEC §5.3): a lease on the
+ * instance's shared client, carrying the engine's JSON-RPC frames. A `ready`
+ * callback starts the client before the first lease (an instance that booted
+ * on another runtime), so the bind follows the client and its route migration.
+ * `kill()` seals the lease and reports the exit, so engine fallback 6 rebuilds
+ * the session on a new lease.
  */
 export class DshLeaseTransport {
-  constructor(client) {
+  constructor(client, ready = null) {
     if (!client || typeof client.lease !== 'function') throw new TypeError('dsh lease transport requires a DshSessionClient');
     this.client = client;
+    this.ready = typeof ready === 'function' ? ready : null;
     this.state = 'new';
-    this.inner = null;
+    this.lease = null;
+    this.unsubscribeLost = null;
     this.request = null;
+    this.pending = false;
+    this.stopped = false;
     // Assigned by the engine before start(), as for every transport.
     this.onStdout = () => {};
     this.onExit = () => {};
@@ -71,27 +58,40 @@ export class DshLeaseTransport {
     this.fault = null;
   }
 
-  get starting() { return this.state === 'starting'; }
+  get starting() { return this.pending || this.state === 'starting'; }
 
   get running() { return this.state === 'running'; }
 
-  get sessionId() { return this.inner?.sessionId ?? null; }
+  get sessionId() { return this.lease?.sessionId ?? null; }
 
   // Bind and create or restore the session, then run the owner's handshake.
   async start(launch, handshake) {
     if (this.state !== 'new') throw new Error('dsh lease transport already started');
+    this.pending = true;
+    try {
+      const client = this.ready ? await this.ready() : this.client;
+      if (this.stopped) throw new Error('dsh lease transport stopped before it started');
+      if (!client || typeof client.lease !== 'function') throw new TypeError('dsh lease transport requires a DshSessionClient');
+      return await this._open(client, launch, handshake);
+    } finally {
+      this.pending = false;
+    }
+  }
+
+  async _open(client, launch, handshake) {
     const request = launch(null);
     const spec = request?.lease;
     if (!spec || typeof spec.spec !== 'object') throw new Error('dsh lease request is missing its bind spec');
     this.request = request;
     this.state = 'starting';
-    this.inner = new SessionLeaseTransport(this.client, {
-      spec: spec.spec, resumeSessionId: spec.resumeSessionId ?? null,
-    });
-    this.inner.onStdout(text => this._emitStdout(text));
-    this.inner.onExit(error => this._exit(error ?? new Error('dsh lease transport lost its connection')));
+    this.lease = client.lease(spec.spec);
+    this.unsubscribeLost = typeof client.onConnectionLost === 'function'
+      ? client.onConnectionLost(error => this._exit(error)) : null;
+    this.lease.onNotification(frame => this._emit(frame));
     try {
-      const opened = await this.inner.start({});
+      const opened = spec.resumeSessionId
+        ? await this.lease.resume(spec.resumeSessionId)
+        : await this.lease.open();
       request.session = opened;
       await handshake();
       this.state = 'running';
@@ -103,37 +103,61 @@ export class DshLeaseTransport {
         && error.code !== 'DSH_CLIENT_NOT_RUNNING' && error.kind !== 'auth') {
         error.relaunch = 'fresh';
       }
-      await this.inner.stop().catch(() => {});
+      this.unsubscribeLost?.();
+      this.unsubscribeLost = null;
+      await this.lease?.release().catch(() => {});
       this.state = 'ended';
       throw error;
     }
   }
 
   write(text, timeoutMs) {
-    if (this.state !== 'running' && this.state !== 'starting') {
-      throw new Error('dsh lease transport is not connected');
+    if (this.state !== 'running' && this.state !== 'starting') throw new Error('dsh lease transport is not connected');
+    let frame;
+    try { frame = JSON.parse(text); } catch { throw new Error('dsh lease transport received a malformed frame'); }
+    if (!frame || typeof frame.method !== 'string') return;
+    const lease = this.lease;
+    if (frame.id === undefined) {
+      lease.request(frame.method, frame.params ?? {}, timeoutMs).catch(() => {});
+      return;
     }
-    this.inner.write(text, timeoutMs);
+    lease.request(frame.method, frame.params ?? {}, timeoutMs)
+      .then(result => this._emit({ jsonrpc: '2.0', id: frame.id, result: result === undefined ? null : result }))
+      .catch(error => this._emit({
+        jsonrpc: '2.0', id: frame.id,
+        error: {
+          code: Number.isSafeInteger(error.code) ? error.code : -32603,
+          message: error.message,
+          ...(error.data === undefined ? {} : { data: error.data }),
+        },
+      }));
   }
 
   // The owner cannot use what this session sends: seal it and report the exit,
   // so the engine's fallback 6 rebuilds the session on a new lease.
   kill(error) {
+    this.stopped = true;
     if (this.exited) return;
     this.fault = error ?? new Error('dsh lease transport was killed');
     this.state = 'ended';
-    const inner = this.inner;
-    if (!inner) { this._exit(this.fault); return; }
-    inner.stop().catch(() => {}).then(() => this._exit(this.fault));
+    this.unsubscribeLost?.();
+    this.unsubscribeLost = null;
+    const lease = this.lease;
+    if (!lease) { this._exit(this.fault); return; }
+    lease.release().catch(() => {}).then(() => this._exit(this.fault));
   }
 
   async stop() {
+    this.stopped = true;
     if (this.state === 'ended' || this.state === 'new') { this.state = 'ended'; return; }
     this.state = 'ended';
-    await this.inner?.stop().catch(() => {});
+    this.unsubscribeLost?.();
+    this.unsubscribeLost = null;
+    await this.lease?.release().catch(() => {});
   }
 
-  _emitStdout(text) {
+  _emit(frame) {
+    const text = `${JSON.stringify(frame)}\n`;
     try { this.onStdout(text); } catch (error) { this.client.logger?.warn?.('dsh_transport_stdout_failed', { error: error.message }); }
   }
 
@@ -141,6 +165,8 @@ export class DshLeaseTransport {
     if (this.exited) return;
     this.exited = true;
     this.state = 'ended';
+    this.unsubscribeLost?.();
+    this.unsubscribeLost = null;
     try { this.onExit({ code: null, signal: null, error: error ?? null }); } catch {}
   }
 }
@@ -192,12 +218,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
         else if (block.type === 'reasoning') host.thinking(block.text || '');
       }
       if (data.usage) {
-        const counts = turn.usage;
-        counts.inputTokens += number(data.usage.inputTokens) + number(data.usage.cacheReadTokens);
-        counts.cachedInputTokens += number(data.usage.cacheReadTokens);
-        counts.outputTokens += number(data.usage.outputTokens);
-        counts.reasoningTokens += number(data.usage.reasoningTokens);
-        host.usage(counts);
+        host.usage(addDshUsage(turn.usage, data.usage));
       }
     } else if (type === 'tool/call') {
       host.modelWorking(false);
@@ -276,7 +297,8 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     let result;
     try {
       result = await request(attached, 'superagent/session/model/select', {
-        sessionId: attached.sessionId, ...selection(model || attached.model, effort),
+        sessionId: attached.sessionId,
+        ...dshModelSelection({ model: model || attached.model || DSH_DEFAULT_MODEL, effort }),
       }, timeout);
     } catch (error) {
       // A lost select reply leaves the native route unknown. Never run input
@@ -305,9 +327,19 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   // The one-off version probe's environment: instance DSH roots, and nothing of
   // a task or router authority (it must never reach a DSH process or its shell).
   function probeEnvironment() {
-    const env = sanitizeDshEnv(process.env, home);
-    for (const key of Object.keys(env)) if (/^PERSONAL_AGENT_/i.test(key)) delete env[key];
-    return env;
+    return sanitizeDshEnv(process.env, home);
+  }
+
+  // A model's native effort list; null when the model service could not answer
+  // (the catalogue stays usable, the entry only lacks capability metadata).
+  async function modelEfforts(attached, id, timeout, event) {
+    try {
+      const info = await request(attached, 'superagent/llm/model/info', parseDshModel(id), timeout);
+      return (info?.reasoning?.efforts ?? []).map(item => item.id).filter(item => DSH_EFFORTS.includes(item));
+    } catch (error) {
+      logger.warn(event, { model: id, error: error.message });
+      return null;
+    }
   }
 
   return {
@@ -330,7 +362,16 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       lease = {
         command: '', args: [], env: {},
         lease: {
-          spec: bindSpec({ config, systemPrompt, authorityToken }),
+          // The authority stays in the plugin's closure on the DSH side: it
+          // never enters the environment, a log or a frame.
+          spec: dshBindSpec({
+            config,
+            role: config.scheduler === 'legacy' ? 'worker' : 'router',
+            owner: 'router',
+            workspace: config.workspace,
+            policy: systemPrompt,
+            authority: authorityToken,
+          }),
           resumeSessionId: resume ?? null,
           model: model || DSH_DEFAULT_MODEL,
           effort: effort || '',
@@ -355,12 +396,10 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const requested = lease?.lease?.model || DSH_DEFAULT_MODEL;
       // The client owns the connection handshake (hello and initialize); the
       // catalogue entry comes from the model service on the open session.
-      try {
-        const info = await request(attached, 'superagent/llm/model/info', parseDshModel(requested), timeouts.startTimeoutMs);
+      const efforts = await modelEfforts(attached, requested, timeouts.startTimeoutMs, 'dsh_initial_model_info_failed');
+      if (efforts) {
         attached.models = [{ id: requested, isDefault: true, effortsKnown: true,
-          efforts: (info?.reasoning?.efforts ?? []).map(item => item.id).filter(id => DSH_EFFORTS.includes(id)) }];
-      } catch (error) {
-        logger.warn('dsh_initial_model_info_failed', { model: requested, error: error.message });
+          efforts }];
       }
       // The session's route is the driver's to set before the first prompt; a
       // failed select leaves it unknown, so the start fails here.
@@ -404,11 +443,8 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       await Promise.all(Array.from({ length: Math.min(4, models.length) }, async () => {
         while (next < models.length) {
           const entry = models[next++];
-          try {
-            const info = await request(attached, 'superagent/llm/model/info', parseDshModel(entry.id), 15_000);
-            entry.efforts = (info?.reasoning?.efforts ?? []).map(item => item.id).filter(id => DSH_EFFORTS.includes(id));
-            entry.effortsKnown = true;
-          } catch (error) { logger.warn('dsh_model_info_failed', { model: entry.id, error: error.message }); }
+          const efforts = await modelEfforts(attached, entry.id, 15_000, 'dsh_model_info_failed');
+          if (efforts) { entry.efforts = efforts; entry.effortsKnown = true; }
         }
       }));
       return models;
