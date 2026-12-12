@@ -5,17 +5,13 @@ import { dshHostHome, dshSkillDirectories } from './dsh-config.mjs';
 import { parseDshModel } from './dsh-runtime.mjs';
 import { turnFailure } from './runtime-input.mjs';
 
-// One worker turn on the shared DSH process. A task keeps the session it ran
-// in, so a turn either reuses the lease that session already has or restores
-// it; it is never released between turns (release seals a session in DSH
-// 0.3.0, and a sealed one can neither be bound nor resumed). The lease is
-// dropped when the task no longer points at that session, which is exactly
-// what a failed turn does: the next turn starts a new session from the task
-// record, as the CLI workers do.
+// One worker turn on the shared DSH process. A task keeps its session across
+// turns: the lease is never released (release seals a session in DSH 0.3.0, and
+// a sealed one can neither be bound nor resumed), and a failed turn drops it so
+// the next turn starts a new session from the task record.
 //
-// D5: at most this many worker turns run at once on the one process. The cap is
-// a property of that process (one stdio pipe, one session table), so it lives
-// beside the leases; the scheduler's own slots still gate above it.
+// D5: at most this many worker turns run at once on the one process; the
+// scheduler's own slots still gate above it.
 export const DSH_WORKER_DEFAULT_CONCURRENCY = 6;
 export const DSH_WORKER_MAX_CONCURRENCY = 16;
 
@@ -26,8 +22,7 @@ export function dshWorkerConcurrency(config = {}) {
   return Math.min(limit, DSH_WORKER_MAX_CONCURRENCY);
 }
 
-// What the DSH plugin decorates this session with before its first turn
-// (§5.2): the authority stays in the bind closure, never in a file or env.
+// What the DSH plugin decorates this session with before its first turn (§5.2).
 export function dshWorkerSpec({ config, task, policy, authority }) {
   return {
     role: 'worker',
@@ -46,16 +41,12 @@ export function dshWorkerSpec({ config, task, policy, authority }) {
   };
 }
 
-// What DSH says when the session a turn restores is no longer on disk (its
-// own persistence was swept): the turn starts a new session from the task
-// record rather than failing (SPEC §5.9, the same "fresh + catch-up" path the
-// CLI workers take).
+// What DSH says when the session a turn restores is gone: start a new one from
+// the task record (SPEC §5.9).
 const RESUME_LOST = /does not exist|not found|unknown session|no such session|missing session|no session/i;
 
-// DSH 0.3.0's SDK server creates and resumes sessions; a model change is a
-// request on the open session (never connection-wide). A task without a model
-// of its own only needs one when it has an effort to apply: the process
-// default is the model then.
+// A model change is a request on the open session. A task without a model only
+// needs one when it has an effort to apply; the process default is the model.
 function sessionSelection(model, effort, client) {
   if (model) {
     const parsed = parseDshModel(model);
@@ -113,17 +104,9 @@ function readTurnEvent(reader, params, turn) {
   if (type === 'turn/end') turn.reason = data.reason ?? turn.reason;
 }
 
-/**
- * The worker turns of one data directory, run as leases on its shared client.
- * Turns beyond D5's cap wait, and none of them shares another's session.
- */
+// The worker turns of one data directory, run as leases on its shared client.
 export class DshWorkerPool {
-  /**
-   * @param options.client - a running `DshSessionClient` (SPEC §5.3).
-   * @param options.config - the daemon config the bind spec is built from.
-   * @param options.limit - turns at once; clamped to D5's ceiling.
-   * @param options.logger - local diagnostics only; never DSH stderr.
-   */
+  /** @param options.client - a running `DshSessionClient` (SPEC §5.3). */
   constructor({ client, config = {}, limit = DSH_WORKER_DEFAULT_CONCURRENCY, logger = null } = {}) {
     if (!client || typeof client.lease !== 'function') throw new TypeError('a DSH worker pool needs a session client with lease()');
     this.client = client;
@@ -144,11 +127,7 @@ export class DshWorkerPool {
   /** Turns admitted by the scheduler and waiting for a place. */
   get queued() { return this.waiting.length; }
 
-  /**
-   * Start one turn. The handle's `done` resolves with the same result shape a
-   * CLI worker turn returns; `stop()` cancels the turn in DSH and reports it
-   * as stopped (the task keeps its session for its next turn).
-   */
+  // Start one turn; `done` resolves with a CLI worker turn's result shape.
   start({ task, prompt, authority, policy, model, effort, onSession = null }) {
     let stopped = false;
     let cancel = null;

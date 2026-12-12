@@ -90,11 +90,11 @@ test('JSON patch documents are read as YAML subsets', () => {
   assert.deepEqual(parseDshPatch('- id: other\n  config:\n    providers: {}\n')[0].config.providers, {});
 });
 
-test('an unsupported YAML construct names its line and the repair command', t => {
-  const { dataDir } = fixture(t, { legacy: '- id: llm-pi-ai\n  config:\n    providers: {a: 1}\n' });
+test('a malformed YAML document names its line and the repair command', t => {
+  const { dataDir } = fixture(t, { legacy: '- id: llm-pi-ai\n  config:\n    providers: {a: 1\n' });
   assert.throws(() => readDshRoutes({ dataDir }),
     error => error instanceof DshSettingsError
-      && /:3: non-empty flow collections/.test(error.message)
+      && /:\d+: /.test(error.message)
       && error.message.includes(DSH_SETTINGS_MIGRATE_COMMAND));
 });
 

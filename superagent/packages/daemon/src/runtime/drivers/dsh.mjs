@@ -42,9 +42,8 @@ function bindSpec({ config, systemPrompt, authorityToken }) {
 }
 
 /**
- * The lease request `launch()` hands the transport. `session` is filled in by
- * `DshLeaseTransport` once the client has opened or resumed it, which is how
- * the driver learns the session the lease owns without touching the client.
+ * The lease request `launch()` hands the transport; `session` is filled in by
+ * `DshLeaseTransport` once the client has opened or resumed it.
  * @typedef {object} DshLeaseRequest
  * @property {string} command  empty: no process is spawned for a lease
  * @property {string[]} args
@@ -54,15 +53,9 @@ function bindSpec({ config, systemPrompt, authorityToken }) {
  */
 
 /**
- * The `RuntimeTransport` implementation for one DSH session (SPEC §5.3): the
- * engine's `start(launch, handshake)` convention over `SessionLeaseTransport`,
- * which binds and opens or resumes the session on the shared client. The
- * composition root passes `() => new DshLeaseTransport(client)` as the engine's
- * `createTransport` for DSH.
- *
- * `kill()` is the engine's fault path: there is no private process to take
- * down, so the lease is sealed and the exit is reported, and engine fallback 6
- * resumes the session on a fresh lease of the same client.
+ * The `RuntimeTransport` for one DSH session (SPEC §5.3), over the shared
+ * client's `SessionLeaseTransport`. `kill()` seals the lease and reports the
+ * exit, so engine fallback 6 rebuilds the session on a fresh lease.
  */
 export class DshLeaseTransport {
   constructor(client) {
@@ -84,11 +77,7 @@ export class DshLeaseTransport {
 
   get sessionId() { return this.inner?.sessionId ?? null; }
 
-  /**
-   * Bind and create or restore the session, then run the owner's handshake.
-   * @param launch - the driver's `launch(...)`, which returns the lease request.
-   * @param handshake - the engine's protocol start.
-   */
+  // Bind and create or restore the session, then run the owner's handshake.
   async start(launch, handshake) {
     if (this.state !== 'new') throw new Error('dsh lease transport already started');
     const request = launch(null);

@@ -4,16 +4,11 @@
 // The one client that changes DSH model settings without a running daemon.
 //
 // Configuration lives in DSH's own `llm-pi-ai` settings document, so only the
-// DSH settings service may write it. This module starts a short-lived DSH
-// process against the instance's own `DSH_HOME`, talks to it over the v2
-// bridge, and shuts it down again. The temporary patch carries no MCP client
-// and no model providers: a provider section in the patch would make
-// `settings.mutate` answer "overridden by a home patch or command-line
-// overlay", and the CLI would then be editing a document nothing reads.
-//
-// `initialize` is deliberately not sent. The settings and credentials services
-// mount at start-up, and initialize would drag in a provider round-trip that a
-// configuration command must not depend on.
+// DSH settings service may write it. This starts a short-lived DSH against the
+// instance's own home, talks to it over the v2 bridge, and shuts it down. The
+// patch names neither MCP clients nor providers, which would make
+// `settings.mutate` answer "overridden by a patch"; `initialize` is not sent,
+// because a configuration command must not depend on a provider round trip.
 
 import path from 'node:path';
 import { writeFileAtomic } from './atomic-write.mjs';
@@ -26,17 +21,14 @@ import {
   retryDshNotReady, sanitizeDshEnv,
 } from './dsh-runtime.mjs';
 
-// The control patch is kept beside the daemon's own run patch, never on top of
-// it: `ovsa dsh model` must not disturb the process a live instance drives.
+// Kept beside the daemon's run patch, never on top of it.
 export const CONTROL_PATCH_FILE = 'control-patch.yml';
 
-// A source-tree DSH starts through tsx and takes seconds; the packaged one is
-// faster. The hello bound is generous on purpose, the per-request bounds are
-// not: a stuck process is killed rather than waited on.
+// The hello bound is generous; the per-request bounds are not, because a stuck
+// process is killed rather than waited on.
 export const CONTROL_HELLO_TIMEOUT_MS = 60_000;
 export const CONTROL_REQUEST_TIMEOUT_MS = 30_000;
-// `superagent/llm/models` interrogates every route, each with its own 10s bound in
-// the bridge, so the answer may legitimately take a multiple of that.
+// `llm/models` asks every route, each with its own 10s bound in the bridge.
 export const CONTROL_MODELS_TIMEOUT_MS = 90_000;
 export const CONTROL_SHUTDOWN_TIMEOUT_MS = 5_000;
 
@@ -45,36 +37,23 @@ const STDERR_TAIL = 8_000;
 const EXIT_GRACE_MS = 2_000;
 
 export class DshControlError extends Error {
-  /**
-   * @param {string} message - what went wrong, safe to show a user.
-   * @param {object} [detail] - numeric `code` and structured `data` from a
-   *   bridge error frame, plus the stderr tail.
-   */
+  /** @param message - safe to show a user; `detail` carries code/data/stderr. */
   constructor(message, { code = null, data = undefined, stderr = '' } = {}) {
     super(message);
     this.name = 'DshControlError';
     if (code !== null) this.code = code;
-    // Bridge v2.1 carries a stable string taxonomy here (SETTINGS_CONFLICT and
-    // friends); the numeric JSON-RPC code alone cannot express it.
+    // A stable string taxonomy (SETTINGS_CONFLICT and friends) travels here.
     if (data !== undefined) this.data = data;
     this.stderr = stderr;
   }
 }
 
-// The path this client's own patch is written to, for reporting and tests.
+// The path this client's own patch is written to.
 export function controlPatchPath(dataDir) {
   return path.join(dataDir, 'dsh', 'run', CONTROL_PATCH_FILE);
 }
 
-/**
- * Write the private patch the control process starts with. JSON is a YAML
- * subset, so no YAML dependency is needed anywhere in this path.
- * @param {object} options
- * @param {string} options.dataDir - instance data directory.
- * @param {string} [options.policy] - system-prompt prefix, empty by default.
- * @param {string} [options.bridgePath] - the bridge module to load.
- * @returns {string} the patch path.
- */
+// Write the private patch the control process starts with; JSON is YAML.
 export function writeControlPatch({ dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, dshHomeMode = 'isolated', homeDir }) {
   if (typeof dataDir !== 'string' || !dataDir) throw new Error('dataDir is required to write the DSH control patch');
   const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
@@ -84,18 +63,10 @@ export function writeControlPatch({ dataDir, policy = '', bridgePath = DSH_BRIDG
   return patchPath;
 }
 
-/**
- * A live DSH process used only for configuration reads and writes.
- *
- * Every bridge call is retried through `retryDshNotReady`; any other failure is
- * reported once. A request that exceeds its bound kills the process tree, so a
- * wedged DSH can never outlive the command.
- */
+// A live DSH process used only for configuration reads and writes. Every call
+// retries the bridge's NOT_READY window; a request past its bound kills the tree.
 export class DshControlClient {
-  /**
-   * @param {import('node:child_process').ChildProcess} child - the spawned DSH.
-   * @param {object} [timeouts] - per-request bounds in milliseconds.
-   */
+  /** @param child - the spawned DSH; `timeouts` bounds each phase. */
   constructor(child, {
     helloTimeoutMs = CONTROL_HELLO_TIMEOUT_MS,
     requestTimeoutMs = CONTROL_REQUEST_TIMEOUT_MS,
@@ -129,9 +100,8 @@ export class DshControlClient {
         stderr: this.stderr,
       }));
     });
-    // A spawn failure emits `error` then `close`, never `exit`; a process that
-    // ran emits `exit`. Both end this client, so `close()` never waits on a
-    // process that cannot answer.
+    // A spawn failure emits `error` then `close`; a running process emits `exit`.
+    // Both end this client, so `close()` never waits on one that cannot answer.
     const endOfProcess = (detail) => {
       if (this.exited) return;
       this.exited = { code: null, signal: null };
@@ -148,17 +118,7 @@ export class DshControlClient {
     });
   }
 
-  /**
-   * Start a control process on one instance's DSH home.
-   * @param {object} options
-   * @param {string} options.dataDir - absolute instance data directory.
-   * @param {string} [options.bin] - the dsh executable.
-   * @param {object} [options.env] - environment to sanitize and pass on.
-   * @param {Function} [options.spawnImpl] - injectable spawn for tests.
-   * @param {string} [options.policy] - persona prefix of the temporary patch.
-   * @param {number} [options.helloTimeoutMs] - startup bound.
-   * @returns {Promise<DshControlClient>} a client whose bridge is verified.
-   */
+  // Start a control process on one instance's DSH home, bridge verified.
   static async open({
     // Platform spawn, like the DSH session runtime: npm installs `dsh` as a
     // .cmd shim on Windows, and a raw child_process.spawn of that shim throws
@@ -180,9 +140,7 @@ export class DshControlClient {
     try {
       child = spawnImpl(command.command, command.args, {
         cwd: dataDir,
-        // No provider credentials are injected: the document being edited
-        // names its own credential references and DSH resolves them from its
-        // own credentials file.
+        // No provider credentials: the document names its own references.
         env: sanitizeDshEnv(env, { dataDir, dshHomeMode, homeDir }),
         shell: false,
         detached: spawnDetached,
@@ -203,10 +161,7 @@ export class DshControlClient {
     return client;
   }
 
-  /**
-   * Verify the process runs the bridge surface this release edits through.
-   * @returns {Promise<object>} the `superagent/hello` result.
-   */
+  // Verify the process runs the bridge surface this release edits through.
   async hello() {
     const hello = await this._bridge('superagent/hello', {}, { timeoutMs: this.timeouts.helloTimeoutMs });
     if (!bridgeHelloSupports(hello, DSH_BRIDGE_CLI_METHODS)) {
@@ -219,19 +174,12 @@ export class DshControlClient {
     return hello;
   }
 
-  /**
-   * Read the `llm-pi-ai` settings document as the bridge sees it.
-   * @returns {Promise<{ns: string, descriptor: object|null}>} namespace and view.
-   */
+  // Read the `llm-pi-ai` settings document as the bridge sees it.
   async describeSettings() {
     return this._bridge('superagent/settings/describe', { ns: 'llm-pi-ai' });
   }
 
-  /**
-   * Apply path operations to the `llm-pi-ai` document.
-   * @param {Array<object>} ops - `{op:'set'|'unset', path, value}` operations.
-   * @param {number} [expectedRevision] - fence against a concurrent writer.
-   */
+  // Apply path operations to the `llm-pi-ai` document.
   async mutateSettings(ops, expectedRevision) {
     if (!Array.isArray(ops) || ops.length === 0) throw new DshControlError('no settings operations were generated');
     return this._bridge('superagent/settings/mutate', {
@@ -241,35 +189,22 @@ export class DshControlClient {
     });
   }
 
-  /**
-   * Store one credential literal under its reference.
-   * @param {string} ref - credential reference name.
-   * @param {string} value - the literal; never echoed.
-   */
+  // Store one credential literal under its reference; the value is never echoed.
   async setCredential(ref, value) {
     return this._bridge('superagent/credentials/set', { ref, value });
   }
 
-  /**
-   * Remove one credential reference. Idempotent in the bridge.
-   * @param {string} ref - credential reference name.
-   */
+  // Remove one credential reference; idempotent in the bridge.
   async unsetCredential(ref) {
     return this._bridge('superagent/credentials/unset', { ref });
   }
 
-  /**
-   * Ask the process for its current provider and model catalogue.
-   * @returns {Promise<{providers: Array<object>}>} the catalogue.
-   */
+  // Ask the process for its current provider and model catalogue.
   async listModels() {
     return this._bridge('superagent/llm/models', {}, { timeoutMs: this.timeouts.modelsTimeoutMs });
   }
 
-  /**
-   * Shut the process down and make sure its process tree is gone. Idempotent.
-   * @param {number} [timeoutMs] - how long to wait for a graceful exit.
-   */
+  // Shut the process down and make sure its tree is gone. Idempotent.
   async close({ timeoutMs = this.timeouts.shutdownTimeoutMs } = {}) {
     if (this.closePromise) return this.closePromise;
     this.closePromise = this._shutdown(timeoutMs);
@@ -279,11 +214,10 @@ export class DshControlClient {
   async _shutdown(timeoutMs) {
     if (!this.exited) {
       try {
-        // Sent before `closed` is set: the graceful exit is the fast path, and
-        // the tree kill below is what covers a process that ignores it.
+        // Sent before `closed` is set; the tree kill covers a process that ignores it.
         await this._send('shutdown', {}, timeoutMs);
       } catch {
-        // A process that cannot answer is handled by the tree kill below.
+        // A process that cannot answer falls through to the tree kill.
       }
       if (!await this._waitExit(timeoutMs + EXIT_GRACE_MS)) {
         terminateProcessTree(this.child, 'SIGTERM');
@@ -293,8 +227,7 @@ export class DshControlClient {
         }
       }
     }
-    // The process group may outlive its leader (children), so signal it even
-    // after the leader exited: that is what terminateProcessTree guarantees.
+    // The group may outlive its leader, so signal it even after the exit.
     terminateProcessTree(this.child, 'SIGTERM');
     try { this.child.stdin.end(); } catch {}
     this.closed = true;
@@ -323,8 +256,7 @@ export class DshControlClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new DshControlError(`DSH did not answer ${method} within ${timeoutMs}ms`, { stderr: this.stderr }));
-        // A process that cannot answer the CLI must not keep running: the
-        // caller gets its error and the instance is left unchanged.
+        // A process that cannot answer must not keep running.
         terminateProcessTree(this.child, 'SIGKILL');
       }, timeoutMs);
       timer.unref?.();
@@ -392,12 +324,7 @@ export class DshControlClient {
   }
 }
 
-/**
- * Open a control process, run one callback against it, and always shut it down.
- * @param {object} options - {@link DshControlClient.open} arguments.
- * @param {(client: DshControlClient) => Promise<any>} run - the work.
- * @returns {Promise<any>} what `run` returned.
- */
+// Open a control process, run one callback against it, and always shut it down.
 export async function withDshControl(options, run) {
   const client = await DshControlClient.open(options);
   try {
