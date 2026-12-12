@@ -76,18 +76,6 @@ export function dshToolSurface(shell = codingShell) {
 /** The tool surface of this platform; the snapshot test compares against it. */
 export const DSH_TOOL_SURFACE = Object.freeze(dshToolSurface());
 
-// The pre-switch host path still narrows by name (`tools.restrict`), and that
-// path must keep behaving exactly as it does today until the switch commit: a
-// router's own surface stays small there, and a worker keeps the two tools the
-// old allowlist never listed. G4 deletes these with the private host path.
-export const ROUTER_TOOLS = Object.freeze([
-  'read', 'read_image', 'bash', 'pwsh', 'job_output', 'job_list', 'job_kill', 'skill',
-]);
-export const WORKER_TOOLS = Object.freeze([
-  ...ROUTER_TOOLS, 'write', 'edit', 'glob', 'grep', 'web_search', 'todo_write',
-  'subagent', 'list_subagent_models', 'send_message', 'list_agents', 'interrupt_agent',
-]);
-
 export { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET, isRouterWorkTool };
 
 // Mirrors the Pi router's refusal (pi-mcp-extension.mjs): the router's own

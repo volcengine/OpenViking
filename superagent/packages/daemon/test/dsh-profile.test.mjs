@@ -14,8 +14,8 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   DSH_DEFAULT_PRESET_ID, DSH_DISABLED_HOST_ROWS, DSH_OFFICIAL_PRESETS, DSH_OVERLAY_FILENAME,
-  DSH_PRESET_IDS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID, DSH_TOOL_SURFACE, ROUTER_TOOLS,
-  WORKER_TOOLS, buildDshOverlay, dshOverlayPath, dshRolePatch, dshToolSurface, rolePreset,
+  DSH_PRESET_IDS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID, DSH_TOOL_SURFACE,
+  buildDshOverlay, dshOverlayPath, dshRolePatch, dshToolSurface, rolePreset,
   routerShellRefusal, writeDshOverlay,
 } from '../src/dsh-profile.mjs';
 import { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET } from '../src/router-tool-budget.mjs';
@@ -117,12 +117,6 @@ test('the tool surface is the frozen 20-name contract', () => {
   assert.ok(windows.includes('pwsh'));
   assert.ok(!windows.includes('bash'));
   assert.equal(windows.length, 20);
-  // The pre-switch allowlists stay exactly as they are until G4 deletes them.
-  assert.deepEqual([...ROUTER_TOOLS], ['read', 'read_image', 'bash', 'pwsh', 'job_output', 'job_list', 'job_kill', 'skill']);
-  assert.deepEqual([...WORKER_TOOLS], [...ROUTER_TOOLS, 'write', 'edit', 'glob', 'grep', 'web_search', 'todo_write',
-    'subagent', 'list_subagent_models', 'send_message', 'list_agents', 'interrupt_agent']);
-  assert.ok(!WORKER_TOOLS.includes('apply_patch'));
-  assert.ok(!WORKER_TOOLS.includes('wait_agent'));
 });
 
 test('the router budget mirrors the Pi router', () => {
