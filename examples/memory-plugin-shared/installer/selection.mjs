@@ -13,12 +13,12 @@ const TRAE_ALIAS = ALIASES["trae-cli"];
 // The order the bash installer listed detected harnesses in.
 const DETECTED_ORDER = [
   "claude", "codex", "cursor", "trae", "trae-cn", "opencode", "pi", "dsh", "dsh-desktop", "zcode", "kimicode",
-  "codebuddy", "qoder", "antigravity", "copilot",
+  "codebuddy", "qoder", "antigravity", "copilot", "mcode",
 ];
 // What --harness accepts after the TraeCode rewrite.
 const SUPPORTED = new Set([
   "claude", "codex", "cursor", "trae", "trae-cn", "opencode", "pi", "zcode", "kimicode", "codebuddy", "qoder",
-  "antigravity", "copilot", "dsh", "cli",
+  "antigravity", "copilot", "mcode", "dsh", "cli",
 ]);
 
 const basename = (bin) => String(bin).split(/[\\/]/u).pop();

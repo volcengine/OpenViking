@@ -164,6 +164,18 @@ export const HARNESSES = Object.freeze([
     },
   },
   {
+    id: "mcode", label: "MiniMax Code", module: "mcode", os: ["darwin", "linux", "win32"], menuOrder: 15,
+    perBin: false, uninstall: "installer", bundle: true, sharedRuntime: true, integrationDir: "mcode",
+    detect: { commands: ["mcode"], dirs: { all: [["$MINIMAX_DATA_DIR", "{home}/.minimax"]] } },
+    cli: { names: ["mcode"], known: {} },
+    paths: {
+      home: ["$MINIMAX_DATA_DIR", "{home}/.minimax"],
+      hooks: ["$MINIMAX_DATA_DIR/hooks.json", "{home}/.minimax/hooks.json"],
+      mcp: ["$MINIMAX_DATA_DIR/mcp.json", "{home}/.minimax/mcp.json"],
+      skills: ["$MINIMAX_DATA_DIR/skills", "{home}/.minimax/skills"],
+    },
+  },
+  {
     id: "kimicode", label: "Kimi Code", module: "kimicode", os: ["darwin", "linux", "win32"], menuOrder: 10,
     perBin: false, uninstall: "installer", bundle: true, sharedRuntime: false, integrationDir: "kimicode",
     // Detection looks at ~/.kimi-code, not KIMI_CODE_HOME.
@@ -259,7 +271,7 @@ export const HARNESSES = Object.freeze([
     quitWaitSeconds: 20,
   },
   {
-    id: "cli", label: "CLI (ov)", module: "cli", os: ["darwin", "linux", "win32"], menuOrder: 15,
+    id: "cli", label: "CLI (ov)", module: "cli", os: ["darwin", "linux", "win32"], menuOrder: 16,
     perBin: false, uninstall: "printed", bundle: false, sharedRuntime: false, integrationDir: null,
     detect: {},
     cli: { names: ["npm"], known: {} },
@@ -282,7 +294,7 @@ export const ALIASES = Object.freeze({
 
 /** Harness ids --uninstall removes, including the legacy TraeCode hooks. */
 export const UNINSTALL_IDS = Object.freeze([
-  "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot",
+  "cursor", "trae", "trae-cn", "trae-cli", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "mcode",
 ]);
 
 export const MENU_ORDER = Object.freeze([...HARNESSES].sort((a, b) => a.menuOrder - b.menuOrder).map((h) => h.id));

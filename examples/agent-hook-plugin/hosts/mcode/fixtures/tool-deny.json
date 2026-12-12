@@ -1,0 +1,18 @@
+{
+  "what": "a file tool pointed at a viking:// URI is denied",
+  "tool": {
+    "payload": {
+      "tool_name": "read",
+      "tool_input": {
+        "path": "viking://user/test.md"
+      }
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "viking:// URIs are OpenViking virtual paths, not local filesystem paths.\nUse OpenViking MCP read instead.\nExample: read(uri=\"viking://user/test.md\")"
+    }
+  }
+}

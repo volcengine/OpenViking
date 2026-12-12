@@ -1,0 +1,15 @@
+{
+  "what": "the prompt is cleaned and the transcript path is taken from the payload",
+  "read": {
+    "event": "user-prompt-submit",
+    "payload": {
+      "session_id": "sess_a",
+      "prompt": "<openviking-context>x</openviking-context>  hello mcode ",
+      "transcript_path": "/tmp/sess_a.compatible.jsonl"
+    }
+  },
+  "expect": {
+    "prompt": "hello mcode",
+    "transcript": "/tmp/sess_a.compatible.jsonl"
+  }
+}

@@ -2,7 +2,7 @@ import { ALIASES, CLI_PACKAGE } from "./catalog.mjs";
 
 // The order the bash installer printed next steps in.
 export const NEXT_STEPS_ORDER = Object.freeze([
-  "claude", "codex", "cursor", "trae", "trae-cn", "zcode", "kimicode", "antigravity", "copilot", "codebuddy", "qoder",
+  "claude", "codex", "cursor", "trae", "trae-cn", "zcode", "kimicode", "antigravity", "copilot", "mcode", "codebuddy", "qoder",
   "opencode", "pi", "dsh", "dsh-desktop", "cli",
 ]);
 

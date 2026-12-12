@@ -63,6 +63,7 @@ A blank cell means the same as the baseline. This table is generated from the ho
 | CodeBuddy Code |  |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |  |
+| MiniMax Code |  |  |  |  |  | file reads only |
 | OpenCode |  |  | first prompt |  |  | no write guard |
 | DSH |  |  |  |  |  |  |
 | pi |  |  |  |  |  |  |
@@ -794,6 +795,7 @@ When you debug or build a host, you need to know which host event starts each st
 | codebuddy | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | qoder | `session-start` | `user-prompt-submit` | `stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | copilot | `sessionStart` | `userPromptSubmitted` | `agentStop` | `preCompact` | `sessionEnd` | `preToolUse` | workspace | yes |
+| mcode | `session-start` | `user-prompt-submit` | `stop`, `subagent-stop` | `pre-compact` | `session-end` | `PreToolUse` | workspace | yes |
 | opencode | `session.created` | `prompt` | `execution.ended` | `compaction` | `session.deleted` | `execute.before` | workspace | in-process |
 | dsh | `agent/created` | `agent/pre-step` | `session/event` | `compaction/start` | `session/dispose` | `tools/pre-execute` | workspace | in-process |
 | pi | `session_start`, `session_compact` | `context` | `turn_end` | `session_before_compact` | `session_shutdown`, `viking_commit` | `tool_call` | workspace | in-process |

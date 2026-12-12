@@ -12,7 +12,7 @@ On Windows (Beta), in PowerShell:
 irm https://openviking.ai/install.ps1 | iex
 ```
 
-The installer asks which harnesses to install and for your OpenViking credentials. To install from a repository checkout instead, run `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>` from its root; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs` with the same options.
+The installer asks which harnesses to install and for your OpenViking credentials. To install from a repository checkout instead, run `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity|mcode>` from its root; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs` with the same options.
 
 ## Layout
 

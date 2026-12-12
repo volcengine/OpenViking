@@ -913,7 +913,7 @@ test("the TUI menu lists every fixed harness once, ending with the CLI", (t) => 
   // The last row adds another command; it is not a harness.
   const kinds = menuRows(state).filter((row) => row.kind !== "add").map((row) => row.kind);
   assert.deepEqual(kinds, [
-    "opencode", "pi", "dsh", "cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "cli",
+    "opencode", "pi", "dsh", "cursor", "trae", "trae-cn", "zcode", "kimicode", "codebuddy", "qoder", "antigravity", "copilot", "mcode", "cli",
   ]);
 });
 

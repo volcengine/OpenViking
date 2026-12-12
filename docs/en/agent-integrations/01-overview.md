@@ -20,6 +20,7 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 | **ZCode** | [ZCode Integration](./23-zcode.md) — merged into ZCode's config file |
 | **Kimi Code** | [Kimi Code Integration](./24-kimicode.md) — a native managed Kimi Code plugin |
 | **Antigravity** | [Antigravity Integration](./25-antigravity.md) — one plugin for the desktop app and the `agy` CLI |
+| **MiniMax Code** | [MiniMax Code Integration](./26-minimax-code.md) — merged into MiniMax Code user hooks and MCP |
 | **OpenCode** | [OpenCode Plugin](./10-opencode.md) — an npm plugin that runs inside OpenCode |
 | **DeepSeek Harness (`dsh`) / DeepSeek Harness Desktop** | [DeepSeek Harness Bundle](./17-dsh.md) — an in-process Cordis plugin |
 | **pi** | [pi Coding Agent Extension](./11-pi.md) — a native extension with a `/viking` command and optional takeover |
