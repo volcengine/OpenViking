@@ -19,6 +19,7 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.acl import AclAction
+from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_fs._base import (
     _ensure_filter_present,
     _ensure_non_empty_search_query,
@@ -32,6 +33,9 @@ from openviking.utils.time_decay import parse_duration_ms
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
+    NotFoundError,
+    NotInitializedError,
+    OpenVikingError,
 )
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.utils.config.retrieval_config import RetrievalConfig
@@ -77,11 +81,7 @@ class _SemanticMixin:
         uri: str,
         ctx: Optional[RequestContext] = None,
     ) -> str:
-        """Read directory's L0 summary (.abstract.md).
-
-        If the caller points to a file, its parent directory is used instead so
-        the endpoint remains usable for both file and directory URIs.
-        """
+        """Read a directory's L0 summary or a file's stored L2 index abstract."""
         real_ctx = self._ctx_or_default(ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         await self._ensure_access(uri, ctx)
@@ -94,14 +94,20 @@ class _SemanticMixin:
                 raise mapped from exc
             raise
         if not info.get("isDir", info.get("is_dir")):
-            parent_path = path.rsplit("/", 1)[0] or "/"
-            parent_uri = self._path_to_uri(parent_path, ctx=ctx)
-            logger.info(
-                "content/abstract: %s is a file, falling back to parent directory %s",
-                safe_uri_for_log(str(uri)),
-                safe_uri_for_log(str(parent_uri)),
+            vector_store = self._get_vector_store()
+            if vector_store is None:
+                raise NotInitializedError("Vector store")
+            records = await vector_store.get_strict(
+                [vector_record_id(ctx.account_id, uri, level=2)], ctx=ctx
             )
-            return await self.abstract(parent_uri, ctx=real_ctx)
+            if not records or records[0].get("uri") != uri or records[0].get("level") != 2:
+                raise NotFoundError(uri, "index", reason="The file may not have been indexed yet")
+            abstract = records[0].get("abstract")
+            if abstract is None:
+                return ""
+            if not isinstance(abstract, str):
+                raise OpenVikingError("Stored index abstract must be a string", code="INTERNAL")
+            return abstract
         return await self._read_directory_summary(uri, "abstract", ctx=ctx)
 
     async def overview(

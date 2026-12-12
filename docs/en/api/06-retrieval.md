@@ -885,6 +885,10 @@ Search content by pattern (regex).
 
 The `grep()` method performs regex pattern matching search in the file system, used to find files and content lines containing specific patterns. Unlike semantic search, grep is exact pattern matching.
 
+Each match includes `size` by default: the complete file content size in bytes, not the matched line length or the number of bytes scanned. Encrypted files use the decrypted size, calculated before content filtering. Matches from the same file carry the same size. Unavailable sizes are `null`; older servers may omit the field. An unknown size must not be treated as an empty file.
+
+The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field. CLI table output displays `size: 16384 bytes`; MCP displays `(size=16384 bytes)` once per file heading. Unknown sizes display as `unknown`. Agents can use this information to choose full reads or partial reads with the line-based `offset`/`limit` arguments to `read`. Bytes are not tokens, and partial reads do not necessarily reduce storage I/O.
+
 **Processing Pipeline**:
 1. Traverse file system starting from specified URI
 2. Perform regex matching on each file content
@@ -973,6 +977,7 @@ results = client.grep(
 print(f"Found {results['count']} matches")
 for match in results['matches']:
     print(f"  {match['uri']}:{match['line']}")
+    print(f"    file size (bytes): {match.get('size')}")
     print(f"    {match['content']}")
 ```
 
@@ -1039,6 +1044,7 @@ For HTTP `POST /api/v1/search/grep`, set `include_tags: true` to include tags wi
       {
         "uri": "viking://resources/docs/auth.md",
         "line": 15,
+        "size": 16384,
         "content": "User authentication is handled by...",
         "before_context": [
           {

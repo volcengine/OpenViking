@@ -1489,7 +1489,7 @@ class FSService:
         return content
 
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
-        """Read L0 abstract (.abstract.md)."""
+        """Read a directory's L0 summary or a file's stored index abstract."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
@@ -2406,7 +2406,13 @@ class FSService:
                     )
                     await viking_fs.write_file(f"{uri}/{name}", raw, ctx=ctx, lease_ref=lease)
                 if not body_for_preview(raw).strip():
-                    raise InvalidArgumentError(f"Directory summary is empty: {uri}/{name}")
+                    # An empty L0 cannot be tagged; an empty L1 is optional.
+                    if level == 1:
+                        continue
+                    raw = render_abstract_overview(
+                        ContextLevel.ABSTRACT, uri, "This is the compile generated folder"
+                    )
+                    await viking_fs.write_file(f"{uri}/{name}", raw, ctx=ctx, lease_ref=lease)
                 summaries[level] = raw
         finally:
             await run_to_completion(lambda: agfs.pathlock_release(lease))

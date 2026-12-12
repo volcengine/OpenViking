@@ -6,6 +6,7 @@ use super::types::{GrepContextLine, GrepMatch, GrepResult};
 /// Collects ordered line events into grep matches with optional context.
 pub(crate) struct GrepLineCollector<'a> {
     file: String,
+    size: u64,
     last_line: Option<u64>,
     before_context: usize,
     after_context: usize,
@@ -18,6 +19,7 @@ pub(crate) struct GrepLineCollector<'a> {
 impl<'a> GrepLineCollector<'a> {
     pub(crate) fn new(
         file: String,
+        size: u64,
         before_context: usize,
         after_context: usize,
         limit: usize,
@@ -25,6 +27,7 @@ impl<'a> GrepLineCollector<'a> {
     ) -> Self {
         Self {
             file,
+            size,
             last_line: None,
             before_context,
             after_context,
@@ -72,6 +75,7 @@ impl<'a> GrepLineCollector<'a> {
             let match_index = self.result.matches.len();
             self.result.matches.push(GrepMatch {
                 file: self.file.clone(),
+                size: self.size,
                 line: line.line,
                 content: line.content.clone(),
                 before_context: (self.before_context > 0)

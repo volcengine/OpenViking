@@ -4,10 +4,12 @@
 //! providing direct access to local files and directories.
 
 use async_trait::async_trait;
+use futures::{StreamExt, TryStreamExt};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::Semaphore;
 
 use std::io::{self, ErrorKind};
 
@@ -28,6 +30,17 @@ use crate::core::types::{
     GrepResult, PluginConfig, WriteFlag,
 };
 
+const SERIAL_METADATA_THRESHOLD: usize = 4;
+const METADATA_IO_BUDGET: usize = 64;
+static METADATA_IO: LazyLock<Arc<Semaphore>> =
+    LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
+
+/// Hold completed small listings or entries awaiting parallel metadata reads.
+enum DirectoryListing {
+    Ready(Vec<FileInfo>),
+    Pending(Vec<io::Result<fs::DirEntry>>),
+}
+
 struct LocalGrepSink<'a> {
     file: String,
     collector: GrepLineCollector<'a>,
@@ -36,6 +49,7 @@ struct LocalGrepSink<'a> {
 impl<'a> LocalGrepSink<'a> {
     fn new(
         file: String,
+        size: u64,
         before_context: usize,
         after_context: usize,
         limit: usize,
@@ -44,6 +58,7 @@ impl<'a> LocalGrepSink<'a> {
         Self {
             collector: GrepLineCollector::new(
                 file.clone(),
+                size,
                 before_context,
                 after_context,
                 limit,
@@ -347,24 +362,38 @@ impl LocalFileSystem {
         Error::plugin(format!("failed to lock for {operation}: {error}"))
     }
 
-    /// Read directory-entry metadata, tolerating entries removed after readdir yielded them.
+    /// Read target metadata for an entry, returning None when its target no longer exists.
     fn read_entry_metadata(entry: &fs::DirEntry) -> Result<Option<fs::Metadata>> {
-        match entry.metadata() {
+        match fs::metadata(entry.path()) {
             Ok(metadata) => Ok(Some(metadata)),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(Error::plugin(format!("failed to get metadata: {}", error))),
         }
     }
 
+    /// Return target file information for `entry`, or None if its target disappeared.
+    fn read_entry_info(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
+        Ok(Self::read_entry_metadata(&entry)?.map(|metadata| FileInfo::new(
+            entry.file_name().to_string_lossy().to_string(),
+            metadata.len(),
+            if metadata.is_dir() { 0o755 } else { 0o644 },
+            metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
+            metadata.is_dir(),
+        )))
+    }
+
     /// Map local file failures into stable filesystem error categories.
     fn map_error(path: &str, error: std::io::Error) -> Error {
-        if error.kind() == std::io::ErrorKind::NotFound {
+        if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) {
             return Error::NotFound(path.to_string());
+        }
+        if error.kind() == ErrorKind::IsADirectory {
+            return Error::plugin(format!("is a directory: {}", path));
         }
         Error::plugin(format!("failed to read file: {}", error))
     }
 
-    /// Run blocking local filesystem work on a dedicated thread.
+    /// Run blocking local filesystem work on Tokio's shared blocking pool.
     async fn run_blocking_fs<T, F>(job: F) -> Result<T>
     where
         T: Send + 'static,
@@ -373,6 +402,20 @@ impl LocalFileSystem {
         tokio::task::spawn_blocking(job)
             .await
             .map_err(|e| Error::Internal(format!("spawn_blocking failed: {}", e)))?
+    }
+
+    /// Run `job` under the shared metadata budget and return its result.
+    async fn run_metadata_io<T, F>(job: F) -> Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce() -> Result<T> + Send + 'static,
+    {
+        let permit = METADATA_IO.clone().acquire_owned().await
+            .map_err(|e| Error::Internal(format!("metadata I/O budget closed: {}", e)))?;
+        Self::run_blocking_fs(move || {
+            let _permit = permit;
+            job()
+        }).await
     }
 
     /// Convert an exclude path (plugin-relative "virtual mount" form, often starts with "/")
@@ -734,15 +777,22 @@ impl LocalFileSystem {
         limit: usize,
         result: &mut GrepResult,
     ) {
+        let Ok(file) = fs::File::open(file_path) else {
+            return;
+        };
+        let Ok(metadata) = file.metadata() else {
+            return;
+        };
         let sink = LocalGrepSink::new(
             file_virtual,
+            metadata.len(),
             options.before_context,
             options.after_context,
             limit,
             result,
         );
         // File-level errors are not fatal here.
-        let _ = searcher.search_path(matcher, file_path, sink);
+        let _ = searcher.search_file(matcher, &file, sink);
     }
     fn local_to_query_relative_path(query_root: &Path, local: &Path) -> Option<String> {
         let rel = local.strip_prefix(query_root).ok()?;
@@ -1001,18 +1051,23 @@ impl FileSystem for LocalFileSystem {
         Ok(())
     }
 
+    /// Read bytes for path, offset and size; return legacy filesystem errors on failure.
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
 
-        // Check if exists and is not a directory
-        let metadata = fs::metadata(&local_path).map_err(|_| Error::NotFound(path.to_string()))?;
-
-        if metadata.is_dir() {
-            return Err(Error::plugin(format!("is a directory: {}", path)));
-        }
-
         // Read file
-        let data = fs::read(&local_path).map_err(|e| Self::map_error(path, e))?;
+        let data = fs::read(&local_path).map_err(|e| {
+            if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) {
+                return Self::map_error(path, e);
+            }
+            match fs::metadata(&local_path) {
+                Err(error) if error.kind() == ErrorKind::NotFound => Error::NotFound(path.to_string()),
+                Ok(metadata) if metadata.is_dir() => {
+                    Error::plugin(format!("is a directory: {}", path))
+                }
+                _ => Self::map_error(path, e),
+            }
+        })?;
 
         // Apply offset and size
         let file_size = data.len() as u64;
@@ -1106,6 +1161,8 @@ impl FileSystem for LocalFileSystem {
         Self::run_blocking_fs(move || Self::compare_and_remove_locked(local_path, expected)).await
     }
 
+    /// List `path` entries with `offset`, `limit`, `sort_by`, and `sort_order`.
+    /// Returns file information or an error if the directory cannot be read.
     async fn read_dir(
         &self,
         path: &str,
@@ -1117,46 +1174,52 @@ impl FileSystem for LocalFileSystem {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
 
-        let entries = Self::run_blocking_fs(move || {
-            // Check if directory exists
-            if !local_path.exists() {
-                return Err(Error::NotFound(path.clone()));
+        let listing = Self::run_metadata_io(move || {
+            let entries = fs::read_dir(&local_path).map_err(|error| {
+                if error.kind() == ErrorKind::NotFound {
+                    return Error::NotFound(path);
+                }
+                if error.kind() == ErrorKind::NotADirectory {
+                    return Error::NotADirectory(path);
+                }
+                match fs::metadata(&local_path) {
+                    Ok(metadata) if !metadata.is_dir() => Error::NotADirectory(path),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Error::NotFound(path),
+                    _ => Error::plugin(format!("failed to read directory: {}", error)),
+                }
+            })?;
+            let entries: Vec<_> = entries.collect();
+            if entries.len() > SERIAL_METADATA_THRESHOLD {
+                return Ok(DirectoryListing::Pending(entries));
             }
-
-            if !local_path.is_dir() {
-                return Err(Error::NotADirectory(path));
-            }
-
-            // Read directory
-            let entries = fs::read_dir(&local_path)
-                .map_err(|e| Error::plugin(format!("failed to read directory: {}", e)))?;
 
             let mut files = Vec::new();
             for entry in entries {
                 let entry =
                     entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                let Some(metadata) = Self::read_entry_metadata(&entry)? else {
-                    continue;
-                };
-
-                let name = entry.file_name().to_string_lossy().to_string();
-                let mode = if metadata.is_dir() { 0o755 } else { 0o644 };
-                let mod_time = metadata
-                    .modified()
-                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-
-                files.push(FileInfo::new(
-                    name,
-                    metadata.len(),
-                    mode,
-                    mod_time,
-                    metadata.is_dir(),
-                ));
+                if let Some(info) = Self::read_entry_info(entry)? {
+                    files.push(info);
+                }
             }
 
-            Ok(files)
+            Ok(DirectoryListing::Ready(files))
         })
         .await?;
+        let entries = match listing {
+            DirectoryListing::Ready(files) => files,
+            DirectoryListing::Pending(entries) => {
+                let window = entries.len().min(default_grep_concurrency());
+                futures::stream::iter(entries)
+                    .map(|entry| async move {
+                        let entry = entry
+                            .map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
+                        Self::run_metadata_io(move || Self::read_entry_info(entry)).await
+                    })
+                    .buffered(window)
+                    .try_collect::<Vec<_>>().await?
+                    .into_iter().flatten().collect()
+            }
+        };
         Ok(crate::core::filesystem::apply_read_dir_options(
             entries, offset, limit, sort_by, sort_order,
         ))
@@ -1497,9 +1560,36 @@ mod tests {
         .unwrap());
     }
 
-    #[test]
-    fn test_listing_skips_entry_removed_after_readdir() {
-        let dir = TempDir::new().unwrap();
+    /// Verify listing results, path errors, and entries removed after enumeration.
+    #[tokio::test]
+    async fn test_listing_skips_entry_removed_after_readdir() {
+        for count in [0, 1, 4, 5, 8, 17, 65] {
+            let (dir, fs) = localfs();
+            for index in (0..count).rev() {
+                if index == 0 {
+                    std::fs::create_dir(dir.path().join("directory")).unwrap();
+                } else {
+                    write_file(dir.path(), &format!("file-{index:03}"), "data");
+                }
+            }
+            let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+            assert_eq!(entries.len(), count);
+            for (index, entry) in entries.iter().enumerate() {
+                assert_eq!(entry.is_dir, index == 0);
+                let name = if index == 0 { "directory".to_string() } else { format!("file-{index:03}") };
+                assert_eq!(entry.name, name);
+                assert_eq!(entry.mode, if index == 0 { 0o755 } else { 0o644 });
+                if index > 0 {
+                    assert_eq!(entry.size, 4);
+                }
+            }
+            let page = fs.read_dir("/", Some(1), Some(2), None, None).await.unwrap();
+            assert_eq!(
+                page.iter().map(|entry| &entry.name).collect::<Vec<_>>(),
+                entries.iter().skip(1).take(2).map(|entry| &entry.name).collect::<Vec<_>>(),
+            );
+        }
+        let (dir, fs) = localfs();
         write_file(dir.path(), ".path.ovlock", "lock");
         let entry = fs::read_dir(dir.path()).unwrap().next().unwrap().unwrap();
         fs::remove_file(entry.path()).unwrap();
@@ -1507,6 +1597,34 @@ mod tests {
         assert!(LocalFileSystem::read_entry_metadata(&entry)
             .unwrap()
             .is_none());
+        assert!(matches!(
+            fs.read_dir("/missing", None, None, None, None).await,
+            Err(Error::NotFound(path)) if path == "/missing"
+        ));
+        write_file(dir.path(), "file", "content");
+        assert!(matches!(fs.read("/file/.path.ovlock", 0, 0).await, Err(Error::NotFound(_))));
+        assert!(matches!(
+            fs.read_dir("/file", None, None, None, None).await,
+            Err(Error::NotADirectory(path)) if path == "/file"
+        ));
+    }
+
+    /// Verify directory and file symlinks in a listing have the same types as stat.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn test_listing_symlink_types_match_stat() {
+        let (dir, fs) = localfs();
+        std::fs::create_dir(dir.path().join("target")).unwrap();
+        write_file(dir.path(), "file", "content");
+        std::os::unix::fs::symlink("target", dir.path().join("dir-link")).unwrap();
+        std::os::unix::fs::symlink("file", dir.path().join("file-link")).unwrap();
+        std::os::unix::fs::symlink("missing", dir.path().join("broken-link")).unwrap();
+        let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+        assert_eq!(entries.len(), 4);
+        for (name, is_dir) in [("dir-link", true), ("file-link", false)] {
+            assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
+            assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
+        }
     }
 
     #[tokio::test]
@@ -1750,7 +1868,8 @@ mod tests {
     #[tokio::test]
     async fn test_localfs_grep_node_limit_collects_trailing_context() {
         let (dir, fs) = localfs();
-        write_file(dir.path(), "a.txt", "hit\none\ntwo\nhit\nthree\n");
+        let content = "hit\none\ntwo\nhit\n中文\n";
+        write_file(dir.path(), "a.txt", content);
 
         let result = fs
             .grep(
@@ -1767,6 +1886,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(result.count, 1);
+        assert_eq!(result.matches[0].size, content.len() as u64);
         assert_eq!(
             result.matches[0]
                 .after_context
@@ -2013,6 +2133,7 @@ mod tests {
 
         assert_eq!(out.count, 2);
         assert_eq!(out.matches.len(), 2);
+        assert!(out.matches.iter().all(|matched| matched.size == 4));
     }
 
     #[test]

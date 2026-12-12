@@ -328,7 +328,11 @@ class CodexAsyncCompletionsAdapter:
     async def create(self, **kwargs) -> Any:
         if kwargs.get("stream"):
             raise NotImplementedError("Streaming is not supported for openai-codex.")
-        response = await asyncio.to_thread(self._sync_adapter._create_response, **kwargs)
+        from openviking.service.task_tracker_concurrency import run_to_completion
+
+        response = await run_to_completion(
+            lambda: asyncio.to_thread(self._sync_adapter._create_response, **kwargs)
+        )
         return response
 
 

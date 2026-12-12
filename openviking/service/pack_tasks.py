@@ -238,7 +238,7 @@ class PackTasks(DequeueHandlerBase):
         try:
             if task.stage in {"writing", "files_written"}:
                 raise FailedPreconditionError(
-                    "OVPack write was interrupted; submit a fresh overwrite task to retry."
+                    "OVPack write was interrupted; submit a fresh task with restore options to retry."
                 )
             if ctx.role != Role.ROOT and self.resolve_role is not None:
                 current_role = await self.resolve_role(ctx.account_id, ctx.user.user_id)
@@ -253,12 +253,27 @@ class PackTasks(DequeueHandlerBase):
                 store = self.upload_store
                 if store is None:
                     raise NotInitializedError("OVPack upload storage")
-                vfs = self._pack._ensure_initialized()
-                agfs = vfs._async_agfs
-                lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)
-                guard = PathLockGuard(agfs)
+                guard = None
                 try:
-                    await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
+                    vfs = self._pack._ensure_initialized()
+                except NotInitializedError:
+                    if operation != "restore":
+                        raise
+                    vfs = None
+                    logger.warning(
+                        "OVPack restore without VikingFS skips .ovpack-write lock; "
+                        "serialize account restores and pause identity writers "
+                        "task_id=%s account_id=%s",
+                        task_id,
+                        ctx.account_id,
+                    )
+                if vfs is not None:
+                    agfs = vfs._async_agfs
+                    lock_path = vfs._uri_to_path("viking://temp/.ovpack-write", ctx=ctx)
+                    guard = PathLockGuard(agfs)
+                try:
+                    if guard is not None:
+                        await guard.acquire(lambda: agfs.pathlock_acquire_exact(lock_path))
                     if "manifest_temp_file_id" in args:
                         manifest_id = args.pop("manifest_temp_file_id")
                         part_ids = list(args.pop("part_temp_file_ids"))
@@ -296,7 +311,8 @@ class PackTasks(DequeueHandlerBase):
                         finally:
                             await source.cleanup()
                 finally:
-                    await guard.close()
+                    if guard is not None:
+                        await guard.close()
             else:
                 result = await self._archive(task_id, operation, args, ctx)
             await tracker.complete(task_id, result, **owner)

@@ -372,7 +372,8 @@ pub async fn handle_export(
 
 pub async fn handle_backup(
     to: Option<String>,
-    include_vectors: bool,
+    include_vectors: Option<bool>,
+    backup_type: String,
     max_part_size: Option<u64>,
     max_download_mbps: f64,
     wait: bool,
@@ -385,6 +386,7 @@ pub async fn handle_backup(
         &client,
         to.as_deref(),
         include_vectors,
+        &backup_type,
         max_part_size,
         wait,
         ctx.output_format,
@@ -417,6 +419,7 @@ pub async fn handle_import(
 
 pub async fn handle_restore(
     file_path: String,
+    backup_type: Option<String>,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
     wait: bool,
@@ -426,6 +429,7 @@ pub async fn handle_restore(
     commands::pack::restore(
         &client,
         &file_path,
+        backup_type.as_deref(),
         on_conflict.as_deref(),
         vector_mode.as_deref(),
         wait,
