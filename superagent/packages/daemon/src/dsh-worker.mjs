@@ -100,9 +100,8 @@ export function dshWorkerReader() {
   };
 }
 
-// One `session.event` from the lease, read the way the per-turn channel read
-// it: a later assistant message replaces the turn's text, each one's usage is
-// a step, and `turn/end` carries the reason.
+// One `session.event` from the lease: a later assistant message replaces the
+// turn's text, each one's usage is a step, and `turn/end` carries the reason.
 function readTurnEvent(reader, params, turn) {
   const { type, data = {} } = params?.event ?? {};
   if (type === 'assistant/message') {

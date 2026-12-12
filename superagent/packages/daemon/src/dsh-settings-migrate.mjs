@@ -4,23 +4,17 @@
 // One-time model-route migration from the 0.2.x host profile (`sdk`) to the
 // native one (`sdk-preset`).
 //
-// DSH stores model configuration per profile. The daemon used to boot
-// `--profile sdk`; the native composition boots `--profile sdk-preset`, whose
-// document starts empty. Without moving the routes, every instance loses its
-// model after the upgrade, so the migration runs once after the handshake and
-// before the first lease.
-//
-// It never edits files. The legacy document is read (and left byte-identical as
-// the rollback source); the new document is written through DSH's own settings
-// service, `superagent/settings/mutate`, which owns the file and its revision.
-// `.credentials.yaml` is home-level, shared by both profiles, so key references
-// keep working and are not copied.
+// The native profile starts empty, so without moving the routes every instance
+// loses its model after the upgrade. The legacy document is only read and stays
+// byte-identical as the rollback source; the new one is written through DSH's
+// settings service, which owns the file and its revision. Credentials are
+// home-level and shared, so key references keep working.
 
 import fs from 'node:fs';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
 
-export const DSH_SETTINGS_NS = 'llm-pi-ai';
+const DSH_SETTINGS_NS = 'llm-pi-ai';
 // R6's command; the daemon only names it in a hint or an error.
 export const DSH_SETTINGS_MIGRATE_COMMAND = 'ovsa dsh model migrate';
 
@@ -37,7 +31,7 @@ export class DshSettingsError extends Error {
  * The routes a legacy document defines, without touching it.
  * @param options.dataDir - the instance data directory.
  * @param options.profile - which profile's document to read; defaults to the legacy one.
- * @returns `{ path, exists, providers, routes }`; `providers` is null when the
+ * @returns `{ path, exists, providers, routes }`, with `providers` null when the
  *   document has no `llm-pi-ai` entry.
  */
 export function readDshRoutes({ dataDir, dshHomeMode = 'isolated', homeDir, profile = DSH_LEGACY_PROFILE } = {}) {
@@ -60,13 +54,11 @@ export function readDshRoutes({ dataDir, dshHomeMode = 'isolated', homeDir, prof
 /**
  * Migrate legacy routes into the active profile through the settings service.
  * Idempotent: a profile that already has any route is left alone.
- *
  * @param options.client - a running `DshSessionClient` (the handshake is done).
  * @param options.config - `{ dataDir, dshHomeMode, homeDir, instanceId }`.
  * @param options.logger - optional; receives one structured line.
- * @returns `{ status, routes, wrote, missing }` where status is one of
- *   `shared` (user home, only a hint), `absent` (nothing to migrate),
- *   `current` (already routed), `migrated`, or `failed` (verification refused).
+ * @returns `{ status, routes, wrote, missing }`; `status` is `shared`, `absent`,
+ *   `current` or `migrated`.
  */
 export async function migrateDshSettings({ client, config, logger = null }) {
   const mode = config?.dshHomeMode;
@@ -107,8 +99,8 @@ async function describeRoutes(client) {
   return descriptor;
 }
 
-// A settings document is versioned: a concurrent writer (the model CLI, setup)
-// moves the revision between describe and mutate. One retry re-reads it.
+// A concurrent writer moves the revision between describe and mutate; one retry
+// re-reads it.
 async function mutateWithRetry(client, ops, revision) {
   for (let attempt = 0; ; attempt += 1) {
     try {
@@ -153,15 +145,12 @@ function migrationRefused(routes, reason) {
   );
 }
 
-// ---------------------------------------------------------------------------
 // The patch document reader.
 //
-// The settings service writes YAML: a top-level array of loader patch entries.
-// This daemon ships no YAML dependency, so the subset DSH emits is read here:
-// block mappings and sequences, plain/quoted scalars, `null`, booleans, numbers
-// and empty flow collections. Anything else (anchors, tags, multi-line or
-// non-empty flow collections) is refused with its line, which the caller turns
-// into "run the repair command" instead of a half-migrated profile.
+// The settings service writes YAML and this daemon ships no YAML dependency.
+// Only the subset DSH emits is read: block maps and sequences, scalars, and
+// empty flow collections. Anything else is refused with its line, so the caller
+// points at the repair command instead of a half-migrated profile.
 
 /**
  * Parse a DSH patch document: JSON is a YAML subset, so it is tried first.

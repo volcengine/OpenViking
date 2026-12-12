@@ -15,8 +15,8 @@
 // mount at start-up, and initialize would drag in a provider round-trip that a
 // configuration command must not depend on.
 
-import fs from 'node:fs';
 import path from 'node:path';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { DshBridgeFramer } from './dsh-bridge/framer.mjs';
 import { spawn, spawnDetached } from './platform/index.mjs';
 import { terminateProcessTree } from './process-utils.mjs';
@@ -80,10 +80,7 @@ export function writeControlPatch({ dataDir, policy = '', bridgePath = DSH_BRIDG
   const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
   const patch = buildDshPatch({ policy, bridgePath, mcp: null });
   const patchPath = path.join(run, CONTROL_PATCH_FILE);
-  const temporary = `${patchPath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(patch, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  fs.chmodSync(temporary, 0o600);
-  fs.renameSync(temporary, patchPath);
+  writeFileAtomic(patchPath, `${JSON.stringify(patch, null, 2)}\n`);
   return patchPath;
 }
 

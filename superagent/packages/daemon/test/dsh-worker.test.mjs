@@ -42,7 +42,7 @@ test('headless failure and missing terminal reason never count as successful wor
   assert.ok(reader.incompleteError);
 });
 
-test('the legacy patch carries no role composition (G4: roles live in the overlay)', () => {
+test('the probe patch carries no role composition (G4: roles live in the overlay)', () => {
   const patch = buildDshPatch();
   assert.equal(patch.some(row => row.id === 'tool-fs'), false);
   assert.equal(patch.some(row => row.id === 'tool-subagent'), false);

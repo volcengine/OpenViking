@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
@@ -300,13 +301,13 @@ export function dshCommand({ bin = 'dsh', profile = DSH_PROFILE, patchPath }) {
 // policy or action authority token from becoming editable shell/YAML syntax.
 //
 // The patch deliberately carries no `llm-pi-ai` entry: model routes live in
-// `<DSH_HOME>/profiles/sdk/cordis.patch.yml`, which DSH's own settings service
+// `<DSH_HOME>/profiles/<profile>/cordis.patch.yml`, which DSH's own settings service
 // writes (design §1). A provider section here would make `superagent/settings/mutate`
 // answer "overridden by a home patch or command-line overlay", so the CLI would
 // be editing a document nothing reads.
 export function buildDshPatch({
   policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
-  skillDirs = [], includeDefaultSkillRoots = true, role = 'router', surface = 'sdk',
+  skillDirs = [], includeDefaultSkillRoots = true,
 } = {}) {
   const insert = [];
   const patch = [];
@@ -345,15 +346,11 @@ export function buildDshPatch({
 export function writeDshPatch({
   dataDir, policy = '', bridgePath = DSH_BRIDGE_PATH, mcp = null,
   skillDirs = [], includeDefaultSkillRoots = true,
-  dshHomeMode = 'isolated', homeDir, role = 'router', runDir,
+  dshHomeMode = 'isolated', homeDir, runDir,
 } = {}) {
   const { run } = prepareDshEnvironment(dataDir, { dshHomeMode, homeDir });
-  const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots, role });
+  const patch = buildDshPatch({ policy, bridgePath, mcp, skillDirs, includeDefaultSkillRoots });
   const patchPath = path.join(runDir ? preparePrivateDirectory(runDir) : run, 'patch.yml');
-  const temporary = `${patchPath}.${process.pid}.tmp`;
-  const content = `${JSON.stringify(patch, null, 2)}\n`;
-  fs.writeFileSync(temporary, content, { encoding: 'utf8', mode: 0o600 });
-  fs.chmodSync(temporary, 0o600);
-  fs.renameSync(temporary, patchPath);
+  writeFileAtomic(patchPath, `${JSON.stringify(patch, null, 2)}\n`);
   return patchPath;
 }

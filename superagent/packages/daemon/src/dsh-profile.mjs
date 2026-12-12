@@ -3,26 +3,17 @@
 
 // The OVSA overlay for DSH's native `sdk-preset` profile (SPEC §5.4).
 //
-// DSH composes one process from bundles: `dsh-base` → `dsh-sdk-app` →
-// `dsh-sdk-preset`, then applies this overlay. The profile already disables
-// every host-plane row a preset declares, so the overlay only does what a
-// launch patch may do: turn off the rows OVSA cannot use, change the registry
-// default, and insert OVSA's two role declarations plus its two plugins.
-//
-// This module is the single source of that overlay. Roles are declarative
-// `@deepseek-ai/dsh-agent-preset` rows, so no code registers a preset and no
-// runtime allowlist narrows a tool surface (SPEC §2). The tool surface itself
-// is a contract (SPEC §5.5) pinned by `test/dsh-tool-surface.test.mjs`.
+// DSH composes bundles into one process, then applies this overlay: turn off
+// the host rows OVSA cannot use, change the registry default, and insert the
+// two role declarations and two plugins. Roles are declarative preset rows, so
+// no code registers a preset and no allowlist narrows a tool surface (SPEC §2).
 
-import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { writeFileAtomic } from './atomic-write.mjs';
 import { codingShell } from './platform/index.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
-import { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET, isRouterWorkTool } from './router-tool-budget.mjs';
-
-/** The one DSH profile this release drives (SPEC §5.8). */
-export const DSH_PROFILE = 'sdk-preset';
+import { ROUTER_SHELL_LIMIT_S } from './router-tool-budget.mjs';
 
 /** Preset ids are frozen: session logs record them, and resume mounts the recorded id. */
 export const DSH_PRESET_IDS = Object.freeze({ router: 'ovsa-router', worker: 'ovsa-worker' });
@@ -34,7 +25,7 @@ export const DSH_DEFAULT_PRESET_ID = DSH_PRESET_IDS.worker;
 export const DSH_OVERLAY_FILENAME = 'ovsa-overlay.json';
 
 /** Loader row ids the daemon and the plugin address by name. */
-export const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
+const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
 export const DSH_SESSIONS_ROW_ID = 'ovsa-sessions';
 
 /** The DSH service the sessions plugin provides and the bridge resolves (SPEC §5.2). */
@@ -44,8 +35,8 @@ export const DSH_SESSION_SERVICE = 'ovsaSessions';
 export const DSH_MODULES_SERVICE = 'ovsaDshModules';
 
 /** Files DSH loads as rows. Both live beside this module, not in a published install. */
-export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-export const DSH_SESSIONS_PATH = fileURLToPath(new URL('./dsh-plugin/index.mjs', import.meta.url));
+const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
+const DSH_SESSIONS_PATH = fileURLToPath(new URL('./dsh-plugin/index.mjs', import.meta.url));
 
 /** Host rows the OVSA overlay turns off, in patch order (SPEC §5.4 items 1–2). */
 export const DSH_DISABLED_HOST_ROWS = Object.freeze(['sdk-jsonrpc-server', 'hmr', 'schedule']);
@@ -53,14 +44,12 @@ export const DSH_DISABLED_HOST_ROWS = Object.freeze(['sdk-jsonrpc-server', 'hmr'
 /** The five preset declarations the sdk-preset profile ships (SPEC §5.4 item 4). */
 export const DSH_OFFICIAL_PRESETS = Object.freeze(['standard', 'chat', 'ptc', 'minimal', 'cordis']);
 
-// Declaration order inside the registry, as in the S6 spike: the roster reads
-// in a stable order and neither role is the other's predecessor.
+// Declaration order inside the registry; neither role is the other's predecessor.
 const PRESET_ORDER = Object.freeze({ router: 90, worker: 91 });
 
 /**
- * The native tools one OVSA agent may see (SPEC §5.5), in the contract's
- * order. Both roles share it; a role differs by prompt and budget, never by
- * surface. `pwsh` is the Windows coding shell, so exactly one shell appears.
+ * The native tools one OVSA agent may see, in contract order (SPEC §5.5).
+ * Both roles share it and exactly one shell appears.
  * @param {string} shell - `codingShell` value; defaults to this platform's.
  * @returns {string[]} tool names as the model sees them.
  */
@@ -76,14 +65,12 @@ export function dshToolSurface(shell = codingShell) {
 /** The tool surface of this platform; the snapshot test compares against it. */
 export const DSH_TOOL_SURFACE = Object.freeze(dshToolSurface());
 
-export { ROUTER_SHELL_LIMIT_S, ROUTER_WORK_TOOL_BUDGET, isRouterWorkTool };
-
 // Mirrors the Pi router's refusal (pi-mcp-extension.mjs): the router's own
 // shell may not sleep or wait, because waiting is what a task is for.
 const ROUTER_SLEEP = /(^|[\s;&|(`])(?:sleep|Start-Sleep|Wait-(?:Event|Process|Job|Debugger))\b/i;
 
 /**
- * Why a router's own shell call is refused, if it is.
+ * The model-facing reason a router's shell call is refused, if it is.
  * @param {unknown} command - the tool call's `command` argument.
  * @returns {string|undefined} the model-facing reason, or undefined to allow.
  */
@@ -97,8 +84,7 @@ function row(id, config) {
 }
 
 /**
- * One role's declarative preset: the plugin rows it mounts, in composition
- * order. Both roles name the same rows; only the sandbox timeout differs.
+ * One role's declarative preset: the plugin rows it mounts, in order.
  * @param {'router'|'worker'} role - the OVSA role.
  * @returns {{id: string, name: string, plugins: object[]}} the preset definition.
  */
@@ -152,12 +138,11 @@ export function rolePreset(role) {
 }
 
 /**
- * The registry row that declares one role. The preset id is the row's
- * `config.id`; the `preset-` prefix is the loader entry id.
+ * The registry row that declares one role; `preset-` prefixes the loader id.
  * @param {'router'|'worker'} role - the OVSA role.
  * @returns the `insert` row.
  */
-export function presetDeclaration(role) {
+function presetDeclaration(role) {
   const { id, plugins } = rolePreset(role);
   return {
     id: `preset-${id}`,
@@ -167,8 +152,8 @@ export function presetDeclaration(role) {
 }
 
 /**
- * The whole overlay, deterministic: the same inputs always produce the same
- * document, so a snapshot test can compare it byte for byte (SPEC §5.4).
+ * The whole overlay, deterministic so a snapshot test can compare it byte for
+ * byte (SPEC §5.4).
  * @param {object} [options]
  * @param {string} [options.bridgePath] - bridge module the row loads.
  * @param {string} [options.sessionsPath] - OVSA sessions plugin the row loads.
@@ -204,7 +189,7 @@ export function buildDshOverlay({
 }
 
 /**
- * `<dataDir>/dsh/run/ovsa-overlay.json` — the launch patch's path.
+ * `<dataDir>/dsh/run/ovsa-overlay.json`, the launch patch's path.
  * @param {object} options
  * @param {string} options.dataDir - the instance data directory.
  * @returns {string} the absolute path, whether or not it exists yet.
@@ -223,38 +208,6 @@ export function writeDshOverlay({ dataDir, ...overrides } = {}) {
   const patchPath = dshOverlayPath({ dataDir });
   const run = preparePrivateDirectory(path.dirname(patchPath));
   const file = path.join(run, DSH_OVERLAY_FILENAME);
-  const temporary = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(buildDshOverlay(overrides), null, 2)}\n`, {
-    encoding: 'utf8', mode: 0o600,
-  });
-  fs.chmodSync(temporary, 0o600);
-  fs.renameSync(temporary, file);
+  writeFileAtomic(file, `${JSON.stringify(buildDshOverlay(overrides), null, 2)}\n`);
   return file;
-}
-
-// ── The pre-switch private patch ───────────────────────────────────────────
-//
-// `dsh-runtime.mjs` still builds the old `--profile sdk` patch until the
-// the old host. G4 deleted it together with the private protocol.
-// both. Nothing new may import it.
-
-// SDK sessions use the profile's flat composition, not Desktop's agentPreset
-// selector. Adapt the role split in deepseek-ai/dsh-superagent-prototype's
-// cordis.patch.yml to SDK rows. Keep OVSA's policy and task authority in charge.
-export function dshRolePatch(role, surface = 'sdk') {
-  if (!['router', 'worker'].includes(role)) throw new Error(`unknown DSH role: ${role}`);
-  const disabled = [
-    'tool-ask-user', 'schedule', 'tool-schedule', 'tool-plugin-manager',
-    'session-title-llm', 'present', 'tool-subagent-fork', 'plan-mode', 'tool-goal', 'tool-workflow',
-  ];
-  if (role === 'router') disabled.push('tool-subagent', 'tool-subagent-control', 'tool-web', 'tool-fs-search', 'tool-todo');
-  return [
-    ...disabled.filter(id => surface !== 'headless' || !['tool-ask-user', 'schedule', 'tool-schedule', 'present'].includes(id))
-      .map(id => ({ id, disabled: true })),
-    { id: 'bash-sandbox', config: { timeoutMs: 5000, maxTimeoutMs: 5000 } },
-    { id: 'pwsh-sandbox', config: { timeoutMs: 5000, maxTimeoutMs: 5000 } },
-    { id: 'tool-jobs', config: { waitTimeoutMs: 5000, maxWaitTimeoutMs: 5000 } },
-    { id: 'tool-fs', config: { write: role === 'worker', edit: role === 'worker' } },
-    { id: 'tool-result-pruner', config: { thresholdChars: 8192, headChars: 4096, tailChars: 1024 } },
-  ];
 }
