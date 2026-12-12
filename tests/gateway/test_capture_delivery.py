@@ -309,3 +309,45 @@ async def test_request_record_says_what_the_turn_saved(running_gateway, fails):
         assert record["capture_status"] == "active" and record["capture_messages"] == 2
         assert record["openviking_session"].startswith("gateway-")
         assert "Remember this" in str(writes)
+
+
+async def test_anthropic_reply_cut_at_max_tokens_saves_the_turn(running_gateway):
+    app, client, _, issued, _, writes = running_gateway
+
+    async def backend(request):
+        if request.path.endswith("/messages"):
+            return web.json_response(
+                {
+                    "id": "msg-1",
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {"type": "thinking", "thinking": "long reasoning", "signature": "sig"}
+                    ],
+                    "stop_reason": "max_tokens",
+                    "usage": {"input_tokens": 5, "output_tokens": 1024},
+                }
+            )
+
+    app.state.test_backend["handler"] = backend
+    response = await client.post(
+        "/v1/messages",
+        headers={"Authorization": "Bearer " + issued["key"], "X-OpenViking-Session": "cut"},
+        json={
+            "model": "model",
+            "max_tokens": 1024,
+            "messages": [{"role": "user", "content": "Keep thinking"}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    for _ in range(100):
+        logs = await app.state.management.logs("tenant")
+        if logs:
+            break
+        await asyncio.sleep(0.01)
+    [record] = logs
+    # A reply cut at the output limit still ends the turn, as a chat "length" reply does.
+    # The thinking-only reply adds no text, so the turn's user message is what is saved.
+    assert (record["capture_status"], record["capture_reason"]) == ("active", "")
+    assert record["capture_messages"] == 1
+    assert "Keep thinking" in str(writes)
