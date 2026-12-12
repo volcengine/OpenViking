@@ -4,9 +4,12 @@
 // The one settings surface (SPEC §10 D7). DSH's `llm-pi-ai` document is the
 // only source of truth, and only DSH's settings service may write it: the
 // daemon endpoint, the short-lived control process and the 0.2.x migration all
-// send the same bridge calls, so their method names and namespace live here.
+// send the same bridge calls, so their method names and namespace come from
+// dsh-contract.mjs.
 
-export const DSH_SETTINGS_NS = 'llm-pi-ai';
+import { DSH_SETTINGS_NS, DSH_SETTINGS_OPERATIONS } from './dsh-contract.mjs';
+
+export { DSH_SETTINGS_NS };
 
 /** A settings operation refused by DSH, or a caller's malformed request. */
 export class DshSettingsFailure extends Error {
@@ -22,15 +25,15 @@ export class DshSettingsFailure extends Error {
 // One bridge request per operation. A caller supplies only what varies — the
 // operations, a credential, a namespace — and never spells the method itself.
 const CALLS = Object.freeze({
-  hello: ['superagent/hello', () => ({})],
-  describe: ['superagent/settings/describe', ({ ns = DSH_SETTINGS_NS } = {}) => ({ ns })],
-  mutate: ['superagent/settings/mutate', ({ ns = DSH_SETTINGS_NS, ops, expectedRevision } = {}) => ({
+  hello: [DSH_SETTINGS_OPERATIONS.hello.bridge, () => ({})],
+  describe: [DSH_SETTINGS_OPERATIONS.describe.bridge, ({ ns = DSH_SETTINGS_NS } = {}) => ({ ns })],
+  mutate: [DSH_SETTINGS_OPERATIONS.mutate.bridge, ({ ns = DSH_SETTINGS_NS, ops, expectedRevision } = {}) => ({
     ns, ops,
     ...(Number.isSafeInteger(expectedRevision) ? { expectedRevision } : {}),
   })],
-  credentialsSet: ['superagent/credentials/set', ({ ref, value }) => ({ ref, value })],
-  credentialsUnset: ['superagent/credentials/unset', ({ ref }) => ({ ref })],
-  models: ['superagent/llm/models', () => ({})],
+  credentialsSet: [DSH_SETTINGS_OPERATIONS.credentialsSet.bridge, ({ ref, value }) => ({ ref, value })],
+  credentialsUnset: [DSH_SETTINGS_OPERATIONS.credentialsUnset.bridge, ({ ref }) => ({ ref })],
+  models: [DSH_SETTINGS_OPERATIONS.models.bridge, () => ({})],
 });
 
 /** The `{ method, params }` of one settings operation; an unknown name is a caller bug. */

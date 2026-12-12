@@ -9,14 +9,12 @@ import { randomUUID } from 'node:crypto';
 import { dshInvocation } from '../../../managed-dsh.cjs';
 import { spawn, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
+import { DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS } from './dsh-contract.mjs';
 import {
   DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_RELEASE_METHOD,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from './dsh-runtime.mjs';
 
-// The SDK frame limit (SPEC §5.1): a transcript may be large, but a partially
-// read line is still bounded locally.
-const DSH_MAX_FRAME_BYTES = 16_000_000;
 // Sealed sessions that may stay resident before the process is recycled (D3).
 const DSH_RECYCLE_SEALED_SESSIONS = 64;
 const TERMINATE_GRACE_MS = 2_000;
@@ -160,7 +158,7 @@ export class DshSessionClient {
       label: 'dsh',
       logger: this.logger,
       idPrefix: 'dsh',
-      maxFrameBytes: DSH_MAX_FRAME_BYTES,
+      maxFrameBytes: DSH_FRAME_LIMIT_BYTES,
       defaultTimeoutMs: this.timeouts.controlTimeoutMs,
       onMessage: frame => this._dispatch(frame),
       onOverflow: error => this._lost(new DshConnectionLostError(error.message)),
@@ -173,9 +171,9 @@ export class DshSessionClient {
   }
 
   async _handshake() {
-    const hello = await this._call('superagent/hello', {}, this.timeouts.startTimeoutMs);
+    const hello = await this._call(DSH_METHODS.hello, {}, this.timeouts.startTimeoutMs);
     if (!bridgeHelloSupports(hello, this.helloMethods)) throw new Error(this.helloMismatch);
-    if (this.initialize) await this._call('initialize', { approvalRequests: true, ...this.handshake }, this.timeouts.startTimeoutMs);
+    if (this.initialize) await this._call(DSH_METHODS.initialize, { approvalRequests: true, ...this.handshake }, this.timeouts.startTimeoutMs);
     this.serverInfo = hello;
     return hello;
   }
@@ -219,7 +217,7 @@ export class DshSessionClient {
   _dispatch(frame) {
     if (frame.id !== undefined && frame.method) {
       // Unattended: a permission prompt is a decline, every other request refused.
-      const reply = frame.method === 'approval/request'
+      const reply = frame.method === DSH_NOTIFICATIONS.approvalRequest
         ? { result: { outcome: 'rejected' } }
         : { error: { code: -32601, message: 'Unsupported unattended request' } };
       try { this.peer?.respond(frame.id, reply); } catch {}
@@ -228,7 +226,7 @@ export class DshSessionClient {
     }
     if (typeof frame.method !== 'string') return;
     const params = frame.params ?? {};
-    const sessionId = frame.method === 'subagent.started' || frame.method === 'subagent.finished'
+    const sessionId = frame.method === DSH_NOTIFICATIONS.subagentStarted || frame.method === DSH_NOTIFICATIONS.subagentFinished
       ? params.parentSessionId
       : params.sessionId;
     const lease = typeof sessionId === 'string' ? this.leases.get(sessionId) : undefined;
@@ -280,7 +278,7 @@ export class DshSessionClient {
       this.state = 'stopping';
       this.expectedExit = true;
       if (this.peer && child) {
-        await this._call('shutdown', {}, graceMs).catch(() => {});
+        await this._call(DSH_METHODS.shutdown, {}, graceMs).catch(() => {});
         if (!await this._waitForExit(graceMs)) {
           terminateProcessTree(child, 'SIGTERM');
           if (!await this._waitForExit(TERMINATE_GRACE_MS)) {
@@ -345,9 +343,9 @@ class SessionLease {
   async open() {
     this._assertNew('open');
     return this._begin(async () => {
-      await this.client._call('ovsa/session/bind', { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
+      await this.client._call(DSH_METHODS.bind, { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
       const result = await this.client._call(
-        'session/working-directory/get', { sessionId: this._sessionId }, this.client.timeouts.startTimeoutMs,
+        DSH_METHODS.workingDirectoryGet, { sessionId: this._sessionId }, this.client.timeouts.startTimeoutMs,
       );
       return { sessionId: this._sessionId, cwd: result?.cwd ?? this.spec.cwd };
     });
@@ -359,8 +357,8 @@ class SessionLease {
     if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('dsh resume requires a non-empty sessionId');
     this.client._rekey(this, sessionId);
     return this._begin(async () => {
-      await this.client._call('ovsa/session/bind', { sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
-      await this.client._call('session/resume', {
+      await this.client._call(DSH_METHODS.bind, { sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
+      await this.client._call(DSH_METHODS.resume, {
         sessionId, ...(permissionMode === undefined ? {} : { permissionMode }),
       }, this.client.timeouts.startTimeoutMs);
       return { sessionId };

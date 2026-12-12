@@ -3,7 +3,7 @@
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import { DSH_MODULES_SERVICE } from './dsh-profile.mjs';
+import { DSH_BRIDGE_ID, DSH_MODULES_SERVICE } from './dsh-contract.mjs';
 import { wireDshBridge } from './dsh-bridge/protocol.mjs';
 import { importableModuleUrl } from './dsh-bridge/specifier.mjs';
 
@@ -12,7 +12,6 @@ const { realpathSync } = fs;
 // This module is loaded by DSH, not by OpenViking SuperAgent. Dependencies supplied by the SDK
 // server are loaded through DSH's own resolver; OpenViking SuperAgent's node_modules must not be
 // a runtime dependency of the published DSH installation.
-const BRIDGE_ID = 'superagent-dsh-bridge';
 
 /**
  * The service through which the sessions plugin receives the DSH packages it
@@ -38,7 +37,7 @@ function dshRequireAnchor() {
     const dshRequire = createRequire(entry);
     return createRequire(dshRequire.resolve('@deepseek-ai/dsh-sdk-app/package.json'));
   } catch (error) {
-    throw new Error(`${BRIDGE_ID} could not locate DSH's SDK bundle: ${error.message}`);
+    throw new Error(`${DSH_BRIDGE_ID} could not locate DSH's SDK bundle: ${error.message}`);
   }
 }
 
@@ -65,7 +64,7 @@ export async function loadDshBridgeDependencies({ loader, serverPath = '@deepsee
   }
   const [stock, llm] = modules;
   if (typeof stock?.apply !== 'function' || typeof llm?.createUserMessage !== 'function') {
-    throw new Error(`${BRIDGE_ID} could not load the DSH SDK server and message API`);
+    throw new Error(`${DSH_BRIDGE_ID} could not load the DSH SDK server and message API`);
   }
   // The sessions plugin decorates one agent with a per-session MCP closure and
   // per-session skills. Both factories belong to DSH packages, so the bridge
@@ -76,7 +75,7 @@ export async function loadDshBridgeDependencies({ loader, serverPath = '@deepsee
     import(importableModuleUrl(bundleRequire.resolve('@deepseek-ai/dsh-skill-filesystem'))),
   ]);
   if (typeof mcpClient?.createMcpToolDefinition !== 'function' || typeof skillFilesystem?.apply !== 'function') {
-    throw new Error(`${BRIDGE_ID} could not load the DSH MCP and skill plugins`);
+    throw new Error(`${DSH_BRIDGE_ID} could not load the DSH MCP and skill plugins`);
   }
   return {
     stock, createUserMessage: llm.createUserMessage,
@@ -88,7 +87,7 @@ export async function loadDshBridgeDependencies({ loader, serverPath = '@deepsee
 // imports in this module's context, while the stock server still runs in the
 // application's SDK context. This works both for source and npm DSH installs.
 const dependencies = await loadDshBridgeDependencies();
-export const name = BRIDGE_ID;
+export const name = DSH_BRIDGE_ID;
 export const inject = dependencies.stock.inject;
 export const Config = dependencies.stock.Config;
 

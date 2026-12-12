@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { DSH_SESSION_SERVICE } from '../dsh-profile.mjs';
-import { DSH_SETTINGS_NS } from '../dsh-settings.mjs';
+import {
+  DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_METHODS, DSH_NOT_READY_CODE, DSH_SESSION_SERVICE,
+  DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+} from '../dsh-contract.mjs';
 
-export const BRIDGE_ID = 'superagent-dsh-bridge';
-export const BRIDGE_VERSION = 2;
+export const BRIDGE_ID = DSH_BRIDGE_ID;
+export const BRIDGE_VERSION = DSH_BRIDGE_VERSION;
 
 // One provider query may hit the network, so one hung route must not hold the list.
 const MODELS_ROUTE_TIMEOUT_MS = 10_000;
@@ -17,7 +19,7 @@ const MODEL_INFO_TIMEOUT_MS = 10_000;
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // JSON-RPC -32002: the service is not mounted yet; callers retry this code only.
-export const NOT_READY_CODE = -32002;
+export const NOT_READY_CODE = DSH_NOT_READY_CODE;
 
 export class DshBridgeError extends Error {
   constructor(code, message, data = undefined) {
@@ -38,7 +40,7 @@ function notReady(service) {
 // DSH reports settings failures either as plain `Error`s whose only signal is
 // the message, or as `SettingsConflictError` with a string code. Both fold into
 // one closed code surface so callers route on `data.code` (design §4.2.1).
-const SETTINGS_METHOD_PREFIX = 'superagent/settings/';
+const SETTINGS_METHOD_PREFIX = DSH_SETTINGS_METHOD_PREFIX;
 
 const SETTINGS_MESSAGE_CODES = Object.freeze([
   [/overridden by a home patch/i, 'SETTINGS_OVERRIDDEN'],
@@ -190,24 +192,24 @@ export function createBridgeHandlers({
 }) {
   const handlers = {
     // The sessions plugin owns the bind table; the bridge only carries the request.
-    'ovsa/session/bind'(params) {
+    [DSH_METHODS.bind](params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
       if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
       return sessions.bind(params);
     },
     // A reused session keeps its MCP closure; the token moves per turn.
-    'ovsa/session/authority'(params) {
+    [DSH_METHODS.authority](params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
       if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
       return sessions.setAuthority(params);
     },
-    'ovsa/session/release'(params) {
+    [DSH_METHODS.release](params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
       const sessionId = text(params.sessionId);
       if (!sessionId) throw invalid('sessionId must be a non-empty string');
       return sessions.release(sessionId);
     },
-    'session/steer'(params) {
+    [DSH_METHODS.steer](params) {
       const agent = sessionAgent(agents, params.sessionId);
       if (!Array.isArray(params.contentBlocks) || params.contentBlocks.length === 0) {
         throw invalid('session/steer requires a non-empty contentBlocks array');
@@ -219,7 +221,7 @@ export function createBridgeHandlers({
       agent.steer(message);
       return { messageId: message.id };
     },
-    'session/cancel'(params) {
+    [DSH_METHODS.cancel](params) {
       const agent = sessionAgent(agents, params.sessionId);
       if (params.keepInbox !== undefined && typeof params.keepInbox !== 'boolean') {
         throw invalid('session/cancel keepInbox must be a boolean');
@@ -229,7 +231,7 @@ export function createBridgeHandlers({
       agent.cancel({ kind: 'user' }, { keepInbox: params.keepInbox ?? false });
       return { cancelled };
     },
-    async 'superagent/llm/models'() {
+    async [DSH_METHODS.models]() {
       const llm = requireService(ctx, 'llm');
       const settings = ctx?.get?.('settings') ?? null;
       const credentials = ctx?.get?.('credentials') ?? null;
@@ -262,7 +264,7 @@ export function createBridgeHandlers({
         })),
       };
     },
-    async 'superagent/llm/model/info'(params) {
+    async [DSH_METHODS.modelInfo](params) {
       const { provider, model } = route(params);
       const llm = requireService(ctx, 'llm');
       // Bounded locally so a hung adapter fails this request, not the caller.
@@ -270,7 +272,7 @@ export function createBridgeHandlers({
         llm.resolveModelInfo(provider, model), modelInfoTimeoutMs, `resolveModelInfo(${provider}/${model})`,
       );
     },
-    async 'superagent/session/model/select'(params) {
+    async [DSH_METHODS.modelSelect](params) {
       const agent = rootSessionAgent(agents, params.sessionId);
       const { provider, model } = route(params);
       const effort = params.reasoningEffort;
@@ -287,13 +289,13 @@ export function createBridgeHandlers({
       agent.model.select(selection);
       return { provider, model, reasoningEffort: effort ?? null };
     },
-    'superagent/settings/describe'(params) {
+    [DSH_METHODS.settingsDescribe](params) {
       const ns = settingsNamespace(params);
       const settings = requireService(ctx, 'settings');
       const descriptor = settings.describe({ redactSecrets: true }).find(row => row.ns === ns);
       return { ns, descriptor: descriptor ?? null };
     },
-    async 'superagent/settings/mutate'(params) {
+    async [DSH_METHODS.settingsMutate](params) {
       const ns = settingsNamespace(params);
       if (!Array.isArray(params.ops) || params.ops.length === 0) {
         throw invalid('ops must be a non-empty array');
@@ -302,7 +304,7 @@ export function createBridgeHandlers({
       await settings.mutate(ns, params.ops, params.expectedRevision);
       return { ok: true };
     },
-    async 'superagent/credentials/set'(params) {
+    async [DSH_METHODS.credentialsSet](params) {
       const ref = text(params.ref);
       if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
       if (typeof params.value !== 'string' || params.value.length === 0) {
@@ -313,7 +315,7 @@ export function createBridgeHandlers({
       await credentials.set(ref, params.value);
       return { ok: true };
     },
-    async 'superagent/credentials/unset'(params) {
+    async [DSH_METHODS.credentialsUnset](params) {
       const ref = text(params.ref);
       if (!CREDENTIAL_REF.test(ref)) throw invalid('ref must be a POSIX shell identifier');
       const credentials = requireService(ctx, 'credentials');
@@ -323,10 +325,10 @@ export function createBridgeHandlers({
   };
 
   // Installed last so the advertised method list is the handlers themselves.
-  handlers['superagent/hello'] = () => ({
+  handlers[DSH_METHODS.hello] = () => ({
     bridge: BRIDGE_ID,
     version: BRIDGE_VERSION,
-    methods: Object.keys(handlers).filter(name => name !== 'superagent/hello'),
+    methods: Object.keys(handlers).filter(name => name !== DSH_METHODS.hello),
   });
   return handlers;
 }

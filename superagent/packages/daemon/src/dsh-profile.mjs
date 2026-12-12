@@ -9,37 +9,27 @@
 // no code registers a preset and no allowlist narrows a tool surface (SPEC §2).
 
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { codingShell } from './platform/index.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
 import { ROUTER_SHELL_LIMIT_S } from './router-tool-budget.mjs';
+import {
+  DSH_BRIDGE_PATH, DSH_DISABLED_HOST_ROWS, DSH_MODULES_SERVICE, DSH_OVERLAY_FILENAME,
+  DSH_SESSION_SERVICE, DSH_SESSIONS_PATH, DSH_SESSIONS_ROW_ID, dshBridgeRow, dshSessionsRow,
+} from './dsh-contract.mjs';
+
+// The row ids, service names, paths and host rows are the DSH contract; they
+// are re-exported here because this module is the overlay's public entry point.
+export {
+  DSH_BRIDGE_PATH, DSH_DISABLED_HOST_ROWS, DSH_MODULES_SERVICE, DSH_OVERLAY_FILENAME,
+  DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID,
+};
 
 /** Preset ids are frozen: session logs record them, and resume mounts the recorded id. */
 export const DSH_PRESET_IDS = Object.freeze({ router: 'ovsa-router', worker: 'ovsa-worker' });
 
 /** New sessions mount this preset; a router session is moved onto its own before its first turn. */
 export const DSH_DEFAULT_PRESET_ID = DSH_PRESET_IDS.worker;
-
-/** The overlay's file name inside `<dataDir>/dsh/run/`. */
-export const DSH_OVERLAY_FILENAME = 'ovsa-overlay.json';
-
-/** Loader row ids the daemon and the plugin address by name. */
-const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
-export const DSH_SESSIONS_ROW_ID = 'ovsa-sessions';
-
-/** The DSH service the sessions plugin provides and the bridge resolves (SPEC §5.2). */
-export const DSH_SESSION_SERVICE = 'ovsaSessions';
-
-/** The service the bridge provides with the DSH module factories the sessions plugin needs. */
-export const DSH_MODULES_SERVICE = 'ovsaDshModules';
-
-/** Files DSH loads as rows. Both live beside this module, not in a published install. */
-const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
-const DSH_SESSIONS_PATH = fileURLToPath(new URL('./dsh-plugin/index.mjs', import.meta.url));
-
-/** Host rows the OVSA overlay turns off, in patch order (SPEC §5.4 items 1–2). */
-export const DSH_DISABLED_HOST_ROWS = Object.freeze(['sdk-jsonrpc-server', 'hmr', 'schedule']);
 
 /** The five preset declarations the sdk-preset profile ships (SPEC §5.4 item 4). */
 export const DSH_OFFICIAL_PRESETS = Object.freeze(['standard', 'chat', 'ptc', 'minimal', 'cordis']);
@@ -149,17 +139,8 @@ export function buildDshOverlay({
       insert: [
         presetDeclaration('router'),
         presetDeclaration('worker'),
-        {
-          id: DSH_BRIDGE_ROW_ID,
-          name: bridgePath,
-          inject: ['sdkAppStartup', 'loader'],
-          config: { maxTokensAsSuccess: true },
-        },
-        {
-          id: DSH_SESSIONS_ROW_ID,
-          name: sessionsPath,
-          inject: ['agentPresets', DSH_MODULES_SERVICE],
-        },
+        dshBridgeRow({ bridgePath }),
+        dshSessionsRow({ sessionsPath }),
       ],
     },
   ];

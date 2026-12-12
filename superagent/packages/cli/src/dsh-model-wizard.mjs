@@ -23,11 +23,12 @@ import {
 import { modelSpecFromDraft, writeModelDraft } from './dsh-model-store.mjs';
 import { probeDsh } from './runtime-probe.mjs';
 import { dshHomePath } from '../../daemon/src/dsh-config.mjs';
+import { DSH_SETTINGS_NS } from '../../daemon/src/dsh-contract.mjs';
 import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The namespace row of DSH's settings document; the settings service is the
 // document's writer, and its global `ns` for the model plugin is this same id.
-export const DSH_MODEL_NAMESPACE = 'llm-pi-ai';
+export const DSH_MODEL_NAMESPACE = DSH_SETTINGS_NS;
 
 // The document paths of one instance's DSH home. The settings document is the
 // active profile's, resolved by the function that owns that mapping

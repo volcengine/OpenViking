@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
+import { DSH_FRAME_LIMIT_BYTES } from '../dsh-contract.mjs';
+
 // A frame is one line ending in LF, exactly as the stock JSON-RPC transport
 // frames it (`drainLines` in @deepseek-ai/dsh-sdk-protocol). `readline` is not
 // usable here: it also splits on U+2028/U+2029, which JSON strings may contain
@@ -14,7 +16,7 @@ const EMPTY = Buffer.alloc(0);
 // daemon would accept would be a request dropped for no shared reason, so the
 // two numbers are one contract. A longer line is dropped up to its newline so
 // one bad peer cannot grow this process without bound.
-export const MAX_FRAME_BYTES = 16_000_000;
+export const MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES;
 const OVERSIZED_PREFIX_CHARS = 512;
 
 // LF-only frame reader over raw bytes. Complete lines are decoded as UTF-8

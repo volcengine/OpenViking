@@ -15,6 +15,7 @@ import { DROID_API_VERSION, DROID_PROTOCOL_VERSION, droidArgs, droidHandshakePro
 import { prepareCopilotHome, prepareDroidHome } from '../../daemon/src/ov-isolation.mjs';
 import { JsonRpcPeer } from '../../daemon/src/runtime/jsonrpc-peer.mjs';
 import { writeControlPatch } from '../../daemon/src/dsh-control.mjs';
+import { DSH_METHODS } from '../../daemon/src/dsh-contract.mjs';
 import {
   DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_VERSION,
   assertDshNodeVersion, bridgeHelloSupports, dshCommand, sanitizeDshEnv, writeDshPatch,
@@ -30,7 +31,7 @@ import {
 // write a credential is still a working setup, and failing it there would report
 // a broken install for a missing write feature.
 const DSH_PROBE_METHODS = Object.freeze([
-  ...DSH_BRIDGE_DAEMON_METHODS, 'superagent/settings/describe',
+  ...DSH_BRIDGE_DAEMON_METHODS, DSH_METHODS.settingsDescribe,
 ]);
 
 // Spawn `bin args`, send `method` (initialize, id 1, unless the protocol names
@@ -43,7 +44,7 @@ const DSH_PROBE_METHODS = Object.freeze([
 // error is reported to `onModels` as `null`, never treated as a failed probe:
 // the routes are DSH's own configuration, and this probe runs keyless.
 function probeInitialize(bin, {
-  args, label, request, method = 'initialize', requestId = 1, maxBytes = 65536,
+  args, label, request, method = DSH_METHODS.initialize, requestId = 1, maxBytes = 65536,
   onAccepted = () => {}, bridge = null, validate = () => '', env, spawnImpl, timeoutMs,
 }) {
   const stage = bridge ? 'handshake' : method;
@@ -94,17 +95,17 @@ function probeInitialize(bin, {
             finish(false, `${label} bridge handshake failed (requires v${DSH_BRIDGE_VERSION})`);
           } else {
             bridge.stage = 'models';
-            child.stdin.write('{"jsonrpc":"2.0","id":4,"method":"superagent/llm/models","params":{}}\n');
+            child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 4, method: DSH_METHODS.models, params: {} })}\n`);
           }
           continue;
         }
         if (bridge && message?.id === 4 && bridge.stage === 'models') {
           bridge.onModels(message.error ? null : message.result);
-          bridge.stage = 'shutdown';
-          child.stdin.write('{"jsonrpc":"2.0","id":3,"method":"shutdown","params":{}}\n');
+          bridge.stage = 'stopping';
+          child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 3, method: DSH_METHODS.shutdown, params: {} })}\n`);
           continue;
         }
-        if (bridge && message?.id === 3 && bridge.stage === 'shutdown') {
+        if (bridge && message?.id === 3 && bridge.stage === 'stopping') {
           finish(Boolean(message.result && !message.error), `${label} shutdown failed`);
           continue;
         }
@@ -119,7 +120,7 @@ function probeInitialize(bin, {
           onAccepted(child);
           if (bridge) {
             bridge.stage = 'hello';
-            child.stdin.write('{"jsonrpc":"2.0","id":2,"method":"superagent/hello","params":{}}\n');
+            child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: DSH_METHODS.hello, params: {} })}\n`);
           } else finish(true);
         }
       }

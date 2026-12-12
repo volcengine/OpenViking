@@ -6,15 +6,18 @@ import { dshInvocation } from '../../../managed-dsh.cjs';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { sanitizeAgentChildEnv } from './process-utils.mjs';
 import { preparePrivateDirectory } from './private-temp.mjs';
 import { getRuntimeDefinition } from './runtime-catalog.mjs';
 import { DSH_HOME_SHARED, dshAgentsHomePath, dshHomePath, dshHostHome } from './dsh-config.mjs';
+import {
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_SESSION_RELEASE_METHOD, DSH_STOCK_SERVER_ROW_ID, dshBridgeRow,
+} from './dsh-contract.mjs';
 
 const RUNTIME = getRuntimeDefinition('dsh');
-export const DSH_BRIDGE_PATH = fileURLToPath(new URL('./dsh-bridge.mjs', import.meta.url));
 // The native SDK composition exists from 0.3.0 on.
 const DSH_SUPPORTED = Object.freeze(['0.3.0-rc.1']);
 // The active profile; every settings document is stored per profile.
@@ -54,21 +57,14 @@ export function dshProfilePatchHash({ dataDir, dshHomeMode = 'isolated', homeDir
 // the catalogue, model selection, settings and credentials; `ovsa/session/*`
 // binds before creation or resume and seals on release. The bridge advertises
 // these by construction, so this list is the handshake, not a version number.
-export const DSH_BRIDGE_ID = 'superagent-dsh-bridge';
-export const DSH_BRIDGE_VERSION = 2;
-export const DSH_SESSION_BIND_METHOD = 'ovsa/session/bind';
-export const DSH_SESSION_AUTHORITY_METHOD = 'ovsa/session/authority';
-export const DSH_SESSION_RELEASE_METHOD = 'ovsa/session/release';
-export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
-  'session/steer', 'session/cancel',
-  'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  DSH_SESSION_BIND_METHOD, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_RELEASE_METHOD,
-]);
-export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
-  ...DSH_BRIDGE_DAEMON_METHODS,
-  'superagent/settings/describe', 'superagent/settings/mutate',
-  'superagent/credentials/set', 'superagent/credentials/unset',
-]);
+// They are re-exported here because this module is the daemon's DSH entry
+// point; the single definitions live in dsh-contract.mjs so the bridge and the
+// sessions plugin can import them without loading daemon code.
+export {
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
+  DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_BIND_METHOD,
+  DSH_SESSION_RELEASE_METHOD,
+};
 
 /** Whether a `superagent/hello` reply carries the bridge and every method. */
 export function bridgeHelloSupports(hello, methods) {
@@ -78,8 +74,6 @@ export function bridgeHelloSupports(hello, methods) {
     && methods.every(method => hello.methods.includes(method));
 }
 
-// JSON-RPC code the bridge answers while a service has not activated yet.
-export const DSH_NOT_READY_CODE = -32002;
 // 100/200/400 then a 400ms floor, bounded by 3s: the window is ~1s.
 const NOT_READY_BACKOFF_MS = Object.freeze([100, 200, 400]);
 const NOT_READY_CEILING_MS = 3_000;
@@ -251,12 +245,8 @@ export function buildDshPatch({
   const insert = [];
   const patch = [];
   if (bridgePath !== null) {
-    patch.push({ id: 'sdk-jsonrpc-server', disabled: true });
-    insert.push({
-      id: 'superagent-dsh-bridge', name: bridgePath,
-      inject: ['sdkAppStartup', 'loader'],
-      config: { maxTokensAsSuccess: true },
-    });
+    patch.push({ id: DSH_STOCK_SERVER_ROW_ID, disabled: true });
+    insert.push(dshBridgeRow({ bridgePath }));
   }
   if (mcp !== null) insert.push({
     id: 'superagent-personal-agent', name: '@deepseek-ai/dsh-mcp-client',

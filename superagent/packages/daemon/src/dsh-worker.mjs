@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { dshBindSpec } from './dsh-config.mjs';
+import { DSH_METHODS, DSH_NOTIFICATIONS } from './dsh-contract.mjs';
 import { dshModelSelection } from './dsh-runtime.mjs';
 import { addDshUsage, dshSessionEvent, isDshConnectionLost } from './dsh-turn.mjs';
 import { turnFailure } from './runtime-input.mjs';
@@ -63,7 +64,9 @@ export function dshWorkerReader() {
 
 // One `session.event` from the lease: a later assistant message replaces the
 // turn's text, each one's usage is a step, and `turn/end` carries the reason.
-function readTurnEvent(reader, params, turn) {
+// Exported so the contract test can replay a captured stream through the same
+// glue the worker uses, not a copy of it.
+export function readDshTurnEvent(reader, params, turn) {
   const { type, data, text } = dshSessionEvent(params);
   if (type === 'assistant/message') {
     if (text) turn.tail = text;
@@ -209,7 +212,7 @@ export class DshWorkerPool {
     const reader = dshWorkerReader();
     const turn = { tail: '', reason: null };
     const off = lease.onNotification(({ method, params }) => {
-      if (method === 'session.event') readTurnEvent(reader, params, turn);
+      if (method === DSH_NOTIFICATIONS.sessionEvent) readDshTurnEvent(reader, params, turn);
     });
     const finish = (error = reader.state.error, extra = {}) => {
       off();
@@ -226,17 +229,17 @@ export class DshWorkerPool {
     const stopped = new Promise((resolve) => { settle = resolve; });
     control.cancel = () => {
       settle(true);
-      void lease.request('session/cancel', { keepInbox: false }).catch(() => {});
+      void lease.request(DSH_METHODS.cancel, { keepInbox: false }).catch(() => {});
     };
     try {
       reader.line({ type: 'session', sessionId: lease.sessionId });
       onSession?.(lease.sessionId);
       const selection = dshModelSelection({ model, effort }, this.client.handshake);
-      if (selection) await lease.request('superagent/session/model/select', selection);
-      await lease.request('session/prompt', { contentBlocks: [{ type: 'text', text: prompt }] });
+      if (selection) await lease.request(DSH_METHODS.modelSelect, selection);
+      await lease.request(DSH_METHODS.prompt, { contentBlocks: [{ type: 'text', text: prompt }] });
       if (control.stopped) return finish('stopped');
       const waited = await Promise.race([
-        lease.request('session/wait', {}, Infinity).then(() => false),
+        lease.request(DSH_METHODS.wait, {}, Infinity).then(() => false),
         stopped,
       ]);
       if (waited) return finish('stopped');

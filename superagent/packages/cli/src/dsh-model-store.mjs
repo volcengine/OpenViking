@@ -24,6 +24,7 @@ import { CONTROL_PATCH_FILE, DshControlError, withDshControl } from '../../daemo
 import { DshSettingsClient } from '../../daemon/src/dsh-settings-api.mjs';
 import { addModelOps, credentialRefsOf, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
+import { DSH_SETTINGS_NS } from '../../daemon/src/dsh-contract.mjs';
 import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The credential document of one instance. It sits in DSH's home beside the
@@ -470,7 +471,7 @@ function jsonRouteCount(textValue) {
   try { parsed = JSON.parse(textValue); } catch { return null; }
   const rows = Array.isArray(parsed) ? parsed : [parsed];
   if (rows.length === 0 || rows.some((row) => !plainObject(row) || typeof row.id !== 'string')) return null;
-  const entry = rows.find((row) => row.id === 'llm-pi-ai');
+  const entry = rows.find((row) => row.id === DSH_SETTINGS_NS);
   if (!entry) return 0;
   return providerKeys(entry.config?.providers)?.length ?? 0;
 }
@@ -575,7 +576,7 @@ export function backupFile(file, contents) {
 // JSON is a YAML subset, so the recovery document needs no YAML dependency:
 // a bare entry row restores the address without claiming any provider, and the
 // settings service fills it on the next tracked write.
-const MINIMAL_SETTINGS_DOCUMENT = '[{"id":"llm-pi-ai"}]\n';
+const MINIMAL_SETTINGS_DOCUMENT = `[{"id":"${DSH_SETTINGS_NS}"}]\n`;
 
 // The rewrite is one atomic replace: a temporary file in the same directory,
 // fsynced so a crash cannot expose a short document, then renamed over the old
@@ -680,7 +681,7 @@ export function documentParseHint(error, document) {
   if (!diagnosis.includes(document)) return '';
   return t(
     `\n这份文档看起来就是 dsh 起不来的原因。先把它挪开或改好再重试：\n`
-    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"llm-pi-ai"}]\\n' > ${document}`,
+    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"${DSH_SETTINGS_NS}"}]\\n' > ${document}`,
     `\nThis document looks like what keeps dsh from starting. Move it aside or fix it by hand, then retry:\n`
-    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"llm-pi-ai"}]\\n' > ${document}`);
+    + `  cp ${document} ${document}.bak-manual && printf '[{"id":"${DSH_SETTINGS_NS}"}]\\n' > ${document}`);
 }
