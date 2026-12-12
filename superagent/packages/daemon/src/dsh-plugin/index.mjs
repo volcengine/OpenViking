@@ -203,6 +203,14 @@ export async function apply(ctx) {
    */
   async function decorate(agent, rec, { readOnly, budget }) {
     if (rec.closed) throw new Error('OVSA task authority ended');
+    // DSH creates the session in the shared process's cwd. The bind spec names
+    // the session's own directory (a task's workdir for a worker), so move the
+    // session before the first turn composes its workspace and system prompt.
+    const workingDirectory = ctx.get('workingDirectory');
+    if (!workingDirectory || typeof workingDirectory.set !== 'function') {
+      throw new Error('OVSA: the DSH working-directory service is not mounted');
+    }
+    await workingDirectory.set(agent, rec.spec.cwd);
     await agent.ctx.plugin(skillFilesystem, {
       includeDefaultRoots: false,
       customSkillDirs: [...rec.spec.skillDirs],

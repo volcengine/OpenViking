@@ -58,6 +58,14 @@ async function harness(t, { tools = [{ name: 'task_report', description: 'report
   const { loader: _unused, ...rest } = {};
   const services = new Map([['ovsaDshModules', modulesStub()]]);
   services.set('agents', { get: id => live.get(id) });
+  const workingDirectories = new Map();
+  services.set('workingDirectory', {
+    async set(agent, directory) {
+      workingDirectories.set(agent.id, directory);
+      agent.session.header.cwd = directory;
+      return directory;
+    },
+  });
   const handlers = new Map();
   const live = new Map();
   const recorded = new Map();
@@ -92,7 +100,7 @@ async function harness(t, { tools = [{ name: 'task_report', description: 'report
     cwd: '/workspace', skillDirs: [path.join(dir, 'skills')],
     socketPath: localSocketPath(dir), authority: `${role}-authority`, ...overrides,
   });
-  return { ctx, sessions, dispatch, live, recorded, selections, drained, spec, dir };
+  return { ctx, sessions, dispatch, live, recorded, selections, drained, workingDirectories, spec, dir };
 }
 
 test('bind validates the spec, refuses duplicates, and must precede the session', async t => {
@@ -135,6 +143,7 @@ test('a fresh router moves onto its preset; a fresh worker stays on the default'
   assert.deepEqual(h.selections, [['router', 'ovsa-router']]);
   assert.ok(router.sections.some(section => section.name === 'ovsa-policy' && section.text === 'ROUTER POLICY marker'));
   assert.equal(router.guards.length, 1);
+  assert.equal(h.workingDirectories.get('router'), '/workspace');
   assert.deepEqual(router.registered.map(tool => tool.name), ['mcp__personal_agent__task_report']);
   assert.deepEqual(router.plugins[0].config, {
     includeDefaultRoots: false, customSkillDirs: [path.join(h.dir, 'skills')], watch: false,
@@ -145,6 +154,18 @@ test('a fresh router moves onto its preset; a fresh worker stays on the default'
   const worker = makeAgent({ id: 'worker' });
   await h.dispatch('agent/created', { agent: worker.agent, source: 'startup' });
   assert.deepEqual(h.selections, [['router', 'ovsa-router']], 'a worker needs no select');
+  assert.equal(h.workingDirectories.get('worker'), '/workspace');
+});
+
+test('a bound session is moved to the bind cwd before it is decorated', async t => {
+  const h = await harness(t);
+  const taskDir = path.join(h.dir, 'tasks', 't24');
+  fs.mkdirSync(taskDir, { recursive: true });
+  h.sessions.bind({ sessionId: 'worker', spec: h.spec('worker', { cwd: taskDir }) });
+  const worker = makeAgent({ id: 'worker' });
+  await h.dispatch('agent/created', { agent: worker.agent, source: 'startup' });
+  assert.equal(h.workingDirectories.get('worker'), taskDir);
+  assert.equal(worker.agent.session.header.cwd, taskDir);
 });
 
 test('resume never selects: a missing or mismatched recorded preset is refused', async t => {
@@ -190,6 +211,7 @@ test('a subagent is decorated from its parent bind, read-only', async t => {
   // Read-only withholds delivery: the tool is absent, not merely refused.
   assert.deepEqual(child.registered.map(tool => tool.name), ['mcp__personal_agent__task_report']);
   assert.ok(child.sections.some(section => section.text === 'WORKER POLICY marker'));
+  assert.equal(h.workingDirectories.get('child'), '/workspace');
   assert.equal(h.selections.length, 0, 'a subagent inherits the preset, never selects one');
 
   const orphan = makeAgent({ id: 'orphan', origin: 'subagent', parentSession: 'unknown' });
