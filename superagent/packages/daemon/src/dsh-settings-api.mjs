@@ -13,6 +13,7 @@ import path from 'node:path';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { writeFileAtomic } from './atomic-write.mjs';
 import { DSH_BRIDGE_CLI_METHODS, bridgeHelloSupports } from './dsh-runtime.mjs';
+import { DSH_SETTINGS_OPERATIONS } from './dsh-contract.mjs';
 import { DSH_SETTINGS_NS, DshSettingsFailure, DshSettingsSession, dshSettingsRequest } from './dsh-settings.mjs';
 import { parseUniqueJson } from './unique-json.mjs';
 
@@ -121,20 +122,20 @@ async function readBody(request) {
 // One HTTP envelope per settings operation: its bridge call, its bound, and
 // the validation that runs before anything is sent.
 const ENDPOINTS = Object.freeze({
-  hello: { call: 'hello', timeout: 'hello' },
-  describe: { call: 'describe', timeout: 'request', args: body => ({ ns: readNamespace(body.ns) }) },
-  mutate: {
+  [DSH_SETTINGS_OPERATIONS.hello.http]: { call: 'hello', timeout: 'hello' },
+  [DSH_SETTINGS_OPERATIONS.describe.http]: { call: 'describe', timeout: 'request', args: body => ({ ns: readNamespace(body.ns) }) },
+  [DSH_SETTINGS_OPERATIONS.mutate.http]: {
     call: 'mutate', timeout: 'request',
     args: body => ({ ns: readNamespace(body.ns), ops: readOperations(body.ops), expectedRevision: body.expectedRevision }),
   },
-  'credential/set': {
+  [DSH_SETTINGS_OPERATIONS.credentialsSet.http]: {
     call: 'credentialsSet', timeout: 'request',
     args: body => ({ ref: readReference(body.ref), value: typeof body.value === 'string' ? body.value : '' }),
   },
-  'credential/unset': {
+  [DSH_SETTINGS_OPERATIONS.credentialsUnset.http]: {
     call: 'credentialsUnset', timeout: 'request', args: body => ({ ref: readReference(body.ref) }),
   },
-  models: { call: 'models', timeout: 'models' },
+  [DSH_SETTINGS_OPERATIONS.models.http]: { call: 'models', timeout: 'models' },
 });
 
 // The request handler, mountable without a socket; `startDshSettingsApi` is
@@ -426,10 +427,7 @@ export class DshSettingsClient extends DshSettingsSession {
   }
 
   _settings(name, args = {}) {
-    const op = {
-      describe: 'describe', mutate: 'mutate', credentialsSet: 'credential/set',
-      credentialsUnset: 'credential/unset', models: 'models',
-    }[name];
+    const op = DSH_SETTINGS_OPERATIONS[name]?.http;
     const body = name === 'describe' || name === 'mutate' ? { op, ns: DSH_SETTINGS_NS, ...args } : { op, ...args };
     return this._call(body, name === 'models' ? MODELS_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
   }

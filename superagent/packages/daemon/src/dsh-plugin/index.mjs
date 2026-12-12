@@ -8,11 +8,13 @@
 import path from 'node:path';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import {
-  DSH_MODULES_SERVICE, DSH_PRESET_IDS, DSH_SESSION_SERVICE, routerShellRefusal,
-} from '../dsh-profile.mjs';
+  DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID,
+} from '../dsh-contract.mjs';
+import { DSH_PRESET_IDS, routerShellRefusal } from '../dsh-profile.mjs';
 import { ROUTER_WORK_TOOL_BUDGET, RouterToolBudget } from '../router-tool-budget.mjs';
 
-export const name = 'ovsa-sessions';
+// The loader addresses this row by the same id the overlay inserts.
+export const name = DSH_SESSIONS_ROW_ID;
 // `agentPresets` for the role correction, the bridge's service for the DSH
 // packages this file may not resolve itself (SPEC §5.6).
 export const inject = ['agentPresets', DSH_MODULES_SERVICE];
@@ -220,7 +222,7 @@ export async function apply(ctx) {
   });
 
   // A router's work budget is per turn; steering more input never replenishes it.
-  ctx.on('session/event', (session, event) => {
+  ctx.on(DSH_NOTIFICATIONS.sessionEventPlugin, (session, event) => {
     if (event?.type === 'turn/start') binds.get(session.id)?.budget?.reset();
   });
 

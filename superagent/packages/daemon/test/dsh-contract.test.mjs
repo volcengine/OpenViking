@@ -1,0 +1,438 @@
+// Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
+// SPDX-License-Identifier: AGPL-3.0
+// P0: the DSH contract is one table, and the real 0.3.0-rc.1 trace still
+// matches it. No process is started here; the fixture in ./fixtures/ is a
+// captured stdio trace (see its `source` field and the guidelines below).
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import {
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH,
+  DSH_BRIDGE_ROW_ID, DSH_BRIDGE_VERSION, DSH_DISABLED_HOST_ROWS, DSH_FRAME_LIMIT_BYTES,
+  DSH_METHODS, DSH_METHOD_OWNER, DSH_MODULES_SERVICE, DSH_NOT_READY_CODE, DSH_NOTIFICATIONS, DSH_OVERLAY_FILENAME,
+  DSH_SESSION_SERVICE, DSH_SESSIONS_PATH, DSH_SESSIONS_ROW_ID, DSH_SETTINGS_NS,
+  DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_OPERATIONS, DSH_STOCK_METHODS, DSH_STOCK_SERVER_ROW_ID,
+} from '../src/dsh-contract.mjs';
+import {
+  DSH_BRIDGE_ID as RUNTIME_BRIDGE_ID, DSH_BRIDGE_VERSION as RUNTIME_BRIDGE_VERSION,
+  assertSupportedDshVersion,
+} from '../src/dsh-runtime.mjs';
+import { buildDshOverlay, dshOverlayPath } from '../src/dsh-profile.mjs';
+import { DSH_SETTINGS_HEADER, createDshSettingsApi } from '../src/dsh-settings-api.mjs';
+import { DSH_SETTINGS_NS as SETTINGS_NAMESPACE, dshSettingsRequest } from '../src/dsh-settings.mjs';
+import { DshSettingsClient } from '../src/dsh-settings-api.mjs';
+import { MAX_FRAME_BYTES, DshBridgeFramer, createBridgeHandlers } from '../src/dsh-bridge/protocol.mjs';
+import { NOT_READY_CODE } from '../src/dsh-bridge/handlers.mjs';
+import { dshWorkerReader, readDshTurnEvent } from '../src/dsh-worker.mjs';
+import { DshLeaseTransport, createDshDriver } from '../src/runtime/drivers/dsh.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const superagentRoot = path.join(here, '..', '..', '..');
+const daemonSource = path.join(superagentRoot, 'packages', 'daemon', 'src');
+const fixturePath = path.join(here, 'fixtures', 'dsh-0.3.0-rc.1-turn.json');
+const quiet = { debug() {}, info() {}, warn() {}, error() {} };
+const flush = () => new Promise(resolve => setImmediate(resolve));
+
+// The files that run inside the DSH process or speak its wire. `dsh-contract`
+// is the one place a literal is allowed.
+const DSH_WIRE_FILES = Object.freeze([
+  'packages/daemon/src/dsh-runtime.mjs',
+  'packages/daemon/src/dsh-client.mjs',
+  'packages/daemon/src/dsh-control.mjs',
+  'packages/daemon/src/dsh-profile.mjs',
+  'packages/daemon/src/dsh-settings.mjs',
+  'packages/daemon/src/dsh-settings-api.mjs',
+  'packages/daemon/src/dsh-settings-migrate.mjs',
+  'packages/daemon/src/dsh-turn.mjs',
+  'packages/daemon/src/dsh-worker.mjs',
+  'packages/daemon/src/dsh-bridge.mjs',
+  'packages/daemon/src/dsh-bridge/protocol.mjs',
+  'packages/daemon/src/dsh-bridge/handlers.mjs',
+  'packages/daemon/src/dsh-bridge/framer.mjs',
+  'packages/daemon/src/dsh-bridge/specifier.mjs',
+  'packages/daemon/src/dsh-plugin/index.mjs',
+  'packages/daemon/src/runtime/drivers/dsh.mjs',
+  // The setup probe speaks the same handshake from the CLI package.
+  'packages/cli/src/runtime-probe.mjs',
+  'packages/cli/src/dsh-model-wizard.mjs',
+  'packages/cli/src/dsh-model.mjs',
+  'packages/cli/src/dsh-model-store.mjs',
+  'packages/cli/src/dsh-model-plan.mjs',
+]);
+const DSH_WIRE_LITERALS = Object.freeze([
+  ...Object.values(DSH_METHODS),
+  DSH_BRIDGE_ROW_ID,
+  DSH_SESSIONS_ROW_ID,
+  DSH_SESSION_SERVICE,
+  DSH_MODULES_SERVICE,
+  DSH_OVERLAY_FILENAME,
+  DSH_SETTINGS_NS,
+  DSH_SETTINGS_METHOD_PREFIX,
+  DSH_STOCK_SERVER_ROW_ID,
+]);
+
+function sourceText(file) {
+  return fs.readFileSync(path.join(superagentRoot, file), 'utf8');
+}
+
+function isCommentLine(line) {
+  const trimmed = line.trim();
+  return trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*');
+}
+
+function quoted(line, literal) {
+  return line.includes(`'${literal}'`) || line.includes(`"${literal}"`) || line.includes(`\`${literal}\``);
+}
+
+function importSpecifiers(text) {
+  const specifiers = [];
+  // Static imports and re-exports, including multi-line named lists.
+  for (const match of text.matchAll(/(?:^|\n)\s*(?:import|export)\s+(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/g)) {
+    specifiers.push(match[1]);
+  }
+  for (const match of text.matchAll(/import\(\s*['"]([^'"]+)['"]\s*\)/g)) specifiers.push(match[1]);
+  return specifiers;
+}
+
+test('the bridge identity, rows and services have one definition', () => {
+  assert.equal(DSH_BRIDGE_ROW_ID, DSH_BRIDGE_ID);
+  assert.equal(RUNTIME_BRIDGE_ID, DSH_BRIDGE_ID);
+  assert.equal(RUNTIME_BRIDGE_VERSION, DSH_BRIDGE_VERSION);
+  assert.equal(MAX_FRAME_BYTES, DSH_FRAME_LIMIT_BYTES);
+  assert.equal(SETTINGS_NAMESPACE, DSH_SETTINGS_NS);
+
+  const handlers = createBridgeHandlers({ ctx: { get() {} }, agents: new Map(), createUserMessage() {} });
+  const hello = handlers[DSH_METHODS.hello]();
+  assert.equal(hello.bridge, DSH_BRIDGE_ID);
+  assert.equal(hello.version, DSH_BRIDGE_VERSION);
+  const advertised = Object.keys(handlers).filter(method => method !== DSH_METHODS.hello).sort();
+  assert.deepEqual([...hello.methods].sort(), advertised);
+  for (const method of DSH_BRIDGE_CLI_METHODS) assert.ok(hello.methods.includes(method), method);
+  for (const method of hello.methods) assert.equal(DSH_METHOD_OWNER[method], 'bridge', method);
+});
+
+test('every method the daemon names has an owner, and the caller lists are subsets', () => {
+  const names = Object.values(DSH_METHODS);
+  assert.equal(new Set(names).size, names.length, 'method names are unique');
+  assert.deepEqual([...new Set(names)].sort(), Object.keys(DSH_METHOD_OWNER).sort());
+
+  const ownedBy = side => Object.entries(DSH_METHOD_OWNER).filter(([, owner]) => owner === side).map(([method]) => method);
+  for (const method of DSH_BRIDGE_DAEMON_METHODS) assert.equal(DSH_METHOD_OWNER[method], 'bridge', method);
+  assert.equal(new Set(DSH_BRIDGE_DAEMON_METHODS).size, DSH_BRIDGE_DAEMON_METHODS.length);
+  assert.deepEqual(DSH_BRIDGE_CLI_METHODS.slice(0, DSH_BRIDGE_DAEMON_METHODS.length), DSH_BRIDGE_DAEMON_METHODS);
+  for (const method of DSH_STOCK_METHODS) assert.equal(DSH_METHOD_OWNER[method], 'stock', method);
+  for (const method of DSH_BRIDGE_CLI_METHODS) assert.ok(ownedBy('bridge').includes(method), method);
+  // A method is answered by exactly one side, so a caller never needs a
+  // fallback: the owner table is a partition of the names in DSH_METHODS.
+  assert.equal(ownedBy('bridge').length + ownedBy('stock').length, names.length);
+});
+
+test('the settings operations expose one bridge method each', () => {
+  assert.equal(DSH_SETTINGS_NS, 'llm-pi-ai');
+  const httpNames = Object.values(DSH_SETTINGS_OPERATIONS).map(operation => operation.http);
+  assert.equal(new Set(httpNames).size, httpNames.length);
+  for (const [name, operation] of Object.entries(DSH_SETTINGS_OPERATIONS)) {
+    assert.equal(DSH_METHOD_OWNER[operation.bridge], 'bridge', name);
+    const request = dshSettingsRequest(name, name === 'mutate' ? { ops: [] } : {});
+    assert.equal(request.method, operation.bridge, name);
+  }
+  assert.throws(() => dshSettingsRequest('nope'), /unknown DSH settings operation/);
+});
+
+test('the HTTP envelope routes to the same bridge methods', async () => {
+  const token = Buffer.alloc(32, 7);
+  const calls = [];
+  const hello = { bridge: DSH_BRIDGE_ID, version: DSH_BRIDGE_VERSION, methods: [...DSH_BRIDGE_CLI_METHODS] };
+  const client = {
+    async request(method, params) {
+      calls.push({ method, params });
+      return method === DSH_METHODS.hello ? hello : { ok: true };
+    },
+  };
+  const handle = createDshSettingsApi({ client, token });
+  const bodies = [
+    ['hello', { op: 'hello' }],
+    ['describe', { op: 'describe' }],
+    ['mutate', { op: 'mutate', ops: [{ op: 'set', path: ['providers', 'route'], value: {} }] }],
+    ['credentialsSet', { op: 'credential/set', ref: 'CAPTURE_KEY', value: 'secret' }],
+    ['credentialsUnset', { op: 'credential/unset', ref: 'CAPTURE_KEY' }],
+    ['models', { op: 'models' }],
+  ];
+  for (const [name, body] of bodies) {
+    const request = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', [DSH_SETTINGS_HEADER]: token.toString('hex') },
+      socket: { remoteAddress: '127.0.0.1' },
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)); },
+    };
+    const answer = await handle(request);
+    assert.equal(answer.status, 200, name);
+    assert.equal(answer.body.ok, true, name);
+  }
+  assert.deepEqual(calls.map(call => call.method), bodies.map(([name]) => DSH_SETTINGS_OPERATIONS[name].bridge));
+});
+
+test('the client maps the same operation names to the HTTP envelope', async () => {
+  const client = new DshSettingsClient({ port: 1, token: '0'.repeat(64) });
+  const seen = [];
+  client._call = async body => { seen.push(body); return {}; };
+  await client.describeSettings();
+  await client.mutateSettings([{ op: 'set', path: ['providers', 'route'], value: {} }]);
+  await client.setCredential('CAPTURE_KEY', 'secret');
+  await client.unsetCredential('CAPTURE_KEY');
+  await client.listModels();
+  assert.deepEqual(seen.map(body => body.op), [
+    DSH_SETTINGS_OPERATIONS.describe.http,
+    DSH_SETTINGS_OPERATIONS.mutate.http,
+    DSH_SETTINGS_OPERATIONS.credentialsSet.http,
+    DSH_SETTINGS_OPERATIONS.credentialsUnset.http,
+    DSH_SETTINGS_OPERATIONS.models.http,
+  ]);
+  assert.equal(seen[0].ns, DSH_SETTINGS_NS);
+  assert.equal(seen[1].ns, DSH_SETTINGS_NS);
+});
+
+test('the overlay inserts the one bridge row and the one sessions row', () => {
+  const overlay = buildDshOverlay();
+  assert.deepEqual(overlay.slice(0, DSH_DISABLED_HOST_ROWS.length),
+    DSH_DISABLED_HOST_ROWS.map(id => ({ id, disabled: true })));
+  assert.ok(DSH_DISABLED_HOST_ROWS.includes(DSH_STOCK_SERVER_ROW_ID));
+  const insert = overlay.find(row => Array.isArray(row.insert))?.insert ?? [];
+  const bridges = insert.filter(row => row.id === DSH_BRIDGE_ROW_ID);
+  assert.equal(bridges.length, 1);
+  assert.equal(bridges[0].name, DSH_BRIDGE_PATH);
+  assert.deepEqual(bridges[0].inject, ['sdkAppStartup', 'loader']);
+  assert.deepEqual(bridges[0].config, { maxTokensAsSuccess: true });
+  const sessions = insert.filter(row => row.id === DSH_SESSIONS_ROW_ID);
+  assert.equal(sessions.length, 1);
+  assert.equal(sessions[0].name, DSH_SESSIONS_PATH);
+  assert.deepEqual(sessions[0].inject, ['agentPresets', DSH_MODULES_SERVICE]);
+  assert.equal(dshOverlayPath({ dataDir: '/data' }), path.join('/data', 'dsh', 'run', DSH_OVERLAY_FILENAME));
+});
+
+test('the bridge frame limit is one number, and the boundary is exact', () => {
+  assert.equal(DSH_FRAME_LIMIT_BYTES, 16_000_000);
+  const frames = [];
+  let oversized = '';
+  const framer = new DshBridgeFramer({ onFrame: ({ text }) => frames.push(text), onOversized: prefix => { oversized = prefix; } });
+  const atLimit = 'a'.repeat(DSH_FRAME_LIMIT_BYTES);
+  framer.push(`${atLimit}\n${'b'.repeat(DSH_FRAME_LIMIT_BYTES + 1)}\nafter\n`);
+  assert.deepEqual(frames, [atLimit, 'after']);
+  assert.equal(oversized, 'b'.repeat(512));
+});
+
+test('every frame-limit consumer reads the contract constant', () => {
+  const consumers = [
+    ['packages/daemon/src/dsh-client.mjs', /maxFrameBytes: DSH_FRAME_LIMIT_BYTES/],
+    ['packages/daemon/src/runtime/drivers/dsh.mjs', /maxFrameBytes: DSH_FRAME_LIMIT_BYTES/],
+    ['packages/daemon/src/runtime/drivers/dsh.mjs', /> DSH_FRAME_LIMIT_BYTES\)/],
+    ['packages/daemon/src/dsh-bridge/framer.mjs', /MAX_FRAME_BYTES = DSH_FRAME_LIMIT_BYTES/],
+  ];
+  for (const [file, pattern] of consumers) assert.match(sourceText(file), pattern, file);
+});
+
+test('the retry code and the notification names are contract values', () => {
+  assert.equal(DSH_NOT_READY_CODE, -32002);
+  assert.equal(NOT_READY_CODE, DSH_NOT_READY_CODE);
+  assert.equal(DSH_NOTIFICATIONS.sessionEvent, 'session.event');
+  assert.equal(DSH_NOTIFICATIONS.sessionStatus, 'session.status');
+});
+
+test('no DSH wire file repeats a contract literal', () => {
+  const offenders = [];
+  for (const file of DSH_WIRE_FILES) {
+    const lines = sourceText(file).split('\n');
+    lines.forEach((line, index) => {
+      if (isCommentLine(line)) return;
+      for (const literal of DSH_WIRE_LITERALS) {
+        if (quoted(line, literal)) offenders.push(`${file}:${index + 1}: ${literal}`);
+      }
+      if (line.includes('16_000_000') || line.includes('16000000')) offenders.push(`${file}:${index + 1}: frame limit literal`);
+      if (line.includes('-32002')) offenders.push(`${file}:${index + 1}: NOT_READY literal`);
+    });
+  }
+  assert.deepEqual(offenders, []);
+});
+
+test('the DSH-process modules import only their layer, Node built-ins and the contract', () => {
+  const bridgeDir = path.join(daemonSource, 'dsh-bridge');
+  const bridgeFiles = [
+    'packages/daemon/src/dsh-bridge.mjs',
+    ...fs.readdirSync(bridgeDir).filter(name => name.endsWith('.mjs')).map(name => `packages/daemon/src/dsh-bridge/${name}`),
+  ];
+  for (const file of bridgeFiles) {
+    const top = file === 'packages/daemon/src/dsh-bridge.mjs';
+    const allowed = specifier => specifier.startsWith('node:')
+      || specifier === (top ? './dsh-contract.mjs' : '../dsh-contract.mjs')
+      // The top-level module may load the bridge's own files, nothing else in
+      // the daemon source tree; a directory member may load its siblings.
+      || (top
+        ? specifier.startsWith('./dsh-bridge/') && !specifier.includes('/../')
+        : specifier.startsWith('./') && !specifier.includes('/../'));
+    for (const specifier of importSpecifiers(sourceText(file))) {
+      assert.ok(allowed(specifier), `${file} imports ${specifier}`);
+    }
+  }
+  // L3 debt: the sessions plugin still needs the preset/tool-surface
+  // declarations, the MCP adapter and the tool budget. These are known P2
+  // imports, not the target boundary; the test pins them so a new one is a
+  // deliberate change, not a silent slide back into daemon internals.
+  const L3_DEBT = new Set(['../dsh-profile.mjs', '../actions/mcp.mjs', '../router-tool-budget.mjs']);
+  const plugin = sourceText('packages/daemon/src/dsh-plugin/index.mjs');
+  const pluginAllowed = new Set(['node:path', '../dsh-contract.mjs', ...L3_DEBT]);
+  for (const specifier of importSpecifiers(plugin)) {
+    assert.ok(pluginAllowed.has(specifier), `dsh-plugin/index.mjs imports ${specifier}`);
+  }
+});
+
+test('the captured 0.3.0-rc.1 turn still matches the live contract', () => {
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  assert.equal(fixture.dshVersion, '0.3.0-rc.1');
+  assert.equal(typeof fixture.sourceRef, 'string');
+  assert.ok(fixture.sourceRef.length > 0);
+  assert.equal(assertSupportedDshVersion(fixture.dshVersion), fixture.dshVersion);
+  assert.equal(fixture.bridge.id, DSH_BRIDGE_ID);
+  assert.equal(fixture.bridge.version, DSH_BRIDGE_VERSION);
+
+  const handlers = createBridgeHandlers({ ctx: { get() {} }, agents: new Map(), createUserMessage() {} });
+  const advertised = Object.keys(handlers).filter(method => method !== DSH_METHODS.hello).sort();
+  assert.deepEqual([...fixture.bridge.methods].sort(), advertised,
+    'DSH really advertised this surface; a new handler must come with a new capture');
+
+  const requests = fixture.frames.filter(entry => entry.dir === 'daemon->dsh').map(entry => entry.method);
+  assert.deepEqual(requests, [
+    'superagent/hello', 'initialize', 'superagent/settings/mutate', 'superagent/credentials/set',
+    'ovsa/session/bind', 'session/working-directory/get', 'superagent/session/model/select',
+    'session/prompt', 'session/wait', 'session/steer', 'session/wait', 'shutdown',
+  ]);
+  const known = new Set(Object.values(DSH_METHODS));
+  for (const method of requests) assert.ok(known.has(method), method);
+  for (const entry of fixture.frames) {
+    if (entry.method === 'session.event' || entry.method === 'session.status') {
+      assert.ok(Object.values(DSH_NOTIFICATIONS).includes(entry.method), entry.method);
+    }
+  }
+});
+
+test('the captured prompt turn reduces to the same text, usage and session', () => {
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  const turn = fixture.turns.prompt;
+  const sessionId = turn[0].frame.params.sessionId;
+  const reader = dshWorkerReader();
+  const readerTurn = { tail: '', reason: null };
+  for (const entry of turn) {
+    if (entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent) {
+      readDshTurnEvent(reader, entry.frame.params, readerTurn);
+    }
+  }
+  reader.line({ type: 'session', sessionId });
+  reader.line({ type: 'final', sessionId, text: readerTurn.tail, reason: readerTurn.reason });
+
+  assert.equal(reader.state.text, 'Hello! Nice to meet you.');
+  assert.equal(reader.state.nativeSession, sessionId);
+  assert.deepEqual(reader.state.usage, { inputTokens: 128, cachedInputTokens: 0, outputTokens: 9, reasoningTokens: 0 });
+  assert.equal(reader.state.error, null);
+  assert.equal(reader.failure, null);
+  assert.equal(readerTurn.reason.kind, 'completed');
+});
+
+test('the captured steer turn ends the real driver with the same text and usage', async t => {
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
+  const turn = fixture.turns.steer;
+  const sessionId = turn[0].frame.params.sessionId;
+  const steerAnswer = turn.find(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_METHODS.steer);
+  const messageId = steerAnswer.frame.result.messageId;
+  const userMessage = turn.find(entry => entry.dir === 'dsh->daemon' && entry.method === DSH_NOTIFICATIONS.sessionEvent
+    && entry.frame.params.event.type === 'user/message' && entry.frame.params.event.data.id === messageId);
+  assert.ok(userMessage, 'the steer answer names the user message the driver waits for');
+
+  const calls = [];
+  const waits = [];
+  const seen = [];
+  const lease = {
+    sessionId,
+    state: 'new',
+    notifications: new Set(),
+    onNotification(fn) { this.notifications.add(fn); return () => this.notifications.delete(fn); },
+    async open() {
+      this.state = 'open';
+      await this.client.request(DSH_METHODS.bind, { sessionId, spec: this.spec });
+      return { sessionId };
+    },
+    async release() { this.state = 'sealed'; },
+    request(method, params, timeoutMs) { return this.client.request(method, params, timeoutMs); },
+    notify(frame) { for (const fn of this.notifications) fn(frame); },
+  };
+  const client = {
+    logger: quiet,
+    running: true,
+    starting: false,
+    stateName: 'running',
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100, releaseTimeoutMs: 100, recycleGraceMs: 10 },
+    onConnectionLost() { return () => {}; },
+    lease(spec) { lease.spec = spec; lease.client = client; return lease; },
+    request(method, params) {
+      calls.push({ method, params });
+      if (method === DSH_METHODS.steer) return Promise.resolve({ messageId });
+      if (method === DSH_METHODS.wait) return new Promise(resolve => waits.push(resolve));
+      if (method === DSH_METHODS.modelSelect) return Promise.resolve(params);
+      if (method === DSH_METHODS.modelInfo) return Promise.resolve({});
+      if (method === DSH_METHODS.bind) return Promise.resolve({});
+      return Promise.resolve({});
+    },
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-contract-driver-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const config = {
+    dataDir: dir, workspace: dir, connectors: [], actionMcpPath: '/fake/mcp.mjs',
+    actionSocketPath: path.join(dir, 'actions.sock'), dshSkillRoots: [],
+  };
+  const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
+    'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
+  const driver = createDshDriver({
+    config, logger: quiet, host,
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 },
+    probe: async () => ({ stdout: '0.3.0-rc.1' }),
+  });
+  const transport = new DshLeaseTransport(client);
+  transport.onStdout = chunk => driver.receive(chunk);
+  await driver.preflight();
+  driver.attach({ write: (text, timeoutMs) => transport.write(text, timeoutMs), trace() {} });
+  await transport.start(
+    () => driver.launch({ dir: null, resume: null, model: 'capture-route/capture-model', effort: '',
+      systemPrompt: 'CAPTURE POLICY', authorityToken: 'capture-authority' }),
+    async () => { await driver.connect(); await driver.open(); },
+  );
+
+  const ended = [];
+  driver.prompt('Now say goodbye in one short sentence.', { acknowledged() {}, ended: value => ended.push(value) });
+  await flush();
+  const capturedSteer = turn.find(entry => entry.dir === 'daemon->dsh' && entry.method === DSH_METHODS.steer);
+  const capturedWait = turn.find(entry => entry.dir === 'daemon->dsh' && entry.method === DSH_METHODS.wait);
+  const steerCall = calls.find(call => call.method === DSH_METHODS.steer);
+  const waitCall = calls.find(call => call.method === DSH_METHODS.wait);
+  assert.ok(steerCall && waitCall, 'the driver sent its steer and its wait');
+  assert.deepEqual(steerCall.params, capturedSteer.frame.params);
+  assert.deepEqual(waitCall.params, capturedWait.frame.params);
+  for (const entry of turn) {
+    if (entry.dir !== 'dsh->daemon' || entry.method !== DSH_NOTIFICATIONS.sessionEvent) continue;
+    const frame = JSON.parse(JSON.stringify(entry.frame));
+    frame.params.sessionId = sessionId;
+    lease.notify(frame);
+  }
+  await flush();
+  for (const resolve of waits.splice(0)) resolve({});
+  await flush();
+
+  assert.deepEqual(ended, [{}], 'a completed turn is a success');
+  assert.deepEqual(seen.filter(([name]) => name === 'note').map(([, value]) => value), ['Goodbye! See you next time.']);
+  const usage = seen.find(([name]) => name === 'usage')[1];
+  assert.equal(usage.inputTokens, 128);
+  assert.equal(usage.cachedInputTokens, 0);
+  assert.equal(usage.outputTokens, 9);
+  assert.equal(usage.reasoningTokens, 0);
+  assert.equal(seen.some(([name]) => name === 'fatal'), false);
+});

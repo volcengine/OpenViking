@@ -6,6 +6,7 @@
 // which binds the role before creating or resuming the session.
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshBindSpec, dshHostHome } from '../../dsh-config.mjs';
+import { DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS } from '../../dsh-contract.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion,
   DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelSelection,
@@ -184,11 +185,11 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     if (frame.params?.sessionId !== attached.sessionId) return;
     const turn = attached.turn;
     if (!turn) return;
-    if (frame.method === 'session.status') {
+    if (frame.method === DSH_NOTIFICATIONS.sessionStatus) {
       host.modelWorking(frame.params.status === 'running');
       return;
     }
-    if (frame.method !== 'session.event') return;
+    if (frame.method !== DSH_NOTIFICATIONS.sessionEvent) return;
     const { type, data = {} } = frame.params.event ?? {};
     if (type === 'user/message') {
       turn.seen.add(data.id);
@@ -231,7 +232,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       try {
         // Idle is over the complete agent tree, not one turn/end event. It
         // covers child jobs and a steer accepted while the previous wait ran.
-        await attached.peer.request('session/wait', { sessionId: attached.sessionId }, Infinity);
+        await attached.peer.request(DSH_METHODS.wait, { sessionId: attached.sessionId }, Infinity);
         await Promise.all(turn.entries.map(entry => entry.sent));
         if (!live(link, attached) || attached.turn !== turn) return;
         if (revision !== turn.entries.length) continue;
@@ -254,15 +255,15 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
 
   function send(attached, turn, body, handle, primary) {
     const params = { sessionId: attached.sessionId, contentBlocks: [{ type: 'text', text: body }] };
-    if (Buffer.byteLength(JSON.stringify(params)) + 128 > 16_000_000) {
-      const error = new Error('dsh input exceeds the 16000000-byte SDK frame limit');
+    if (Buffer.byteLength(JSON.stringify(params)) + 128 > DSH_FRAME_LIMIT_BYTES) {
+      const error = new Error(`dsh input exceeds the ${DSH_FRAME_LIMIT_BYTES}-byte SDK frame limit`);
       if (primary) { attached.turn = null; handle.ended({ error, refused: true }); }
       else handle.dropped(error);
       return;
     }
     const entry = { handle, primary, id: null, observed: false };
     turn.entries.push(entry);
-    entry.sent = attached.peer.request('session/steer', params).then(result => {
+    entry.sent = attached.peer.request(DSH_METHODS.steer, params).then(result => {
       if (!live(link, attached) || attached.turn !== turn) return;
       if (!result?.messageId) throw new Error('dsh steer returned no messageId');
       entry.id = result.messageId;
@@ -277,7 +278,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   async function select(attached, model, effort, timeout = timeouts.controlTimeoutMs) {
     let result;
     try {
-      result = await request(attached, 'superagent/session/model/select', {
+      result = await request(attached, DSH_METHODS.modelSelect, {
         sessionId: attached.sessionId,
         ...dshModelSelection({ model: model || attached.model || DSH_DEFAULT_MODEL, effort }),
       }, timeout);
@@ -309,7 +310,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
   // (the catalogue stays usable, the entry only lacks capability metadata).
   async function modelEfforts(attached, id, timeout, event) {
     try {
-      const info = await request(attached, 'superagent/llm/model/info', parseDshModel(id), timeout);
+      const info = await request(attached, DSH_METHODS.modelInfo, parseDshModel(id), timeout);
       return (info?.reasoning?.efforts ?? []).map(item => item.id).filter(item => DSH_EFFORTS.includes(item));
     } catch (error) {
       logger.warn(event, { model: id, error: error.message });
@@ -355,7 +356,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     attach(io) {
       const attached = { sessionId: null, turn: null, model: '', effort: '', models: [] };
       attached.peer = new JsonRpcPeer({ ...io, label: 'dsh', logger, idPrefix: 'dsh',
-        maxFrameBytes: 16_000_000, defaultTimeoutMs: timeouts.controlTimeoutMs,
+        maxFrameBytes: DSH_FRAME_LIMIT_BYTES, defaultTimeoutMs: timeouts.controlTimeoutMs,
         onMessage: frame => onMessage(attached, frame), onOverflow: error => host.fatal(error) });
       link = attached;
     },
@@ -400,7 +401,7 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
     },
     async listModels() {
       const attached = link;
-      const result = await request(attached, 'superagent/llm/models', {}, 90_000);
+      const result = await request(attached, DSH_METHODS.models, {}, 90_000);
       const models = (result?.providers ?? []).flatMap(provider => (provider.models ?? []).map(model => ({
         id: `${provider.provider}/${model.id}`, displayName: model.name || model.id,
         isDefault: `${provider.provider}/${model.id}` === attached.model,
@@ -431,8 +432,8 @@ export function createDshDriver({ config, logger, host, timeouts, probe }) {
       const attached = link;
       if (!attached?.turn) return;
       attached.turn.cancelled = true;
-      await request(attached, 'session/cancel', { sessionId: attached.sessionId, keepInbox: false });
-      await attached.peer.request('session/wait', { sessionId: attached.sessionId }, Infinity);
+      await request(attached, DSH_METHODS.cancel, { sessionId: attached.sessionId, keepInbox: false });
+      await attached.peer.request(DSH_METHODS.wait, { sessionId: attached.sessionId }, Infinity);
     },
   };
 }
