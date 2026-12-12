@@ -363,6 +363,32 @@ describe('SessionRuntime: turns', () => {
     await env.runtime.stop();
   });
 
+  it('never marks a failed or cancelled turn as truncated', async () => {
+    const failedEnv = newRuntime();
+    await start(failedEnv, 'ses-failed');
+    failedEnv.runtime.submit([{ text: 'one', seq: 1 }]);
+    const failed = await failedEnv.script.next('prompt');
+    failed.turn.acknowledged();
+    failed.turn.ended({ error: new Error('provider died'), truncated: true });
+    assert.deepEqual(failedEnv.failed, [{ inboundSeqs: [1], error: 'provider died' }]);
+    const failedRow = failedEnv.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(failedRow.metadata.truncated, undefined);
+    await failedEnv.runtime.stop();
+
+    const cancelledEnv = newRuntime();
+    await start(cancelledEnv, 'ses-cancelled');
+    cancelledEnv.runtime.submit([{ text: 'one', seq: 1 }]);
+    const cancelled = await cancelledEnv.script.next('prompt');
+    cancelled.turn.acknowledged();
+    assert.equal(cancelledEnv.runtime.cancelTurn(), true);
+    cancelled.turn.ended({ truncated: true });
+    assert.equal(cancelledEnv.failed.length, 1);
+    assert.match(cancelledEnv.failed[0].error, /cancelled/);
+    const cancelledRow = cancelledEnv.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(cancelledRow.metadata.truncated, undefined);
+    await cancelledEnv.runtime.stop();
+  });
+
   it('puts the catch-up and the watermark back when the opening prompt is refused', async () => {
     const env = newRuntime();
     await start(env);
