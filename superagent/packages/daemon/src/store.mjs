@@ -1341,6 +1341,14 @@ export class Store {
     return this.clearScopedSessionStatement.run(Date.now(), claim.scopeKey, claim.owner).changes > 0;
   }
 
+  // Drop a scope entirely, whatever owner it has. Used when the thing the
+  // scope belonged to changes runtime and its native session is retired; the
+  // next claim starts a new row.
+  deleteScopedSession(scopeKey) {
+    if (typeof scopeKey !== 'string' || !scopeKey) throw new TypeError('session scope key is required');
+    return this.db.prepare('DELETE FROM session_ledger WHERE scope_key = ?').run(scopeKey).changes > 0;
+  }
+
   // The router's row is written through the same ledger. Its owner is the
   // cognition generation, so a runtime replaced by /new or /runtime keeps the
   // session id it read but can no longer write it back.

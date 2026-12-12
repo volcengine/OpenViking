@@ -146,4 +146,12 @@ export class DshSessionBook {
     if (!claim) return false;
     return this.store.clearScopedSession(claim);
   }
+
+  /**
+   * Retire a task scope wholesale, e.g. when the task moves to another
+   * runtime: its dsh session must not be resumed if it ever comes back.
+   */
+  forgetTask(taskId) {
+    return this.store?.deleteScopedSession?.(taskScope(taskId).key) ?? false;
+  }
 }
