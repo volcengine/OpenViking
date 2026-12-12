@@ -13,7 +13,7 @@ import { spawn, supportsFileModes } from '../src/platform/index.mjs';
 import {
   DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_ID, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION, DSH_NOT_READY_CODE,
   assertDshNodeVersion, assertSupportedDshVersion, bridgeHelloSupports, dshCommand, isDshNotReady,
-  retryDshNotReady, sanitizeDshEnv, writeDshPatch,
+  dshProfilePatchPath, retryDshNotReady, sanitizeDshEnv, writeDshPatch,
 } from '../src/dsh-runtime.mjs';
 import { DshBridgeFramer } from '../src/dsh-bridge/protocol.mjs';
 import { terminateProcessTree } from '../src/process-utils.mjs';
@@ -27,7 +27,7 @@ const workspace = path.join(dataDir, 'workspace');
 fs.mkdirSync(workspace);
 // The two documents the DSH services own; ov-superagent neither writes nor parses the
 // YAML, so the check asserts presence and content, never a second read path.
-const profilePatch = path.join(dataDir, 'dsh', 'home', 'profiles', 'sdk', 'cordis.patch.yml');
+const profilePatch = dshProfilePatchPath({ dataDir });
 const credentialsFile = path.join(dataDir, 'dsh', 'home', '.credentials.yaml');
 const CREDENTIAL_REF = 'CHECK_ROUTE_KEY';
 const CREDENTIAL_VALUE = 'check-route-secret';

@@ -121,7 +121,7 @@ async function fixture(t, options = {}) {
   const host = Object.fromEntries(['modelWorking', 'note', 'thinking', 'toolCalled', 'toolEnded',
     'usage', 'interactionDeclined', 'settingsChanged', 'fatal'].map(name => [name, value => seen.push([name, value])]));
   const driver = createDshDriver({ config, logger: quiet, host,
-    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.3.0-alpha.1' }) });
+    timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 }, probe: async () => ({ stdout: '0.3.0-rc.1' }) });
   const fake = fakeClient(options);
   const transport = new DshLeaseTransport(fake.client);
   const exits = [];
@@ -338,7 +338,7 @@ test('cancel clears the SDK inbox and waits for whole-agent idle', async t => {
   await cancelled;
 });
 
-test('preflight refuses any DSH but 0.3.0-alpha.1 before a lease is asked for', async t => {
+test('preflight refuses any DSH but 0.3.0-rc.1 before a lease is asked for', async t => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-driver-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const driver = createDshDriver({
@@ -356,7 +356,7 @@ test('the version probe carries no authority and no action socket', async t => {
   const driver = createDshDriver({
     config: { dataDir: dir, workspace: dir, connectors: ['lark'], profile: 'test-profile', dshSkillRoots: [] },
     logger: quiet, host: {}, timeouts: { startTimeoutMs: 100, controlTimeoutMs: 100 },
-    probe: async (command, args, env) => { probed = env; return { stdout: '0.3.0-alpha.1' }; },
+    probe: async (command, args, env) => { probed = env; return { stdout: '0.3.0-rc.1' }; },
   });
   await driver.preflight();
   for (const key of Object.keys(probed)) assert.doesNotMatch(key, /^PERSONAL_AGENT_/);

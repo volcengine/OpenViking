@@ -9,7 +9,7 @@
 // removes, or renames a tool must turn this red, and a human updates the
 // snapshot deliberately instead of a runtime allowlist hiding it.
 //
-// This test needs DSH 0.3.0-alpha.1 (the only supported version, SPEC §5.8).
+// This test needs DSH 0.3.0-rc.1 (the only supported version, SPEC §5.8).
 // Set DSH_BIN to an isolated install; `OV_SUPERAGENT_REQUIRE_DSH=1` turns a
 // missing install into a failure instead of a skip.
 
@@ -28,7 +28,7 @@ import { terminateProcessTree } from '../src/process-utils.mjs';
 import { cleanupLiveDshRoot, prepareLiveDshRoot } from './real-dsh.mjs';
 import { startFakeProvider } from './fake-provider.mjs';
 
-const DSH_VERSION = '0.3.0-alpha.1';
+const DSH_VERSION = '0.3.0-rc.1';
 const BIN = process.env.DSH_BIN || 'dsh';
 const logger = { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } };
 const MCP_PREFIX = 'mcp__personal_agent__';
