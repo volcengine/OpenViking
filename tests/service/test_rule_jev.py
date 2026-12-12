@@ -235,6 +235,56 @@ def test_rule_jev_sends_rule_state_and_clause_criteria(mock_client_class):
 
 
 @patch("openviking.service.rule_jev.httpx.Client")
+def test_rule_jev_batches_questions_within_endpoint_limit(mock_client_class):
+    rules = [
+        RuleJevInput(
+            name=f"Rule {index}",
+            content=f"Rule content {index}",
+            applies_when=f"Applicability condition {index}",
+            exception=f"Exception condition {index}" if index % 10 == 0 else "",
+        )
+        for index in range(107)
+    ]
+    requests = []
+
+    def respond(url, json):
+        questions = json["questions"]
+        requests.append(json)
+        request = httpx.Request("POST", url)
+        if len(questions) > 64:
+            return httpx.Response(
+                400,
+                json={"error": "questions must contain 1-64 fields"},
+                request=request,
+            )
+        answers = {}
+        for key, question in questions.items():
+            rule_index = int(question["criteria"]["true"].split()[-1])
+            if key.startswith("applies_when_"):
+                probability = (rule_index * 7 % 97) / 100
+            else:
+                probability = (rule_index * 3 % 17) / 20
+            answers[key] = {"type": "noul", "noul": probability}
+        return httpx.Response(200, json={"answers": answers}, request=request)
+
+    mock_client_class.return_value.post.side_effect = respond
+    client = RuleJevClient.from_config(JevConfig(provider="typesafe", api_key="key"))
+
+    assert client is not None
+    assert client.judge_rules("Deploy production configuration.", rules) == [
+        RuleJevScore(
+            applies_when=(index * 7 % 97) / 100,
+            exception=(index * 3 % 17) / 20 if index % 10 == 0 else 0.0,
+        )
+        for index in range(107)
+    ]
+    assert len(requests) > 1
+    assert all(len(request["questions"]) <= 64 for request in requests)
+    assert sum(len(request["questions"]) for request in requests) == 118
+    client.close()
+
+
+@patch("openviking.service.rule_jev.httpx.Client")
 def test_rule_jev_rejects_missing_expected_answer(mock_client_class):
     response = MagicMock()
     response.raise_for_status.return_value = None
