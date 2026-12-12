@@ -201,7 +201,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
     async def rebuild(_self, *, uri, mode, run):
         assert mode == "vectors_only"
-        assert run.ingest_options.search_tags == ["team=search", "env=prod"]
+        assert run.ingest_options.search_tags == ["Team=Search", "env=prod"]
         assert run.ingest_options.search_tag_mode == "append"
         await embedding.enqueue(
             EmbeddingMsg(message="source", context_data={"uri": uri, "account_id": ctx.account_id})

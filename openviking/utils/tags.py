@@ -16,11 +16,11 @@ logger = logging.getLogger(__name__)
 
 def normalize_search_tag(tag: str) -> str:
     """Validate and normalize a single k=v search tag."""
-    value = str(tag).strip().lower()
+    value = str(tag).strip()
     if not value:
         raise InvalidArgumentError("search tag must be a non-empty k=v string")
-    if value.count("=") != 1:
-        raise InvalidArgumentError(f"invalid search tag '{tag}': expected strict k=v format")
+    if "=" not in value:
+        raise InvalidArgumentError(f"invalid search tag '{tag}': expected key=value format")
 
     key, raw_value = value.split("=", 1)
     if not key or not raw_value:
