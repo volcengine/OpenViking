@@ -129,14 +129,16 @@ export class DshWorkerPool {
       else await entry.lease.open();
     } catch (error) {
       await this.book.close(entry);
-      this.book.clearTask(claim);
       // A session DSH no longer has is not a failed task: the turn starts a new
       // session from the task record (the caller clears the checkpoint).
       if (wanted && isDshSessionLost(error)) {
+        this.book.clearTask(claim);
         const missing = new Error(`dsh session ${wanted} does not exist`);
         missing.sessionLost = true;
         throw missing;
       }
+      // Any other failure is passing: keep the published checkpoint so the
+      // next turn resumes it once the process serves again.
       throw error;
     }
     this.book.adopt(entry, entry.lease.sessionId);
@@ -163,7 +165,6 @@ export class DshWorkerPool {
       } catch (error) {
         if (opened) {
           await this.book.close(opened.entry);
-          this.book.clearTask(opened.claim);
         }
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };
         return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };

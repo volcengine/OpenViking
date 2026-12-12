@@ -441,12 +441,41 @@ export class Store {
   // the ledger so the table is the authority from then on; the meta keys stay
   // as a downgrade mirror and are still written beside every change.
   migrateSessionLedger() {
-    if (this.db.prepare("SELECT 1 FROM session_ledger WHERE scope_key = 'router'").get()) return;
     const value = (key) => this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
     const sessionId = value('global_session_id');
-    if (!sessionId) return;
     const epoch = Number.parseInt(value('global_session_epoch') ?? '0', 10);
     const synced = Number.parseInt(value('global_session_synced_through_seq') ?? '0', 10);
+    const row = this.db.prepare("SELECT * FROM session_ledger WHERE scope_key = 'router'").get();
+    if (row) {
+      // A downgrade wrote the old meta keys and knew nothing of this table (or
+      // cleared them). Reconcile once on open: the newer of the two is the
+      // meta document, because an upgraded daemon always writes both in one
+      // transaction.
+      const differs = (row.session_id ?? null) !== (sessionId ?? null)
+        || (row.policy_hash ?? null) !== value('global_policy_hash')
+        || (row.runtime ?? null) !== value('global_session_runtime')
+        || (number(row.epoch) || 0) !== (Number.isSafeInteger(epoch) ? epoch : 0)
+        || (number(row.synced_through_seq) || 0) !== (Number.isSafeInteger(synced) ? synced : 0)
+        || Boolean(row.session_ready) !== (value('global_session_ready') === '1');
+      if (!differs) return;
+      if (!sessionId) {
+        this.db.prepare("DELETE FROM session_ledger WHERE scope_key = 'router'").run();
+        return;
+      }
+      this.db.prepare(`
+        UPDATE session_ledger SET session_id = ?, runtime = ?, policy_hash = ?,
+          epoch = ?, session_ready = ?, synced_through_seq = ?, owner = 'migrated',
+          updated_at_ms = ? WHERE scope_key = 'router'
+      `).run(
+        sessionId, value('global_session_runtime'), value('global_policy_hash'),
+        Number.isSafeInteger(epoch) ? epoch : 0,
+        value('global_session_ready') === '0' ? 0 : 1,
+        Number.isSafeInteger(synced) ? synced : 0,
+        Date.now(),
+      );
+      return;
+    }
+    if (!sessionId) return;
     this.db.prepare(`
       INSERT INTO session_ledger(
         scope_key, kind, task_id, session_id, runtime, policy_hash, epoch,
@@ -1114,7 +1143,9 @@ export class Store {
       this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
       this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
-      this._writeRouterRow(Store.routerSessionOwner(runtime, nextAuthorityToken, epoch), {
+      const owner = Store.routerSessionOwner(runtime, nextAuthorityToken, epoch);
+      this._claimRouter(owner);
+      this._writeRouterRow(owner, {
         sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
       });
       for (const [key, value] of Object.entries(settings)) {
@@ -1157,7 +1188,9 @@ export class Store {
       this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
       this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
-      this._writeRouterRow(Store.routerSessionOwner(runtime, authorityToken, epoch), {
+      const owner = Store.routerSessionOwner(runtime, authorityToken, epoch);
+      this._claimRouter(owner);
+      this._writeRouterRow(owner, {
         sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
       });
       this.setMetaStatement.run(`setting:${runtime}_model`, String(model));
@@ -1365,7 +1398,6 @@ export class Store {
   _writeRouterRow(owner, {
     sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
   }) {
-    this._claimRouter(owner);
     return this.updateScopedSessionStatement.run(
       sessionId, runtime ?? null, policyHash ?? null, epoch,
       sessionReady ? 1 : 0, syncedThroughSeq, Date.now(), 'router', owner,
@@ -1425,7 +1457,9 @@ export class Store {
   // so a leftover handle can never be handed to a different session.
   getNativeSessionId() {
     const raw = this.getMetaStatement.get('global_session_native')?.value;
-    const sessionId = this.getMetaStatement.get('global_session_id')?.value;
+    // The ledger row is the authority; the meta payload only carries the
+    // runtime's own handle for that session.
+    const sessionId = this.getGlobalSession().sessionId;
     if (!raw || !sessionId) return null;
     try {
       const payload = JSON.parse(raw);
@@ -1452,7 +1486,9 @@ export class Store {
     nativeSessionId = null,
   } = {}) {
     return this.transaction(() => {
-      if (!this._writeRouterRow(this._routerOwner(runtime, epoch), {
+      const owner = this._routerOwner(runtime, epoch);
+      this._claimRouter(owner);
+      if (!this._writeRouterRow(owner, {
         sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
       })) throw new Error('the router session changed while it was written');
       this._mirrorRouterSession({
@@ -1490,7 +1526,12 @@ export class Store {
         ? Math.max(current.syncedThroughSeq, acceptedThroughSeq)
         : acceptedThroughSeq;
       const ready = sameSession ? current.sessionReady || sessionReady : sessionReady;
-      const owner = this._routerOwner(runtime, epoch);
+      const owner = Store.routerSessionOwner(runtime, authorityToken, epoch);
+      const row = this.getScopedSessionStatement.get('router');
+      // First publication (or the row a migration left behind) takes
+      // ownership; later publications must already own the row. Never steal
+      // the row back from a newer generation.
+      if (!row || row.owner == null || row.owner === 'migrated') this._claimRouter(owner);
       if (!this._writeRouterRow(owner, {
         sessionId, policyHash, runtime, epoch, syncedThroughSeq: cursor, sessionReady: ready,
       })) return false;
@@ -1517,7 +1558,7 @@ export class Store {
         || session.runtime !== runtime
         || session.epoch !== epoch
         || session.sessionId !== sessionId) return false;
-      const owner = this._routerOwner(runtime, epoch);
+      const owner = Store.routerSessionOwner(runtime, authorityToken, epoch);
       if (!this.markScopedSessionUnresumable({ scopeKey: 'router', owner })) return false;
       this.setMetaStatement.run('global_session_ready', '0');
       return true;
@@ -1546,7 +1587,7 @@ export class Store {
         || session.runtime !== runtime
         || session.epoch !== epoch
         || session.sessionId !== sessionId) return false;
-      const owner = this._routerOwner(runtime, epoch);
+      const owner = Store.routerSessionOwner(runtime, authorityToken, epoch);
       if (!this.advanceScopedSessionAcceptance({ scopeKey: 'router', owner }, acceptedThroughSeq)) return false;
       if (acceptedThroughSeq > session.syncedThroughSeq) {
         this.setMetaStatement.run(

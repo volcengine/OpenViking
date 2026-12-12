@@ -406,6 +406,43 @@ describe('DshWorkerPool', () => {
     assert.equal(calls(client.leases[0], 'session/prompt').length, 1);
   });
 
+  it('keeps the published session across a transient resume failure', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+
+    const firstClient = fakeClient();
+    const firstBook = new DshSessionBook({ client: firstClient, store });
+    const firstPool = new DshWorkerPool({ client: firstClient, config, book: firstBook });
+    const first = await firstPool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(first.error, null);
+    const session = first.nativeSession;
+    await firstPool.close();
+
+    // A new process that cannot resume right now: the checkpoint is a passing
+    // failure, not a reason to forget the session.
+    const secondClient = fakeClient();
+    secondClient.failResume = new Error('dsh is temporarily unavailable');
+    const secondBook = new DshSessionBook({ client: secondClient, store });
+    const secondPool = new DshWorkerPool({ client: secondClient, config, book: secondBook });
+    t.after(() => secondPool.close());
+    const second = task({ native_session: session, turns: 2 });
+    cachePolicy(second);
+    const failed = await secondPool.start({ task: second, prompt: 'two', authority: 'tok-2', policy: 'P',
+      model: null, effort: null }).done;
+    assert.match(failed.error, /temporarily unavailable/);
+    assert.equal(secondBook.taskSession('t1').sessionId, session,
+      'a transient failure keeps the checkpoint for the next turn');
+
+    secondClient.failResume = null;
+    const retried = await secondPool.start({ task: task({ native_session: session, turns: 3 }), prompt: 'three',
+      authority: 'tok-3', policy: 'P', model: null, effort: null }).done;
+    assert.equal(retried.error, null);
+    assert.equal(retried.nativeSession, session, 'the next turn resumes the checkpoint it kept');
+  });
+
   it('restores a recorded session instead of opening one', async (t) => {
     const { config, task, cachePolicy } = setup(t);
     const client = fakeClient();

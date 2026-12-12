@@ -144,6 +144,8 @@ describe('the durable ledger', () => {
       runtime: 'dsh', authorityToken: 'token-1', sessionId: 'router-2',
       policyHash: 'policy', epoch: cognition.epoch,
     }), true);
+    assert.equal(store.getMetaStatement.get('global_session_id')?.value, 'router-2',
+      'the meta keys stay a downgrade mirror of the ledger row');
     assert.equal(store.publishOwnedSession({
       runtime: 'dsh', authorityToken: 'token-0', sessionId: 'stale',
       policyHash: 'policy', epoch: cognition.epoch,
@@ -153,6 +155,39 @@ describe('the durable ledger', () => {
       runtime: 'dsh', authorityToken: 'token-0', sessionId: 'router-2', epoch: cognition.epoch,
     }), false);
     assert.equal(store.getGlobalSession().sessionReady, true);
+  });
+
+  it('does not let a publication claim the row back from a newer owner', () => {
+    const cognition = store.initializeCognition('dsh', 'token-1');
+    store.setGlobalSession('owned', 'policy', { epoch: cognition.epoch });
+    store.claimScopedSession({ scopeKey: 'router', kind: 'router', owner: 'newer-owner' });
+    assert.equal(store.publishOwnedSession({
+      runtime: 'dsh', authorityToken: 'token-1', sessionId: 'stale',
+      policyHash: 'policy', epoch: cognition.epoch,
+    }), false, 'publication is a compare-and-set, not a re-claim');
+    assert.equal(store.getGlobalSession().sessionId, 'owned');
+  });
+
+  it('reconciles a downgrade that wrote only the old meta keys', () => {
+    store.setGlobalSession('before', 'policy-1', { runtime: 'dsh', epoch: 1 });
+    // A 0.5.8 daemon knows nothing about the ledger: it writes meta only.
+    store.setMetaStatement.run('global_session_id', 'after-downgrade');
+    store.setMetaStatement.run('global_policy_hash', 'policy-2');
+    store.setMetaStatement.run('global_session_ready', '0');
+    store.close();
+    store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    assert.equal(store.getGlobalSession().sessionId, 'after-downgrade');
+    assert.equal(store.getGlobalSession().sessionReady, false);
+    assert.equal(store.getScopedSession('router').owner, 'migrated');
+
+    // A downgrade that cleared the session must not be resurrected from the row.
+    store.clearGlobalSession();
+    store.setMetaStatement.run('global_session_id', 'transient');
+    store.setGlobalSession('row-only', 'policy-3');
+    store.deleteGlobalSessionStatement.run();
+    store.close();
+    store = new Store(path.join(directory, 'state.sqlite3'), quietLogger);
+    assert.equal(store.getGlobalSession().sessionId, null);
   });
 
   it('forgets a whole task scope, not just the session in it', () => {
