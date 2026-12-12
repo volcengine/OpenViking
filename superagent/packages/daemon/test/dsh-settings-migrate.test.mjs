@@ -6,17 +6,14 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { DshSessionClient, DshConnectionLostError } from '../src/dsh-client.mjs';
-import { dshLaunchArgs, dshProfilePatchPath, sanitizeDshEnv, DSH_LEGACY_PROFILE } from '../src/dsh-runtime.mjs';
+import { DshConnectionLostError } from '../src/dsh-client.mjs';
+import { dshProfilePatchPath, DSH_LEGACY_PROFILE } from '../src/dsh-runtime.mjs';
 import {
   DSH_SETTINGS_MIGRATE_COMMAND, DshSettingsError, migrateDshSettings, parseDshPatch, readDshRoutes,
 } from '../src/dsh-settings-migrate.mjs';
-import { installNodeCommand } from './fake-executable.mjs';
-
-const FAKE_DSH = path.join(path.dirname(new URL(import.meta.url).pathname), 'fake-dsh.mjs');
+import { createDshClientFixture } from './dsh-client-fixture.mjs';
 
 // The document shape DSH's settings service writes: comments, nested block
 // maps, block sequences and empty flow collections. It is the format a 0.2.x
@@ -51,46 +48,24 @@ const LEGACY_YAML = `# Your patch layer for this dsh profile, applied after ever
               chatTemplateKwargs: {}
 `;
 
+// Each case starts from the shared native-session client fixture plus the
+// legacy 0.2.x document the migration reads; `env` reaches the fake child.
 function fixture(t, { legacy = LEGACY_YAML, env = {} } = {}) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-migrate-'));
-  fs.chmodSync(root, 0o700);
-  const binDirectory = path.join(root, 'bin');
-  fs.mkdirSync(binDirectory, { mode: 0o700 });
-  const bin = installNodeCommand(binDirectory, 'dsh', { file: FAKE_DSH });
-  const dataDir = path.join(root, 'data');
-  const workspace = path.join(root, 'workspace');
-  fs.mkdirSync(workspace, { mode: 0o700 });
-  const run = path.join(dataDir, 'dsh', 'run');
-  fs.mkdirSync(run, { recursive: true, mode: 0o700 });
-  const overlay = path.join(run, 'ovsa-overlay.json');
-  fs.writeFileSync(overlay, '[]\n', { mode: 0o600 });
-  const logPath = path.join(root, 'fake-dsh.jsonl');
-  const legacyPath = dshProfilePatchPath({ dataDir, profile: DSH_LEGACY_PROFILE });
-  const activePath = dshProfilePatchPath({ dataDir });
+  const base = createDshClientFixture(t, { prefix: 'superagent-dsh-migrate-', env });
+  const legacyPath = dshProfilePatchPath({ dataDir: base.dataDir, profile: DSH_LEGACY_PROFILE });
+  const activePath = dshProfilePatchPath({ dataDir: base.dataDir });
   if (legacy !== null) {
     fs.mkdirSync(path.dirname(legacyPath), { recursive: true, mode: 0o700 });
     fs.writeFileSync(legacyPath, legacy, { mode: 0o600 });
   }
-  const client = new DshSessionClient({
-    launch: {
-      bin,
-      args: dshLaunchArgs({ patchPath: overlay }),
-      cwd: workspace,
-      env: { ...sanitizeDshEnv(process.env, { dataDir }), FAKE_DSH_LOG: logPath, ...env },
-    },
-    handshake: { cwd: workspace, provider: 'deepseek-official', model: 'deepseek-flash' },
-    timeouts: { startTimeoutMs: 20_000, controlTimeoutMs: 10_000, recycleGraceMs: 2_000 },
-  });
-  const config = { dataDir, dshHomeMode: 'isolated', homeDir: root };
-  t.after(async () => {
-    await client.stop().catch(() => {});
-    fs.rmSync(root, { recursive: true, force: true });
-  });
+  const config = { dataDir: base.dataDir, dshHomeMode: 'isolated', homeDir: base.root };
   return {
-    client, config, legacyPath, activePath, logPath, dataDir,
+    ...base,
+    config,
+    legacyPath,
+    activePath,
     mutates() {
-      if (!fs.existsSync(logPath)) return [];
-      return fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line))
+      return base.requests()
         .filter(entry => entry.event === 'request' && entry.method === 'superagent/settings/mutate');
     },
   };

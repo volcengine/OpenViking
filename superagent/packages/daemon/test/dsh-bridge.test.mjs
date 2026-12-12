@@ -16,7 +16,10 @@ function createUserMessage({ content, source }) {
   return Object.freeze({ id: randomUUID(), role: 'user', content: structuredClone(content), source });
 }
 
-function fixture({ services = {} } = {}) {
+// The agent surface the in-process fixtures hand the bridge: every native
+// method the handlers may forward to, with its calls recorded. Services are
+// resolved per request, exactly as in a live DSH process.
+function bridgeAgent(services = {}) {
   const agents = new Map();
   const agent = {
     steered: [], cancels: [], selections: [], status: 'running',
@@ -28,8 +31,11 @@ function fixture({ services = {} } = {}) {
   };
   agent.model = { select(selection) { agent.selections.push(selection); } };
   agents.set('session', agent);
-  // Services are resolved per request, exactly as in a live DSH process.
-  const ctx = { agents, get: (name) => services[name] };
+  return { agents, agent, ctx: { agents, get: (name) => services[name] } };
+}
+
+function fixture({ services = {} } = {}) {
+  const { agents, agent, ctx } = bridgeAgent(services);
   return { agents, agent, ctx, handlers: createBridgeHandlers({ ctx, agents, createUserMessage }) };
 }
 
@@ -447,17 +453,8 @@ test('the protocol module exports what the smoke check constructs', async () => 
 // --- v2: model catalogue, selection, settings and credentials ---------------
 
 function modelFixture({ llm, settings, credentials, modelsTimeoutMs, modelInfoTimeoutMs } = {}) {
-  const agents = new Map();
-  const agent = {
-    steered: [], cancels: [], selections: [], status: 'running',
-    session: { header: { origin: 'root' } },
-    steer(message) { this.steered.push(message); },
-    cancel() {},
-  };
-  agent.model = { select(selection) { agent.selections.push(selection); } };
-  agents.set('session', agent);
   const services = { llm, settings, credentials };
-  const ctx = { agents, get: (name) => services[name] };
+  const { agents, agent, ctx } = bridgeAgent(services);
   return {
     agents, agent,
     handlers: createBridgeHandlers({

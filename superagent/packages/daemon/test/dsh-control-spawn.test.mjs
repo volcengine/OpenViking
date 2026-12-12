@@ -16,13 +16,7 @@ import test from 'node:test';
 import { spawn as platformSpawn } from '../src/platform/index.mjs';
 import * as windows from '../src/platform/win32.mjs';
 import { DshControlClient } from '../src/dsh-control.mjs';
-
-function instanceDataDir(t) {
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-dsh-control-spawn-'));
-  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
-  fs.chmodSync(dataDir, 0o700);
-  return dataDir;
-}
+import { instanceDataDir } from './dsh-control-fixture.mjs';
 
 // A minimal bridge peer: enough of the v2 surface for DshControlClient.open to
 // finish its hello handshake, so the Windows test proves a real subprocess

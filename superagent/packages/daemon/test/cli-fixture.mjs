@@ -35,6 +35,16 @@ export const CLI_DSH_MODEL_MODULE = path.join(PROJECT_ROOT, 'packages', 'cli', '
 /** The reusable fake dsh executable. */
 export const FAKE_DSH = path.join(SUPPORT_DIR, 'fake-dsh.mjs');
 
+/**
+ * The settings document of an instance's isolated DSH home:
+ * `<dataDir>/dsh/home/profiles/<profile>/cordis.patch.yml`.
+ * @param dataDir - the instance dataDir.
+ * @param options.profile - DSH profile name; defaults to the active one.
+ */
+export function profilePatchPath(dataDir, { profile = 'sdk-preset' } = {}) {
+  return path.join(dataDir, 'dsh', 'home', 'profiles', profile, 'cordis.patch.yml');
+}
+
 const require = createRequire(import.meta.url);
 // The manifest validator always comes from the checkout under test, so a
 // fixture the target product would reject fails here first.
@@ -157,7 +167,7 @@ export function createCliFixture(tests, { instances = ['qa'] } = {}) {
     instances: agents.map((agent) => agent.id),
     dataDirOf,
     dshHome: (id) => path.join(dataDirOf(id), 'dsh', 'home'),
-    profilePatch: (id) => path.join(dataDirOf(id), 'dsh', 'home', 'profiles', 'sdk-preset', 'cordis.patch.yml'),
+    profilePatch: (id) => profilePatchPath(dataDirOf(id)),
     credentialsFile: (id) => path.join(dataDirOf(id), 'dsh', 'home', '.credentials.yaml'),
     controlPatch: (id) => path.join(dataDirOf(id), 'dsh', 'run', 'control-patch.yml'),
 
