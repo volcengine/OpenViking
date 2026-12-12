@@ -1118,6 +1118,10 @@ export class Store {
       this.setMetaStatement.run('active_runtime', runtime);
       this.setMetaStatement.run('active_runtime_token', authorityToken);
       this.setMetaStatement.run('global_cognition_epoch', String(current.epoch));
+      // A new daemon generation owns the router row from boot: the previous
+      // process's token is dead, and a later publish must not have to steal
+      // the row back (publication itself is a compare-and-set only).
+      this._claimRouter(Store.routerSessionOwner(runtime, authorityToken, current.epoch));
       return { runtime, epoch: current.epoch, authorityToken };
     });
   }
