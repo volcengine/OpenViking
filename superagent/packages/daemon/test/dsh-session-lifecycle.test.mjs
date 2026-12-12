@@ -207,6 +207,21 @@ test('a bind whose answer was lost is retried with the same attempt', async () =
   assert.deepEqual(binds[0].params.spec, binds[1].params.spec);
 });
 
+test('a retried bind with the same attempt but another spec is refused', async t => {
+  const { client, spec } = fixture(t);
+  await client.start();
+  const lease = client.lease(spec);
+  await lease.open();
+  await assert.rejects(
+    client.request(DSH_METHODS.bind, {
+      sessionId: lease.sessionId, attempt: lease.attempt, spec: { ...spec, policy: 'another policy' },
+    }),
+    /conflicts with its bound spec/,
+    'the fake DSH mirrors the plugin: one attempt means one spec',
+  );
+  await client.stop();
+});
+
 test('a rollback carries the attempt of the bind it undoes', async () => {
   const { lease, requests } = leaseWith({
     bind: async () => ({}),

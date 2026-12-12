@@ -41,7 +41,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeDshBindSpec, sameDshBindSpec } from '../src/dsh-contract.mjs';
 
 const VERSION = process.env.FAKE_DSH_VERSION || '0.3.0-rc.1';
 const CREDENTIAL_REF = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -66,6 +65,16 @@ const PROVIDER_ENTRY_NAME = '@deepseek-ai/dsh-llm-pi-ai';
 // The settings document is per profile, exactly as DSH's service stores it.
 const patchRelative = (profile) => path.join('profiles', profile || 'sdk', 'cordis.patch.yml');
 const CREDENTIALS_FILE = '.credentials.yaml';
+
+// The fixture is copied to a temp bin directory, so it cannot import the
+// contract module; compare the fields the plugin compares.
+function sameBindSpec(left, right) {
+  if (!left || !right) return false;
+  const list = value => (Array.isArray(value) ? value : []);
+  return ['role', 'owner', 'policy', 'cwd', 'socketPath', 'authority']
+    .every(field => left[field] === right[field])
+    && JSON.stringify(list(left.skillDirs)) === JSON.stringify(list(right.skillDirs));
+}
 
 function debug(...args) {
   if (process.env.FAKE_DSH_DEBUG) process.stderr.write(`[fake-dsh] ${args.join(' ')}\n`);
@@ -584,7 +593,7 @@ function main() {
       if (session.bound) {
         if (attempt && session.attempt === attempt) {
           if (session.sealed) throw new Error(`session ${id} is sealed`);
-          if (!sameDshBindSpec(normalizeDshBindSpec(session.bound), normalizeDshBindSpec(spec))) {
+          if (!sameBindSpec(session.bound, spec)) {
             throw new Error(`session ${id} bind attempt ${attempt} conflicts with its bound spec`);
           }
           return { sessionId: id, role: spec.role, reused: true };
