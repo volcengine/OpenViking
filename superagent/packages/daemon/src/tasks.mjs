@@ -948,17 +948,18 @@ export class TaskManager {
     const workdir = dir?.removed_at_ms != null || !isDirectory(task.workdir) ? 'removed' : dir?.pruned_at_ms != null ? 'pruned' : 'kept';
     fs.mkdirSync(task.workdir, { recursive: true });
     this.db.prepare('DELETE FROM task_workdirs WHERE path = ?').run(task.workdir);
-    const state = !task.native_session ? (workdir === 'removed' ? 'deleted' : 'none')
+    const resumableSession = this.sessionOf(task);
+    const state = !resumableSession ? (workdir === 'removed' ? 'deleted' : 'none')
       : this.executor.sessionState?.(task, { maxBytes: ROUND_SESSION_MAX_BYTES }) ?? 'kept';
     const target = state === 'kept' ? task.runtime : this.runtimes?.forNewWork?.(task.asked_runtime) ?? task.runtime;
     const moving = Boolean(target && task.runtime && target !== task.runtime && this.executor.supports?.(target) !== false);
     const session = moving ? 'switched' : state;
     this.insertRound(task.id, number, origin, requester, { firstTurn: task.turns + 1, reopenedFrom: task.status, workdir, session });
     this.db.prepare(`UPDATE tasks SET round = ?, status = 'queued', ended_at_ms = NULL, updated_at_ms = ?,
-      native_session = ? WHERE id = ?`).run(number, this.now(), session === 'kept' ? task.native_session : null, task.id);
+      native_session = ? WHERE id = ?`).run(number, this.now(), session === 'kept' ? resumableSession : null, task.id);
     if (moving) {
       // The session it leaves is the one it ended with.
-      this.handOver({ ...this.get(task.id), native_session: task.native_session }, target, { reason: 'round' });
+      this.handOver({ ...this.get(task.id), native_session: resumableSession }, target, { reason: 'round' });
     } else if (this.runtimes && session !== 'kept') {
       // A fresh session on the same runtime: the model and effort set for it
       // now, under what task_create asked for this task.
@@ -1628,6 +1629,7 @@ export class TaskManager {
     task = this.refreshProfile(task);
     const token = randomUUID();
     const fork = this.forkSource(task);
+    const resumableSession = this.sessionOf(task);
     const inputs = this.undelivered(task.id);
     const brief = this.brief(task, inputs);
     // A round that may take an interim update: the worker learns how to file one.
@@ -1636,7 +1638,7 @@ export class TaskManager {
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
-        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !task.native_session ? randomUUID() : task.session_id, task.id);
+        session_id = ? WHERE id = ?`).run(this.now(), task.turns > 0 && !resumableSession ? randomUUID() : task.session_id, task.id);
       this.claimInputs(this.get(task.id), inputs);
     });
     this.tokens.set(token, task.id);

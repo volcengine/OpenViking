@@ -1005,7 +1005,9 @@ describe('TaskManager', () => {
 
   it('retires the dsh ledger row when the task moves to another runtime', (t) => {
     const forgotten = [];
-    const { tasks } = setup(t, { sessionBook: { forgetTask: (id) => forgotten.push(id) } });
+    const { tasks } = setup(t, {
+      sessionBook: { taskSession: () => null, forgetTask: (id) => forgotten.push(id) },
+    });
     tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
     tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
     assert.deepEqual(forgotten, ['t1'], 'a retired dsh session cannot be resumed if the task comes back');
