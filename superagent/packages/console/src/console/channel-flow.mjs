@@ -347,9 +347,10 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
         expiresAt: Date.now() + 15 * 60_000,
         notes: [],
       });
+      const loginStartedAt = Date.now();
       const finishPromise = larkCli.finishUserLogin({ profile, deviceCode: login.deviceCode });
       finishPromise.catch(() => {});
-      await Promise.race([
+      const completion = await Promise.race([
         finishPromise,
         new Promise((_, reject) => {
           const abort = () => reject(signal.reason ?? new Error('aborted'));
@@ -358,8 +359,21 @@ function defaultDrivers({ fetchImpl = globalThis.fetch } = {}) {
         }),
       ]);
       if (signal.aborted) throw signal.reason ?? new Error('aborted');
-      const ownerOpenId = await larkCli.userOpenId({ profile });
+      const identity = typeof larkCli.userIdentity === 'function' ? await larkCli.userIdentity({ profile }) : null;
+      const ownerOpenId = identity?.openId ?? await larkCli.userOpenId({ profile });
       if (!ownerOpenId) throw new FlowError(502, 'lark_user_identity_missing');
+      if (completion?.userOpenId && ownerOpenId !== completion.userOpenId) {
+        throw new FlowError(502, 'lark_user_identity_missing');
+      }
+      if (completion?.partialScopes && loginStartedAt) {
+        const grantedAt = Date.parse(identity?.grantedAt ?? '');
+        if (!identity?.grantedAt || !Number.isFinite(grantedAt) || grantedAt < loginStartedAt - 30_000) {
+          throw new FlowError(502, 'lark_user_identity_missing');
+        }
+      }
+      if (completion?.partialScopes && completion.missingScopes?.length) {
+        onWarning('lark_partial_scopes');
+      }
       if (app.ownerOpenId && ownerOpenId !== app.ownerOpenId) {
         onWarning('lark_different_owner_accounts');
       }

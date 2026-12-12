@@ -189,10 +189,13 @@ const args = process.argv.slice(2);
 fs.appendFileSync(path.join(here, 'calls.log'), JSON.stringify(args) + '\\n');
 const updated = fs.existsSync(path.join(here, 'updated'));
 const pending = fs.existsSync(path.join(here, 'pending'));
+const partial = fs.existsSync(path.join(here, 'partial'));
 const scopes = updated ? ${JSON.stringify({ tenant, user })} : ${JSON.stringify(few)};
 const out = (value) => process.stdout.write(JSON.stringify(value));
 const at = args.indexOf('api');
-if (at >= 0) {
+if (args.includes('auth') && args.includes('status')) {
+  out({ identities: { user: { openId: 'ou_owner', available: true, grantedAt: new Date().toISOString(), scope: (partial ? scopes.user.slice(1) : scopes.user).join(' ') } } });
+} else if (at >= 0) {
   const target = args[at + 2];
   if (target.endsWith('/applications/me')) {
     out({ ok: true, data: { app: { app_id: 'cli_old', app_name: 'Old', online_version_id: 'oav_1', unaudit_version_id: pending ? 'oav_2' : '',
@@ -205,6 +208,10 @@ if (at >= 0) {
   }
 } else if (args.includes('--no-wait')) {
   out({ verification_uri_complete: 'https://accounts.feishu.cn/oauth?code=1', device_code: 'dc' });
+} else if (args.includes('--device-code') && partial) {
+  out({ event: 'authorization_complete', user_open_id: 'ou_owner', requested: scopes.user, missing: scopes.user.slice(0, 1), warning: { type: 'missing_scope' } });
+  process.stderr.write('[lark-cli] device-flow: token response received\\n');
+  process.exit(3);
 }
 ` });
   const calls = () => fs.readFileSync(path.join(dir, 'calls.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -280,4 +287,14 @@ for (const fail of [false, true]) test(`QQ login stops the receiver and restores
   if (fail) await assert.rejects(loginCommand(['qq'], m.options), /cancelled/);
   else assert.equal(await loginCommand(['qq'], m.options), 0);
   assert.deepEqual(m.calls, [['stop', 'qq'], ['qq', 'qq'], ['restart', 'qq']]);
+});
+
+test('partial-scope Feishu login completes after auth status names the owner', async (t) => {
+  const m = machine(t, (home) => [agent(home, 'haha')], { answers: ['n'] });
+  const lark = fakeLarkCli(m.home);
+  fs.writeFileSync(path.join(m.home, 'partial'), '');
+  m.options.env.LARK_CLI_BIN = lark.bin;
+  m.options.connect.register = async () => { throw new Error('not asked for'); };
+  assert.equal(await loginCommand(['lark'], m.options), 0);
+  assert.match(m.written(), /授权已完成（lark-cli 返回码 3），但有 \d+ 个权限未授予/);
 });

@@ -1117,6 +1117,7 @@ export default {
   "渠道连接失败，请核对参数与网络后重试。": "Failed to connect channel. Check the parameters and network and try again.",
   "已识别为国际版 Lark 租户。": "Detected international Lark tenant.",
   "未能读取飞书应用完整配置，已跳过权限核对。": "Could not read full Lark app settings; skipped permission verification.",
+  "飞书用户授权已完成（lark-cli 返回码 3），但部分权限未授予；相关功能可能不可用。": "Lark user authorization completed (lark-cli exit 3), but some permissions were not granted; related features may be unavailable.",
   "该飞书应用缺少部分推荐权限或事件，接入后可在飞书开放平台或实例管理里补齐。": "This Lark app is missing some recommended permissions or events. You can add them later in the Lark Developer Console or Instance setup.",
   "两次扫码使用的是不同飞书账号，机器人会把第 2 次扫码的人当作主人。": "The two scans used different Lark accounts. The second account will be treated as the owner.",
   "用飞书扫码创建或选择机器人应用": "Scan with Lark to create or select a bot app",

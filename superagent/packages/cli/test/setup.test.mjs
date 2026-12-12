@@ -1778,6 +1778,7 @@ function fakeLarkCli(profiles = []) {
     logoutUser: async ({ profile }) => { calls.push(['logout', profile]); },
     beginUserLogin: async ({ scopes }) => { calls.push(['login', scopes]); return { url: 'https://accounts.feishu.cn/x', deviceCode: 'd' }; },
     finishUserLogin: async () => {},
+    userIdentity: async () => ({ openId: 'ou_owner', available: true, grantedAt: new Date().toISOString() }),
     userOpenId: async () => 'ou_owner',
     userScopes: async () => null,
   };
@@ -2271,6 +2272,7 @@ test('what an instance lacks: the app\'s scopes, events and callback, and scopes
       return { code: 0, data: { activate_status: 2 } };
     },
     async userScopes() { return login; },
+    async userOpenId() { return login ? 'ou_owner' : null; },
     async beginUserLogin(options) { this.calls.push(['login', options.scopes]); return { url: 'https://accounts.feishu.cn/x', deviceCode: 'dc' }; },
     async finishUserLogin() { this.calls.push('finished'); },
   });
@@ -2312,3 +2314,120 @@ test('expandHome expands home prefixes without changing literal paths', () => {
   }
 });
 
+test('a partial-scope owner login continues and reports the missing permission', async () => {
+  const scopes = larkScopes();
+  const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({
+    scope,
+    token_types: scopes.tenant.includes(scope) ? ['tenant', 'user'] : ['user'],
+  }));
+  const larkCli = {
+    ...fakeLarkCli(),
+    finishUserLogin: async () => { larkCli.calls.push('finished'); return { partialScopes: true, code: 3, userOpenId: 'ou_owner', missingScopes: [scopes.user[0]], detail: 'token response received' }; },
+  };
+  const { prompter, written } = pipePrompter([]);
+  const result = await connectLark({
+    plan: { displayName: 'OpenViking SuperAgent' },
+    prompter,
+    larkCli,
+    fetchImpl: pickedApp(granted),
+    profile: 'superagent-new',
+    source: 'manual',
+    app: { appId: 'cli_old', appSecret: 's', brand: 'feishu', ownerOpenId: null },
+    register: async () => { throw new Error('no scan for an app typed in'); },
+  });
+  assert.equal(result.ownerOpenId, 'ou_owner');
+  assert.ok(larkCli.calls.includes('finished'));
+  assert.match(written(), /授权已完成（lark-cli 返回码 3），但有 1 个权限未授予/);
+});
+
+test('a scan-created app can complete a partial-scope owner authorization', async () => {
+  const scopes = larkScopes();
+  const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({
+    scope,
+    token_types: scopes.tenant.includes(scope) ? ['tenant', 'user'] : ['user'],
+  }));
+  const larkCli = {
+    ...fakeLarkCli(),
+    finishUserLogin: async () => ({
+      partialScopes: true,
+      code: 3,
+      userOpenId: 'ou_owner',
+      requestedScopes: scopes.user,
+      missingScopes: [scopes.user[0]],
+    }),
+  };
+  const { prompter, written } = pipePrompter([]);
+  const register = async () => ({ client_id: 'cli_old', client_secret: 's', user_info: { open_id: 'ou_owner' } });
+  const result = await connectLark({
+    plan: { displayName: 'OpenViking SuperAgent' },
+    prompter,
+    larkCli,
+    fetchImpl: pickedApp(granted),
+    profile: 'superagent-new',
+    source: 'create',
+    register,
+  });
+  assert.equal(result.ownerOpenId, 'ou_owner');
+  assert.match(written(), /已创建应用 cli_old/);
+  assert.match(written(), /授权已完成（lark-cli 返回码 3），但有 1 个权限未授予/);
+});
+
+test('a partial-scope completion without a fresh auth timestamp is rejected', async () => {
+  const scopes = larkScopes();
+  const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({
+    scope,
+    token_types: scopes.tenant.includes(scope) ? ['tenant', 'user'] : ['user'],
+  }));
+  const larkCli = {
+    ...fakeLarkCli(),
+    userIdentity: async () => ({ openId: 'ou_owner', available: true }),
+    finishUserLogin: async () => ({
+      partialScopes: true,
+      code: 3,
+      userOpenId: 'ou_owner',
+      requestedScopes: scopes.user,
+      missingScopes: [scopes.user[0]],
+    }),
+  };
+  const { prompter } = pipePrompter([]);
+  await assert.rejects(connectLark({
+    plan: { displayName: 'OpenViking SuperAgent' },
+    prompter,
+    larkCli,
+    fetchImpl: pickedApp(granted),
+    profile: 'superagent-new',
+    source: 'manual',
+    app: { appId: 'cli_old', appSecret: 's', brand: 'feishu', ownerOpenId: null },
+    register: async () => { throw new Error('not asked for'); },
+  }), /authorization status is older than the completed login/);
+});
+
+test('a partial-scope completion with an old auth timestamp is rejected', async () => {
+  const scopes = larkScopes();
+  const granted = [...scopes.tenant, ...scopes.user].map((scope) => ({
+    scope,
+    token_types: scopes.tenant.includes(scope) ? ['tenant', 'user'] : ['user'],
+  }));
+  const larkCli = {
+    ...fakeLarkCli(),
+    userIdentity: async () => ({ openId: 'ou_owner', available: true, grantedAt: '2000-01-01T00:00:00.000Z' }),
+    finishUserLogin: async () => ({
+      partialScopes: true,
+      code: 3,
+      userOpenId: 'ou_owner',
+      requestedScopes: scopes.user,
+      missingScopes: [scopes.user[0]],
+    }),
+  };
+  const { prompter } = pipePrompter([]);
+  await assert.rejects(connectLark({
+    plan: { displayName: 'OpenViking SuperAgent' },
+    prompter,
+    larkCli,
+    fetchImpl: pickedApp(granted),
+    profile: 'superagent-new',
+    source: 'manual',
+    app: { appId: 'cli_old', appSecret: 's', brand: 'feishu', ownerOpenId: null },
+    register: async () => { throw new Error('not asked for'); },
+  }), /authorization status is older than the completed login/);
+});
