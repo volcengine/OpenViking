@@ -5,6 +5,10 @@
 // pool (SPEC §5.1): usage is summed per assistant step, the last assistant
 // text is the turn's answer, and `turn/end` carries the only verdict.
 
+// The error taxonomy lives in the wire contract; this module re-exports the
+// classifier for its turn consumers.
+export { isDshConnectionLost } from './dsh-contract.mjs';
+
 const finite = value => (Number.isFinite(value) ? value : 0);
 
 /** Add one step's usage to a turn's running total, cache reads folded into input. */
@@ -31,11 +35,4 @@ export function dshSessionEvent(params) {
   const { type, data = {} } = params?.event ?? {};
   const content = type === 'assistant/message' ? assistantBlocks(data.message) : null;
   return { type, data, ...(content ?? {}) };
-}
-
-/** Whether an error means "the DSH process is gone", never a turn's own verdict. */
-export function isDshConnectionLost(error) {
-  return error?.code === 'DSH_CONNECTION_LOST'
-    || error?.name === 'DshConnectionLostError'
-    || /dsh (?:exited|connection lost|disconnected)|connection lost|socket hang up/i.test(String(error?.message ?? ''));
 }

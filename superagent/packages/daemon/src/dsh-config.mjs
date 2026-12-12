@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { normalizeDshBindSpec } from './dsh-contract.mjs';
 
 export const DSH_HOME_ISOLATED = 'isolated';
 export const DSH_HOME_SHARED = 'shared';
@@ -90,5 +91,7 @@ export function dshBindSpec({ config = {}, role, owner, workspace, policy, autho
   const skillDirs = dshSkillDirectories({
     workspace, dataDir: config.dataDir, mode: config.dshHomeMode, selected: config.dshSkillRoots, homeDir: dshHostHome(),
   });
-  return { role, owner, policy, cwd: workspace, skillDirs, socketPath: config.actionSocketPath, authority };
+  return normalizeDshBindSpec({
+    role, owner, policy, cwd: workspace, skillDirs, socketPath: config.actionSocketPath, authority,
+  });
 }

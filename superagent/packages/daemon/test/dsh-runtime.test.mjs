@@ -9,8 +9,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { supportsFileModes } from '../src/platform/index.mjs';
 import {
-  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_DEFAULT_MODEL,
-  DSH_EFFORTS, DSH_LEGACY_PROFILE, DSH_NOT_READY_CODE, assertDshNodeVersion, assertSupportedDshVersion,
+  DSH_BRIDGE_CLI_METHODS, DSH_BRIDGE_DAEMON_METHODS, DSH_BRIDGE_PATH, DSH_BRIDGE_VERSION,
+  DSH_DEFAULT_MODEL, DSH_EFFORTS, DSH_LEGACY_PROFILE, DSH_NOT_READY_CODE,
+  assertDshNodeVersion, assertSupportedDshVersion,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
   buildDshPatch, dshCommand, dshLaunchArgs, dshProfilePatchHash, dshProfilePatchPath,
   dshVersionText, escapeDshTemplate, parseDshModel, parseDshVersion, prepareDshEnvironment, sanitizeDshEnv,
@@ -199,16 +200,17 @@ test('patch file is private JSON-compatible YAML with an absolute bridge', t => 
   assert.throws(() => dshLaunchArgs({}), /patchPath/);
 });
 
-test('bridge handshake requires the id, a v2+ version and every method the caller uses', () => {
+test('bridge handshake requires the id, the current bridge version and every method the caller uses', () => {
   const hello = (overrides = {}) => ({
-    bridge: 'superagent-dsh-bridge', version: 2, methods: [...DSH_BRIDGE_CLI_METHODS], ...overrides,
+    bridge: 'superagent-dsh-bridge', version: DSH_BRIDGE_VERSION, methods: [...DSH_BRIDGE_CLI_METHODS], ...overrides,
   });
   assert.equal(bridgeHelloSupports(hello(), DSH_BRIDGE_DAEMON_METHODS), true);
   assert.equal(bridgeHelloSupports(hello(), DSH_BRIDGE_CLI_METHODS), true);
   // A newer bridge is compatible; the caller checks for what it uses, not equality.
-  assert.equal(bridgeHelloSupports(hello({ version: 3 }), DSH_BRIDGE_CLI_METHODS), true);
-  // v1 is what an older release ships; it must be refused, not silently degraded.
-  assert.equal(bridgeHelloSupports(hello({ version: 1 }), DSH_BRIDGE_DAEMON_METHODS), false);
+  assert.equal(bridgeHelloSupports(hello({ version: DSH_BRIDGE_VERSION + 1 }), DSH_BRIDGE_CLI_METHODS), true);
+  // The previous release ships the previous surface; it must be refused, not
+  // silently degraded.
+  assert.equal(bridgeHelloSupports(hello({ version: DSH_BRIDGE_VERSION - 1 }), DSH_BRIDGE_DAEMON_METHODS), false);
   assert.equal(bridgeHelloSupports(hello({ methods: ['session/steer', 'session/cancel'] }), DSH_BRIDGE_DAEMON_METHODS), false);
   // The daemon subset is satisfied by the CLI superset.
   assert.ok(DSH_BRIDGE_DAEMON_METHODS.every(method => DSH_BRIDGE_CLI_METHODS.includes(method)));

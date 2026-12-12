@@ -10,6 +10,7 @@ import { parse as parseYaml } from 'yaml';
 import { dshProfilePatchPath, DSH_LEGACY_PROFILE, DSH_PROFILE } from './dsh-runtime.mjs';
 import { DSH_HOME_SHARED } from './dsh-config.mjs';
 import { DSH_SETTINGS_NS, DshSettingsFailure, dshSettingsRequest } from './dsh-settings.mjs';
+import { DSH_ERROR_CODES } from './dsh-contract.mjs';
 
 // R6's command; the daemon only names it in a hint or an error.
 export const DSH_SETTINGS_MIGRATE_COMMAND = 'ovsa dsh model migrate';
@@ -96,7 +97,7 @@ async function mutateWithRetry(client, ops, revision) {
       await bridge(client, 'mutate', { ops, expectedRevision: revision });
       return;
     } catch (error) {
-      if (attempt > 0 || error?.data?.code !== 'SETTINGS_CONFLICT') throw error;
+      if (attempt > 0 || error?.data?.code !== DSH_ERROR_CODES.settingsConflict) throw error;
       revision = (await describeRoutes(client)).revision;
     }
   }

@@ -5,12 +5,12 @@
 // table, the per-session decoration before the first turn, and the authority
 // a reused session takes before its next request.
 
-import path from 'node:path';
 import { createMcpHandler } from '../actions/mcp.mjs';
 import {
-  DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_SESSION_SERVICE, DSH_SESSIONS_ROW_ID,
+  DSH_MODULES_SERVICE, DSH_NOTIFICATIONS, DSH_PRESET_IDS, DSH_SESSION_SERVICE,
+  DSH_SESSIONS_ROW_ID, normalizeDshBindSpec,
 } from '../dsh-contract.mjs';
-import { DSH_PRESET_IDS, routerShellRefusal } from '../dsh-profile.mjs';
+import { routerShellRefusal } from '../dsh-profile.mjs';
 import { ROUTER_WORK_TOOL_BUDGET, RouterToolBudget } from '../router-tool-budget.mjs';
 
 // The loader addresses this row by the same id the overlay inserts.
@@ -19,33 +19,12 @@ export const name = DSH_SESSIONS_ROW_ID;
 // packages this file may not resolve itself (SPEC §5.6).
 export const inject = ['agentPresets', DSH_MODULES_SERVICE];
 
-const ROLES = new Set(Object.keys(DSH_PRESET_IDS));
 const MCP_TOOL_PREFIX = 'mcp__personal_agent__';
 // A tools/list that never answers fails creation instead of hanging the hook.
 const MCP_LIST_TIMEOUT_MS = 30_000;
 
-/** Validate one `BindSpec` (SPEC §5.2); `authority` never leaves this closure. */
-export function normalizeBindSpec(spec) {
-  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
-    throw new Error('ovsa/session/bind requires a spec object');
-  }
-  const { role, owner, policy, cwd, socketPath, authority, skillDirs = [] } = spec;
-  if (!ROLES.has(role)) {
-    throw new Error(`ovsa/session/bind requires role router or worker, got ${JSON.stringify(role)}`);
-  }
-  for (const [field, value] of Object.entries({ owner, policy, cwd, socketPath, authority })) {
-    if (typeof value !== 'string' || value.trim() === '') {
-      throw new Error(`ovsa/session/bind requires a non-empty ${field}`);
-    }
-  }
-  if (!Array.isArray(skillDirs) || skillDirs.some(dir => typeof dir !== 'string' || dir.trim() === '')) {
-    throw new Error('ovsa/session/bind skillDirs must be an array of non-empty paths');
-  }
-  return Object.freeze({
-    role, owner, policy, cwd: path.resolve(cwd), socketPath,
-    skillDirs: Object.freeze([...skillDirs]), authority,
-  });
-}
+/** The daemon and this plugin validate one schema; kept as a local alias. */
+export const normalizeBindSpec = normalizeDshBindSpec;
 
 /** Install the plugin: the bind table and the `agent/created` decoration. */
 export async function apply(ctx) {
@@ -68,7 +47,7 @@ export async function apply(ctx) {
     if (ctx.get('agents')?.get?.(sessionId) !== undefined) {
       throw new Error(`OVSA session ${sessionId} already exists`);
     }
-    const spec = normalizeBindSpec(params?.spec);
+    const spec = normalizeDshBindSpec(params?.spec);
     binds.set(sessionId, {
       sessionId, spec, closed: false, releasing: null,
       abort: new AbortController(),
@@ -115,6 +94,26 @@ export async function apply(ctx) {
       return { sealed: true };
     })();
     return rec.releasing;
+  }
+
+  // Roll back a bind that never produced an agent: the failed create/resume
+  // otherwise leaves the id reserved, and every retry answers "already bound".
+  // A bind whose agent exists cannot be removed safely (its guards and tool
+  // closures still reference it), so it is sealed and kept instead.
+  async function abandon(sessionId) {
+    const id = typeof sessionId === 'string' ? sessionId.trim() : '';
+    if (!id) throw new Error('ovsa/session/abandon requires a non-empty sessionId');
+    const rec = binds.get(id);
+    if (!rec) return { sessionId: id, abandoned: false };
+    if (rec.releasing) await rec.releasing.catch(() => {});
+    if (rec.agent || ctx.get('agents')?.get?.(id) !== undefined) {
+      await release(id);
+      return { sessionId: id, abandoned: false, sealed: true };
+    }
+    rec.closed = true;
+    rec.abort.abort(new Error('OVSA session abandoned'));
+    binds.delete(id);
+    return { sessionId: id, abandoned: true };
   }
 
   /** The execution guard, monotonic so no later listener can undo a denial. */
@@ -228,6 +227,7 @@ export async function apply(ctx) {
 
   ctx.provide(DSH_SESSION_SERVICE, {
     bind,
+    abandon,
     setAuthority,
     release,
     get: sessionId => binds.get(sessionId),

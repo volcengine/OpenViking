@@ -326,3 +326,34 @@ test('release seals a session, drains descendants, and refuses every later call'
   );
   assert.throws(() => h.sessions.release('unknown'), /not bound/);
 });
+
+test('abandon rolls back an unopened bind so the same id can be bound again', async t => {
+  const h = await harness(t);
+  h.sessions.bind({ sessionId: 's1', spec: h.spec('worker') });
+  assert.deepEqual(await h.sessions.abandon('s1'), { sessionId: 's1', abandoned: true });
+  assert.equal(h.sessions.size, 0);
+  // The failed create/resume may be retried with the same id.
+  assert.deepEqual(h.sessions.bind({ sessionId: 's1', spec: h.spec('worker') }),
+    { sessionId: 's1', role: 'worker' });
+  // Abandon is idempotent and an unknown id is not an error: the rollback must
+  // survive a process that already recycled.
+  assert.deepEqual(await h.sessions.abandon('s1'), { sessionId: 's1', abandoned: true });
+  assert.deepEqual(await h.sessions.abandon('s1'), { sessionId: 's1', abandoned: false });
+  await assert.rejects(h.sessions.abandon(''), /non-empty sessionId/);
+});
+
+test('abandon seals instead of removing a bind whose agent exists', async t => {
+  const h = await harness(t);
+  h.sessions.bind({ sessionId: 'router', spec: h.spec('router') });
+  h.recorded.set('router', 'ovsa-worker');
+  const router = makeAgent({ id: 'router' });
+  await h.dispatch('agent/created', { agent: router.agent, source: 'startup' });
+  const guard = router.guards[0];
+  assert.equal(guard({ name: 'read', arguments: { path: '/x' } }), undefined);
+
+  assert.deepEqual(await h.sessions.abandon('router'), { sessionId: 'router', abandoned: false, sealed: true });
+  assert.equal(h.sessions.get('router').closed, true, 'the record stays so late calls stay refused');
+  assert.equal(guard({ name: 'read', arguments: { path: '/x' } }), 'OVSA task authority ended');
+  assert.throws(() => h.sessions.bind({ sessionId: 'router', spec: h.spec('worker') }), /already bound/);
+  assert.deepEqual(h.drained, [[router.agent]]);
+});

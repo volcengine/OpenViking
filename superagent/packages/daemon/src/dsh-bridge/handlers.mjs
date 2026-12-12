@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import {
-  DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_METHODS, DSH_NOT_READY_CODE, DSH_SESSION_SERVICE,
-  DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
+  DSH_BRIDGE_ID, DSH_BRIDGE_VERSION, DSH_ERROR_CODES, DSH_METHODS, DSH_NOT_READY_CODE,
+  DSH_SESSION_SERVICE, DSH_SETTINGS_METHOD_PREFIX, DSH_SETTINGS_NS,
 } from '../dsh-contract.mjs';
 
 export const BRIDGE_ID = DSH_BRIDGE_ID;
@@ -34,7 +34,7 @@ function invalid(message) {
 }
 
 function notReady(service) {
-  return new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, { code: 'NOT_READY', service });
+  return new DshBridgeError(NOT_READY_CODE, `${service} is not ready`, { code: DSH_ERROR_CODES.notReady, service });
 }
 
 // DSH reports settings failures either as plain `Error`s whose only signal is
@@ -43,12 +43,12 @@ function notReady(service) {
 const SETTINGS_METHOD_PREFIX = DSH_SETTINGS_METHOD_PREFIX;
 
 const SETTINGS_MESSAGE_CODES = Object.freeze([
-  [/overridden by a home patch/i, 'SETTINGS_OVERRIDDEN'],
+  [/overridden by a home patch/i, DSH_ERROR_CODES.settingsOverridden],
   [
     /no configurable plugin entry|no longer configurable|is not configurable|is no longer available|is no longer active|no volatile fields/i,
-    'SETTINGS_NOT_CONFIGURABLE',
+    DSH_ERROR_CODES.settingsNotConfigurable,
   ],
-  [/changed since it was read|changed during reload/i, 'SETTINGS_CONFLICT'],
+  [/changed since it was read|changed during reload/i, DSH_ERROR_CODES.settingsConflict],
 ]);
 
 function settingsErrorCode(error, message) {
@@ -56,7 +56,7 @@ function settingsErrorCode(error, message) {
     if (pattern.test(message)) return code;
   }
   // Keep an already machine-routable code; schema refusals carry none.
-  return typeof error?.code === 'string' && error.code ? error.code : 'SETTINGS_INVALID';
+  return typeof error?.code === 'string' && error.code ? error.code : DSH_ERROR_CODES.settingsInvalid;
 }
 
 /**
@@ -76,7 +76,7 @@ export function bridgeErrorFrame(error, method = '') {
   const data = detail !== null && typeof detail === 'object' && !Array.isArray(detail) ? { ...detail } : {};
   if (mapped !== undefined) data.code = mapped;
   // Carry both revisions so the caller's retry is one round trip shorter.
-  if (mapped === 'SETTINGS_CONFLICT') {
+  if (mapped === DSH_ERROR_CODES.settingsConflict) {
     if (Number.isSafeInteger(error?.expected)) data.expected = error.expected;
     if (Number.isSafeInteger(error?.actual)) data.actual = error.actual;
   }
@@ -197,6 +197,12 @@ export function createBridgeHandlers({
       if (typeof params?.sessionId !== 'string') throw invalid('sessionId must be a non-empty string');
       return sessions.bind(params);
     },
+    [DSH_METHODS.abandon](params) {
+      const sessions = requireService(ctx, DSH_SESSION_SERVICE);
+      const sessionId = text(params?.sessionId);
+      if (!sessionId) throw invalid('sessionId must be a non-empty string');
+      return sessions.abandon(sessionId);
+    },
     // A reused session keeps its MCP closure; the token moves per turn.
     [DSH_METHODS.authority](params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
@@ -205,7 +211,7 @@ export function createBridgeHandlers({
     },
     [DSH_METHODS.release](params) {
       const sessions = requireService(ctx, DSH_SESSION_SERVICE);
-      const sessionId = text(params.sessionId);
+      const sessionId = text(params?.sessionId);
       if (!sessionId) throw invalid('sessionId must be a non-empty string');
       return sessions.release(sessionId);
     },

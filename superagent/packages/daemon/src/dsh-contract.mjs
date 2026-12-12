@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 // The DSH wire contract (design L2): the bridge identity, the loader rows, the
-// method names, the settings namespace and the frame bound that the daemon,
-// the bridge running inside DSH and the sessions plugin must agree on.
+// method names, the bind spec, the error taxonomy, the version policy, the
+// settings namespace and the frame bound that the daemon, the bridge running
+// inside DSH and the sessions plugin must agree on.
 //
 // This module imports nothing from OpenViking SuperAgent on purpose. DSH loads
 // the bridge and the sessions plugin from this tree with its own resolver, so
 // any relative import here would either drag daemon code into the DSH process
 // or become a runtime dependency of a published DSH installation (SPEC §5.1).
-// The one Node built-in used is the URL helper that turns this module's own
-// path into the two row paths beside it.
+// The only Node built-ins used are `path` (to normalize a bind spec's cwd) and
+// the URL helper that turns this module's own path into the two row paths.
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** The bridge plugin's name, and the loader row id the overlay inserts. */
@@ -18,12 +20,50 @@ export const DSH_BRIDGE_ROW_ID = 'superagent-dsh-bridge';
 export const DSH_BRIDGE_ID = DSH_BRIDGE_ROW_ID;
 
 /** Bumped only when a caller-visible part of the bridge surface changes. */
-export const DSH_BRIDGE_VERSION = 2;
+export const DSH_BRIDGE_VERSION = 3;
 
 /** The sessions plugin's loader row id and the two services the rows share. */
 export const DSH_SESSIONS_ROW_ID = 'ovsa-sessions';
 export const DSH_SESSION_SERVICE = 'ovsaSessions';
 export const DSH_MODULES_SERVICE = 'ovsaDshModules';
+
+/**
+ * The two session roles and the frozen preset id each mounts. Session logs
+ * record the preset id, and a resume mounts the recorded one, so these ids are
+ * part of the persisted contract.
+ */
+export const DSH_SESSION_ROLES = Object.freeze(['router', 'worker']);
+export const DSH_PRESET_IDS = Object.freeze({
+  router: 'ovsa-router',
+  worker: 'ovsa-worker',
+});
+
+/**
+ * Validate and freeze one `BindSpec` (SPEC §5.2). The daemon builds it and the
+ * sessions plugin consumes it, so both sides call this one function: a field
+ * added on the daemon side cannot silently miss the plugin's checks.
+ */
+export function normalizeDshBindSpec(spec) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    throw new Error('ovsa/session/bind requires a spec object');
+  }
+  const { role, owner, policy, cwd, socketPath, authority, skillDirs = [] } = spec;
+  if (!DSH_SESSION_ROLES.includes(role)) {
+    throw new Error(`ovsa/session/bind requires role router or worker, got ${JSON.stringify(role)}`);
+  }
+  for (const [field, value] of Object.entries({ owner, policy, cwd, socketPath, authority })) {
+    if (typeof value !== 'string' || value.trim() === '') {
+      throw new Error(`ovsa/session/bind requires a non-empty ${field}`);
+    }
+  }
+  if (!Array.isArray(skillDirs) || skillDirs.some(dir => typeof dir !== 'string' || dir.trim() === '')) {
+    throw new Error('ovsa/session/bind skillDirs must be an array of non-empty paths');
+  }
+  return Object.freeze({
+    role, owner, policy, cwd: path.resolve(cwd), socketPath,
+    skillDirs: Object.freeze([...skillDirs]), authority,
+  });
+}
 
 /** The overlay file name inside `<dataDir>/dsh/run/`. */
 export const DSH_OVERLAY_FILENAME = 'ovsa-overlay.json';
@@ -39,6 +79,24 @@ export const DSH_SETTINGS_METHOD_PREFIX = 'superagent/settings/';
 /** JSON-RPC code DSH's services answer before they mount; the only retryable one. */
 export const DSH_NOT_READY_CODE = -32002;
 
+/**
+ * Every string code the DSH surface may put on an error, on the error itself or
+ * in `data.code`. Callers route on these first; process/session loss keeps a
+ * message fallback because the stock server has no structured code for it, and
+ * the bridge folds DSH's own failures into the closed settings subset.
+ */
+export const DSH_ERROR_CODES = Object.freeze({
+  connectionLost: 'DSH_CONNECTION_LOST',
+  clientNotRunning: 'DSH_CLIENT_NOT_RUNNING',
+  sessionNotOpen: 'DSH_SESSION_NOT_OPEN',
+  notReady: 'NOT_READY',
+  bridgeIncompatible: 'BRIDGE_INCOMPATIBLE',
+  settingsInvalid: 'SETTINGS_INVALID',
+  settingsConflict: 'SETTINGS_CONFLICT',
+  settingsOverridden: 'SETTINGS_OVERRIDDEN',
+  settingsNotConfigurable: 'SETTINGS_NOT_CONFIGURABLE',
+});
+
 // The SDK's LF-framed line bound (SPEC §5.1). The daemon reads, the bridge
 // receives and the driver refuses input against this one number: a frame the
 // bridge drops but the daemon sends would be input lost for no shared reason.
@@ -49,6 +107,7 @@ export const DSH_METHODS = Object.freeze({
   // OVSA's own surface, answered by the bridge.
   hello: 'superagent/hello',
   bind: 'ovsa/session/bind',
+  abandon: 'ovsa/session/abandon',
   authority: 'ovsa/session/authority',
   release: 'ovsa/session/release',
   steer: 'session/steer',
@@ -76,6 +135,7 @@ export const DSH_METHODS = Object.freeze({
 export const DSH_METHOD_OWNER = Object.freeze(Object.fromEntries([
   [DSH_METHODS.hello, 'bridge'],
   [DSH_METHODS.bind, 'bridge'],
+  [DSH_METHODS.abandon, 'bridge'],
   [DSH_METHODS.authority, 'bridge'],
   [DSH_METHODS.release, 'bridge'],
   [DSH_METHODS.steer, 'bridge'],
@@ -109,12 +169,13 @@ export const DSH_NOTIFICATIONS = Object.freeze({
 // advertises exactly its handler table; these lists are the caller's minimum,
 // so a caller can require fewer without reimplementing the surface.
 export const DSH_SESSION_BIND_METHOD = DSH_METHODS.bind;
+export const DSH_SESSION_ABANDON_METHOD = DSH_METHODS.abandon;
 export const DSH_SESSION_AUTHORITY_METHOD = DSH_METHODS.authority;
 export const DSH_SESSION_RELEASE_METHOD = DSH_METHODS.release;
 export const DSH_BRIDGE_DAEMON_METHODS = Object.freeze([
   DSH_METHODS.steer, DSH_METHODS.cancel,
   DSH_METHODS.models, DSH_METHODS.modelInfo, DSH_METHODS.modelSelect,
-  DSH_METHODS.bind, DSH_METHODS.authority, DSH_METHODS.release,
+  DSH_METHODS.bind, DSH_METHODS.abandon, DSH_METHODS.authority, DSH_METHODS.release,
 ]);
 export const DSH_BRIDGE_CLI_METHODS = Object.freeze([
   ...DSH_BRIDGE_DAEMON_METHODS,
@@ -161,4 +222,134 @@ export function dshSessionsRow({ sessionsPath = DSH_SESSIONS_PATH } = {}) {
     name: sessionsPath,
     inject: ['agentPresets', DSH_MODULES_SERVICE],
   };
+}
+
+// ---------------------------------------------------------------- versions --
+
+/**
+ * The exact DSH releases this adapter is built and tested against. The process
+ * gate (`--version`) and every version assertion read this list; a newer DSH is
+ * admitted by the bridge handshake below, not by guessing compatibility here.
+ */
+export const DSH_SUPPORTED_VERSIONS = Object.freeze(['0.3.0-rc.1']);
+
+/** The Node major/minor DSH itself requires. */
+export const DSH_NODE_MINIMUM = Object.freeze({ major: 24, minor: 9 });
+
+const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+function numericVersionPart(value, version) {
+  if (!/^(?:0|[1-9]\d*)$/.test(value)) throw new Error(`invalid DSH version: ${version}`);
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new Error(`invalid DSH version: ${version}`);
+  return number;
+}
+
+/** DSH Desktop sometimes prints the version to stderr instead of stdout. */
+export function dshVersionText(stdout, stderr = '') {
+  const direct = String(stdout ?? '').trim();
+  if (direct) return direct;
+  return String(stderr ?? '').match(/\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?\b/)?.[0] ?? '';
+}
+
+export function parseDshVersion(value) {
+  const raw = String(value ?? '').trim();
+  const match = SEMVER.exec(raw);
+  if (!match) throw new Error(`invalid DSH version: ${raw || '(empty)'}; expected semver such as 0.2.2-rc.1`);
+  return Object.freeze({
+    raw,
+    major: numericVersionPart(match[1], raw),
+    minor: numericVersionPart(match[2], raw),
+    patch: numericVersionPart(match[3], raw),
+    prerelease: Object.freeze((match[4] ?? '').split('.').filter(Boolean).map(part => (/^\d+$/.test(part) ? numericVersionPart(part, raw) : part))),
+  });
+}
+
+export function assertSupportedDshVersion(value) {
+  const version = parseDshVersion(value);
+  if (!DSH_SUPPORTED_VERSIONS.includes(version.raw)) {
+    throw new Error(`unsupported DSH version ${version.raw}; tested versions: ${DSH_SUPPORTED_VERSIONS.join(', ')}`);
+  }
+  return version.raw;
+}
+
+export function assertDshNodeVersion(value = process.versions.node) {
+  const version = parseDshVersion(value);
+  if (version.major < DSH_NODE_MINIMUM.major
+    || (version.major === DSH_NODE_MINIMUM.major && version.minor < DSH_NODE_MINIMUM.minor)) {
+    throw new Error(`dsh requires Node >= ${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor} (daemon runs ${version.raw})`);
+  }
+  return version.raw;
+}
+
+/** Whether a `superagent/hello` reply carries the bridge and every method. */
+export function bridgeHelloSupports(hello, methods) {
+  return hello?.bridge === DSH_BRIDGE_ID
+    && Number.isSafeInteger(hello?.version) && hello.version >= DSH_BRIDGE_VERSION
+    && Array.isArray(hello?.methods)
+    && methods.every(method => hello.methods.includes(method));
+}
+
+// ------------------------------------------------------------ error classes --
+
+// 100/200/400 then a 400ms floor, bounded by 3s: the window is ~1s.
+const NOT_READY_BACKOFF_MS = Object.freeze([100, 200, 400]);
+const NOT_READY_CEILING_MS = 3_000;
+const DSH_CONNECTION_LOST_MESSAGE = /dsh (?:exited|connection lost|disconnected)|connection lost|socket hang up/i;
+// Stock DSH answers a resume for a session its persistence no longer has with a
+// plain message; there is no structured code to route on yet. Require the word
+// "session" near the phrase: "method not found" or "provider not found" must not
+// clear a task's checkpoint. This is the one place allowed to read that text.
+const DSH_SESSION_LOST_MESSAGE = /(?:session[^\n]{0,120}(?:does not exist|not found|no longer exists|missing)|\b(?:unknown|missing|no such|no)\s+session\b)/i;
+const DSH_EXIT_MESSAGE = /dsh exited \(code ([^,)]+)/;
+
+/** The string code an error carries, in `data.code` first then `code`. */
+export function dshErrorCode(error) {
+  const dataCode = error?.data?.code;
+  if (typeof dataCode === 'string' && dataCode) return dataCode;
+  return typeof error?.code === 'string' && error.code ? error.code : null;
+}
+
+/** Whether an error is the bridge's retryable "not mounted yet" answer. */
+export function isDshNotReady(error) {
+  return error?.code === DSH_NOT_READY_CODE || error?.rpcCode === DSH_NOT_READY_CODE;
+}
+
+/** Whether an error means "the DSH process is gone", never a turn's verdict. */
+export function isDshConnectionLost(error) {
+  return dshErrorCode(error) === DSH_ERROR_CODES.connectionLost
+    || error?.name === 'DshConnectionLostError'
+    || DSH_CONNECTION_LOST_MESSAGE.test(String(error?.message ?? ''));
+}
+
+/** Whether a failed resume means DSH no longer has the session (start fresh). */
+export function isDshSessionLost(error) {
+  return DSH_SESSION_LOST_MESSAGE.test(String(error?.message ?? ''));
+}
+
+/** The exit code text a `dsh exited (...)` connection-loss error carries, if any. */
+export function dshExitCode(error) {
+  return DSH_EXIT_MESSAGE.exec(String(error?.message ?? ''))?.[1] ?? null;
+}
+
+/** Retry a request while the bridge reports NOT_READY; rethrow every other error. */
+export async function retryDshNotReady(run, {
+  backoff = NOT_READY_BACKOFF_MS, ceilingMs = NOT_READY_CEILING_MS,
+  sleep = defaultSleep, now = Date.now,
+} = {}) {
+  const deadline = now() + ceilingMs;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!isDshNotReady(error)) throw error;
+      const wait = backoff[attempt] ?? backoff[backoff.length - 1];
+      if (now() + wait > deadline) throw error;
+      await sleep(wait);
+    }
+  }
+}
+
+function defaultSleep(ms) {
+  return new Promise(resolve => { const timer = setTimeout(resolve, ms); timer.unref?.(); });
 }

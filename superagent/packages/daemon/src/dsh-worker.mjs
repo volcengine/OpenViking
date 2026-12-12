@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { dshBindSpec } from './dsh-config.mjs';
-import { DSH_METHODS, DSH_NOTIFICATIONS } from './dsh-contract.mjs';
+import { DSH_METHODS, DSH_NOTIFICATIONS, isDshSessionLost } from './dsh-contract.mjs';
 import { dshModelSelection } from './dsh-runtime.mjs';
 import { addDshUsage, dshSessionEvent, isDshConnectionLost } from './dsh-turn.mjs';
 import { turnFailure } from './runtime-input.mjs';
@@ -30,10 +30,6 @@ export function dshWorkerSpec({ config, task, policy, authority }) {
     config, role: 'worker', owner: `task:${task.id}`, workspace: task.workdir, policy, authority,
   });
 }
-
-// What DSH says when the session a turn restores is gone: start a new one from
-// the task record (SPEC §5.9).
-const RESUME_LOST = /does not exist|not found|unknown session|no such session|missing session|no session/i;
 
 export function dshWorkerReader() {
   const state = { text: '', error: null, nativeSession: null,
@@ -162,7 +158,7 @@ export class DshWorkerPool {
       void lease.release().catch(() => {});
       // A session DSH no longer has is not a failed task: the turn starts a new
       // session from the task record (the caller clears the checkpoint).
-      if (wanted && RESUME_LOST.test(String(error?.message ?? ''))) {
+      if (wanted && isDshSessionLost(error)) {
         const missing = new Error(`dsh session ${wanted} does not exist`);
         missing.sessionLost = true;
         throw missing;

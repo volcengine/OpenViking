@@ -6,7 +6,9 @@
 // which binds the role before creating or resuming the session.
 import { dshInvocation } from '../../../../../managed-dsh.cjs';
 import { dshBindSpec, dshHostHome } from '../../dsh-config.mjs';
-import { DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS } from '../../dsh-contract.mjs';
+import {
+  DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS, dshErrorCode,
+} from '../../dsh-contract.mjs';
 import {
   assertDshNodeVersion, assertSupportedDshVersion,
   DSH_DEFAULT_MODEL, DSH_EFFORTS, dshModelSelection,
@@ -83,8 +85,9 @@ export class DshLeaseTransport {
       // Fallback 1: a session that cannot be restored gets a fresh one, with
       // the catch-up the engine owes it. A lost connection or an unauthenticated
       // account is not about the transcript, and is left as it is.
-      if (spec.resumeSessionId && error.code !== 'DSH_CONNECTION_LOST'
-        && error.code !== 'DSH_CLIENT_NOT_RUNNING' && error.kind !== 'auth') {
+      const code = dshErrorCode(error);
+      if (spec.resumeSessionId && code !== DSH_ERROR_CODES.connectionLost
+        && code !== DSH_ERROR_CODES.clientNotRunning && error.kind !== 'auth') {
         error.relaunch = 'fresh';
       }
       this.unsubscribeLost?.();

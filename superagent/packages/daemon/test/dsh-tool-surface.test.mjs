@@ -191,6 +191,7 @@ test(`both OVSA roles compose the frozen tool surface on DSH ${DSH_VERSION}`, {
   // The daemon validates this list; the plugin's two methods must be in it.
   const hello = await dsh.rpc('superagent/hello');
   assert.ok(hello.methods.includes('ovsa/session/bind'), JSON.stringify(hello.methods));
+  assert.ok(hello.methods.includes('ovsa/session/abandon'), JSON.stringify(hello.methods));
   assert.ok(hello.methods.includes('ovsa/session/release'), JSON.stringify(hello.methods));
 
   const spec = role => ({

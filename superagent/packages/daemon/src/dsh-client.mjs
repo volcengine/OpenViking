@@ -9,9 +9,12 @@ import { randomUUID } from 'node:crypto';
 import { dshInvocation } from '../../../managed-dsh.cjs';
 import { spawn, spawnDetached, terminateProcessTree } from './platform/index.mjs';
 import { JsonRpcPeer } from './runtime/jsonrpc-peer.mjs';
-import { DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS } from './dsh-contract.mjs';
 import {
-  DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_AUTHORITY_METHOD, DSH_SESSION_RELEASE_METHOD,
+  DSH_ERROR_CODES, DSH_FRAME_LIMIT_BYTES, DSH_METHODS, DSH_NOTIFICATIONS, isDshConnectionLost,
+} from './dsh-contract.mjs';
+import {
+  DSH_BRIDGE_DAEMON_METHODS, DSH_SESSION_ABANDON_METHOD, DSH_SESSION_AUTHORITY_METHOD,
+  DSH_SESSION_RELEASE_METHOD,
   bridgeHelloSupports, isDshNotReady, retryDshNotReady,
 } from './dsh-runtime.mjs';
 
@@ -24,7 +27,7 @@ export class DshConnectionLostError extends Error {
   constructor(message, options) {
     super(message, options);
     this.name = 'DshConnectionLostError';
-    this.code = 'DSH_CONNECTION_LOST';
+    this.code = DSH_ERROR_CODES.connectionLost;
   }
 }
 
@@ -34,7 +37,7 @@ function connectionLost(code, signal) {
 
 function closedError(state) {
   const error = new Error(`dsh client is ${state}`);
-  error.code = 'DSH_CLIENT_NOT_RUNNING';
+  error.code = DSH_ERROR_CODES.clientNotRunning;
   return error;
 }
 
@@ -50,7 +53,7 @@ export class DshSessionClient {
   constructor({
     launch, handshake = {}, logger = null, timeouts = {}, recycleSealedSessions = DSH_RECYCLE_SEALED_SESSIONS,
     spawnChild = spawn, initialize = true, helloMethods = DSH_BRIDGE_DAEMON_METHODS,
-    helloMismatch = 'incompatible DSH SDK bridge: ovsa/session/bind and ovsa/session/release are required',
+    helloMismatch = 'incompatible DSH SDK bridge: the ovsa/session/bind, abandon and release methods are required',
     killOnTimeout = false, onSpawn = null,
   } = {}) {
     if (!launch || !Array.isArray(launch.args)) throw new Error('dsh client requires launch args');
@@ -326,7 +329,7 @@ export class DshSessionClient {
 }
 
 // One bound session on a shared client; the bind precedes open or resume.
-class SessionLease {
+export class SessionLease {
   constructor(client, spec, sessionId) {
     this.client = client;
     this.spec = spec;
@@ -343,7 +346,6 @@ class SessionLease {
   async open() {
     this._assertNew('open');
     return this._begin(async () => {
-      await this.client._call(DSH_METHODS.bind, { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
       const result = await this.client._call(
         DSH_METHODS.workingDirectoryGet, { sessionId: this._sessionId }, this.client.timeouts.startTimeoutMs,
       );
@@ -357,7 +359,6 @@ class SessionLease {
     if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('dsh resume requires a non-empty sessionId');
     this.client._rekey(this, sessionId);
     return this._begin(async () => {
-      await this.client._call(DSH_METHODS.bind, { sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs);
       await this.client._call(DSH_METHODS.resume, {
         sessionId, ...(permissionMode === undefined ? {} : { permissionMode }),
       }, this.client.timeouts.startTimeoutMs);
@@ -365,17 +366,52 @@ class SessionLease {
     });
   }
 
-  // Bind and create/restore share the opening/closed/failed transitions.
+  // Bind and create/restore share the opening/closed/failed transitions. A
+  // failure after a successful bind rolls that bind back: the plugin otherwise
+  // keeps the id reserved and every retry of a failed resume answers "already
+  // bound" instead of "the session is gone".
   async _begin(run) {
     this.state = 'opening';
+    let bound = false;
+    let bindAttempted = false;
     try {
+      bindAttempted = true;
+      await this.client._call(
+        DSH_METHODS.bind, { sessionId: this._sessionId, spec: this.spec }, this.client.timeouts.startTimeoutMs,
+      );
+      bound = true;
       const result = await run();
       this.state = 'open';
       return result;
     } catch (error) {
-      this.state = error.code === 'DSH_CONNECTION_LOST' ? 'lost' : 'failed';
+      this.state = isDshConnectionLost(error) ? 'lost' : 'failed';
       this.client.leases.delete(this.sessionId);
+      // A timeout may have applied the bind before the answer was lost; the
+      // plugin's abandon is idempotent, so roll that uncertainty back too. A
+      // refused bind (validation, duplicate) is never abandoned: that record
+      // may belong to the retry this one collided with.
+      if (bound || (bindAttempted && error?.rpcTimeout === true)) await this._abandon(error);
       throw error;
+    }
+  }
+
+  // Best effort: the caller sees the original failure. A lost connection took
+  // the whole bind table with it, so only a live process needs the request.
+  async _abandon(cause) {
+    if (isDshConnectionLost(cause) || !this.client.running) return;
+    try {
+      const answer = await this.client.request(
+        DSH_SESSION_ABANDON_METHOD, { sessionId: this._sessionId }, this.client.timeouts.releaseTimeoutMs,
+      );
+      // The agent already existed, so the plugin sealed the bind instead of
+      // removing it: the id stays reserved until the process is recycled.
+      if (answer?.sealed) {
+        this.client.logger?.warn?.('dsh_bind_rollback_sealed', { sessionId: this._sessionId });
+      }
+    } catch (error) {
+      this.client.logger?.warn?.('dsh_bind_rollback_failed', {
+        sessionId: this._sessionId, error: error?.message ?? String(error),
+      });
     }
   }
 
@@ -387,7 +423,7 @@ class SessionLease {
     }
     if (this.state !== 'open') {
       const error = new Error(`dsh session ${this._sessionId} is ${this.state}`);
-      error.code = 'DSH_SESSION_NOT_OPEN';
+      error.code = DSH_ERROR_CODES.sessionNotOpen;
       throw error;
     }
     if (this.authority === authority) return { authority };
@@ -404,7 +440,7 @@ class SessionLease {
   request(method, params = {}, timeoutMs = this.client.timeouts.controlTimeoutMs) {
     if (this.state !== 'open') {
       const error = new Error(`dsh session ${this._sessionId} is ${this.state}`);
-      error.code = 'DSH_SESSION_NOT_OPEN';
+      error.code = DSH_ERROR_CODES.sessionNotOpen;
       return Promise.reject(error);
     }
     const scoped = method.startsWith('session/') || method.startsWith('superagent/session/');
@@ -435,10 +471,17 @@ class SessionLease {
   async release({ timeoutMs } = {}) {
     if (this.state === 'sealed' || this.state === 'lost') return;
     const live = this.state === 'open' || this.state === 'opening';
+    const failed = this.state === 'failed';
     this.state = 'sealed';
     try {
       if (live) {
         await this.client.request(DSH_SESSION_RELEASE_METHOD, { sessionId: this._sessionId },
+          timeoutMs ?? this.client.timeouts.releaseTimeoutMs);
+      } else if (failed) {
+        // A failed open/resume may have rolled back already; abandon is
+        // idempotent, so retrying it here closes the window where the first
+        // best-effort call was lost.
+        await this.client.request(DSH_SESSION_ABANDON_METHOD, { sessionId: this._sessionId },
           timeoutMs ?? this.client.timeouts.releaseTimeoutMs);
       }
     } catch (error) {

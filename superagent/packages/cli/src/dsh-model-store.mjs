@@ -24,7 +24,7 @@ import { CONTROL_PATCH_FILE, DshControlError, withDshControl } from '../../daemo
 import { DshSettingsClient } from '../../daemon/src/dsh-settings-api.mjs';
 import { addModelOps, credentialRefsOf, plainObject, text } from './dsh-model-plan.mjs';
 import { dshHomePath, dshHostHome } from '../../daemon/src/dsh-config.mjs';
-import { DSH_SETTINGS_NS } from '../../daemon/src/dsh-contract.mjs';
+import { DSH_ERROR_CODES, DSH_SETTINGS_NS } from '../../daemon/src/dsh-contract.mjs';
 import { dshProfilePatchPath } from '../../daemon/src/dsh-runtime.mjs';
 
 // The credential document of one instance. It sits in DSH's home beside the
@@ -153,7 +153,7 @@ export function withControl({ agent, deployment, env, notice = null }, run) {
 export async function describeProviders(client) {
   const { descriptor } = await client.describeSettings();
   if (!descriptor) {
-    // v2.1 answers `descriptor: null` (not an error) when the settings
+    // The settings service answers `descriptor: null` (not an error) when the settings
     // document cannot be read, which is the state `repair` exists for.
     throw new Error(t(
       'DeepSeek Harness 读不到可写的 llm-pi-ai 配置项：文档可能被手工写坏，或 model 插件被禁用。\n先运行 ovsa dsh model repair 尝试修复。',
@@ -168,9 +168,9 @@ export async function describeProviders(client) {
 }
 
 export function isConcurrentWrite(error) {
-  // Bridge v2.1 names the taxonomy in `data.code`; the message match is the
-  // fallback for a v2 bridge, where the numeric code is all that survives.
-  if (error?.data?.code === 'SETTINGS_CONFLICT') return true;
+  // A current bridge names the taxonomy in `data.code`; the message match is
+  // the fallback for an older frame where only the numeric code survived.
+  if (error?.data?.code === DSH_ERROR_CODES.settingsConflict) return true;
   // `no longer configurable` is deliberately absent: the bridge classifies that
   // text as SETTINGS_NOT_CONFIGURABLE, a state retrying cannot fix. Matching it
   // here would spend the one retry on it before the real instruction was shown.
@@ -181,19 +181,19 @@ export function isConcurrentWrite(error) {
 // that actually fixes it. Anything else is passed through unchanged.
 export function settingsFailure(error, { dataDir, dshHomeMode = 'isolated', homeDir } = {}) {
   const message = String(error?.message ?? error);
-  // v2.1 answers with `data.code`; classify on it when it is there and fall
-  // back to the message for an older bridge, which forwards only the numeric
-  // JSON-RPC code. The message is always what the user sees.
+  // A current bridge answers with `data.code`; classify on it when it is there
+  // and fall back to the message for an older frame, which forwards only the
+  // numeric JSON-RPC code. The message is always what the user sees.
   const code = error?.data?.code;
-  const overridden = code === 'SETTINGS_OVERRIDDEN'
+  const overridden = code === DSH_ERROR_CODES.settingsOverridden
     || /overridden by a home patch or command-line overlay/i.test(message);
-  const notConfigurable = code === 'SETTINGS_NOT_CONFIGURABLE'
-    // The text fallback mirrors the bridge's own classification for a v2 frame,
-    // which carries no `data.code`: these messages mean the entry cannot be
+  const notConfigurable = code === DSH_ERROR_CODES.settingsNotConfigurable
+    // The text fallback mirrors the bridge's own classification for an older
+    // frame that carries no `data.code`: these messages mean the entry cannot be
     // written at all, never that another writer won a race. `no longer available`
     // is deliberately absent -- that one is the concurrency class.
     || /No configurable plugin entry|no longer configurable|is not configurable|is no longer active|no volatile fields/i.test(message);
-  const invalid = code === 'SETTINGS_INVALID';
+  const invalid = code === DSH_ERROR_CODES.settingsInvalid;
   if (overridden) {
     // DSH composes bundle patches, then the profile document it writes routes
     // into, then the home patch (<DSH_HOME>/cordis.patch.yml), then launch-time
@@ -628,7 +628,7 @@ export function unreadableDocumentAnswer(error) {
   // No numeric code means no error frame: the process failed, the service never
   // answered.
   if (!Number.isSafeInteger(error.code)) return null;
-  if (error.data?.code !== 'SETTINGS_INVALID') return null;
+  if (error.data?.code !== DSH_ERROR_CODES.settingsInvalid) return null;
   return text(error.message).replace(/^superagent\/settings\/describe:\s*/, '');
 }
 

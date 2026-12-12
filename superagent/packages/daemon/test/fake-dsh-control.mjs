@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-// A fake `dsh` for the short-lived control process: the bridge v2 settings,
+// A fake `dsh` for the short-lived control process: the bridge settings,
 // credentials and catalogue surface the CLI's `dsh model` commands and the
 // daemon's DshControlClient speak. State lives in `FAKE_DSH_STATE` (as on the
 // real process, every invocation is a new process, so it is a file); every
@@ -62,7 +62,7 @@ const mode = process.env.FAKE_DSH_MODE || 'normal';
 const METHODS = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
@@ -173,7 +173,7 @@ function handle(frame) {
     case 'superagent/hello':
       respond(frame.id, mode === 'old-bridge'
         ? { bridge: 'superagent-dsh-bridge', version: 1, methods: ['superagent/llm/models'] }
-        : { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS });
+        : { bridge: 'superagent-dsh-bridge', version: 3, methods: METHODS });
       return;
     case 'superagent/settings/describe': {
       // A malformed document: the settings service cannot read it and says so
@@ -236,7 +236,7 @@ function handle(frame) {
         fail(frame.id, -32603, 'No configurable plugin entry "llm-pi-ai"');
         return;
       }
-      // A v2 bridge frame with no data.code: only the message carries the
+      // An older bridge frame with no data.code: only the message carries the
       // class, which is exactly what the CLI's text fallback must classify.
       if (mode === 'no-longer-configurable') {
         fail(frame.id, -32603, 'Plugin entry "llm-pi-ai" is no longer configurable');

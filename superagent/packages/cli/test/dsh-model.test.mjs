@@ -616,7 +616,7 @@ test('repair changes nothing when the probe cannot answer', (t) => {
   const oldBridge = run(f, ['repair'], { env: { FAKE_DSH_MODE: 'old-bridge' } });
   assert.notEqual(oldBridge.status, 0, output(oldBridge));
   assert.match(output(oldBridge), /nothing was changed/);
-  assert.match(output(oldBridge), /does not expose the superagent bridge v2/);
+  assert.match(output(oldBridge), /does not expose the superagent bridge/);
   assert.match(output(oldBridge), /cordis\.patch\.yml/);
   assert.ok(fs.readFileSync(document).equals(original), 'the document bytes must be identical');
   assert.deepEqual(backupsIn(path.dirname(document)), []);
@@ -1217,7 +1217,7 @@ test('the usage text warns that an interrupted import can leave an orphan creden
 const CLIENT_BRIDGE = [
   'session/steer', 'session/cancel',
   'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset',
 ];
@@ -1241,7 +1241,7 @@ function startSettingsEndpoint(t, f, { providers = {}, revision = 0, refuse = nu
         response.end(payload);
       };
       if (body.op === 'hello') {
-        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 2, methods: CLIENT_BRIDGE } });
+        send({ ok: true, result: { bridge: 'superagent-dsh-bridge', version: 3, methods: CLIENT_BRIDGE } });
         return;
       }
       if (refuse && body.op === refuse.op) {

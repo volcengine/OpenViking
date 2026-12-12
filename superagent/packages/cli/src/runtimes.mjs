@@ -14,7 +14,10 @@ import { safeError } from '../../daemon/src/logger.mjs';
 import { prepareAgyGeminiDir } from '../../daemon/src/ov-isolation.mjs';
 import { managedPiBin } from '../../daemon/src/pi-runtime.mjs';
 import { assertSupportedOpencodeVersion } from '../../daemon/src/opencode-runtime.mjs';
-import { DSH_DEFAULT_MODEL, assertSupportedDshVersion, dshVersionText } from '../../daemon/src/dsh-runtime.mjs';
+import {
+  DSH_DEFAULT_MODEL, DSH_NODE_MINIMUM, DSH_SUPPORTED_VERSIONS,
+  assertSupportedDshVersion, dshVersionText,
+} from '../../daemon/src/dsh-runtime.mjs';
 import {
   parseQoderVersion,
   qoderAuthConfigured,
@@ -333,11 +336,13 @@ export async function detectDsh({
     installed: Boolean(bin), available: false, note: '', route: '', fallbackRoute: '', needsModel: false,
   };
   if (!bin) {
+    const installVersion = DSH_SUPPORTED_VERSIONS[0];
+    const nodeMinimum = `${DSH_NODE_MINIMUM.major}.${DSH_NODE_MINIMUM.minor}`;
     result.note = explicit
       ? t(`找不到可执行文件：${explicit}（既不是绝对路径，也不在 PATH 里）`,
         `Cannot find the executable ${explicit}: it is neither an absolute path nor on PATH`)
-      : t('未安装：请先自行安装 dsh 0.2.2-rc.5（npm i -g @deepseek-ai/dsh@0.2.2-rc.5，Node 24.22.3）',
-        'Not installed: install dsh 0.2.2-rc.5 yourself first (npm i -g @deepseek-ai/dsh@0.2.2-rc.5, Node 24.22.3)');
+      : t(`未安装：请先自行安装 dsh ${installVersion}（npm i -g @deepseek-ai/dsh@${installVersion}，Node >= ${nodeMinimum}）`,
+        `Not installed: install dsh ${installVersion} yourself first (npm i -g @deepseek-ai/dsh@${installVersion}, Node >= ${nodeMinimum})`);
     return result;
   }
   const invocation = dshInvocation(bin, ['--version']);

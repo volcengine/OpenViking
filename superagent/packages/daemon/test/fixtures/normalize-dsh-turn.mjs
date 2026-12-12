@@ -23,7 +23,17 @@ const meta = fs.existsSync(metaPath) ? JSON.parse(fs.readFileSync(metaPath, 'utf
 const lines = fs.readFileSync(tracePath, 'utf8').trim().split('\n').map(line => JSON.parse(line));
 
 const PLACEHOLDER = '/tmp/ovsa-dsh-capture';
-const roots = [meta.dataDir, meta.workspace, meta.socketPath, meta.overlayPath].filter(value => typeof value === 'string' && value);
+// `capture-dsh-turn.mjs` records the run's paths in `bindSpec` and the
+// working-directory answer, not as top-level fields; accept both so a capture
+// cannot silently leave its own temp paths in the checked-in fixture.
+const roots = [...new Set([
+  meta.dataDir, meta.workspace, meta.socketPath, meta.overlayPath,
+  meta.bindSpec?.cwd, meta.bindSpec?.socketPath,
+  meta.workingDirectoryResult?.cwd,
+  ...(Array.isArray(meta.bindSpec?.skillDirs) ? meta.bindSpec.skillDirs : []),
+  meta.bindSpec?.cwd ? path.dirname(meta.bindSpec.cwd) : null,
+  meta.bindSpec?.socketPath ? path.dirname(meta.bindSpec.socketPath) : null,
+].filter(value => typeof value === 'string' && value))];
 const escaped = value => JSON.stringify(value).slice(1, -1);
 let text = JSON.stringify(lines);
 for (const root of roots.sort((left, right) => right.length - left.length)) {

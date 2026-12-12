@@ -18,14 +18,14 @@ import * as windows from '../src/platform/win32.mjs';
 import { DshControlClient } from '../src/dsh-control.mjs';
 import { instanceDataDir } from './dsh-control-fixture.mjs';
 
-// A minimal bridge peer: enough of the v2 surface for DshControlClient.open to
+// A minimal bridge peer: enough of the current surface for DshControlClient.open to
 // finish its hello handshake, so the Windows test proves a real subprocess
 // started out of the shim.
 const BRIDGE_PEER = `
 let buffer = '';
 const METHODS = ['session/steer', 'session/cancel', 'superagent/llm/models',
   'superagent/llm/model/info', 'superagent/session/model/select',
-  'ovsa/session/bind', 'ovsa/session/authority', 'ovsa/session/release',
+  'ovsa/session/bind', 'ovsa/session/abandon', 'ovsa/session/authority', 'ovsa/session/release',
   'superagent/settings/describe', 'superagent/settings/mutate',
   'superagent/credentials/set', 'superagent/credentials/unset'];
 process.stdin.on('data', (chunk) => {
@@ -39,7 +39,7 @@ process.stdin.on('data', (chunk) => {
     if (frame.method === 'shutdown') { process.exit(0); }
     process.stdout.write(JSON.stringify({
       jsonrpc: '2.0', id: frame.id,
-      result: { bridge: 'superagent-dsh-bridge', version: 2, methods: METHODS },
+      result: { bridge: 'superagent-dsh-bridge', version: 3, methods: METHODS },
     }) + '\\n');
   }
 });
