@@ -14,9 +14,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { DshWorkerPool, dshWorkerConcurrency, DSH_WORKER_MAX_CONCURRENCY } from '../src/dsh-worker.mjs';
+import { taskScope } from '../src/dsh-session-book.mjs';
 import { WorkerExecutor } from '../src/worker-executor.mjs';
 import { assembleWorkerPolicy } from '../src/conversation-policy.mjs';
 import { localSocketPath } from '../src/platform/index.mjs';
+import { DshSessionBook } from '../src/dsh-session-book.mjs';
+import { Store } from '../src/store.mjs';
 
 function lostError(message = 'dsh exited (code 1, signal null)') {
   const error = new Error(message);
@@ -47,6 +50,7 @@ function fakeClient({ prompt = null, wait = null, consumePrompt = true, holdCanc
       const lease = {
         spec,
         sessionId: randomUUID(),
+        attempt: randomUUID(),
         authority: spec.authority,
         state: 'new',
         calls: [],
@@ -276,6 +280,95 @@ describe('DshWorkerPool', () => {
     assert.equal(client.leases[1].sessionId === client.leases[0].sessionId, false);
   });
 
+  it('records a successful turn in the task scope, never in the router scope', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const router = store.claimScopedSession({ scopeKey: 'router', kind: 'router', owner: 'router:1' });
+    store.publishScopedSession(router, { sessionId: 'router-session', runtime: 'dsh' });
+    const book = new DshSessionBook({ client, store });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    const result = await pool.start({ task: task(), prompt: 'one', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    const record = book.taskSession('t1');
+    assert.equal(record.scopeKey, 'task:t1');
+    assert.equal(record.sessionId, result.nativeSession);
+    assert.equal(record.runtime, 'dsh');
+    assert.equal(record.sessionReady, true);
+    assert.equal(store.getGlobalSession().sessionId, 'router-session',
+      'a task write cannot move the router session');
+  });
+
+  it('clears only its own task ledger row after a failed turn', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient({
+      prompt: (lease) => lease.emit({ type: 'turn/end', data: { reason: { kind: 'error',
+        error: { message: 'rate limited', code: 'RATE_LIMIT', status: 429 } } } }),
+    });
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const book = new DshSessionBook({ client, store });
+    const seed = store.claimScopedSession({ scopeKey: 'task:t2', kind: 'task', taskId: 't2', owner: 'turn-2' });
+    store.publishScopedSession(seed, { sessionId: 'other-task-session' });
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    await pool.start({ task: task({ native_session: 'stale' }), prompt: 'one', authority: 'tok',
+      policy: 'P', model: null, effort: null }).done;
+    const cleared = book.taskSession('t1');
+    assert.equal(cleared.sessionId, null, 'the failed turn leaves no session to resume');
+    assert.equal(book.taskSession('t2').sessionId, 'other-task-session',
+      'another task scope is untouched');
+  });
+
+  it('resumes the ledger session even when the task row still names another', async (t) => {
+    const { config, task, cachePolicy } = setup(t);
+    const client = fakeClient();
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const book = new DshSessionBook({ client, store });
+    const seed = book.claimTask('t1', 'turn-before');
+    book.publishTask(seed, { sessionId: 'ledger-session' });
+    const current = task({ native_session: 'task-row-session', turns: 2 });
+    cachePolicy(current);
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    const result = await pool.start({ task: current, prompt: 'again', authority: 'tok', policy: 'P',
+      model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    assert.equal(client.leases[0].sessionId, 'ledger-session');
+    assert.equal(book.taskSession('t1').sessionId, 'ledger-session');
+  });
+
+  it('treats an empty ledger row as authoritative over a stale task projection', async (t) => {
+    const { config, task } = setup(t);
+    const client = fakeClient();
+    const store = new Store(path.join(config.dataDir, 'state.sqlite3'),
+      { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    t.after(() => store.close());
+    const book = new DshSessionBook({ client, store });
+    const failed = book.claimTask('t1', 'turn-before');
+    book.publishTask(failed, { sessionId: 'gone-session' });
+    book.clearTask(failed);
+    const pool = new DshWorkerPool({ client, config, book });
+    t.after(() => pool.close());
+
+    const result = await pool.start({ task: task({ native_session: 'stale-projection' }), prompt: 'one',
+      authority: 'tok', policy: 'P', model: null, effort: null }).done;
+    assert.equal(result.error, null);
+    assert.notEqual(client.leases[0].sessionId, 'stale-projection',
+      'the task row projection cannot revive a session the ledger cleared');
+    assert.equal(calls(client.leases[0], 'session/prompt').length, 1);
+  });
+
   it('restores a recorded session instead of opening one', async (t) => {
     const { config, task, cachePolicy } = setup(t);
     const client = fakeClient();
@@ -306,7 +399,8 @@ describe('DshWorkerPool', () => {
     assert.equal(result.sessionLost, true);
     assert.match(result.error, /does not exist/);
     assert.equal(client.leases[0].releases, 1);
-    assert.equal(pool.sessions.size, 0);
+    assert.equal(pool.book.entry(taskScope(current.id), current.id), null,
+      'the swept session leaves no live lease in the book');
   });
 
   it('classifies a lost connection mid-turn as a transient failure and keeps the task resumable', async (t) => {

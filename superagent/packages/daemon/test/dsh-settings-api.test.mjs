@@ -18,7 +18,7 @@ import { supportsFileModes } from '../src/platform/index.mjs';
 
 const HELLO = {
   bridge: 'superagent-dsh-bridge',
-  version: 3,
+  version: 4,
   methods: [
     'session/steer', 'session/cancel',
     'superagent/llm/models', 'superagent/llm/model/info', 'superagent/session/model/select',

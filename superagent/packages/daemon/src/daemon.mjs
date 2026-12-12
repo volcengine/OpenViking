@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0
 
 import { DshSessionClient } from './dsh-client.mjs';
+import { DshSessionBook } from './dsh-session-book.mjs';
 import { writeDshOverlay } from './dsh-profile.mjs';
 import {
   DSH_DEFAULT_MODEL, DSH_PROFILE, dshLaunchArgs, parseDshModel, sanitizeDshEnv,
@@ -133,18 +134,18 @@ export class PersonalAgentDaemon {
     this.ovContext = null;
     this.ovSyncTimer = null;
     this.ovSyncBusy = false;
-        // Checks whether each worker profile can run here (start).
-        this.profileCheckTimer = null;
-        // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
-        this.soulReload = null;
-        this.soulStale = false;
-        // The instance's one native DSH connection (SPEC §1, §5.3). Built at startup,
-        // started on the first DSH lease (or at boot when DSH is the runtime), and
-        // stopped after the engine and the workers have released their leases.
-        this.dshClient = null;
-        this.dshStart = null;
-        this.dshRestarts = 0;
-        this.workerExecutor = null;
+    // Checks whether each worker profile can run here (start).
+    this.profileCheckTimer = null;
+    // A soul reload waiting for the router to be idle (reloadSoulWhenIdle).
+    this.soulReload = null;
+    this.soulStale = false;
+    // The instance's one native DSH connection (SPEC §1, §5.3). Built at startup,
+    // started on the first DSH lease (or at boot when DSH is the runtime), and
+    // stopped after the engine and the workers have released their leases.
+    this.dshClient = null;
+    this.dshStart = null;
+    this.dshRestarts = 0;
+    this.workerExecutor = null;
   }
 
   // A turn's end takes its OnIt reactions down, except where a task's worker
@@ -483,6 +484,14 @@ export class PersonalAgentDaemon {
       // an instance that boots on DSH (that first start opens the router
       // session), and otherwise on the first DSH lease.
       this.dshClient = this.createDshClient();
+      // One session book for the router and every worker task: the router's
+      // lease, each task's lease and the durable session ledger behind them
+      // share one owner fence.
+      this.dshSessions = new DshSessionBook({
+        client: this.dshClient,
+        store: this.store,
+        logger: this.logger.child({ component: 'dsh-sessions' }),
+      });
       // The client answers the server's own requests with a refusal; only the
       // fact is recorded, never the request's contents.
       this.dshClient.onServerRequest((frame) => {
@@ -512,6 +521,7 @@ export class PersonalAgentDaemon {
         // (SPEC §5.3); the factory starts it first when it is still stopped.
         dshClient: this.dshClient,
         dshClientReady: () => this.ensureDshClient(),
+        dshSessions: this.dshSessions,
         // A turn that ended leaves no OnIt behind, whatever it delivered, and
         // no repeated calls counted toward the loop breaker.
         onTurnFailed: (info) => {
@@ -607,16 +617,17 @@ export class PersonalAgentDaemon {
           logger: this.logger.child({ component: 'worker' }),
           settings: router,
           preferences: (task) => this.workerPreferences(task),
-              // agents[].ovSkillRecall (off by default): Skills that may fit a
-              // task's request, after the brief that starts the task or a round.
-              skills: async (task, query) => {
-                if (!this.recall?.skillRecall) return '';
-                const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
-                return skillSummary(skills ?? []) ?? '';
-              },
-              onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
-              onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
-              dshClient: this.dshClient,
+          // agents[].ovSkillRecall (off by default): Skills that may fit a
+          // task's request, after the brief that starts the task or a round.
+          skills: async (task, query) => {
+            if (!this.recall?.skillRecall) return '';
+            const [skills] = await this.recall.bounded([this.recall.findSkills(query)]);
+            return skillSummary(skills ?? []) ?? '';
+          },
+          onAgentSession: (runtime, sessionId) => this.agentInformation.track(runtime, 'worker', sessionId),
+          onAgentUsage: (runtime, usage) => this.agentInformation.record(runtime, 'worker', usage),
+          dshClient: this.dshClient,
+          sessionBook: this.dshSessions,
         });
         this.workerExecutor = executor;
         // What workers run on, apart from the router.
@@ -637,6 +648,7 @@ export class PersonalAgentDaemon {
           reservedSlots: this.config.workerReservedSlots,
           executor,
           inbox: this.inbox,
+          sessionBook: this.dshSessions,
           lineFor: (row) => {
             const event = this.store.inboundBySeq(row.seq);
             return formatInboundLine(event, null, {

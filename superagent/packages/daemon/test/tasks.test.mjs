@@ -978,6 +978,19 @@ describe('TaskManager', () => {
     assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session], [null, 'conv-1']);
   });
 
+  it('projects a dsh task session from the ledger, not from the turn result', async (t) => {
+    const book = {
+      taskSession: (id) => (id === 't1' ? { sessionId: 'ledger-session' } : null),
+    };
+    const { tasks, executor } = setup(t, { sessionBook: book });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    executor.turns[0].finish({ text: 'a', nativeSession: 'turn-result' });
+    await settle();
+    assert.deepEqual([tasks.get('t1').native_session, tasks.get('t1').last_session],
+      ['ledger-session', 'turn-result'],
+      'the ledger names the session to resume; the turn result only records what ran');
+  });
+
   it('starts a task that follows an agy task from its brief: agy cannot fork a conversation', async (t) => {
     const { tasks, executor } = setup(t);
     const seen = [];

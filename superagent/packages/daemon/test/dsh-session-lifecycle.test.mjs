@@ -129,6 +129,7 @@ test('the settings endpoint survives a DSH crash and the restarted client', asyn
 // A lease unit: the failure classification after bind, without a process.
 function leaseWith({ bind, create }) {
   const calls = [];
+  const requests = [];
   const client = {
     running: true,
     leases: new Map(),
@@ -136,17 +137,19 @@ function leaseWith({ bind, create }) {
     timeouts: { startTimeoutMs: 10, controlTimeoutMs: 10, releaseTimeoutMs: 10 },
     async _call(method, params) {
       calls.push(method);
-      if (method === DSH_METHODS.bind) return bind();
+      requests.push({ method, params });
+      if (method === DSH_METHODS.bind) return bind(params);
       return create();
     },
-    async request(method) {
+    async request(method, params) {
       calls.push(method);
+      requests.push({ method, params });
       return { sessionId: 'session-1', abandoned: true };
     },
   };
   const lease = new SessionLease(client, { cwd: '/workspace', authority: 'token' }, 'session-1');
   client.leases.set('session-1', lease);
-  return { client, lease, calls };
+  return { client, lease, calls, requests };
 }
 
 test('a create lost with the connection is classified lost and is not abandoned', async () => {
@@ -181,4 +184,49 @@ test('a refused bind is never abandoned: it may be another retry’s record', as
   assert.equal(lease.state, 'failed');
   assert.equal(client.leases.has('session-1'), false);
   assert.equal(calls.includes(DSH_METHODS.abandon), false);
+});
+
+test('a bind whose answer was lost is retried with the same attempt', async () => {
+  let attempts = 0;
+  const { lease, requests } = leaseWith({
+    bind: async () => {
+      attempts += 1;
+      if (attempts === 1) throw Object.assign(new Error('bind timed out'), { rpcTimeout: true });
+      return { sessionId: 'session-1', role: 'router', reused: true };
+    },
+    create: async () => ({ cwd: '/workspace' }),
+  });
+  await lease.open();
+  assert.equal(lease.state, 'open');
+  const binds = requests.filter(entry => entry.method === DSH_METHODS.bind);
+  assert.equal(binds.length, 2);
+  assert.equal(binds[0].params.attempt, binds[1].params.attempt,
+    'the retry is the same attempt, so the plugin answers its record instead of reserving a second one');
+  assert.match(binds[0].params.attempt, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(binds[0].params.spec, binds[1].params.spec);
+});
+
+test('a rollback carries the attempt of the bind it undoes', async () => {
+  const { lease, requests } = leaseWith({
+    bind: async () => ({}),
+    create: async () => { throw new Error('could not be created'); },
+  });
+  await assert.rejects(lease.open(), /could not be created/);
+  const bind = requests.find(entry => entry.method === DSH_METHODS.bind);
+  const abandon = requests.find(entry => entry.method === DSH_METHODS.abandon);
+  assert.ok(bind && abandon);
+  assert.equal(abandon.params.attempt, bind.params.attempt);
+});
+
+test('a refused bind is not retried as if its answer had been lost', async () => {
+  let attempts = 0;
+  const { lease } = leaseWith({
+    bind: async () => {
+      attempts += 1;
+      throw Object.assign(new Error('session is already bound'), { code: -32602 });
+    },
+    create: async () => ({}),
+  });
+  await assert.rejects(lease.open(), /already bound/);
+  assert.equal(attempts, 1);
 });

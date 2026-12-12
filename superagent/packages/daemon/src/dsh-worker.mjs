@@ -3,6 +3,7 @@
 
 import { dshBindSpec } from './dsh-config.mjs';
 import { DSH_METHODS, DSH_NOTIFICATIONS, isDshSessionLost } from './dsh-contract.mjs';
+import { DshSessionBook, taskScope } from './dsh-session-book.mjs';
 import { dshModelSelection } from './dsh-runtime.mjs';
 import {
   applyDshTurnEvent, cancelDshTurn, dshTurnOutcome, dshTurnState,
@@ -37,7 +38,7 @@ export function dshWorkerSpec({ config, task, policy, authority }) {
 // The worker turns of one data directory, run as leases on its shared client.
 export class DshWorkerPool {
   /** @param options.client - a running `DshSessionClient` (SPEC §5.3). */
-  constructor({ client, config = {}, limit = DSH_WORKER_DEFAULT_CONCURRENCY, logger = null } = {}) {
+  constructor({ client, config = {}, limit = DSH_WORKER_DEFAULT_CONCURRENCY, logger = null, book = null } = {}) {
     if (!client || typeof client.lease !== 'function') throw new TypeError('a DSH worker pool needs a session client with lease()');
     this.client = client;
     this.config = config;
@@ -45,8 +46,9 @@ export class DshWorkerPool {
     this.limit = dshWorkerConcurrency({ dshWorkerConcurrency: limit });
     this.active = 0;
     this.waiting = [];
-    // task id → { lease, sessionId }, the session each task's turns go on.
-    this.sessions = new Map();
+    // The one session book: lease reuse, durable task sessions and the owner
+    // fence between turns. The pool keeps no session map of its own.
+    this.book = book ?? new DshSessionBook({ client, logger });
     this.unsubscribeLost = typeof client.onConnectionLost === 'function'
       ? client.onConnectionLost(error => this._connectionLost(error)) : null;
   }
@@ -74,9 +76,7 @@ export class DshWorkerPool {
   async close() {
     this.unsubscribeLost?.();
     this.unsubscribeLost = null;
-    const leases = [...this.sessions.values()].map((entry) => entry.lease);
-    this.sessions.clear();
-    await Promise.allSettled(leases.map((lease) => lease.release()));
+    await this.book.closeKind('task');
   }
 
   _acquire() {
@@ -97,27 +97,40 @@ export class DshWorkerPool {
     // Every lease is gone with the process; the next turn of each task starts
     // a new lease and restores the session it recorded (0.3.0 can resume in a
     // fresh process).
-    this.sessions.clear();
+    this.book.lost();
     // A turn waiting for a place checks the client state when it enters.
     for (const wait of this.waiting.splice(0)) wait();
     this.logger?.warn?.('dsh_worker_connection_lost', { error: error?.message ?? String(error) });
   }
 
   // The open lease of a task's current session, restoring that session when
-  // the process has not seen it yet.
+  // the process has not seen it yet. The turn also claims the task's ledger
+  // row, so a late write from an older turn cannot replace this one.
   async _leaseFor({ task, policy, authority }) {
-    const wanted = task.native_session ?? null;
-    const cached = this.sessions.get(task.id);
+    const scope = taskScope(task.id);
+    // Once the ledger has a row for this task it is authoritative, including
+    // an empty session after a failed turn; only a task from before the ledger
+    // falls back to its row's native_session projection.
+    const record = this.book.taskSession(task.id);
+    const wanted = record ? record.sessionId ?? null : task.native_session ?? null;
+    const cached = this.book.entry(scope, task.id);
     // Reuse only the session the task still points at: after a failed turn
     // the task records none, and its next turn must start a new session.
-    if (cached?.lease.state === 'open' && wanted && cached.sessionId === wanted) return cached.lease;
-    if (cached) this._drop(task.id, cached.lease);
-    const lease = this.client.lease(dshWorkerSpec({ config: this.config, task, policy, authority }));
+    if (cached?.lease.state === 'open' && wanted && cached.sessionId === wanted) {
+      const claim = this.book.claimTask(task.id, cached.attempt);
+      return { lease: cached.lease, entry: cached, claim };
+    }
+    if (cached) await this.book.close(cached);
+    const entry = this.book.createLease(
+      scope, task.id, dshWorkerSpec({ config: this.config, task, policy, authority }),
+    );
+    const claim = this.book.claimTask(task.id, entry.attempt);
     try {
-      if (wanted) await lease.resume(wanted);
-      else await lease.open();
+      if (wanted) await entry.lease.resume(wanted);
+      else await entry.lease.open();
     } catch (error) {
-      void lease.release().catch(() => {});
+      await this.book.close(entry);
+      this.book.clearTask(claim);
       // A session DSH no longer has is not a failed task: the turn starts a new
       // session from the task record (the caller clears the checkpoint).
       if (wanted && isDshSessionLost(error)) {
@@ -127,8 +140,8 @@ export class DshWorkerPool {
       }
       throw error;
     }
-    this.sessions.set(task.id, { lease, sessionId: lease.sessionId });
-    return lease;
+    this.book.adopt(entry, entry.lease.sessionId);
+    return { lease: entry.lease, entry, claim };
   }
 
   async _turn({ task, prompt, authority, policy, model, effort, onSession, control }) {
@@ -140,33 +153,31 @@ export class DshWorkerPool {
       if (!this.client.running) {
         return { text: '', error: `dsh client is ${this.client.stateName ?? 'stopped'}`, connectionLost: true };
       }
-      let lease;
+      let opened;
       try {
-        lease = await this._leaseFor({ task, policy, authority });
+        opened = await this._leaseFor({ task, policy, authority });
+        const { lease } = opened;
         // A reused session keeps the MCP closure its creation decorated, but
         // the token in it was revoked when the previous turn ended. Hand the
         // live session this turn's token before its first request.
         await lease.setAuthority(authority);
       } catch (error) {
+        if (opened) {
+          await this.book.close(opened.entry);
+          this.book.clearTask(opened.claim);
+        }
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };
         return { text: '', error: error?.message ?? String(error), connectionLost: isDshConnectionLost(error) };
       }
       // A stop that arrived while the session was being opened sends no input.
       if (control.stopped) return { text: '', error: 'stopped' };
-      return await this._run({ task, lease, prompt, model, effort, onSession, control });
+      return await this._run({ task, ...opened, prompt, model, effort, onSession, control });
     } finally {
       this._release();
     }
   }
 
-  // A turn that failed records no session to resume, so the lease is sealed
-  // right away: the next turn opens a new session from the task record.
-  _drop(taskId, lease) {
-    if (this.sessions.get(taskId)?.lease === lease) this.sessions.delete(taskId);
-    if (lease.state === 'open') void lease.release().catch(() => {});
-  }
-
-  async _run({ task, lease, prompt, model, effort, onSession, control }) {
+  async _run({ task, lease, entry, claim, prompt, model, effort, onSession, control }) {
     const state = dshTurnState({ sessionId: lease.sessionId });
     const off = lease.onNotification(({ method, params }) => {
       if (method === DSH_NOTIFICATIONS.sessionEvent) applyDshTurnEvent(state, params);
@@ -175,7 +186,17 @@ export class DshWorkerPool {
       off();
       const outcome = dshTurnOutcome(state);
       // 'stopped' is a daemon shutdown: the task keeps the session it is in.
-      if (error && error !== 'stopped') this._drop(task.id, lease);
+      if (error && error !== 'stopped') {
+        // A turn that failed records no session to resume: clear the ledger
+        // under this turn's claim, so a newer turn's write is never undone.
+        this.book.clearTask(claim);
+        void this.book.close(entry);
+      } else if (!error) {
+        this.book.publishTask(claim, {
+          sessionId: state.nativeSession ?? lease.sessionId,
+          policyHash: null,
+        });
+      }
       return {
         text: state.text,
         nativeSession: state.nativeSession,

@@ -199,6 +199,26 @@ export class Store {
         value TEXT
       );
 
+      -- One durable session ledger for every scope the daemon owns: the
+      -- router's one global session ('router') and each task's session
+      -- ('task:<id>'). The row names the session and the writer that may
+      -- change it; a write is a compare-and-set on owner, so a replaced
+      -- runtime or a finished turn cannot resurrect its session.
+      CREATE TABLE IF NOT EXISTS session_ledger (
+        scope_key TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        task_id TEXT,
+        session_id TEXT,
+        runtime TEXT,
+        policy_hash TEXT,
+        epoch INTEGER NOT NULL DEFAULT 0,
+        owner TEXT,
+        generation INTEGER NOT NULL DEFAULT 0,
+        session_ready INTEGER NOT NULL DEFAULT 0,
+        synced_through_seq INTEGER NOT NULL DEFAULT 0,
+        updated_at_ms INTEGER NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS conversations (
         conv_key TEXT PRIMARY KEY,
         session_id TEXT,
@@ -407,6 +427,7 @@ export class Store {
       UPDATE cognition_journal SET status = 'UNCERTAIN' WHERE status = 'PENDING';
       UPDATE outbox SET status = 'UNCERTAIN' WHERE status = 'PENDING';
     `);
+    this.migrateSessionLedger();
     const decisionColumns = new Set(this.db.prepare('PRAGMA table_info(decisions)').all().map(({ name }) => name));
     if (!decisionColumns.has('covered_by')) this.db.exec('ALTER TABLE decisions ADD COLUMN covered_by TEXT');
     const eventColumns = new Set(this.db.prepare('PRAGMA table_info(connector_events)').all().map(({ name }) => name));
@@ -435,6 +456,32 @@ export class Store {
       CREATE INDEX IF NOT EXISTS activities_source
         ON activities(source_ref, id DESC)
     `);
+  }
+
+  // The router's one session used to live in `meta` alone. Copy it once into
+  // the ledger so the table is the authority from then on; the meta keys stay
+  // as a downgrade mirror and are still written beside every change.
+  migrateSessionLedger() {
+    if (this.db.prepare("SELECT 1 FROM session_ledger WHERE scope_key = 'router'").get()) return;
+    const value = (key) => this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key)?.value ?? null;
+    const sessionId = value('global_session_id');
+    if (!sessionId) return;
+    const epoch = Number.parseInt(value('global_session_epoch') ?? '0', 10);
+    const synced = Number.parseInt(value('global_session_synced_through_seq') ?? '0', 10);
+    this.db.prepare(`
+      INSERT INTO session_ledger(
+        scope_key, kind, task_id, session_id, runtime, policy_hash, epoch,
+        owner, generation, session_ready, synced_through_seq, updated_at_ms
+      ) VALUES ('router', 'router', NULL, ?, ?, ?, ?, 'migrated', 0, ?, ?, ?)
+    `).run(
+      sessionId,
+      value('global_session_runtime'),
+      value('global_policy_hash'),
+      Number.isSafeInteger(epoch) ? epoch : 0,
+      value('global_session_ready') === '0' ? 0 : 1,
+      Number.isSafeInteger(synced) ? synced : 0,
+      Date.now(),
+    );
   }
 
   prepare() {
@@ -469,6 +516,37 @@ export class Store {
         'global_session_ready', 'global_session_native'
       )`,
     );
+    this.getScopedSessionStatement = this.db.prepare('SELECT * FROM session_ledger WHERE scope_key = ?');
+    this.claimScopedSessionStatement = this.db.prepare(`
+      INSERT INTO session_ledger(
+        scope_key, kind, task_id, session_id, runtime, policy_hash, epoch,
+        owner, generation, session_ready, synced_through_seq, updated_at_ms
+      ) VALUES (?, ?, ?, NULL, NULL, NULL, 0, ?, 1, 0, 0, ?)
+      ON CONFLICT(scope_key) DO UPDATE SET
+        owner = excluded.owner,
+        generation = session_ledger.generation + 1,
+        updated_at_ms = excluded.updated_at_ms
+    `);
+    this.updateScopedSessionStatement = this.db.prepare(`
+      UPDATE session_ledger SET
+        session_id = ?, runtime = ?, policy_hash = ?, epoch = ?,
+        session_ready = ?, synced_through_seq = ?, updated_at_ms = ?
+      WHERE scope_key = ? AND owner = ?
+    `);
+    this.advanceScopedAcceptanceStatement = this.db.prepare(`
+      UPDATE session_ledger SET
+        synced_through_seq = MAX(synced_through_seq, ?), updated_at_ms = ?
+      WHERE scope_key = ? AND owner = ?
+    `);
+    this.markScopedUnresumableStatement = this.db.prepare(`
+      UPDATE session_ledger SET session_ready = 0, updated_at_ms = ?
+      WHERE scope_key = ? AND owner = ?
+    `);
+    this.clearScopedSessionStatement = this.db.prepare(`
+      UPDATE session_ledger SET
+        session_id = NULL, session_ready = 0, synced_through_seq = 0, updated_at_ms = ?
+      WHERE scope_key = ? AND owner = ?
+    `);
     this.insertJournalStatement = this.db.prepare(`
       INSERT OR IGNORE INTO cognition_journal(
         epoch, kind, status, at_ms, inbound_seq, chat_id, thread_id,
@@ -1019,6 +1097,7 @@ export class Store {
     return this.transaction(() => {
       const epoch = this.getCognitionState().epoch + 1;
       this.deleteGlobalSessionStatement.run();
+      this.db.prepare("DELETE FROM session_ledger WHERE scope_key = 'router'").run();
       this.setMetaStatement.run('active_runtime', runtime);
       this.setMetaStatement.run('active_runtime_token', authorityToken);
       this.setMetaStatement.run('global_cognition_epoch', String(epoch));
@@ -1060,6 +1139,9 @@ export class Store {
       this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
       this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
+      this._writeRouterRow(Store.routerSessionOwner(runtime, nextAuthorityToken, epoch), {
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
+      });
       for (const [key, value] of Object.entries(settings)) {
         this.setMetaStatement.run(`setting:${key}`, String(value));
       }
@@ -1101,6 +1183,9 @@ export class Store {
       this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
       this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
       this.setNativeSessionId(sessionId, runtime, nativeSessionId);
+      this._writeRouterRow(Store.routerSessionOwner(runtime, authorityToken, epoch), {
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
+      });
       this.setMetaStatement.run(`setting:${runtime}_model`, String(model));
       if (effort !== undefined) this.setSetting(`${runtime}_effort`, effort);
       if (configuredModel !== undefined) this.setSetting('configured_model', configuredModel);
@@ -1210,9 +1295,144 @@ export class Store {
     return number(row?.seq) || 0;
   }
 
+  // ---- the session ledger ----------------------------------------------------
+
+  // One durable row per scope: 'router' for the one session every chat shares,
+  // 'task:<id>' for a worker task. `owner` names the writer allowed to change
+  // the row (a router generation token, or a worker lease attempt); every
+  // write is a compare-and-set on it, so a replaced runtime or a finished turn
+  // cannot resurrect its session.
+
+  static routerSessionOwner(runtime, authorityToken, epoch) {
+    return `${runtime}:${authorityToken ?? 'local'}:${epoch}`;
+  }
+
+  getScopedSession(scopeKey) {
+    const row = this.getScopedSessionStatement.get(scopeKey);
+    if (!row) return null;
+    return {
+      scopeKey: row.scope_key,
+      kind: row.kind,
+      taskId: row.task_id,
+      sessionId: row.session_id,
+      runtime: row.runtime,
+      policyHash: row.policy_hash,
+      epoch: number(row.epoch) || 0,
+      owner: row.owner,
+      generation: number(row.generation) || 0,
+      sessionReady: Boolean(row.session_id) && row.session_ready !== 0,
+      syncedThroughSeq: number(row.synced_through_seq) || 0,
+      updatedAtMs: number(row.updated_at_ms) || 0,
+    };
+  }
+
+  // Take write ownership of one scope. The session fields are left as they
+  // are: claiming says who may write next, not which session is current.
+  claimScopedSession({ scopeKey, kind, taskId = null, owner }) {
+    if (typeof scopeKey !== 'string' || !scopeKey) throw new TypeError('session scope key is required');
+    if (!['router', 'task'].includes(kind)) throw new TypeError(`unknown session scope kind ${kind}`);
+    if (typeof owner !== 'string' || !owner) throw new TypeError('session scope owner is required');
+    if (kind === 'task' && (typeof taskId !== 'string' || !taskId)) {
+      throw new TypeError('a task session scope needs a task id');
+    }
+    return this.transaction(() => {
+      const existing = this.getScopedSessionStatement.get(scopeKey);
+      if (existing && (existing.kind !== kind
+        || (kind === 'task' && existing.task_id !== taskId))) {
+        throw new TypeError(`session scope ${scopeKey} already belongs to ${existing.kind}`);
+      }
+      this.claimScopedSessionStatement.run(scopeKey, kind, taskId, owner, Date.now());
+      const row = this.getScopedSessionStatement.get(scopeKey);
+      return { scopeKey, kind, taskId, owner, generation: number(row?.generation) || 0 };
+    });
+  }
+
+  publishScopedSession(claim, {
+    sessionId, runtime, policyHash, epoch = 0, sessionReady = true, syncedThroughSeq = 0,
+  }) {
+    if (!claim?.scopeKey || !claim?.owner) throw new TypeError('a scoped session write needs its claim');
+    if (typeof sessionId !== 'string' || !sessionId) throw new TypeError('a scoped session needs a session id');
+    const result = this.updateScopedSessionStatement.run(
+      sessionId, runtime ?? null, policyHash ?? null, epoch,
+      sessionReady ? 1 : 0, syncedThroughSeq, Date.now(), claim.scopeKey, claim.owner,
+    );
+    return result.changes > 0;
+  }
+
+  advanceScopedSessionAcceptance(claim, acceptedThroughSeq) {
+    if (!claim?.scopeKey || !claim?.owner) throw new TypeError('a scoped session write needs its claim');
+    if (!Number.isSafeInteger(acceptedThroughSeq) || acceptedThroughSeq < 0) {
+      throw new TypeError('accepted session cursor is invalid');
+    }
+    const result = this.advanceScopedAcceptanceStatement.run(
+      acceptedThroughSeq, Date.now(), claim.scopeKey, claim.owner,
+    );
+    return result.changes > 0;
+  }
+
+  markScopedSessionUnresumable(claim) {
+    if (!claim?.scopeKey || !claim?.owner) throw new TypeError('a scoped session write needs its claim');
+    return this.markScopedUnresumableStatement.run(Date.now(), claim.scopeKey, claim.owner).changes > 0;
+  }
+
+  clearScopedSession(claim) {
+    if (!claim?.scopeKey || !claim?.owner) throw new TypeError('a scoped session write needs its claim');
+    return this.clearScopedSessionStatement.run(Date.now(), claim.scopeKey, claim.owner).changes > 0;
+  }
+
+  // The router's row is written through the same ledger. Its owner is the
+  // cognition generation, so a runtime replaced by /new or /runtime keeps the
+  // session id it read but can no longer write it back.
+  _routerOwner(runtime = this.getCognitionState().runtime, epoch = this.getCognitionState().epoch) {
+    return Store.routerSessionOwner(runtime, this.getCognitionState().authorityToken, epoch);
+  }
+
+  _claimRouter(owner) {
+    const row = this.getScopedSessionStatement.get('router');
+    if (row?.owner === owner) return;
+    this.claimScopedSessionStatement.run('router', 'router', null, owner, Date.now());
+  }
+
+  _writeRouterRow(owner, {
+    sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
+  }) {
+    this._claimRouter(owner);
+    return this.updateScopedSessionStatement.run(
+      sessionId, runtime ?? null, policyHash ?? null, epoch,
+      sessionReady ? 1 : 0, syncedThroughSeq, Date.now(), 'router', owner,
+    ).changes > 0;
+  }
+
+  // The old meta keys are a downgrade mirror: an older daemon reads the same
+  // session from them. They are never read while the ledger row exists.
+  _mirrorRouterSession({
+    sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady, nativeSessionId = null,
+  }) {
+    this.setMetaStatement.run('global_session_id', sessionId);
+    this.setMetaStatement.run('global_policy_hash', policyHash);
+    this.setMetaStatement.run('global_session_runtime', runtime);
+    this.setMetaStatement.run('global_session_epoch', String(epoch));
+    this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
+    this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
+    this.setNativeSessionId(sessionId, runtime, nativeSessionId);
+  }
+
   // One active runtime session is shared across every chat. No per-runtime or
-  // per-conversation session cache exists: a hard switch replaces these fields.
+  // per-conversation session cache exists: a hard switch replaces this row.
   getGlobalSession() {
+    const row = this.getScopedSessionStatement.get('router');
+    if (row) {
+      return {
+        sessionId: row.session_id,
+        policyHash: row.policy_hash,
+        runtime: row.runtime,
+        epoch: number(row.epoch) || 0,
+        syncedThroughSeq: number(row.synced_through_seq) || 0,
+        sessionReady: Boolean(row.session_id) && row.session_ready !== 0,
+      };
+    }
+    // A database from before the ledger was migrated on open; keep reading it
+    // if the migration could not run (a read-only handle, for example).
     const epoch = Number.parseInt(this.getMetaStatement.get('global_session_epoch')?.value ?? '0', 10);
     const synced = Number.parseInt(
       this.getMetaStatement.get('global_session_synced_through_seq')?.value ?? '0',
@@ -1263,13 +1483,12 @@ export class Store {
     nativeSessionId = null,
   } = {}) {
     return this.transaction(() => {
-      this.setMetaStatement.run('global_session_id', sessionId);
-      this.setMetaStatement.run('global_policy_hash', policyHash);
-      this.setMetaStatement.run('global_session_runtime', runtime);
-      this.setMetaStatement.run('global_session_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_synced_through_seq', String(syncedThroughSeq));
-      this.setMetaStatement.run('global_session_ready', sessionReady ? '1' : '0');
-      this.setNativeSessionId(sessionId, runtime, nativeSessionId);
+      if (!this._writeRouterRow(this._routerOwner(runtime, epoch), {
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady,
+      })) throw new Error('the router session changed while it was written');
+      this._mirrorRouterSession({
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq, sessionReady, nativeSessionId,
+      });
     });
   }
 
@@ -1302,13 +1521,13 @@ export class Store {
         ? Math.max(current.syncedThroughSeq, acceptedThroughSeq)
         : acceptedThroughSeq;
       const ready = sameSession ? current.sessionReady || sessionReady : sessionReady;
-      this.setMetaStatement.run('global_session_id', sessionId);
-      this.setMetaStatement.run('global_policy_hash', policyHash);
-      this.setMetaStatement.run('global_session_runtime', runtime);
-      this.setMetaStatement.run('global_session_epoch', String(epoch));
-      this.setMetaStatement.run('global_session_synced_through_seq', String(cursor));
-      this.setMetaStatement.run('global_session_ready', ready ? '1' : '0');
-      this.setNativeSessionId(sessionId, runtime, nativeSessionId);
+      const owner = this._routerOwner(runtime, epoch);
+      if (!this._writeRouterRow(owner, {
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq: cursor, sessionReady: ready,
+      })) return false;
+      this._mirrorRouterSession({
+        sessionId, policyHash, runtime, epoch, syncedThroughSeq: cursor, sessionReady: ready, nativeSessionId,
+      });
       return true;
     });
   }
@@ -1329,6 +1548,8 @@ export class Store {
         || session.runtime !== runtime
         || session.epoch !== epoch
         || session.sessionId !== sessionId) return false;
+      const owner = this._routerOwner(runtime, epoch);
+      if (!this.markScopedSessionUnresumable({ scopeKey: 'router', owner })) return false;
       this.setMetaStatement.run('global_session_ready', '0');
       return true;
     });
@@ -1356,6 +1577,8 @@ export class Store {
         || session.runtime !== runtime
         || session.epoch !== epoch
         || session.sessionId !== sessionId) return false;
+      const owner = this._routerOwner(runtime, epoch);
+      if (!this.advanceScopedSessionAcceptance({ scopeKey: 'router', owner }, acceptedThroughSeq)) return false;
       if (acceptedThroughSeq > session.syncedThroughSeq) {
         this.setMetaStatement.run(
           'global_session_synced_through_seq',
@@ -1406,6 +1629,7 @@ export class Store {
 
   clearGlobalSession() {
     this.deleteGlobalSessionStatement.run();
+    this.db.prepare("DELETE FROM session_ledger WHERE scope_key = 'router'").run();
   }
 
   // Runtime overrides (e.g. /model, /effort) in the same meta KV table.

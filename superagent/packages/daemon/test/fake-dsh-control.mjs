@@ -173,7 +173,7 @@ function handle(frame) {
     case 'superagent/hello':
       respond(frame.id, mode === 'old-bridge'
         ? { bridge: 'superagent-dsh-bridge', version: 1, methods: ['superagent/llm/models'] }
-        : { bridge: 'superagent-dsh-bridge', version: 3, methods: METHODS });
+        : { bridge: 'superagent-dsh-bridge', version: 4, methods: METHODS });
       return;
     case 'superagent/settings/describe': {
       // A malformed document: the settings service cannot read it and says so

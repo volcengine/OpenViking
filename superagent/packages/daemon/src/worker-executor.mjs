@@ -433,17 +433,17 @@ const RUNTIMES = {
 };
 
 export class WorkerExecutor {
-  // settings(): the router's { runtime, model, effort }, which a task without
-  // a model of its own follows on the router's runtime (tasks from before
-  // workers had settings of their own). preferences(task): the owner's and
-  // the requester's preferences for the turn's policy (daemon.mjs), or null.
-  // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
-  // worker turn is a lease on it.
-  constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null }) {
-    Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage });
+      // settings(): the router's { runtime, model, effort }, which a task without
+      // a model of its own follows on the router's runtime (tasks from before
+      // workers had settings of their own). preferences(task): the owner's and
+      // the requester's preferences for the turn's policy (daemon.mjs), or null.
+      // dshClient: the instance's shared DSH session client (SPEC §5.3); a DSH
+      // worker turn is a lease on it.
+      constructor({ config, logger = null, settings = () => ({}), spawn = nodeSpawn, preferences = null, skills = null, onAgentSession = null, onAgentUsage = null, dshClient = null, sessionBook = null }) {
+        Object.assign(this, { config, logger, settings, spawn, preferences, skills, onAgentSession, onAgentUsage, sessionBook });
     this.dshWorkerLimit = dshWorkerConcurrency(config);
     this.dshPool = dshClient
-      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger })
+      ? new DshWorkerPool({ client: dshClient, config, limit: this.dshWorkerLimit, logger, book: sessionBook })
       : null;
   }
 
