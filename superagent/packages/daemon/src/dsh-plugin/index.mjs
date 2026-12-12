@@ -138,20 +138,25 @@ export async function apply(ctx) {
     );
     if (rec.closed) throw new Error('OVSA task authority ended');
     for (const tool of tools) {
-      agent.ctx.tools.register(createMcpToolDefinition(agent.ctx, {
-        name: `${MCP_TOOL_PREFIX}${tool.name}`,
-        rawName: tool.name,
-        description: tool.description,
-        inputSchema: tool.inputSchema,
-        call: async (args, execution) => {
-          if (rec.closed) throw new Error('OVSA task authority ended');
-          const response = await handle(
-            { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool.name, arguments: args } },
-            { signal: AbortSignal.any([execution.signal, rec.abort.signal]) },
-          );
-          return response.result;
-        },
-      }));
+      // The call budget travels with the tool surface, so DSH can enforce a
+      // per-tool deadline; this host keeps no number of its own.
+      agent.ctx.tools.register({
+        ...createMcpToolDefinition(agent.ctx, {
+          name: `${MCP_TOOL_PREFIX}${tool.name}`,
+          rawName: tool.name,
+          description: tool.description,
+          inputSchema: tool.inputSchema,
+          call: async (args, execution) => {
+            if (rec.closed) throw new Error('OVSA task authority ended');
+            const response = await handle(
+              { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool.name, arguments: args } },
+              { signal: AbortSignal.any([execution.signal, rec.abort.signal]) },
+            );
+            return response.result;
+          },
+        }),
+        ...(tool.timeoutMs === undefined ? {} : { timeoutMs: tool.timeoutMs }),
+      });
     }
   }
 
