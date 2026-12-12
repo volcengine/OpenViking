@@ -2084,6 +2084,9 @@ Python 的 `cache_runtime()` 仅能取得由这些消费者创建的 Runtime；
 - **火山引擎 VikingDB**（中国大陆服务）
 - **BytePlus VikingDB**（全球服务）。请将 `console_host` 和 `data_host` 设置为 BytePlus 主机名，配置示例见 [BytePlus VikingDB 配置指南](28-byteplus-vikingdb.md)。
 
+使用 AK/SK 认证时，将 `region` 设为 `cn-beijing`、`cn-shanghai`、`cn-guangzhou` 或 `ap-southeast-1` 即可使用对应区域的火山引擎默认端点。
+可通过 `console_host` 和 `data_host` 分别覆盖管理端点和数据端点。
+
 **火山引擎 VikingDB（中国大陆服务）**
 
 ```json
