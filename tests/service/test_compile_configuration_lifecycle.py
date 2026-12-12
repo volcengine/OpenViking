@@ -322,6 +322,22 @@ def make_task(
     return task
 
 
+async def seed_run(
+    setup, snapshots="ab", *, name="wiki", params=PARAMS, record=None, finished=100, **meta
+):
+    """Create a configuration if needed and store its completed run with start/finish snapshots."""
+    record = record or new_record(params)
+    if not await setup.store.get("acme", "alice", name):
+        await setup.store.create("acme", "alice", record, compile_name=name)
+    task = make_task(setup, compile_name=name, record=record)
+    setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
+    run = new_run(task)
+    run.update(status="completed", finished_at=finished)
+    run["meta"].update(start_snapshot=snapshots[0] * 40, finish_snapshot=snapshots[1] * 40, **meta)
+    await setup.store.put_run("acme", "alice", name, run)
+    return name, task, run
+
+
 @pytest.fixture
 async def registered(setup):
     """Create a saved configuration and its unstarted task for lifecycle scenarios."""
@@ -1361,52 +1377,17 @@ async def test_cleanup_runs_at_most_once_per_interval(setup):
     setup.lifecycle.delete_expired.assert_awaited_once_with(4600.0, 10)
 
 
-async def test_cleanup_deletes_expired_snapshots_before_run(setup):
+@pytest.mark.parametrize("refreshed", [False, True])
+async def test_cleanup_deletes_expired_snapshots_before_run(setup, monkeypatch, refreshed):
+    """Snapshots go before the run record; a run refreshed after selection is left alone."""
     setup.lifecycle.keep_success_runs = 0
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(
-        start_snapshot="a" * 40, finish_snapshot="b" * 40, base_snapshot="c" * 40
-    )
-    await setup.store.put_run("acme", "alice", name, run)
+    name, task, _ = await seed_run(setup, "ab", base_snapshot="c" * 40)
     setup.fs.messages["a" * 40] = f"compile cmp_{'e' * 32} start"
     setup.fs.messages["c" * 40] = f"compile cmp_{'d' * 32} start"
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
     await setup.store.create("acme", "bob", other, compile_name="wiki-other")
     list_runs = setup.store.list_runs = AsyncMock(wraps=setup.store.list_runs)
-
-    now = 30 * 24 * 3600 + 1000
-    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
-
-    setup.fs.delete_snapshots.assert_awaited_once()
-    kwargs = setup.fs.delete_snapshots.await_args.kwargs
-    assert kwargs["commit_ids"] == ["a" * 40, "c" * 40]
-    assert kwargs["dry_run"] is False
-    assert kwargs["ctx"].role == Role.ROOT
-    assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
-    full_calls = [
-        call
-        for call in list_runs.await_args_list
-        if not call.kwargs.get("keys_only") and "task_id" not in call.kwargs
-    ]
-    assert len(full_calls) == 1
-
-
-async def test_cleanup_rereads_selected_run_before_deleting(setup, monkeypatch):
-    setup.lifecycle.keep_success_runs = 0
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    await setup.store.put_run("acme", "alice", name, run)
-
     now = 30 * 24 * 3600 + 1000
     original_get_run = setup.lifecycle.get_run
 
@@ -1416,103 +1397,69 @@ async def test_cleanup_rereads_selected_run_before_deleting(setup, monkeypatch):
         await setup.store.put_run("acme", "alice", name, latest)
         return await original_get_run(*args)
 
-    monkeypatch.setattr(setup.lifecycle, "get_run", get_run_after_concurrent_update)
+    if refreshed:
+        monkeypatch.setattr(setup.lifecycle, "get_run", get_run_after_concurrent_update)
 
-    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
-    assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == (0 if refreshed else 1)
+
+    deleted = setup.fs.delete_snapshots
+    remaining = await setup.store.get_run("acme", "alice", name, task.task_id)
+    if refreshed:
+        deleted.assert_not_awaited()
+        assert remaining is not None
+        return
+    deleted.assert_awaited_once()
+    kwargs = deleted.await_args.kwargs
+    assert kwargs["commit_ids"] == ["a" * 40, "c" * 40]
+    assert kwargs["dry_run"] is False and kwargs["ctx"].role == Role.ROOT
+    assert remaining is None
+    full_calls = [
+        c
+        for c in list_runs.await_args_list
+        if not c.kwargs.get("keys_only") and "task_id" not in c.kwargs
+    ]
+    assert len(full_calls) == 1
 
 
-async def test_cleanup_keeps_recent_successful_runs(setup):
+async def test_cleanup_keeps_recent_runs_progress_baselines_and_skill_targets(setup):
     setup.lifecycle.keep_success_runs = 1
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task_ids = {}
-    for finished in (100, 200, 300):
-        task = make_task(
-            setup,
-            compile_name=name,
-            record=record,
-            task_id=f"cmp_{finished:064x}",
-        )
-        setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
-        run = new_run(task)
-        run.update(status="completed", finished_at=finished)
-        run["meta"].update(
-            start_snapshot=f"{finished:040x}",
-            finish_snapshot=f"{finished + 1:040x}",
-        )
-        await setup.store.put_run("acme", "alice", name, run)
-        task_ids[finished] = task.task_id
-
+    baseline = new_record(PARAMS)
+    baseline["progress"] = {
+        "source_commit": "a" * 40,
+        "skill_snapshot": {"uri": SKILL, "snapshot_id": "s" * 40},
+    }
+    kept = [
+        await seed_run(setup, "ab", name="baseline", record=baseline, skill_snapshot_id="s" * 40),
+        await seed_run(
+            setup, "ef", name="skills", params={**PARAMS, "to": "viking://agent/skills"}
+        ),
+    ]
+    recent = [
+        await seed_run(setup, snapshots, finished=finished)
+        for finished, snapshots in ((100, "ab"), (200, "cd"), (300, "ef"))
+    ]
     now = 30 * 24 * 3600 + 1000
-    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 2
 
-    remaining = await setup.store.list_runs("acme", "alice", name)
-    assert {run["task_id"] for run in remaining} == {task_ids[300]}
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 2
+    remaining = await setup.store.list_runs("acme", "alice", "wiki")
+    assert [run["task_id"] for run in remaining] == [recent[-1][1].task_id]
     assert setup.fs.delete_snapshots.await_count == 2
 
-
-async def test_user_snapshot_gc_tombstone_cleans_snapshots(setup):
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="c" * 40, finish_snapshot="d" * 40)
-    await setup.store.put_run("acme", "alice", name, run)
-
-    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
-    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
-    payload = json.loads(setup.files.files[path])
-    assert payload["oids"] == ["c" * 40, "d" * 40]
-
-    bob = new_record(PARAMS)
-    bob["progress"] = {"source_commit": "c" * 40}
-    await setup.store.create("acme", "bob", bob, compile_name="wiki-other")
-
-    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
-    setup.fs.delete_snapshots.assert_awaited_once()
-    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["d" * 40]
-    assert path not in setup.files.files
+    # Without the recency allowance only the baseline and the Skill target survive.
+    setup.lifecycle.keep_success_runs = 0
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
+    for name, task, run in kept:
+        assert await setup.store.get_run("acme", "alice", name, task.task_id) == run
+    assert setup.fs.delete_snapshots.await_count == 3
 
 
-async def test_user_snapshot_gc_keeps_other_config_baseline(setup):
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
-    await setup.store.put_run("acme", "alice", name, run)
-
-    bob = new_record(PARAMS)
-    bob["progress"] = {"source_commit": "b" * 40}
-    await setup.store.create("acme", "bob", bob, compile_name="wiki")
-
-    await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
-    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
-    payload = json.loads(setup.files.files[path])
-    assert payload["oids"] == ["a" * 40]
-
-    await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
-    bob_path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "bob")
-    assert bob_path not in setup.files.files
-
-
-async def test_user_snapshot_gc_queries_each_oid_once(setup, monkeypatch):
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    first = new_run(make_task(setup, compile_name=name, record=record))
-    first["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
-    second = new_run(make_task(setup, compile_name=name, record=record))
-    second["meta"].update(start_snapshot="b" * 40, finish_snapshot="c" * 40)
-    await setup.store.put_run("acme", "alice", name, first)
-    await setup.store.put_run("acme", "alice", name, second)
-
+async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypatch):
+    """A snapshot shared by runs is read once and another owner's baseline is never reclaimed."""
+    await seed_run(setup, "ab")
+    await seed_run(setup, "bc")
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "c" * 40}
-    await setup.store.create("acme", "bob", other, compile_name="other")
-
+    await setup.store.create("acme", "bob", other, compile_name="wiki-baseline")
     shown = []
     show = setup.fs.show
 
@@ -1521,21 +1468,28 @@ async def test_user_snapshot_gc_queries_each_oid_once(setup, monkeypatch):
         return await show(oid, **kwargs)
 
     monkeypatch.setattr(setup.fs, "show", counting_show)
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
 
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
+    await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
 
     assert sorted(shown) == ["a" * 40, "b" * 40]
+    assert json.loads(setup.files.files[path])["oids"] == ["a" * 40, "b" * 40]
+    assert cleanup.snapshot_gc_path("acme", "bob") not in setup.files.files
+
+    # A baseline adopted after the record is still honoured by the drain.
+    later = new_record(PARAMS)
+    later["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", later, compile_name="wiki-later")
+
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
+    assert path not in setup.files.files
 
 
 async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch):
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
-    await setup.store.put_run("acme", "alice", name, run)
-
+    _, task, _ = await seed_run(setup, "ab")
     failing = {"a" * 40}
     show = setup.fs.show
 
@@ -1559,13 +1513,7 @@ async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch
 
 
 async def test_tombstone_keeps_ref_tip_until_deletable(setup):
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="c" * 40, finish_snapshot="d" * 40)
-    await setup.store.put_run("acme", "alice", name, run)
+    await seed_run(setup, "cd")
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
     path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
 
@@ -1584,7 +1532,7 @@ async def test_tombstone_keeps_ref_tip_until_deletable(setup):
     assert path not in setup.files.files
 
 
-async def test_sqlite_snapshot_gc_tombstone_roundtrip(tmp_path):
+async def test_sqlite_snapshot_gc_tombstones_roundtrip_and_retried_rows_sink(tmp_path):
     store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
     await store.load()
     try:
@@ -1601,23 +1549,18 @@ async def test_sqlite_snapshot_gc_tombstone_roundtrip(tmp_path):
         ]
         await store.delete_snapshot_gc("acme", "alice")
         assert await store.iter_snapshot_gc(10) == []
+        for i in range(12):
+            await store.save_snapshot_gc(f"acct{i:02d}", "u", {"oids": [str(i)]})
+        await asyncio.sleep(0.01)
+        for row in await store.iter_snapshot_gc(10):
+            await store.save_snapshot_gc(*row)
+        assert [r[0] for r in await store.iter_snapshot_gc(10)][:2] == ["acct10", "acct11"]
     finally:
         await store.close()
 
 
-async def test_sqlite_snapshot_gc_retried_rows_sink(tmp_path):
-    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
-    await store.load()
-    for i in range(12):
-        await store.save_snapshot_gc(f"acct{i:02d}", "u", {"oids": [str(i)]})
-    await asyncio.sleep(0.01)
-    for row in await store.iter_snapshot_gc(10):
-        await store.save_snapshot_gc(*row)
-    assert [r[0] for r in await store.iter_snapshot_gc(10)][:2] == ["acct10", "acct11"]
-    await store.close()
-
-
-async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
+@pytest.mark.parametrize("reused", [False, True])
+async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup, reused):
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
     await setup.store.create("acme", "bob", other, compile_name="wiki")
@@ -1629,72 +1572,18 @@ async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
         start_snapshot="a" * 40,
         finish_snapshot="b" * 40,
     )
-    setup.fs.messages["a" * 40] = f"compile {task.task_id} start"
-    setup.fs.messages["b" * 40] = f"compile {task.task_id} finish"
+    creator = "2" if reused else "1"
+    setup.fs.messages["a" * 40] = f"compile cmp_{creator * 32} start"
+    setup.fs.messages["b" * 40] = f"compile cmp_{creator * 32} finish"
 
     await setup.lifecycle.delete_oneoff_snapshots((task,))
 
-    setup.fs.delete_snapshots.assert_awaited_once()
-    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
-
-
-async def test_oneoff_snapshot_cleanup_keeps_reused_task_snapshots(setup):
-    task = DeletedTask(
-        "cmp_" + "1" * 32,
-        "acme",
-        "alice",
-        "compile",
-        start_snapshot="a" * 40,
-        finish_snapshot="b" * 40,
-    )
-    # Both snapshots were created by another run; this task only reused them.
-    setup.fs.messages["a" * 40] = f"compile cmp_{'2' * 32} start"
-    setup.fs.messages["b" * 40] = f"compile cmp_{'2' * 32} finish"
-
-    await setup.lifecycle.delete_oneoff_snapshots((task,))
-
-    setup.fs.delete_snapshots.assert_not_awaited()
-
-
-async def test_cleanup_keeps_progress_baseline(setup):
-    setup.lifecycle.keep_success_runs = 0
-    record = new_record(PARAMS)
-    record["progress"] = {
-        "source_commit": "a" * 40,
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": "s" * 40},
-    }
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(
-        start_snapshot="a" * 40,
-        finish_snapshot="b" * 40,
-        skill_snapshot_id="s" * 40,
-    )
-    await setup.store.put_run("acme", "alice", name, run)
-
-    now = 30 * 24 * 3600 + 1000
-    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
-    setup.fs.delete_snapshots.assert_not_awaited()
-    assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
-
-
-async def test_cleanup_skips_skill_targets(setup):
-    setup.lifecycle.keep_success_runs = 0
-    record = new_record({**PARAMS, "to": "viking://agent/skills"})
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    task = make_task(setup, compile_name=name, record=record)
-    run = new_run(task)
-    run.update(status="completed", finished_at=100)
-    run["meta"].update(start_snapshot="e" * 40, finish_snapshot="f" * 40)
-    await setup.store.put_run("acme", "alice", name, run)
-
-    now = 30 * 24 * 3600 + 1000
-    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
-    setup.fs.delete_snapshots.assert_not_awaited()
-    assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
+    deleted = setup.fs.delete_snapshots
+    if reused:
+        deleted.assert_not_awaited()
+    else:
+        deleted.assert_awaited_once()
+        assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40]
 
 
 async def test_cancel_before_output_snapshot_rolls_back_without_advancing_progress(
