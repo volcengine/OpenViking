@@ -84,6 +84,7 @@ const WARNING_TEXT = localized(() => ({
   lark_domain_switched: t("已识别为国际版 Lark 租户。"),
   lark_inspect_skipped: t("未能读取飞书应用完整配置，已跳过权限核对。"),
   lark_missing_config: t("该飞书应用缺少部分推荐权限或事件，接入后可在飞书开放平台或实例管理里补齐。"),
+  lark_partial_scopes: t("飞书用户授权已完成（lark-cli 返回码 3），但部分权限未授予；相关功能可能不可用。"),
   lark_different_owner_accounts: t("两次扫码使用的是不同飞书账号，机器人会把第 2 次扫码的人当作主人。"),
 }));
 
