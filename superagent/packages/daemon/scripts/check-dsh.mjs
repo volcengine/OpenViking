@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 // SPDX-License-Identifier: AGPL-3.0
 
-import { managedDshBin, dshInvocation } from '../../../managed-dsh.cjs';
+import { dshInvocation } from '../../../managed-dsh.cjs';
+import { resolveCheckDshBin } from './dsh-check-bin.mjs';
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -31,19 +32,8 @@ const profilePatch = dshProfilePatchPath({ dataDir });
 const credentialsFile = path.join(dataDir, 'dsh', 'home', '.credentials.yaml');
 const CREDENTIAL_REF = 'CHECK_ROUTE_KEY';
 const CREDENTIAL_VALUE = 'check-route-secret';
-// The operator's DSH_BIN first, then the managed install, then the `dsh` a
-// setup without a managed version runs. A managed directory left at another
-// pinned version must not make the self-check unusable: say why it was
-// skipped and keep the version gate on whatever binary is actually checked.
-let bin = process.env.DSH_BIN;
-if (!bin) {
-  try {
-    bin = managedDshBin();
-  } catch (error) {
-    process.stderr.write(`${error.message}; checking the dsh on PATH instead\n`);
-    bin = 'dsh';
-  }
-}
+const { bin, skipped } = resolveCheckDshBin();
+if (skipped) process.stderr.write(`${skipped}; checking the dsh on PATH instead\n`);
 let child;
 let stderr = '';
 let server;
