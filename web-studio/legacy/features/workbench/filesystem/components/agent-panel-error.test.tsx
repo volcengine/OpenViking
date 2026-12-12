@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { AgentPanel } from '#legacy/features/workbench/filesystem/components/agent-panel'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({ create: vi.fn() }))
@@ -54,8 +61,15 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-async function sendWithResponse(response: Response) {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response))
+function sseResponse(events: unknown[]) {
+  return new Response(
+    events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''),
+    { status: 200, headers: { 'content-type': 'text/event-stream' } },
+  )
+}
+
+function renderPanel(fetchMock: ReturnType<typeof vi.fn>) {
+  vi.stubGlobal('fetch', fetchMock)
   const toolbar = document.createElement('div')
   document.body.append(toolbar)
   render(
@@ -65,10 +79,18 @@ async function sendWithResponse(response: Response) {
       onOpenResource={vi.fn()}
     />,
   )
-  fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hi' } })
+}
+
+async function send(text: string) {
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: text } })
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'chat.send' }))
   })
+}
+
+async function sendWithResponse(response: Response) {
+  renderPanel(vi.fn().mockResolvedValue(response))
+  await send('hi')
   return screen.findByRole('alert')
 }
 
@@ -100,4 +122,39 @@ it('shows an error event received from the chat stream', async () => {
   )
   expect(alert.textContent).toContain('Bot service unavailable: boom')
   expect(alert.textContent).not.toContain('{')
+})
+
+it('stops streaming on an error event and clears it on a successful retry', async () => {
+  renderPanel(
+    vi
+      .fn()
+      .mockResolvedValueOnce(
+        sseResponse([
+          { event: 'content_delta', data: 'partial answer' },
+          {
+            event: 'error',
+            data: JSON.stringify({ error: 'Bot service unavailable: boom' }),
+          },
+          { event: 'content_delta', data: 'must not be rendered' },
+        ]),
+      )
+      .mockResolvedValueOnce(
+        sseResponse([
+          { event: 'content_delta', data: 'recovered answer' },
+          { event: 'response', data: 'recovered answer' },
+        ]),
+      ),
+  )
+
+  await send('hi')
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Bot service unavailable: boom')
+  // The throw on the error event ends the stream: later deltas are dropped.
+  expect(document.body.textContent).not.toContain('must not be rendered')
+
+  await send('again')
+  await waitFor(() => {
+    expect(document.body.textContent).toContain('recovered answer')
+  })
+  expect(screen.queryByRole('alert')).toBeNull()
 })
