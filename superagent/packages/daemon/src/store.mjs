@@ -1380,7 +1380,7 @@ export class Store {
       }
       this.claimScopedSessionStatement.run(scopeKey, kind, taskId, owner, Date.now());
       const row = this.getScopedSessionStatement.get(scopeKey);
-      return { scopeKey, kind, taskId, owner, generation: number(row?.generation) || 0 };
+      return { scopeKey, kind, taskId, owner, generation: number(row?.generation) || 0, created: !existing };
     });
   }
 
@@ -1423,6 +1423,17 @@ export class Store {
   deleteScopedSession(scopeKey) {
     if (typeof scopeKey !== 'string' || !scopeKey) throw new TypeError('session scope key is required');
     return this.db.prepare('DELETE FROM session_ledger WHERE scope_key = ?').run(scopeKey).changes > 0;
+  }
+
+  // Delete the row this owner's claim created, and only that row: a later
+  // claim has a different owner and keeps its row. Used when a lease that
+  // never ran must not turn an old task's projection into an authoritative
+  // empty row.
+  deleteOwnedScopedSession({ scopeKey, owner } = {}) {
+    if (typeof scopeKey !== 'string' || !scopeKey) throw new TypeError('session scope key is required');
+    if (typeof owner !== 'string' || !owner) throw new TypeError('session scope owner is required');
+    return this.db.prepare('DELETE FROM session_ledger WHERE scope_key = ? AND owner = ?')
+      .run(scopeKey, owner).changes > 0;
   }
 
   // The router's row is written through the same ledger. Its owner is the

@@ -1033,6 +1033,20 @@ describe('TaskManager', () => {
     assert.equal(tasks.get('t1').native_session, null);
   });
 
+  it('records the ledger session in a handover while the projection is still empty', (t) => {
+    const { tasks, db } = setup(t, {
+      sessionBook: {
+        taskSession: (id) => (id === 't1' ? { sessionId: 'ledger-session' } : null),
+        forgetTask: () => {},
+      },
+    });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    assert.equal(tasks.get('t1').native_session, null);
+    tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
+    assert.equal(db.prepare('SELECT from_session FROM task_handovers WHERE task_id = ?').get('t1').from_session,
+      'ledger-session', 'the crash window does not lose the session the handover points to');
+  });
+
   it('starts a task that follows an agy task from its brief: agy cannot fork a conversation', async (t) => {
     const { tasks, executor } = setup(t);
     const seen = [];

@@ -526,7 +526,11 @@ export class WorkerExecutor {
       };
       // Native resume keeps the original developer/system prompt. Rebuild from
       // the task ledger rather than silently resume a different or legacy policy.
-      if (task.native_session && cachedPolicy(task.id) !== policy) {
+      // The ledger is authoritative for a dsh task: after the crash window
+      // between its publish and settleInputs the projection is still empty.
+      const ledgerRecord = task.runtime === 'dsh' ? this.sessionBook?.taskSession?.(task.id) ?? null : null;
+      const resumeSession = ledgerRecord ? ledgerRecord.sessionId ?? null : task.native_session ?? null;
+      if (resumeSession && cachedPolicy(task.id) !== policy) {
         return { text: '', error: 'The fixed Worker policy changed; rebuild this session from the task record.', sessionLost: true, policyChanged: true };
       }
       // A followed task is still useful through its brief and artifacts when

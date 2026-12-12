@@ -139,7 +139,10 @@ export class DshWorkerPool {
         throw missing;
       }
       // Any other failure is passing: keep the published checkpoint so the
-      // next turn resumes it once the process serves again.
+      // next turn resumes it once the process serves again. A row this claim
+      // created for a pre-ledger task is not a checkpoint: drop it so the
+      // task's native_session projection stays the resume target.
+      this.book.releaseTaskClaim(claim);
       throw error;
     }
     this.book.adopt(entry, entry.lease.sessionId);
@@ -165,6 +168,9 @@ export class DshWorkerPool {
         await lease.setAuthority(authority);
       } catch (error) {
         if (opened) {
+          // Nothing ran on this lease; a row its claim created must not shadow
+          // the checkpoint the next turn would resume.
+          this.book.releaseTaskClaim(opened.claim);
           await this.book.close(opened.entry);
         }
         if (error.sessionLost) return { text: '', error: error.message, sessionLost: true };

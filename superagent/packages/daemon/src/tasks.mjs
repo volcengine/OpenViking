@@ -388,20 +388,23 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
-        // The mid-task progress gate (extensions/task-progress.mjs), when the
-        // instance shares interim results (agents[].taskProgress).
-        progress = null,
-        // A daemon note for the router on a report, by the round's origin (the
-        // onboarding guide on reports that answer the owner's direct chat).
-        reportNote = () => '',
-        // The DSH session book: the authoritative session for a dsh task. The
-        // task row's native_session stays a projection read by cards and handover.
-        sessionBook = null,
+    // The mid-task progress gate (extensions/task-progress.mjs), when the
+    // instance shares interim results (agents[].taskProgress).
+    progress = null,
+    // A daemon note for the router on a report, by the round's origin (the
+    // onboarding guide on reports that answer the owner's direct chat).
+    reportNote = () => '',
+    // The DSH session book: the authoritative session for a dsh task. The
+    // task row's native_session stays a projection read by cards and handover.
+    sessionBook = null,
   }) {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-        Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, progress, reportNote, sessionBook });
+        Object.assign(this, {
+          db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes,
+          reportNote, sessionBook, progress,
+        });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -1055,7 +1058,10 @@ export class TaskManager {
     // What task_create asked for stays with the task, applied where it can be.
     const settings = this.settingsFor(to, task);
     if (task.turns > 0) {
-      const session = task.last_session ?? task.native_session ?? null;
+      // The ledger is authoritative for a dsh task; the projection can still be
+      // empty after a crash between its publish and settleInputs.
+      const ledgerSession = from === 'dsh' ? this.sessionBook?.taskSession?.(task.id)?.sessionId ?? null : null;
+      const session = ledgerSession ?? task.last_session ?? task.native_session ?? null;
       let transcript = null;
       try { transcript = session ? this.executor.transcriptFile?.(from, task.id, session) ?? null : null; } catch { transcript = null; }
       this.db.prepare(`INSERT INTO task_handovers(task_id, round, turn, from_runtime, from_model, from_session, transcript, to_runtime,
@@ -1697,9 +1703,11 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-          metadata: { ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
-            runtime: task.runtime, durationMs: this.now() - slot.startedAt,
-            ...(result.truncated && !result.error ? { truncated: true } : {}) },
+      metadata: {
+        ...(result.usage ?? {}), task: taskId, round: task.round ?? 1,
+        runtime: task.runtime, durationMs: this.now() - slot.startedAt,
+        ...(result.truncated && !result.error ? { truncated: true } : {}),
+      },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
