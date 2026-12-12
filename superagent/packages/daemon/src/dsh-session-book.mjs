@@ -112,13 +112,6 @@ export class DshSessionBook {
     await Promise.allSettled(entries.map(entry => entry.lease.release()));
   }
 
-  /** Release every live lease (a full daemon shutdown). */
-  async closeAll() {
-    const entries = [...this.entries.values()];
-    this.entries.clear();
-    await Promise.allSettled(entries.map(entry => entry.lease.release()));
-  }
-
   // ---- the durable task ledger ---------------------------------------------
 
   /** The task's durable session row, or null when it has none yet. */
@@ -153,5 +146,4 @@ export class DshSessionBook {
     if (!claim) return false;
     return this.store.clearScopedSession(claim);
   }
-
 }

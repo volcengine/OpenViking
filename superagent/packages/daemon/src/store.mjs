@@ -1628,8 +1628,10 @@ export class Store {
   }
 
   clearGlobalSession() {
-    this.deleteGlobalSessionStatement.run();
-    this.db.prepare("DELETE FROM session_ledger WHERE scope_key = 'router'").run();
+    this.transaction(() => {
+      this.deleteGlobalSessionStatement.run();
+      this.db.prepare("DELETE FROM session_ledger WHERE scope_key = 'router'").run();
+    });
   }
 
   // Runtime overrides (e.g. /model, /effort) in the same meta KV table.
