@@ -33,7 +33,7 @@ from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
 ATTEMPT_TIMEOUT_SECONDS = 30.0
-# Lock contention waits indefinitely; other failures stop after this many attempts.
+# Count only finalization attempts that did not encounter a lock conflict.
 MAX_RETRY_ATTEMPTS = 60
 
 
@@ -75,6 +75,8 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                 raise ValueError("Missing Compile target tag ownership")
             payload[TASK_WORK_ID_FIELD] = metadata.work_id
             retry = max(0, int(payload.get("retry_count", 0)))
+            # Older messages only record the combined count used for backoff.
+            finalize_retry_count = max(0, int(payload.get("finalize_retry_count", 0)))
             ctx = RequestContext(
                 UserIdentifier(payload["account_id"], payload["user_id"]),
                 Role(payload.get("role") or "user"),
@@ -130,23 +132,22 @@ class CompileTargetTagProcessor(DequeueHandlerBase):
                         )
                     # A reindex/refresh legitimately holds the tree; wait for it.
                     lock_wait = is_compile_lock_conflict(exc)
-                    if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
+                    if not lock_wait and finalize_retry_count + 1 >= MAX_RETRY_ATTEMPTS:
                         self._log_terminal(payload, exc, "finalize")
                         return ProcessResult.failed(
-                            "Compile target tag retry limit reached: "
-                            f"{type(exc).__name__}"
+                            f"Compile target tag retry limit reached: {type(exc).__name__}"
                         )
                     self._warn(payload, retry, exc, "finalize")
-                if not lock_wait and retry + 1 >= MAX_RETRY_ATTEMPTS:
+                if not lock_wait and finalize_retry_count + 1 >= MAX_RETRY_ATTEMPTS:
                     self._log_terminal(payload, None, "index")
                     return ProcessResult.failed(
                         "Compile target tag retry limit reached: directory index not visible"
                     )
                 delay_cap = 10.0 if lock_wait else 60.0
                 payload["retry_count"] = retry + 1
-                return await self._requeue(
-                    payload, min(delay_cap, 5.0 * 2 ** min(retry, 4)), guard
-                )
+                if not lock_wait:
+                    payload["finalize_retry_count"] = finalize_retry_count + 1
+                return await self._requeue(payload, min(delay_cap, 5.0 * 2 ** min(retry, 4)), guard)
         except CancelledError:
             if guard.lease is None and not guard.transferred:
                 await run_to_completion(lambda: self.on_cancelled(payload))

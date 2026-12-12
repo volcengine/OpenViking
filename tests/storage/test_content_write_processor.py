@@ -93,10 +93,90 @@ async def test_content_write_processor_recovers_checkpoint(monkeypatch, operatio
         set_task_tracker(None)
 
 
-@pytest.mark.parametrize("pending", [False, OSError("index offline"), LockAcquisitionError("busy")])
-async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pending):
+@pytest.mark.parametrize(
+    "pending,prior_retries,expected_delay",
+    [
+        (False, 0, 5.0),
+        (LockAcquisitionError("busy"), 2, 10.0),
+        # Legacy messages can have a large combined count before their first index failure.
+        (OSError("index offline"), tag_module.MAX_RETRY_ATTEMPTS, 60.0),
+    ],
+)
+async def test_compile_tag_retry_preserves_work_and_progress(
+    monkeypatch, pending, prior_retries, expected_delay
+):
     """A restarted processor completes the same Work after lag or a transient failure."""
     fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=[pending, True]))
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    retry_sleep = AsyncMock()
+    monkeypatch.setattr(tag_module, "sleep", retry_sleep)
+    payload = {
+        "uri": "viking://resources/output",
+        "account_id": "account",
+        "user_id": "user",
+        "task_id": "tag-task",
+        "_task_work_id": "tag-work",
+        "last_index_enqueue": 42,
+    }
+    if prior_retries:
+        payload["retry_count"] = prior_retries
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
+    assert result.outcome is ProcessOutcome.REQUEUED
+    retry = manager.enqueue.await_args.args[1]
+    expected = {**payload, "retry_count": prior_retries + 1}
+    if not isinstance(pending, LockAcquisitionError):
+        expected["finalize_retry_count"] = 1
+    assert retry == expected
+    retry_sleep.assert_awaited_once_with(expected_delay)
+    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(retry)
+    assert result.outcome is ProcessOutcome.SUCCESS
+    manager.enqueue.assert_awaited_once()
+
+
+@pytest.mark.parametrize("pending_index", [False, OSError("index offline")])
+async def test_compile_tag_lock_wait_does_not_spend_finalize_budget(monkeypatch, pending_index):
+    finalize_results = [
+        *(LockAcquisitionError("busy") for _ in range(tag_module.MAX_RETRY_ATTEMPTS)),
+        pending_index,
+        True,
+    ]
+    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=finalize_results))
+    manager = SimpleNamespace(enqueue=AsyncMock())
+    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
+    monkeypatch.setattr(tag_module, "sleep", AsyncMock())
+    delivery = {
+        "uri": "viking://resources/output",
+        "account_id": "account",
+        "user_id": "user",
+        "task_id": "tag-task",
+        "_task_work_id": "tag-work",
+        "last_index_enqueue": 42,
+    }
+
+    for _ in finalize_results[:-1]:
+        worker = tag_module.CompileTargetTagProcessor(fs)
+        assert (await worker.on_dequeue(delivery)).outcome is ProcessOutcome.REQUEUED
+        delivery = manager.enqueue.await_args.args[1]
+        assert delivery["_task_work_id"] == "tag-work"
+        assert delivery["last_index_enqueue"] == 42
+
+    worker = tag_module.CompileTargetTagProcessor(fs)
+    assert (await worker.on_dequeue(delivery)).outcome is ProcessOutcome.SUCCESS
+
+
+@pytest.mark.parametrize(
+    "finalize_result,outcome,needle",
+    [
+        (InvalidArgumentError("Directory summary is empty"), ProcessOutcome.FAILED, "empty"),
+        (OSError("store offline"), ProcessOutcome.FAILED, "limit"),
+        (False, ProcessOutcome.FAILED, "directory index not visible"),
+        (LockAcquisitionError("busy"), ProcessOutcome.REQUEUED, None),
+    ],
+)
+async def test_compile_tag_failure_policy(monkeypatch, finalize_result, outcome, needle):
+    """Business errors fail, other transient failures are bounded, and locks keep waiting."""
+    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=[finalize_result]))
     manager = SimpleNamespace(enqueue=AsyncMock())
     monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
     monkeypatch.setattr(tag_module, "sleep", AsyncMock())
@@ -106,45 +186,17 @@ async def test_compile_tag_retry_preserves_work_and_progress(monkeypatch, pendin
         "user_id": "user",
         "task_id": "tag-task",
         "_task_work_id": "tag-work",
-        "last_index_enqueue": 42,
-    }
-    if isinstance(pending, LockAcquisitionError):
-        payload.update(retry_count=2)
-    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
-    assert result.outcome is ProcessOutcome.REQUEUED
-    retry = manager.enqueue.await_args.args[1]
-    assert retry == {**payload, "retry_count": payload.get("retry_count", 0) + 1}
-    tag_module.sleep.assert_awaited_once_with(10.0 if "retry_count" in payload else 5.0)
-    result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(retry)
-    assert result.outcome is ProcessOutcome.SUCCESS
-    manager.enqueue.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    "error,retry_count,outcome,needle",
-    [
-        (InvalidArgumentError("Directory summary is empty"), 0, ProcessOutcome.FAILED, "empty"),
-        (OSError("store offline"), tag_module.MAX_RETRY_ATTEMPTS - 1, ProcessOutcome.FAILED, "limit"),
-        (LockAcquisitionError("busy"), tag_module.MAX_RETRY_ATTEMPTS + 10, ProcessOutcome.REQUEUED, None),
-    ],
-)
-async def test_compile_tag_failure_policy(monkeypatch, error, retry_count, outcome, needle):
-    """Business errors fail, other transient errors are bounded, locks keep waiting."""
-    fs = SimpleNamespace(finalize_compile_directories=AsyncMock(side_effect=error))
-    manager = SimpleNamespace(enqueue=AsyncMock())
-    monkeypatch.setattr(tag_module, "get_queue_manager", lambda: manager)
-    monkeypatch.setattr(tag_module, "sleep", AsyncMock())
-    payload = {
-        "uri": "viking://resources/output", "account_id": "account", "user_id": "user",
-        "task_id": "tag-task", "_task_work_id": "tag-work", "retry_count": retry_count,
+        "retry_count": tag_module.MAX_RETRY_ATTEMPTS + 10,
+        "finalize_retry_count": tag_module.MAX_RETRY_ATTEMPTS - 1,
     }
     result = await tag_module.CompileTargetTagProcessor(fs).on_dequeue(payload)
     assert result.outcome is outcome
     if needle:
-        assert needle in result.error
+        assert result.error is not None and needle in result.error
         manager.enqueue.assert_not_awaited()
     else:
-        assert manager.enqueue.await_args.args[1]["retry_count"] == retry_count + 1
+        retry = manager.enqueue.await_args.args[1]
+        assert retry == {**payload, "retry_count": tag_module.MAX_RETRY_ATTEMPTS + 11}
 
 
 async def test_finalize_regenerates_empty_abstract():
