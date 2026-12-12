@@ -557,6 +557,16 @@ async def test_fail_task(tracker: TaskTracker, message, public_error):
     assert not await tracker.has_running("session_commit", "s1", **owner)
 
 
+async def test_cancel_compile_target_tag_settles_queued_work(tracker: TaskTracker):
+    """Identity deletion must not wait for a tag delivery that is still queued."""
+    task = await tracker.create("compile_target_tag", **_owner_kwargs())
+    await tracker.register_work(task.task_id, "work", "CompileTargetTag", **_owner_kwargs())
+
+    cancelled = await tracker.cancel(task.task_id, **_owner_kwargs())
+
+    assert cancelled.status is TaskStatus.CANCELLED
+
+
 async def test_mark_externally_cancelled_task_without_enabling_active_cancel(
     tracker: TaskTracker,
 ):
