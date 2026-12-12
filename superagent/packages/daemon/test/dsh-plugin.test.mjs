@@ -390,6 +390,19 @@ test('an abandoned attempt leaves a tombstone that refuses its late bind', async
     { sessionId: 's1', role: 'worker' });
 });
 
+test('an abandon for an unknown session still fences the attempt it rolled back', async t => {
+  const h = await harness(t);
+  // The bind request may still be in flight when the client gives up on it.
+  assert.deepEqual(await h.sessions.abandon('late', 'attempt-late'), { sessionId: 'late', abandoned: false });
+  assert.throws(
+    () => h.sessions.bind({ sessionId: 'late', attempt: 'attempt-late', spec: h.spec('worker') }),
+    /was abandoned/,
+    'the late request must not reserve an id its own rollback already released',
+  );
+  assert.deepEqual(h.sessions.bind({ sessionId: 'late', attempt: 'attempt-next', spec: h.spec('worker') }),
+    { sessionId: 'late', role: 'worker' });
+});
+
 test('an abandon from an older attempt never removes the newer bind', async t => {
   const h = await harness(t);
   h.sessions.bind({ sessionId: 's1', attempt: 'attempt-new', spec: h.spec('worker') });

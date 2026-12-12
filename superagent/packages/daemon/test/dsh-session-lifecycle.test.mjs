@@ -146,6 +146,7 @@ function leaseWith({ bind, create }) {
       requests.push({ method, params });
       return { sessionId: 'session-1', abandoned: true };
     },
+    _sealed() {},
   };
   const lease = new SessionLease(client, { cwd: '/workspace', authority: 'token' }, 'session-1');
   client.leases.set('session-1', lease);
@@ -229,4 +230,19 @@ test('a refused bind is not retried as if its answer had been lost', async () =>
   });
   await assert.rejects(lease.open(), /already bound/);
   assert.equal(attempts, 1);
+});
+
+test('the failed-release compensation also carries the bind attempt', async () => {
+  const { lease, requests } = leaseWith({
+    bind: async () => ({}),
+    create: async () => { throw new Error('could not be created'); },
+  });
+  await assert.rejects(lease.open(), /could not be created/);
+  await lease.release();
+  const bind = requests.find(entry => entry.method === DSH_METHODS.bind);
+  const abandons = requests.filter(entry => entry.method === DSH_METHODS.abandon);
+  assert.equal(abandons.length, 2, 'the best-effort rollback and the release compensation both ran');
+  for (const abandon of abandons) {
+    assert.equal(abandon.params.attempt, bind.params.attempt);
+  }
 });
