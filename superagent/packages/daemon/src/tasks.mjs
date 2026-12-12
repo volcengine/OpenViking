@@ -1060,6 +1060,9 @@ export class TaskManager {
         task.id, task.round ?? 1, task.turns, from, task.model ?? this.runtimes?.modelFor?.(from)?.model ?? null, session, transcript, to, settings.model, reason,
         clip(detail, 600), this.now());
     }
+    // A dsh session retired by the move must not be resumed if the task comes
+    // back to dsh later; the handover row above keeps it for the brief.
+    if (from === 'dsh') this.sessionBook?.forgetTask?.(task.id);
     this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, native_session = NULL, last_session = NULL, updated_at_ms = ? WHERE id = ?')
       .run(to, settings.model, settings.effort, this.now(), task.id);
     this.recordActivity('task.runtime_switched', {

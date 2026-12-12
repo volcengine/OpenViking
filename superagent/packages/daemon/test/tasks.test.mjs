@@ -991,6 +991,16 @@ describe('TaskManager', () => {
       'the ledger names the session to resume; the turn result only records what ran');
   });
 
+  it('retires the dsh ledger row when the task moves to another runtime', (t) => {
+    const forgotten = [];
+    const { tasks } = setup(t, { sessionBook: { forgetTask: (id) => forgotten.push(id) } });
+    tasks.create({ rows: [row()], title: 'A', runtime: 'dsh' });
+    tasks.handOver(tasks.get('t1'), 'pi', { reason: 'test' });
+    assert.deepEqual(forgotten, ['t1'], 'a retired dsh session cannot be resumed if the task comes back');
+    assert.equal(tasks.get('t1').runtime, 'pi');
+    assert.equal(tasks.get('t1').native_session, null);
+  });
+
   it('starts a task that follows an agy task from its brief: agy cannot fork a conversation', async (t) => {
     const { tasks, executor } = setup(t);
     const seen = [];
