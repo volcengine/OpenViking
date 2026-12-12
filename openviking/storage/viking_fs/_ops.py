@@ -2610,6 +2610,19 @@ class _OpsMixin:
                     "List it first, then read a file URI.",
                     details={"resource": uri, "expected": "file", "actual": "directory"},
                 ) from exc
+            # Some backends raise a plugin error instead of an IsADirectoryError
+            # when the path is a directory (LocalFS does). Probe once so the
+            # directory error contract is preserved; other errors surface as-is.
+            try:
+                stat = await self._async_agfs.stat(path)
+            except Exception:
+                raise exc
+            if isinstance(stat, dict) and stat.get("isDir", False):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                ) from exc
             raise
         if max_bytes is not None and len(raw) > max_bytes:
             raise ResourceExhaustedError(
@@ -2621,6 +2634,21 @@ class _OpsMixin:
                     "max_bytes": max_bytes,
                 },
             )
+        if max_bytes is None and not raw:
+            # AGFS returns empty bytes for a missing path instead of raising, so
+            # probe only in that case to keep the not-found/directory contracts.
+            try:
+                stat = await self._async_agfs.stat(path)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    raise NotFoundError(uri, "file") from exc
+                raise
+            if isinstance(stat, dict) and stat.get("isDir", False):
+                raise InvalidArgumentError(
+                    f"Directory URI is not readable as a file: {uri}. "
+                    "List it first, then read a file URI.",
+                    details={"resource": uri, "expected": "file", "actual": "directory"},
+                )
         return raw
 
     async def read_file(
