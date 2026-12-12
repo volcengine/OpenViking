@@ -27,6 +27,16 @@ export function npmForNode(execPath = process.execPath) {
   return [root, 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'].join(separator);
 }
 
+// Backups left by an install that stopped between the swap and its clean-up.
+// The new tree is already published, so only the lock holder touches them.
+function removeReplacedTrees(target) {
+  let names;
+  try { names = fs.readdirSync(target); } catch { return; }
+  for (const name of names.filter((entry) => entry.startsWith('node_modules.replaced-'))) {
+    try { fs.rmSync(path.join(target, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* leave it for the operator */ }
+  }
+}
+
 // Only the selected, reviewed version is fetched. Stage next to the final
 // directory so publication is atomic; failed downloads cannot become runnable.
 export async function installManagedDsh({ version, env = process.env, run = exec, probe = probeDsh } = {}) {
@@ -51,6 +61,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
       try {
         const bin = installedDshBin(target, version);
         await verify(bin);
+        removeReplacedTrees(target);
         return bin;
       } catch { /* replace the stale tree */ }
     }
@@ -93,6 +104,7 @@ export async function installManagedDsh({ version, env = process.env, run = exec
       // leftover backup must not turn a successful install into a failure.
       try { fs.rmSync(previous, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch { /* leave it for the operator */ }
     }
+    removeReplacedTrees(target);
     return installedDshBin(target, version);
   } finally {
     if (stage) fs.rmSync(stage, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
