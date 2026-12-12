@@ -79,8 +79,9 @@ export class Telemetry {
     };
   }
 
-  // The end of a live turn, whatever ended it.
-  turnCompleted(seqs, error) {
+  // The end of a live turn, whatever ended it. `truncated`: the answer hit the
+  // CLI's output limit; the turn still succeeded, and the row says so.
+  turnCompleted(seqs, error, { truncated = false } = {}) {
     this._flushNote();
     const { startedAtMs, usage } = this.turn;
     this.turn = null;
@@ -92,6 +93,7 @@ export class Telemetry {
         runtime: this.runtime,
         inboundSeqs: seqs,
         durationMs: Date.now() - startedAtMs,
+        ...(truncated && !error ? { truncated: true } : {}),
         // The viewer prints the context size next to the output: a turn with
         // no output count reports neither.
         ...(usage.outputTokens === undefined ? {} : usage),

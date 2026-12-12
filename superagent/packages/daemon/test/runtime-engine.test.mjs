@@ -349,6 +349,21 @@ describe('SessionRuntime: turns', () => {
     await env.runtime.stop();
   });
 
+  it('reports a cut-short answer as a succeeded turn that says it was truncated', async () => {
+    const env = newRuntime();
+    await start(env, 'ses-cut');
+    env.runtime.submit([{ text: 'one', seq: 1 }]);
+    const first = await env.script.next('prompt');
+    first.turn.acknowledged();
+    first.turn.ended({ truncated: true });
+    assert.deepEqual(env.succeeded, [{ inboundSeqs: [1], truncated: true }]);
+    assert.deepEqual(env.failed, []);
+    const completed = env.store.activities.filter((activity) => activity.kind === 'agent.turn_completed').at(-1);
+    assert.equal(completed.metadata.truncated, true, 'the activity row carries the cut-short answer');
+    assert.equal(completed.status, 'completed', 'a truncated turn is not a failure');
+    await env.runtime.stop();
+  });
+
   it('puts the catch-up and the watermark back when the opening prompt is refused', async () => {
     const env = newRuntime();
     await start(env);

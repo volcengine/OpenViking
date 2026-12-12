@@ -292,6 +292,9 @@ const COLUMNS = [
   // How the worker that filed a report ran, when that was not what was asked
   // (workerLine); the router is told with the report.
   ['task_reports', 'worker', "TEXT NOT NULL DEFAULT ''"],
+  // The worker's turn hit the model's output limit and left no final report:
+  // the last words relayed as the answer are cut short, and the router is told.
+  ['task_reports', 'truncated', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 // Lookups on every input line, so that they cost the same with ten thousand
@@ -1529,7 +1532,12 @@ export class TaskManager {
     this.recordActivity('task.turn_completed', {
       summary: `${taskId} ${result.error ? `failed${final ? ' after its report' : ''}: ${result.error}` : 'turn ended'}`,
       status: result.error ? 'failed' : 'completed',
-      metadata: { task: taskId, durationMs: this.now() - slot.startedAt, ...(result.usage ?? {}) },
+      metadata: {
+        task: taskId,
+        durationMs: this.now() - slot.startedAt,
+        ...(result.truncated && !result.error ? { truncated: true } : {}),
+        ...(result.usage ?? {}),
+      },
     });
     // A runtime whose quota or usage limit ran out is out for every task for a
     // while (worker-settings.mjs), whether or not this turn reported first; a
@@ -1565,11 +1573,14 @@ export class TaskManager {
     let report = final;
     if (!report) {
       // No final report: the worker's last words are its answer, marked as
-      // such; a failed turn reports the failure.
+      // such; a failed turn reports the failure. A cut-short turn carries the
+      // mark, so the router says the answer ends early instead of relaying it
+      // as complete.
       const state = result.error ? 'failed' : 'done';
-      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
-        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
+      const truncated = !result.error && result.truncated ? 1 : 0;
+      const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker, truncated)
+        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
+        clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task), truncated).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
       if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
     }
@@ -1646,6 +1657,8 @@ export class TaskManager {
       ...(task.note ? [`note: ${oneLine(task.note)}`] : []),
       // The worker did not run as task_create asked: the requester should know.
       ...(report.worker ? [`worker: ran ${oneLine(report.worker)}. Say so when you relay this.`] : []),
+      // Its answer is not all of it: the model stopped at its output limit.
+      ...(report.truncated ? ['truncated: the worker\'s last turn hit the model output limit, so its answer is cut short. Say so when you relay this.'] : []),
       ...(working ? [`The requester kept adding to ${task.id} while its worker wrote this, and the worker is on their latest input now: relay this as the result so far with task_ids=["${task.id}"], and say the rest follows in a later [task report].`] : []),
       ...(again ? [`You were shown this report before and have not answered for ${task.id}: relay it now with task_ids=["${task.id}"], or, if a reply you already sent covers it, call stay_silent on its origin event= with task_ids=["${task.id}"].`] : []),
       // This is execution context, not a compact task-list preview. Keep the
