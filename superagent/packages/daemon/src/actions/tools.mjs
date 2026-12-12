@@ -307,6 +307,7 @@ export const TOOLS = [
     inputSchema: schema({
       state: { type: 'string', enum: ['progress', 'done', 'needs_user', 'blocked', 'dropped', 'failed'] },
       summary: { type: 'string', maxLength: 4_000, description: 'What you did and found, with evidence. For the agent, not the requester. For external output, identify the pending operation, target, original authorization, and complete payload or handoff-file path; the Router executes it.' },
+      public_progress: { type: 'string', maxLength: 600, description: 'Only with state=progress and an explicit progress brief: a short, verified update safe to share in the requesting group. Never put private data or raw logs here.' },
       draft: { type: 'string', maxLength: 20_000, description: 'The reply for the requester, in their language, ready to send as is.' },
       question: { type: 'string', maxLength: 2_000, description: 'With needs_user: one concrete question for the requester.' },
       artifacts: { type: 'array', maxItems: 20, items: { type: 'string', minLength: 1, maxLength: 300 },

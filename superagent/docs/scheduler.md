@@ -669,6 +669,17 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
+**Scheduled group updates.** Leave `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` unset to disable.
+Set it in the deployment manifest's `env` to a comma-separated list of `<instance-id>:<Lark chat id>` entries.
+Only accepted human messages in an internal allowlisted Lark group qualify. The default interval is 300,000 ms
+(`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000). It starts when a worker turn starts, not while it queues.
+The daemon replies on the current round's original message/thread with a per-turn idempotency key, without settling
+the final report, starting a model turn, or touching user timers. `task_report` can provide an explicitly public
+`public_progress` checkpoint. Neither `summary` nor `draft` is auto-forwarded. With no new checkpoint the daemon
+reports elapsed time and no new confirmation. A final report or stop cancels future ticks. A reply already handed
+to the connector can finish before the final report is offered. Restart/retry starts a fresh worker-turn interval and
+does not replay missed ticks. Retire any manual per-task progress timers that would duplicate it; leave unrelated timers alone.
+
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,
 newest first, ended tasks included. In a group that is only what they asked in

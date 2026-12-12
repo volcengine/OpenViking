@@ -10,6 +10,7 @@ import { safeError } from './logger.mjs';
 import { emptyTrash, formatBytes, isDirectory, isDirectoryWithin, moveToTrash, scanDir, TRASH, unsavedWork } from './task-dirs.mjs';
 import { classifyWorkerFailure, refusedSetting } from './worker-settings.mjs';
 import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
+import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 
 // Workers (agents[].scheduler = workers). The main session is the router: it
 // reads every input (through the inbox), answers what is quick, and hands
@@ -26,8 +27,9 @@ import { recentTranscript, TRANSCRIPT_FORMATS } from './worker-transcript.mjs';
 // A worker never talks to people. It reports with task_report, and the
 // report reaches the router as a `[task report]` input, which the router
 // relays where the request was made. The router stays the only outlet, so
-// every check on the delivery path (authority, freshness, placement, bot fuse,
-// approvals, outbox) applies to what a worker produced.
+// every check on the delivery path applies to the final reports. The optional
+// task-progress extension sends only explicit public checkpoints or heartbeats
+// to allowlisted group origins; it never relays the final task report.
 //
 // Task state lives here, in SQLite (created on first use): the task with its
 // origin, the inputs routed to it (acknowledged after a successful turn), and an
@@ -368,11 +370,12 @@ export class TaskManager {
     // effort new work takes, and where a task goes when its runtime cannot
     // serve. Without them a task keeps the runtime it was created on.
     runtimes = null,
+    progress = null,
   }) {
     if (!db) throw new TypeError('db is required');
     if (!executor) throw new TypeError('executor is required');
     if (!inbox || inbox.db !== db) throw new TypeError('inbox must share the task database');
-    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes });
+    Object.assign(this, { db, config, executor, inbox, lineFor, logger, recordActivity, slots, reservedSlots, now, runtimes, progress });
     this.db.exec(SCHEMA);
     for (const [table, column, type] of COLUMNS) {
       if (this.db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) continue;
@@ -1082,6 +1085,7 @@ export class TaskManager {
     if (!task) throw new Error(`no task ${taskId}`);
     if (ENDED.has(task.status)) return task;
     this.pending = this.pending.filter((id) => id !== taskId);
+    this.progress?.stop(taskId);
     const slot = this.running.get(taskId);
     slot?.handle?.stop?.();
     this.db.prepare("UPDATE tasks SET status = 'stopped', ended_at_ms = ?, updated_at_ms = ? WHERE id = ?").run(this.now(), this.now(), taskId);
@@ -1217,10 +1221,11 @@ export class TaskManager {
     });
   }
 
-  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [] }) {
+  report(taskId, { state, summary = '', draft = '', question = '', artifacts = [], publicProgress = '' }) {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
+    if (state === 'progress' && this.running.get(taskId)?.finalReported) return task;
     const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
     this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
       VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
@@ -1228,9 +1233,16 @@ export class TaskManager {
     const known = JSON.parse(task.artifacts_json);
     const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
     this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
-      .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
-        clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
-    if (state !== 'progress') this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
+      .run(clip(summary || task.summary, 4_000), state === 'progress' ? task.question : state === 'needs_user' ? clip(question, 2_000) : '',
+        state === 'progress' ? task.draft : clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
+    if (state === 'progress') {
+      this.progress?.update(taskId, publicProgress);
+    } else {
+      const slot = this.running.get(taskId);
+      if (slot) slot.finalReported = true;
+      this.progress?.stop(taskId);
+      this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
+    }
     return this.get(taskId);
   }
 
@@ -1445,7 +1457,9 @@ export class TaskManager {
     const token = randomUUID();
     const fork = this.forkSource(task);
     const inputs = this.undelivered(task.id);
-    const prompt = this.brief(task, inputs);
+    const origin = this.progress ? this.progress.originFor(this.roundOf(task)) : null;
+    const brief = this.brief(task, inputs);
+    const prompt = origin ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
@@ -1455,6 +1469,11 @@ export class TaskManager {
     this.tokens.set(token, task.id);
     const slot = { handle: null, reserved, startedAt: this.now() };
     this.running.set(task.id, slot);
+    if (origin) this.progress.start(task.id, task.round, task.turns + 1, origin, slot.startedAt, () => {
+      const current = this.get(task.id);
+      return !this.stopped && !slot.finalReported && this.running.get(task.id) === slot
+        && current?.status === 'running' && current.round === task.round;
+    });
     this.recordActivity('task.turn_started', { summary: `${task.id} ${task.title}`, metadata: { task: task.id, turn: task.turns + 1, inputs: inputs.length } });
     let result;
     try {
@@ -1472,6 +1491,9 @@ export class TaskManager {
       result = { text: '', error: safeError(error) };
     } finally {
       this.tokens.delete(token);
+      const sending = this.progress?.end(task.id);
+      // One in-flight progress delivery can finish before a final is offered.
+      if (sending) await sending;
       this.running.delete(task.id);
     }
     // Shutting down: the task stays `running`, and restore() resumes it.
@@ -2059,6 +2081,7 @@ export class TaskManager {
   // and restore() starts them again.
   shutdown() {
     this.stopped = true;
+    this.progress?.shutdown();
     clearTimeout(this.reportRetry);
     this.reportRetry = null;
     for (const timer of this.sweepTimers ?? []) clearTimeout(timer);
