@@ -46,6 +46,7 @@ _B64_JSON_RE = re.compile(
     r"(([\"'])b64_json\2\s*:\s*)([\"'])([a-z0-9+/_=-]+)\3",
     re.IGNORECASE,
 )
+_BASE64_IMAGE_RE = re.compile(r"[a-z0-9+/_=-]+", re.IGNORECASE)
 
 
 def _inline_image_placeholder(mime: str, base64_chars: int) -> str:
@@ -62,6 +63,30 @@ def redact_inline_images(text: str) -> str:
         return f"{match.group(1)}{quote}{placeholder}{quote}"
 
     return _B64_JSON_RE.sub(replace_b64_json, _INLINE_IMAGE_DATA_URL_RE.sub(replace_data_url, text))
+
+
+def _redact_tool_input(value: Any, key: object = None) -> Any:
+    """Build a prompt-only copy, redacting string values before JSON escaping."""
+    if isinstance(value, dict):
+        redacted = {}
+        suffix = 1
+        for name, child in value.items():
+            prompt_key = redact_inline_images(name) if isinstance(name, str) else name
+            if isinstance(name, str) and prompt_key != name:
+                base = prompt_key
+                # Preserve ordinary keys and any entries already copied.
+                while prompt_key in value or prompt_key in redacted:
+                    suffix += 1
+                    prompt_key = f"{base} ({suffix})"
+            redacted[prompt_key] = _redact_tool_input(child, name)
+        return redacted
+    if isinstance(value, (list, tuple)):
+        return [_redact_tool_input(child) for child in value]
+    if isinstance(value, str):
+        if isinstance(key, str) and key.lower() == "b64_json" and _BASE64_IMAGE_RE.fullmatch(value):
+            return _inline_image_placeholder("image/*", len(value))
+        return redact_inline_images(value)
+    return value
 
 
 def redact_inline_images_from_tool_outputs(messages: List[Message]) -> List[Message]:
@@ -206,7 +231,7 @@ WM_CREATE_WITH_CHECKPOINTS_TOOL: Dict[str, Any] = {
 def format_message_for_wm(m: Message) -> str:
     """Format a single message for WM generation, including all parts.
 
-    Includes TextPart, ToolPart (name + status + full output), and
+    Includes TextPart, ToolPart (name, status, inputs, and output), and
     ContextPart so the WM LLM sees the complete conversation.
     """
     lines: List[str] = []
@@ -216,7 +241,12 @@ def format_message_for_wm(m: Message) -> str:
         elif isinstance(p, ToolPart) and p.tool_name:
             status = p.tool_status or "completed"
             output = redact_inline_images(p.tool_output or "")
-            lines.append(f"[tool:{p.tool_name} ({status})] {output}")
+            tool = f"[tool:{p.tool_name} ({status})]"
+            if p.tool_input:
+                input_json = json.dumps(_redact_tool_input(p.tool_input), ensure_ascii=False)
+                lines.append(f"{tool} input={input_json} output={output}")
+            else:
+                lines.append(f"{tool} {output}")
         elif isinstance(p, ContextPart) and p.abstract:
             lines.append(f"[context] {p.abstract}")
     body = "\n".join(lines) if lines else "(no content)"

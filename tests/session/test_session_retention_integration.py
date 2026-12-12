@@ -11,6 +11,7 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.models.vlm.base import ToolCall, VLMResponse
+from openviking.prompts import render_prompt
 from openviking.pyagfs import get_binding_client
 from openviking.pyagfs.exceptions import AGFSIoError
 from openviking.service.task_domain import TaskStatus
@@ -26,7 +27,10 @@ from openviking.session.checkpoints import (
 from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
 from openviking.session.session import Session, _ArchiveSummaryResult
 from openviking.storage.viking_fs import VikingFS
+from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import InternalError, UnavailableError
+from openviking_cli.utils.config import get_openviking_config
+from tests.session.test_session_commit import _wait_for_task
 
 
 async def _write_archive(
@@ -73,6 +77,157 @@ async def _write_archive(
 
 def _text_message(message_id: str, role: str, text: str) -> Message:
     return Message(id=message_id, role=role, parts=[TextPart(text)])
+
+
+@pytest.mark.parametrize("path", ["create", "update", "checkpoint"])
+async def test_tool_dense_commit_splits_working_memory_requests(session, monkeypatch, path):
+    window = 8192
+    overview = "## Current State\nEdited configuration."
+    calls = []
+
+    async def complete(**kwargs):
+        calls.append(kwargs)
+        if not kwargs["tools"]:
+            return overview
+        name = kwargs["tools"][0]["function"]["name"]
+        assert name == "update_working_memory"
+        return VLMResponse(
+            tool_calls=[
+                ToolCall(
+                    id="1", name=name, arguments={"sections": {"Current State": {"op": "KEEP"}}}
+                )
+            ]
+        )
+
+    vlm = SimpleNamespace(is_available=lambda: True, get_completion_async=complete)
+    monkeypatch.setattr(Session, "_get_vlm_config", AsyncMock(return_value=vlm))
+    monkeypatch.setattr(get_openviking_config().memory, "extraction_enabled", False)
+    if path == "update":
+        await _write_archive(
+            session, 1, [], overview=overview, done={"enable_working_memory": True}
+        )
+
+    image = "B" * 64
+    json_body = json.dumps({"b64_json": image, "enabled": False})
+    # The UPDATE fixture fits the old generic estimate but overflows its actual request.
+    payload = {"mode": 0} if path == "update" else {"content": "setting = " + "a" * 50}
+    arguments = [{"path": f"config/{index:03}.json", **payload} for index in range(196)]
+    arguments[0]["content"] = json_body
+    messages = [{"role": "user", "parts": [TextPart("Update these settings")]}]
+    messages.extend(
+        {
+            "role": "assistant",
+            "parts": [
+                ToolPart(
+                    tool_name="write_file",
+                    tool_input=tool_input,
+                    tool_output="ok",
+                    tool_status="completed",
+                )
+            ],
+        }
+        for tool_input in arguments
+    )
+    retention = {}
+    if path == "checkpoint":
+        messages.append({"role": "assistant", "parts": [TextPart("Keep this tail.")]})
+        retention = {
+            "retention_mode": "turn_budget",
+            "keep_recent_turn_count": 1,
+            "retained_message_token_budget": 32,
+            "min_raw_tail_steps": 1,
+        }
+    await session.add_messages_async(messages)
+
+    result = await session.commit_async(
+        enable_working_memory=True, session_window_context=window, **retention
+    )
+    task = await _wait_for_task(result["task_id"])
+    assert task["status"] == "completed", task
+    assert len(calls) > 1
+    assert bool(calls[0]["tools"]) == (path == "update")
+    for call in calls:
+        tokens = estimate_text_tokens(call["prompt"]) + 4
+        if call["tools"]:
+            tokens += estimate_text_tokens(json.dumps(call["tools"], ensure_ascii=False))
+        assert tokens <= int(window * 0.7)
+        assert 0 < call["max_tokens"] <= window - tokens
+    prompts = "\n".join(call["prompt"] for call in calls)
+    assert image not in prompts
+    assert "[OpenViking inline image omitted:" in prompts
+    copies = 2 if path == "checkpoint" else 1
+    for tool_input in arguments:
+        assert prompts.count(f'"path": "{tool_input["path"]}"') == copies
+    assert prompts.count(" output=ok") == copies * len(arguments)
+
+    uri = result["archive_uri"]
+    archived = await session._archives.read_messages(uri)
+    archived_arguments = [
+        part.tool_input for msg in archived for part in msg.parts if isinstance(part, ToolPart)
+    ]
+    assert archived_arguments == arguments
+    meta = await session._archives.read_meta(uri)
+    assert bool(meta.get("checkpoints")) == (path == "checkpoint")
+    if path == "checkpoint":
+        assert "Keep this tail." not in prompts
+        assert meta["checkpoints"][0]["abstract"] == overview
+
+
+@pytest.mark.parametrize("fixed_offset", [-1, 0, 1])
+async def test_short_working_memory_update_near_batch_threshold(session, monkeypatch, fixed_offset):
+    window = 8192
+    fixed_target = int(window * 0.7) + fixed_offset
+    schema_tokens = estimate_text_tokens(json.dumps([wm.WM_UPDATE_TOOL], ensure_ascii=False))
+
+    def fixed_tokens(overview):
+        prompt = render_prompt(
+            "compression.ov_wm_v2_update",
+            {
+                "messages": "",
+                "latest_archive_overview": overview,
+                "wm_section_reminders": wm.build_wm_section_reminders(overview),
+                "checkpoint_instructions": "",
+                "output_language": "en",
+            },
+        )
+        return estimate_text_tokens(prompt) + 4 + schema_tokens
+
+    # Keep the real UPDATE template and schema while placing the prior near the threshold.
+    overview = "## Current State\n" + "x" * 6200
+    overview += "x" * (4 * (fixed_target - fixed_tokens(overview)))
+    assert fixed_tokens(overview) == fixed_target
+    await _write_archive(session, 1, [], overview=overview, done={"enable_working_memory": True})
+
+    completion = AsyncMock(
+        return_value=VLMResponse(
+            tool_calls=[
+                ToolCall(
+                    id="1",
+                    name="update_working_memory",
+                    arguments={"sections": {"Current State": {"op": "UPDATE", "content": "Done."}}},
+                )
+            ]
+        )
+    )
+    vlm = SimpleNamespace(is_available=lambda: True, get_completion_async=completion)
+    monkeypatch.setattr(Session, "_get_vlm_config", AsyncMock(return_value=vlm))
+    monkeypatch.setattr(
+        "openviking.session.session.get_output_language_override", AsyncMock(return_value="en")
+    )
+    monkeypatch.setattr(get_openviking_config().memory, "extraction_enabled", False)
+    await session.add_message_async("user", [TextPart("Deploy.")])
+
+    result = await session.commit_async(enable_working_memory=True, session_window_context=window)
+    task = await _wait_for_task(result["task_id"])
+    assert task["status"] == "completed", task
+    completion.assert_awaited_once()
+    request = completion.await_args.kwargs
+    assert request["tools"] == [wm.WM_UPDATE_TOOL]
+    assert "[user]: Deploy." in request["prompt"]
+    assert overview in request["prompt"]
+    tokens = estimate_text_tokens(request["prompt"]) + 4 + schema_tokens
+    assert int(window * 0.7) < tokens < window
+    assert 0 < request["max_tokens"] <= window - tokens
 
 
 def test_checkpoint_record_respects_remaining_retained_budget():
