@@ -19,7 +19,13 @@ from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextType
 from openviking.models.embedder.base import embed_compat
-from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
+from openviking.models.model_error import (
+    UNKNOWN_BRIEF,
+    ModelErrorKind,
+    brief_for,
+    is_terminal_billing_error,
+    model_error_kind,
+)
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
 from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
@@ -64,6 +70,12 @@ from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 
 logger = get_logger(__name__)
 EMBEDDING_META_MARKER = "\n\n[openviking.embedding]\n"
+
+# How many times a transient provider throttle (RPM/TPM or window quota) may be
+# re-enqueued before the work is failed terminally. Without a bound, a provider
+# that throttles indefinitely would pin the resource's tree lock and keep
+# add-resource --wait open forever.
+_EMBEDDING_TRANSIENT_REQUEUE_LIMIT = 8
 
 _EMBEDDING_COMPATIBILITY_KEYS = ("provider", "model", "dimension", "model_identity")
 
@@ -884,6 +896,30 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
 
+                        # Window throttles can recover on a subsequent delivery.
+                        # Permanent billing failures, inline writes and exhausted
+                        # retries must take the existing terminal path below.
+                        if (
+                            delivery is not None
+                            and self._vikingdb.has_queue_manager
+                            and kind
+                            in {ModelErrorKind.RATE_LIMIT_ERROR, ModelErrorKind.QUOTA_EXHAUSTED}
+                            and not is_terminal_billing_error(embed_err)
+                            and embedding_msg.failure_requeue_count
+                            < _EMBEDDING_TRANSIENT_REQUEUE_LIMIT
+                        ):
+                            execute_status = "requeued"
+                            self._log_embedding_error(logging.WARNING, error_msg, embedding_msg)
+                            self._merge_request_stats(queue_stats_id, error_count=1)
+                            wait = getattr(embed_err, "retry_after", 0)
+                            if wait > 0:
+                                await asyncio.sleep(min(wait, 30))
+                            await self._reenqueue_embedding_msg(
+                                embedding_msg, increment_failure_requeue=True
+                            )
+                            self._merge_request_stats(queue_stats_id, requeue_count=1)
+                            return ProcessResult.requeued()
+
                         execute_status = "error"
                         self._merge_request_stats(queue_stats_id, error_count=1)
                         log_level = (
@@ -1127,7 +1163,16 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
         return ProcessResult.cancelled()
 
-    async def _reenqueue_embedding_msg(self, msg: EmbeddingMsg) -> None:
+    async def _reenqueue_embedding_msg(
+        self,
+        msg: EmbeddingMsg,
+        *,
+        increment_failure_requeue: bool = False,
+    ) -> None:
+        if increment_failure_requeue:
+            # Persist the retry counter in the replacement message so a bounded
+            # transient-requeue policy survives across deliveries.
+            msg.failure_requeue_count += 1
         if msg.context_data.get("context_type") == ContextType.SKILL.value:
             await run_to_completion(lambda: self._vikingdb.enqueue_embedding_msg(msg))
         else:
