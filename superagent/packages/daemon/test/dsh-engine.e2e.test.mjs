@@ -137,28 +137,35 @@ test('a turn lost with its process keeps the session, and the conversation goes 
     actionMcpPath: fileURLToPath(new URL('../src/actions/mcp.mjs', import.meta.url)) };
   const server = await startActionApi({ socketPath: config.actionSocketPath, logger,
     service: { tools: () => [{ name: 'task_create', description: 'Delegate work', inputSchema: { type: 'object', properties: {} } }] } });
-  let runtime, child, settled;
-  const children = [];
-  dshHost(config, {
-    spawnHost(bin, args, options) {
-      const env = hermeticDshEnv({ root, env: options.env, apiKey: 'test-only', baseURL: provider.baseURL });
-      for (const key of ['DSH_HOME', 'DSH_AGENTS_HOME', 'DSH_PERMISSION_MODE', 'DSH_TELEMETRY_DISABLED']) env[key] = options.env[key];
-      return spawn(bin, args, { ...options, env });
-    },
+  const overlay = writeDshOverlay({ dataDir: root.dataDir });
+  const env = sanitizeDshEnv(hermeticDshEnv({ root, apiKey: 'test-only', baseURL: provider.baseURL }), {
+    dataDir: root.dataDir, homeDir: root.home,
   });
-  t.after(async () => { await runtime?.stop(); await closeDshHost(config); await stopActionApi(server); await provider.close(); store.close(); cleanupLiveDshRoot(root.root); });
+  const launch = { bin: available.bin, args: dshLaunchArgs({ patchPath: overlay }), cwd: root.workspace, env };
+  let child = null;
+  const client = new DshSessionClient({
+    launch,
+    handshake: { cwd: root.workspace, provider: 'deepseek-official', model: 'deepseek-flash' },
+    logger,
+    timeouts: { startTimeoutMs: 120_000, controlTimeoutMs: 30_000, releaseTimeoutMs: 15_000 },
+    onSpawn(spawned) { child = spawned; },
+  });
+  await client.start();
+  // A reconnect asks for a running client; a lost process is started again
+  // here, as the daemon's ensureDshClient does.
+  const ready = async () => {
+    if (!client.running) await client.start();
+    return client;
+  };
+  let runtime, settled;
+  t.after(async () => { await runtime?.stop(); await client.stop(); await stopActionApi(server); await provider.close(); store.close(); cleanupLiveDshRoot(root.root); });
   const factory = createRuntimeFactories(config, store, logger).dsh;
   const options = {
     cognitionEpoch: cognition.epoch, authorityToken: cognition.authorityToken,
     model: 'deepseek-official/deepseek-flash', effort: '',
     onTurnSucceeded: () => settled?.(null), onTurnFailed: value => settled?.(new Error(value.error)),
     onTurnAbandoned() {}, onAvailable() {},
-    // The CLI channel process of this runtime, so a test can kill it mid-turn.
-    spawn(command, args, spawnOptions) {
-      const spawned = spawn(command, args, spawnOptions);
-      children.push(spawned); child = spawned;
-      return spawned;
-    },
+    createTransport: () => new DshLeaseTransport(client, ready),
     reconnectBaseMs: 20,
   };
   const waitFor = async predicate => {
@@ -183,7 +190,8 @@ test('a turn lost with its process keeps the session, and the conversation goes 
   await waitFor(() => provider.requests.some(request => request.method === 'POST'
     && JSON.stringify(request.body?.messages).includes('held router turn')));
   child.kill('SIGKILL');
-  assert.match((await lost).message, /connection lost/);
+  // The client reports the process exit, and the engine passes that through.
+  assert.match((await lost).message, /dsh exited/);
   // A session that can repair the turn it lost is kept, not replaced: the
   // transcript is the conversation, and a fresh session would read only the journal.
   assert.equal(runtime.threadId, id, 'the session that was lost mid-turn is kept');
@@ -217,6 +225,10 @@ test('a turn lost with its process keeps the session, and the conversation goes 
   // What the stop published is what the restart decides on.
   const kept = store.getGlobalSession().sessionReady === true;
   holding = false;
+  // A daemon restart: the engine's stop releases the lease, and the next
+  // daemon starts a fresh DSH process that resumes the session from disk.
+  await client.stop();
+  await client.start();
   runtime = factory(options);
   await runtime.start();
   if (kept) assert.equal(runtime.threadId, id, 'a turn the transcript holds in full keeps its session');
