@@ -21,16 +21,17 @@ def test_search_tags_filter_keeps_single_tag_as_single_must():
     assert build_search_tags_filter(["Team=Search"]) == {
         "op": "must",
         "field": "search_tags",
-        "conds": ["team=search"],
+        "conds": ["Team=Search"],
     }
 
 
-def test_search_tags_filter_dedupes_before_building_and_filter():
-    assert build_search_tags_filter(["Env=Prod", " env=prod ", "team=Search"]) == {
+def test_search_tags_filter_preserves_case_before_building_and_filter():
+    assert build_search_tags_filter(["Env=Prod", " env=prod ", "Team=Search"]) == {
         "op": "and",
         "conds": [
+            {"op": "must", "field": "search_tags", "conds": ["Env=Prod"]},
             {"op": "must", "field": "search_tags", "conds": ["env=prod"]},
-            {"op": "must", "field": "search_tags", "conds": ["team=search"]},
+            {"op": "must", "field": "search_tags", "conds": ["Team=Search"]},
         ],
     }
 
@@ -41,6 +42,10 @@ def test_search_tags_duplicate_keys_keep_last_value():
 
 def test_search_tag_allows_dot_dash_underscore():
     assert normalize_search_tag("doc_type=api-v1.2") == "doc_type=api-v1.2"
+
+
+def test_search_tag_preserves_case_and_allows_equals_in_value():
+    assert normalize_search_tag(" Team=Search=Beta ") == "Team=Search=Beta"
 
 
 @pytest.mark.parametrize(
@@ -62,13 +67,15 @@ def test_search_tag_accepts_special_characters(tag):
     assert normalize_search_tags([tag], discard_invalid=True) == [tag]
 
 
-@pytest.mark.parametrize("tag", ["", "team", "=search", "team=", "te=am=search"])
+@pytest.mark.parametrize("tag", ["", "team", "=search", "team="])
 def test_search_tag_still_requires_non_empty_kv_format(tag):
     with pytest.raises(InvalidArgumentError):
         normalize_search_tag(tag)
 
 
-@pytest.mark.parametrize("key_length,value_length", [(64, 128), (65, 1), (4, 129), (256, 512)])
+@pytest.mark.parametrize(
+    "key_length,value_length", [(64, 128), (65, 1), (4, 129), (2048, 4096)]
+)
 def test_search_tag_accepts_long_keys_and_values(key_length, value_length):
     key = "k" * key_length
     value = "v" * value_length
@@ -149,8 +156,8 @@ def test_find_tags_filter_requires_all_tags():
     assert result == {
         "op": "and",
         "conds": [
-            {"op": "must", "field": "search_tags", "conds": ["env=prod"]},
-            {"op": "must", "field": "search_tags", "conds": ["team=search"]},
+            {"op": "must", "field": "search_tags", "conds": ["Env=Prod"]},
+            {"op": "must", "field": "search_tags", "conds": ["team=Search"]},
         ],
     }
 
