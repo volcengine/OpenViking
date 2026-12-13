@@ -37,6 +37,7 @@ export const interfaceKeys = Object.freeze([
   'hostPlatformId',
   'environmentCaseSensitive',
   'directoryLinkType',
+  'describeProcess',
 ]);
 const implementation = process.platform === 'win32' ? win32 : process.platform === 'android' ? termux : posix;
 export const {
@@ -69,4 +70,5 @@ export const {
   hostPlatformId,
   environmentCaseSensitive,
   directoryLinkType,
+  describeProcess,
 } = implementation;
