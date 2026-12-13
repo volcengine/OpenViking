@@ -18,6 +18,7 @@ const stampScript = join(ROOT, ".github", "scripts", "stamp-installer-version.sh
 const publishGitScript = join(ROOT, ".github", "scripts", "publish-dumb-git-repo.sh");
 const zipScript = join(ROOT, ".github", "scripts", "reproducible-zip.sh");
 const downloadsScript = join(ROOT, ".github", "scripts", "build-plugin-downloads.sh");
+const channelsScript = join(ROOT, ".github", "scripts", "generate-channels-json.sh");
 
 function run(command, args, options = {}) {
   return spawnSync(command, args, {
@@ -521,20 +522,62 @@ test("the docs download tree holds what the installer fetches, under the address
       sha256: sha256(join(out, "plugins", "claude", zipName)),
     });
 
+    const readManifestVersion = (...parts) => JSON.parse(readFileSync(join(ROOT, "examples", ...parts), "utf8")).version;
+    const expectedPluginVersions = {
+      codex: readManifestVersion("agent-hook-plugin", ".codex-plugin", "plugin.json"),
+      claude: readManifestVersion("agent-hook-plugin", ".claude-plugin", "plugin.json"),
+      cursor: readManifestVersion("agent-hook-plugin", "hosts", "cursor", "openviking.integration.json"),
+      trae: readManifestVersion("agent-hook-plugin", "hosts", "trae", "openviking.integration.json"),
+      "trae-cn": readManifestVersion("agent-hook-plugin", "hosts", "trae", "openviking.integration.json"),
+      "trae-cli": readManifestVersion("agent-hook-plugin", ".codex-plugin", "plugin.json"),
+      zcode: readManifestVersion("agent-hook-plugin", "hosts", "zcode", "openviking.integration.json"),
+      kimicode: readManifestVersion("agent-hook-plugin", "hosts", "kimicode", "kimi.plugin.json"),
+      codebuddy: readManifestVersion("agent-hook-plugin", "hosts", "codebuddy", "plugin.json"),
+      qoder: readManifestVersion("agent-hook-plugin", "hosts", "qoder", "plugin.json"),
+      antigravity: readManifestVersion("agent-hook-plugin", "plugin.json"),
+      copilot: readManifestVersion("agent-hook-plugin", "hosts", "copilot", "openviking.integration.json"),
+      opencode: readManifestVersion("opencode-plugin", "package.json"),
+      pi: readManifestVersion("pi-coding-agent-extension", "package.json"),
+      dsh: readManifestVersion("dsh-memory-plugin", "package.json"),
+    };
+
     const channels = JSON.parse(readFileSync(join(out, "releases", "latest", "channels.json"), "utf8"));
     assert.equal(channels.schema, 1);
-    assert.deepEqual(Object.keys(channels.harnesses).sort(), [
-      "antigravity", "claude", "codebuddy", "codex", "copilot", "cursor", "dsh", "kimicode", "opencode", "pi", "qoder", "trae",
-      "trae-cli", "trae-cn", "zcode",
-    ]);
+    assert.deepEqual(Object.keys(channels.harnesses).sort(), Object.keys(expectedPluginVersions).sort());
     assert.deepEqual(channels.harnesses.codex, {
       version,
+      plugin_version: expectedPluginVersions.codex,
       git_url: "https://docs.example.invalid/dl/plugins/memory-plugins.git",
     });
     assert.deepEqual(channels.harnesses.cursor, {
       version,
+      plugin_version: expectedPluginVersions.cursor,
       bundle_url: "https://docs.example.invalid/dl/releases/latest/memory-plugin-marketplace.zip",
     });
+    for (const [harness, pluginVersion] of Object.entries(expectedPluginVersions)) {
+      assert.equal(channels.harnesses[harness].plugin_version, pluginVersion, `${harness} plugin_version`);
+    }
+
+    const tosChannelsOut = join(tmp, "tos-channels.json");
+    const dummySourceZip = join(tmp, "source.zip");
+    writeFileSync(dummySourceZip, "dummy-source-zip");
+    const generatedTos = run("bash", [
+      channelsScript,
+      "v0.9.9",
+      "https://tos.example.invalid",
+      join(out, "releases", "latest", "memory-plugin-marketplace.zip"),
+      dummySourceZip,
+      tosChannelsOut,
+    ]);
+    assert.equal(generatedTos.status, 0, `${generatedTos.stdout}\n${generatedTos.stderr}`);
+    const tosChannels = JSON.parse(readFileSync(tosChannelsOut, "utf8"));
+    assert.equal(tosChannels.schema, 1);
+    assert.deepEqual(Object.keys(tosChannels.harnesses).sort(), Object.keys(expectedPluginVersions).sort());
+    assert.equal(tosChannels.harnesses.codex.version, "0.9.9");
+    assert.equal(tosChannels.harnesses.codex.plugin_version, expectedPluginVersions.codex);
+    for (const [harness, pluginVersion] of Object.entries(expectedPluginVersions)) {
+      assert.equal(tosChannels.harnesses[harness].plugin_version, pluginVersion, `tos ${harness} plugin_version`);
+    }
 
     const listed = run("unzip", ["-Z1", join(out, "releases", "latest", "memory-plugin-marketplace.zip")]);
     assert.equal(listed.status, 0, listed.stderr);
