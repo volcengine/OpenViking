@@ -16,9 +16,42 @@ import {
 } from "./opencode.mjs";
 import { nodeCommand, uninstallCommand } from "../self-copy.mjs";
 import { runRegistration } from "../host-shell.mjs";
+import { VERSION_FLOORS } from "../catalog.mjs";
+import { versionAtLeast } from "./claude.mjs";
 
 const PLUGIN_ID = "openviking-memory";
+const KIMI_CLI = "kimi";
 const DROPPED_ROOT_FILES = ["README.md", "README_CN.md", "DESIGN.md", "plugin.json"];
+
+/** "ok" when the first x.y.z in `output` reaches the floor, "old" when it is below, "unknown" when there is none. */
+export function kimiVersionState(output) {
+  const text = String(output ?? "");
+  if (!/\d+\.\d+\.\d+/u.test(text)) return "unknown";
+  return versionAtLeast(text, VERSION_FLOORS.kimicodeCli) ? "ok" : "old";
+}
+
+/** The first x.y.z in `text`, or "". */
+export function kimiVersionIn(text) {
+  return (/(\d+\.\d+\.\d+)/u.exec(String(text ?? "")) || [])[1] || "";
+}
+
+/**
+ * Read-only, once per run: `{ state, version }`. "unknown" when the CLI is not on
+ * PATH, cannot run, or prints no x.y.z, so the installer keeps working there.
+ */
+export async function kimiCliVersion(ctx) {
+  if (ctx.state.kimicodeVersion) return ctx.state.kimicodeVersion;
+  let probe = { state: "unknown", version: "" };
+  if (ctx.hasCli(KIMI_CLI)) {
+    const result = await ctx.runCli(KIMI_CLI, ["--version"], { readOnly: true, timeoutMs: 15_000 });
+    if (result.status === 0) {
+      const text = `${result.stdout || ""}\n${result.stderr || ""}`;
+      probe = { state: kimiVersionState(text), version: kimiVersionIn(text) };
+    }
+  }
+  ctx.state.kimicodeVersion = probe;
+  return probe;
+}
 
 export function kimiPluginRoot(platform, kimiHome) {
   return platform.path.join(kimiHome, "plugins", "managed", PLUGIN_ID);
@@ -66,11 +99,54 @@ export function createKimicodeHost(deps = sharedSteps) {
   return {
     ids: ["kimicode"],
 
-    plan(ctx, sel) {
-      ctx.plan({ harness: sel.id, label: sel.label, paths: [sel.paths.plugins, ctx.paths.integration("kimicode")] });
+    async skipReason(ctx) {
+      const { state, version } = await kimiCliVersion(ctx);
+      if (state !== "old") return "";
+      const floor = VERSION_FLOORS.kimicodeCli;
+      return ctx.t(
+        `Skipping Kimi Code: its CLI is ${version} but OpenViking's plugin needs Kimi Code ${floor} or newer. Upgrade Kimi Code and re-run this installer.`,
+        `跳过 Kimi Code：当前 CLI 版本为 ${version}，OpenViking 插件需要 Kimi Code ${floor} 或更新版本。请升级 Kimi Code 后重新运行安装脚本。`,
+      );
+    },
+
+    async plan(ctx, sel) {
+      const { state, version } = await kimiCliVersion(ctx);
+      const floor = VERSION_FLOORS.kimicodeCli;
+      const note = state === "old"
+        ? ctx.t(
+          `Kimi Code CLI ${version} is older than ${floor}: this step will be skipped, upgrade Kimi Code and re-run the installer.`,
+          `Kimi Code CLI ${version} 低于 ${floor}：将跳过此步骤，请升级 Kimi Code 后重新运行安装脚本。`,
+        )
+        : state === "unknown"
+          ? ctx.t(
+            `Kimi Code CLI version not detected; installing without the ${floor} minimum check.`,
+            `未检测到 Kimi Code CLI 的版本；将跳过 ${floor} 最低版本检查继续安装。`,
+          )
+          : "";
+      ctx.plan({
+        harness: sel.id, label: sel.label,
+        // A skipped step changes none of its paths, so only the reason is listed.
+        paths: state === "old" ? [] : [sel.paths.plugins, ctx.paths.integration("kimicode")],
+        ...(note ? { note } : {}),
+      });
     },
 
     async install(ctx, sel) {
+      // Before the bundle, the assembled runtime and ~/.kimi-code: an older CLI
+      // is told to upgrade and nothing of the integration is written.
+      const { state } = await kimiCliVersion(ctx);
+      const floor = VERSION_FLOORS.kimicodeCli;
+      if (state === "old") {
+        ctx.state.kimicodeSkipped = true;
+        ctx.notDone(await this.skipReason(ctx));
+        return { status: "skipped" };
+      }
+      if (state === "unknown") {
+        ctx.info(ctx.t(
+          `Kimi Code CLI version not detected; installing without the ${floor} minimum check.`,
+          `未检测到 Kimi Code CLI 的版本；将跳过 ${floor} 最低版本检查继续安装。`,
+        ));
+      }
       const p = ctx.platform.path;
       await ctx.bundle?.ensure();
       const bundle = p.join(ctx.paths.agentIntegrations, `kimicode-bundle.${process.pid}`);
@@ -154,6 +230,14 @@ export function createKimicodeHost(deps = sharedSteps) {
       const { platform } = ctx;
       const p = platform.path;
       const kimiHome = sel.paths.home;
+      // A version-gated skip wrote nothing: that is the reported outcome, not an incomplete install.
+      if (ctx.state.kimicodeSkipped) {
+        ctx.info(`kimicode: ${ctx.t(
+          `skipped, Kimi Code CLI is older than ${VERSION_FLOORS.kimicodeCli}`,
+          `已跳过，Kimi Code CLI 版本低于 ${VERSION_FLOORS.kimicodeCli}`,
+        )}`);
+        return validationResult([], false);
+      }
       const root = kimiPluginRoot(platform, kimiHome);
       const runtime = p.join(root, "agent-integrations", "kimicode");
       const helper = p.join(persistedDir(ctx), "kimicode-plugin.mjs");
@@ -196,6 +280,7 @@ export function createKimicodeHost(deps = sharedSteps) {
     },
 
     nextSteps(ctx, sel) {
+      if (ctx.state.kimicodeSkipped) return null;
       const doctor = ctx.platform.path.join(kimiPluginRoot(ctx.platform, sel.paths.home), "agent-integrations", "kimicode", "scripts", "ov-memory-doctor.mjs");
       return {
         harness: sel.id,

@@ -166,6 +166,11 @@ test("Cursor preserves a same-named symlink and its target", () => {
   }
 });
 
+const KIMI_INSTALL_ARGS = [
+  "--harness", "kimicode", "--source", "dev", "--lang", "en",
+  "--url", "http://127.0.0.1:9", "--api-key", "", "--yes",
+];
+
 test("Kimi installs a self-contained native bundle without legacy config edits", () => {
   const home = mkdtempSync(join(tmpdir(), "openviking-kimi-hooks-"));
   try {
@@ -174,21 +179,22 @@ test("Kimi installs a self-contained native bundle without legacy config edits",
       plugins: [{ id: "third-party", root: "/third-party", enabled: false }],
     });
 
-    const result = runInstaller(home, [
-      "--harness", "kimicode",
-      "--source", "dev",
-      "--lang", "en",
-      "--url", "http://127.0.0.1:9",
-      "--api-key", "",
-      "--yes",
-    ]);
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "2.10.0");
+    const result = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
     assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
 
     const root = join(home, ".kimi-code", "plugins", "managed", "openviking-memory");
     const manifest = JSON.parse(readFileSync(join(root, "kimi.plugin.json"), "utf8"));
     assert.deepEqual(manifest.hooks.map((hook) => hook.event), [
-      "SessionStart", "UserPromptSubmit", "PreToolUse", "Stop", "PreCompact", "SessionEnd", "Interrupt",
+      "SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "PreCompact", "SessionEnd", "Interrupt",
     ]);
+    const history = "mcp__plugin-openviking-memory_openviking__session_history";
+    const [pre, post] = manifest.hooks.slice(2, 4).map((hook) => new RegExp(hook.matcher));
+    for (const name of ["Read", "Glob", "Grep", history]) assert.match(name, pre);
+    assert.match(history, post);
+    assert.doesNotMatch("Read", post);
+    for (const matcher of [pre, post]) assert.doesNotMatch(`${history}_other`, matcher);
     assert.match(manifest.mcpServers.openviking.args[0], /agent-integrations\/kimicode\/servers\/mcp-proxy\.mjs$/);
     // Kimi Code discovers no skills directory by default; the manifest names it.
     assert.equal(manifest.skills, "./skills/");
@@ -204,26 +210,24 @@ test("Kimi installs a self-contained native bundle without legacy config edits",
     assert.deepEqual(registry.plugins.map((plugin) => plugin.id).sort(), ["openviking-memory", "third-party"]);
     assert.ok(existsSync(join(home, ".openviking", "agent-integrations", "kimicode", "lib", "install", "kimicode-plugin.mjs")));
     const kimiDoctor = join(root, "agent-integrations", "kimicode", "scripts", "ov-memory-doctor.mjs");
-    const kimiReport = doctorInstall(home, kimiDoctor);
+    const doctorEnv = { USERPROFILE: home, KIMI_CODE_HOME: join(home, ".kimi-code"), OPENVIKING_HOME: join(home, ".openviking") };
+    const kimiReport = doctorInstall(home, kimiDoctor, doctorEnv);
     assert.equal(kimiReport.client, "kimicode");
     assert.deepEqual(kimiReport.problems, []);
     writeJson(join(home, ".kimi-code", "plugins", "installed.json"), {
       ...registry,
       plugins: registry.plugins.map((plugin) => (plugin.id === "openviking-memory" ? { ...plugin, enabled: false } : plugin)),
     });
-    assert.deepEqual(doctorInstall(home, kimiDoctor).problems, ["Kimi Code has not loaded this plugin"]);
+    assert.deepEqual(doctorInstall(home, kimiDoctor, doctorEnv).problems, ["Kimi Code has not loaded this plugin"]);
     // An upgrade keeps that choice and says so.
-    const upgraded = runInstaller(home, [
-      "--harness", "kimicode", "--source", "dev", "--lang", "en",
-      "--url", "http://127.0.0.1:9", "--api-key", "", "--yes",
-    ]);
+    const upgraded = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
     assert.equal(upgraded.status, 0, `${upgraded.stdout}\n${upgraded.stderr}`);
     assert.match(`${upgraded.stdout}${upgraded.stderr}`, /kimicode: the plugin is switched off in Kimi Code and stays off/);
     const kept = JSON.parse(readFileSync(join(home, ".kimi-code", "plugins", "installed.json"), "utf8"));
     assert.equal(kept.plugins.find((plugin) => plugin.id === "openviking-memory").enabled, false);
     writeJson(join(home, ".kimi-code", "plugins", "installed.json"), registry);
 
-    const removed = runInstaller(home, ["--harness", "kimicode", "--uninstall", "--yes"]);
+    const removed = runKimiInstaller(home, ["--harness", "kimicode", "--uninstall", "--yes"], binDir);
     assert.equal(removed.status, 0, `${removed.stdout}\n${removed.stderr}`);
     assert.equal(existsSync(root), false);
     const after = JSON.parse(readFileSync(join(home, ".kimi-code", "plugins", "installed.json"), "utf8"));
@@ -1122,6 +1126,168 @@ test("Antigravity leaves a plugin directory it did not write alone", () => {
 
     runUninstall(home, "antigravity");
     assert.deepEqual(JSON.parse(readFileSync(join(pluginDir, "hooks.json"), "utf8")), foreign);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+// Kimi Code runs its native plugin only from CLI 2.9.0 on. A stand-in `kimi`
+// reports the version; win32 needs a .cmd, elsewhere an executable sh script.
+function writeKimiStub(binDir, output) {
+  mkdirSync(binDir, { recursive: true });
+  if (process.platform === "win32") {
+    const file = join(binDir, "kimi.cmd");
+    writeFileSync(file, `@echo off\r\necho ${output}\r\nexit /b 0\r\n`);
+    return file;
+  }
+  const file = join(binDir, "kimi");
+  writeFileSync(file, `#!/bin/sh\nprintf '%s\\n' '${output}'\nexit 0\n`);
+  chmodSync(file, 0o755);
+  return file;
+}
+
+function kimiEnv(binDir) {
+  // The stub goes first; the machine's own PATH keeps bash, node and curl reachable.
+  const separator = process.platform === "win32" ? ";" : ":";
+  return { PATH: [binDir, process.env.PATH].filter(Boolean).join(separator) };
+}
+
+// install.sh is POSIX-only; on Windows the same core runs directly, as install.ps1
+// does, with USERPROFILE naming the temporary home.
+function runKimiInstaller(home, args, binDir) {
+  const env = {
+    ...process.env,
+    HOME: home,
+    OPENVIKING_HOME: join(home, ".openviking"),
+    OPENVIKING_INSTALLER_REEXEC: "0",
+    OPENVIKING_DOWNLOAD_BASE: "https://downloads.example.invalid",
+    OPENVIKING_SKIP_VERSION_CHECK: "1",
+    ...kimiEnv(binDir),
+  };
+  delete env.KIMI_CODE_HOME;
+  if (process.platform !== "win32") return runInstaller(home, args, { PATH: env.PATH, KIMI_CODE_HOME: "" });
+  env.USERPROFILE = home;
+  const core = join(checkout, "examples", "memory-plugin-shared", "installer", "install.mjs");
+  return spawnSync(process.execPath, [core, ...args], { cwd: checkout, env, encoding: "utf8" });
+}
+
+test("Kimi Code version parsing names only a readable x.y.z as old", async () => {
+  const { kimiVersionIn, kimiVersionState } = await import("./installer/hosts/kimicode.mjs");
+  assert.equal(kimiVersionState("2.8.1"), "old");
+  assert.equal(kimiVersionState("0.43.1"), "old");
+  assert.equal(kimiVersionState("2.9.0"), "ok");
+  assert.equal(kimiVersionState("Kimi Code CLI 2.10.0 (build 7)"), "ok");
+  assert.equal(kimiVersionState("kimi code"), "unknown");
+  assert.equal(kimiVersionState(""), "unknown");
+  assert.equal(kimiVersionIn("Kimi Code CLI 2.10.0 (build 7)"), "2.10.0");
+  assert.equal(kimiVersionIn("no version here"), "");
+});
+
+test("Kimi Code older than 2.9.0 is told to upgrade and no Kimi file is written", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-kimi-old-"));
+  try {
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "2.8.1");
+    const registry = join(home, ".kimi-code", "plugins", "installed.json");
+    writeJson(registry, { version: 1, plugins: [{ id: "third-party", root: "/third-party", enabled: false }] });
+    const before = readFileSync(registry, "utf8");
+    const config = join(home, ".openviking", "ovcli.conf");
+    writeJson(config, { url: "http://127.0.0.1:8" });
+    const original = readFileSync(config, "utf8");
+
+    const result = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
+    assert.equal(readFileSync(config, "utf8"), original);
+    assert.deepEqual(readdirSync(join(home, ".openviking")), ["ovcli.conf"]);
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.status, 0, output);
+    assert.match(output, /Skipping Kimi Code: its CLI is 2\.8\.1/u);
+    assert.match(output, /Kimi Code 2\.9\.0 or newer/u);
+    assert.doesNotMatch(output, /The install will change|Credentials saved/u);
+    assert.equal(existsSync(join(home, ".kimi-code", "plugins", "managed")), false);
+    assert.equal(readFileSync(registry, "utf8"), before);
+    assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "kimicode")), false);
+    assert.equal(existsSync(join(home, ".kimi-code", "config.toml")), false);
+    assert.equal(existsSync(join(home, ".kimi-code", "mcp.json")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Kimi Code below the floor does not block another selected host", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-kimi-mixed-"));
+  try {
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "2.8.1");
+    const args = KIMI_INSTALL_ARGS.map((arg) => arg === "kimicode" ? "kimicode,cursor" : arg);
+    const result = runKimiInstaller(home, args, binDir);
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.status, 0, output);
+    assert.match(output, /Kimi Code: Kimi Code CLI 2\.8\.1 is older than 2\.9\.0/u);
+    assert.match(output, /Skipping Kimi Code/u);
+    assert.ok(existsSync(join(home, ".cursor", "hooks.json")));
+    assert.ok(existsSync(join(home, ".openviking", "ovcli.conf")));
+    assert.equal(existsSync(join(home, ".kimi-code", "plugins")), false);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Kimi Code at the 2.9.0 floor installs the native plugin", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-kimi-floor-"));
+  try {
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "2.9.0");
+    const result = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.status, 0, output);
+    assert.doesNotMatch(output, /Skipping Kimi Code/u);
+    assert.ok(existsSync(join(home, ".kimi-code", "plugins", "managed", "openviking-memory", "kimi.plugin.json")));
+    assert.ok(existsSync(join(home, ".openviking", "agent-integrations", "kimicode", "lib", "install", "kimicode-plugin.mjs")));
+    const registry = JSON.parse(readFileSync(join(home, ".kimi-code", "plugins", "installed.json"), "utf8"));
+    assert.deepEqual(registry.plugins.map((plugin) => plugin.id), ["openviking-memory"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Kimi Code version undetected keeps the install and says so", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-kimi-unknown-"));
+  try {
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "kimi code");
+    const result = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
+    const output = `${result.stdout}\n${result.stderr}`;
+    assert.equal(result.status, 0, output);
+    assert.match(output, /Kimi Code CLI version not detected/u);
+    assert.match(output, /without the 2\.9\.0 minimum check/u);
+    assert.ok(existsSync(join(home, ".kimi-code", "plugins", "managed", "openviking-memory", "kimi.plugin.json")));
+    const registry = JSON.parse(readFileSync(join(home, ".kimi-code", "plugins", "installed.json"), "utf8"));
+    assert.deepEqual(registry.plugins.map((plugin) => plugin.id), ["openviking-memory"]);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("Kimi Code uninstall ignores the CLI version", () => {
+  const home = mkdtempSync(join(tmpdir(), "openviking-kimi-uninstall-old-"));
+  try {
+    const binDir = join(home, "bin");
+    writeKimiStub(binDir, "2.10.0");
+    const installed = runKimiInstaller(home, KIMI_INSTALL_ARGS, binDir);
+    assert.equal(installed.status, 0, `${installed.stdout}\n${installed.stderr}`);
+    const root = join(home, ".kimi-code", "plugins", "managed", "openviking-memory");
+    assert.ok(existsSync(root));
+
+    // The same machine now runs an older CLI: removal still works.
+    writeKimiStub(binDir, "2.8.1");
+    const removed = runKimiInstaller(home, ["--harness", "kimicode", "--uninstall", "--yes"], binDir);
+    const output = `${removed.stdout}\n${removed.stderr}`;
+    assert.equal(removed.status, 0, output);
+    assert.doesNotMatch(output, /Skipping Kimi Code/u);
+    assert.equal(existsSync(root), false);
+    assert.equal(existsSync(join(home, ".openviking", "agent-integrations", "kimicode")), false);
+    const registry = JSON.parse(readFileSync(join(home, ".kimi-code", "plugins", "installed.json"), "utf8"));
+    assert.deepEqual(registry.plugins, []);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

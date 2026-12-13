@@ -107,7 +107,7 @@ examples/memory-plugin-shared/ 安装器（installer/，由 install.sh 和 insta
 | `budgets` | 同一事件所有请求共享的毫秒数 |
 | `minRequestMs` | 发起单次请求所需的最低剩余时间，默认 1,000 ms；magpie 调低至 100 ms |
 | `canDetach`、`syncEvents`、`detachEvents` | 写事件能否先应答、在脱离的进程里干活；哪些必须留在 hook 内完成；哪些因宿主给的时间太短而总是脱离 |
-| `facts` | `peer`（`"workspace"` 或 `"counterpart"`）、`profileAt`（`"start"` 或 `"firstPrompt"`）、`compactionDropsProfile`、`resumeDropsStart`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
+| `facts` | `peer`（`"workspace"` 或 `"counterpart"`）、`profileAt`（`"start"` 或 `"firstPrompt"`）、`retryEmptyStart`（启动时未取得画像则在提问时重试）、`compactionDropsProfile`、`resumeDropsStart`、`compactionDropsTranscript`、`historySession`、`historyTool`、`transcript`（`false` 或 `"optional"`）、`replayLimit` |
 | `config` | 日志文件名不是 `<id>-hooks.log` 时的 `logFile`；`rootKeyFallback` |
 | `toolHints` | URI guard 给出的替代工具和示例调用 |
 | `read(event, payload, io)` | 一个事件的 payload 说了什么：会话、cwd（`null` 表示没有工作区）、读取时的 peer、prompt、transcript 引用、`resumed`、`defer`、`child`、`skip`、`note`。纯函数；`io.text` 是查看文件的唯一途径 |

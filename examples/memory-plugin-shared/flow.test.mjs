@@ -446,6 +446,185 @@ test("every resume sends the profile and the note again where the host's resume 
   }, { as: { ...host, facts: { resumeDropsStart: true } } });
 });
 
+test("an opted-in host retries an empty startup profile until the first successful prompt", async (t) => {
+  let answer = 500;
+  await withFlow(t, { "/content/read": () => answer }, async ({ run }) => {
+    assert.doesNotMatch((await run("start")).context || "", /short answers/);
+    answer = "- prefers short answers";
+    assert.match((await run("prompt", { prompt: "first" })).context, /short answers/);
+    assert.doesNotMatch((await run("prompt", { prompt: "second" })).context || "", /short answers/);
+    const stateFile = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+    writeFileSync(stateFile, JSON.stringify({ ...JSON.parse(readFileSync(stateFile, "utf8")), lastSessionStartAt: 0 }));
+    assert.doesNotMatch((await run("start", { source: "resume" })).context || "", /short answers/);
+    assert.doesNotMatch((await run("prompt", { prompt: "after resume" })).context || "", /short answers/);
+  }, { as: { ...host, facts: { retryEmptyStart: true } }, env: { OPENVIKING_AUTO_RECALL: "0" } });
+});
+
+test("a resume that delivers the profile settles what a compaction left owing", async (t) => {
+  const facts = { profileAt: "start", resumeDropsStart: true, compactionDropsProfile: true };
+  const stateFile = () => join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json");
+  // Past the window in which a second start is taken for the same one.
+  const pastDuplicateWindow = () => writeFileSync(stateFile(), JSON.stringify({
+    ...JSON.parse(readFileSync(stateFile(), "utf8")),
+    lastSessionStartAt: 0,
+  }));
+
+  await withFlow(t, { "/content/read": "- prefers short answers" }, async ({ run }) => {
+    assert.match((await run("start")).context, /prefers short answers/);
+    await run("compact");
+    pastDuplicateWindow();
+    assert.match((await run("start", { source: "resume" })).context, /prefers short answers/);
+    const prompt = await run("prompt", { prompt: "now what?" });
+    assert.doesNotMatch(prompt.context || "", /prefers short answers/);
+  }, { as: { ...host, facts }, env: { OPENVIKING_AUTO_RECALL: "0" } });
+
+  // A resume whose block carried only the archive leaves the profile owing.
+  let profileAnswer = "- prefers short answers";
+  await withFlow(t, {
+    "/content/read": () => profileAnswer,
+    "/context": { latest_archive_overview: "earlier: the build was fixed" },
+  }, async ({ run }) => {
+    assert.match((await run("start")).context, /prefers short answers/);
+    await run("compact");
+    pastDuplicateWindow();
+    profileAnswer = 500;
+    const resumed = (await run("start", { source: "resume" })).context;
+    assert.match(resumed, /session-archive/);
+    assert.doesNotMatch(resumed, /prefers short answers/);
+    profileAnswer = "- prefers short answers";
+    assert.match((await run("prompt", { prompt: "now what?" })).context, /prefers short answers/);
+  }, { as: { ...host, facts }, env: { OPENVIKING_AUTO_RECALL: "0", OPENVIKING_RESUME_ARCHIVE_INJECT: "1" } });
+});
+
+test("Kimi Stop only acknowledges completed turns through its own id", async (t) => {
+  const { default: kimi } = await import("../agent-hook-plugin/hosts/kimicode/host.mjs");
+  const { HISTORY } = await import("../agent-hook-plugin/hosts/kimicode/decode.mjs");
+  await withFlow(t, {}, async ({ run, transcript, sentTexts, calls }) => {
+    const write = (row) => appendFileSync(transcript, JSON.stringify(row) + "\n");
+    const loop = (event) => write({ type: "context.append_loop_event", event });
+    write({ type: "turn.prompt", turnId: 0, input: "first" });
+    write({ type: "turn.ended", turnId: 0 });
+    write({ type: "turn.prompt", turnId: 1, input: "second" });
+    loop({ type: "tool.call", turnId: "1", toolCallId: "q", name: HISTORY, args: {} });
+    await run("stop", { turn_id: 0 });
+    await run("stop");
+    assert.deepEqual(sentTexts(), ["first"]);
+    await run("post-tool-use", { tool_name: HISTORY, tool_call_id: "q", tool_input: { session: "kc-s1" } });
+    loop({ type: "tool.result", toolCallId: "q", result: { output: "found" } });
+    loop({ type: "content.part", turnId: "1", part: { type: "text", text: "final" } });
+    write({ type: "turn.ended", turnId: 1 });
+    await run("stop", { turn_id: 0 });
+    assert.deepEqual(sentTexts(), ["first"]);
+    await run("stop", { turn_id: "1" });
+    await run("stop", { turn_id: 0 });
+    assert.deepEqual(sentTexts(), ["first", "second", "final"]);
+    const batch = JSON.stringify(calls("/messages/batch")[1].body);
+    assert.match(batch, /kc-s1/);
+    assert.match(batch, /found/);
+  }, { as: { ...kimi, locate: (ref) => ref.path } });
+});
+
+test("Kimi tool inputs persist while the session lock is held", async (t) => {
+  const { withAgentHookLock } = await import("../agent-hook-plugin/lib/agent-hook-runtime.mjs");
+  const as = { ...host, events: { result: "toolResult" }, budgets: { result: 2000 }, read: (_, p) => ({ note: p.note }) };
+  await withFlow(t, {}, async ({ run }) => {
+    await withAgentHookLock(host.id, "s1", async (file) => {
+      const before = Date.now();
+      await Promise.all(["a", "b"].map((toolCallId) => run("result", { note: { toolCallId, input: {} } })));
+      assert.ok(Date.now() - before < 2000);
+      assert.deepEqual(parseJsonl(readFileSync(`${file}.notes.jsonl`, "utf8")).map(n => n.toolCallId).sort(), ["a", "b"]);
+    });
+  }, { as });
+});
+
+test("Kimi keeps a note appended while a batch is in flight", async (t) => {
+  let path;
+  const as = { ...host, decode: (input) => ({ ...host.decode(input), toolNames: { sent: "session_history" } }) };
+  const note = (toolCallId) => JSON.stringify({ toolCallId, input: {}, at: Date.now() }) + "\n";
+  await withFlow(t, { "/messages/batch": () => appendFileSync(path, note("late")) }, async ({ run, say }) => {
+    await run("start");
+    path = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json.notes.jsonl");
+    writeFileSync(path, note("sent"));
+    say("user", "message");
+    await run("stop");
+    assert.deepEqual(parseJsonl(readFileSync(path, "utf8")).map(n => n.toolCallId), ["late"]);
+  }, { as });
+});
+
+test("Kimi drops settled and expired tool notes independently", async (t) => {
+  const as = { ...host, decode: (input) => ({ ...host.decode(input), toolNames: { done: "session_history" } }) };
+  await withFlow(t, {}, async ({ run, say }) => {
+    const path = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json.notes.jsonl");
+    await run("start");
+    const notes = ["gone", "done", "future"].map(toolCallId => ({ toolCallId, input: {}, at: toolCallId === "gone" ? 1 : Date.now() }));
+    writeFileSync(path, notes.map(n => JSON.stringify(n)).join("\n") + "\n");
+    say("user", "message");
+    await run("stop");
+    assert.deepEqual(parseJsonl(readFileSync(path, "utf8")), [notes[2]]);
+  }, { as });
+});
+
+test("Kimi fork reuses a matching inherited opening but ignores a user quoting it", async (t) => {
+  const { hasProfile } = await import("../agent-hook-plugin/hosts/kimicode/decode.mjs");
+  await withFlow(t, { "/content/read": "- prefers short answers" }, async ({ run, transcript }) => {
+    const block = (await run("start", { session_id: "parent" })).context;
+    const record = (origin) => JSON.stringify({ type: "context.append_message", message: { origin, content: [{ text: block }] } });
+    writeFileSync(transcript, record({ kind: "injection", variant: "session_start_hook" }));
+    assert.doesNotMatch((await run("prompt", { prompt: "fork" })).context || "", /short answers/);
+    writeFileSync(transcript, record({ kind: "user" }));
+    assert.match((await run("prompt", { session_id: "other", prompt: "quote" })).context, /short answers/);
+  }, { as: { ...host, hasProfile, facts: { retryEmptyStart: true } }, env: { OPENVIKING_AUTO_RECALL: "0" } });
+});
+
+test("Kimi fork reuses a profile delivered together with an archive", async (t) => {
+  const { hasProfile } = await import("../agent-hook-plugin/hosts/kimicode/decode.mjs");
+  await withFlow(t, {
+    "/content/read": "- prefers short answers",
+    "/context": { latest_archive_overview: "earlier: the build was fixed" },
+  }, async ({ run, transcript }) => {
+    const block = (await run("start", { session_id: "parent", source: "resume" })).context;
+    assert.match(block, /prefers short answers/);
+    assert.match(block, /session-archive/);
+    const record = JSON.stringify({
+      type: "context.append_message",
+      message: { origin: { kind: "injection", variant: "session_start_hook" }, content: [{ text: block }] },
+    });
+    writeFileSync(transcript, record);
+    assert.doesNotMatch((await run("prompt", { prompt: "fork" })).context || "", /short answers/);
+  }, { as: { ...host, hasProfile, facts: { retryEmptyStart: true } }, env: { OPENVIKING_AUTO_RECALL: "0", OPENVIKING_RESUME_ARCHIVE_INJECT: "1" } });
+});
+
+test("Kimi first prompt without a start retries once and remembers the delivered profile", async (t) => {
+  await withFlow(t, { "/content/read": "- prefers short answers" }, async ({ run }) => {
+    assert.match((await run("prompt", { prompt: "first" })).context || "", /short answers/);
+    assert.doesNotMatch((await run("prompt", { prompt: "second" })).context || "", /short answers/);
+    assert.doesNotMatch((await run("start", { source: "resume" })).context || "", /short answers/);
+  }, { as: { ...host, facts: { retryEmptyStart: true } }, env: { OPENVIKING_AUTO_RECALL: "0" } });
+});
+
+test("a post-tool note survives an earlier turn and clears after its own call is captured", async (t) => {
+  const as = {
+    ...host,
+    events: { ...host.events, result: "toolResult" },
+    read: (event, payload) => ({ ...host.read(event, payload), note: payload.note }),
+    decode(input) {
+      const decoded = host.decode(input);
+      const present = input.text.includes("called");
+      return { ...decoded, toolNames: present ? { id1: "session_history" } : {} };
+    },
+  };
+  await withFlow(t, {}, async ({ run, say }) => {
+    const path = join(process.env.OPENVIKING_HOOK_STATE_DIR, "flowtest", "s1.json.notes.jsonl");
+    await run("result", { note: { toolCallId: "id1", input: { session: "ft-s1" } } });
+    say("user", "earlier");
+    await run("stop");
+    assert.equal(JSON.parse(readFileSync(path, "utf8")).input.session, "ft-s1");
+    say("assistant", "called");
+    await run("stop");
+    assert.throws(() => readFileSync(path), { code: "ENOENT" });
+  }, { as });
+});
+
 test("the host is told what each event did", async (t) => {
   const told = [];
   const watched = {

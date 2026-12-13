@@ -170,6 +170,13 @@ export async function withAgentHookLock(clientId, nativeSessionId, callback, opt
   }
 }
 
+// A tool result must be durable before the next step, even while a detached
+// capture holds the session lock across a network request.
+export function withAgentNoteLock(clientId, nativeSessionId, callback, options = {}) {
+  const file = statePath(clientId, nativeSessionId, options);
+  return withFileLock(`${file}.notes`, () => callback(file), options);
+}
+
 async function withFileLock(file, callback, { waitMs = 5000, staleMs = 60_000, heartbeatMs = 0 }) {
   const lock = `${file}.lock`;
   await mkdir(dirname(file), { recursive: true, mode: STATE_DIR_MODE });

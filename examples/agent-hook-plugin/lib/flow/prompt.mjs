@@ -11,9 +11,10 @@ import {
   writeHookState,
 } from "../agent-hook-runtime.mjs";
 import { isCaptureEnabled } from "../capture-utils.mjs";
+import { readTranscript } from "./capture.mjs";
 import { appendNote } from "./notes.mjs";
 import { deliverPointer } from "./pointer.mjs";
-import { archiveBlock, contextBlock, profileBlock } from "./start.mjs";
+import { archiveBlock, contextBlock, profile as loadProfile, profileBlock } from "./start.mjs";
 
 const DUPLICATE_PROMPT_MS = 500;
 
@@ -40,12 +41,18 @@ export async function promptSubmit(ctx) {
     // A host without a compaction event names its latest compaction here.
     let profileStale = Boolean(state.profileStale) || compacted;
     const profiledPeers = new Set(compacted ? [] : state.profiledPeers || []);
+    let profileHash;
     const profiles = async () => {
       const blocks = [];
-      if (profileStale || (firstPrompt && !profileInjected)) {
-        const profile = await profileBlock(ctx);
+      const missing = host.facts?.retryEmptyStart && !state.profileHash && !profileInjected;
+      if (profileStale || missing || (firstPrompt && !profileInjected)) {
+        const profile = await loadProfile(ctx);
         if (profile) {
-          blocks.push(profile);
+          const block = contextBlock("session-start", profile);
+          const inherited = missing && !state.lastSessionStartAt && !profileStale && host.hasProfile
+            ? await readTranscript(host, read.transcript) : null;
+          if (inherited?.status !== "ok" || !host.hasProfile(inherited.text, block)) blocks.push(block);
+          if (host.facts?.retryEmptyStart) profileHash = stableHash(profile);
           profileInjected = true;
           profileStale = false;
         }
@@ -96,6 +103,7 @@ export async function promptSubmit(ctx) {
       ...(counterpart ? { promptPeer: peerId, profiledPeers: [...profiledPeers] } : {}),
       recallBlock,
       profileStale,
+      ...(profileHash ? { profileHash } : {}),
       archivePending: undefined,
       ...(compaction !== undefined ? { profileCompaction: compaction } : {}),
       ...(firstPrompt ? { profileInjected } : {}),

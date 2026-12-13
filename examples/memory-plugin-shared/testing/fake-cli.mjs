@@ -38,7 +38,7 @@ export const FAKES = {
   pi: (opts = {}) => ({ behavior: "simple", version: "0.70.0", ...opts }),
   dsh: (opts = {}) => ({ behavior: "dsh", version: "dsh 1.4.0", ...opts }),
   npm: (opts = {}) => ({ behavior: "npm", version: "10.9.2", ...opts }),
-  kimi: (opts = {}) => ({ behavior: "simple", version: "kimi 1.0.0", ...opts }),
+  kimi: (opts = {}) => ({ behavior: "simple", version: "kimi 2.10.0", ...opts }),
   agy: (opts = {}) => ({ behavior: "simple", version: "1.0.0", ...opts }),
   ov: (opts = {}) => ({ behavior: "ov", version: "ov 0.0.0-test", ...opts }),
 };

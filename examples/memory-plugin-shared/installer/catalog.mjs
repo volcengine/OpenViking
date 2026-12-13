@@ -31,6 +31,8 @@ export const VERSION_FLOORS = Object.freeze({
   claudeArchiveSource: "2.1.224",
   // The Qoder CLI release the hook `args` form was verified on; Qoder's changelog gives no first version.
   qoderHookArgs: "1.1.88",
+  // The Kimi Code CLI floor the installer requires for the native plugin.
+  kimicodeCli: "2.9.0",
 });
 
 /** `env`: env vars read when the flag is absent, first set wins. */

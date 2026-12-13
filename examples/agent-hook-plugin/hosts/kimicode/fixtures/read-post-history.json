@@ -1,0 +1,16 @@
+{
+  "what": "PostToolUse records the final history arguments after all rewrites, without the result",
+  "read": {
+    "event": "post-tool-use",
+    "payload": {
+      "session_id": "s1",
+      "tool_call_id": "call_1",
+      "tool_name": "mcp__plugin-openviking-memory_openviking__session_history",
+      "tool_input": { "action": "search", "query": "build", "session": "kc-other" },
+      "tool_output": "result"
+    }
+  },
+  "expect": {
+    "note": { "toolCallId": "call_1", "input": { "action": "search", "query": "build", "session": "kc-other" } }
+  }
+}

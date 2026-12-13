@@ -16,7 +16,8 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
@@ -37,6 +38,39 @@ const directories = readdirSync(HOSTS_DIR, { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && existsSync(join(HOSTS_DIR, entry.name, "host.mjs")))
   .map((entry) => entry.name)
   .filter((name) => !process.env.OV_TEST_HOST || name === process.env.OV_TEST_HOST);
+
+if (directories.includes("kimicode")) test("kimicode: prefer the current session's main wire file, then index and scan", async (t) => {
+  const host = await loadHost("kimicode");
+  const home = mkdtempSync(join(tmpdir(), "kimi test "));
+  const previous = process.env.KIMI_CODE_HOME;
+  t.after(() => {
+    if (previous === undefined) delete process.env.KIMI_CODE_HOME;
+    else process.env.KIMI_CODE_HOME = previous;
+    rmSync(home, { recursive: true, force: true });
+  });
+  process.env.KIMI_CODE_HOME = home;
+  const wire = (project, id) => {
+    const path = join(home, "sessions", project, id, "agents", "main", "wire.jsonl");
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, "{}\n");
+    return path;
+  };
+  const direct = wire("current", "s");
+  const indexed = wire("old", "s");
+  const index = join(home, "session_index.jsonl");
+  writeFileSync(index, JSON.stringify({ sessionId: "s", sessionDir: join(home, "sessions", "old", "s") }));
+  const locate = (path) => host.locate(host.read("stop", { session_id: "s", transcript_path: path }).transcript);
+  assert.equal(locate(direct), realpathSync(direct));
+  for (const path of [undefined, "relative", wire("current", "other"), join(home, "missing")]) {
+    assert.equal(locate(path), indexed);
+  }
+  rmSync(indexed);
+  assert.equal(locate(), direct);
+  rmSync(index);
+  assert.equal(locate(), direct);
+  rmSync(direct);
+  assert.equal(locate(), null);
+});
 
 /** Every object in a hook configuration that names a command. */
 function hookEntries(value, out = []) {

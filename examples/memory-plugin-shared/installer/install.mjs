@@ -271,6 +271,15 @@ export async function main({ argv = process.argv.slice(2), platform: given, io: 
       return 0;
     }
 
+    if (selections.length === 1) {
+      const [sel] = selections;
+      const reason = await moduleFor(sel).skipReason?.(ctx, sel);
+      if (reason) {
+        ctx.warn(reason);
+        return 0;
+      }
+    }
+
     run.stage = "source";
     const source = resolveSourceMode(options, { checkoutDir: engine.checkoutDir, env: (name) => platform.getEnv(name) });
     if (source.retired) {

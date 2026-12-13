@@ -1,10 +1,10 @@
 # Kimi Code
 
-Give Kimi Code CLI OpenViking context across projects and sessions. After installation, OpenViking Hooks inject relevant context (memories, resources and skills) when you submit a prompt, then capture new conversation turns after the response. MCP is available for explicit memory search, reading, and management.
+OpenViking injects your profile at session start, recalls relevant context on each prompt and captures new conversation turns after the response. Use MCP to search, read and manage memory explicitly.
 
 ## Install
 
-Prerequisites: Node.js 18+ (22+ on Windows), and Kimi Code CLI. The installer guides you through the OpenViking connection settings; select **Kimi Code** when it asks which agents to set up. It is preselected when `kimi` is on `PATH` or `~/.kimi-code` exists.
+Prerequisites: Node.js 18+ (22+ on Windows), and Kimi Code CLI 2.9.0+. The installer guides you through the OpenViking connection settings; select **Kimi Code** when it asks which agents to set up. It is preselected when `kimi` is on `PATH` or `~/.kimi-code` exists.
 
 For a managed connection, select **OpenViking Managed Service**, then:
 
@@ -53,14 +53,14 @@ Hooks and MCP read the same credentials from `~/.openviking/ovcli.conf`. `OPENVI
 
 ## Host-specific behaviour
 
-Kimi Code registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`, `SessionEnd`, `Interrupt`, and a `PreToolUse` URI guard on `Read|Glob|Grep`. Everything else works as on every shared-flow host; see the [Capability Reference](./16-capability-reference.md#shared-baseline).
+Kimi Code registers `SessionStart`, `UserPromptSubmit`, `Stop`, `PreCompact`, `SessionEnd`, `Interrupt`, `PreToolUse` and `PostToolUse`. Everything else works as on every shared-flow host; see the [Capability Reference](./16-capability-reference.md#shared-baseline).
 
-- **The profile is injected at the first prompt.** Only `UserPromptSubmit` output reaches the model, so the session-start context arrives with the first prompt rather than at session start. Context is printed as plain text, not JSON.
-- **The model passes the session to `session_history`.** The MCP server cannot tell which session calls it.
+- `SessionStart` and `UserPromptSubmit` deliver the profile and recall via `additionalContext`. If startup was skipped or returned no profile, a prompt can supply it. Forked sessions reuse a matching profile inherited from the parent.
+- `PreToolUse` fills a missing or blank `session` on the OpenViking `session_history` tool. An explicit session takes precedence. `PostToolUse` records the final arguments after successful execution.
 - **Cancelled turns commit too.** Kimi fires `Interrupt`, not `Stop`, after a cancelled turn; the plugin captures and commits synchronously, like a session end, within a 2-second budget for all its OpenViking requests. If capture is slow, the commit waits for the next commit of the same session.
 - **Session start replays at most 2 offline-queue entries.** Kimi drops hook entries that carry extra fields, so this limit lives in the plugin rather than the hook manifest.
 - The URI guard checks file reads only; shell commands and writes are not checked.
-- Capture reads the session's `wire.jsonl`.
+- `Stop` prefers the current session’s main `wire.jsonl` from `transcript_path`, with session ID lookup as fallback.
 - Subagents are not captured.
 
 The verified host contract and versions are recorded in [`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md).

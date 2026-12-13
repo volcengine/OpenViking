@@ -7,6 +7,8 @@
 import { sanitizeCapturedText } from "../../lib/capture-utils.mjs";
 import { parseJsonl, resumeTurns } from "../../lib/flow/turns.mjs";
 
+export const HISTORY = "mcp__plugin-openviking-memory_openviking__session_history";
+
 const partText = (part) => (typeof part === "string" ? part : typeof part?.text === "string" ? part.text : "");
 
 export function cleanKimicodeText(value) {
@@ -22,6 +24,25 @@ export function cleanKimicodeText(value) {
 // Kimi files a UserPromptSubmit hook's output and an activated skill's body as
 // text parts of the user's own message, tagged with these sources.
 const HOST_PART_SOURCES = new Set(["user prompt submit hook", "skill activation"]);
+
+export function hasProfile(text, block) {
+  const closing = "\n</openviking-context>";
+  // SessionStart puts the profile and archive inside one context block.
+  const withArchive = block.endsWith(closing) ? `${block.slice(0, -closing.length)}\n<session-archive>` : "";
+  const records = parseJsonl(text);
+  for (let i = records.length - 1; i >= 0; i--) {
+    const { type, message } = records[i];
+    if (type === "context.apply_compaction") break;
+    if (type !== "context.append_message" || !Array.isArray(message?.content)) continue;
+    const opening = message.origin?.kind === "injection" && message.origin.variant === "session_start_hook";
+    for (const part of message.content) {
+      if (!opening && part?.meta?.source !== "user prompt submit hook") continue;
+      const content = partText(part);
+      if (content.includes(block) || (withArchive && content.includes(withArchive))) return true;
+    }
+  }
+  return false;
+}
 
 function textFromContent(content) {
   if (typeof content === "string") return content;
@@ -45,7 +66,7 @@ const toolName = (name) => name.replace(OPENVIKING_MCP_TOOL, "mcp__openviking__"
 
 const idOf = (value) => (typeof value === "string" || typeof value === "number" ? String(value) : null);
 
-export function extractKimicodeTurns(records) {
+export function extractKimicodeTurns(records, toolInputs = new Map()) {
   const users = new Map();
   const assistants = new Map();
   // Per turn, the assistant side in wire order: text, tool calls and results.
@@ -109,11 +130,13 @@ export function extractKimicodeTurns(records) {
       if (!id || typeof event.name !== "string" || !event.name || !turn) continue;
       const turnId = attachPending(turn);
       toolTurns.set(id, turnId);
+      // PostToolUse sees the arguments after all input rewrites.
+      const input = event.name === HISTORY && toolInputs.has(id) ? toolInputs.get(id) : event.args;
       pushBlock(turnId, {
         type: "tool_use",
         id,
         name: toolName(event.name),
-        ...(event.args === undefined ? {} : { input: event.args }),
+        ...(input === undefined ? {} : { input }),
       });
       continue;
     }
@@ -149,6 +172,35 @@ export function extractKimicodeTurns(records) {
 }
 
 /** @param {import("../../lib/flow/host.d.mts").DecodeInput} input */
-export function decode({ text, cursor }) {
-  return resumeTurns(extractKimicodeTurns(parseJsonl(text)), cursor);
+export function decode({ text, cursor, notes = [], event, payload }) {
+  // A hook that completed a call keeps what it actually ran with beside the
+  // session: the last note for a call wins, and a call without one keeps the
+  // arguments the transcript recorded.
+  const toolInputs = new Map();
+  for (const note of notes) {
+    if (typeof note?.toolCallId !== "string" || !note.toolCallId) continue;
+    if (!note.input || typeof note.input !== "object" || Array.isArray(note.input)) continue;
+    toolInputs.set(note.toolCallId, note.input);
+  }
+  const records = parseJsonl(text);
+  // A detached Stop can run after the next prompt, or even after its Stop.
+  // Bound the snapshot before decoding so neither half of a later turn settles.
+  if (event === "stop" || event === "interrupt") {
+    const target = idOf(payload?.turn_id);
+    const last = idOf(cursor?.lastTurnId);
+    let end = -1;
+    for (let i = records.length - 1; i >= 0; i--) {
+      const row = records[i];
+      if (row.type !== "turn.ended" && !(row.type === "context.append_loop_event" && row.event?.type === "turn.ended")) continue;
+      const id = idOf(row.turnId ?? row.event?.turnId);
+      if (last !== null && id === last) break;
+      if (target === null || id === target) {
+        end = i;
+        break;
+      }
+    }
+    records.length = end + 1;
+  }
+  const turns = extractKimicodeTurns(records, toolInputs);
+  return resumeTurns(turns, cursor);
 }

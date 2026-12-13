@@ -1,0 +1,15 @@
+{
+  "what": "SessionStart context is additionalContext in the structured envelope",
+  "emit": {
+    "event": "session-start",
+    "output": {
+      "context": "<openviking-context source=\"session-start\">\nprofile\n</openviking-context>"
+    }
+  },
+  "expect": {
+    "hookSpecificOutput": {
+      "hookEventName": "SessionStart",
+      "additionalContext": "<openviking-context source=\"session-start\">\nprofile\n</openviking-context>"
+    }
+  }
+}

@@ -59,7 +59,7 @@
 | TRAE CN | 无结束事件 | 无，只有压缩后事件 |  | 需指定会话 |  | 不拦写入 |
 | Antigravity | 无结束事件 | 无压缩事件 |  |  |  | 无 shell 提示 |
 | ZCode | 无结束事件 | 无压缩事件 |  |  |  | 仅拦读取 |
-| Kimi Code |  |  | 首次提问时 | 需指定会话 |  | 仅拦读取 |
+| Kimi Code |  |  |  |  |  | 仅拦读取 |
 | CodeBuddy Code |  |  |  |  |  | 无 shell 提示 |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | 需指定会话 |  |  |
@@ -285,7 +285,7 @@ Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.op
 </openviking-context>
 ```
 
-开始事件无法向模型传递上下文的宿主（Kimi Code、OpenCode、OpenClaw、Hermes 和 magpie）在首次提问时注入。压缩导致上下文丢失后，下次提问重新发送。聊天对象类型的宿主共享用户根目录上下文，每个 peer 首次出现时补充其 profile；压缩后清空已注入 peer 的记录。profile 和召回请求并发执行。pi 将 profile 放入 system prompt；网关在新对话开头放入 soul（`soul.md`）和 profile。
+开始事件无法向模型传递上下文的宿主（OpenCode、OpenClaw、Hermes 和 magpie）在首次提问时注入。压缩导致上下文丢失后，下次提问重新发送。聊天对象类型的宿主共享用户根目录上下文，每个 peer 首次出现时补充其 profile；压缩后清空已注入 peer 的记录。profile 和召回请求并发执行。pi 将 profile 放入 system prompt；网关在新对话开头放入 soul（`soul.md`）和 profile。
 
 预算与限制：
 

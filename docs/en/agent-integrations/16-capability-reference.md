@@ -59,7 +59,7 @@ A blank cell means the same as the baseline. This table is generated from the ho
 | TRAE CN | no end event | no, post-compaction event only |  | session required |  | no write guard |
 | Antigravity | no end event | no compaction event |  |  |  | no shell notice |
 | ZCode | no end event | no compaction event |  |  |  | file reads only |
-| Kimi Code |  |  | first prompt | session required |  | file reads only |
+| Kimi Code |  |  |  |  |  | file reads only |
 | CodeBuddy Code |  |  |  |  |  | no shell notice |
 | Qoder CLI |  |  |  |  |  |  |
 | GitHub Copilot |  |  |  | session required |  |  |
@@ -285,7 +285,7 @@ Shared-flow hosts inject one `<openviking-context>` block at session start. It h
 </openviking-context>
 ```
 
-Hosts whose start event cannot deliver context (Kimi Code, OpenCode, OpenClaw, Hermes, and magpie) inject it with the first prompt. After compaction drops it, the next prompt sends it again. For counterpart hosts, the user-root context is shared and each peer's profile is added on that peer's first appearance; the set of injected peers resets after compaction. Profile and recall requests run concurrently. pi adds its profile to the system prompt; the gateway puts the soul (`soul.md`) and profile at the start of a new conversation.
+Hosts whose start event cannot deliver context (OpenCode, OpenClaw, Hermes, and magpie) inject it with the first prompt. After compaction drops it, the next prompt sends it again. For counterpart hosts, the user-root context is shared and each peer's profile is added on that peer's first appearance; the set of injected peers resets after compaction. Profile and recall requests run concurrently. pi adds its profile to the system prompt; the gateway puts the soul (`soul.md`) and profile at the start of a new conversation.
 
 Budgets and limits:
 

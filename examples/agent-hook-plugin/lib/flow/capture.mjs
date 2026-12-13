@@ -11,12 +11,13 @@ import {
   addAgentMessages,
   readHookState,
   withAgentHookLock,
+  withAgentNoteLock,
   writeHookState,
 } from "../agent-hook-runtime.mjs";
-import { buildCaptureMessage, hasCaptureTrigger, isCaptureEnabled } from "../capture-utils.mjs";
+import { buildCaptureMessage, collectToolNamesByIdFromEntries, hasCaptureTrigger, isCaptureEnabled } from "../capture-utils.mjs";
 import { isAuthFailure } from "../retryable.mjs";
 import { commitWhenDue } from "./commit.mjs";
-import { appendNote, clearNotes, readNotes } from "./notes.mjs";
+import { appendNote, clearNotes, readNotes, settleToolNotes } from "./notes.mjs";
 import { deferContext } from "./pointer.mjs";
 
 const BOUNDARY = { compactSoon: "compact", end: "end" };
@@ -91,6 +92,7 @@ async function captureTurns(ctx, state, stateFile) {
   const legacy = state.cursor === undefined ? host.legacyCursor?.(ctx.nativeSessionId, ctx.read) : undefined;
   if (legacy !== undefined) state = { ...state, capturedSinceCommit: Math.max(1, Number(state.capturedSinceCommit) || 0) };
   const decoded = host.decode({
+    event: ctx.event,
     text: source.text,
     cursor: state.cursor ?? legacy ?? state,
     notes,
@@ -134,8 +136,13 @@ async function captureTurns(ctx, state, stateFile) {
   // An adopted cursor is stored even when nothing new settled, so the earlier
   // version's file is read once.
   if (settled > 0 || legacy !== undefined) next = { ...next, cursor: decoded.cursorAfter(settled) };
-  // Every turn the notes could add to is settled, so they have served.
-  if (notes.length > 0 && settled > 0 && settled === decoded.turns.length) await clearNotes(stateFile);
+  const complete = settled > 0 && settled === decoded.turns.length;
+  if (notes.some((note) => note.toolCallId)) {
+    const pending = collectToolNamesByIdFromEntries(decoded.turns.slice(settled));
+    await withToolNotes(ctx, (file) => settleToolNotes(file, notes, decoded.toolNames || {}, pending, complete));
+  } else if (notes.length && complete) {
+    await clearNotes(stateFile);
+  }
   // A queued message counts: it reaches the session before the commit does.
   if (boundary || captured > 0) {
     const commit = await commitWhenDue(ctx, next, { boundary, sent, captured });
@@ -155,9 +162,24 @@ function lockWaitMs(ctx) {
   return ctx.detached ? STALE_LOCK_MS : Math.max(LOCK_WAIT_MS, ctx.budgetMs / 2);
 }
 
+async function withToolNotes(ctx, update) {
+  const done = await withAgentNoteLock(ctx.host.id, ctx.stateKey, update, {
+    hookStateDir: ctx.cfg.hookStateDir,
+    waitMs: Math.min(ctx.budgetMs || LOCK_WAIT_MS, LOCK_WAIT_MS),
+  });
+  if (done === null) {
+    ctx.outcome.error = "note_lock_timeout";
+    ctx.log("note_lock_timeout");
+  }
+}
+
 export async function capture(ctx) {
   const { host } = ctx;
   const enabled = isCaptureEnabled(ctx.cfg);
+  if (ctx.stage === "toolResult" && ctx.read.note?.toolCallId) {
+    if (enabled) await withToolNotes(ctx, (file) => appendNote(file, ctx.read.note));
+    return {};
+  }
   const done = await withAgentHookLock(host.id, ctx.stateKey, async (stateFile) => {
     const read = await readHookState(host.id, ctx.stateKey, ctx.cfg);
     let state = deferContext(ctx, read);

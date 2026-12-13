@@ -1,10 +1,10 @@
 # Kimi Code
 
-为 Kimi Code CLI 添加跨项目、跨会话的持久上下文。安装完成后，OpenViking Hook 会在用户提交问题时注入相关上下文（记忆、资源与技能），在回复结束后捕获新对话；MCP 用于主动搜索、读取和管理记忆。
+OpenViking 在 Kimi Code 会话启动时注入用户画像，在每次提问时召回相关上下文，并在回复结束后捕获新对话。可以通过 MCP 主动搜索、读取和管理记忆。
 
 ## 安装
 
-前置条件：Node.js 18+（Windows 上为 22+），以及 Kimi Code CLI。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Kimi Code**。`kimi` 在 `PATH` 中或 `~/.kimi-code` 存在时会默认选中它。
+前置条件：Node.js 18+（Windows 上为 22+），以及 Kimi Code CLI 2.9.0+。安装过程中会引导配置 OpenViking 连接信息；询问要接入哪些 Agent 时选择 **Kimi Code**。`kimi` 在 `PATH` 中或 `~/.kimi-code` 存在时会默认选中它。
 
 连接托管实例时，选择 **OpenViking 托管服务**，再选择服务商：
 
@@ -53,14 +53,14 @@ hook 与 MCP 从 `~/.openviking/ovcli.conf` 读取同一份凭据。`OPENVIKING_
 
 ## 宿主特有的行为
 
-Kimi Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，外加作用于 `Read|Glob|Grep` 的 `PreToolUse` URI 保护。其余行为与所有共享流程的宿主一致，见[能力参考](./16-capability-reference.md#shared-baseline)。
+Kimi Code 注册 `SessionStart`、`UserPromptSubmit`、`Stop`、`PreCompact`、`SessionEnd`、`Interrupt`，以及 `PreToolUse` 和 `PostToolUse`。其余行为与所有共享流程的宿主一致，见[能力参考](./16-capability-reference.md#shared-baseline)。
 
-- **profile 在首次提问时注入**。只有 `UserPromptSubmit` 的输出能到达模型，所以会话开场上下文随第一次提问送达，而不是在会话启动时。上下文以纯文本输出，不是 JSON。
-- **`session_history` 需要模型传入会话**。MCP 服务无法得知是哪个会话在调用它。
+- `SessionStart` 和 `UserPromptSubmit` 分别通过 `additionalContext` 注入画像和召回结果。如果会话跳过启动事件或启动时未取得画像，插件会在提问时补发。分叉会话已继承相同画像时会直接复用。
+- 查询 OpenViking 的 `session_history` 时，`PreToolUse` 会把缺失或空白的 `session` 补为当前会话，保留显式指定的会话。执行成功后，`PostToolUse` 记录最终参数。
 - **取消的轮次也会提交**。取消一轮后 Kimi 触发 `Interrupt` 而不是 `Stop`；插件像会话结束一样同步捕获并提交，全部 OpenViking 请求共用 2 秒预算。捕获慢时，提交留给同一会话的下一次提交。
 - **会话启动时最多重放 2 条离线队列记录**。Kimi 会丢弃带额外字段的 hook 条目，所以这个上限写在插件里，而不是 hook 清单里。
 - URI 保护只检查文件读取工具，shell 命令和写入不检查。
-- 捕获读取会话的 `wire.jsonl`。
+- `Stop` 优先使用 `transcript_path` 指向的当前主会话 `wire.jsonl`，路径缺失或不可用时按会话 ID 查找。
 - 不采集子代理。
 
 经过实测的宿主契约与版本记录在 [`hosts/kimicode/DESIGN.md`](https://github.com/volcengine/OpenViking/blob/main/examples/agent-hook-plugin/hosts/kimicode/DESIGN.md)。

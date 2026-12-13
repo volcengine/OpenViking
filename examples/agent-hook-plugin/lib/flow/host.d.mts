@@ -30,6 +30,8 @@ export interface HostFacts {
   strictPeerScope?: boolean;
   /** Where the profile is injected. Default "start"; "firstPrompt" where only a prompt's answer reaches the model. */
   profileAt?: "start" | "firstPrompt";
+  /** Retry an empty opening profile on the next prompt. */
+  retryEmptyStart?: boolean;
   /** The host's compaction drops the profile the session started with. */
   compactionDropsProfile?: boolean;
   /** A resume replaces what the session's start answered with, so the profile and the session-history note go out again with it. */
@@ -111,6 +113,8 @@ export interface Decoded {
 }
 
 export interface DecodeInput {
+  /** Absent for offline imports that read the whole transcript. */
+  event?: string;
   /** The transcript, or "" for a host without one. */
   text: string;
   /** What `cursorAfter` returned last; the session's stored state before the first capture. */
@@ -201,6 +205,8 @@ export interface Host {
   read(event: string, payload: Record<string, any>, io: { text(ref: unknown): string | null }): EventRead;
   /** The transcript's path. Synchronous; may read the host's own index files. */
   locate?(ref: unknown): string | null;
+  /** Does a session without a start event already carry this profile? */
+  hasProfile?(text: string, block: string): boolean;
   /** Pure. */
   decode(input: DecodeInput): Decoded;
   /** The value to print for the host, or null for nothing. */
