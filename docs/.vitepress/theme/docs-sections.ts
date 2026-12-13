@@ -210,6 +210,14 @@ export const sections: DocSection[] = [
       ]),
       g('Operate', '运维', [
         p('superagent/07-operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/08-deepseek-comparison'),
+        p('superagent/09-memory-continuity'),
+        p('superagent/10-freshness-and-decisions'),
+        p('superagent/11-router-and-workers'),
+        p('superagent/12-message-gating'),
+        p('superagent/13-prompts-and-cache')
       ])
     ],
     nextSteps: [
