@@ -7,7 +7,7 @@ import { capabilities } from '../../daemon/src/capabilities.mjs';
 
 import { InstanceLock, inspect } from '../../daemon/src/lock.mjs';
 
-import { homeDir } from '../../daemon/src/platform/index.mjs';
+import { homeDir, isNamedPipe } from '../../daemon/src/platform/index.mjs';
 
 import { execFile as execFileCallback, spawn } from '../../daemon/src/platform/index.mjs';
 import fs from 'node:fs';
@@ -103,16 +103,24 @@ async function installedRelease(releaseLink) {
   return { release, configPath };
 }
 
-function consoleReady(socketPath) {
+// The console's /ready: 200 with its pid and release, or `null` when nothing answers.
+function consoleAnswer(socketPath) {
   return new Promise((resolve) => {
-    const request = http.get({ socketPath, path: '/ready', timeout: 1500 }, (response) => {
-      response.resume();
-      resolve(response.statusCode === 200);
+    const request = http.get({ socketPath, path: '/ready', timeout: 1500, agent: false }, (response) => {
+      let text = '';
+      response.on('data', (chunk) => { text += chunk; });
+      response.on('end', () => {
+        let body = null;
+        try { body = JSON.parse(text); } catch {}
+        resolve({ ok: response.statusCode === 200, body });
+      });
     });
     request.once('timeout', () => request.destroy());
-    request.once('error', () => resolve(false));
+    request.once('error', () => resolve(null));
   });
 }
+
+const consoleReady = async (socketPath) => Boolean((await consoleAnswer(socketPath))?.ok);
 
 async function waitForConsole(socketPath, { attempts = 30, intervalMs = 1000 } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
@@ -243,18 +251,13 @@ export async function startCommand(target, options) {
 
   for (const line of consentLines(apps, context.env)) context.stdout.write(`${s.yellow('⚠')} ${line}\n`);
   if (failures.length === 0) return 0;
-  // The reason a daemon did not come up is in its own record, not in pm2's
-  // exit code: a lock left by an earlier boot used to surface only there.
-  let failedDeployment = null;
-  try { failedDeployment = loadInstances(context.env); } catch {}
+  // Why a daemon did not come up is in its own record, not in pm2's exit code.
+  let deployment = null;
+  try { deployment = loadInstances(context.env); } catch {}
   for (const { app, reason } of failures) {
     context.stderr.write(`${app}: ${reason}\n`);
-    if (app === CONSOLE_APP) continue;
-    const dataDir = instanceDataDir(failedDeployment, app);
-    const lastStart = readJsonFile(dataDir ? path.join(dataDir, 'daemon.last-start.json') : null);
-    if (lastStart?.message) {
-      context.stderr.write(`  ${t('最近一次启动失败', 'last start failed')} ${lastStart.at ?? ''}: ${lastStart.message}\n`);
-    }
+    const failure = lastStartFailure(instanceDataDir(deployment, app));
+    if (failure) context.stderr.write(`  ${failure}\n`);
   }
   return 1;
 }
@@ -378,135 +381,76 @@ export async function removeManagedApps(targets, options = {}) {
   await context.execFileImpl(context.pm2Bin, ['save', '--force'], { timeout: 30_000, env: context.pm2Env });
 }
 
-// The console answers /ready with its pid, release and job state.
-function consoleAnswer(socketPath) {
-  return new Promise((resolve) => {
-    const request = http.get({ socketPath, path: '/ready', timeout: 1500, agent: false }, (response) => {
-      const chunks = [];
-      response.on('data', (chunk) => chunks.push(chunk));
-      response.on('end', () => {
-        let body = null;
-        try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
-        resolve({ ok: response.statusCode === 200, status: response.statusCode, body });
-      });
-    });
-    request.once('timeout', () => { request.destroy(); resolve({ ok: false, error: 'timeout' }); });
-    request.once('error', (error) => resolve({ ok: false, error: error.code ?? String(error?.message ?? error) }));
-  });
-}
-
-function socketFile(socketPath) {
-  try {
-    const info = fs.statSync(socketPath);
-    return { path: socketPath, ino: info.ino };
-  } catch {
-    return { path: socketPath, ino: null };
-  }
-}
-
-// The daemon's own /ready body: which release, how long it has run, which model
-// it routes to and what its connectors are doing. `status` used to keep only the
-// boolean and throw the rest away.
-async function readyDetail(spec, context) {
-  if (spec.app === CONSOLE_APP) return consoleAnswer(context.socketPath);
+// The daemon's /ready body says which model it routes to and how each
+// connector is doing.
+async function daemonAnswer(spec, context) {
   try {
     const response = await context.fetchImpl(spec.readyUrl, { signal: AbortSignal.timeout(1500) });
-    let body = null;
-    if (typeof response.json === 'function') body = await response.json().catch(() => null);
-    return { ok: response.ok, status: response.status ?? null, body };
-  } catch (error) {
-    return { ok: false, error: error?.code ?? String(error?.message ?? error) };
+    return { ok: response.ok, body: (await response.json?.()?.catch(() => null)) ?? null };
+  } catch {
+    return { ok: false, body: null };
   }
 }
 
-async function ready(spec, context) {
-  return (await readyDetail(spec, context)).ok;
-}
-
-// Where an app's instance keeps its data: the lock and the last start failure
-// live there, and both say more than pm2's exit code does.
 function instanceDataDir(deployment, app) {
-  const agent = deployment?.agents?.find((candidate) => `superagent-${candidate.id}` === app);
-  return agent?.dataDir ?? null;
+  return deployment?.agents?.find((agent) => `superagent-${agent.id}` === app)?.dataDir ?? null;
 }
 
-function readJsonFile(file) {
-  if (!file) return null;
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; }
+// What the daemon recorded when its last start failed (main.mjs).
+function lastStartFailure(dataDir) {
+  let failure = null;
+  try { failure = JSON.parse(fs.readFileSync(path.join(dataDir, 'daemon.last-start.json'), 'utf8')); } catch {}
+  if (!failure?.message) return null;
+  const at = Date.parse(failure.at);
+  return t(`最近一次启动失败${Number.isFinite(at) ? ` ${clock(at)}` : ''}：${failure.message}`,
+    `last start failed${Number.isFinite(at) ? ` at ${clock(at)}` : ''}: ${failure.message}`);
 }
 
-const clock = (ms) => {
-  const date = new Date(ms);
-  return [date.getHours(), date.getMinutes(), date.getSeconds()].map((part) => String(part).padStart(2, '0')).join(':');
-};
+const clock = (ms) => new Date(ms).toTimeString().slice(0, 8);
 
-function formatDuration(ms) {
-  const seconds = Math.max(0, Math.round(ms / 1000));
-  if (seconds < 60) return t(`${seconds} 秒`, `${seconds}s`);
-  const minutes = Math.floor(seconds / 60);
+function duration(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 1) return t(`${Math.max(0, Math.round(ms / 1000))} 秒`, `${Math.max(0, Math.round(ms / 1000))}s`);
   if (minutes < 60) return t(`${minutes} 分钟`, `${minutes}m`);
   return t(`${Math.floor(minutes / 60)} 小时 ${minutes % 60} 分`, `${Math.floor(minutes / 60)}h ${minutes % 60}m`);
 }
 
-// Why the lock does or does not belong to a live instance, in one line.
-const LOCK_REASON = () => t({
+// inspect()'s reasons (daemon/src/lock.mjs), in one line each.
+const LOCK_REASONS = () => t({
   'no-lock-file': '没有锁文件',
-  'pid-gone': '写锁的进程已经不在了',
-  'pid-recycled': '这个 pid 已经被别的进程复用',
-  'pid-runs-another-program': '这个 pid 跑的不是 SuperAgent',
-  'pid-belongs-to-another-user': '这个 pid 属于别的账号',
-  'lock-from-an-earlier-boot': '锁是上一次开机留下的',
-  'record-unreadable': '锁文件内容读不出来',
-  'record-being-written': '锁正在被写入',
-  'pid-is-a-thread': '这个编号是某个进程里的线程，不是写锁的进程',
-  'written-on-another-host': '锁是另一个主机名写的',
-  'record-has-no-pid': '锁文件里没有 pid',
-  'alive-without-identity': '这个 pid 还活着，但锁里没有能核对的身份',
-  'no-process-identity': '这个 pid 还活着，但读不到它的身份',
-  'same-process-same-boot': '同一个进程，确实在运行',
-  'same-program-this-boot': '本机上这个程序在运行',
   'lock-unreadable': '锁文件读不了',
   'lock-not-a-regular-file': '锁路径不是普通文件',
+  'record-being-written': '锁正在被写入',
+  'record-unreadable': '锁文件内容读不出来',
+  'written-on-another-host': '锁是另一个主机名写的',
+  'lock-from-an-earlier-boot': '锁是上一次开机留下的',
+  'pid-gone': '写锁的进程已经不在了',
+  'pid-is-a-thread': '这个编号现在是某个进程里的线程，不是写锁的进程',
+  'pid-belongs-to-another-user': '这个 pid 属于别的账号',
+  'pid-recycled': '这个 pid 已经被别的进程复用',
+  'pid-runs-another-program': '这个 pid 跑的不是 SuperAgent',
+  'same-process-same-boot': '写锁的进程还在运行',
+  'same-program-this-boot': '这个 pid 上跑着 SuperAgent',
+  'alive-without-identity': '这个 pid 还活着，但没法核对它是不是写锁的进程',
 }, {
   'no-lock-file': 'no lock file',
-  'pid-gone': 'the process that wrote it is gone',
-  'pid-recycled': 'the pid now belongs to another process',
-  'pid-runs-another-program': 'the pid does not run SuperAgent',
-  'pid-belongs-to-another-user': 'the pid belongs to another account',
-  'lock-from-an-earlier-boot': 'the lock is from an earlier boot',
-  'record-unreadable': 'the record cannot be read',
-  'record-being-written': 'the record is being written',
-  'pid-is-a-thread': 'the number is a thread of some process, not the process that wrote it',
-  'written-on-another-host': 'another hostname wrote it',
-  'record-has-no-pid': 'the record has no pid',
-  'alive-without-identity': 'the pid is alive and the record has nothing to check it against',
-  'no-process-identity': 'the pid is alive and its identity cannot be read',
-  'same-process-same-boot': 'the same process is running',
-  'same-program-this-boot': 'this program is running here',
   'lock-unreadable': 'the lock cannot be read',
   'lock-not-a-regular-file': 'the lock path is not a regular file',
+  'record-being-written': 'the record is being written',
+  'record-unreadable': 'the record cannot be read',
+  'written-on-another-host': 'another hostname wrote it',
+  'lock-from-an-earlier-boot': 'it is from an earlier boot',
+  'pid-gone': 'the process that wrote it is gone',
+  'pid-is-a-thread': 'the number is now a thread of some process, not the process that wrote it',
+  'pid-belongs-to-another-user': 'the pid belongs to another account',
+  'pid-recycled': 'the pid now belongs to another process',
+  'pid-runs-another-program': 'the pid does not run SuperAgent',
+  'same-process-same-boot': 'the process that wrote it is running',
+  'same-program-this-boot': 'the pid runs SuperAgent',
+  'alive-without-identity': 'the pid is alive, and nothing tells whether it wrote the lock',
 });
 
-// The facts that decide what to do next, for one instance that is not serving:
-// the lock verdict, the last start failure, and the log to read.
-function notServingLines(row, dataDir, deployment = null) {
-  const lines = [];
-  if (dataDir) {
-    const lockPath = path.join(dataDir, 'daemon.lock');
-    const decision = inspect(lockPath);
-    lines.push(t(
-      `锁 ${lockPath}：${LOCK_REASON()[decision.reason] ?? decision.reason}`,
-      `lock ${lockPath}: ${LOCK_REASON()[decision.reason] ?? decision.reason}`,
-    ));
-    const lastStart = readJsonFile(path.join(dataDir, 'daemon.last-start.json'));
-    if (lastStart?.message) {
-      const when = Number.isFinite(Date.parse(lastStart.at)) ? `${clock(Date.parse(lastStart.at))} ` : '';
-      lines.push(t(`最近一次启动失败 ${when}${lastStart.message}`, `last start failed ${when}${lastStart.message}`));
-    }
-  }
-  if (row.logPath) lines.push(t(`日志 ${row.logPath}`, `log ${row.logPath}`));
-  return lines;
-}
+const lockLine = (lockPath, verdict) => `${t('锁', 'lock')} ${lockPath}：${LOCK_REASONS()[verdict.reason] ?? verdict.reason}`;
 
 const STATES = () => t(
   { online: '运行中', stopped: '已停止', stopping: '停止中', launching: '启动中', errored: '出错了', 'one-launch-status': '启动中', 'waiting restart': '等待重启' },
@@ -517,163 +461,92 @@ export async function statusCommand(options = {}) {
   const context = defaults(options);
   const apps = appsFor(undefined, loadTargets(context.env));
   const processes = new Map((await pm2Processes(context)).map((processInfo) => [processInfo?.name, processInfo]));
-  let deployment = null;
-  try { deployment = loadInstances(context.env); } catch {}
-  const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors, agent.emailAccounts?.length)]));
+  const deployment = loadInstances(context.env);
+  const ims = new Map((deployment?.agents ?? []).map((agent) => [`superagent-${agent.id}`, imList(agent.connectors)]));
   // What each Feishu/Lark instance's owner allowed at setup.
   const consents = new Map((deployment?.agents ?? []).filter((agent) => agent.connectors.includes('lark'))
     .map((agent) => [`superagent-${agent.id}`, consentShown(agent.privacyConsent, { botOnly: agent.larkMessageAccess === 'bot' })]));
-
-  // Everything used here already came back from pm2 and /ready: the process,
-  // when it started, how often it restarted, what the instance says about
-  // itself, and (when it is not serving) why not.
-  const rows = [];
-  for (const spec of apps) {
-    const info = processes.get(spec.app);
-    const env = info?.pm2_env ?? {};
-    const row = {
-      app: spec.app,
-      status: env.status ?? null,
-      pid: Number.isInteger(info?.pid) ? info.pid : (Number.isInteger(env.pid) ? env.pid : null),
-      // pm2 keeps 0 for a process that never came up; that is not a start time.
-      startedAt: Number.isFinite(env.pm_uptime) && env.pm_uptime > 0 ? new Date(env.pm_uptime).toISOString() : null,
-      restarts: Number.isInteger(env.restart_time) ? env.restart_time : null,
-      exitCode: Number.isInteger(env.exit_code) ? env.exit_code : null,
-      logPath: env.pm_err_log_path ?? null,
-      im: ims.get(spec.app) ?? '',
-      readiness: null,
-    };
-    if (spec.app === CONSOLE_APP) {
-      const answer = await consoleAnswer(context.socketPath);
-      row.readiness = answer.ok;
-      row.servedBy = answer.body ?? null;
-      row.socket = socketFile(context.socketPath);
-    } else if (row.status === 'online') {
-      const answer = await readyDetail(spec, context);
-      row.readiness = answer.ok;
-      row.servedBy = answer.ok ? answer.body ?? null : null;
-      if (!answer.ok) row.probeError = answer.error ?? (answer.status ? `HTTP ${answer.status}` : null);
-    }
-    if (row.status !== 'stopped') row.dataDir = instanceDataDir(deployment, spec.app);
-    rows.push(row);
-  }
-
-  if (options.json) {
-    context.stdout.write(`${JSON.stringify({
-      apps: rows.map((row) => ({
-        app: row.app,
-        status: row.status,
-        ready: row.readiness,
-        pid: row.pid,
-        startedAt: row.startedAt,
-        restarts: row.restarts,
-        exitCode: row.exitCode,
-        release: row.servedBy?.release ?? null,
-        uptimeSeconds: row.servedBy?.uptimeSeconds ?? null,
-        model: row.servedBy?.router?.model ?? null,
-        connectors: row.servedBy?.connectors ?? null,
-        socket: row.socket ?? null,
-        lock: row.dataDir ? inspect(path.join(row.dataDir, 'daemon.lock')) : null,
-        lastStart: readJsonFile(row.dataDir ? path.join(row.dataDir, 'daemon.last-start.json') : null),
-        logPath: row.logPath,
-        probeError: row.probeError ?? null,
-      })),
-    }, null, 2)}\n`);
-    return 0;
-  }
-
   const s = styler(context.stdout, context.env);
-  const width = Math.max(...rows.map(({ app }) => app.length));
-  for (const row of rows) {
-    const { app, status, readiness, im } = row;
+  const width = Math.max(...apps.map(({ app }) => app.length));
+  for (const spec of apps) {
+    const { app } = spec;
+    const info = processes.get(app);
+    const env = info?.pm2_env ?? {};
+    const status = env.status ?? null;
+    const isConsole = app === CONSOLE_APP;
+    const answer = status !== 'online' ? null
+      : isConsole ? await consoleAnswer(context.socketPath) : await daemonAnswer(spec, context);
+    const readiness = answer ? answer.ok : status === 'online' ? false : null;
+
+    // What pm2 knows about the process: pid, since when, how often restarted,
+    // how the last one ended.
+    const facts = [];
+    if (info?.pid && status === 'online') facts.push(`pid ${info.pid}`);
+    if (env.pm_uptime > 0) facts.push(t(`起于 ${clock(env.pm_uptime)}（${duration(Date.now() - env.pm_uptime)}）`, `up since ${clock(env.pm_uptime)} (${duration(Date.now() - env.pm_uptime)})`));
+    if (env.restart_time) facts.push(t(`重启 ${env.restart_time} 次`, `restarted ${env.restart_time}x`));
+    if (env.exit_code) facts.push(t(`退出码 ${env.exit_code}`, `exit code ${env.exit_code}`));
+    if (ims.get(app)) facts.push(ims.get(app));
+
     const state = status ? STATES()[status] ?? status : t('未启动', 'not started');
     const dot = readiness ? s.green('●') : status === 'online' ? s.yellow('●') : status === 'errored' ? s.red('●') : s.gray('○');
-    const answer = readiness === null ? '-' : readiness ? t('就绪', 'ready') : t('未就绪', 'not ready');
-    const facts = [];
-    if (row.pid) facts.push(`pid ${row.pid}`);
-    if (row.startedAt) {
-      const age = Date.now() - Date.parse(row.startedAt);
-      facts.push(t(`起于 ${clock(Date.parse(row.startedAt))}（${formatDuration(age)}）`,
-        `up since ${clock(Date.parse(row.startedAt))} (${formatDuration(age)})`));
-    }
-    if (row.restarts) facts.push(t(`重启 ${row.restarts} 次`, `restarted ${row.restarts}x`));
-    if (row.exitCode) facts.push(t(`退出码 ${row.exitCode}`, `exit code ${row.exitCode}`));
-    const line = `${dot} ${padEnd(app, width)}  ${padEnd(state, t(8, 11))}  ${padEnd(answer, t(6, 9))}  ${s.gray(facts.join('  '))}${facts.length && im ? '  ' : ''}${s.gray(im)}`;
-    context.stdout.write(`${line.trimEnd()}\n`);
+    const shown = readiness === null ? '-' : readiness ? t('就绪', 'ready') : t('未就绪', 'not ready');
+    context.stdout.write(`${`${dot} ${padEnd(app, width)}  ${padEnd(state, t(8, 11))}  ${padEnd(shown, t(6, 9))}  ${s.gray(facts.join('  '))}`.trimEnd()}\n`);
 
     const detail = [];
-    if (row.servedBy) {
-      const parts = [];
-      if (row.servedBy.release) parts.push(row.servedBy.release);
-      if (row.servedBy.router?.model) parts.push(`model ${row.servedBy.router.model}`);
-      const links = Object.entries(row.servedBy.connectors ?? {}).filter(([, value]) => typeof value === 'string')
-        .map(([name, value]) => `${name} ${value}`);
-      if (links.length) parts.push(t(`连接 ${links.join(' ')}`, `connections ${links.join(' ')}`));
-      if (Number.isFinite(row.servedBy.uptimeSeconds)) parts.push(t(`实例报告运行 ${formatDuration(row.servedBy.uptimeSeconds * 1000)}`, `instance uptime ${formatDuration(row.servedBy.uptimeSeconds * 1000)}`));
+    if (isConsole) {
+      // Online in pm2 does not mean reachable: the socket file can be gone, or
+      // another console can be the one answering on it.
+      const answered = answer?.body?.pid;
+      if (status === 'online' && !isNamedPipe(context.socketPath) && !fs.existsSync(context.socketPath)) {
+        detail.push(t(`socket ${context.socketPath} 不存在`, `socket ${context.socketPath} does not exist`));
+      } else if (answered && info?.pid && answered !== info.pid) {
+        detail.push(t(`socket 由 pid ${answered} 应答，不是 pm2 的 ${info.pid}`, `socket answered by pid ${answered}, not pm2's ${info.pid}`));
+      }
+    } else if (readiness) {
+      const { router, connectors = {} } = answer.body ?? {};
+      const parts = router?.model ? [`model ${router.model}`] : [];
+      for (const [name, value] of Object.entries(connectors)) parts.push(`${name} ${value?.state ?? value}`);
       if (parts.length) detail.push(parts.join('  '));
+    } else if (['online', 'errored', 'waiting restart', 'launching'].includes(status)) {
+      // Not serving: what the lock says, why the last start failed, and the
+      // log that has the rest. pm2 shows an instance that keeps failing as
+      // "waiting restart" for most of each backoff.
+      const dataDir = instanceDataDir(deployment, app);
+      if (dataDir) {
+        const lockPath = path.join(dataDir, 'daemon.lock');
+        detail.push(lockLine(lockPath, inspect(lockPath)));
+        const failure = lastStartFailure(dataDir);
+        if (failure) detail.push(failure);
+      }
+      if (env.pm_err_log_path) detail.push(t(`日志 ${env.pm_err_log_path}`, `log ${env.pm_err_log_path}`));
     }
-    if (row.socket) {
-      detail.push(t(`socket ${row.socket.path}${row.socket.ino ? `（inode ${row.socket.ino}）` : '（没有 socket 文件）'}`
-        + `${row.servedBy?.pid ? `，由 pid ${row.servedBy.pid} 应答` : ''}`,
-      `socket ${row.socket.path}${row.socket.ino ? ` (inode ${row.socket.ino})` : ' (no socket file)'}`
-        + `${row.servedBy?.pid ? `, answered by pid ${row.servedBy.pid}` : ''}`));
-    }
-    if (status === 'online' && row.readiness === false) {
-      detail.push(...notServingLines(row, row.dataDir));
-      if (row.probeError) detail.push(t(`探测 ${row.probeError}`, `probe ${row.probeError}`));
-    } else if (status === 'errored' || status === 'waiting restart' || status === 'launching') {
-      // pm2 shows an instance that keeps failing as "waiting restart" for most
-      // of each backoff, and as "errored" only once the restarts run out.
-      detail.push(...notServingLines(row, row.dataDir));
-    }
-    for (const text of detail) context.stdout.write(`${' '.repeat(width + 2)}${s.gray(text)}\n`);
-    if (consents.has(app)) context.stdout.write(`${' '.repeat(width + 2)}${s.gray(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`))}\n`);
+    if (consents.has(app)) detail.push(t(`隐私授权：${consents.get(app)}`, `privacy consent: ${consents.get(app)}`));
+    for (const line of detail) context.stdout.write(`  ${' '.repeat(width)}  ${s.gray(line)}\n`);
   }
   const notice = ignoredFieldsNotice(deployment?.ignoredFields, deployment?.manifestPath);
   if (notice) context.stdout.write(`${s.yellow('⚠')} ${notice}\n`);
   return 0;
 }
 
-// `ovsa lock [instance] [--check|--break]`: what the lock says, and the one
-// deliberate way to remove it. Replacing `rm -f daemon.lock` with this puts the
-// reason in front of whoever ran it instead of in a log they will not read.
+// `ovsa lock [instance] [--break]`: what the instance lock says, and the one
+// deliberate way to remove it, with the reason in front of whoever runs it.
 export async function lockCommand(target, options = {}) {
   const context = defaults(options);
   const deployment = loadInstances(context.env);
-  if (!deployment) throw new Error(t('还没有任何实例：先运行 ovsa setup', 'No instance yet: run ovsa setup first'));
   const apps = appsFor(target, loadTargets(context.env)).filter((spec) => spec.app !== CONSOLE_APP);
   if (apps.length !== 1) throw new Error(t('ovsa lock 需要指定一个实例', 'ovsa lock needs one instance'));
-  const [spec] = apps;
-  const dataDir = instanceDataDir(deployment, spec.app);
-  if (!dataDir) throw new Error(t(`配置里找不到 ${spec.app}`, `${spec.app} is not in the manifest`));
+  const dataDir = instanceDataDir(deployment, apps[0].app);
+  if (!dataDir) throw new Error(t(`配置里找不到 ${apps[0].app}`, `${apps[0].app} is not in the manifest`));
   const lockPath = path.join(dataDir, 'daemon.lock');
-  const decision = options.break ? InstanceLock.breakStale(lockPath) : inspect(lockPath);
-  const reason = LOCK_REASON()[decision.reason] ?? decision.reason;
-  const s = styler(context.stdout, context.env);
-  if (options.json) {
-    context.stdout.write(`${JSON.stringify({ ...decision, path: lockPath }, null, 2)}\n`);
-    return 0;
-  }
-  context.stdout.write(`${lockPath}\n`);
-  const verdict = decision.state === 'stale'
-    ? t(`过期：${reason}`, `stale: ${reason}`)
-    : decision.state === 'live'
-      ? t(`有人持有：${reason}`, `held: ${reason}`)
-      : decision.state === 'free'
-        ? t('没有锁：实例没在运行', 'free: no instance is running')
-        : t(`判断不了：${reason}`, `undecided: ${reason}`);
-  context.stdout.write(`  ${verdict}\n`);
-  if (decision.record) {
-    context.stdout.write(`  ${t('记录', 'record')}  pid ${decision.record.pid ?? '-'}  ${decision.record.startedAt ?? '-'}  ${decision.record.entry ?? ''}\n`);
-  }
-  if (options.break && decision.state !== 'free') {
-    context.stdout.write(`  ${s.yellow(t('已回收，可以把原因写在 issue 里', 'removed; the reason above is what to quote'))}\n`);
-  } else if (decision.state === 'stale') {
-    context.stdout.write(`  ${t('可以安全回收：ovsa lock --break', 'safe to remove: ovsa lock --break')}${target ? ` ${target}` : ''}\n`);
-  } else if (decision.state === 'live') {
-    context.stdout.write(`  ${t('确实有实例在跑；真要强行清掉会允许两个实例同时跑，别这么做', 'an instance is really running; forcing this would let two run at once')}\n`);
-  }
-  return decision.state === 'unknown' ? 1 : 0;
+  const verdict = options.break ? InstanceLock.breakStale(lockPath) : inspect(lockPath);
+  context.stdout.write(`${lockLine(lockPath, verdict)}\n`);
+  if (verdict.record) context.stdout.write(`  pid ${verdict.record.pid}  ${verdict.record.startedAt ?? ''}\n`);
+  const command = ['ovsa lock', target, '--break'].filter(Boolean).join(' ');
+  const next = verdict.state === 'live' ? t('实例在运行，锁不能删', 'an instance holds it; it is not removed')
+    : verdict.state === 'free' ? null
+      : options.break ? t('已删除', 'removed') : t(`可以删除：${command}`, `safe to remove: ${command}`);
+  if (next) context.stdout.write(`  ${next}\n`);
+  return 0;
 }
 
 export function logsCommand(target, options = {}) {
