@@ -1416,17 +1416,6 @@ async def test_cleanup_resumes_past_new_runs_and_retains_pending_recovery(setup)
     assert (await setup.store.get("acme", "alice", compile_name))["last_run_time"] == 300
 
 
-async def test_cleanup_runs_at_most_once_per_interval(setup):
-    setup.lifecycle.delete_expired = AsyncMock(return_value=1)
-    setup.lifecycle._last_cleanup_at = 1000.0
-
-    assert await setup.lifecycle.delete_expired_if_due(now=4599.0, limit=10) == 0
-    setup.lifecycle.delete_expired.assert_not_awaited()
-
-    assert await setup.lifecycle.delete_expired_if_due(now=4600.0, limit=10) == 1
-    setup.lifecycle.delete_expired.assert_awaited_once_with(4600.0, 10)
-
-
 @pytest.mark.parametrize("refreshed", [False, True])
 async def test_cleanup_deletes_expired_snapshots_before_run(setup, monkeypatch, refreshed):
     """Snapshots go before the run record; a run refreshed after selection is left alone."""

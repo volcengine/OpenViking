@@ -125,7 +125,6 @@ CompileName = Annotated[
 ]
 _COMPILE_NAME = TypeAdapter(CompileName)
 HISTORY_RETENTION_SECONDS = 15 * 24 * 3600
-COMPILE_CLEANUP_INTERVAL_SECONDS = 3600
 GIT_RETRIES = 3
 SNAPSHOT_BUSY_SECONDS = 30.0
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -845,7 +844,6 @@ class CompileLifecycle:
         self.keep_success_runs = KEEP_SUCCESS_RUNS
         self._cleanup_scan: Optional[AsyncIterator[tuple[str, str, str, str]]] = None
         self._cleanup_lock = asyncio.Lock()
-        self._last_cleanup_at = 0.0
 
     @property
     def keep_success_runs(self) -> int:
@@ -1048,17 +1046,6 @@ class CompileLifecycle:
                         account_id,
                         task.task_id,
                     )
-
-    async def delete_expired_if_due(self, now: float, limit: int) -> int:
-        """Run Compile cleanup at most once per interval."""
-        if limit <= 0:
-            return 0
-        elapsed = now - self._last_cleanup_at
-        if self._last_cleanup_at and 0 <= elapsed < COMPILE_CLEANUP_INTERVAL_SECONDS:
-            return 0
-        removed = await self.delete_expired(now, limit)
-        self._last_cleanup_at = now
-        return removed
 
     async def delete_expired(self, now: float, limit: int) -> int:
         """Delete expired runs and their snapshots, retaining recent successful baselines."""
