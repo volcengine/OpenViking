@@ -1,6 +1,6 @@
+import { Checkbox, Button, Select } from '@arco-design/web-react';
 import { useId, useMemo, useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
-import { Checkbox, Button, Select, SelectOption } from '#demo-controls';
 
 import { FilePreview } from '@openviking/react/components/file-preview';
 import type { FilePreviewFileTabSlots } from '@openviking/react/components/file-preview';
@@ -90,28 +90,28 @@ export default function FilePreviewFallbacks() {
           {text.format}{' '}
           <Select
             id={`${id}-format`}
-            value={[format]}
-            onChange={([value]) => {
-              if (value !== undefined) setFormat(value);
+            value={format}
+            onChange={(value) => {
+              if (typeof value === 'string') setFormat(value);
             }}
           >
-            <SelectOption value="image">{text.image}</SelectOption>
-            <SelectOption value="video">{text.video}</SelectOption>
-            <SelectOption value="unsupported">{text.other}</SelectOption>
+            <Select.Option value="image">{text.image}</Select.Option>
+            <Select.Option value="video">{text.video}</Select.Option>
+            <Select.Option value="unsupported">{text.other}</Select.Option>
           </Select>
         </label>{' '}
         <label htmlFor={`${id}-state`}>
           {text.state}{' '}
           <Select
             id={`${id}-state`}
-            value={[state]}
-            onChange={([value]) => {
-              if (value !== undefined) setState(value);
+            value={state}
+            onChange={(value) => {
+              if (typeof value === 'string') setState(value);
             }}
           >
-            <SelectOption value="ready">{text.ready}</SelectOption>
-            <SelectOption value="loading">{text.loading}</SelectOption>
-            <SelectOption value="missing">{text.missing}</SelectOption>
+            <Select.Option value="ready">{text.ready}</Select.Option>
+            <Select.Option value="loading">{text.loading}</Select.Option>
+            <Select.Option value="missing">{text.missing}</Select.Option>
           </Select>
         </label>{' '}
         <Checkbox

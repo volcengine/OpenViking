@@ -5,14 +5,19 @@
 from __future__ import annotations
 
 import asyncio
-import os
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
+from urllib.parse import urlparse
 
 import httpx
 from lark_oapi.core.cache import ICache
 
+from openviking.parse.accessors.feishu_auth import (
+    FeishuAppCredentials,
+    get_feishu_tenant_token,
+    resolve_feishu_app_credentials,
+)
 from openviking.parse.accessors.feishu_token import (
     resolve_feishu_tenant_token_cache,
 )
@@ -27,14 +32,6 @@ FEISHU_REFRESH_GRANT_TYPE = "refresh_token"
 FEISHU_REFRESH_SKEW = timedelta(minutes=5)
 FEISHU_OAUTH_TOKEN_URL = "https://accounts.feishu.cn/oauth/v3/token"
 LARK_OAUTH_TOKEN_URL = "https://accounts.larksuite.com/oauth/v3/token"
-
-
-@dataclass(frozen=True)
-class FeishuAppCredentials:
-    app_id: str
-    app_secret: str
-    domain: str
-    request_timeout: float
 
 
 @dataclass(frozen=True)
@@ -61,26 +58,11 @@ def load_feishu_app_credentials(
     config=None,
     app_id: Optional[str] = None,
     app_secret: Optional[str] = None,
+    auth_source: Optional[str] = None,
 ) -> FeishuAppCredentials:
     """Load Feishu app credentials from OpenViking config or environment."""
-    if config is None:
-        raise ValueError("Feishu credentials require explicit account configuration")
-    if app_id is None and app_secret is None:
-        resolved_app_id = (config.app_id or os.getenv("FEISHU_APP_ID", "")).strip()
-        resolved_app_secret = (config.app_secret or os.getenv("FEISHU_APP_SECRET", "")).strip()
-    else:
-        resolved_app_id = app_id.strip() if isinstance(app_id, str) else ""
-        resolved_app_secret = app_secret.strip() if isinstance(app_secret, str) else ""
-    if not resolved_app_id or not resolved_app_secret:
-        raise ValueError(
-            "Feishu credentials not configured. Set FEISHU_APP_ID and "
-            "FEISHU_APP_SECRET environment variables, or configure in ov.conf."
-        )
-    return FeishuAppCredentials(
-        app_id=resolved_app_id,
-        app_secret=resolved_app_secret,
-        domain=(config.domain or "https://open.feishu.cn").strip(),
-        request_timeout=float(config.request_timeout or 30.0),
+    return resolve_feishu_app_credentials(
+        config=config, app_id=app_id, app_secret=app_secret, auth_source=auth_source
     )
 
 
@@ -100,7 +82,9 @@ def create_feishu_auth_state(
     }
     if app_credentials is not None:
         state["app_id"] = app_credentials.app_id
-        if persist_app_secret:
+        if app_credentials.client_assertion_binding:
+            state["app_auth_source"] = "client_assertion"
+        elif persist_app_secret:
             state["app_secret"] = app_credentials.app_secret
     return state
 
@@ -182,9 +166,14 @@ class FeishuOAuthClient:
         config,
         *,
         tenant_token_cache: ICache | None = None,
+        app_id: Optional[str] = None,
+        app_secret: Optional[str] = None,
+        auth_source: Optional[str] = None,
     ) -> "FeishuOAuthClient":
         return cls(
-            load_feishu_app_credentials(config=config),
+            load_feishu_app_credentials(
+                config=config, app_id=app_id, app_secret=app_secret, auth_source=auth_source
+            ),
             tenant_token_cache=tenant_token_cache,
         )
 
@@ -198,7 +187,12 @@ class FeishuOAuthClient:
     ) -> "FeishuOAuthClient":
         try:
             bound = feishu_config_from_auth_state(auth_state, config)
-            credentials = load_feishu_app_credentials(config=bound)
+            if auth_state.get("app_auth_source") == "client_assertion":
+                credentials = load_feishu_app_credentials(
+                    config=bound, app_id=auth_state.get("app_id"), auth_source="client_assertion"
+                )
+            else:
+                credentials = load_feishu_app_credentials(config=bound)
         except ValueError as exc:
             raise FeishuTokenRefreshError(
                 "Feishu app credentials in watch task are invalid.",
@@ -211,31 +205,9 @@ class FeishuOAuthClient:
 
     def _get_tenant_access_token_sync(self) -> str:
         try:
-            from lark_oapi.core.model import Config
-            from lark_oapi.core.token import TokenManager
-        except ImportError as exc:
-            raise FeishuTenantTokenError(
-                "lark-oapi is required to obtain a Feishu tenant token. "
-                "Install it with: pip install lark-oapi>=1.0.0"
-            ) from exc
-
-        config = Config()
-        config.app_id = self._credentials.app_id
-        config.app_secret = self._credentials.app_secret
-        config.domain = self._credentials.domain
-        config.timeout = self._credentials.request_timeout
-        try:
-            with self._tenant_token_cache.sdk_scope(
-                app_id=self._credentials.app_id,
-                app_secret=self._credentials.app_secret,
-                domain=self._credentials.domain,
-            ):
-                token = TokenManager.get_self_tenant_token(config)
+            return get_feishu_tenant_token(self._credentials, self._tenant_token_cache)
         except Exception as exc:
             raise FeishuTenantTokenError("Failed to obtain Feishu tenant token.") from exc
-        if not isinstance(token, str) or not token.strip():
-            raise FeishuTenantTokenError("Feishu tenant token response is empty.")
-        return token.strip()
 
     async def refresh_user_access_token(self, refresh_token: str) -> FeishuRefreshedToken:
         if not isinstance(refresh_token, str) or not refresh_token.strip():
@@ -246,15 +218,42 @@ class FeishuOAuthClient:
         return await asyncio.to_thread(self._refresh_user_access_token_sync, refresh_token.strip())
 
     def _refresh_user_access_token_sync(self, refresh_token: str) -> FeishuRefreshedToken:
+        if self._credentials.client_assertion_binding:
+            try:
+                response = self._get_client().access_token.refresh(refresh_token=refresh_token)
+                if (
+                    not response.access_token
+                    or not response.refresh_token
+                    or int(response.expires_in) <= 0
+                ):
+                    raise ValueError("Incomplete Feishu refresh response")
+                return FeishuRefreshedToken(
+                    response.access_token, response.refresh_token, int(response.expires_in)
+                )
+            except Exception as exc:
+                from lark_oapi.core.exception import AccessTokenException
+
+                permanent = isinstance(exc, AccessTokenException) and _is_permanent_refresh_error(
+                    exc.code, f"{exc.error} {exc.error_description}"
+                )
+                raise FeishuTokenRefreshError(
+                    "Failed to refresh Feishu user token using Client Assertion.",
+                    permanent=permanent,
+                ) from exc
         if refresh_token.count(".") != 2:
             return self._refresh_legacy_user_access_token_sync(refresh_token)
 
         try:
             response = httpx.post(
                 (
-                    LARK_OAUTH_TOKEN_URL
-                    if "larksuite.com" in self._credentials.domain.lower()
-                    else FEISHU_OAUTH_TOKEN_URL
+                    self._credentials.oauth_base_url.rstrip("/") + "/oauth/v3/token"
+                    if self._credentials.oauth_base_url
+                    else (
+                        LARK_OAUTH_TOKEN_URL
+                        if (urlparse(self._credentials.domain).hostname or "").lower()
+                        == "open.larksuite.com"
+                        else FEISHU_OAUTH_TOKEN_URL
+                    )
                 ),
                 data={
                     "grant_type": FEISHU_REFRESH_GRANT_TYPE,
@@ -379,14 +378,23 @@ class FeishuOAuthClient:
                     permanent=True,
                 ) from exc
 
-            self._client = (
+            builder = (
                 lark.Client.builder()
                 .app_id(self._credentials.app_id)
-                .app_secret(self._credentials.app_secret)
                 .domain(self._credentials.domain)
                 .timeout(self._credentials.request_timeout)
-                .build()
             )
+            if self._credentials.client_assertion_binding:
+                builder = builder.client_assertion_provider(
+                    self._credentials.client_assertion_binding.provider
+                )
+                if self._credentials.oauth_base_url:
+                    builder = builder.oauth_base_url(self._credentials.oauth_base_url)
+            else:
+                builder = builder.app_secret(self._credentials.app_secret)
+                if self._credentials.oauth_base_url:
+                    builder = builder.oauth_base_url(self._credentials.oauth_base_url)
+            self._client = builder.build()
         return self._client
 
 

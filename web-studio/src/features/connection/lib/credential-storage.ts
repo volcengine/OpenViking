@@ -15,6 +15,22 @@ const KEY_STORE = 'keys'
 
 class CredentialStorageUnavailable extends Error {}
 class CredentialKeyMissing extends Error {}
+class CredentialStorageConflict extends Error {}
+
+function reportStorageError(error: unknown) {
+  window.dispatchEvent(
+    new CustomEvent('ov-credential-storage-error', {
+      detail:
+        error instanceof CredentialStorageConflict ? 'conflict' : 'unavailable',
+    }),
+  )
+}
+function reportStorageRecovery() {
+  window.dispatchEvent(new Event('ov-credential-storage-saved'))
+}
+
+/** Merges an incoming whole-slot snapshot into the newest stored record. */
+export type SlotMerger = (stored: string | null, incoming: string) => string
 
 function encode(bytes: Uint8Array): string {
   return btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''))
@@ -97,7 +113,6 @@ async function loadBrowserKey(create: boolean): Promise<CryptoKey> {
 export class CredentialStorage {
   private key?: CryptoKey
   private values = new Map<Slot, string>()
-  private persisted = new Map<Slot, string | null>()
   private pending: Promise<void> = Promise.resolve()
   private initialization?: Promise<void>
   private failures = new Map<Slot, unknown>()
@@ -105,7 +120,8 @@ export class CredentialStorage {
   constructor(
     private readonly storage: Pick<Storage, 'getItem' | 'setItem'>,
     private readonly getKey = browserKey,
-    private readonly onError: () => void = () => {},
+    private readonly onError: (error: unknown) => void = () => {},
+    private readonly onRecovery: () => void = () => {},
   ) {}
 
   initialize(): Promise<void> {
@@ -117,33 +133,27 @@ export class CredentialStorage {
     const entries = CREDENTIAL_SLOTS.map(
       (slot) => [slot, this.storage.getItem(slot)] as const,
     )
-    for (const [slot, raw] of entries) this.persisted.set(slot, raw)
     // Never replace a lost key when ciphertext exists: preserve data for recovery.
     this.key = await this.getKey(
       !entries.some(([, raw]) => raw && isEncrypted(raw)),
     )
     const decoded = await Promise.all(
-      entries.map(async ([slot, raw]) => {
-        if (!raw) return [slot, null] as const
-        if (!isEncrypted(raw)) return [slot, raw] as const
-        const envelope = JSON.parse(raw)
-        const bytes = await crypto.subtle.decrypt(
-          {
-            name: 'AES-GCM',
-            iv: decode(envelope.iv),
-            additionalData: new TextEncoder().encode(slot),
-          },
-          this.key!,
-          decode(envelope.ciphertext),
-        )
-        return [slot, new TextDecoder().decode(bytes)] as const
-      }),
+      entries.map(
+        async ([slot, raw]) => [slot, await this.decrypt(slot, raw)] as const,
+      ),
     )
     // Decrypt everything before migrating anything. Corruption must not erase profiles.
     for (const [slot, raw] of decoded)
       if (raw !== null) this.values.set(slot, raw)
     for (const [slot, raw] of entries)
-      if (raw && !isEncrypted(raw)) await this.encryptAndStore(slot, raw)
+      if (raw && !isEncrypted(raw)) {
+        const migrated = await this.encryptAndStore(
+          slot,
+          raw,
+          (stored, incoming) => stored ?? incoming,
+        )
+        this.values.set(slot, migrated)
+      }
   }
 
   read(slot: Slot): string | null {
@@ -151,19 +161,21 @@ export class CredentialStorage {
     return this.values.get(slot) ?? null
   }
 
-  write(slot: Slot, value: string): void {
+  write(slot: Slot, value: string, merge?: SlotMerger): void {
     if (!this.key) throw new Error('Credential storage not initialized')
     this.values.set(slot, value)
     // Serialize writes, including rapid User switches, so old ciphertext cannot win.
     this.pending = this.pending
       .catch(() => {})
       .then(async () => {
-        await this.encryptAndStore(slot, value)
-        this.failures.delete(slot)
+        const saved = await this.encryptAndStore(slot, value, merge)
+        if (this.values.get(slot) === value) this.values.set(slot, saved)
+        const recovered = this.failures.delete(slot)
+        if (recovered && this.failures.size === 0) this.onRecovery()
       })
     void this.pending.catch((error: unknown) => {
       this.failures.set(slot, error)
-      this.onError()
+      this.onError(error)
     })
   }
 
@@ -176,24 +188,54 @@ export class CredentialStorage {
     if (this.failures.size) throw this.failures.values().next().value
   }
 
-  private async encryptAndStore(slot: Slot, value: string) {
-    const iv = crypto.getRandomValues(new Uint8Array(12))
-    const ciphertext = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(slot) },
+  private async decrypt(
+    slot: Slot,
+    raw: string | null,
+  ): Promise<string | null> {
+    if (!raw) return null
+    if (!isEncrypted(raw)) return raw
+    const envelope = JSON.parse(raw)
+    const bytes = await crypto.subtle.decrypt(
+      {
+        name: 'AES-GCM',
+        iv: decode(envelope.iv),
+        additionalData: new TextEncoder().encode(slot),
+      },
       this.key!,
-      new TextEncoder().encode(value),
+      decode(envelope.ciphertext),
     )
-    // Another tab must not silently replace newly saved User credentials with
-    // its older in-memory profile list. Keep the newer record intact.
-    if (this.storage.getItem(slot) !== (this.persisted.get(slot) ?? null))
-      throw new Error('Credentials changed in another tab')
-    const encrypted = JSON.stringify({
-      format: FORMAT,
-      iv: encode(iv),
-      ciphertext: encode(new Uint8Array(ciphertext)),
-    })
-    this.storage.setItem(slot, encrypted)
-    this.persisted.set(slot, encrypted)
+    return new TextDecoder().decode(bytes)
+  }
+
+  private async encryptAndStore(slot: Slot, value: string, merge?: SlotMerger) {
+    const encoder = new TextEncoder()
+    const additionalData = encoder.encode(slot)
+    for (;;) {
+      const raw = merge ? this.storage.getItem(slot) : null
+      const stored = merge ? await this.decrypt(slot, raw) : null
+      const next = merge ? merge(stored, value) : value
+      if (raw && isEncrypted(raw) && stored === next) {
+        if (this.storage.getItem(slot) === raw) return next
+        continue
+      }
+      const iv = crypto.getRandomValues(new Uint8Array(12))
+      const ciphertext = await crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv, additionalData },
+        this.key!,
+        encoder.encode(next),
+      )
+      // Another window may have saved while Web Crypto was running.
+      if (merge && this.storage.getItem(slot) !== raw) continue
+      this.storage.setItem(
+        slot,
+        JSON.stringify({
+          format: FORMAT,
+          iv: encode(iv),
+          ciphertext: encode(new Uint8Array(ciphertext)),
+        }),
+      )
+      return next
+    }
   }
 }
 
@@ -203,7 +245,7 @@ class SessionCredentialStorage {
   read(slot: Slot): string | null {
     return this.values.get(slot) ?? null
   }
-  write(slot: Slot, value: string) {
+  write(slot: Slot, value: string, _merge?: SlotMerger) {
     this.values.set(slot, value)
   }
   async flush() {}
@@ -215,24 +257,27 @@ class PlaintextCredentialStorage extends SessionCredentialStorage {
 
   constructor(
     private readonly disk: Storage,
-    private readonly persisted: Map<Slot, string | null>,
     values: Map<Slot, string>,
   ) {
     super(values)
   }
 
-  override write(slot: Slot, value: string) {
+  override write(slot: Slot, value: string, merge?: SlotMerger) {
     try {
-      // A tab using encrypted storage or newer credentials must win.
-      if (this.disk.getItem(slot) !== this.persisted.get(slot))
-        throw new Error('Credentials changed in another tab')
-      this.disk.setItem(slot, value)
-      this.persisted.set(slot, value)
-      super.write(slot, value)
-      this.failures.delete(slot)
+      const stored = this.disk.getItem(slot)
+      // Never downgrade a slot another window already stored encrypted.
+      if (stored && isEncrypted(stored))
+        throw new CredentialStorageConflict(
+          'Encrypted credentials already stored for this slot',
+        )
+      const next = merge ? merge(stored, value) : value
+      this.disk.setItem(slot, next)
+      super.write(slot, next)
+      const recovered = this.failures.delete(slot)
+      if (recovered && this.failures.size === 0) reportStorageRecovery()
     } catch (error) {
       this.failures.set(slot, error)
-      window.dispatchEvent(new Event('ov-credential-storage-error'))
+      reportStorageError(error)
       throw error
     }
   }
@@ -255,7 +300,7 @@ function unencryptedStorage(): SessionCredentialStorage {
     // legacy records can still restore the current workspace in page memory.
     if (entries.some(([, raw]) => raw && isEncrypted(raw)))
       return new SessionCredentialStorage(values)
-    return new PlaintextCredentialStorage(disk, new Map(entries), values)
+    return new PlaintextCredentialStorage(disk, values)
   } catch {
     return new SessionCredentialStorage()
   }
@@ -275,9 +320,12 @@ export async function initializeCredentialStorage(): Promise<void> {
     typeof crypto.subtle === 'undefined' ||
     typeof indexedDB === 'undefined'
       ? unencryptedStorage()
-      : new CredentialStorage(window.localStorage, browserKey, () => {
-          window.dispatchEvent(new Event('ov-credential-storage-error'))
-        })
+      : new CredentialStorage(
+          window.localStorage,
+          browserKey,
+          reportStorageError,
+          reportStorageRecovery,
+        )
   try {
     await storage.initialize()
   } catch (error) {
@@ -291,8 +339,12 @@ export async function initializeCredentialStorage(): Promise<void> {
 export function readCredentialStorage(slot: Slot): string | null {
   return storage!.read(slot)
 }
-export function writeCredentialStorage(slot: Slot, value: string): void {
-  storage!.write(slot, value)
+export function writeCredentialStorage(
+  slot: Slot,
+  value: string,
+  merge?: SlotMerger,
+): void {
+  storage!.write(slot, value, merge)
 }
 export function flushCredentialStorage(): Promise<void> {
   return storage!.flush()

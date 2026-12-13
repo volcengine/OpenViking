@@ -14,7 +14,7 @@ const upstreams = {
     confirm: '去确认',
     dismiss: '关闭',
     repeat:
-      '再次导入会按 OpenViking 的配置更新地址和凭证，不会重复创建；你改过的启用状态、优先级和模型设置会保留。',
+      '再次导入会按 OpenViking 的配置更新地址和凭证，不会重复创建；你改过的启用状态、位置和模型设置会保留。',
     reasons: {
       invalid_configuration: '模型配置无效，请检查服务端配置后重新导入。',
       openai_codex:
@@ -48,13 +48,13 @@ const upstreams = {
     provider: '服务商',
     models: '模型',
     credentials: '凭证',
-    priority: '优先级',
     usedBy: '使用情况',
     enabled: '启用',
     actions: '操作',
   },
   models: {
     any: '不限模型',
+    shadow: '可能接走下方上游的请求',
     more: '+{{count}}',
     aliases_one: '{{count}} 个别名',
     aliases_other: '{{count}} 个别名',
@@ -73,6 +73,27 @@ const upstreams = {
   toggle: {
     enable: '启用 {{name}}',
     disable: '停用 {{name}}',
+  },
+  order: {
+    description:
+      '网关选用列表里第一个匹配的上游。顺序只在同协议的上游之间起作用，也只影响新对话；进行中的对话留在原上游。其他路径（如 embeddings）发给整个列表里第一个启用、拼接接口路径且提供该模型的上游。',
+    handle: '调整 {{name}} 的位置',
+    moveUp: '上移',
+    moveDown: '下移',
+  },
+  fetchModels: {
+    action: '拉取模型',
+    unsaved: '请先保存上游，再拉取模型。',
+    exactEndpoint: '完整请求地址没有模型列表，请手动填写模型名。',
+    savedOnly: '使用已保存的设置。要使用改动后的设置，请先保存。',
+    title: '“{{name}}”的模型',
+    description: '勾选要添加的模型。已有内容会保留，保存上游后才会生效。',
+    loading: '正在拉取模型…',
+    add: '添加所选模型',
+    empty: '服务商没有返回模型，现有列表未变。',
+    unavailable: '该上游不提供模型列表，请手动填写。',
+    invalidResponse: '服务商没有返回有效的模型列表。',
+    truncated: '这里只显示部分模型，其他模型名可手动填写。',
   },
   test: {
     action: '测试',
@@ -97,7 +118,7 @@ const upstreams = {
         '地址可达，但服务商不提供模型列表，API Key 尚未验证；仍可继续测试模型。',
       ok: '所选模型已成功生成回复。',
       auth: '服务商拒绝了 API Key 或某个请求头。',
-      rateLimited: '服务商限制了请求频率，本次模型生成没有完成。',
+      rateLimited: '服务商限制了请求频率，请稍后重试。',
       requestRejected:
         '服务商拒绝了生成请求（HTTP {{status}}）。请检查模型名、协议和完整请求地址。',
       invalidResponse: '服务商返回成功状态，但响应不符合所选模型协议。',
@@ -143,7 +164,7 @@ const upstreams = {
     newTitle: '新建上游',
     newDescription:
       '接入一个模型服务商的接口。签发网关密钥时，再选择每个密钥可以使用哪些上游。',
-    editDescription: '保存后立即生效。优先级只影响之后新开始的对话。',
+    editDescription: '保存后立即生效。位置只影响之后新开始的对话。',
     notFound: {
       title: '这个上游已不存在',
       description: '它可能已被删除。请返回列表查看现有的上游。',
@@ -171,6 +192,25 @@ const upstreams = {
     },
   },
   form: {
+    prices: {
+      label: '价格（可选）',
+      description:
+        '每百万 token 的单价。输入价和输出价必填；缓存价格留空时使用输入价。估算使用当前价格，也适用于旧请求。仅对 API Key 调用计价。',
+      model: '计价模型名',
+      input: '输入单价',
+      output: '输出单价',
+      cache_read: '缓存读取单价',
+      cache_write: '缓存写入单价',
+      inputDefault: '使用输入单价',
+      add: '添加模型价格',
+      remove: '删除模型价格',
+      codingPlan: 'Coding Plan 和订阅调用不计算费用，仅显示 token 用量。',
+    },
+    currency: {
+      label: '币种标签',
+      description:
+        '例如 USD 或 CNY，最多 16 个字符。各币种分别展示，不进行换算。',
+    },
     name: {
       label: '名称',
       placeholder: '例如：OpenAI 生产环境',
@@ -284,14 +324,15 @@ const upstreams = {
       tokens: 'Token 数',
       add: '添加窗口',
     },
-    priority: {
-      label: '优先级',
-      description: '多个上游提供同一模型时，新对话使用优先级最高的上游。',
-    },
     enabled: {
       label: '启用',
       description:
         '停用的上游不再接收请求。正在使用它的对话会转到其他提供该模型的上游，前提是客户端的密钥允许使用。',
+    },
+    failover: {
+      label: '失败时改用下一个上游',
+      description:
+        '在开始回复前，连接失败、HTTP 429、5xx、402，或因账号欠费、订阅失效导致的 403 会转移到下一个匹配的上游。超时不转移。目标上游必须存有密钥；透传鉴权的上游不能作为转移目标。',
     },
     gatewayTools: {
       label: '允许 OpenViking 工具',

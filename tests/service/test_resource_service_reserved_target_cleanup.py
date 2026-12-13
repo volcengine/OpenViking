@@ -99,7 +99,7 @@ async def test_explicit_target_plan_tracks_reservation_ownership(
     lock = {"lease_ref": "lock-1"}
     viking_fs = SimpleNamespace(
         exists=AsyncMock(return_value=target_preexisting),
-        stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         _ensure_access=AsyncMock(),
         _get_vector_store=lambda: None,
         _uri_to_path=lambda uri, ctx: f"/agfs/{uri}",
@@ -145,7 +145,7 @@ async def test_explicit_directory_target_rejects_existing_file():
     )
     viking_fs = SimpleNamespace(
         exists=AsyncMock(return_value=True),
-        stat=AsyncMock(return_value={"isDir": False}),
+        stat_raw=AsyncMock(return_value={"isDir": False}),
         _ensure_access=AsyncMock(),
         _get_vector_store=lambda: None,
         _uri_to_path=lambda uri, ctx: f"/agfs/{uri}",
@@ -177,10 +177,9 @@ async def test_explicit_directory_target_rejects_existing_file():
             to_is_directory=True,
         )
 
-    viking_fs.stat.assert_awaited_once_with(
+    viking_fs.stat_raw.assert_awaited_once_with(
         "viking://resources/report.md",
         ctx=ctx,
-        skip_count=True,
     )
     async_agfs.pathlock_acquire_tree.assert_not_awaited()
     async_agfs.pathlock_release.assert_not_awaited()

@@ -248,7 +248,10 @@ def create_app(
         app.state.server_runtime = runtime
         try:
             await runtime.start(bot_gateway_token)
-            yield
+            from openviking.server.startup_gc import startup_gc_freeze
+
+            with startup_gc_freeze(config.gc_freeze_on_startup):
+                yield
         finally:
             await runtime.close()
 

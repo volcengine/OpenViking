@@ -90,6 +90,12 @@ class S3Config(BaseModel):
         "during uploads. Disabled by default for backward compatibility.",
     )
 
+    cache_enabled: bool = Field(
+        default=True,
+        description="Enable the native S3 directory and stat caches. Disable when independent "
+        "processes share a writable S3 namespace and require immediate visibility.",
+    )
+
     def validate_config(self):
         """Validate S3 configuration completeness"""
         missing = []
@@ -241,7 +247,7 @@ class RedisCacheConfig(BaseModel):
     pool_size: int = Field(default=32, description="Redis command concurrency")
     connect_timeout_ms: int = Field(default=10000, description="Redis connect timeout")
     command_timeout_ms: int = Field(
-        default=0, description="Redis command timeout; 0 disables command timeout"
+        default=5000, gt=0, description="Redis command timeout in milliseconds"
     )
     default_ttl_seconds: int = Field(default=300, description="Redis default cache TTL")
     tls_insecure_skip_verify: bool = Field(
@@ -289,8 +295,6 @@ class RedisCacheConfig(BaseModel):
             raise ValueError("redis pool_size must be > 0")
         if self.connect_timeout_ms <= 0:
             raise ValueError("redis connect_timeout_ms must be > 0")
-        if self.command_timeout_ms < 0:
-            raise ValueError("redis command_timeout_ms must be >= 0")
         if self.default_ttl_seconds < 0:
             raise ValueError("redis default_ttl_seconds must be >= 0")
         if len(schemes) != 1:
@@ -456,7 +460,12 @@ class AGFSConfig(BaseModel):
     )
 
     backend: str = Field(
-        default="local", description="RAGFS storage backend: 'local' | 's3' | 'memory'"
+        default="local",
+        description=(
+            "RAGFS storage backend: 'local' | 'local_to_nas' | 's3' | 'memory'. "
+            "'local_to_nas' mounts the same local directory as 'local' but enables "
+            "parallel directory grep for NAS-backed volumes."
+        ),
     )
 
     timeout: int = Field(default=10, description="RAGFS request timeout (seconds)")
@@ -540,12 +549,13 @@ class AGFSConfig(BaseModel):
                     extra={"degraded": True},
                 )
 
-        if self.backend not in ["local", "s3", "memory"]:
+        if self.backend not in ["local", "local_to_nas", "s3", "memory"]:
             raise ValueError(
-                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', 's3', 'memory'"
+                f"Invalid RAGFS backend: '{self.backend}'. Must be one of: 'local', "
+                "'local_to_nas', 's3', 'memory'"
             )
 
-        if self.backend == "local":
+        if self.backend in ("local", "local_to_nas"):
             pass
 
         elif self.backend == "s3":

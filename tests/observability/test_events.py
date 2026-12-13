@@ -96,19 +96,19 @@ def test_metric_datasource_publishes_to_shared_bus_without_metrics_init():
 
 
 @pytest.mark.parametrize(
-    ("event_name", "explicit_source", "task_type", "error_code", "expected_source"),
+    ("event_name", "explicit_source", "task_type", "error_code", "expected_source", "purpose"),
     [
-        ("embedding.call", "semantic_search", None, "OK", "semantic_search"),
-        ("embedding.call", "skill_search", None, "timeout", "skill_search"),
-        ("vlm.call", None, "session_commit", "timeout", "session_commit"),
-        ("vlm.call", None, "admin_reindex", "OK", "reindex"),
-        ("embedding.call", None, None, "OK", "unknown"),
-        ("vlm.call", None, None, "timeout", "unknown"),
-        ("understanding_call", "document", None, "OK", None),
+        ("embedding.call", "semantic_search", None, "OK", "semantic_search", "search_query"),
+        ("embedding.call", "skill_search", None, "timeout", "skill_search", "search_query"),
+        ("vlm.call", None, "session_commit", "timeout", "session_commit", "memory_extract"),
+        ("vlm.call", None, "admin_reindex", "OK", "reindex", "unknown"),
+        ("embedding.call", None, None, "OK", "unknown", "unknown"),
+        ("vlm.call", None, None, "timeout", "unknown", "unknown"),
+        ("understanding_call", "document", None, "OK", "document", "unknown"),
     ],
 )
 def test_dashboard_export_enriches_its_copy_only(
-    event_name, explicit_source, task_type, error_code, expected_source
+    event_name, explicit_source, task_type, error_code, expected_source, purpose
 ):
     bus = ObservabilityEventBus()
     exported, original = [], []
@@ -122,6 +122,8 @@ def test_dashboard_export_enriches_its_copy_only(
         bus.publish(ObservabilityEvent(event_name=event_name, payload=raw_payload))
 
     assert exported[0]["source_type"] == expected_source
+    assert exported[0]["usage_purpose"] == purpose
+    assert exported[0]["call_count"] == 1
     assert exported[0]["error_code"] == error_code
     assert original[0].payload["source_type"] is None
 

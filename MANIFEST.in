@@ -12,6 +12,8 @@ include Cargo.lock
 recursive-include scripts/build_support *.py
 graft crates/ragfs
 graft crates/ragfs-python
+graft crates/ov_svr
+graft crates/ov_svr-python
 recursive-include openviking *.yaml
 recursive-include openviking/server/account_stores/sql *.sql
 recursive-include openviking/scheduling/expiry *.lua

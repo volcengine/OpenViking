@@ -8,10 +8,11 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import type { ComponentType } from 'react'
+import type * as ReactI18next from 'react-i18next'
+import type * as TanStackRouter from '@tanstack/react-router'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-import { Route } from '#/routes/home/route'
+import { HomePage } from '#/features/workbench/home/page'
 
 const state = vi.hoisted(() => ({
   role: 'user',
@@ -37,8 +38,15 @@ vi.mock('#/features/workbench/home/lib/api', () => ({
   fetchConsoleTokenSeries: state.tokens,
   fetchConsoleContextCommits: state.commits,
 }))
-vi.mock('react-i18next', () => ({
+vi.mock('react-i18next', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReactI18next>()),
   useTranslation: () => ({ t: (key: string) => key }),
+}))
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof TanStackRouter>()),
+  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
+    <a href={to}>{children}</a>
+  ),
 }))
 beforeEach(() => {
   state.role = 'user'
@@ -60,13 +68,9 @@ async function renderHome() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  const Home = Route.options.component as ComponentType & {
-    preload?: () => Promise<unknown>
-  }
-  await Home.preload?.()
   const view = render(
     <QueryClientProvider client={client}>
-      <Home />
+      <HomePage />
     </QueryClientProvider>,
   )
   return () => {
@@ -75,22 +79,36 @@ async function renderHome() {
   }
 }
 
-it.each(['unknown', 'disabled'])(
-  'shows unavailable values for %s data',
-  async (reason) => {
-    if (reason === 'unknown') state.role = 'unknown'
-    else state.summary.mockResolvedValue({ enabled: false })
-    const close = await renderHome()
-    try {
-      await waitFor(() => expect(screen.getAllByText('—')).toHaveLength(3), {
-        timeout: 2000,
-      })
-      if (reason === 'unknown') expect(state.summary).not.toHaveBeenCalled()
-    } finally {
-      close()
-    }
-  },
-)
+function metricPanels() {
+  return [
+    'contextData.title',
+    'todayTokens.title',
+    'todayRetrievals.title',
+  ].map((title) =>
+    within(screen.getByRole('heading', { name: title }).closest('section')!),
+  )
+}
+
+it('shows an access hint without requesting metrics for an unknown identity', async () => {
+  state.role = 'unknown'
+  const close = await renderHome()
+  try {
+    expect(screen.getByText('personalUsageAccessRequired')).toBeTruthy()
+    expect(state.summary).not.toHaveBeenCalled()
+  } finally {
+    close()
+  }
+})
+
+it('shows unavailable values when metrics are disabled', async () => {
+  state.summary.mockResolvedValue({ enabled: false })
+  const close = await renderHome()
+  try {
+    await waitFor(() => expect(screen.getAllByText('—')).toHaveLength(3))
+  } finally {
+    close()
+  }
+})
 
 it('renders successful zero measurements after the response completes', async () => {
   const zero = {
@@ -108,23 +126,15 @@ it('renders successful zero measurements after the response completes', async ()
   const close = await renderHome()
   try {
     await waitFor(() => expect(state.summary).toHaveBeenCalled())
-    expect(screen.queryAllByText('0')).toHaveLength(0)
+    for (const panel of metricPanels())
+      expect(panel.queryByText('0')).toBeNull()
     await act(async () => {
       complete(zero)
     })
     await screen.findByText('contextData.files')
-    for (const title of [
-      'contextData.title',
-      'todayTokens.title',
-      'todayRetrievals.title',
-    ]) {
-      const panel = screen
-        .getByRole('heading', { name: title })
-        .closest('section')!
-      expect(
-        within(panel).getByText('0', { selector: '.text-4xl span' }),
-      ).toBeTruthy()
-      expect(within(panel).queryByText('—')).toBeNull()
+    for (const panel of metricPanels()) {
+      expect(panel.getByText('0', { selector: '.text-4xl span' })).toBeTruthy()
+      expect(panel.queryByText('—')).toBeNull()
     }
   } finally {
     close()
@@ -156,7 +166,8 @@ it.each(['loading', 'error'])(
       await waitFor(() => expect(state.summary).toHaveBeenCalled())
       if (stateName === 'error') await screen.findAllByText('requestFailed')
       expect(screen.queryByText('contextData.files')).toBeNull()
-      expect(screen.queryAllByText('0')).toHaveLength(0)
+      for (const panel of metricPanels())
+        expect(panel.queryByText('0')).toBeNull()
     } finally {
       close()
     }

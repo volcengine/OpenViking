@@ -23,6 +23,7 @@ export interface VikingBotConfirmationProps extends Pick<
   | 'submitting'
   | 'error'
   | 'slots'
+  | 'onCancel'
 > {
   rows: readonly VikingBotConfirmationRow[];
   title?: ReactNode;

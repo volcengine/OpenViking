@@ -1,11 +1,7 @@
-import type { CSSProperties, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
-import {
-  FolderIcon,
-  getFileTypeColor,
-  getFileTypeIcon,
-  resolveFileTypeIconKey,
-} from '../../icons/index.js';
+import { FolderIcon } from '../../icons/index.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 
 /**
  * 文件行的类型图标。同一份图标集里每个键都登记了浅色与暗色两套色值，交给
@@ -21,22 +17,10 @@ import {
  * has no business drawing its own.
  */
 export function fileTypeIcon(name: string): ReactNode {
-  const Icon = getFileTypeIcon(name);
-  const key = resolveFileTypeIconKey(name);
-  return (
-    <Icon
-      className="ov-file-tree__file-type-icon"
-      style={
-        {
-          '--ov-file-tree-icon-light': getFileTypeColor(key, 'light'),
-          '--ov-file-tree-icon-dark': getFileTypeColor(key, 'dark'),
-        } as CSSProperties
-      }
-    />
-  );
+  return renderFileTypeIcon(name);
 }
 
 /** 目录的图标，与树上的文件夹图标同源。The directory icon, the tree's folder icon. */
 export function directoryIcon(): ReactNode {
-  return <FolderIcon className="ov-file-tree__file-type-icon" />;
+  return <FolderIcon className="ov-ui-file-type-icon" />;
 }

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { markWikiBodyEnd } from '@openviking/react/modules/file-browser/wiki-metadata';
 import { metadataFixture } from './helpers/content-metadata-fixture.mjs';
 
 const root = 'viking://user/alice';
@@ -13,15 +14,34 @@ async function assertProjection(uri, content, expected = content) {
   try {
     assert.equal(f.tab.source.content, expected);
     assert.equal(await f.tab.editing.loadContent(), expected);
-    await f.tab.editing.save(expected);
-    assert.equal(
-      f.fetch.calls.find((call) => call.body).body.content,
-      expected,
-    );
+    const edited = `${expected}\nReviewed.\n`;
+    await f.tab.editing.save(edited);
+    const saved =
+      uri.includes('/handbook/') && expected !== content
+        ? markWikiBodyEnd(edited)
+        : edited;
+    assert.equal(f.fetch.calls.find((call) => call.body).body.content, saved);
   } finally {
     await f.view.unmount();
   }
 }
+
+test('an example inside a Wiki list stays in the saved body', async () => {
+  const uri = `${root}/resources/handbook/examples.md`;
+  const body =
+    '# Example\n\n- Marker sample:\n\n  <!-- CONFLICTS_CONTENT\n  {}\n  -->\n\n';
+  await assertProjection(uri, body + '<!-- CONFLICTS_CONTENT\n{}\n-->', body);
+});
+
+test('a top-level trailer after HTML or on a heading line is removed before editing', async () => {
+  const uri = `${root}/resources/handbook/examples.md`;
+  for (const body of ['<div>Policy</div>\n', '# Policy ']) {
+    await assertProjection(uri, body + '<!-- CONFLICTS_CONTENT {} -->', body);
+  }
+  const trailer = '<!-- CONFLICTS_CONTENT\n{}\n-->';
+  await assertProjection(uri, '# Policy ' + trailer, '# Policy ');
+  await assertProjection(uri, '# Policy \\' + trailer);
+});
 
 for (const [uri, marker] of contexts) {
   for (const indent of ['    ', '\t', '  \t']) {

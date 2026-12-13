@@ -21,6 +21,8 @@ from openviking_cli.utils.uri import VikingURI
 
 OVPACK_FORMAT_VERSION = 3
 OVPACK_KIND = "openviking.ovpack"
+OVPACK_BUNDLE_KIND = "openviking.ovpack.bundle"
+OVPACK_PART_KIND = "openviking.ovpack.part"
 OVPACK_INTERNAL_DIR = "_ovpack"
 OVPACK_FILES_DIR = "files"
 OVPACK_MANIFEST_FILENAME = "manifest.json"
@@ -33,6 +35,10 @@ OVPACK_ON_CONFLICT_VALUES = frozenset({"fail", "overwrite", "skip"})
 OVPACK_VECTOR_MODE_VALUES = frozenset({"auto", "recompute", "require"})
 OVPACK_BACKUP_NAME = "openviking-backup"
 OVPACK_BACKUP_TYPE = "backup"
+OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES = 256 * 1024 * 1024
+OVPACK_DEFAULT_PART_SIZE_BYTES = 256 * 1024 * 1024
+OVPACK_TREE_LEVEL_LIMIT = 3
+OVPACK_IO_CHUNK_SIZE = 1024 * 1024
 
 _UNSAFE_PATH_RE = re.compile(r"(^|[\\/])\.\.($|[\\/])")
 _DRIVE_RE = re.compile(r"^[A-Za-z]:")
@@ -54,6 +60,37 @@ def leaf_name(uri_or_path: str) -> str:
 
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: str | os.PathLike[str], chunk_size: int = OVPACK_IO_CHUNK_SIZE) -> tuple[int, str]:
+    """Stream a file from disk and return ``(byte_size, sha256_hex)``."""
+    hasher = hashlib.sha256()
+    total = 0
+    with open(path, "rb") as f:
+        while chunk := f.read(chunk_size):
+            total += len(chunk)
+            hasher.update(chunk)
+    return total, hasher.hexdigest()
+
+
+def part_filename(part_index: int) -> str:
+    if isinstance(part_index, bool) or not isinstance(part_index, int) or part_index < 1:
+        raise InvalidArgumentError(
+            f"Invalid ovpack part_index: {part_index!r}",
+            details={"part_index": part_index},
+        )
+    return f"part-{part_index:04d}.ovpack"
+
+
+def normalize_max_part_size(max_part_size: Optional[int]) -> Optional[int]:
+    if max_part_size is None:
+        return None
+    if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        raise InvalidArgumentError(
+            "max_part_size must be a positive integer",
+            details={"max_part_size": max_part_size},
+        )
+    return max_part_size
 
 
 def is_manifest_zip_path(zip_path: str, base_name: str) -> bool:

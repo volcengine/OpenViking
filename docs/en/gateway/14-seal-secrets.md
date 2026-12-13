@@ -141,7 +141,7 @@ The request log counts, for each request:
 | `seal_cache_hits` | Cache hits |
 | `seal_ms` | Time spent sealing, in milliseconds |
 
-The log never records a value or a reference.
+The log never records a value or a reference. Studio shows these counts on the request's row in the **Requests** tab and in its expanded details.
 
 ## How the gateway talks to OpenViking {#requirements}
 

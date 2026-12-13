@@ -1,6 +1,7 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import shutil
 import socket
 import subprocess
@@ -8,10 +9,16 @@ import time
 
 import pytest
 
-from openviking.scheduling.expiry.api import ExpiryRegistration, ItemIdentity
+from openviking.scheduling.expiry.api import SNAPSHOT_GC_ITEM_TYPE, ExpiryRegistration, ItemIdentity
 from openviking.scheduling.expiry.cache_runtime_store import CacheRuntimeExpiryStore
 from openviking.scheduling.expiry.config import ExpiryConfig
-from openviking.scheduling.expiry.keys import HASH_NAME, HASH_SEED, IDENTITY_ENCODING, ExpiryKeys
+from openviking.scheduling.expiry.keys import (
+    HASH_NAME,
+    HASH_SEED,
+    IDENTITY_ENCODING,
+    ExpiryKeys,
+    encode_item_id,
+)
 from openviking.scheduling.expiry.metrics import ExpiryMetrics
 from openviking.scheduling.expiry.models import (
     BucketRef,
@@ -125,7 +132,17 @@ def redis_url(tmp_path):
         reserved.bind(("127.0.0.1", 0))
         port = reserved.getsockname()[1]
     process = subprocess.Popen(
-        ["redis-server", "--port", str(port), "--save", "", "--appendonly", "no"],
+        [
+            "redis-server",
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--save",
+            "",
+            "--appendonly",
+            "no",
+        ],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
@@ -160,6 +177,7 @@ async def test_store_registers_scripts_and_keeps_runtime_open():
     assert runtime.pings == 1
     assert set(runtime.registered) == {
         "expiry.v1.ensure_metadata",
+        "expiry.v1.snapshot_gc",
         "expiry.v1.upsert_resource",
         "expiry.v1.publish_minute",
         "expiry.v1.cleanup_source_page",
@@ -288,9 +306,8 @@ async def test_store_uses_runtime_for_namespace_paging_and_owner_lease():
     ]
 
 
-@pytest.mark.integration
-async def test_store_runs_expiry_flow_through_native_cache_runtime(tmp_path, redis_url):
-    client = create_agfs_client(
+def _native_redis_client(tmp_path, redis_url):
+    return create_agfs_client(
         RagfsBindingConfig(
             agfs=AGFSConfig(path=str(tmp_path), backend="memory"),
             cache=CacheConfig(
@@ -308,6 +325,11 @@ async def test_store_runs_expiry_flow_through_native_cache_runtime(tmp_path, red
             required_cache_instances={"Expiry": "expiry"},
         )
     )
+
+
+@pytest.mark.integration
+async def test_store_runs_expiry_flow_through_native_cache_runtime(tmp_path, redis_url):
+    client = _native_redis_client(tmp_path, redis_url)
     store = CacheRuntimeExpiryStore(
         client.cache_runtime("expiry"),
         ExpiryKeys("test"),
@@ -374,3 +396,56 @@ async def test_store_runs_expiry_flow_through_native_cache_runtime(tmp_path, red
     finally:
         await store.close()
         client.close()
+
+
+@pytest.mark.integration
+async def test_snapshot_gc_coalesces_reports_across_native_stores(tmp_path, redis_url):
+    clients = [_native_redis_client(tmp_path, redis_url) for _ in range(2)]
+    keys = ExpiryKeys("test")
+    producer, consumer = [
+        CacheRuntimeExpiryStore(
+            client.cache_runtime("expiry"), keys, _InlineExecutor(), ExpiryMetrics()
+        )
+        for client in clients
+    ]
+    identity = ItemIdentity(SNAPSHOT_GC_ITEM_TYPE, "account", "system", "gc")
+    item = encode_item_id(identity)
+    state = keys.snapshot_gc(0, item)
+    source = keys.source(0)
+    # Redis Cluster hashes the entire untagged source and the tagged substring of state.
+    assert "{" not in source and state.split("{", 1)[1].split("}", 1)[0] == source
+    cache = clients[0].cache_runtime("expiry")
+
+    async def report(store, due):
+        result = await store.upsert_resource(0, item, ExpiryRegistration(identity, due, 3600))
+        return result.accepted_due_at_ms
+
+    try:
+        await producer.open()
+        await consumer.open()
+        now = await consumer.read_time_ms()
+        earliest = now + 60_000
+        latest = now + 120_000
+        assert await report(producer, earliest + 1) == earliest + 1
+        assert await report(consumer, earliest) == earliest
+        await asyncio.gather(
+            report(producer, earliest + 5),
+            report(consumer, latest),
+            report(producer, earliest + 10),
+        )
+        assert await cache.zrangebyscore(source, 0, latest, 10) == [(item, earliest)]
+        assert await consumer.snapshot_gc(0, item, "begin") == 0
+
+        await report(consumer, 0)
+        await asyncio.sleep(0.005)
+        started = await consumer.snapshot_gc(0, item, "begin")
+        assert started > 0
+        later = latest + 100
+        await report(producer, later)
+        next_due = await consumer.snapshot_gc(0, item, "complete", started)
+        assert next_due >= started + 3_600_000
+        assert await cache.zmscore(source, [item]) == [next_due]
+        assert await producer.snapshot_gc(0, item, "begin") == 0
+    finally:
+        for client in clients:
+            client.close()

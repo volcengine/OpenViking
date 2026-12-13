@@ -13,7 +13,7 @@ function runDoctor(home) {
   // Only node on PATH, so no real pi on this machine is asked anything.
   const result = spawnSync(process.execPath, [DOCTOR, "--offline", "--json"], {
     cwd: home,
-    env: { ...env, HOME: home, PATH: dirname(process.execPath), NO_COLOR: "1" },
+    env: { ...env, HOME: home, USERPROFILE: home, PATH: dirname(process.execPath), NO_COLOR: "1" },
     encoding: "utf8",
   });
   assert.ok(result.stdout, result.stderr);

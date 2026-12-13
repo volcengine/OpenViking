@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import InfoIcon from '../../../../icons/svg/file-preview/history-info.svg?react';
 import { historyVersionLabel } from './preview-history-controls.js';
 import RollbackIcon from '../../../../icons/svg/file-preview/rollback.svg?react';
@@ -5,8 +6,9 @@ import { useRef, useState } from 'react';
 import { OV_PATHS } from '../../client/paths.js';
 import { isOvClientError } from '../../client/errors.js';
 import { PreviewMutationError } from './preview-query-state.js';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import { usePreviewMutation } from './use-preview-mutation.js';
 import type {
   PreviewHistoryEntry,
@@ -51,7 +53,7 @@ export function PreviewHistoryRestore({
         </Button>
       ) : null}
       {confirming ? (
-        <Modal
+        <ScopedModal
           open
           title={text.rollbackTitle}
           locale={props.locale}
@@ -118,7 +120,7 @@ export function PreviewHistoryRestore({
               {text.rollbackConfirm}
             </Button>
           </div>
-        </Modal>
+        </ScopedModal>
       ) : null}
     </>
   );

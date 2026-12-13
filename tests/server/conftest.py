@@ -210,10 +210,12 @@ async def app(service: OpenVikingService):
     from openviking.server.auth.plugins import DevAuthPlugin
     from openviking.server.auth.registry import get_registry
     from openviking.server.dependencies import set_service
+    from openviking.server.temp_upload_store import TempUploadStore
 
     config = ServerConfig()
     fastapi_app = create_app(config=config, service=service)
     # ASGITransport doesn't trigger lifespan, so wire up the service manually
+    service.pack_tasks.upload_store = TempUploadStore.build(fastapi_app.state.config)
     set_service(service)
     # Manually initialize auth plugin (lifespan not triggered in ASGI tests)
     registry = get_registry()

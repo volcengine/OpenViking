@@ -60,7 +60,7 @@ def miss_streak(calls):
             or first_upstream(call, "cached_tokens")
             or call.get("window_reset")
             or call.get("compaction_tokens")
-            or call.get("degradation") in PREFIX_RESETS
+            or not PREFIX_RESETS.isdisjoint(call.get("degradations") or [call.get("degradation")])
         ):
             break
         streak.append(call)
@@ -125,7 +125,7 @@ def cache_alerts(requests, now):
     }
 
 
-def overview_summary(logs, now):
+def overview_summary(logs, now, *, sample_limit=10000):
     """Aggregate newest-first request-log records into the management overview."""
     requests = [log for log in logs if log.get("kind") != "capture"]
     groups = {}
@@ -171,5 +171,5 @@ def overview_summary(logs, now):
         # Conversations whose latest attempt to save a finished turn failed.
         "capture_issues": {"failed": sum(1 for value in capture.values() if value == "failed")},
         "cache_alerts": cache_alerts(requests, now),
-        "sample_limit": 10000,
+        "sample_limit": sample_limit,
     }

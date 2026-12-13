@@ -291,3 +291,23 @@ async def test_compaction_without_rules_summarizes_older_work_and_keeps_recent_t
     assert any("Saved earlier progress." in m.get("content", "") for m in result)
     assert len(str(result)) < len(str(messages))
     assert_tool_pairs(result)
+
+
+@pytest.mark.asyncio
+async def test_compaction_omits_result_bodies_from_summary_and_fits_oversized_latest_read(loop):
+    latest = tool_turn("read_file", "latest", "x" * 250_000)
+    messages = [
+        *history_prefix(),
+        {"role": "assistant", "content": "Check the second source."},
+        {"role": "assistant", "content": "Read its introduction."},
+        *latest,
+    ]
+    result = await loop._compact_tool_loop(messages, SESSION)
+
+    transcript = loop.provider.chat.await_args.kwargs["messages"][1]["content"]
+    assert "[tool_call] read_file({})" in transcript and "Earlier source." not in transcript
+    assert result[-2] == latest[0]
+    assert result[-1]["tool_call_id"] == "latest" and "omitted" in result[-1]["content"]
+    assert latest[-1]["content"] == "x" * 250_000
+    assert _compact_msg_chars(result) <= 240_000
+    assert_tool_pairs(result)

@@ -6,9 +6,14 @@ import {
   useConsole,
   useFileBrowser,
 } from './helpers/internal-hooks.mjs';
+import { getI18n, initI18n } from './helpers/internal-i18n.mjs';
 import { mount, ok, recordingFetch } from './helpers/module-dom.mjs';
 
-test('Provider language changes preserve Console records, errors, drafts and active requests', async () => {
+const changeLanguage = (language) =>
+  act(() => getI18n().changeLanguage(language));
+
+test('shared language changes preserve Console records, errors, drafts and active requests under a Provider', async () => {
+  await initI18n('zh');
   let state, complete, signal, pending;
   let calls = 0;
   const fetch = (_url, init) => {
@@ -22,13 +27,13 @@ test('Provider language changes preserve Console records, errors, drafts and act
     state = useConsole({ locale });
     return null;
   }
-  const element = (locale, local) =>
+  const element = (local) =>
     h(
       OpenVikingProvider,
-      { locale, baseURL: 'https://demo.invalid', fetch },
+      { locale: 'en-US', baseURL: 'https://demo.invalid', fetch },
       h(Demo, { locale: local }),
     );
-  const view = await mount(element('zh-CN'));
+  const view = await mount(element());
   try {
     await act(() => state.execute('ov read'));
     assert.match(state.error.message, /缺少参数 uri/);
@@ -37,7 +42,7 @@ test('Provider language changes preserve Console records, errors, drafts and act
       state.setCommand('draft');
       state.setConversationDraft('Host 草稿');
     });
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     assert.match(state.error.message, /Missing uri/);
     assert.equal(state.records[0].id, id);
     assert.equal(state.command, 'draft');
@@ -45,7 +50,7 @@ test('Provider language changes preserve Console records, errors, drafts and act
     await act(() => {
       pending = state.execute('ov health');
     });
-    await view.render(element('zh-CN'));
+    await changeLanguage('zh');
     assert.equal(calls, 1);
     assert.equal(signal.aborted, false);
     assert.equal(state.isExecuting, true);
@@ -54,10 +59,12 @@ test('Provider language changes preserve Console records, errors, drafts and act
       await pending;
     });
     assert.match(state.records[1].content.text, /Server 原文/);
-    await view.render(element('en-US', 'zh-CN'));
+    await view.render(element('en-US'));
     await act(() => state.execute('ov read'));
     assert.match(state.error.message, /缺少参数 uri/);
-    await view.render(element('en-US'));
+    await changeLanguage('en');
+    assert.match(state.error.message, /Missing uri/);
+    await view.render(element('zh-CN'));
     assert.match(state.error.message, /Missing uri/);
     assert.equal(calls, 1);
   } finally {
@@ -65,7 +72,8 @@ test('Provider language changes preserve Console records, errors, drafts and act
   }
 });
 
-test('Provider language changes reformat FileBrowser summaries without refetching', async () => {
+test('shared language changes translate FileBrowser summaries without refetching under a Provider', async () => {
+  await initI18n('zh');
   let state;
   const fetch = recordingFetch(({ path }) => {
     if (path === '/api/v1/fs/ls') return ok([]);
@@ -87,18 +95,18 @@ test('Provider language changes reformat FileBrowser summaries without refetchin
     });
     return null;
   }
-  const element = (locale, local) =>
+  const element = (local) =>
     h(
       OpenVikingProvider,
-      { locale, baseURL: 'https://demo.invalid', fetch },
+      { locale: 'en-US', baseURL: 'https://demo.invalid', fetch },
       h(Demo, { locale: local }),
     );
-  const view = await mount(element('zh-CN'));
+  const view = await mount(element());
   try {
     const count = fetch.calls.length;
     assert.equal(state.previewTabs[0].levels[0].label, 'L0 摘要');
     assert.match(state.previewTabs[0].levels[0].source.content, /摘要加载失败/);
-    await view.render(element('en-US'));
+    await changeLanguage('en');
     assert.equal(state.previewTabs[0].levels[0].label, 'L0 Summary');
     assert.match(
       state.previewTabs[0].levels[0].source.content,
@@ -108,7 +116,9 @@ test('Provider language changes reformat FileBrowser summaries without refetchin
       state.previewTabs[0].levels[1].source.content,
       'Server overview 原文',
     );
-    await view.render(element('en-US', 'zh-CN'));
+    await view.render(element('zh-CN'));
+    assert.equal(state.previewTabs[0].levels[0].label, 'L0 Summary');
+    await changeLanguage('zh');
     assert.equal(state.previewTabs[0].levels[0].label, 'L0 摘要');
     assert.equal(fetch.calls.length, count);
   } finally {

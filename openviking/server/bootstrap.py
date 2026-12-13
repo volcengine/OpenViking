@@ -37,7 +37,11 @@ from openviking.server.config import (
     validate_server_config,
 )
 from openviking_cli.utils.config import OPENVIKING_CONFIG_ENV
-from openviking_cli.utils.config.config_loader import expand_config_environment, resolve_config_path
+from openviking_cli.utils.config.config_loader import (
+    UnsetEnvironmentReferenceError,
+    expand_config_environment,
+    resolve_config_path,
+)
 from openviking_cli.utils.config.consts import (
     DEFAULT_CONFIG_DIR,
     DEFAULT_OV_CONF,
@@ -370,6 +374,10 @@ def _main(recovery):
         config = load_server_config(args.config)
         ov_config = OpenVikingConfigSingleton.initialize(config_path=args.config)
     except (FileNotFoundError, ValueError) as e:
+        if isinstance(e, UnsetEnvironmentReferenceError):
+            # The message names variables and config keys only; it never includes values.
+            print(f"{e}", file=sys.stderr, flush=True)
+            sys.exit(1)
         if isinstance(e, ValueError):
             print(
                 f"Failed to load OpenViking server configuration ({type(e).__name__}).",
@@ -496,17 +504,14 @@ def _main(recovery):
     restart_requested = False
     try:
         with _sigterm_runs_finally():
-            idle = getattr(getattr(ov_config, "memory", None), "session_auto_commit", None)
-            compile_api = getattr(ov_config, "compile_api", None)
             expiry = getattr(ov_config, "expiry", None)
-            uses_redis = (
-                (idle is not None and idle.enabled and idle.idle_backend == "redis")
-                or (compile_api is not None and compile_api.scheduler_enabled)
+            uses_expiry = (
+                (ov_config is not None and ov_config.uses_expiry())
                 or (config.ttl_adapter is not None and config.ttl_adapter.writer_enabled)
             )
             if (
                 "scheduler" in config.roles
-                and uses_redis
+                and uses_expiry
                 and expiry is not None
                 and expiry.publisher_separate_process
             ):
@@ -552,7 +557,9 @@ def _main(recovery):
                         else args.config
                     ),
                 )
-                print(f"OpenViking HTTP Server is running on {config.host}:{config.port}", flush=True)
+                print(
+                    f"OpenViking HTTP Server is running on {config.host}:{config.port}", flush=True
+                )
                 restart_requested = _run_restartable_server(
                     app,
                     recovery=recovery,

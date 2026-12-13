@@ -131,7 +131,7 @@ const dependencies: Record<string, string[]> = {
 export function prismLanguage(source: { fileName: string; fileType?: string }) {
   const hint = source.fileType?.split(';')[0]?.trim().toLowerCase();
   if (hint) {
-    const language = Object.hasOwn(aliases, hint) ? aliases[hint]! : hint;
+    const language = Object.hasOwn(aliases, hint) ? aliases[hint] : hint;
     if (
       Object.hasOwn(loaders, language) ||
       Object.hasOwn(Prism.languages, language)
@@ -144,7 +144,7 @@ export function prismLanguage(source: { fileName: string; fileType?: string }) {
     .trim()
     .toLowerCase();
   const extension = name.split('.').pop()!;
-  if (Object.hasOwn(aliases, extension)) return aliases[extension]!;
+  if (Object.hasOwn(aliases, extension)) return aliases[extension];
   if (
     Object.hasOwn(loaders, extension) ||
     Object.hasOwn(Prism.languages, extension)
@@ -168,7 +168,7 @@ export async function loadPrismLanguage(
     !Object.hasOwn(Prism.languages, language) &&
     Object.hasOwn(loaders, language)
   )
-    await loaders[language]!();
+    await loaders[language]();
   const grammar = Prism.languages[language];
   if (
     !Object.hasOwn(Prism.languages, language) ||

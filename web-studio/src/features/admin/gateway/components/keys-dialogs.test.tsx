@@ -101,6 +101,7 @@ const t = ((key: string) => key) as unknown as Translate
 function upstream(overrides: Partial<Upstream>): Upstream {
   return {
     ...UPSTREAM_DEFAULTS,
+    priority: 0,
     id: 'u1',
     revision: 1,
     name: 'DeepSeek',
