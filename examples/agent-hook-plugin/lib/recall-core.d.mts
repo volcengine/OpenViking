@@ -51,6 +51,7 @@ export type RecallOptions = {
   strictPeerScope?: boolean;
   legacyPeerId?: string;
   sessionId?: string;
+  excludeUris?: string[];
   log?: (stage: string, data?: any) => void;
   localCompressorAvailable?: boolean;
   runCompressor?: ((prompt: string) => Promise<string | null>) | null;
