@@ -1,5 +1,5 @@
 ---
-description: "解析 OpenViking SuperAgent 的五层 Prompt 架构、SOUL.md 与 Worker 策略解耦，以及基于 221 个任务回放定位前缀缓存失效、将跨 Runtime 缓存命中率恢复到 97%–99% 的工程实践。"
+description: "解析 OpenViking SuperAgent 的五层 Prompt 架构、SOUL.md 与 Worker 策略拆分，以及基于 221 个任务回放定位前缀缓存失效、将跨 Runtime 缓存命中率恢复到 97%–99% 的工程实践。"
 ---
 
 # Prompt 分层与前缀缓存
@@ -12,7 +12,7 @@ description: "解析 OpenViking SuperAgent 的五层 Prompt 架构、SOUL.md 与
 
 ![五层 Prompt 分层架构与前缀缓存命中率对比：左上为 Router 五层固定组装顺序与 policyHash，右上为不加载 SOUL 的 Worker 固定策略和放在消息尾部的动态内容；下方对比修复前因目录路径折入首条 system 消息导致 52k 仅命中 2k，以及修复后恢复到 97%–99% 的缓存前缀带](/superagent/10-prompt-layers-and-cache.zh.svg)
 
-## 五层 Prompt 架构与动态内容解耦 {#five-layer-prompt}
+## 五层 Prompt：固定规则和动态信息分开 {#five-layer-prompt}
 
 早期的系统提示词将安全规则、协议说明与人设混在两块大文本中，实际运行暴露出两个问题：一是调整人设语气时容易误改权限或信息边界；二是后台 Worker 也加载了面向群聊的“回复精简”人设，导致调查复杂故障后主动删减证据、行号和风险说明，交付给 Router 的报告不完整。
 
@@ -26,10 +26,10 @@ description: "解析 OpenViking SuperAgent 的五层 Prompt 架构、SOUL.md 与
 | **L4 · Concepts** | `agent/concepts.md` | 自然语言表达到工具动作的映射（如“提醒我”“私下告诉我”“别说话”），只做翻译、不授予权限 |
 | **L5 · SOUL** | OpenViking 中的 `viking://~/SOUL.md` | **唯一允许用户编辑的普通 Markdown 文件**，仅包含“身份与目的”和“默认行为”，系统动态选用比正文内任意反引号更长的围栏将其包裹后拼在末尾 |
 
-### 保障安全与缓存稳定的三项解耦 {#decoupling-for-cache}
+### 怎么保证改配置、换任务不破坏缓存 {#decoupling-for-cache}
 
 1. **`policyHash` 校验原生会话复用**：Core 对组装后的完整策略文本、工作区路径和策略版本号计算 `SHA-256` 得到 `policyHash`。只要模板与 `SOUL.md` 未变化，守护进程重启后直接 resume 原生会话并保留完整前缀缓存；当主人更新 `SOUL.md` 并执行 `/new` 时，`policyHash` 变化，系统开启新会话以应用新规则。
-2. **Worker 策略剥离 `SOUL.md`**：Worker 通过 `assembleWorkerPolicy()` 组装独立的固定策略，只包含 `agent/worker.md`、按 `<!-- worker -->` 标记从共享规则投影出的安全边界，以及当前 Runtime 的 Shell 限制。Worker 不加载 `SOUL.md`，只输出中立、完整的事实与产物；最终对外表达统一由 Router 结合 `SOUL.md` 呈现，使不同后台引擎对外保持一致口吻。
+2. **Worker 不加载 `SOUL.md`**：Worker 通过 `assembleWorkerPolicy()` 组装独立的固定策略，只包含 `agent/worker.md`、从共享规则里按 `<!-- worker -->` 标记筛出的安全边界，以及当前 Runtime 的 Shell 限制。Worker 不加载 `SOUL.md`，只输出中立、完整的事实与产物；最终对外表达统一由 Router 结合 `SOUL.md` 呈现，使不同后台引擎对外保持一致口吻。
 3. **高频变化的数据全部移出 System Prompt**：
    - 每条消息动态加载的偏好 `[daemon preferences]`、群上下文 `[daemon context]` 和附近任务 `[daemon tasks]` 全部附加在**当轮最新用户消息的尾部**，不修改系统提示词；
    - 群聊门控 `listen.json` 在 Core 代码层热加载，调整任意群的档位或关键词不会改动 System Prompt；
@@ -52,7 +52,7 @@ Router 前缀稳定后，后台 Worker 在连续多轮任务中出现了缓存�
 
 修复从任务建模和协议两层同时入手：
 
-1. **引入 Task Rounds + `follows` 双轨制**：围绕同一交付物（同一个 PR 或同一篇文档）的迭代在原任务中开启 Round N+1，直接复用目录、仓库和原生会话，将 17 次克隆降为 1 次；仅当产出新交付物时新建任务并通过 `follows` fork（会话大小限制在 4 MB 以内）。
+1. **按是否同一交付物区分续轮与新建任务（Task Rounds 与 `follows`）**：围绕同一交付物（同一个 PR 或同一篇文档）的迭代在原任务中开启 Round N+1，直接复用目录、仓库和原生会话，将 17 次克隆降为 1 次；仅当产出新交付物时新建任务并通过 `follows` fork（会话大小限制在 4 MB 以内）。
 2. **将 `cwd` 从系统提示词移至消息尾部**：在 `pi-mcp-extension.mjs` 的 `before_agent_start` 钩子中，将所有 Worker 系统提示词中的目录占位覆写为固定常量：
 
 ```javascript
@@ -81,7 +81,7 @@ export const WORKER_CWD =
 
 历史消息中部一旦被改写，从修补点之后的整段上下文缓存就会失效。在一次真实异常中，单个会话因此连续触发了 **17 次前缀重写**，额外消耗了 **890 万 cache-write token**。
 
-修复策略是严格区分完整落盘与异常中断：**任何中途被停止、异常断线或未完整落盘的原生会话，一律标记为不可 resume。** 下一次收到输入时直接丢弃残缺的本地会话，启动全新原生会话并从 OpenViking 读取完整的 48k 原始对话重建，避免带着损坏历史反复触发全量重写。
+修复策略是严格区分正常结束与异常中断：**任何中途被停止、异常断线或未完整写入的原生会话，一律标记为不可 resume。** 下一次收到输入时直接丢弃残缺的本地会话，启动全新原生会话并从 OpenViking 读取完整的 48k 原始对话重建，避免带着损坏历史反复触发全量重写。
 
 ## 小模型判官的前缀排序 {#judge-cache}
 

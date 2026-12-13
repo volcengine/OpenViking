@@ -1,16 +1,16 @@
 ---
-description: "解析 OpenViking SuperAgent 的群聊一致性机制：Freshness Fence 双次校验、decision_id 与 covers 逐条决策账本、显式沉默、上下文寻址与防循环熔断。"
+description: "解析 OpenViking SuperAgent 的群聊一致性机制：Freshness Fence 双次校验、decision_id 与 covers 逐条决策账本、显式沉默、判断对话对象与防循环熔断。"
 ---
 
 # Freshness Fence 与逐条决策
 
 > **对应版本**：本文基于 OpenViking SuperAgent `v0.5.8-final-preview`（`superagent/`）的实现编写。
 
-三五好友在一起聊天时，你有一句话已经到嘴边正打算说，就在开口前朋友 A 先发话了，他的发言改变了当前的讨论状态。你不会把原本准备好的那句话照原样说出口，而是会先消化朋友 A 的新信息，再决定要不要换种说法，或者干脆不再开口。
+三五好友聊天，有人问“周六聚餐定在哪家店？”。你正要开口说“去西门那家烤肉吧”，就在这一瞬间，朋友 A 先说了一句：“刚问了，西门那家装修关门了，咱们改去南门火锅吧。”这时候你不会把“去西门烤肉”照原样说出口，而是先把话收回来，顺着新情况改口说“行，南门离我也近”，或者干脆点点头不说话。
 
 这就是 **Freshness Fence（新鲜度围栏）** 要解决的问题。在异步并发的群聊中，模型推理、检索或查资料往往需要几秒到十几秒，期间群里很可能已经有同事给出了答案，或者提问者自己补充、取消了需求。如果系统在发送前不做状态核对，已经过时的回复就会直接发进群里。
 
-除了防止发送过时回复，群聊还需要解决另一个并发问题：短时间内多人连续提问时，模型容易只回复最后一条而静默漏掉前面的消息。SuperAgent 在 Core 的消息出口上用 **Freshness Fence** 和 **逐条决策账本（`decisions` + `covers`）** 将这两类约束固化为协议不变量。
+除了防止发送过时回复，群聊还需要解决另一个并发问题：短时间内多人连续提问时，模型容易只回复最后一条而静默漏掉前面的消息。SuperAgent 在 Core 的消息出口上通过 **Freshness Fence** 和 **逐条决策账本（`decisions` + `covers`）**，由代码强制执行这两条规则，而不依赖提示词自觉遵守。
 
 ## Freshness Fence：发送前的新鲜度校验 {#freshness-fence}
 
@@ -25,15 +25,15 @@ ActionService 的校验过程如下：
 
 ![Freshness Fence 校验时序：小陈提问获得 seq=101，Router 思考期间小李答复获得 seq=102；Router 携带旧 decision_id 发起回复时被 assertFresh 拦截并反馈小李原话，重读后改用点赞回应并同时结算两条输入](/superagent/05-freshness-fence.zh.svg)
 
-### 实现机制与不变量 {#fence-internals}
+### 发送前怎么校验新鲜度 {#fence-internals}
 
-校验逻辑位于 `packages/daemon/src/actions/service.mjs` 的 `assertFresh()` 中，依赖五项约定：
+校验逻辑位于 `packages/daemon/src/actions/service.mjs` 的 `assertFresh()` 中，依赖五项规则：
 
 - **基于 Core 本地单调序号 `seq` 比较**：每条消息写入 `connector_events` 时获得本地自增整数 `seq`。比较谁更新只看本地 `seq`，不依赖平台时间戳，避免跨主机时钟漂移或断线补投造成的乱序误判。
-- **按 `scope_key` 划分比较作用域**：群主时间线、群内各个话题（thread）以及非聊天主体（如特定邮件线程或定时器）各自拥有独立的 `scope_key`。其他群或其他话题的新消息不会拦截当前回复。
+- **按 `scope_key` 区分比较范围**：`scope_key` 用来标识一条独立对话的范围，群主时间线、群内各个话题（thread）以及邮件线程或定时器各自独立。其他群或其他话题的新消息不会拦截当前回复。
 - **仅计入已路由给模型的输入**：表情回应（reaction）、消息编辑事件以及被门控保留为上下文的 `listen='held'` 行，均不触发新鲜度拦截。
-- **双次校验且预约前零 `await`**：`assertFresh()` 在工具入口先执行一次，提前拦截以避免无效的群成员花名册查询或附件上传；发送准备阶段可能包含异步 `await`（如解析 `@mention` 或上传图片），因此在向 SQLite `outbox` 表预约发送记录前紧挨着执行第二次 `assertFresh()`，两次动作之间没有任何异步让出，尽可能收窄竞态窗口。
-- **拦截后即时反馈错过的输入**：抛出 `stale_decision` 时，若该 scope 仍有新消息等待在收件箱（`inbox_pending`），Core 会立刻将它们送入当前轮次；否则在拒绝信息中引用错过的最新消息原文（最多 5 条）。模型重读后可放弃文字回复、改为点赞或 `stay_silent`，或基于最新的 `decision_id` 重新组织回答。
+- **双次校验且占位前不挂起**：`assertFresh()` 在工具入口先执行一次，提前拦截以避免无效的群成员花名册查询或附件上传；发送准备阶段可能包含异步等待（如解析 `@mention` 或上传图片），因此在向 SQLite 的 `outbox`（发件箱）表写入占位记录前紧挨着执行第二次 `assertFresh()`，两次动作之间没有任何异步让出，尽可能收窄竞态窗口。
+- **拦截后即时反馈错过的输入**：抛出 `stale_decision` 时，若同一 `scope_key` 仍有新消息等待在收件箱（`inbox_pending`），Core 会立刻将它们送入当前轮次；否则在拒绝信息中引用错过的最新消息原文（最多 5 条）。模型重读后可放弃文字回复、改为点赞或 `stay_silent`，或基于最新的 `decision_id` 重新组织回答。
 
 ### 为什么不直接查询 IM 服务端最新消息 {#why-not-poll-im}
 
@@ -72,19 +72,19 @@ SuperAgent 的做法是将**新鲜度围栏**与**决策结算清单**彻底分�
 2. Router 调用 `task_create(trigger_ids=[evt_C])` 将日志排查派给后台 Worker。Core 先把 `evt_C` 记为 `silent`，待 Worker 汇报并由 Router 转发结果给小李时，状态升级为 `delivered`。
 3. 若 Router 结束本轮时遗漏了 `evt_C`，`DecisionPolicy` 会在轮末核对本轮消费过的每条聊天消息，发现未结算项后以**原来的 `seq` 和 `event=`** 附加 `undecided=1` 重送提醒。复用原 `seq` 不会推移新鲜度围栏，也不会计作新输入。默认最多提醒 2 次，仍未表态则记为 `missing`；此前被新鲜度围栏拦截过的输入，在 60 秒后还会额外触发一次定时提醒（提醒计数存放在内存中，不持久化）。
 
-### 显式沉默与单调状态序 {#stay-silent}
+### 显式沉默与状态升级规则 {#stay-silent}
 
-在群聊里，每条进入模型的聊天消息都需要明确终态：投递、派发任务，或显式调用 `stay_silent`（可附带私有理由记入本机活动日志，不外发）。相关不变量包括：
+在群聊里，每条进入模型的聊天消息都需要明确终态：投递、派发任务，或显式调用 `stay_silent`（可附带私有理由记入本机活动日志，不外发）。下面三条规则保证记账不会乱：
 
-- **`stay_silent` 不受新鲜度围栏拦截**：即使同一 scope 已有更新消息，对旧消息记录沉默仍会成功，并同时推送新消息供模型继续决策，避免因群聊持续刷屏而无法完成沉默记账。
-- **终态单调递增（`missing < silent < delivered`）**：状态只升不降。已经投递的消息不会被后续误调的 `stay_silent` 覆盖；派发任务时先记为 `silent`，最终结果发出时自动升级为 `delivered`。
-- **先落账再调 Connector，配合 `outbox` 防重发**：决策记录在预约 `outbox` 后、实际调用平台 API 前写入。若进程在 IM 已收下消息但尚未收到响应时崩溃，重启后 `outbox` 状态为 `UNCERTAIN`，`decisions` 已记为 `delivered`，轮末提醒不会诱导模型重复发送。
+- **`stay_silent` 不受新鲜度围栏拦截**：即使同一会话或话题已有更新消息，对旧消息记录沉默仍会成功，并同时推送新消息供模型继续决策，避免因群聊持续刷屏而无法完成沉默记账。
+- **状态只升不降（`missing < silent < delivered`）**：已经投递的消息不会被后续误调的 `stay_silent` 覆盖；派发任务时先记为 `silent`，最终结果发出时自动升级为 `delivered`。
+- **先写记录再发消息，配合 `outbox` 防重发**：决策记录在 `outbox` 占位后、实际调用平台 API 前写入。若进程在 IM 已收下消息但尚未收到响应时崩溃，重启后 `outbox` 状态为 `UNCERTAIN`，`decisions` 已记为 `delivered`，轮末提醒不会诱导模型重复发送。
 
 在一个长期运行的实例统计中，连续 7,315 条消息决策包含 1,472 条 `delivered`、5,843 条 `silent`（其中 143 条经由 `covers` 合并结算），`missing` 为 0。
 
 ## 其他配套机制 {#companion-mechanisms}
 
-### 400ms 合批与 `[daemon context]` 寻址 {#burst-and-context}
+### 400ms 合批与判断对话对象 {#burst-and-context}
 
 群聊中第一条消息到达后，Core 等待 400 毫秒将紧随其后的补充消息合并进入同一轮次（私聊立即进入，不等待）。
 
@@ -94,7 +94,7 @@ SuperAgent 的做法是将**新鲜度围栏**与**决策结算清单**彻底分�
 
 阶段性进度提示（`interim=true`）和工作指示表情（`react_to_message` 且 `temporary=true`）均不写入 `decisions` 终态，不会提前结算输入。临时 `OnIt` 表情由 Core 在最终投递或 `stay_silent` 完成后自动移除。
 
-### Owner 工具的组合围栏 {#owner-fence}
+### 主人专属工具的校验方式 {#owner-fence}
 
 `create_timer`、`list_timers`、`cancel_timer` 和 `openviking_write` 仅允许认证的主人触发。若主人在群里提出建定时器后紧跟着其他同事插了一句话，模型调用工具时将最新消息填入 `decision_id`（满足新鲜度围栏），将主人那条尚未结算的请求填入 `response_to_id`（满足 owner 身份与当前轮未结算校验）。由于回复会结算主人输入，顺序必须先执行工具再发送回复，否则后续调用会被 `inactive_decision` 拒绝。
 

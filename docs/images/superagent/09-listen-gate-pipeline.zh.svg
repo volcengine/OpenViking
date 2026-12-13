@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="860" viewBox="0 0 1480 860" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0.75" y="0.75" width="1478.5" height="858.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
 <text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">群聊消息门控流水线与 ReleaseGate 批释放</text>
-<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">将“是否唤醒模型”与“是否发言”解耦：所有消息先写库并同步 OpenViking，被拦下的 held 消息不消耗主模型 token</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">把“要不要唤醒模型”和“要不要发言”分开：所有消息先写库并同步 OpenViking，被拦下的 held 消息不消耗主模型 token</text>
 <rect x="40" y="108" width="224" height="120" rx="10" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.8"/>
 <text x="152.0" y="141.75" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">群聊消息到达</text>
 <text x="152.0" y="162.75" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">先写 connector_events</text>
@@ -95,5 +95,5 @@
 <text x="465" y="750" font-size="12" font-weight="700" fill="#1D9358" text-anchor="middle" font-family="'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace">SETTLE_MS = 3s</text>
 <line x1="560" y1="730" x2="1020" y2="730" stroke="#D97706" stroke-width="2" stroke-dasharray="5 3"/>
 <text x="790" y="750" font-size="12" font-weight="700" fill="#D97706" text-anchor="middle">TURN_GRACE_MS (最长 20s，回复即结束)</text>
-<text x="68" y="796" font-size="13" font-weight="400" fill="#646A73" text-anchor="start">收益：群里刷屏时不再每条都把刚生成的回复打成 stale_decision；最长 45s 硬顶保证持续刷屏也不会无限饿死。</text>
+<text x="68" y="796" font-size="13" font-weight="400" fill="#646A73" text-anchor="start">效果：群里刷屏时不再每条都把刚生成的回复打成 stale_decision；最长 45s 上限保证持续刷屏也不会一直等下去。</text>
 </svg>

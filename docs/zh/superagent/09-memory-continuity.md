@@ -30,11 +30,11 @@ OpenViking SuperAgent 将短期工作上下文与长期记忆分为两层：所�
 
 单一原生会话在切换 Runtime（如从 Claude Code 切到 Codex）或执行 `/new` 后仍会中断。Core 不解析各家 CLI 私有的本地会话文件，也不在守护进程中生成本地摘要，而是通过三层结构衔接：
 
-1. **SQLite `cognition_journal`（同步源）**：按 `seq` 记录所有可观察事件，仅包含被接受的入站消息、与 `outbox` 一一对应的对外投递（含 `outcome=uncertain`）以及控制事件，不写入模型推理过程和临时工具输出。
+1. **SQLite `cognition_journal`（同步源）**：按 `seq` 记录所有可观察事件，仅包含被接受的入站消息、与 `outbox`（发件箱表）一一对应的对外投递（含 `outcome=uncertain`）以及控制事件，不写入模型推理过程和临时工具输出。
 2. **OpenViking 会话（持久化与记忆抽取）**：`ov_session_sync` 后台将 `cognition_journal` 逐行镜像到该实例独享的 OpenViking 会话中。人类发言映射为 `user` 消息并保留 `from=` 说话人标记；Agent 投递与系统提醒映射为 `assistant` 消息；斜杠命令等控制行不同步。每个 `epoch`（一段连续会话周期，`/new` 递增，切换 Runtime、修改模型或推理档位不递增）对应一个 OpenViking 会话。
 3. **Runtime 原生会话（可重建缓存）**：正常运行时保留各 CLI 原生上下文和自身压缩机制；当 Runtime 切换、组装后的策略 `policyHash` 变化或上一轮异常中断时，丢弃旧原生会话，直接从 OpenViking 读取近期原始对话重建。
 
-### 24,000 token 提交阈值与 48,000 token 读取预算 {#math-24k-48k}
+### 为什么在 24k 提交、重启时读取 48k {#math-24k-48k}
 
 Core 禁用 OpenViking 服务端的自动提交，由 `ov-session-context.mjs` 在对话空闲边界主动控制提交与读取预算：
 
@@ -53,7 +53,7 @@ const CONTEXT_TOKENS = RETAINED_TOKENS + COMMIT_TOKENS; // 48,000
 同步与恢复链路中处理了四类边界情况：
 
 - **过滤 Working Memory 摘要**：部分版本的 OpenViking（如 v0.4.23 及更早版本）在归档时会生成持续增长的 `latest_archive_overview` 和 `checkpoint` 摘要。Core 在读取 `/context` 和归档工具结果时主动过滤这些字段，确保各版本行为一致且历史始终为原始对话。
-- **短对话的退役提交**：执行 `/new` 时，即便旧 `epoch` 累积量不足 24k，也会进入独立的退役提交队列，在空闲时以 `keep_recent_count=0` 全量提交并触发记忆抽取，且不阻塞新会话的首轮启动。
+- **`/new` 时收尾提交短对话**：执行 `/new` 时，即便旧 `epoch` 累积量不足 24k，也会进入独立的收尾提交队列，在空闲时以 `keep_recent_count=0` 全量提交并触发记忆抽取，且不阻塞新会话的首轮启动。
 - **异步 HTTP 202 回执持久化**：若 OpenViking 返回异步任务受理（HTTP 202 与 Task ID），`ov_session_sync` 在轮询前先将操作类型、目标序号、命名空间和 Task ID 写入 SQLite。进程重启后优先凭原回执查询结果，避免重复提交。
 - **中途 `/runtime` 切换交接**：切换引擎打断了正在执行的轮次时，新会话读取的历史截止到被打断的首条输入之前，随后将未决输入按原顺序交给新引擎，并在前置说明中引用旧引擎已经发出的消息（最多 10 行，每行截断至 300 字），防止重复回复。
 

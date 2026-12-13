@@ -1,16 +1,16 @@
 ---
-description: "Group chat consistency in OpenViking SuperAgent: double Freshness Fence checks, the per-message decisions and covers ledger, explicit silence, context addressing, and loop fuses."
+description: "Group chat consistency in OpenViking SuperAgent: double Freshness Fence checks, the per-message decisions and covers ledger, explicit silence, figuring out who is being addressed, and loop fuses."
 ---
 
 # Freshness Fence and Per-Message Decisions
 
 > **Applies to**: OpenViking SuperAgent `v0.5.8-final-preview` (`superagent/`).
 
-When a few friends are talking around a table and you have a sentence ready to say, Friend A sometimes speaks right before you open your mouth. What Friend A says changes the state of the conversation, so you do not blurt out your original line unchanged—you absorb the new remark first, then revise what you were going to say or decide not to speak at all.
+Picture a few friends deciding where to eat on Saturday. Someone asks "Where should we go for dinner?". You are just about to say "Let's go to the BBQ place by the West Gate" when Friend A jumps in first: "Just checked, the West Gate BBQ is closed for renovations—let's do hotpot by the South Gate instead." You do not still blurt out "Let's go to the West Gate BBQ." You hold that line back and adapt to what Friend A just said—maybe saying "Works for me, South Gate is closer anyway," or simply nodding and staying quiet.
 
 That is the problem **Freshness Fence** solves. In an asynchronous group chat, model inference and lookup take several seconds, during which another teammate may already answer the question or the requester may amend or cancel it. Sending a reply drafted against stale state puts outdated information directly into the group.
 
-Concurrent groups also expose a second failure mode: when several messages arrive in quick succession, a model often answers only the final message and silently drops earlier ones. SuperAgent enforces both invariants at Core's single egress layer through **Freshness Fence** and a **per-message decision ledger (`decisions` + `covers`)**.
+Concurrent groups also expose a second failure mode: when several messages arrive in quick succession, a model often answers only the final message and silently drops earlier ones. SuperAgent enforces both rules directly in Core's delivery code through **Freshness Fence** and a **per-message decision ledger (`decisions` + `covers`)**, rather than relying on prompt instructions alone.
 
 ## Freshness Fence: Pre-Delivery State Verification {#freshness-fence}
 
@@ -25,14 +25,14 @@ ActionService intercepts the send as follows:
 
 ![Freshness Fence sequence: Alice's question gets seq=101; while the Router thinks, Bob answers with seq=102; ActionService rejects the stale decision_id=evt_A, surfaces Bob's message verbatim, and the Router switches to a reaction plus stay_silent covering both events](/superagent/05-freshness-fence.en.svg)
 
-### Core Invariants {#fence-internals}
+### How Freshness Is Checked Before Sending {#fence-internals}
 
 Freshness verification lives in `assertFresh()` inside `packages/daemon/src/actions/service.mjs` and rests on five rules:
 
 - **Comparison uses local monotonic `seq`**: Every inbound event receives a strictly increasing integer `seq` when persisted to `connector_events`. Ordering relies solely on local `seq`, never platform timestamps, eliminating clock-skew and backfill ordering bugs.
-- **Scoped by `scope_key`**: A group's main timeline, each thread within it, and non-chat subjects (such as an email thread or timer) have independent `scope_key` values. Activity in another group or thread never blocks the current reply.
+- **Scoped by `scope_key`**: `scope_key` identifies a single independent conversation stream—a group's main timeline, each thread within it, or an email thread or timer. Activity in another group or thread never blocks the current reply.
 - **Counts only routed inputs**: Reactions, message edits, and gate-held (`listen='held'`) lines do not advance the freshness fence.
-- **Double check with zero `await` before reservation**: `assertFresh()` runs once at tool entry to fail fast before fetching rosters or uploading attachments. Because preparation steps may `await`, ActionService runs a second `assertFresh()` immediately before reserving the SQLite `outbox` row—with zero `await` statements between the second check and the database write.
+- **Double check with zero `await` before reserving `outbox`**: `assertFresh()` runs once at tool entry to fail fast before fetching rosters or uploading attachments. Because preparation steps may `await`, ActionService runs a second `assertFresh()` immediately before writing a placeholder row to the SQLite `outbox` table—with zero `await` statements between the second check and the database write.
 - **Immediate feedback on rejection**: When `stale_decision` fires, Core flushes any pending `inbox_pending` items for that scope directly into the current turn, or quotes up to 5 missed messages verbatim in the error payload. The model can then abandon the reply, react or call `stay_silent`, or re-draft against the latest `decision_id`.
 
 ### Why Core Does Not Poll the IM Server {#why-not-poll-im}
@@ -72,19 +72,19 @@ Returning to the three-message burst:
 2. The Router dispatches Bob's log investigation with `task_create(trigger_ids=[evt_C])`. Core records `evt_C` as `silent` while the Worker runs and upgrades it to `delivered` once the Router relays the result.
 3. If the Router ends its turn without touching `evt_C`, `DecisionPolicy` inspects all chat events consumed during the turn and re-delivers `evt_C` with `undecided=1` using its **original `seq` and `event=`**. Reusing the original `seq` avoids advancing the freshness fence or counting as a new message. By default Core reminds up to 2 times before recording `missing`; inputs previously blocked by a freshness rejection also schedule one additional 60-second reminder (counters live in memory).
 
-### Explicit Silence and Monotonic State Ordering {#stay-silent}
+### Explicit Silence and One-Way Status Upgrades {#stay-silent}
 
-Every routed chat message must reach an explicit terminal state: delivery, task dispatch, or `stay_silent` (which accepts a private reason logged locally and never sent to chat). Three invariants keep accounting consistent:
+Every routed chat message must reach an explicit terminal state: delivery, task dispatch, or `stay_silent` (which accepts a private reason logged locally and never sent to chat). Three rules keep accounting consistent:
 
 - **`stay_silent` bypasses the freshness fence**: Recording silence on an older event succeeds even if newer messages arrived in the same scope, returning the newer events alongside so the model can settle continuously during busy threads.
-- **Monotonic terminal ordering (`missing < silent < delivered`)**: Outcomes only upgrade. A `delivered` event cannot be downgraded by a stray `stay_silent`; task dispatch marks `silent` first and upgrades to `delivered` when the final reply goes out.
-- **Record decision before Connector call, paired with `outbox`**: Decisions write after `outbox` reservation and before invoking the platform API. If the daemon crashes after the platform accepts a send but before the response returns, the `outbox` row recovers as `UNCERTAIN` while `decisions` already shows `delivered`, preventing reminder-triggered double sends.
+- **Status only upgrades (`missing < silent < delivered`)**: A `delivered` event cannot be downgraded by a stray `stay_silent`; task dispatch marks `silent` first and upgrades to `delivered` when the final reply goes out.
+- **Record decision before Connector call, paired with `outbox`**: Decisions write after reserving an `outbox` placeholder and before invoking the platform API. If the daemon crashes after the platform accepts a send but before the response returns, the `outbox` row recovers as `UNCERTAIN` while `decisions` already shows `delivered`, preventing reminder-triggered double sends.
 
 In one long-running deployment, 7,315 consecutive message decisions recorded 1,472 `delivered` and 5,843 `silent` (including 143 settled in batch via `covers`), with 0 `missing`.
 
 ## Companion Mechanisms {#companion-mechanisms}
 
-### 400ms Coalescing and `[daemon context]` Addressing {#burst-and-context}
+### 400ms Coalescing and Figuring Out Who Is Being Addressed {#burst-and-context}
 
 When a group message arrives, Core waits 400 ms to coalesce rapid follow-up lines into one Router turn (DMs enter immediately).
 
@@ -94,7 +94,7 @@ Because lines from multiple groups interleave in the global session, Core append
 
 Progress updates (`interim=true`) and temporary working indicators (`react_to_message` with `temporary=true`) do not settle `decisions`. Core removes temporary `OnIt` reactions automatically once the final reply or `stay_silent` completes.
 
-### Composite Fence for Owner-Only Tools {#owner-fence}
+### Verification Rules for Owner-Only Tools {#owner-fence}
 
 `create_timer`, `list_timers`, `cancel_timer`, and `openviking_write` require an authenticated owner trigger. If the owner asks to set a timer in a group and a teammate chimes in immediately after, the model passes the teammate's newest message as `decision_id` (satisfying the freshness fence) and the owner's still-open request as `response_to_id` (satisfying owner authorization and active-turn checks). Because replying settles the owner's input, the tool call must precede the reply; calling it afterward fails with `inactive_decision`.
 

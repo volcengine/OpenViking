@@ -1,5 +1,5 @@
 ---
-description: "Router and Worker scheduling in OpenViking SuperAgent: why background tasks are built via MCP tool definitions rather than native subagents, asymmetric tool surfaces, the 8-state machine, candidate recall scoring, and three-stage directory cleanup."
+description: "Router and Worker scheduling in OpenViking SuperAgent: why background tasks are built via MCP tool definitions rather than native subagents, Router vs. Worker tool permissions, the 8-state machine, candidate recall scoring, and three-stage directory cleanup."
 ---
 
 # Router and Worker Scheduling
@@ -25,16 +25,16 @@ Modern coding CLIs such as Claude Code, Codex, and Antigravity ship with built-i
 
 Native subagents decompose computation inside one inference turn; a group chat background task is a persistent domain object spanning minutes, hours, or days. Expressing dispatch, follow-up, reporting, and handback as MCP tools lets one Core scheduler drive every external CLI uniformly.
 
-## Asymmetric Tool Surface and Execution Boundaries {#tool-protocol}
+## Which Tools Router and Worker Can Call {#tool-protocol}
 
 `packages/daemon/src/actions/tools.mjs` defines a single tool catalog filtered by role flags (`router: true`, `worker: true`, `workerShared: true`). For each Worker turn, Core mints a turn-scoped authority token validated over a local Unix socket (`actions.sock`) during both tool discovery and invocation.
 
-![Asymmetric Router and Worker tool surface: Router holds outbound delivery, task orchestration, timers, and memory writes under a PreToolUse work-tool budget; Core manages SQLite task tables, 3+1 slots, and runtime handover; Workers receive task_check/handback/report plus read-only tools and pull live inputs via hooks](/superagent/07-router-worker-tools.en.svg)
+![Router and Worker tool permissions: Router holds outbound delivery, task orchestration, timers, and memory writes under a PreToolUse work-tool budget; Core manages SQLite task tables, 3+1 slots, and runtime handover; Workers receive task_check/handback/report plus read-only tools and pull live inputs via hooks](/superagent/07-router-worker-tools.en.svg)
 
-This contract enforces three boundaries:
+This split enforces three boundaries:
 
 1. **Router work-tool budget (`RouterToolBudget`)**: To keep the Router from stalling foreground chats with long local inspection, Core installs a `PreToolUse` hook (and `tool_call` interception in the Pi extension) capping Router local work tools (`bash`, `read`, `edit`, `grep`, `websearch`, etc.) at **6 calls per turn** and shell commands at **30 seconds** with `sleep` disallowed. Exceeding 6 calls blocks the tool and instructs the Router to delegate via `task_create`. Core MCP tools (messaging, memory lookup, task orchestration) do not count against this budget.
-2. **Full local execution for Workers, external writes via handoff**: Inside `<workspace>/tasks/tN`, Workers have no 6-call cap (shell timeouts extend up to 1 hour on Pi and TRAE CLI) and can call shared read-only tools (`openviking_find`, `openviking_read`, `list_chat_messages`, and requester-scoped `task_list`). Workers never see `send_message`, `reply_message`, `notify_owner`, `create_timer`, or `openviking_write`. When a task requires opening a PR, posting a doc comment, or uploading a file, the Worker writes the full payload, target IDs, and preconditions to a task-local handoff file referenced in `task_report`, and the authorized Router executes the external write.
+2. **Full local execution for Workers, external writes via handoff files**: Inside `<workspace>/tasks/tN`, Workers have no 6-call cap (shell timeouts extend up to 1 hour on Pi and TRAE CLI) and can call shared read-only tools (`openviking_find`, `openviking_read`, `list_chat_messages`, and requester-scoped `task_list`). Workers never see `send_message`, `reply_message`, `notify_owner`, `create_timer`, or `openviking_write`. When a task requires opening a PR, posting a doc comment, or uploading a file, the Worker stages the full payload, target IDs, and preconditions in a task-local handoff file (a file handed off to the Router to publish) referenced in `task_report`, and the authorized Router executes the external write.
 3. **Live input hooks**: Suppose a Worker is 2 minutes into a 10-minute build investigation when the requester adds "only look at commits after 0.5.8". Earlier builds waited until the entire turn ended (median wait ~4 minutes, p90 > 2 hours). Core now uses runtime hooks so Workers pull `task_check` mid-turn:
    - **Claude Code / Codex / TraeX**: Core dynamically injects temporary `PostToolUse` (attaching new inputs via `additionalContext`) and `Stop` (returning `decision: block` when unread inputs exist) hooks at launch without modifying the user's global `~/.claude` or `~/.codex`.
    - **Pi**: The bundled extension pulls `[task input]` at `turn_end` and `agent_before_settle`.
@@ -51,7 +51,7 @@ Tasks persist across SQLite tables (`tasks`, `task_rounds`, `task_inputs`, `task
 - **Live states**:
   - `queued`: Created or given new input, waiting for a Worker slot.
   - `running`: A non-interactive CLI subprocess is actively executing the round.
-  - `waiting`: Entered when a Worker calls `task_report(state="needs_user")` with a concrete question requiring human input or approval. `waiting` **occupies zero concurrency slots** and resumes the same round once answered. After **5 days** with no response (`OV_SUPERAGENT_TASK_DORMANT_DAYS=5`), the task transitions to `dormant`—retaining its directory and resumability while leaving the active working set.
+  - `waiting`: Entered when a Worker calls `task_report(state="needs_user")` with a concrete question requiring human input or approval. `waiting` **occupies zero concurrency slots** and resumes the same round once answered. After **5 days** with no response (`OV_SUPERAGENT_TASK_DORMANT_DAYS=5`), the task transitions to `dormant`—retaining its directory and resumability while leaving the active working set (the pool of recent tasks checked on incoming messages).
 - **Ended states**:
   - `done`: Deliverable completed.
   - `blocked`: Missing external prerequisite or access that nobody can clear immediately. Earlier versions treated `blocked` as live, causing stale tasks (such as a completed PR lacking permission to edit the description) to sit in the working set and hold directories for weeks; moving `blocked` to ended frees slots and working-set space while still allowing a new round once unblocked.
@@ -59,7 +59,7 @@ Tasks persist across SQLite tables (`tasks`, `task_rounds`, `task_inputs`, `task
   - `failed`: Execution failed.
   - `stopped`: Explicitly halted by requester or owner; **permanently rejects follow-up routing**—subsequent work must start a new task with `follows`.
 
-### Task Rounds: Scoping Reuse by Deliverable {#task-rounds}
+### Task Rounds: When to Continue an Existing Task vs. Start a New One {#task-rounds}
 
 Replaying a week of real traffic (221 tasks, 398 follow-ups) exposed both extremes of task scoping. Loose thread reuse reopened ended tasks on 307 of 398 follow-ups, roughly one-fifth of which were unrelated new requests. Conversely, forbidding reopens split a single 12-round PR review cycle into 10 chained tasks and 17 redundant repo clones.
 
@@ -87,12 +87,12 @@ Because SuperAgent does not blindly bypass the Router on thread matches, Core in
 
 Recall and scoring live in `candidatesFor()` inside `packages/daemon/src/tasks.mjs` and run in two indexed steps.
 
-### Two-Tier Indexed Candidate Pool {#candidate-pool}
+### Finding Candidate Tasks Fast Across 100k Historical Tasks {#candidate-pool}
 
 Scanning all tasks by status degraded to 89 ms at 100,000 historical tasks. Core now builds the candidate pool strictly through SQLite indexes:
 
 - **Working set (`workingSet()`)**: All non-dormant live tasks (`queued`, `running`, and `waiting` within 5 days) plus the **32 most recently ended** tasks ordered by `ended_at_ms`.
-- **Exact-signal reach-back**: Even if a task ended weeks ago outside the latest 32, Core retrieves it whenever the incoming message directly replies to an input or outbound message belonging to that task (`task_inputs` and `outbox` indexes) or lands in the same thread as its latest **10 tasks**.
+- **Pulling back older tasks via replies and threads**: Even if a task ended weeks ago outside the latest 32, Core still finds it whenever the incoming message directly replies to an input or outbound message belonging to that task (`task_inputs` and `outbox` indexes) or lands in the same thread as its latest **10 tasks**.
 
 At 100,000 historical tasks, `candidatesFor()` stays around **1.5 ms** per lookup.
 

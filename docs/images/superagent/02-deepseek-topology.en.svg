@@ -57,9 +57,9 @@
 <text x="966" y="521" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ per-person hashed prefs + emails &amp; meetings</text>
 <rect x="784" y="560" width="632" height="78" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.4"/>
 <rect x="798" y="583" width="152" height="30" rx="15.0" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.2"/>
-<text x="874.0" y="602.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">Strict Outlet Invariants</text>
+<text x="874.0" y="602.375" font-size="12.5" font-weight="700" fill="#0A7C93" text-anchor="middle">Core Delivery Checks</text>
 <text x="966" y="592" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">Double Freshness Fence + covers ledger</text>
-<text x="966" y="613" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ idempotent Outbox + 5-layer prompt / 97–99%</text>
+<text x="966" y="613" font-size="13.5" font-weight="400" fill="#1F2329" text-anchor="start">+ outbox dedup + 5-layer prompt / 97–99%</text>
 <line x1="720" y1="231" x2="760" y2="231" stroke="#7F3BF5" stroke-width="1.8" stroke-dasharray="4 3"/>
 <circle cx="740" cy="231" r="11" fill="#7F3BF5"/>
 <text x="740" y="235.32" font-size="12" font-weight="700" fill="#FFFFFF" text-anchor="middle">⇄</text>

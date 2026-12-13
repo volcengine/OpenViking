@@ -71,7 +71,7 @@
 <text x="570" y="642" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">整目录 + 会话回收</text>
 <text x="570" y="668" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">清理干净目录与 worker 会话</text>
 <text x="570" y="691" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">保护有未提交/未推送 git 工作的目录</text>
-<text x="570" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">（只读 git 检出，防误删孤本）</text>
+<text x="570" y="714" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">（只读 git 检查，防误删未提交代码）</text>
 <polyline points="730,668 750,668" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
 <polygon points="750.0,668.0 741.0,672.7 741.0,663.3" fill="#0A7C93"/>
 <rect x="752" y="576" width="320" height="184" rx="12" fill="#FFFFFF" stroke="#E53935" stroke-width="1.7"/>

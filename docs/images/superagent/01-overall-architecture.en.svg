@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="860" viewBox="0 0 1480 860" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0.75" y="0.75" width="1478.5" height="858.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
 <text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">OpenViking SuperAgent System Architecture</text>
-<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">OpenViking holds long-term memory; Core handles ingress, gating, and delivery invariants; Router talks; Workers execute in parallel</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">OpenViking holds long-term memory; Core handles ingress, gating, and delivery checks; Router talks; Workers execute in parallel</text>
 <rect x="40" y="100" width="260" height="470" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.5"/>
 <text x="170" y="130" font-size="16" font-weight="700" fill="#3370FF" text-anchor="middle">1. Channel Connectors</text>
 <text x="170" y="152" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">NDJSON protocol · Isolated procs</text>
@@ -18,7 +18,7 @@
 <text x="170.0" y="487.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Timers &amp; Schedules</text>
 <text x="170.0" y="508.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">once / daily / weekly / interval</text>
 <rect x="344" y="100" width="692" height="470" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
-<text x="690" y="130" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">2. SuperAgent Core (Local Daemon · Single Control Plane &amp; Outlet)</text>
+<text x="690" y="130" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">2. SuperAgent Core (Local Daemon · Central Scheduler &amp; Outlet)</text>
 <rect x="366" y="152" width="200" height="88" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
 <text x="466.0" y="179.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">Ingress Ledger</text>
 <text x="466.0" y="200.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">connector_events (seq)</text>
@@ -46,7 +46,7 @@
 <text x="874" y="304" font-size="15.5" font-weight="700" fill="#E53935" text-anchor="middle">ActionService Single Outlet</text>
 <text x="874" y="328" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Freshness Fence (double check)</text>
 <text x="874" y="350" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Code-enforced owner authorization</text>
-<text x="874" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Idempotent outbox · Decision ledger</text>
+<text x="874" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• outbox dedup · decision ledger</text>
 <rect x="366" y="438" width="648" height="110" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.4" stroke-dasharray="5 4"/>
 <text x="690" y="464" font-size="14.5" font-weight="700" fill="#4E5969" text-anchor="middle">Local SQLite Ledger (Records What Happened Locally)</text>
 <rect x="382" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>

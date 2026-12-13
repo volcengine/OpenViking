@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1480" height="760" viewBox="0 0 1480 760" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
 <rect x="0.75" y="0.75" width="1478.5" height="758.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
-<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Router 与 Worker 的非对称工具面与调度架构</text>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Router 与 Worker 的工具权限划分与调度架构</text>
 <text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">同一份 Core MCP 目录按轮次级 authority token 裁剪能力；Worker 无对外发言工具，外部写操作经 handoff 交由 Router 执行</text>
 <rect x="40" y="108" width="420" height="510" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.8"/>
-<text x="250" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router 工具面（前台调度 + 唯一出口）</text>
+<text x="250" y="140" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Router 可用工具（前台调度 + 唯一出口）</text>
 <rect x="115" y="152" width="270" height="24" rx="12.0" fill="#FFFFFF" stroke="#E53935" stroke-width="1.2"/>
 <text x="250.0" y="168.025" font-size="11.5" font-weight="600" fill="#E53935" text-anchor="middle">PreToolUse 守卫：工作工具 ≤ 6 次 / 轮</text>
 <rect x="64" y="194" width="372" height="86" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.5"/>
@@ -41,7 +41,7 @@
 <text x="730.0" y="533.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">保留同一 tasks/tN 目录与产物</text>
 <text x="730.0" y="551.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">截出旧会话末尾 ≤ 8 条（6,000 字）喂给备用 Runtime</text>
 <rect x="1000" y="108" width="440" height="510" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
-<text x="1220" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Worker 工具面（隔离干活 · 零对外发言权）</text>
+<text x="1220" y="140" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="middle">Worker 可用工具（后台执行 · 无对外发言权）</text>
 <rect x="1070" y="152" width="300" height="24" rx="12.0" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.2"/>
 <text x="1220.0" y="168.025" font-size="11.5" font-weight="600" fill="#1D9358" text-anchor="middle">不加载 SOUL.md · 不限本地 Shell 超时</text>
 <rect x="1024" y="194" width="392" height="86" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.5"/>

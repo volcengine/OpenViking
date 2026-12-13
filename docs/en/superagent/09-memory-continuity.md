@@ -34,7 +34,7 @@ Switching runtimes (for example from Claude Code to Codex) or running `/new` sti
 2. **OpenViking session (durable history and extraction)**: `ov_session_sync` mirrors `cognition_journal` line by line into an OpenViking session owned exclusively by this instance. Human turns map to `user` messages retaining `from=` attribution; agent replies and system notices map to `assistant` messages; slash commands are skipped. Each `epoch` (incremented on `/new`, unchanged across runtime, model, or effort switches) maps to one OpenViking session.
 3. **Runtime native session (rebuildable cache)**: Normal operation relies on the CLI's native session. On runtime switch, `policyHash` change, or interrupted turn, Core drops the native session and seeds a fresh one with raw turns from OpenViking.
 
-### 24,000-Token Commit Threshold and 48,000-Token Load Budget {#math-24k-48k}
+### Why Commit at 24k Tokens and Load 48k on Rebuild {#math-24k-48k}
 
 Core disables server-side auto-commit in OpenViking and controls commits at idle turn boundaries in `ov-session-context.mjs`:
 
@@ -53,7 +53,7 @@ The two constants lock together as follows:
 Four edge cases are handled explicitly in this pipeline:
 
 - **Filtering working-memory summaries**: Older OpenViking servers (v0.4.23 and earlier) emit accumulating `latest_archive_overview` and `checkpoint` fields on archive. Core strips both fields when reading `/context` and archive tools so loaded history stays strictly raw across server versions.
-- **Retiring short epochs**: Running `/new` queues the previous epoch for retirement commit with `keep_recent_count=0` even if it accumulated fewer than 24k tokens, extracting its memories in the background without delaying the new session's first turn.
+- **Finalizing short epochs on `/new`**: Running `/new` queues the previous epoch for a final commit with `keep_recent_count=0` even if it accumulated fewer than 24k tokens, extracting its memories in the background without delaying the new session's first turn.
 - **Persisting HTTP 202 receipts**: When OpenViking accepts an async commit (HTTP 202 with a Task ID), `ov_session_sync` persists the operation type, target `seq`, namespace, and Task ID in SQLite before polling. After a restart, Core checks the existing receipt instead of issuing duplicate commits.
 - **Mid-turn `/runtime` handover**: If switching runtimes interrupts an active turn, the new runtime loads history strictly up to the first interrupted input, replays the unsettled inputs in order, and prepends a note quoting up to 10 lines (300 chars each) already delivered by the outgoing runtime so it does not double-reply.
 

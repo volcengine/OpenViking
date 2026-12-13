@@ -1,5 +1,5 @@
 ---
-description: "Five-layer prompt architecture, SOUL.md and Worker decoupling, and prefix-cache engineering in OpenViking SuperAgent—covering the 221-task replay that diagnosed a 4% cache hit rate and restored 97%–99% across runtimes."
+description: "Five-layer prompt layout, keeping SOUL.md out of Workers, and prefix-cache engineering in OpenViking SuperAgent—covering the 221-task replay that diagnosed a 4% cache hit rate and restored 97%–99% across runtimes."
 ---
 
 # Prompt Layering and Prefix Caching
@@ -12,7 +12,7 @@ Operating cost therefore depends on two factors: filtering out unnecessary wakes
 
 ![Five-layer prompt stack and prefix-cache comparison: top left shows ordered Router layers (Facts, Boundaries, Mechanisms, Concepts, SOUL.md) hashed into policyHash; top right shows Worker fixed policy without SOUL and dynamic context appended at the message tail; bottom compares the broken 4% cache hit from cwd changes against the fixed 97%–99% cache hit strip](/superagent/10-prompt-layers-and-cache.en.svg)
 
-## Five-Layer Prompt Architecture and Decoupling {#five-layer-prompt}
+## Five-Layer Prompt: Separating Fixed Rules from Dynamic Context {#five-layer-prompt}
 
 Earlier builds combined safety rules, protocol specs, and persona into two large blocks. Two issues appeared in practice: editing tone frequently weakened security or disclosure rules by accident, and background Workers inherited the group-chat persona ("keep replies to 1–5 sentences"), causing them to strip logs, line numbers, and caveats from internal reports handed back to the Router.
 
@@ -26,7 +26,7 @@ Earlier builds combined safety rules, protocol specs, and persona into two large
 | **L4 · Concepts** | `agent/concepts.md` | Natural-language mapping ("remind me", "tell me privately", "stay quiet") to tools; translates intent without granting permissions |
 | **L5 · SOUL** | `viking://~/SOUL.md` in OpenViking | **Sole user-editable Markdown file**, limited to identity/purpose and default behavior, wrapped in a dynamic code fence longer than any backtick run inside its body and placed last |
 
-### Three Decouplings for Safety and Cache Stability {#decoupling-for-cache}
+### Keeping Config Edits and Task Switches from Breaking Cache {#decoupling-for-cache}
 
 1. **`policyHash` guards session reuse**: Core computes a `SHA-256` hash over the assembled policy text, workspace path, and policy version. Across daemon restarts with unchanged templates and `SOUL.md`, Core resumes the native session with its prefix cache intact. Editing `SOUL.md` and running `/new` changes `policyHash`, cleanly starting a fresh session under the updated rules.
 2. **Workers omit `SOUL.md` completely**: `assembleWorkerPolicy()` builds a separate fixed Worker prompt from `agent/worker.md`, safety rules projected via `<!-- worker -->` markers, and runtime shell limits. Workers never load `SOUL.md` and focus purely on complete, verifiable results; the Router applies `SOUL.md` when presenting the outcome, keeping voice consistent regardless of which CLI ran in the background.

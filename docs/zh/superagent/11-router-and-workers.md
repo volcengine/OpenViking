@@ -1,5 +1,5 @@
 ---
-description: "解析 OpenViking SuperAgent 的 Router 与 Worker 调度架构：为什么通过 MCP 工具定义而不是原生 Subagent 构建后台任务系统，以及非对称工具面、8 状态机、候选任务召回打分与三级目录回收。"
+description: "解析 OpenViking SuperAgent 的 Router 与 Worker 调度架构：为什么通过 MCP 工具定义而不是原生 Subagent 构建后台任务系统，以及工具权限划分、8 状态机、候选任务召回打分与三级目录回收。"
 ---
 
 # Router 与 Worker 调度架构
@@ -16,25 +16,25 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
 
 | 维度 | Runtime 内置 Subagent | SuperAgent MCP 工具 + Core 调度器 |
 | --- | --- | --- |
-| **生命周期与阻塞** | 通常绑定在父会话单次轮次内；父会话中断、切换 `/runtime` 或进程重启时子任务随之丢失 | 任务状态持久化在 SQLite，与 Router 轮次解耦；Router 派发后立即返回并继续响应其他对话 |
+| **生命周期与阻塞** | 通常绑定在父会话单次轮次内；父会话中断、切换 `/runtime` 或进程重启时子任务随之丢失 | 任务状态持久化在 SQLite，不绑定在 Router 的某一次轮次上；Router 派发后立即返回并继续响应其他对话 |
 | **跨 Runtime 兼容** | 各 CLI 的 Subagent 接口、事件和能力差异大，部分引擎不提供该能力 | 只要 CLI 支持非交互执行即可作为 Worker；前台与后台可混用不同 Runtime，并按任务临时指定模型或引擎 |
 | **配额耗尽交接** | 底层 CLI 触发 5 小时限流或配额不足时，Subagent 直接失败 | Core 自动将该 Runtime 标记冷却 30 分钟，带着同一任务目录和末尾轨迹无缝交接给备用 Runtime 继续执行 |
 | **唯一出口与策略一致** | Subagent 若持有外部发消息能力，会绕过 Freshness Fence、Outbox 幂等和 `SOUL.md` 语气 | 只有 Router 持有对外投递工具；Worker 无对外发言权限，结果统一经 Router 核验后再发送 |
 | **中途追加输入与退回** | 子任务启动后难以安全注入请求人新补充的条件，误路由的请求也无法退回 | Core 通过 `task_route` 与运行时钩子将新输入实时送入执行中的 Worker，误路由由 `task_handback` 退回 Router |
 | **跨轮次与跨天复用** | Subagent 执行结束即销毁，后续针对同一 PR 的修改只能重新初始化环境 | 通过 `task_rounds` 围绕同一交付物重开新一轮，直接复用原目录、仓库与原生会话 |
 
-内置 Subagent 面向单次推理内部的计算拆解，而群聊后台任务是跨越分钟、小时甚至多天的持久化状态对象。通过 MCP 工具定义将派发、追加输入、汇报和退回抽象为统一协议后，Core 只需维护一套调度器即可兼容所有外部 CLI。
+内置 Subagent 面向单次推理内部的子任务拆分，而群聊后台任务是跨越分钟、小时甚至多天的持久化状态对象。通过 MCP 工具定义将派发、追加输入、汇报和退回抽象为统一协议后，Core 只需维护一套调度器即可兼容所有外部 CLI。
 
-## 非对称工具面与执行边界 {#tool-protocol}
+## Router 和 Worker 各自能调哪些工具 {#tool-protocol}
 
 在 `packages/daemon/src/actions/tools.mjs` 中，Core 维护同一份工具目录，通过 `router: true`、`worker: true`、`workerShared: true` 三个标记按角色裁剪暴露给不同会话的工具集。每次启动 Worker 轮次时，Core 签发一枚仅对该轮次有效的 authority token，通过本地 Unix Socket（`actions.sock`）在工具发现和执行两个阶段校验调用者身份。
 
-![Router 与 Worker 的非对称工具面：左侧 Router 独占对外投递、任务编排、定时器与记忆写入，并受 PreToolUse 工作工具预算限制；中间 Core 维护 SQLite 任务账本、3+1 槽位调度与跨 Runtime 交接；右侧 Worker 仅获 task_check/handback/report 与只读工具，通过钩子实时拉取新条件](/superagent/07-router-worker-tools.zh.svg)
+![Router 与 Worker 的工具权限划分：左侧 Router 独占对外投递、任务编排、定时器与记忆写入，并受 PreToolUse 工作工具预算限制；中间 Core 维护 SQLite 任务账本、3+1 槽位调度与跨 Runtime 交接；右侧 Worker 仅获 task_check/handback/report 与只读工具，通过钩子实时拉取新条件](/superagent/07-router-worker-tools.zh.svg)
 
-这套工具契约建立了三道运行边界：
+这套工具权限划分建立了三道运行边界：
 
 1. **Router 工作工具预算（`RouterToolBudget`）**：为防止 Router 在前台主会话里连续执行大量本地读文件或 Shell 命令而阻塞其他对话，Core 通过 `PreToolUse` 钩子（在 Pi 上通过扩展的 `tool_call` 钩子）将 Router 的本地工作工具（`bash`、`read`、`edit`、`grep`、`websearch` 等）硬限为每轮最多 **6 次**，单次 Shell 最长 **30 秒**且禁止 `sleep`。超限时直接拦截调用并提示通过 `task_create` 派给 Worker；Core 自身的 MCP 工具（回复、读记忆、任务编排）不计入这 6 次预算。
-2. **Worker 无对外写权限，外部发布走 Handoff 交接**：Worker 在独立目录 `<workspace>/tasks/tN` 中不受 6 次工具上限约束（在 Pi 与 TRAE CLI 上单次 Shell 上限放宽至 1 小时），并可调用只读共享工具（`openviking_find`、`openviking_read`、`list_chat_messages` 以及限定当前请求人范围的 `task_list`）。但 Worker 看不到 `send_message`、`reply_message`、`notify_owner`、`create_timer`、`openviking_write` 等外部写工具。需要发布 PR、提交文档评论或上传附件时，Worker 将完整内容、目标 ID 与校验状态写入任务目录下的 handoff 文件并在 `task_report` 中标明，由具备授权的 Router 核验后执行外部写入。
+2. **Worker 无对外写权限，外部发布走交接文件（handoff）**：Worker 在独立目录 `<workspace>/tasks/tN` 中不受 6 次工具上限约束（在 Pi 与 TRAE CLI 上单次 Shell 上限放宽至 1 小时），并可调用只读共享工具（`openviking_find`、`openviking_read`、`list_chat_messages` 以及限定当前请求人范围的 `task_list`）。但 Worker 看不到 `send_message`、`reply_message`、`notify_owner`、`create_timer`、`openviking_write` 等外部写工具。需要发布 PR、提交文档评论或上传附件时，Worker 将完整内容、目标 ID 与校验状态写入任务目录下的交接文件（handoff 文件）并在 `task_report` 中标明，由具备授权的 Router 核验后代为发布。
 3. **运行中实时拉取追加输入（Live Input Hooks）**：假设 Worker 正在排查一个耗时 10 分钟的构建问题，2 分钟后提问者在群里补充“只看 0.5.8 之后的提交”。早期版本需等本轮结束才能把补充条件送入下一轮（线上实测等待中位数约 4 分钟，p90 超过 2 小时）。当前实现利用各 CLI 的运行时钩子让 Worker 在执行间隙主动拉取 `task_check`：
    - **Claude Code / Codex / TraeX**：Core 在启动参数中临时注入 `PostToolUse`（通过 `additionalContext` 附带新输入）和 `Stop`（发现未读输入时返回 `decision: block` 拦截退出）两个钩子，不修改用户全局的 `~/.claude` 或 `~/.codex`。
    - **Pi**：随包扩展在 `turn_end` 与 `agent_before_settle` 节点自动拉取 `[task input]`。
@@ -51,7 +51,7 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
 - **活跃态（Live）**：
   - `queued`：任务已创建或收到新输入，等待可用 Worker 槽位。
   - `running`：独立非交互 CLI 进程正在执行当前轮次。
-  - `waiting`：Worker 调用 `task_report(state="needs_user")` 提出需要人工决策、补充信息或授权的具体问题后进入该状态。`waiting` **不占用并发槽位**，对方回复后在同一轮次内恢复执行。连续 **5 天**无响应（`OV_SUPERAGENT_TASK_DORMANT_DAYS=5`）后自动转为 `dormant`（休眠），保留目录与可恢复性，但移出活跃工作集，避免持续占据每条消息的提示位。
+  - `waiting`：Worker 调用 `task_report(state="needs_user")` 提出需要人工决策、补充信息或授权的具体问题后进入该状态。`waiting` **不占用并发槽位**，对方回复后在同一轮次内恢复执行。连续 **5 天**无响应（`OV_SUPERAGENT_TASK_DORMANT_DAYS=5`）后自动转为 `dormant`（休眠），保留目录与可恢复性，但移出活跃工作集（即每条消息到来时优先比对的近期任务池），避免持续占据提示位。
 - **终态（Ended）**：
   - `done`：任务交付完成。
   - `blocked`：存在当前无人能立即解除的外部前置条件或权限缺失。早期版本将 `blocked` 归为活跃态，导致部分长期卡死的任务（如代码已改完但无权限更新目标描述）持续占用工作集和目录长达十余天；改为终态后，待前置条件满足并有新消息到来时再重开新轮次。
@@ -59,7 +59,7 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
   - `failed`：执行失败。
   - `stopped`：由请求人或主人显式停止，**永久拒绝追加路由**；后续若需基于其产物继续，必须新建任务并通过 `follows` 引用。
 
-### Task Rounds：按交付物边界划分复用与新建 {#task-rounds}
+### Task Rounds：什么时候续跑旧任务，什么时候开新任务 {#task-rounds}
 
 任务归属边界过松或过严都会带来明显问题。在一周真实流量回放（221 个任务、398 条后续消息）中，倾向将同话题消息全部并入旧任务时，398 条追问里有 307 条重开了已结束任务，其中约 1/5 实际是独立的新需求；而彻底禁止已结束任务接收输入时，同一个 PR 的 12 轮评审与修改会分裂出 10 个串联任务和 17 次重复仓库克隆。
 
@@ -87,12 +87,12 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
 
 召回与打分位于 `packages/daemon/src/tasks.mjs` 的 `candidatesFor()`，分为索引召回与加权排序两步。
 
-### 两层索引候选池 {#candidate-pool}
+### 怎么从十万级历史任务里快速筛出候选 {#candidate-pool}
 
 早期按任务状态扫描工作集在 10 万条历史任务规模下耗时会上升到 89 ms。重构后候选池拆为两部分，全部命中 SQLite 索引：
 
 - **常规工作集（`workingSet()`）**：全部非休眠的活跃任务（`queued`、`running` 及 5 天内的 `waiting`）加上按 `ended_at_ms` 倒序取最近结束的 **32 个**任务。
-- **精确信号穿透**：即便任务已结束数周、不在最近 32 个之内，只要新消息直接回复了该任务相关的输入或出站消息（查 `task_inputs` 与 `outbox` 索引），或出现在同一话题最近 **10 个**任务中，仍会被召回进候选池。
+- **靠回复关系和话题捞回更早的旧任务**：即便任务已结束数周、不在最近 32 个之内，只要新消息直接回复了该任务相关的输入或出站消息（查 `task_inputs` 与 `outbox` 索引），或出现在同一话题最近 **10 个**任务中，仍会被召回进候选池。
 
 实测在 10 万条历史任务下，单次候选召回与打分耗时稳定在约 **1.5 ms**。
 
@@ -116,12 +116,12 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
 `task-dirs.mjs` 与 `tasks.mjs` 在守护进程启动 1 分钟后首次巡检，此后每小时执行一次三阶段清理：
 
 1. **阶段 1 · 结束满 3 天（`OV_SUPERAGENT_TASK_DIR_PRUNE_DAYS=3`）：清理可重建依赖。** 删除 `node_modules`、含 `pyvenv.cfg` 的 Python 虚拟环境、`__pycache__`、`.pytest_cache`、`.mypy_cache`、`.ruff_cache`、`.tox`、`.nox`、`.gradle`、`.next`、`.nuxt`、`.turbo`、`.parcel-cache`，以及与 `Cargo.toml` 或 `pom.xml` 同级的 `target`。源码、`.git` 与产出文件保留；若该任务之后重开，简报会提示依赖目录已清理，按需重新安装。
-2. **阶段 2 · 结束满 14 天（`OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS=14`）：整目录与会话回收（带 Git 孤本保护）。** SQLite 中的任务记录永久保留，但工作目录与私有会话文件在通过只读 Git 检查后删除。检查仅针对到期候选目录执行两条命令：`git status --porcelain`（检查未提交或未跟踪文件）和 `git log --all --not --remotes --format=%H -1`（检查分支、tag、detached HEAD 或 stash 上是否存在远端没有的本地提交）。调用时强制传入 `GIT_CEILING_DIRECTORIES`（防止向上穿透父仓库）、`GIT_OPTIONAL_LOCKS=0`（不争抢 git 锁）与 `-c core.fsmonitor=false`（不触发外部钩子）。若检出未保存工作，或 `git` 执行异常、超时无法确认，一律保守视作有未保存工作，仅清理依赖目录，不因到期整目录删除。
+2. **阶段 2 · 结束满 14 天（`OV_SUPERAGENT_TASK_DIR_REMOVE_DAYS=14`）：整目录与会话回收（检查未提交或未推送的 Git 改动）。** SQLite 中的任务记录永久保留，但工作目录与私有会话文件在通过只读 Git 检查后删除。检查仅针对到期候选目录执行两条命令：`git status --porcelain`（检查未提交或未跟踪文件）和 `git log --all --not --remotes --format=%H -1`（检查分支、tag、detached HEAD 或 stash 上是否存在远端没有的本地提交）。调用时强制传入 `GIT_CEILING_DIRECTORIES`（防止向上穿透父仓库）、`GIT_OPTIONAL_LOCKS=0`（不争抢 git 锁）与 `-c core.fsmonitor=false`（不触发外部钩子）。若检出未保存工作，或 `git` 执行异常、超时无法确认，一律保守视作有未保存工作，仅清理依赖目录，不因到期整目录删除。
 3. **阶段 3 · 总占用超过 20 GB（`OV_SUPERAGENT_TASK_DIR_BUDGET_GB=20`）：按结束时间由旧到新分级腾挪。** 先清理所有空闲目录的依赖；仍超预算时，按由旧到新删除无未保存工作的目录；仍超预算时，最后才删除含未保存工作的最旧目录，并记录 `task_dir_removed_unsaved` 告警。
 
 为防止并发重开任务踩进半删除目录，目录回收做了两项文件系统保护：
 
 - **同步移入 `.trash`，异步递归删除**：扫描大小是异步 IO，但最终选定目标并调用 `fs.renameSync` 将目录整体移入同分区 `.trash` 的过程是同步原子的，中间没有任何 `await`。同毫秒重开该任务的 Worker 要么看到完整目录，要么看到已标记移走的干净状态；实际递归删除（`emptyTrash`）随后在后台异步完成。
-- **引用跳过与路径收口**：活跃任务占用的目录、正被活跃任务作为 `follows` 父目录引用的目录以及进程尚未退出的 `stopped` 任务目录一律跳过；所有删除路径先经 `lstat` 与 `realpath` 校验确实位于 `<workspace>/tasks/tN` 之内，不跟随软链接越界删除。
+- **跳过活跃目录与防软链接越界**：活跃任务占用的目录、正被活跃任务作为 `follows` 父目录引用的目录以及进程尚未退出的 `stopped` 任务目录一律跳过；所有删除路径先经 `lstat` 与 `realpath` 校验确实位于 `<workspace>/tasks/tN` 之内，不跟随软链接越界删除。
 
 下一篇介绍如何通过前置门控过滤群聊中无需唤醒主模型的消息：[群聊消息门控](./12-message-gating.md)。

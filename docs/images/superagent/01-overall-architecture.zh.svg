@@ -18,7 +18,7 @@
 <text x="170.0" y="487.075" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">定时器触发器</text>
 <text x="170.0" y="508.075" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">once / daily / weekly / interval</text>
 <rect x="344" y="100" width="692" height="470" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.5"/>
-<text x="690" y="130" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">② SuperAgent Core（本机守护进程 · 唯一控制面与出口）</text>
+<text x="690" y="130" font-size="16" font-weight="700" fill="#7F3BF5" text-anchor="middle">② SuperAgent Core（本机守护进程 · 统一调度与出口）</text>
 <rect x="366" y="152" width="200" height="88" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
 <text x="466.0" y="179.25" font-size="15" font-weight="700" fill="#1F2329" text-anchor="middle">入站账本 &amp; 去重</text>
 <text x="466.0" y="200.25" font-size="13" font-weight="400" fill="#646A73" text-anchor="middle">connector_events (seq)</text>
@@ -46,7 +46,7 @@
 <text x="874" y="304" font-size="15.5" font-weight="700" fill="#E53935" text-anchor="middle">ActionService 唯一出口</text>
 <text x="874" y="328" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Freshness Fence（双次校验）</text>
 <text x="874" y="350" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• 权限校验（owner-only 代码闸门）</text>
-<text x="874" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• Outbox 幂等预约 · decisions 记账</text>
+<text x="874" y="372" font-size="13" font-weight="400" fill="#1F2329" text-anchor="middle">• outbox 占位防重发 · decisions 记账</text>
 <rect x="366" y="438" width="648" height="110" rx="10" fill="#FFFFFF" stroke="#4E5969" stroke-width="1.4" stroke-dasharray="5 4"/>
 <text x="690" y="464" font-size="14.5" font-weight="700" fill="#4E5969" text-anchor="middle">SQLite 本地状态库（记“本地发生了什么”）</text>
 <rect x="382" y="480" width="118" height="54" rx="7" fill="#F5F7FA" stroke="#E5E6EB" stroke-width="1.2"/>

@@ -21,7 +21,7 @@
 <text x="468" y="231" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">covers = [evt_A, evt_B]   →  结算 A 和 B 为 delivered</text>
 <text x="468" y="252" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">（evt_C 未列进 covers，保持未结算状态）</text>
 <rect x="448" y="296" width="472" height="146" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
-<text x="468" y="322" font-size="14" font-weight="700" fill="#D97706" text-anchor="start">动作 2：如果漏掉了 evt_C → 轮末对账兜底</text>
+<text x="468" y="322" font-size="14" font-weight="700" fill="#D97706" text-anchor="start">动作 2：如果漏掉了 evt_C → 轮末补提醒</text>
 <text x="468" y="346" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• Turn 结束，DecisionPolicy 扫描本轮全部 inboundSeqs</text>
 <text x="468" y="367" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• 发现 evt_C 无决策 → 原 seq 带 undecided=1 重送提醒</text>
 <text x="468" y="388" font-size="12.5" font-weight="400" fill="#1F2329" text-anchor="start">• 最多提醒 2 次（被栅栏拦过额外多一次 60s 提醒）</text>

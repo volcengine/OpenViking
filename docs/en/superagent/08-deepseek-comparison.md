@@ -22,7 +22,7 @@ Take a concrete message in an engineering group: Alice sends `@bot can you check
 4. **Live context attachment**: Before passing the line to the Router, Core appends three dynamic blocks to the message tail: owner and sender preferences (`[daemon preferences]`), indexed candidate tasks (`[daemon tasks]`), and recent context since the last wake in that chat (`[daemon context]`).
 5. **Router decision and dispatch**: Checking out a branch and running tests exceeds foreground responsiveness. The Router calls `task_create` to create task `t42`, sends a short acknowledgment, and moves on to other chats.
 6. **Isolated Worker execution**: A background Worker runs in `<workspace>/tasks/t42` with its own CLI session. Workers have no outbound messaging tools; once done, the Worker returns a structured summary, draft, and artifact paths via `task_report`.
-7. **Single-egress verification and delivery**: The Router relays the outcome via `reply_message`, supplying `decision_id` (the latest event seen in that scope), `covers` (the inputs settled by this reply), and `task_ids`. ActionService enforces authorization, runs a double Freshness Fence check, reserves an idempotent `outbox` row, and hands the payload to the Connector.
+7. **Single-egress verification and delivery**: The Router relays the outcome via `reply_message`, supplying `decision_id` (the latest event seen in that scope), `covers` (the inputs settled by this reply), and `task_ids`. ActionService enforces authorization, runs a double Freshness Fence check, writes a deduplication placeholder to the local `outbox` table, and hands the payload to the Connector.
 
 ## State Separation Across Three Stores {#state-separation}
 
@@ -38,7 +38,7 @@ Runtime state is separated by lifecycle across three storage layers:
 
 The DeepSeek post and prototype cover Router/Worker separation, two-level filtering, thread-to-ticket direct routing, Inline & Spill chained recall, speculative execution, cloud-brain / local-hand deployment, and an independent semantic Watchdog. Compared against `v0.5.8-final-preview`:
 
-![Architecture comparison: DeepSeek's cloud brain/local hand, DSH-bound prototype, and direct thread routing on the left versus OpenViking SuperAgent's local BYOM multi-runtime daemon, hot-reloaded three-level gate, OpenViking memory store, and Core egress invariants on the right](/superagent/02-deepseek-topology.en.svg)
+![Architecture comparison: DeepSeek's cloud brain/local hand, DSH-bound prototype, and direct thread routing on the left versus OpenViking SuperAgent's local BYOM multi-runtime daemon, hot-reloaded three-level gate, OpenViking memory store, and Core delivery checks on the right](/superagent/02-deepseek-topology.en.svg)
 
 | Mechanism / Dimension | DeepSeek Prototype | OpenViking SuperAgent | Design Rationale |
 | --- | --- | --- | --- |
@@ -50,13 +50,13 @@ The DeepSeek post and prototype cover Router/Worker separation, two-level filter
 | **Inline & Spill (chained recall)** | Large payloads expose summaries and IDs first, expanding full content on demand | Largely implemented: emails push header + 500-char preview (`read_email` for full text), meetings and OpenViking memories search abstracts before full read, busy Router receives `[daemon inbox]` counts before `message_check` | No standalone single-message-by-ID lookup tool yet (existing tools paginate by chat or thread) |
 | **Speculative execution** | Static admission table triggers background investigation without `@mention`, with an observe-only mode | Pipeline supported: in `smart` or `all` groups, the Router can silently spawn a Worker on errors or open questions and settle as `dropped` / `stay_silent` if already resolved | No separate static admission table or observe-only mode yet; participation boundaries are currently defined in `SOUL.md` |
 | **Semantic Watchdog** | Independent monitor session periodically checks whether Workers have stalled or drifted | Not implemented; covered by deterministic guards: 3-repeat Loop Breaker, 30-minute runtime cooldown with cross-runtime handover on quota exhaustion, and hard shell timeouts | Deterministic guards cost zero tokens and fail predictably; semantic monitoring is deferred to longer-horizon tasks |
-| **Egress reliability & group consistency** | SQLite Effects queue for dispatch, delivery, and restart recovery | Single-egress ActionService enforces double Freshness Fence checks, per-message `decisions` + `covers` settlement, idempotent `outbox` reservation, a 20-turn bot-reply fuse, and code-level owner checks | Concurrent group chats change state while a model is thinking; freshness and settlement invariants must be enforced in Core rather than prompts. See [Freshness Fence and Per-Message Decisions](./10-freshness-and-decisions.md) |
+| **Delivery reliability & group consistency** | SQLite Effects queue for dispatch, delivery, and restart recovery | Single-egress ActionService enforces double Freshness Fence checks, per-message `decisions` + `covers` settlement, `outbox` deduplication, a 20-turn bot-reply fuse, and code-level owner checks | Concurrent group chats change state while a model is thinking; freshness and settlement checks must be enforced in Core code rather than prompts. See [Freshness Fence and Per-Message Decisions](./10-freshness-and-decisions.md) |
 
 ## Key Engineering Trade-offs {#key-tradeoffs}
 
 Beyond the prototype comparison, three design choices run across the entire daemon:
 
-- **Enforcing egress invariants in Core**: Freshness checks, undecided-message reminders, outbound idempotency, and owner-only authorization all run in ActionService code. Models judge semantics; Core prevents duplicate sends, dropped requests, and privilege escalation.
+- **Enforcing delivery rules in Core code**: Freshness checks, undecided-message reminders, duplicate-send protection, and owner-only authorization all run in ActionService code. Models judge semantics; Core prevents duplicate sends, dropped requests, and privilege escalation.
 - **Separating shared memory from disclosure boundaries**: Funneling every channel into one global session and one instance-owned OpenViking namespace gives cross-platform continuity; sender-hash preference directories and hard boundary rules prevent private chats, emails, and meetings from leaking into groups or external chats.
 - **Designing prompts and sessions around prefix caching**: Splitting the Router prompt into five ordered layers with `SOUL.md` last, moving preferences, context, and task directories to the message tail, and keeping `SOUL.md` out of Workers maintain high prefix-cache hit rates across long-lived sessions and forked tasks. See [Prompt Layering and Prefix Caching](./13-prompts-and-cache.md).
 
@@ -65,7 +65,7 @@ Beyond the prototype comparison, three design choices run across the entire daem
 The remaining five articles follow the data and control path through each layer:
 
 1. [Memory and Context Continuity](./09-memory-continuity.md): Global Router session, 24k/48k rolling archival, per-person preference isolation, email and meeting ingestion, and information boundaries.
-2. [Freshness Fence and Per-Message Decisions](./10-freshness-and-decisions.md): Double `decision_id` checks, `covers` and `decisions` ledger, explicit silence, and group addressing.
-3. [Router and Worker Scheduling](./11-router-and-workers.md): Why not native Subagents, asymmetric MCP tools, the 8-state machine, candidate recall scoring, and three-stage directory cleanup.
-4. [Group Message Gating](./12-message-gating.md): Deterministic `mention` / `smart` / `all` rules, `ReleaseGate` monotonic batching, the 5-predicate small-model judge, and open-source inspirations.
-5. [Prompt Layering and Prefix Caching](./13-prompts-and-cache.md): Five-layer prompt assembly, Worker policy decoupling, the 221-task cache replay, and the fixes that restored 97%–99% hit rates.
+2. [Freshness Fence and Per-Message Decisions](./10-freshness-and-decisions.md): Double `decision_id` checks, `covers` and `decisions` ledger, explicit silence, and deciding who is being addressed.
+3. [Router and Worker Scheduling](./11-router-and-workers.md): Why not native Subagents, which tools Router and Worker can call, the 8-state machine, candidate recall scoring, and three-stage directory cleanup.
+4. [Group Message Gating](./12-message-gating.md): Deterministic `mention` / `smart` / `all` rules, `ReleaseGate` quiet-window batching, the small-model judge, and open-source inspirations.
+5. [Prompt Layering and Prefix Caching](./13-prompts-and-cache.md): Five-layer prompt layout, keeping `SOUL.md` out of Workers, the 221-task cache replay, and the fixes that restored 97%–99% hit rates.
