@@ -96,3 +96,30 @@ def merge_search_tags(existing: Iterable[str] | None, incoming: Iterable[str] | 
         ordered[key] = value
 
     return [f"{key}={value}" for key, value in ordered.items()]
+
+
+def has_peer_prefix_tag(tags: Iterable[str] | None) -> bool:
+    """True when any tag carries the ``peer=`` key (session-assigned content)."""
+    return any(str(tag).startswith("peer=") for tag in (tags or ()))
+
+
+def apply_untagged_dict_filter(result: dict) -> None:
+    """Drop hits already carrying any ``peer=`` search tag from a FindResult
+    ``to_dict()``-style dict (mutates the buckets and ``total`` in place).
+
+    Backs the ``untagged`` find/search flag: the tag DSL has no prefix negation
+    that works across backends, so unassigned-only filtering is a post-filter."""
+    total = 0
+    for bucket in ("memories", "resources", "skills"):
+        items = result.get(bucket)
+        if not isinstance(items, list):
+            continue
+        kept = [
+            item
+            for item in items
+            if isinstance(item, dict) and not has_peer_prefix_tag(item.get("tags"))
+        ]
+        result[bucket] = kept
+        total += len(kept)
+    if "total" in result:
+        result["total"] = total

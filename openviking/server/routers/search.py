@@ -42,7 +42,7 @@ from openviking.utils.search_filters import (
     _resolve_levels,
     merge_search_filter,
 )
-from openviking.utils.tags import build_search_tags_filter
+from openviking.utils.tags import apply_untagged_dict_filter, build_search_tags_filter, normalize_search_tags
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 
 
@@ -67,6 +67,39 @@ def _resolve_search_limit(limit: int, node_limit: Optional[int]) -> int:
     return node_limit if node_limit is not None else limit
 
 
+def _merge_tag_filter(
+    merged: Optional[Dict[str, Any]], tag_filter: Optional[Dict[str, Any]]
+) -> Optional[Dict[str, Any]]:
+    if not tag_filter:
+        return merged
+    if merged:
+        if tag_filter.get("op") == "and" and isinstance(tag_filter.get("conds"), list):
+            return {"op": "and", "conds": [merged, *tag_filter["conds"]]}
+        return {"op": "and", "conds": [merged, tag_filter]}
+    return tag_filter
+
+
+def _resolve_base_search_filter(
+    request_filter: Optional[Dict[str, Any]],
+    context_type: Optional[SearchContextTypeInput],
+    since: Optional[str],
+    until: Optional[str],
+    time_field: Optional[TimeField],
+) -> Optional[Dict[str, Any]]:
+    """Non-tag half of the effective filter. Kept separate so min_results backfill
+    can relax only the tag half while the rest of the filter still applies."""
+    try:
+        return merge_search_filter(
+            request_filter,
+            context_type=context_type,
+            since=since,
+            until=until,
+            time_field=time_field,
+        )
+    except ValueError as exc:
+        raise InvalidArgumentError(str(exc)) from exc
+
+
 def _resolve_search_filter(
     request_filter: Optional[Dict[str, Any]],
     context_type: Optional[SearchContextTypeInput],
@@ -75,24 +108,79 @@ def _resolve_search_filter(
     time_field: Optional[TimeField],
     tags: Optional[List[str]],
 ) -> Optional[Dict[str, Any]]:
-    try:
-        merged = merge_search_filter(
-            request_filter,
-            context_type=context_type,
-            since=since,
-            until=until,
-            time_field=time_field,
+    merged = _resolve_base_search_filter(request_filter, context_type, since, until, time_field)
+    return _merge_tag_filter(merged, build_search_tags_filter(tags))
+
+
+def _tag_relaxations(tags: List[str]) -> List[List[str]]:
+    """Progressive tag-relaxation chain for min_results backfill.
+
+    Drops tags one at a time from the end of the list — secondary axis first
+    (addressee), then primary (cwd) — ending at the empty list, which drops the
+    tag filter entirely. The full list is excluded: the caller already ran it.
+    """
+    normalized = normalize_search_tags(tags)
+    relaxations: List[List[str]] = []
+    while normalized:
+        normalized = normalized[:-1]
+        relaxations.append(list(normalized))
+    return relaxations
+
+
+async def _backfill_min_results(
+    *,
+    service: Any,
+    ctx: RequestContext,
+    result: Dict[str, Any],
+    query: str,
+    base_filter: Optional[Dict[str, Any]],
+    tags: List[str],
+    min_results: int,
+    target_uri: Union[str, List[str]],
+    image_url: Optional[str],
+    score_threshold: Optional[float],
+    level: Optional[List[int]],
+) -> None:
+    """Top up `result` (a FindResult.to_dict) toward min_results by re-running the
+    search with each relaxed tag tier, appending unseen URIs in tier order. Each
+    tier keeps its own bucket placement; dedup is by URI across all tiers."""
+    buckets = [b for b in ("memories", "resources", "skills") if isinstance(result.get(b), list)]
+    if not buckets:
+        return
+    seen = {item.get("uri") for b in buckets for item in result[b]}
+    total = sum(len(result[b]) for b in buckets)
+    for relaxed in _tag_relaxations(tags):
+        if total >= min_results:
+            break
+        remaining = min_results - total
+        relaxed_result = await run_operation(
+            operation="search.find",
+            telemetry=False,
+            fn=lambda f=_merge_tag_filter(base_filter, build_search_tags_filter(relaxed)): service.search.find(
+                query=query,
+                ctx=ctx,
+                target_uri=target_uri,
+                limit=remaining,
+                score_threshold=score_threshold,
+                filter=f,
+                level=level,
+                image_url=image_url,
+            ),
         )
-        tag_filter = build_search_tags_filter(tags)
-        if not tag_filter:
-            return merged
-        if merged:
-            if tag_filter.get("op") == "and" and isinstance(tag_filter.get("conds"), list):
-                return {"op": "and", "conds": [merged, *tag_filter["conds"]]}
-            return {"op": "and", "conds": [merged, tag_filter]}
-        return tag_filter
-    except ValueError as exc:
-        raise InvalidArgumentError(str(exc)) from exc
+        tier = relaxed_result.result
+        if hasattr(tier, "to_dict"):
+            tier = tier.to_dict()
+        if not isinstance(tier, dict):
+            continue
+        for bucket in buckets:
+            for item in tier.get(bucket, []):
+                uri = item.get("uri")
+                if uri in seen:
+                    continue
+                seen.add(uri)
+                result[bucket].append(item)
+                total += 1
+    result["total"] = total
 
 
 def _resolve_uri_or_uris(
@@ -134,6 +222,8 @@ class FindRequest(BaseModel):
     filter: Optional[Dict[str, Any]] = None
     include_provenance: bool = False
     tags: Optional[List[str]] = None
+    min_results: Optional[int] = Field(default=None, ge=1, le=100)
+    untagged: bool = False
     since: Optional[str] = None
     until: Optional[str] = None
     time_field: Optional[TimeField] = None
@@ -195,6 +285,8 @@ class SearchRequest(BaseModel):
     filter: Optional[Dict[str, Any]] = None
     include_provenance: bool = False
     tags: Optional[List[str]] = None
+    min_results: Optional[int] = Field(default=None, ge=1, le=100)
+    untagged: bool = False
 
     since: Optional[str] = None
     until: Optional[str] = None
@@ -328,14 +420,13 @@ async def find(
     """Semantic search without session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    effective_filter = _resolve_search_filter(
-        request.filter,
-        request.context_type,
-        request.since,
-        request.until,
-        request.time_field,
-        request.tags,
+    if request.untagged:
+        # Post-filter over-fetch: pull a wider set before dropping peer-tagged hits.
+        actual_limit = min(max(actual_limit * 3, actual_limit + 10), 100)
+    base_filter = _resolve_base_search_filter(
+        request.filter, request.context_type, request.since, request.until, request.time_field
     )
+    effective_filter = _merge_tag_filter(base_filter, build_search_tags_filter(request.tags))
     resolved_target_uri = _resolve_uri_or_uris(request.target_uri, _ctx)
     resolved_image_url = _resolve_image_url(request.image_url, _ctx)
     execution = await run_operation(
@@ -355,6 +446,22 @@ async def find(
     result = execution.result
     if hasattr(result, "to_dict"):
         result = result.to_dict(include_provenance=request.include_provenance)
+    if request.min_results and request.tags and isinstance(result, dict):
+        await _backfill_min_results(
+            service=service,
+            ctx=_ctx,
+            result=result,
+            query=request.query,
+            base_filter=base_filter,
+            tags=request.tags,
+            min_results=request.min_results,
+            target_uri=resolved_target_uri,
+            image_url=resolved_image_url,
+            score_threshold=request.score_threshold,
+            level=_resolve_levels(request.level) or None,
+        )
+    if request.untagged and isinstance(result, dict):
+        apply_untagged_dict_filter(result)
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)
@@ -370,6 +477,10 @@ def _context_ignored_fields(request: SearchRequest) -> List[str]:
     ignored: List[str] = []
     if request.level is not None:
         ignored.append("level")
+    if request.min_results is not None:
+        ignored.append("min_results")
+    if request.untagged:
+        ignored.append("untagged")
     if (request.quotas is not None or request.purpose is not None) and (
         "limit" in request.model_fields_set or request.node_limit is not None
     ):
@@ -429,14 +540,10 @@ async def search(
     """Semantic search with optional session context."""
     service = get_service()
     actual_limit = _resolve_search_limit(request.limit, request.node_limit)
-    effective_filter = _resolve_search_filter(
-        request.filter,
-        request.context_type,
-        request.since,
-        request.until,
-        request.time_field,
-        request.tags,
+    base_filter = _resolve_base_search_filter(
+        request.filter, request.context_type, request.since, request.until, request.time_field
     )
+    effective_filter = _merge_tag_filter(base_filter, build_search_tags_filter(request.tags))
     if request.mode == "context":
         return await _search_context(
             service=service,
@@ -445,6 +552,9 @@ async def search(
             effective_filter=effective_filter,
             actual_limit=actual_limit,
         )
+    if request.untagged:
+        # Post-filter over-fetch: pull a wider set before dropping peer-tagged hits.
+        actual_limit = min(max(actual_limit * 3, actual_limit + 10), 100)
     resolved_target_uri = _resolve_uri_or_uris(request.target_uri, _ctx)
     resolved_image_url = _resolve_image_url(request.image_url, _ctx)
 
@@ -474,6 +584,22 @@ async def search(
     result = execution.result
     if hasattr(result, "to_dict"):
         result = result.to_dict(include_provenance=request.include_provenance)
+    if request.min_results and request.tags and isinstance(result, dict):
+        await _backfill_min_results(
+            service=service,
+            ctx=_ctx,
+            result=result,
+            query=request.query,
+            base_filter=base_filter,
+            tags=request.tags,
+            min_results=request.min_results,
+            target_uri=resolved_target_uri,
+            image_url=resolved_image_url,
+            score_threshold=request.score_threshold,
+            level=_resolve_levels(request.level) or None,
+        )
+    if request.untagged and isinstance(result, dict):
+        apply_untagged_dict_filter(result)
     if request.read_content:
         result = await _inline_read_content(result, service=service, ctx=_ctx)
     result = _sanitize_floats(result)

@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import contextvars
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
@@ -66,6 +67,7 @@ from openviking.server.resource_ingest import ingest_temp_upload
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import upload_token_store
 from openviking.utils.search_filters import SearchContextTypeInput, merge_search_filter
+from openviking.utils.tags import build_search_tags_filter, has_peer_prefix_tag
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
@@ -92,6 +94,48 @@ _mcp_ctx: contextvars.ContextVar[Optional[RequestContext]] = contextvars.Context
 _request_url_ctx: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar(
     "_request_url_ctx", default=None
 )
+
+# Addressee hash minted by the hosting agent (X-OpenViking-Addressee, 64-hex),
+# captured by the identity middleware so find/search can default to the
+# session's context tags without every call repeating them. An explicit
+# ``tags`` argument — including an empty list — always overrides the defaults.
+_ADDRESSEE_HASH_RE = re.compile(r"[0-9a-f]{64}")
+_mcp_addressee: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
+    "_mcp_addressee", default=None
+)
+
+
+def _normalize_addressee_header(value: Optional[str]) -> Optional[str]:
+    normalized = (value or "").strip().lower()
+    return normalized if _ADDRESSEE_HASH_RE.fullmatch(normalized) else None
+
+
+def _default_mcp_tags(ctx: RequestContext) -> List[str]:
+    """Context tags applied when find/search omit ``tags``: the request's peer
+    (cwd axis) and addressee (addr axis), in that order."""
+    tags: List[str] = []
+    if ctx.actor_peer_id:
+        tags.append(f"peer={ctx.actor_peer_id}")
+    addressee = _mcp_addressee.get()
+    if addressee:
+        tags.append(f"addr={addressee}")
+    return tags
+
+
+def _apply_untagged_object_filter(result) -> None:
+    """Drop hits already carrying any ``peer=`` search tag from a FindResult
+    object (mutates buckets and ``total`` in place)."""
+    total = 0
+    for name in ("memories", "resources", "skills"):
+        items = getattr(result, name, None)
+        if isinstance(items, list):
+            kept = [
+                c for c in items if not has_peer_prefix_tag(getattr(c, "search_tags", None))
+            ]
+            setattr(result, name, kept)
+            total += len(kept)
+    if hasattr(result, "total"):
+        result.total = total
 
 
 def _get_ctx() -> RequestContext:
@@ -214,11 +258,15 @@ class _IdentityASGIMiddleware:
         }
         ctx_token = _mcp_ctx.set(ctx)
         url_token = _request_url_ctx.set(url_info)
+        addr_token = _mcp_addressee.set(
+            _normalize_addressee_header(request.headers.get("x-openviking-addressee"))
+        )
         try:
             return await self.app(scope, receive, send)
         finally:
             _mcp_ctx.reset(ctx_token)
             _request_url_ctx.reset(url_token)
+            _mcp_addressee.reset(addr_token)
 
 
 # ---------------------------------------------------------------------------
@@ -237,9 +285,18 @@ mcp = FastMCP(
 
 def _resolve_context_type_filter(
     context_type: Optional[SearchContextTypeInput],
+    tags: Optional[List[str]] = None,
 ) -> Optional[Dict[str, Any]]:
     try:
-        return merge_search_filter(None, context_type=context_type)
+        merged = merge_search_filter(None, context_type=context_type)
+        tag_filter = build_search_tags_filter(tags)
+        if not tag_filter:
+            return merged
+        if merged:
+            if tag_filter.get("op") == "and" and isinstance(tag_filter.get("conds"), list):
+                return {"op": "and", "conds": [merged, *tag_filter["conds"]]}
+            return {"op": "and", "conds": [merged, tag_filter]}
+        return tag_filter
     except ValueError as exc:
         raise InvalidArgumentError(str(exc)) from exc
 
@@ -252,22 +309,36 @@ async def find(
     min_score: float = 0.35,
     level: Optional[List[int]] = None,
     context_type: Optional[Union[str, List[str]]] = None,
+    tags: Optional[List[str]] = None,
+    untagged: bool = False,
     read_content: bool = False,
 ) -> str:
-    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, and score."""
+    """Fast semantic retrieval without session context. Returns ranked memories, resources, and skills with URI, abstract, and score.
+
+    ``tags`` filters to contexts carrying every listed ``k=v`` search tag
+    (as set via content set_tags / add_resource tags). When omitted, defaults
+    to the requesting session's context tags (``peer=…`` from the actor header,
+    ``addr=…`` from the addressee header); pass an explicit list — including an
+    empty one — to bypass the defaults. ``untagged=true`` restricts results to
+    contexts not yet carrying any ``peer=`` tag (the taggable pool for this
+    session); the ``tags`` defaults are skipped when it is set."""
     service = get_service()
     ctx = _get_ctx()
     if target_uri:
         target_uri = _resolve_mcp_workspace_uri(target_uri, ctx)
+    effective_tags = [] if untagged else (_default_mcp_tags(ctx) if tags is None else tags)
+    fetch_limit = min(max(limit * 3, limit + 10), 100) if untagged else limit
     result = await service.search.find(
         query=query,
         ctx=ctx,
         target_uri=target_uri,
-        limit=limit,
+        limit=fetch_limit,
         score_threshold=min_score,
-        filter=_resolve_context_type_filter(context_type),
+        filter=_resolve_context_type_filter(context_type, effective_tags),
         level=level,
     )
+    if untagged:
+        _apply_untagged_object_filter(result)
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
 
@@ -289,7 +360,9 @@ async def search(
     detail_by_category: Optional[Dict[str, str]] = None,
     dedup_turns: int = 0,
     exclude_uris: Optional[List[str]] = None,
-    peer_scope: Literal["actor", "all"] = "all",
+    tags: Optional[List[str]] = None,
+    untagged: bool = False,
+    peer_scope: Literal["actor", "all"] = "actor",
     other_peer_penalty: Optional[float] = None,
     other_peer_penalties: Optional[Dict[str, float]] = None,
     rewrite: Literal["off", "auto"] = "off",
@@ -303,11 +376,21 @@ async def search(
     token-budgeted context block and supports category quotas, purpose presets,
     detail tiers, cross-turn deduplication, peer scoping, and optional rewriting.
     ``target_uri`` is only supported in list mode.
+    ``tags`` filters to contexts carrying every listed ``k=v`` search tag
+    (as set via content set_tags / add_resource tags). When omitted, defaults
+    to the requesting session's context tags (``peer=…`` from the actor header,
+    ``addr=…`` from the addressee header); pass an explicit list — including an
+    empty one — to bypass the defaults. ``untagged=true`` (list mode only)
+    restricts results to contexts not yet carrying any ``peer=`` tag; the
+    ``tags`` defaults are skipped when it is set.
     """
     service = get_service()
     ctx = _get_ctx()
-    context_filter = _resolve_context_type_filter(context_type)
+    effective_tags = [] if untagged else (_default_mcp_tags(ctx) if tags is None else tags)
+    context_filter = _resolve_context_type_filter(context_type, effective_tags)
     if mode == "context":
+        if untagged:
+            raise InvalidArgumentError("untagged is only supported in mode='list'")
         if read_content:
             raise InvalidArgumentError("read_content is only supported in mode='list'")
         if target_uri:
@@ -365,11 +448,13 @@ async def search(
         ctx=ctx,
         target_uri=target_uri,
         session=session,
-        limit=limit,
+        limit=min(max(limit * 3, limit + 10), 100) if untagged else limit,
         score_threshold=0.35 if min_score is None else min_score,
         filter=context_filter,
         level=level,
     )
+    if untagged:
+        _apply_untagged_object_filter(result)
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
 
 
@@ -832,6 +917,44 @@ def _indexing_hint(result: Dict[str, Any]) -> str:
     if "queued" in (semantic, vector):
         hint += " Search indexes update in the background; pass wait=true if a follow-up search must see this change immediately."
     return hint
+
+
+# -- set_tags ---------------------------------------------------------------
+
+
+@mcp.tool()
+async def set_tags(
+    uri: str,
+    tags: list[str],
+    mode: Literal["replace", "append"] = "replace",
+    recursive: bool = False,
+    include_context_tags: bool = True,
+) -> str:
+    """Set explicit k=v retrieval tags on a viking:// file or directory.
+
+    Use this to tag resources relevant to the current work. The requesting
+    session's context tags (``peer=…``/``addr=…``) are merged in automatically
+    so tagged content stays discoverable through the default tag scoping of
+    find/search; pass include_context_tags=false to opt out. ``mode="append"``
+    keeps existing tags; ``recursive`` applies to directories. To discover
+    candidates not yet assigned to any session, use find/search with
+    ``untagged=true``."""
+    service = get_service()
+    ctx = _get_ctx()
+    resolved_uri = _resolve_mcp_workspace_uri(uri, ctx)
+    merged = list(tags)
+    if include_context_tags:
+        for tag in _default_mcp_tags(ctx):
+            if tag not in merged:
+                merged.append(tag)
+    await service.fs.set_tags(
+        uri=resolved_uri,
+        tags=merged,
+        mode=mode,
+        recursive=recursive,
+        ctx=ctx,
+    )
+    return f"Set {len(merged)} tag(s) on {resolved_uri} (mode={mode})."
 
 
 # -- add_resource ----------------------------------------------------------

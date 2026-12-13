@@ -725,6 +725,94 @@ async def test_find_combines_tags_with_existing_filter(
     }
 
 
+def test_tag_relaxations_drops_from_end():
+    from openviking.server.routers.search import _tag_relaxations
+
+    assert _tag_relaxations(["peer=cwd", "addr=hash"]) == [["peer=cwd"], []]
+    assert _tag_relaxations(["peer=cwd"]) == [[]]
+    assert _tag_relaxations([]) == []
+    # Normalization dedupes; the chain follows the normalized list.
+    assert _tag_relaxations(["Env=Prod", "env=prod"]) == [[]]
+
+
+async def test_find_min_results_backfills_through_relaxed_tiers(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    calls = []
+
+    async def fake_find(*, filter=None, limit=None, **kwargs):
+        calls.append({"filter": filter, "limit": limit})
+        n = len(calls)
+        return {
+            "memories": [],
+            "resources": [{"uri": f"viking://resources/tier{n}.md", "score": 0.9 - n * 0.1}],
+            "skills": [],
+            "total": 1,
+        }
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+
+    resp = await client.post(
+        "/api/v1/search/find",
+        json={
+            "query": "sample",
+            "tags": ["peer=cwd", "addr=hash"],
+            "min_results": 3,
+        },
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()["result"]
+    # First call runs the full tag set; backfill then tries peer-only, then no tags.
+    assert len(calls) == 3
+    assert calls[0]["filter"] == {
+        "op": "and",
+        "conds": [
+            {"op": "must", "field": "search_tags", "conds": ["peer=cwd"]},
+            {"op": "must", "field": "search_tags", "conds": ["addr=hash"]},
+        ],
+    }
+    assert calls[1]["filter"] == {"op": "must", "field": "search_tags", "conds": ["peer=cwd"]}
+    assert calls[2]["filter"] is None
+    assert calls[1]["limit"] == 2
+    assert calls[2]["limit"] == 1
+    assert body["total"] == 3
+    assert [r["uri"] for r in body["resources"]] == [
+        "viking://resources/tier1.md",
+        "viking://resources/tier2.md",
+        "viking://resources/tier3.md",
+    ]
+
+
+async def test_find_min_results_without_tags_skips_backfill(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    calls = []
+
+    async def fake_find(**kwargs):
+        calls.append(kwargs)
+        return {"memories": [], "resources": [], "skills": [], "total": 0}
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+
+    resp = await client.post(
+        "/api/v1/search/find",
+        json={"query": "sample", "min_results": 5},
+    )
+
+    assert resp.status_code == 200
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("min_results", [0, 101])
+async def test_find_min_results_out_of_range_rejected(client: httpx.AsyncClient, min_results):
+    resp = await client.post(
+        "/api/v1/search/find",
+        json={"query": "sample", "tags": ["a=b"], "min_results": min_results},
+    )
+    assert resp.status_code in (400, 422)
+
+
 async def test_search_combines_context_type_list_with_existing_filter(
     client: httpx.AsyncClient, service, monkeypatch
 ):
@@ -1160,3 +1248,76 @@ async def test_glob(client_with_resource):
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "ok"
+
+
+async def test_find_untagged_drops_hits_with_peer_tags(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    calls = []
+
+    async def fake_find(*, filter=None, limit=None, **kwargs):
+        calls.append({"filter": filter, "limit": limit})
+        return {
+            "memories": [],
+            "resources": [
+                {"uri": "viking://resources/assigned.md", "score": 0.9, "tags": ["peer=cwd", "topic=x"]},
+                {"uri": "viking://resources/free.md", "score": 0.8, "tags": ["topic=y"]},
+                {"uri": "viking://resources/bare.md", "score": 0.7},
+            ],
+            "skills": [],
+            "total": 3,
+        }
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+
+    resp = await client.post(
+        "/api/v1/search/find",
+        json={"query": "sample", "untagged": True},
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()["result"]
+    # Over-fetch happened, no tag filter applied, peer-tagged hits dropped.
+    assert calls[0]["filter"] is None
+    assert calls[0]["limit"] > 10
+    uris = [item["uri"] for item in body["resources"]]
+    assert uris == ["viking://resources/free.md", "viking://resources/bare.md"]
+    assert body["total"] == 2
+
+
+async def test_find_untagged_without_flag_keeps_all(client: httpx.AsyncClient, service, monkeypatch):
+    async def fake_find(*, filter=None, limit=None, **kwargs):
+        return {
+            "memories": [],
+            "resources": [{"uri": "viking://resources/assigned.md", "score": 0.9, "tags": ["peer=cwd"]}],
+            "skills": [],
+            "total": 1,
+        }
+
+    monkeypatch.setattr(service.search, "find", fake_find)
+
+    resp = await client.post("/api/v1/search/find", json={"query": "sample"})
+
+    assert resp.status_code == 200
+    assert len(resp.json()["result"]["resources"]) == 1
+
+
+async def test_search_untagged_context_mode_reported_ignored(
+    client: httpx.AsyncClient, service, monkeypatch
+):
+    from openviking.retrieve.context_assembler.models import AssembleResult
+
+    async def fake_assemble(*, service=None, ctx=None, params=None):
+        return AssembleResult()
+
+    monkeypatch.setattr(
+        "openviking.server.routers.search.assemble_context", fake_assemble
+    )
+
+    resp = await client.post(
+        "/api/v1/search/search",
+        json={"query": "sample", "mode": "context", "untagged": True},
+    )
+
+    assert resp.status_code == 200
+    assert "untagged" in resp.json()["result"].get("stats", {}).get("ignored", [])
