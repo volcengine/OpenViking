@@ -1,63 +1,69 @@
 ---
-description: OpenViking SuperAgent brings the coding agent on your machine into Feishu/Lark, Slack and other team chats, keeps its memory in OpenViking, and knows when to speak in a group.
+description: "Overview of OpenViking SuperAgent: its architecture, message lifecycle, supported runtimes and chat channels, and how to choose between SuperAgent, agent plugins, and OpenViking Gateway."
 ---
 
 # OpenViking SuperAgent
 
-OpenViking SuperAgent (command `ovsa`) is OpenViking's own team agent: it remembers what the team said and knows when to speak. It runs on your own computer or cloud VM and connects a coding agent you have already signed in to, such as Claude Code or Codex, to Feishu/Lark, Slack, WeChat and other chats. When someone asks for something in a group or a direct chat, it does the work in your workspace and answers in the same conversation.
+OpenViking SuperAgent (command `ovsa`) is OpenViking's local agent framework for team collaboration. It runs on your own machine or cloud VM and connects coding agents you have already signed in to—such as Claude Code or Codex—to Feishu/Lark, Slack, WeChat, and other chat platforms. When someone makes a request in a group or direct chat, it works in your chosen workspace and posts the result back to the same conversation.
 
-The split is simple: OpenViking remembers, SuperAgent talks. Every chat, email and meeting note goes into one OpenViking store, so it picks up where it left off after a new session, a runtime switch or a restart. SuperAgent decides whether each message needs an answer, who should do the work, and when to send the result.
+The division of labor is straightforward: **OpenViking remembers; SuperAgent talks and schedules.** Every group chat, direct chat, email, and meeting note syncs into the instance's own OpenViking user space, so context stays intact across new sessions, runtime switches, and restarts. SuperAgent decides whether each group line wakes the model, whether to speak, what work to offload to parallel background tasks, and runs authority and freshness checks before sending.
 
 ## What sets it apart {#what-is-different}
 
-Plenty of tools already connect a local agent to a chat app. SuperAgent adds the following:
+Many bridges can forward chat messages to a local coding agent. For real multi-person team groups, SuperAgent adds six capabilities:
 
-| Capability | What it means |
+| Capability | How It Works |
 | --- | --- |
-| Memory across conversations | Every group, direct chat, email and meeting note is synced into the instance's own OpenViking. A decision made in one group on Monday is there when someone asks in another group on Wednesday. |
-| Per-person preferences | When someone says "reply to me in English from now on", that is stored under that person and applies to them only. The owner's preferences are its standing rules. See [Memory](./05-memory.md). |
-| Knows when to speak | Every message gets a decision: reply, hand it to a background task, or stay silent. It keeps quiet when someone else already answered, when two people are talking, or when it is only thanked. Before sending, it checks the conversation again and reconsiders if something new arrived. |
-| Per-group wake settings | Some groups wake it only when it is addressed, some let a small model judge relevance first, some show it every line. Lines that did not wake it are still stored, so it can follow the earlier discussion when it does speak. See [Group chats and boundaries](./04-groups-and-boundaries.md). |
-| Several people at once, none dropped | The front-line router decides on each message in turn, answers quick ones at once, and hands research and coding to background workers that run in parallel. Each result goes back to the person who asked. |
-| Your machine, your control | Code, credentials and local tools stay on your machine; only chat messages go in and out. |
+| **Memory across chats and platforms** | Every group, direct chat, email, and meeting note syncs into the instance's dedicated OpenViking space. A decision made in a Feishu group on Monday is available when someone asks in a WeChat DM on Wednesday. See [Memory](./05-memory.md) and [Memory and Context Continuity](./09-memory-continuity.md). |
+| **Per-person preferences** | When someone says "reply to me in English from now on", it is stored under a hash of their channel identity and applies to them alone. The owner's preferences act as standing rules across every channel. |
+| **Knows when to speak, avoids stale replies** | Every routed message receives an explicit decision: reply, spawn a background task, or call `stay_silent`. It keeps quiet on thanks, side conversations, and already-answered questions, and re-checks the conversation right before sending if newer messages arrived. See [Freshness Fence and Per-Message Decisions](./10-freshness-and-decisions.md). |
+| **Per-group wake settings** | Broadcast groups can wake only on `@mention`, core team groups can let a small model screen relevance first, and Q&A groups can inspect every line. Unwoken lines still sync to OpenViking and appear as context next time it wakes. See [Group Message Gating](./12-message-gating.md). |
+| **Parallel work without dropping people** | The front-line Router answers quick questions immediately and hands log analysis or code edits to parallel background Workers (3 regular slots plus 1 reserved follow-up slot by default), returning each result to whoever asked. See [Router and Worker Scheduling](./11-router-and-workers.md). |
+| **Code and credentials stay local** | Repositories, intranet tools, and CLI logins never leave your machine; only normalized chat messages go in and out. |
 
 ## What happens in a conversation {#how-it-works}
 
-1. **Connectors receive**: one subprocess per channel turns messages from Feishu, Slack, WeChat, email and the rest into uniform input lines.
-2. **Core checks**: the daemon checks identity and authority, deduplicates and records every input, decides whether a group line wakes the model, syncs the conversation into OpenViking, and attaches the sender's and the owner's preferences.
-3. **The router decides**: the front-line session takes the inputs one by one, answers what is quick, and creates a task for work that needs doing.
-4. **Workers do the work**: background sessions (3 in parallel by default) work in the workspace and report back to the router.
-5. **Core sends**: the router's reply goes out through Core, where authority, freshness and duplicate checks run.
+![OpenViking SuperAgent system architecture: multi-channel Connector subprocesses feed the local Core daemon (inbound ledger, message gate, inbox, global Router, and ActionService single egress), backed by OpenViking long-term memory and an isolated background Worker pool](/superagent/01-overall-architecture.en.svg)
 
-Only the router talks to people; workers only report. Whatever worker produced a result, the same checks run before it is sent: is it going to the right person, has anything newer arrived in that conversation, has it been sent already.
+Trace a typical request in an engineering group: Alice sends `@bot can you check why CI failed on this PR?`:
+
+1. **Connectors receive**: Each channel runs in an isolated subprocess that translates Feishu, Slack, WeChat, email, and other events into a single uniform format. One channel reconnecting does not disrupt the others.
+2. **Core checks and records**: The Core daemon verifies sender identity and conversation type, deduplicates and logs every input, applies the group's wake rules, syncs the conversation asynchronously into OpenViking, and attaches owner and sender preferences before calling the model.
+3. **Router decides**: The foreground global Router processes inputs in order. Quick questions get answered immediately; checking out a branch and reading CI logs goes to a background task while the Router posts a short acknowledgment and stays free for other chats.
+4. **Workers execute in isolation**: A background Worker works in its own task directory and CLI session, returning a structured summary, draft, and artifact paths back to the Router.
+5. **Core delivers through one outlet**: Only the Router can message people; Workers have no outbound send tools. Every reply passes through Core's ActionService for authorization, pre-send freshness verification, and duplicate-send protection.
+
+For a side-by-side comparison with DeepSeek's Super-agent prototype, see [Comparison with DeepSeek's Super-agent Prototype](./08-deepseek-comparison.md).
 
 ## Runtimes and channels {#runtimes-and-channels}
 
-**Runtimes** (the coding agent that does the work): Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder and DeepSeek Harness. Choose one in setup and switch later with `/runtime` in a direct chat. Answering messages and background work can use different runtimes.
-
-**Channels**: Feishu/Lark, Slack, WeChat, QQ (official bot, or a personal account through OneBot), Telegram, DingTalk groups and email. One instance can serve several channels with one shared memory. See [Chat channels](./03-channels.md) for the differences.
-
-**Systems**: macOS, Linux and WSL2 (x64 or arm64), and Windows 10/11 x64 (preview).
+- **Runtimes (the coding agent doing the work)**: Claude Code, Codex, TRAE CLI (TraeX), Pi (bundled), OpenCode, Antigravity, GitHub Copilot CLI, Factory Droid, Qoder, and DeepSeek Harness. Pick one during `ovsa setup` and switch anytime via `/runtime` in owner DM; foreground replies and background tasks can use different runtimes and models.
+- **Channels**: Feishu/Lark, Slack, WeChat, QQ (official bot, or a personal account via OneBot), Telegram, DingTalk groups, email, plus custom external Connectors. One instance can serve multiple channels with shared memory; see [Chat channels](./03-channels.md).
+- **Platforms**: macOS, Linux, WSL2 (x64 or arm64), and Windows 10/11 x64 (preview).
 
 ## SuperAgent, an agent plugin or the gateway {#superagent-plugin-or-gateway}
 
-All three read and write OpenViking memory. They differ in what you get:
+![Three integration modes: SuperAgent serves team chat with centrally attributed OpenViking memory; Agent Plugin adds memory to your own terminal coding agent; OpenViking Gateway adds memory to any client via a Base URL; SuperAgent and terminal plugins coexist on one machine](/superagent/11-integration-modes.en.svg)
+
+All three read and write OpenViking memory; choose based on who uses it and where requests enter:
 
 | | SuperAgent | [Agent plugin](../agent-integrations/01-overview.md) | [OpenViking Gateway](../guides/15-gateway.md) |
 | --- | --- | --- | --- |
-| What you get | A team agent that works in chat | Memory for the agent you use in your terminal | Memory for any client that can set a base URL |
-| Who uses it | Everyone in the connected groups and direct chats | You | Clients connected to the gateway |
-| How memory is written | SuperAgent writes it, naming each speaker and keeping preferences per person | The plugin writes on the agent's events | The gateway writes at the end of each turn |
-| Existing plugins | Runtimes it starts do not load their own OpenViking plugin, so nothing is read or written twice | — | Can be combined with plugins |
+| **What you get** | A collaborative team agent inside chat apps | Memory for the coding agent you run in your terminal | Memory for any client that accepts a custom Base URL |
+| **Who uses it** | Everyone in the connected direct chats and groups | You, directly in your terminal | Clients routed through the gateway |
+| **How memory is written** | SuperAgent writes centrally with speaker attribution and per-person preferences | Plugin hooks follow your terminal agent's lifecycle | Gateway captures memory at the end of each turn |
+| **Coexistence with plugins** | Disables the CLI's own OpenViking plugin on launch to prevent duplicate reads/writes | Applies to terminal sessions only | Can be combined with plugins |
 
-If you already use Claude Code with the OpenViking plugin in your terminal and want colleagues to hand it work in a group, use SuperAgent. Both can live on the same machine: SuperAgent switches the plugin off when it starts Claude Code, and your terminal use is unchanged.
+If you already use Claude Code with the OpenViking plugin in your terminal and want teammates to collaborate with it in Feishu or Slack, install SuperAgent alongside it. SuperAgent disables Claude Code's built-in OpenViking plugin when spawning it, leaving your interactive terminal use unchanged.
 
 ## Before you start {#before-you-start}
 
-- **A reachable OpenViking service**, local or remote. Setup detects existing configuration on the machine (for example `~/.openviking/ovcli.conf`). If you have none, follow the [Quickstart](../getting-started/02-quickstart.md) or use Volcengine's managed OpenViking. This step cannot be skipped.
-- **A signed-in runtime**, for example Claude Code or Codex. Without one, configure a model for the bundled Pi.
-- **A chat account.** Feishu needs a phone-registered or enterprise account; for other channels, prepare the bot credentials setup asks for.
+Prepare three prerequisites before running the installer:
 
-Then continue with [Install and set up](./02-install.md).
+- **A reachable OpenViking service**: Local or remote. `ovsa setup` detects existing configs such as `~/.openviking/ovcli.conf`. If you do not have one yet, follow the [Quickstart](../getting-started/02-quickstart.md) or use Volcengine's managed OpenViking.
+- **At least one signed-in runtime**: Such as Claude Code or Codex. If none is installed yet, configure a model for the bundled Pi.
+- **A chat account or bot credentials**: Feishu requires a phone-registered or enterprise account; prepare bot credentials for other channels as prompted by setup.
 
-> **Note**: every connected chat can make it read and write files and run commands in your workspace. Connect only direct chats and groups you trust.
+Continue to [Install and set up](./02-install.md).
+
+> **Note**: Any connected chat can instruct SuperAgent to read and write files and run commands in your workspace. Connect only direct chats and groups you trust.

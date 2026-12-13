@@ -1,54 +1,68 @@
 ---
-description: Have OpenViking SuperAgent remind you and work on a schedule, collect Feishu meeting notes automatically, and receive email and draft replies that go out only with the owner's approval.
+description: "Non-chat triggers in OpenViking SuperAgent: scheduled timers persisted in OpenViking, silent Feishu meeting note archival, and read-only email receive with owner-approved replies."
 ---
 
 # Timers, meeting notes and email
 
-Besides chat messages, SuperAgent is woken by timers, meeting notes and email. All of it is stored in OpenViking and can be looked up from any conversation later.
+Beyond live chat messages, SuperAgent handles scheduled timers, automatic Feishu meeting note collection, and email ingestion with owner-approved replies. All three store their records in OpenViking so any later conversation can look them up.
+
+![Timer execution flow and automatic Feishu meeting notes collection: top lane shows timer creation/approval, OpenViking persistence, scheduled wake/execution, and delivery confirmation; bottom lane shows 15-minute Feishu polling, wait window, silent archival, and on-demand recall](/superagent/19-timers-and-meetings-flow.en.svg)
 
 ## Timers {#timers}
 
-Just say it in your direct chat, for example:
+Create timers in natural language inside your owner DM, for example:
 
 > Every Thursday at 12:30, collect the unresolved questions from this week in the Q&A group and post them here.
 
 > Remind me to go through the release checklist tomorrow at 10 am.
 
-It creates a timer. When it fires, the agent wakes with the task description written at the time and decides what to do: send a reminder, or look things up and run work first and then send the result. The message can go to the direct chat or group where it was asked for, or privately to the owner.
+When a timer fires, SuperAgent wakes with the saved task description and decides what to do—sending a simple reminder directly, or searching memory and dispatching a Worker before posting the result back to the originating chat or owner DM.
 
 | Rule | Details |
 | --- | --- |
-| Schedules | Once, a fixed interval, daily, or on given weekdays. Conditions such as "workdays only" or "except holidays" go in the task description, and it judges them when it wakes |
-| Who can create one | The owner directly. When anyone else asks for a reminder, it asks the owner privately and creates it once the owner agrees |
-| Listing and cancelling | Ask it in your direct chat ("what timers are there?", "cancel the Thursday one"); the local console has a timers page too |
-| Where it is stored | In the instance's OpenViking by default, so it survives a reinstall or a move to another machine |
+| **Schedules** | One-shot, fixed interval, daily, or specific weekdays. Conditions such as "workdays only" or "skip holidays" live in the task description and are evaluated on wake |
+| **Who can create** | Owner directly; requests from others trigger a private confirmation with the owner before creation |
+| **View and cancel** | Ask in owner DM ("what timers are active?", "cancel the Thursday one") or manage them on the local console's Timers page |
+| **Persistence** | Stored in the instance's OpenViking (`timers-state.json`) by default, surviving reinstalls and machine moves |
 
-An occurrence counts as done only once its message is confirmed sent; if sending fails it is not done, and the agent is reminded again. Sending and recording completion are not one transaction, so in rare cases the same reminder can be delivered twice.
+An occurrence is marked complete only after its delivery succeeds; failed sends are retried later. Because sending and recording completion are separate steps, a rare crash right between them can deliver a reminder twice.
 
-In DingTalk groups, reminders are posted to the same group as native DingTalk reminders.
+In DingTalk groups, scheduled reminders post to the same group as native DingTalk reminders.
 
 ## Meeting notes {#meeting-notes}
 
-When enabled, it collects the smart notes and transcripts of the Feishu meetings you attend into `viking://~/resources/meetings/<meeting-id>/` in OpenViking. Later you can ask "what did we decide in last week's meeting with X?" or "which meeting was this raised in?", and it reads the full text to answer.
+Once enabled, SuperAgent archives smart notes and full transcripts from Feishu meetings you attend under `viking://~/resources/meetings/<meeting-id>/`. Later in owner DM, you can ask "what did we decide in last week's review?" or "which meeting mentioned the cache fix?", and it reads the full text to answer.
 
-- **Turning it on**: switch on meeting notes under **Other settings** in setup. The first Feishu colleague instance has it on by default; Q&A instances have it off.
-- **How it collects**: at startup and every 15 minutes it queries recent meetings as you, looking back 30 days the first time. Notes usually appear 1 to 4 minutes after a meeting and are stored about 15 to 20 minutes later; if none appear within two hours, it stops waiting.
-- **No interruptions**: collecting does not wake the agent or send messages. Notes you cannot read are not stored; documents linked from them are read on demand, not copied.
-- Enable it on only one instance per machine, or meetings are collected twice.
+- **How to enable**: Toggle meeting notes under **Other settings** in `ovsa setup`. Enabled by default on the first Feishu colleague instance and disabled on Q&A instances.
+- **Collection cadence**: Polls recent meetings as you on startup and every 15 minutes, looking back 30 days on the first run. Notes normally appear 1 to 4 minutes after a meeting and archive about 15 to 20 minutes later; if none appear within two hours, polling stops waiting.
+- **Silent background capture**: Collection never wakes the chat model or sends messages. Unreadable notes are skipped; external links inside notes are read on demand rather than copied wholesale.
+- **Single-instance rule**: Enable meeting notes on only one instance per machine to avoid duplicate captures.
+
+Per the information boundary rules, personal meeting notes are referenced only in owner DM and never shared in groups.
 
 ## Email {#email}
 
-Email cannot be a channel on its own; it needs a chat channel beside it (the primary channel).
+Email cannot run standalone and must pair with a primary chat channel. Two rules govern the email pipeline: **receiving stays strictly read-only, and outgoing mail never bypasses owner approval.**
 
-**Receiving.** It watches IMAP read-only: it never marks mail as read, moves or deletes it. Before the agent sees a message, the whole mail is stored in OpenViking under `viking://~/resources/emails/`: body, addresses, time and attachment list, with PDF, Word, Excel, PowerPoint and similar attachments parsed to text. The agent first gets the addresses, the attachment list and the start of the body, and reads the rest when it needs to. When it judges that a mail needs your attention, it messages you on the primary channel. Mailing-list and subscription mail is marked; auto-replies, most bounces and its own replies are skipped.
+![Read-only email receive and owner-approved reply flow: top shows IMAP read-only watching, full-text and attachment archival to OpenViking, summary preview to Router, and primary-DM alerts; bottom shows reply drafting, Feishu interactive card or numbered command approval (single-use, 3-day TTL), and SMTP send](/superagent/20-email-approval-flow.en.svg)
 
-**Replying.** It **cannot send email directly**. Whether you asked for a reply or it thinks one is due, it can only draft; the daemon sends the owner the sender account, recipients, subject and body for approval:
+### Receiving: Read-Only IMAP, Full Archive First {#email-receive}
 
-- With Feishu as the primary channel, this is a card where you can edit the body and then send or cancel.
-- With WeChat, Telegram, Slack, QQ or OneBot, reply with numbered commands: `发送 3` sends draft 3, `不发 3` discards it, `修改 3 <new body>` replaces the body (the edited draft is shown again and still needs to be sent). These are literal Chinese command forms.
+- **Never modifies your mailbox**: IMAP runs read-only—never marking messages read, moving folders, or deleting mail. First launch watches only newly arriving mail without importing old history; watches the inbox by default and can monitor additional folders.
+- **Archives full body and parsed attachments**: Before the agent sees an email, its body, addresses, timestamp, and attachment list save to `viking://~/resources/emails/`, with PDF, Word, Excel, and PowerPoint attachments parsed into searchable text.
+- **On-demand detail and noise filtering**: The Router sees sender, subject, attachment list, and an opening preview first, calling `read_email` only when full detail is needed. When an email deserves attention, it notifies the owner on the primary channel. Mailing lists and newsletters are labeled; auto-replies, most bounces, and its own replies are skipped.
 
-Only the owner can approve, once per draft, within three days.
+### Replying: Draft Only, Approved One by One {#email-reply}
 
-**Configuration.** Add one or more mailboxes to an instance in `ovsa setup`. Gmail, QQ Mail and 163/126/yeah.net have presets; other servers are entered by hand. IMAP and SMTP are tested before saving. The password is the mailbox's app password (QQ and 163 call it an authorization code), with IMAP/SMTP enabled in the mailbox first; OAuth-only providers such as Outlook are not supported. Change a password with `ovsa login email`.
+SuperAgent **has no direct SMTP send tool**. Whether you ask for a reply or it proposes one, it creates a draft and sends sender account, recipients, subject, and body to the owner for approval:
 
-On first start it watches only mail that arrives afterwards and does not import existing mail. It watches the inbox by default and can watch one or more other folders.
+- **Feishu primary channel**: Delivers an interactive approval card where you can edit the body inline and click Send or Cancel.
+- **WeChat, Telegram, Slack, QQ, or OneBot primary channel**: Reply with numbered commands—`发送 3` sends draft 3, `不发 3` discards it, and `修改 3 <new body>` replaces the body (the updated draft is displayed again and still requires final confirmation). These are literal Chinese command forms.
+
+Only the owner can approve, once per draft, within a 3-day window.
+
+### Mailbox Configuration {#email-config}
+
+Add one or more mailboxes during `ovsa setup`. Gmail, QQ Mail, and 163/126/yeah.net ship with presets; other servers can be entered manually, with IMAP and SMTP connectivity tested before saving.
+
+Use an **app password** (called an authorization code on QQ Mail and 163) with IMAP/SMTP enabled in mailbox settings. OAuth-only mailboxes such as Outlook are not supported yet. Update credentials after a password change with `ovsa login email`.

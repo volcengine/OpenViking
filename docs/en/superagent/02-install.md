@@ -1,36 +1,38 @@
 ---
-description: Install OpenViking SuperAgent, connect OpenViking, choose a runtime and connect chat channels with ovsa setup, and verify that it receives and answers messages.
+description: "Install OpenViking SuperAgent, inspect local directory layout and runtime prerequisites, complete the four-step ovsa setup wizard, and verify messaging and chat commands."
 ---
 
 # Install and set up
 
-When you are done, a SuperAgent instance runs on your machine (the first one is called `primary`). Message it in Feishu or another chat, and it works in the workspace you chose and replies.
+After completing this guide, a local SuperAgent instance (named `primary` by default) runs on your machine. Message it in Feishu, Slack, or WeChat, and it executes tasks in your chosen workspace and replies in the same chat.
 
 ## Prerequisites {#prerequisites}
 
 | Item | Requirement |
 | --- | --- |
-| System | macOS / Linux / WSL2 (x64 or arm64) with `sh`, `curl`, `tar` and `sha256sum` (or `shasum`); musl / Alpine is not supported. Windows 10/11 x64 (preview) needs PowerShell 5.1 or 7 and an ordinary user account, no administrator rights. Node, npm, PM2 and lark-cli are bundled. |
-| OpenViking | A reachable OpenViking service, local or remote. Have its address and credentials ready, or import an existing configuration in setup. If you have none, see the [Quickstart](../getting-started/02-quickstart.md). |
-| Runtime | At least one working coding agent; see the table below. |
-| Chat account | Feishu needs a phone-registered or enterprise account; Feishu signed in through a Doubao account cannot obtain app credentials (`tenant_access_token`). For other channels, prepare the bot credentials setup asks for. |
+| **OS and base tools** | macOS / Linux / WSL2 (x64 or arm64) with `sh`, `curl`, `tar`, and `sha256sum` (or `shasum`); musl / Alpine is not supported. Windows 10/11 x64 (preview) needs PowerShell 5.1 or 7 under an ordinary user account (no administrator rights). Node, npm, PM2, and `lark-cli` are bundled automatically. |
+| **OpenViking service** | A local or remote OpenViking instance reachable from this machine, with URL and credentials ready (or imported from existing local config). See [Quickstart](../getting-started/02-quickstart.md) if you need to deploy one. |
+| **Coding agent (Runtime)** | At least one working coding agent from the table below. |
+| **Chat account** | Feishu requires a phone-registered or enterprise account; Feishu accounts signed in through Doubao cannot obtain app credentials (`tenant_access_token`). Prepare bot credentials for other channels as guided by setup. |
 
-What each runtime needs first:
+Preparation required per runtime:
 
-| Runtime | Preparation |
+| Runtime | Setup Requirement |
 | --- | --- |
-| Claude Code | Install 2.1.259 or later and sign in |
-| Codex | Install the Codex CLI and sign in |
-| TRAE CLI (TraeX) | Install a version that supports `app-server` and sign in |
-| Pi | Bundled; reuses the model configuration in `~/.pi/agent`. Without one, run `ovsa pi` after installation and use `/login` |
-| OpenCode | Install 1.x (1.15.7 or later) and sign in; 2.x is not supported yet |
-| Antigravity | Install the `agy` CLI and sign in |
-| GitHub Copilot | Install the `copilot` CLI and run `copilot login`; a signed-in GitHub account is required |
-| Factory Droid | Install `droid` and sign in, or set `FACTORY_API_KEY` |
-| Qoder | Install `qoderclicn` (`qodercli` for Qoder Global) and sign in |
-| DeepSeek Harness | Install `dsh` 0.2.x yourself (Node 24.9+); manage model routes with `ovsa dsh model` |
+| **Claude Code** | Install version 2.1.259 or later and sign in |
+| **Codex** | Install Codex CLI and sign in |
+| **TRAE CLI (TraeX)** | Install a version supporting `app-server` and sign in |
+| **Pi** | Bundled; reuses `~/.pi/agent` model config. Without one, run `ovsa pi` after install and execute `/login` |
+| **OpenCode** | Install 1.x (1.15.7 or later) and sign in; 2.x is not supported yet |
+| **Antigravity** | Install the `agy` CLI and sign in |
+| **GitHub Copilot** | Install the `copilot` CLI and run `copilot login` with a signed-in GitHub account |
+| **Factory Droid** | Install `droid` and sign in, or set `FACTORY_API_KEY` |
+| **Qoder** | Install `qoderclicn` (`qodercli` for Qoder Global) and sign in |
+| **DeepSeek Harness** | Install `dsh` 0.2.x (requires Node 24.9+); manage model routes with `ovsa dsh model` |
 
-Do not put API keys in `config.json` or commit them to a repository.
+Never place API keys directly in `config.json` or commit them to a repository.
+
+![Multi-runtime driver and foreground/background split: owner DM commands (/runtime, /model, /effort) drive Core's unified layer, separating the fast foreground Router from the parallel Worker pool while disabling each CLI's own OpenViking plugin across 10 supported local coding agents](/superagent/13-runtime-adapter-topology.en.svg)
 
 ## Install {#install}
 
@@ -46,15 +48,17 @@ irm https://openviking.ai/superagent/install.ps1 | iex
 
 :::
 
-Releases are published to a TOS bucket in Beijing and to [GitHub Releases](https://github.com/volcengine/OpenViking/releases). The installer asks both, uses whichever answers first, verifies the SHA-256 and installs under `~/.ov-superagent/releases/`. You can also use the installer on TOS directly:
+Releases publish simultaneously to Beijing TOS and [GitHub Releases](https://github.com/volcengine/OpenViking/releases). The installer queries both, downloads from whichever responds first, verifies SHA-256, and installs into `~/.ov-superagent/releases/`. To install directly from TOS or pin a version:
 
 ```bash
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/install.sh | sh
-# pin a version
+# pin a specific version
 curl -fsSL https://ovrelease.tos-cn-beijing.volces.com/superagent/releases/<version>/install.sh | sh -s -- --version <version>
 ```
 
-A first interactive installation opens `ovsa setup` right away. If your shell cannot find `ovsa`, open a new terminal or use `~/.ov-superagent/bin/ovsa`. `ov-superagent` is an alias of `ovsa`.
+A first interactive install launches `ovsa setup` automatically. If `ovsa` is not in your current shell `PATH`, open a new terminal or invoke `~/.ov-superagent/bin/ovsa` (`ov-superagent` is an alias for `ovsa`).
+
+![Installation pipeline, ~/.ov-superagent directory layout, and four-step ovsa setup wizard: dual-source download with SHA-256 verification and isolated workspace on top; four-step wizard from OpenViking connection to delivery verification and local console below](/superagent/12-install-and-setup-flow.en.svg)
 
 ## Set up the first instance {#setup}
 
@@ -62,65 +66,65 @@ A first interactive installation opens `ovsa setup` right away. If your shell ca
 ovsa setup
 ```
 
-The wizard has four steps. Press Left or Esc at any step to go back; earlier answers are kept.
+The wizard walks through four steps. Press Left or `Esc` at any step to revisit an earlier step without losing entered values:
 
-1. **Connect OpenViking**: pick a detected configuration or enter a local or remote address and credentials. You continue once validation passes. Each instance gets its own user identity in OpenViking.
-2. **Configure the agent**: set its name and workspace and choose an available runtime. The workspace is the directory it works in; give it a separate one, not SuperAgent's own installation directory.
-3. **Connect chat**: choose and authorize one or more channels. With several, choose a primary channel for proactive notifications and email approvals. Email cannot stand alone and needs a chat channel beside it.
-4. **Verify delivery**: saving starts the service. The Feishu bot greets you; reply to confirm that incoming messages work too.
+1. **Connect OpenViking**: Choose a detected local configuration or enter a local/remote URL and credentials; validation must pass before continuing. Each instance receives its own user identity in OpenViking.
+2. **Configure the agent**: Set the agent name, workspace directory, and default runtime. Give it a dedicated workspace rather than `~/.ov-superagent/`.
+3. **Connect chat**: Select and authorize one or more channels. With multiple channels, choose one primary channel for proactive alerts and email approvals. Email cannot run standalone and must pair with a chat channel.
+4. **Verify delivery**: Saving starts the daemon. On Feishu, the bot greets you; reply once to confirm inbound delivery works as well.
 
-Feishu takes two scans: the first creates or selects an app, requesting its permissions and long-connection event subscriptions; the second is your own authorization. You can also enter an App ID and App Secret by hand. An existing app must receive events over a long connection and must not also be watched by another bot service, or messages are split between them at random.
+Feishu requires two QR scans: the first creates or selects an app, granting permissions and long-connection event subscriptions; the second authorizes your user identity. You can also enter an App ID and App Secret manually. An existing app must use long-connection delivery and cannot be watched by another bot service simultaneously, or platform messages split randomly between them.
 
-Setup also asks two questions:
+Setup also confirms two access boundaries:
 
-- **Whether it may search and read Feishu messages as you.** With this, it can find groups you are in that the bot has not joined. Without it, it sees only the bot's own groups and direct chats. Think about the scope before you authorize.
-- **Privacy consent.** It lists what it may read or write as you (documents, calendar, chat history and so on); tick what you allow, then type `agree`. Change it later under **Other settings** in setup.
+- **Search and read Feishu messages as you**: When allowed, it can search groups you belong to that the bot has not joined. When off, it sees only groups and direct chats the bot itself belongs to.
+- **Privacy consent**: Lists the data types it may read or write on your behalf (docs, calendar, chat history, etc.). Tick what you allow and type `agree`; adjust anytime later under **Other settings** in setup.
 
-For other channels, see [Chat channels](./03-channels.md).
+Setup details for Slack, WeChat, QQ, OneBot, Telegram, DingTalk, and email are in [Chat channels](./03-channels.md).
 
 ## Verify that it works {#verify}
 
-Send it a concrete task in a direct chat, for example:
+Send a real task in a direct chat that requires inspecting the workspace, for example:
 
 > Inspect the project in your workspace, explain how to start it, and check whether its tests pass.
 
-It is connected once you get the reply and the result is actually in the workspace. A running process alone does not prove that messaging works.
+End-to-end connectivity is verified once you receive the answer and confirm the check actually ran in the workspace. An online process alone does not prove bidirectional messaging works.
 
-Check status and logs in the terminal:
+Check status and logs from your terminal:
 
 ```bash
 ovsa status          # status of every instance
-ovsa logs primary    # follow the logs of the primary instance
+ovsa logs primary    # follow logs for the primary instance
 ```
 
-Open `http://127.0.0.1:3737` in a browser for the local console: how each message was handled, background tasks, memory and timers. See [Operations](./07-operations.md#console).
+Open `http://127.0.0.1:3737` in a browser to inspect message handling, background tasks, memory sync, and timers in the local console (see [Operations](./07-operations.md#console)).
 
 ## Chat commands {#chat-commands}
 
-In your direct chat with it:
+Send these directly in your owner DM with the agent:
 
-| Command | What it does |
+| Command | Purpose |
 | --- | --- |
 | `/help` | List available commands |
-| `/status` | Current runtime, model, session and background tasks |
-| `/runtime` | Show or switch the runtime (answering and background work can be set separately) |
-| `/model`, `/effort` | Show or switch the current runtime's model and reasoning effort; applies from the next turn |
-| `/new` | Start a new session; memory stays in OpenViking |
-| `/tasks` | Background tasks; `/tasks t12` shows one, `/tasks stop t12` stops it |
-| `/primary` | Make this channel the primary channel |
+| `/status` | Show current runtime, model, session, group gating, and background task status |
+| `/runtime` | Inspect or switch runtimes (foreground replies and background work can use different engines) |
+| `/model`, `/effort` | Switch model and reasoning effort for the active runtime starting next turn without resetting the session |
+| `/new` | Start a fresh session while preserving long-term memory in OpenViking |
+| `/tasks` | List background tasks; `/tasks t12` inspects one, `/tasks stop t12` stops it |
+| `/primary` | Set the current channel as the primary channel |
 
-On Feishu, command replies are cards; other channels get text. In a Feishu group, @mention it to use the read-only `/help`, `/status`, `/tasks` and `/task`; other commands work only in the owner's direct chat. Slack intercepts slash commands, so put a space in front, for example ` /new`.
+On Feishu, command responses render as interactive cards; other channels receive plain text. In a Feishu group, `@mention` it to run read-only `/help`, `/status`, `/tasks`, and `/task`; state-changing commands work only in owner DM. Slack intercepts leading slashes, so prefix with a space (for example ` /new`).
 
 ## Troubleshooting {#troubleshooting}
 
-| Symptom | Check |
+| Symptom | What to Check |
 | --- | --- |
-| OpenViking validation fails | Address, network and credentials; a private service must be reachable from the machine running SuperAgent |
-| No runtime to choose | Whether that CLI is signed in; or run `ovsa pi` to configure a model for the bundled Pi |
-| Feishu receives no messages | Long connection, message event subscription, app version published or approved, and no other bot service watching the same app |
-| Messages arrive but tools fail with permission errors | App permissions and your own authorization; `ovsa login lark` checks and repairs them |
-| Startup or attachment handling fails | `ovsa logs primary` |
+| OpenViking validation fails | Verify URL, network reachability from this machine, and credentials |
+| No runtime appears in setup | Confirm the CLI is signed in on this machine, or run `ovsa pi` to configure a model for the bundled Pi |
+| Feishu receives no messages | Confirm long-connection mode, message event subscriptions, published/approved app version, and that no second bot watches the same app |
+| Messages arrive but Feishu tools return permission errors | Run `ovsa login lark` to check and repair missing app or user scopes |
+| Startup or attachment errors | Inspect `ovsa logs primary` |
 
 ## Moving from a pre-release {#migrate-from-pre-release}
 
-Early previews lived in `~/.vika`, `~/.ovsa` or `~/.superagent` and are not migrated. The installer stops their processes and autostart entries and installs fresh into `~/.ov-superagent`; the old directory stays for you to inspect or delete.
+Earlier previews installed under `~/.vika`, `~/.ovsa`, or `~/.superagent` do not migrate in place. The installer stops old processes and autostart entries before installing cleanly into `~/.ov-superagent`; old directories remain untouched so you can inspect or remove them manually.

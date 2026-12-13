@@ -1,76 +1,82 @@
 ---
-description: What OpenViking SuperAgent stores in OpenViking, how it keeps preferences per person, how it carries on across sessions and runtimes, and its role file SOUL.md.
+description: "How OpenViking SuperAgent stores and uses memory: the per-instance OpenViking layout, per-person preference isolation, unified memory tools, session and runtime continuity, SOUL.md, and multi-instance isolation."
 ---
 
 # Memory
 
-All of SuperAgent's memory lives in OpenViking, and SuperAgent alone reads and writes it. The runtimes it starts (Claude Code, Codex and the others) do not load their own OpenViking plugins: a plugin cannot tell who wrote a line, and it would recall and capture on its own, duplicating SuperAgent's work.
+All of SuperAgent's long-term memory lives in OpenViking and is read and written exclusively by Core. When launching external runtimes (Claude Code, Codex, Pi, etc.), Core disables each CLI's built-in OpenViking plugin—native plugins cannot tell who spoke each line in a group chat and would recall and capture separately, duplicating memory.
 
 ## What is stored {#what-is-stored}
 
-Each instance has its own user identity in OpenViking, and everything below is stored under it:
+Each SuperAgent instance owns a dedicated user identity in OpenViking, organizing all data under `viking://~/`:
 
-| Content | Where it comes from | Location |
+![Per-instance OpenViking memory layout and tools: left shows the viking://~/ layout for sessions, auto-extracted entities/events, per-person preferences, emails, meetings, inbox, timers, and SOUL.md; right shows the five unified Core memory tool groups exposed to all runtimes](/superagent/18-openviking-memory-layout.en.svg)
+
+| Content | Source and Write Path | Location |
 | --- | --- | --- |
-| Conversations | The daemon syncs every direct chat, group and document comment into an OpenViking session, naming each speaker (`from=`). Group lines that did not wake it are synced too | The instance's sessions |
-| People, entities, events | Extracted by OpenViking from the conversation, each event once | The instance's memories |
-| Personal preferences | Written with `openviking_remember` when someone says how they want to be treated | `memories/preferences/owner/` (owner), `memories/preferences/<name>~<id>/` (anyone else) |
-| Email | Stored before the agent sees it, with attachments parsed to text | `viking://~/resources/emails/` |
-| Meeting notes | When enabled, smart notes and transcripts of your Feishu meetings | `viking://~/resources/meetings/` |
-| Timer state | Timers and the check record of each occurrence | `viking://~/resources/superagent/<instance-id>/timers-state.json` |
-| Material someone asked it to keep | A link or file someone asked it to save, imported into OpenViking | `viking://~/resources/inbox` by default |
+| **Conversations** | Daemon syncs all direct chats, groups, and document comments into OpenViking sessions with `from=` speaker tags; unwoken `held` group lines sync too | Instance sessions |
+| **People, entities, events** | Extracted automatically by OpenViking from conversations, storing each event once | Instance `memories/` |
+| **Personal preferences** | Saved explicitly via `openviking_remember` when someone states how they prefer to be answered | `memories/preferences/owner/` (owner), `memories/preferences/<name>~<id>/` (everyone else) |
+| **Emails** | Archived in full before the agent sees them, with PDF, Word, Excel, and PowerPoint attachments parsed to searchable text | `viking://~/resources/emails/` |
+| **Meeting notes** | Smart notes and transcripts of Feishu meetings you attend once sync is enabled | `viking://~/resources/meetings/` |
+| **Timer state** | Timer definitions and execution check logs | `viking://~/resources/superagent/<instance-id>/timers-state.json` |
+| **Saved materials** | Links or workspace files someone asked it to store | `viking://~/resources/inbox` by default |
 
-Email and meeting notes are covered in [Timers, meeting notes and email](./06-timers-meetings-email.md).
+See [Timers, meeting notes and email](./06-timers-meetings-email.md) for scheduled triggers, meeting sync, and email workflows.
 
 ## Per-person preferences {#preferences}
 
-Preferences are kept per person and found by a key, never by a display name. The owner has one `owner` directory on every channel; anyone else gets a `<name>~<id>` directory, where the id is a hash of their channel identity, so namesakes stay apart and a renamed person keeps theirs.
+Preferences are keyed by channel identity hash rather than display name. The owner shares a single `owner/` directory across every channel; everyone else gets `<name>~<id>/` where `id` is derived from a hash of their channel identity—so two people sharing a display name never collide and renaming preserves history.
 
-A preference belongs to whoever said it: the daemon decides from the message's real sender, and the model supplies only the topic and the words. If someone in a group says "reply to me in English from now on", that applies to them only; if the owner says "keep the weekly report to five points" in a direct chat, it becomes a standing rule everywhere.
+Core assigns the destination path from the message's authenticated sender while the model supplies only the topic and preference text. If Alice says "reply to me in English" in a group, it applies to Alice alone; when the owner says "keep weekly reports under five bullets" in DM, it becomes a standing rule everywhere.
 
-Before passing a line to the model, it attaches the owner's preferences and the sender's (waiting at most 3 seconds; on a timeout it goes on without them). Someone's preferences apply only to them and are never passed on to a third person.
+Before passing a line to the model, Core attaches owner preferences and sender preferences (bounded by a 3-second timeout so messaging never stalls). Others' preferences apply solely to them and are never quoted to third parties.
 
-OpenViking extraction writes no preferences and never changes the agent's own name or role. If someone asks it to behave differently for everyone, or to treat another person differently, it asks the owner first.
+Automatic OpenViking extraction never writes preferences and never edits the agent's name or role. If someone asks it to change behavior for everyone or treat another teammate differently, it checks with the owner first.
 
 ## How it uses memory {#how-it-uses-memory}
 
-For a substantive question it first looks in OpenViking: has this been answered before, was something decided, is something still open. Core gives every runtime the same tools:
+On substantive questions, the agent checks OpenViking first to see whether a question was already answered, a decision was recorded, or work remains open. Core exposes the same memory tools to every runtime:
 
 | Tool | Purpose |
 | --- | --- |
 | `openviking_find`, `openviking_search` | Semantic and keyword retrieval |
-| `openviking_read`, `openviking_list` | Read and browse `viking://` paths |
-| `openviking_add_resource` | Import a link or workspace file someone asked it to keep |
-| `openviking_remember` | Store, change or remove a person's preference |
-| `read_openviking_session_context` | Read older conversation archives |
+| `openviking_read`, `openviking_list` | Read full content or browse `viking://` paths |
+| `openviking_add_resource` | Import links or workspace files into OpenViking |
+| `openviking_remember` | Store, update, or remove the speaker's preference |
+| `read_openviking_session_context` | Paginate older archived conversation transcripts |
 
-To run one semantic search automatically on each line, set `agents[].ovAutoRecall` to `true` in `config.json` (default `false`). It searches only where it is likely to answer: direct chats, group lines that @mention it, document comments, and events such as email.
+To run one automatic semantic lookup on inbound messages, set `agents[].ovAutoRecall` to `true` in `config.json` (default `false`). It runs only on high-intent entry points (DMs, `@mentions`, document comments, emails) to avoid adding latency to routine group chatter.
 
 ## New sessions, runtime switches and restarts {#session-continuity}
 
-A runtime's own session keeps its native context and compaction. When a new session starts (`/new`, a runtime switch, or a session that cannot be resumed), the first real input carries OpenViking's recent raw conversation, and it reads older history with `read_openviking_session_context` when it needs to. Switch from Codex to Claude Code and the new session still knows what was being discussed.
+During normal operation, each CLI keeps its native session and compaction. When a fresh session starts (`/new`, switching engines via `/runtime`, or rebuilding an interrupted session), the first input loads recent raw conversation directly from OpenViking, and older archives remain readable via `read_openviking_session_context`. Switching from Codex to Claude Code picks up mid-conversation without losing context.
+
+![Memory and context pipeline: multi-channel events enter the single global Router session and cognition_journal, mirror per epoch to OpenViking, trigger turn_budget commit at 24k uncommitted tokens retaining 24k active raw turns, and load up to 48k raw tokens on runtime switch or session rebuild](/superagent/03-memory-pipeline.en.svg)
+
+For the 24k rolling commit / 48k load budget and isolation internals, see [Memory and Context Continuity](./09-memory-continuity.md).
 
 ## The role: SOUL.md {#soul}
 
-The role (the Soul) is an ordinary Markdown file, by default at `viking://~/SOUL.md` under the instance's OpenViking user; `agents[].soulUri` can point at another `viking://` address or a local file. It has two parts:
+The role file (Soul) is a plain Markdown document stored by default at `viking://~/SOUL.md` under the instance's OpenViking user (or pointed elsewhere via `agents[].soulUri`). It has two sections:
 
-- **Identity and purpose**: who it is, whom it works for, what it is responsible for, how much it joins in group conversations, and its voice.
-- **Default behavior**: how it acknowledges, whether it reports progress, how it presents finished work, its habits in direct chats and groups.
+- **Identity and purpose**: Who the agent is, whom it works for, what it owns, how actively it participates in groups, and its tone.
+- **Default behavior**: How it acknowledges requests, reports progress, presents finished work, and behaves in DMs versus groups.
 
-Setup seeds one from a bundled template with one of two roles: colleague (`colleague`, an AI coworker in work groups) or Q&A (`qa`, verified product answers within privacy and topic boundaries). It asks before replacing a Soul that has text, and upgrades never change an existing one.
+`ovsa setup` initializes one from two built-in templates: **colleague** (`colleague`, an AI teammate in work groups) or **Q&A** (`qa`, answering product questions while keeping strict privacy and topic boundaries). Setup asks before overwriting an existing file, and upgrades never touch your `SOUL.md`.
 
-Edit the Soul in OpenViking directly, or ask it to in your direct chat, then restart or send `/new`. Knowledge about the owner or the product belongs in OpenViking memory, not in the Soul. The Soul can narrow its permissions and what it discloses, never widen the system boundaries; see [Information boundary](./04-groups-and-boundaries.md#information-boundary).
+Edit `SOUL.md` directly in OpenViking or ask the agent to update it in owner DM, then restart or send `/new` to apply. Keep factual knowledge about the owner or product in OpenViking memory rather than stuffing it into `SOUL.md`. `SOUL.md` can narrow permissions and disclosure scope, never relax system boundaries (see [Information boundary](./04-groups-and-boundaries.md#information-boundary) and [Prompt Layering and Prefix Caching](./13-prompts-and-cache.md)).
 
-> **Note**: early releases kept the Soul at `viking://~/memories/soul.md`. It is still read when the root `SOUL.md` is missing or empty; this fallback will be removed no later than March 31, 2027. Move its contents to `viking://~/SOUL.md` before then.
+> **Note**: Earlier releases stored the Soul at `viking://~/memories/soul.md`. It is still read as a fallback when root `SOUL.md` is missing or empty; this compatibility ends no later than March 31, 2027. Move your contents to `viking://~/SOUL.md` before then.
 
 ## Several instances {#multiple-instances}
 
-Each instance needs its own OpenViking configuration (`ovConfig`), and setup creates a separate user identity for each new one, so instances do not share memory by default. A service you connect to with an API key identifies the user by the key: if another instance already uses that key, setup asks you to choose shared memory explicitly or use another key.
+Each instance requires its own OpenViking configuration (`ovConfig`). Creating a new instance via `ovsa setup` provisions a separate user identity so instances do not share memory by default. Hosted services authenticated by API key map identity to the key: if another instance already uses that key, setup asks you to explicitly confirm shared memory or provide a separate key.
 
-Run a given instance under a given OpenViking user on one machine only. To move it, stop the old one first.
+Run a given instance under a given OpenViking user on only one machine at a time; stop the old host before migrating.
 
 ## When OpenViking is unavailable {#when-openviking-is-down}
 
-Messages keep flowing. New sessions start without history for the moment, and syncing retries in the background; a session already running is not suddenly fed recovered history. Timer operations report that they are unavailable and never overwrite OpenViking's state with an empty one. If OpenViking rejects the configuration or credentials at startup (a 4xx), the daemon does not start.
+Chat messaging continues if OpenViking is temporarily unreachable: new sessions start without history, background sync retries until recovery, and already-running native sessions are never interrupted with late history injections. Timer operations report unavailable rather than overwriting stored state with empty data. If OpenViking rejects configuration or credentials at startup (4xx), the daemon exits immediately.
 
-The **Memory** page of the local console shows how much of the conversation is synced, the email and meeting notes stored, where the Soul is read from, and the preferences and search results attached to each recent line.
+The **Memory** page in the local console (`http://127.0.0.1:3737`) shows sync progress, archived emails and meeting notes, the active `SOUL.md` path, and the preferences and search hits attached to each recent message.
