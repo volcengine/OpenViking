@@ -471,6 +471,7 @@ export function getConfig() {
     // are not in the tool at all, and the workers' settings decide.
     taskWorkerChoice: boolEnv('OV_SUPERAGENT_TASK_WORKER_CHOICE', false),
     taskProgressEnabled: boolEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', false),
+    taskProgressDestination: enumEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'origin', ['origin', 'separate-thread']),
     taskProgressIntervalMs: intEnv('OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS', 300_000, { min: 60_000, max: 86_400_000 }),
     // Worker turns running at once, plus how many more only a follow-up to
     // an existing task may take (tasks.mjs, whose built-in WORKER_SLOTS /

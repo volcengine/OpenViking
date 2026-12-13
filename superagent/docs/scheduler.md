@@ -670,11 +670,16 @@ The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
 **Scheduled group updates.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
-`env` to enable updates for accepted human requests in its Lark groups. There is no per-group allowlist or group-details
-lookup. An earlier preview's `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` setting does not enable this version. The default interval
-is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the start of a worker turn.
-The daemon replies on the current round's original message/thread with an idempotency key for each tick, without settling
-the final report, starting a model turn, or touching user timers. When asked in its brief, a worker can pass `public_progress`
+`env` to enable updates for accepted human requests in Lark groups and direct chats. There is no per-group allowlist or
+group-details lookup. An earlier preview's `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` setting does not enable this version.
+The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
+start of a worker turn. By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), updates reply to the round's original
+message/thread. Set the destination to `separate-thread` to post the first **group** update as a new root message in the same
+group and reply to that root in-thread on later ticks of the same worker turn. If the new root cannot be confirmed, further
+updates for that turn are skipped rather than creating another root or switching back to the original thread. Direct chats
+always use their original reply route. The final report's route does not change.
+Each tick has an idempotency key. Updates do not settle the final report, start a model turn, or touch user timers.
+When asked in its brief, a worker can pass `public_progress`
 to `task_report(state="progress")`. It must be safe to share even outside the organization, and only that checkpoint (not
 `summary` or `draft`) can be included in the update. Checkpoint text is held in memory for the tick; the regular task report
 and task fields are saved as before. If inputs come from outside the original conversation, their scope cannot be verified,

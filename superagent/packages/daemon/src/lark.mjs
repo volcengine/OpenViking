@@ -573,10 +573,10 @@ export class LarkClient {
   }
 
   // A chat, or one user's direct chat with the bot (the owner, for a notice).
-  sendMessage({ chat_id: chatId, user_id: userId, content, idempotency_key: idempotencyKey }) {
+  sendMessage({ chat_id: chatId, user_id: userId, content, idempotency_key: idempotencyKey, timeout_ms: timeoutMs }) {
     if (isDocChatId(chatId)) throw new Error('a document takes no new message; reply to one of its comments');
     const target = userId ? ['--user-id', userId] : ['--chat-id', chatId];
-    return this.deliver(['+messages-send', '--as', 'bot', ...target], content, idempotencyKey);
+    return this.deliver(['+messages-send', '--as', 'bot', ...target], content, idempotencyKey, timeoutMs);
   }
 
   async replyMessage({ message_id: messageId, content, reply_in_thread: inThread = false, idempotency_key: idempotencyKey, timeout_ms: timeoutMs }) {

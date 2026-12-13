@@ -760,18 +760,59 @@ export class ActionService {
     return send({ type: 'markdown', text, ...(plainText ? { plain_text: true } : {}) }, purpose);
   }
 
-  replyTaskProgress(event, text, purpose, fallback) {
-    const route = event.replyRoute;
-    const spec = this.actionSpec(event.connectorInstance, route?.action, event.chatId);
-    const inThread = Boolean(event.threadId || event.threadRootId);
-    if (this.config.dryRun || event.chatType !== 'group' || event.source !== 'lark'
-      || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId
-      || !spec?.content?.includes('markdown') || (inThread && !spec.thread)) return { ok: false };
-    const body = text.length <= this.config.maxReplyChars ? text : fallback;
-    if (!body || body.length > this.config.maxReplyChars) return { ok: false };
+  async replyTaskProgress(event, text, purpose, fallback, topic = null) {
+    const { connectorInstance: connector, chatId, replyRoute: route } = event;
+    if (this.config.dryRun || event.source !== 'lark' || !chatId
+      || (event.chatType !== 'group' && (event.chatType !== 'p2p' || topic))
+      || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId) return { ok: false };
+    const reply = this.actionSpec(connector, 'message.reply', chatId);
+    const inThread = Boolean(topic || event.threadId || event.threadRootId);
+    if (!reply?.content?.includes('markdown') || (inThread && !reply.thread)) return { ok: false };
     const timeoutMs = Math.min(this.config.sendTimeoutMs ?? TASK_PROGRESS_SEND_TIMEOUT_MS, TASK_PROGRESS_SEND_TIMEOUT_MS);
-    return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
-      body, purpose, { interim: true, plainText: true, timeoutMs });
+    if (!topic) {
+      const body = text.length <= this.config.maxReplyChars ? text : fallback;
+      if (!body || body.length > this.config.maxReplyChars) return { ok: false };
+      return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
+        body, purpose, { interim: true, plainText: true, timeoutMs });
+    }
+
+    // Open the progress topic in the verified origin group, never by replying
+    // to a message in its existing thread. Only reuse a root from this send.
+    const root = topic.root;
+    const action = root ? 'message.reply' : 'message.send';
+    const spec = root ? reply : this.actionSpec(connector, action, chatId);
+    if (!spec?.content?.includes('markdown')) return { ok: false };
+    const prefix = root ? '' : `任务 ${topic.taskId} 进展：`;
+    const limit = Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) - prefix.length;
+    const status = text.length <= limit ? text : fallback;
+    if (!status || status.length > limit) return { ok: false };
+    const body = prefix + status;
+    const target = root ? { message_id: root.messageId, reply_in_thread: true } : { chat_id: chatId };
+    const threadId = root?.threadId ?? null;
+    const convKey = conversationKeyFor(connector, { id: chatId, tenant_id: event.tenantKey, thread_id: threadId });
+    const trace = { purpose, connector, action, inboundSeq: event.seq };
+    try {
+      const result = await this.deliver({
+        caller: { trace }, connector, action,
+        input: { ...target, content: { type: 'markdown', text: body, plain_text: true }, timeout_ms: timeoutMs },
+        timeoutMs: timeoutMs + 3_000, key: actionKey('daemon', `${purpose}:separate-thread`, eventIdentity(event)),
+        summary: body, scope: { chatId, threadId, convKey }, inboundSeq: event.seq, metadata: { interim: true },
+      });
+      const sameChat = !result.chat_id || result.chat_id === chatId;
+      const newThreadId = sameChat && typeof result.thread_id === 'string' && result.thread_id !== event.threadId
+        ? result.thread_id || null : null;
+      if (!root && (!sameChat || typeof result.message_id !== 'string' || !/^om_[\w-]+$/.test(result.message_id)
+        || result.message_id === event.messageId || result.message_id === event.threadRootId
+        || (event.threadId && result.thread_id === event.threadId))) {
+        this.logger.warn('task_progress_root_unconfirmed', trace);
+        return { ok: false };
+      }
+      this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : 'ok' });
+      return { ok: true, topic: { messageId: root?.messageId ?? result.message_id, threadId: threadId ?? newThreadId } };
+    } catch (error) {
+      this.logger.warn('daemon_reply', { ...trace, outcome: 'failed', error: safeError(error) });
+      return { ok: false };
+    }
   }
 
   // Daemon-authored operational notice to the owner's primary IM. Unlike the

@@ -130,7 +130,8 @@ function fakeLarkSource(dir) {
     }
     if (args.includes('+messages-reply') || args.includes('+messages-send')) {
       fs.appendFileSync(REPLIES, JSON.stringify(args) + '\\n');
-      console.log(JSON.stringify({ ok: true, data: { message_id: 'om-mock-out' } }));
+      const messageId = args.includes('+messages-send') ? 'om_mock_send' : 'om-mock-out';
+      console.log(JSON.stringify({ ok: true, data: { message_id: messageId } }));
       process.exit(0);
     }
     if (args.includes('+batch-query-comments')) {

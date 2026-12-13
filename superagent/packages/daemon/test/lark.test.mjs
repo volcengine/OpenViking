@@ -773,12 +773,16 @@ describe('Lark chat lookup', () => {
     const text = 'Verified **payment_api**';
     await client.replyMessage({ message_id: 'om_test_origin', idempotency_key: 'progress', timeout_ms: 5_000,
       content: { type: 'markdown', text, plain_text: true } });
+    await client.sendMessage({ chat_id: 'oc_test', idempotency_key: 'progress-root', timeout_ms: 5_000,
+      content: { type: 'markdown', text, plain_text: true } });
     await client.replyMessage({ message_id: 'om_test_origin', idempotency_key: 'normal', content: { type: 'markdown', text } });
-    const [{ args, options }, normal] = calls;
-    assert.ok(args.includes('--text'));
-    assert.ok(!args.includes('--markdown'));
-    assert.equal(args[args.indexOf('--text') + 1], text);
-    assert.equal(options.timeoutMs, 5_000);
+    const [reply, root, normal] = calls;
+    for (const { args, options } of [reply, root]) {
+      assert.ok(args.includes('--text'));
+      assert.ok(!args.includes('--markdown'));
+      assert.equal(args[args.indexOf('--text') + 1], text);
+      assert.equal(options.timeoutMs, 5_000);
+    }
     assert.equal(normal.options.timeoutMs, 30_000);
   });
 

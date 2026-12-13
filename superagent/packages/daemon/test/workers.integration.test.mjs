@@ -43,6 +43,46 @@ describe('workers scheduler end to end', () => {
     }
   });
 
+  it('opens an independent group progress topic using the configured instance destination', async (t) => {
+    const settings = { OV_SUPERAGENT_TASK_PROGRESS_ENABLED: 'true', OV_SUPERAGENT_TASK_PROGRESS_DESTINATION: 'separate-thread' };
+    for (const [name, value] of Object.entries(settings)) {
+      const original = process.env[name];
+      process.env[name] = value;
+      t.after(() => {
+        if (original === undefined) delete process.env[name];
+        else process.env[name] = original;
+      });
+    }
+    const env = await startMockEnv({ config: { scheduler: 'workers', instanceId: 'separate-progress-test' } });
+    try {
+      const progress = env.daemon.tasks.progress;
+      const event = env.daemon.store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_test',
+        messageId: 'om_progress_original', threadId: 'omt_progress_original' })).inbound;
+      const origin = progress.originFor({ origin_chat: event.chatId, origin_chat_type: event.chatType,
+        origin_source: event.source, origin_seq: event.seq, origin_instance: event.connectorInstance,
+        origin_event: event.eventId, origin_message: event.messageId, origin_thread: event.threadId });
+      assert.ok(origin);
+      const invoke = t.mock.method(env.daemon.connectors, 'invoke');
+      const entry = { active: true, currentOrigin: () => origin, startedAt: Date.now() - 300_000,
+        text: '', taskId: 't1', round: 1, turn: 1 };
+      await progress.publish(entry, 1);
+      await progress.publish(entry, 2);
+      const [root, reply] = env.replies();
+      assert.ok(root.includes('+messages-send'));
+      assert.equal(root[root.indexOf('--chat-id') + 1], 'oc_test');
+      assert.match(root[root.indexOf('--text') + 1], /任务 t1 进展：.*本轮已运行 5 分钟/);
+      assert.ok(reply.includes('+messages-reply'));
+      assert.equal(reply[reply.indexOf('--message-id') + 1], 'om_mock_send');
+      assert.ok(reply.includes('--reply-in-thread'));
+      assert.ok(reply.includes('--text'));
+      const calls = invoke.mock.calls.map(({ arguments: args }) => args);
+      assert.deepEqual(calls.map((args) => [args[1], args[2].timeout_ms, args[3]]),
+        [['message.send', 5_000, 8_000], ['message.reply', 5_000, 8_000]]);
+    } finally {
+      await env.stop();
+    }
+  });
+
   it('hands a request to a worker and relays its report where the request was made', async () => {
     const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers' } });
     try {

@@ -408,6 +408,7 @@ export class PersonalAgentDaemon {
           runtimes: this.workerSettings,
           progress: this.config.taskProgressEnabled && !this.config.dryRun ? new TaskProgress({
             intervalMs: this.config.taskProgressIntervalMs,
+            separateThread: this.config.taskProgressDestination === 'separate-thread',
             eventFor: (seq) => this.store.inboundBySeq(seq),
             deliver: (...args) => this.actions.replyTaskProgress(...args),
             logger: this.logger.child({ component: 'task-progress' }),

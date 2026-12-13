@@ -41,7 +41,7 @@ function clock() {
   };
 }
 
-function setup(t, { enabled = true, connectorSend = null, eventFields = {}, dryRun = false,
+function setup(t, { enabled = true, separateThread = false, connectorSend = null, eventFields = {}, dryRun = false,
   maxReplyChars = 1000, slots } = {}) {
   const time = clock();
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-progress-'));
@@ -64,7 +64,7 @@ function setup(t, { enabled = true, connectorSend = null, eventFields = {}, dryR
       return { done, stop: () => finish({ error: 'stopped' }) };
     },
   };
-  const progress = enabled ? new TaskProgress({ eventFor: (seq) => store.inboundBySeq(seq),
+  const progress = enabled ? new TaskProgress({ eventFor: (seq) => store.inboundBySeq(seq), separateThread,
     deliver: (...args) => service.replyTaskProgress(...args), ...time }) : null;
   const tasks = new TaskManager({ config, db: store.db, executor, inbox, progress, slots, reservedSlots: 0,
     lineFor: (row) => row.content, now: time.now });
@@ -120,12 +120,79 @@ test('scheduled group progress replies in the original thread and preserves the 
   assert.match(body(s.connectors.calls[2]), /Final answer/);
 });
 
+test('a direct chat gets a five-minute update on its original route even in separate-thread mode', async (t) => {
+  const s = setup(t, { separateThread: true, eventFields: { chatType: 'p2p', chatId: 'oc_private', threadId: null } });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'One verified step', summary: 'Private working notes' });
+  await s.time.advance(299_999);
+  assert.equal(s.connectors.calls.length, 0);
+  await s.time.advance(1);
+  const [update] = s.connectors.calls;
+  assert.equal(update.action, 'message.reply');
+  assert.equal(update.input.message_id, s.accepted.messageId);
+  assert.equal(update.input.reply_in_thread, false);
+  assert.match(body(update), /本轮已运行 5 分钟.*One verified step/);
+  assert.doesNotMatch(body(update), /Private working notes/);
+});
+
+test('separate-thread mode keeps group progress together and the final answer on the original thread', async (t) => {
+  let messages = 0;
+  const s = setup(t, { separateThread: true, connectorSend: () => {
+    messages++;
+    return { message_id: `om_sent_${messages}`, chat_id: GROUP, ...(messages === 2 ? { thread_id: 'omt_progress' } : {}) };
+  } });
+  const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'Public checkpoint' });
+  await s.time.advance(300_000);
+  await s.time.advance(300_000);
+  await s.report({ state: 'progress', public_progress: 'Next checkpoint' });
+  await s.time.advance(300_000);
+  const [root, follow, next] = s.connectors.calls;
+  assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send', 'message.reply', 'message.reply']);
+  assert.equal(root.input.chat_id, GROUP);
+  assert.equal(root.input.message_id, undefined);
+  assert.match(body(root), new RegExp(`任务 ${id} 进展：.*Public checkpoint`));
+  for (const reply of [follow, next]) {
+    assert.equal(reply.input.message_id, 'om_sent_1');
+    assert.equal(reply.input.reply_in_thread, true);
+    assert.equal(reply.input.content.plain_text, true);
+  }
+  assert.match(body(follow), /暂无新确认/);
+  assert.match(body(next), /Next checkpoint/);
+  const rows = s.store.db.prepare('SELECT conv_key FROM outbox ORDER BY id').all();
+  assert.deepEqual(rows.map(({ conv_key }) => JSON.parse(conv_key).at(-1)), [null, null, 'omt_progress']);
+  assert.ok(s.store.cognitionJournal().filter(({ kind }) => kind === 'outbound').every(({ metadata }) => metadata.interim));
+
+  await s.report({ state: 'done', draft: 'Final answer' });
+  s.turns[0].finish({ text: '' });
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 3);
+  await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
+    decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
+  assert.equal(s.connectors.calls[3].input.message_id, s.accepted.messageId);
+  assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
+});
+
+for (const [label, connectorSend, status] of [
+  ['the send outcome is uncertain', () => { throw new Error('response lost'); }, 'UNCERTAIN'],
+  ['the receipt lacks a root ID', () => ({ chat_id: GROUP }), 'SENT'],
+  ['the receipt names a different chat', () => ({ message_id: 'om_wrong', chat_id: 'oc_unrelated' }), 'SENT'],
+]) {
+  test(`does not open another group topic when ${label}`, async (t) => {
+    const s = setup(t, { separateThread: true, connectorSend });
+    await s.start();
+    await s.time.advance(300_000);
+    await s.time.advance(600_000);
+    assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send']);
+    assert.equal(s.store.db.prepare('SELECT status FROM outbox').get().status, status);
+  });
+}
+
 for (const [label, options] of [
-  ['default off', { enabled: false }],
-  ['no reply route', { eventFields: { replyRoute: null } }],
-  ['direct chat', { eventFields: { chatType: 'p2p' } }],
-  ['bot input', { eventFields: { senderType: 'bot' } }],
-  ['dry run', { dryRun: true }],
+  ['default off', { enabled: false, eventFields: { chatType: 'p2p' } }],
+  ['no reply route', { separateThread: true, eventFields: { replyRoute: null } }],
+  ['bot input', { separateThread: true, eventFields: { senderType: 'bot' } }],
+  ['dry run', { separateThread: true, dryRun: true }],
 ]) {
   test(`does not post with ${label}`, async (t) => {
     const s = setup(t, options);
@@ -165,9 +232,10 @@ for (const [kind, fields] of [['routing notes', { note: 'Router-only context' }]
     assert.doesNotMatch(s.turns.at(-1).prompt, /you may send task_report.*public_progress/);
     await s.report({ state: 'progress', public_progress: 'not permitted here' });
     await s.time.advance(300_000);
-    assert.equal(s.connectors.calls.length, 1);
-    assert.match(body(s.connectors.calls[0]), /暂无新确认/);
-    assert.doesNotMatch(body(s.connectors.calls[0]), /not permitted here/);
+    const updates = s.connectors.calls.filter(({ input }) => input.message_id === s.accepted.messageId);
+    assert.equal(updates.length, 1);
+    assert.match(body(updates[0]), /暂无新确认/);
+    assert.doesNotMatch(body(updates[0]), /not permitted here/);
   });
 }
 
@@ -204,8 +272,8 @@ test('an owner follow-up invalidates a pending checkpoint until the worker reads
   assert.match(body(s.connectors.calls[2]), /Verified under the new scope/);
 });
 
-test('a private follow-up keeps the automatic group update status-only', async (t) => {
-  const s = setup(t);
+test('a private follow-up keeps the separate group topic status-only', async (t) => {
+  const s = setup(t, { separateThread: true });
   const id = await s.start();
   const privateNote = chatEvent({ eventId: 'evt-progress-private', senderId: 'ou_owner',
     chatId: 'oc_private', messageId: 'om_progress_private', createTimeMs: s.time.now(), content: 'Private context marker' });

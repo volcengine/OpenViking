@@ -67,10 +67,17 @@ describe('configuration safety', { concurrency: false }, () => {
 
   it('defaults task progress off and enables it with an explicit instance setting', () => {
     setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', undefined);
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', undefined);
     setEnv('OV_SUPERAGENT_TASK_PROGRESS_GROUPS', 'work:oc_a');
+    assert.equal(getConfig().taskProgressEnabled, false);
+    assert.equal(getConfig().taskProgressDestination, 'origin');
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'separate-thread');
     assert.equal(getConfig().taskProgressEnabled, false);
     setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', 'true');
     assert.equal(getConfig().taskProgressEnabled, true);
+    assert.equal(getConfig().taskProgressDestination, 'separate-thread');
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_DESTINATION', 'wrong-chat');
+    assert.throws(() => getConfig(), /OV_SUPERAGENT_TASK_PROGRESS_DESTINATION/);
   });
 
   it('defaults timer storage to OV and accepts only OV or SQLite', () => {
