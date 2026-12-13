@@ -41,8 +41,8 @@ function clock() {
   };
 }
 
-function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFields = {}, dryRun = false,
-  maxReplyChars = 1000, isInternalGroup = () => true } = {}) {
+function setup(t, { enabled = true, connectorSend = null, eventFields = {}, dryRun = false,
+  maxReplyChars = 1000, slots } = {}) {
   const time = clock();
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-progress-'));
   const store = new Store(':memory:', logger);
@@ -64,12 +64,13 @@ function setup(t, { groups = [`primary:${GROUP}`], connectorSend = null, eventFi
       return { done, stop: () => finish({ error: 'stopped' }) };
     },
   };
-  const progress = new TaskProgress({ groups, instanceId: 'primary', eventFor: (seq) => store.inboundBySeq(seq),
-    isInternalGroup, deliver: (...args) => service.replyTaskProgress(...args), ...time });
-  const tasks = new TaskManager({ config, db: store.db, executor, inbox, progress, lineFor: (row) => row.content, now: time.now });
+  const progress = enabled ? new TaskProgress({ eventFor: (seq) => store.inboundBySeq(seq),
+    deliver: (...args) => service.replyTaskProgress(...args), ...time }) : null;
+  const tasks = new TaskManager({ config, db: store.db, executor, inbox, progress, slots, reservedSlots: 0,
+    lineFor: (row) => row.content, now: time.now });
   service.attachTasks(tasks, { runtime: () => 'codex', supports: (id) => id === 'codex' });
   const call = (name, args, authority = TOKEN) => service.call(name, args, { authority });
-  const start = async () => (await call('task_create', { trigger_ids: [accepted.eventId], title: 'Check' })).data.task_id;
+  const start = async (fields = {}) => (await call('task_create', { trigger_ids: [accepted.eventId], title: 'Check', ...fields })).data.task_id;
   const report = (input) => call('task_report', input, turns.at(-1).authority);
   const taskDeliveries = () => store.db.prepare('SELECT * FROM task_report_deliveries').all();
   t.after(() => { tasks.shutdown(); inbox.stop(); store.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
@@ -84,7 +85,7 @@ test('scheduled group progress replies in the original thread and preserves the 
   assert.match(s.turns[0].prompt, /public_progress/);
   await s.report({ state: 'progress', summary: 'private evidence', draft: 'not public progress',
     public_progress: 'Verified one stage completed in payment_api <at user_id="all">@everyone</at>' });
-  assert.equal(s.tasks.get(id).draft, '');
+  assert.equal(s.tasks.get(id).draft, 'not public progress');
   assert.equal(s.taskDeliveries().length, 0);
   await s.time.advance(299_999);
   assert.equal(s.connectors.calls.length, 0);
@@ -102,13 +103,17 @@ test('scheduled group progress replies in the original thread and preserves the 
   assert.notEqual(s.connectors.calls[0].input.idempotency_key, s.connectors.calls[1].input.idempotency_key);
   await s.report({ state: 'done', draft: 'Final answer' });
   await s.report({ state: 'progress', public_progress: 'late update', draft: 'late draft' });
+  assert.equal(s.tasks.get(id).draft, 'late draft');
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 2);
   s.turns[0].finish({ text: '' });
   await settle();
   assert.equal(s.tasks.get(id).status, 'done');
-  assert.equal(s.tasks.get(id).draft, 'Final answer');
   assert.equal(s.taskDeliveries().length, 1);
+  assert.equal(s.store.db.prepare('SELECT draft FROM task_reports WHERE id = ?').get(s.taskDeliveries()[0].report_id).draft, 'Final answer');
+  const detail = await s.call('task_list', { task_id: id });
+  assert.match(detail.text, /draft never sent:\n\| Final answer/);
+  assert.doesNotMatch(detail.text, /late draft/);
   await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
@@ -116,9 +121,8 @@ test('scheduled group progress replies in the original thread and preserves the 
 });
 
 for (const [label, options] of [
-  ['default off', { groups: [] }],
-  ['different instance', { groups: [`other:${GROUP}`] }],
-  ['unlisted group', { groups: ['primary:oc_other_group'] }],
+  ['default off', { enabled: false }],
+  ['no reply route', { eventFields: { replyRoute: null } }],
   ['direct chat', { eventFields: { chatType: 'p2p' } }],
   ['bot input', { eventFields: { senderType: 'bot' } }],
   ['dry run', { dryRun: true }],
@@ -132,36 +136,40 @@ for (const [label, options] of [
   });
 }
 
-test('checks group visibility at each delivery and skips unverified groups', async (t) => {
-  let internal = null;
-  const s = setup(t, { isInternalGroup: async () => internal });
+test('posts public checkpoints to any original Lark group, including external groups', async (t) => {
+  const s = setup(t, { eventFields: { chatId: 'oc_other', external: true } });
+  assert.equal(s.accepted.external, true);
   await s.start();
-  await s.report({ state: 'progress', public_progress: 'Checkpoint for the internal group' });
-  await s.time.advance(300_000);
-  assert.equal(s.connectors.calls.length, 0);
-  internal = true;
-  await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[0]), /Checkpoint for the internal group/);
-  internal = false;
+  assert.match(s.turns[0].prompt, /safe to share publicly, even outside the organization/);
+  await s.report({ state: 'progress', public_progress: 'The public reproduction is ready' });
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 1);
+  assert.match(body(s.connectors.calls[0]), /The public reproduction is ready/);
+  assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
 });
 
-test('a final report does not wait for a group lookup or allow a late update', async (t) => {
-  let finishLookup;
-  const s = setup(t, { isInternalGroup: () => new Promise((resolve) => { finishLookup = resolve; }) });
-  const id = await s.start();
-  await s.time.advance(300_000);
-  assert.equal(typeof finishLookup, 'function');
-  await s.report({ state: 'done', draft: 'Final answer' });
-  s.turns[0].finish({ text: '' });
-  await settle();
-  assert.equal(s.tasks.get(id).status, 'done');
-  assert.equal(s.taskDeliveries().length, 1);
-  finishLookup(true);
-  await settle();
-  assert.equal(s.connectors.calls.length, 0);
-});
+for (const [kind, fields] of [['routing notes', { note: 'Router-only context' }], ['memory leads', { leads: 'Private lead' }],
+  ['a parent', { follows: 'parent' }], ['multiple threads', { trigger_ids: 'threads' }]]) {
+  test(`does not ask for a public checkpoint with ${kind}`, async (t) => {
+    const s = setup(t);
+    let args = fields;
+    if (fields.follows) {
+      const event = s.store.ingest(chatEvent({ eventId: 'evt-parent', messageId: 'om-parent', createTimeMs: s.time.now() })).inbound;
+      args = { follows: await s.start({ trigger_ids: [event.eventId] }) };
+    } else if (fields.trigger_ids) {
+      const event = s.store.ingest(chatEvent({ eventId: 'evt-other-thread', messageId: 'om-other-thread', chatId: GROUP,
+        chatType: 'group', threadId: 'omt-other', createTimeMs: s.time.now() })).inbound;
+      args = { trigger_ids: [s.accepted.eventId, event.eventId] };
+    }
+    await s.start(args);
+    assert.doesNotMatch(s.turns.at(-1).prompt, /you may send task_report.*public_progress/);
+    await s.report({ state: 'progress', public_progress: 'not permitted here' });
+    await s.time.advance(300_000);
+    assert.equal(s.connectors.calls.length, 1);
+    assert.match(body(s.connectors.calls[0]), /暂无新确认/);
+    assert.doesNotMatch(body(s.connectors.calls[0]), /not permitted here/);
+  });
+}
 
 test('falls back to elapsed time if the composed update exceeds the reply limit', async (t) => {
   const s = setup(t, { maxReplyChars: 100 });
@@ -211,18 +219,24 @@ test('a private follow-up keeps the automatic group update status-only', async (
   assert.match(body(s.connectors.calls[0]), /暂无新确认/);
 });
 
-test('a checkpoint without an internal report does not write an empty task report', async (t) => {
+test('a public-only checkpoint keeps the old empty progress record and task updates', async (t) => {
   const s = setup(t);
   const id = await s.start();
+  s.store.db.prepare('UPDATE tasks SET question = ?, draft = ? WHERE id = ?').run('old question', 'old draft', id);
   const before = s.tasks.get(id).updated_at_ms;
   await s.time.advance(1_000);
   await s.report({ state: 'progress', public_progress: 'Same-thread checkpoint' });
-  assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM task_reports WHERE task_id = ?').get(id).n, 0);
-  assert.equal(s.tasks.get(id).updated_at_ms, before);
+  const row = s.store.db.prepare('SELECT summary, draft, question FROM task_reports WHERE task_id = ?').get(id);
+  assert.deepEqual({ ...row }, { summary: '', draft: '', question: '' });
+  assert.equal(s.tasks.get(id).updated_at_ms, before + 1_000);
+  assert.equal(s.tasks.get(id).question, '');
+  assert.equal(s.tasks.get(id).draft, 'old draft');
   await s.time.advance(299_000);
   assert.match(body(s.connectors.calls[0]), /Same-thread checkpoint/);
-  await s.report({ state: 'progress', summary: 'Useful internal record' });
-  assert.equal(s.store.db.prepare('SELECT summary FROM task_reports WHERE task_id = ?').get(id).summary, 'Useful internal record');
+  await s.report({ state: 'progress', summary: 'Useful internal record', draft: 'new draft', artifacts: ['test.txt'] });
+  assert.equal(s.tasks.get(id).summary, 'Useful internal record');
+  assert.equal(s.tasks.get(id).draft, 'new draft');
+  assert.deepEqual(JSON.parse(s.tasks.get(id).artifacts_json), ['test.txt']);
 });
 
 test('the progress clock does not re-read the original message body every tick', async (t) => {
@@ -325,16 +339,23 @@ test('a worker waiting for a person stops emitting progress', async (t) => {
   const s = setup(t);
   const id = await s.start();
   await s.report({ state: 'needs_user', question: 'Which environment?' });
+  await s.report({ state: 'progress', public_progress: 'Late checkpoint' });
+  assert.equal(s.tasks.get(id).question, '');
   s.turns[0].finish({ text: '' });
   await s.time.advance(300_000);
   assert.equal(s.tasks.get(id).status, 'waiting');
   assert.equal(s.connectors.calls.length, 0);
+  const detail = await s.call('task_list', { task_id: id });
+  assert.match(detail.text, /question waiting: Which environment\?/);
 });
 
-test('in-flight progress drains before the final is offered', async (t) => {
+test('a slow progress send delays only its own final report and does not occupy a worker slot', async (t) => {
   let release;
-  const s = setup(t, { connectorSend: () => new Promise((resolve) => { release = resolve; }) });
+  const s = setup(t, { slots: 1, connectorSend: () => new Promise((resolve) => { release = resolve; }) });
   const id = await s.start();
+  const nextEvent = s.store.ingest(chatEvent({ eventId: 'evt-next', messageId: 'om-next', createTimeMs: s.time.now() })).inbound;
+  const nextId = await s.start({ trigger_ids: [nextEvent.eventId] });
+  assert.equal(s.tasks.get(nextId).status, 'queued');
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 1);
   await s.report({ state: 'done', draft: 'Final answer' });
@@ -343,9 +364,31 @@ test('in-flight progress drains before the final is offered', async (t) => {
   assert.equal(s.connectors.calls.length, 1);
   assert.equal(s.tasks.get(id).status, 'done');
   assert.equal(s.taskDeliveries()[0].inbox_id, null);
-  s.tasks.flushReports();
-  assert.equal(s.taskDeliveries()[0].inbox_id, null);
+  assert.equal(s.tasks.get(nextId).status, 'running');
+  await s.report({ state: 'done', draft: 'Unrelated result' });
+  s.turns[1].finish({ text: '' });
+  await settle();
+  const [final, other] = s.taskDeliveries();
+  assert.equal(final.inbox_id, null);
+  assert.ok(other.inbox_id);
   release({ message_id: 'om_test_delayed' });
   await settle();
   assert.ok(s.taskDeliveries()[0].inbox_id);
+});
+
+test('an uncertain progress send unblocks the final report without a retry', async (t) => {
+  let fail;
+  const s = setup(t, { connectorSend: () => new Promise((_resolve, reject) => { fail = reject; }) });
+  await s.start();
+  await s.time.advance(300_000);
+  await s.report({ state: 'done', draft: 'Final answer' });
+  s.turns[0].finish({ text: '' });
+  await settle();
+  assert.equal(s.taskDeliveries()[0].inbox_id, null);
+  fail(new Error('timed out during progress delivery'));
+  await settle();
+  assert.ok(s.taskDeliveries()[0].inbox_id);
+  await s.time.advance(300_000);
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(s.store.db.prepare('SELECT status FROM outbox').get().status, 'UNCERTAIN');
 });

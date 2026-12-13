@@ -3,18 +3,17 @@
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { chatEvent } from './event-fixture.mjs';
 import { startMockEnv, textMessage } from './mock-env.mjs';
 
 // The fake codex's 'workers' behavior: as the router it turns a TASK line
 // into task_create and relays a [task report] with reply_message; as
 // `codex exec` (a worker turn) it reports the request back as its draft.
 describe('workers scheduler end to end', () => {
-  it('enables progress from the deployment environment allowlist', async (t) => {
-    const name = 'OV_SUPERAGENT_TASK_PROGRESS_GROUPS';
+  it('enables progress from the instance environment without a group lookup', async (t) => {
+    const name = 'OV_SUPERAGENT_TASK_PROGRESS_ENABLED';
     const original = process.env[name];
-    process.env[name] = 'progress-test:oc_test, other-instance:oc_other';
+    process.env[name] = 'true';
     t.after(() => {
       if (original === undefined) delete process.env[name];
       else process.env[name] = original;
@@ -22,14 +21,23 @@ describe('workers scheduler end to end', () => {
     const env = await startMockEnv({ config: { scheduler: 'workers', instanceId: 'progress-test' } });
     try {
       const progress = env.daemon.tasks.progress;
-      assert.deepEqual(progress?.chats, new Set(['oc_test']));
-      const event = { connectorInstance: 'lark', chatId: 'oc_test' };
-      assert.equal(await progress.isInternalGroup(event), false);
-      const file = path.join(env.dir, 'chat-visibility.json');
-      fs.writeFileSync(file, JSON.stringify({ oc_test: false }));
-      assert.equal(await progress.isInternalGroup(event), true);
-      fs.writeFileSync(file, JSON.stringify({ oc_test: true }));
-      assert.equal(await progress.isInternalGroup(event), false);
+      assert.ok(progress);
+      const event = env.daemon.store.ingest(chatEvent({ chatType: 'group', external: true, chatId: 'oc_test',
+        messageId: 'om-progress', threadId: 'omt-progress' })).inbound;
+      const origin = progress.originFor({ origin_chat: event.chatId, origin_chat_type: event.chatType,
+        origin_source: event.source, origin_seq: event.seq, origin_instance: event.connectorInstance,
+        origin_event: event.eventId, origin_message: event.messageId, origin_thread: event.threadId });
+      assert.ok(origin);
+      const invoke = t.mock.method(env.daemon.connectors, 'invoke');
+      await progress.publish({ active: true, currentOrigin: () => origin, startedAt: Date.now() - 300_000,
+        text: '', taskId: 'test', round: 1, turn: 1 }, 1);
+      const reply = env.replies().find((args) => args.includes('om-progress'));
+      assert.ok(reply?.includes('--reply-in-thread'));
+      assert.match(reply[reply.indexOf('--text') + 1], /本轮已运行 5 分钟/);
+      const calls = invoke.mock.calls.map(({ arguments: args }) => args);
+      assert.deepEqual(calls.map((args) => args[1]), ['message.reply']);
+      assert.equal(calls[0][2].timeout_ms, 5_000);
+      assert.equal(calls[0][3], 8_000);
     } finally {
       await env.stop();
     }

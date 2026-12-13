@@ -669,21 +669,21 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
-**Scheduled group updates.** Leave `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` unset to disable.
-Set it in the deployment manifest's `env` to a comma-separated list of `<instance-id>:<Lark chat id>` entries.
-Only accepted human messages in an internal allowlisted Lark group qualify. The bot reads group details before each
-send (`im:chat:read`); an external or unverified group receives no update. The default interval is 300,000 ms
-(`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000). It starts when a worker turn starts, not while it queues.
-The daemon replies on the current round's original message/thread with an idempotency key for each worker-turn tick,
-without settling the final report, starting a model turn, or touching user timers. `task_report` can provide an explicitly
-public `public_progress` checkpoint for the current turn. It stays in memory until a tick; neither `summary` nor `draft`
-is auto-forwarded. If task inputs come from outside the original chat or thread, their scope cannot be verified, or the
-worker inherits a parent task, routing note or memory leads, automatic updates carry only the daemon's status text.
-A follow-up that changes the task invalidates the pending checkpoint until the worker reads it and posts a new one.
-A checkpoint already attempted is not replayed under another key if the connector receipt is lost. A final report or
-stop cancels future ticks. A reply already handed to the connector can finish before the final report is offered.
-Restart/retry starts a fresh worker-turn interval and does not replay missed ticks. Retire only manual per-task progress
-timers that would duplicate it; leave unrelated timers alone.
+**Scheduled group updates.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
+`env` to enable updates for accepted human requests in its Lark groups. There is no per-group allowlist or group-details
+lookup. An earlier preview's `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` setting does not enable this version. The default interval
+is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the start of a worker turn.
+The daemon replies on the current round's original message/thread with an idempotency key for each tick, without settling
+the final report, starting a model turn, or touching user timers. When asked in its brief, a worker can pass `public_progress`
+to `task_report(state="progress")`. It must be safe to share even outside the organization, and only that checkpoint (not
+`summary` or `draft`) can be included in the update. Checkpoint text is held in memory for the tick; the regular task report
+and task fields are saved as before. If inputs come from outside the original conversation, their scope cannot be verified,
+or the worker inherits a parent task, routing note or memory leads, updates carry only status text.
+A follow-up invalidates the pending checkpoint until the worker reads it and posts a new one. A checkpoint already
+attempted is not replayed under another key if the connector receipt is lost. A final report or stop cancels future ticks.
+A send already in flight can finish before this task's final report is offered; it has a short send timeout and does not
+hold a worker slot after the worker has finished. Restart/retry starts a fresh interval and does not replay missed ticks.
+Retire only manual per-task progress timers that would duplicate it; leave unrelated timers alone.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,

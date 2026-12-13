@@ -65,11 +65,12 @@ describe('configuration safety', { concurrency: false }, () => {
     }
   });
 
-  it('passes a deduplicated task progress allowlist to the daemon', () => {
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_GROUPS', undefined);
-    assert.deepEqual(getConfig().taskProgressGroups, []);
-    setEnv('OV_SUPERAGENT_TASK_PROGRESS_GROUPS', ' work:oc_a, work:oc_a, other:oc_b ');
-    assert.deepEqual(getConfig().taskProgressGroups, ['work:oc_a', 'other:oc_b']);
+  it('defaults task progress off and enables it with an explicit instance setting', () => {
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', undefined);
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_GROUPS', 'work:oc_a');
+    assert.equal(getConfig().taskProgressEnabled, false);
+    setEnv('OV_SUPERAGENT_TASK_PROGRESS_ENABLED', 'true');
+    assert.equal(getConfig().taskProgressEnabled, true);
   });
 
   it('defaults timer storage to OV and accepts only OV or SQLite', () => {

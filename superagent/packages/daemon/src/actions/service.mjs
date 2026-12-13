@@ -32,6 +32,7 @@ import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntim
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
+const TASK_PROGRESS_SEND_TIMEOUT_MS = 5_000;
 // Replies to bot messages in one chat/thread with no person writing there,
 // after which the safety fuse holds further ones (OV_SUPERAGENT_BOT_REPLY_FUSE).
 const BOT_REPLY_FUSE = 20;
@@ -714,10 +715,10 @@ export class ActionService {
 
   // Daemon-authored reply (slash command result, failure notice) on an event's
   // own reply route. Keyed once per event+purpose; the optional progress
-  // caller supplies only a validated, explicitly public checkpoint.
+  // caller supplies only a checkpoint marked public by the worker.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false, plainText = false } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false, plainText = false, timeoutMs } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -727,7 +728,9 @@ export class ActionService {
           caller: { trace },
           connector: event.connectorInstance,
           action: event.replyRoute.action,
-          input: { ...event.replyRoute.input, content },
+          input: { ...event.replyRoute.input, content, ...(timeoutMs ? { timeout_ms: timeoutMs } : {}) },
+          // Allow the connector to terminate the timed-out CLI and return the receipt.
+          timeoutMs: timeoutMs ? timeoutMs + 3_000 : undefined,
           key: actionKey('daemon', as, eventIdentity(event)),
           summary: text,
           scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
@@ -761,13 +764,14 @@ export class ActionService {
     const route = event.replyRoute;
     const spec = this.actionSpec(event.connectorInstance, route?.action, event.chatId);
     const inThread = Boolean(event.threadId || event.threadRootId);
-    if (this.config.dryRun || event.external || event.chatType !== 'group' || event.source !== 'lark'
+    if (this.config.dryRun || event.chatType !== 'group' || event.source !== 'lark'
       || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId
       || !spec?.content?.includes('markdown') || (inThread && !spec.thread)) return { ok: false };
     const body = text.length <= this.config.maxReplyChars ? text : fallback;
     if (!body || body.length > this.config.maxReplyChars) return { ok: false };
+    const timeoutMs = Math.min(this.config.sendTimeoutMs ?? TASK_PROGRESS_SEND_TIMEOUT_MS, TASK_PROGRESS_SEND_TIMEOUT_MS);
     return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
-      body, purpose, { interim: true, plainText: true });
+      body, purpose, { interim: true, plainText: true, timeoutMs });
   }
 
   // Daemon-authored operational notice to the owner's primary IM. Unlike the
@@ -1363,7 +1367,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true, timeoutMs,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1407,7 +1411,7 @@ export class ActionService {
     caller.trace.invoked = true;
     let result;
     try {
-      result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
+      result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key }, timeoutMs);
     } catch (error) {
       this.store.settleOutbox(reservation.id, 'UNCERTAIN', { error: safeError(error) });
       throw error;

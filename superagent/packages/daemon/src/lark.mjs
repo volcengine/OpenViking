@@ -349,12 +349,12 @@ export class LarkClient {
     return parsed.data ?? parsed;
   }
 
-  async deliver(target, content, idempotencyKey) {
+  async deliver(target, content, idempotencyKey, timeoutMs) {
     const suffix = ['--idempotency-key', idempotencyKey, '--format', 'json'];
     let data;
     if (content.type === 'markdown') {
       const flag = !content.plain_text && larkMessageFormat(content.text) === 'post' ? '--markdown' : '--text';
-      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message');
+      data = await this.im([...target, flag, renderMentions(content.text, content.mentions), ...suffix], 'send message', { timeoutMs });
     } else if (content.type === 'file') {
       if (isLarkVideo(content.path)) return deliveredMessage(await this.deliverVideo(target, content, suffix));
       if (isLarkAudio(content.path)) return deliveredMessage(await this.deliverVoice(target, content, suffix));
@@ -579,12 +579,12 @@ export class LarkClient {
     return this.deliver(['+messages-send', '--as', 'bot', ...target], content, idempotencyKey);
   }
 
-  async replyMessage({ message_id: messageId, content, reply_in_thread: inThread = false, idempotency_key: idempotencyKey }) {
+  async replyMessage({ message_id: messageId, content, reply_in_thread: inThread = false, idempotency_key: idempotencyKey, timeout_ms: timeoutMs }) {
     const comment = parseCommentMessageId(messageId);
     if (comment) return this.replyToComment(comment, content);
     const delivered = await this.deliver([
       '+messages-reply', '--as', 'bot', '--message-id', messageId, ...(inThread ? ['--reply-in-thread'] : []),
-    ], content, idempotencyKey);
+    ], content, idempotencyKey, timeoutMs);
     // The reply shortcut may return only a message id. Card callbacks are routed
     // by the delivered thread, so read it back instead of guessing from the root.
     // The card is already sent: a failed lookup only leaves the thread unknown,
@@ -920,18 +920,9 @@ export class LarkClient {
       'chat member lookup', { timeoutMs: 15_000 });
   }
 
-  chatDetails(chatId) {
-    return this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
-      'chat lookup', { timeoutMs: 15_000 });
-  }
-
   async getChatName(chatId) {
-    return findChatName(await this.chatDetails(chatId));
-  }
-
-  async getChatExternal(chatId) {
-    const { external } = await this.chatDetails(chatId);
-    return typeof external === 'boolean' ? external : null;
+    return findChatName(await this.im(['chats', 'get', '--as', 'bot', '--chat-id', chatId, '--format', 'json'],
+      'chat lookup', { timeoutMs: 15_000 }));
   }
 
   async joinMeeting({ meetingNumber, callId = null, password = null }) {

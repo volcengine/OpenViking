@@ -406,12 +406,9 @@ export class PersonalAgentDaemon {
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
-          progress: this.config.taskProgressGroups?.length ? new TaskProgress({
-            groups: this.config.taskProgressGroups, instanceId: this.config.instanceId,
+          progress: this.config.taskProgressEnabled && !this.config.dryRun ? new TaskProgress({
             intervalMs: this.config.taskProgressIntervalMs,
             eventFor: (seq) => this.store.inboundBySeq(seq),
-            isInternalGroup: async (event) => !this.config.dryRun && await this.connectors.invoke(
-              event.connectorInstance, 'chat.external.get', { chat_id: event.chatId }, 15_000) === false,
             deliver: (...args) => this.actions.replyTaskProgress(...args),
             logger: this.logger.child({ component: 'task-progress' }),
           }) : null,

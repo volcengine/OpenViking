@@ -762,31 +762,24 @@ describe('Lark chat lookup', () => {
     assert.equal(calls[0].options.timeoutMs, 15_000);
   });
 
-  it('keeps confirmed internal, external and unknown group visibility distinct', async () => {
-    let chat = {};
-    const client = new LarkClient({ profile: 'test-profile', larkCliBin: '/fake/lark-cli', projectDir: '/tmp' }, {
-      async run() { return { code: 0, stdout: JSON.stringify({ data: chat }), stderr: '' }; },
-    }, quietLogger);
-    for (const [value, expected] of [[false, false], [true, true], [undefined, null], ['false', null]]) {
-      chat = { external: value };
-      assert.equal(await client.getChatExternal('oc-private-chat'), expected);
-    }
-  });
-
-  it('sends an explicitly plain-text reply without rendering Markdown', async () => {
-    let sent;
-    const client = new LarkClient({ profile: 'test-profile', larkCliBin: '/fake/lark-cli', projectDir: '/tmp' }, {
-      async run(_command, args) {
-        sent = args;
+  it('sends progress as plain text with its own CLI deadline', async () => {
+    const calls = [];
+    const client = new LarkClient({ profile: 'test-profile', larkCliBin: '/fake/lark-cli', projectDir: '/tmp', sendTimeoutMs: 30_000 }, {
+      async run(_command, args, options) {
+        calls.push({ args, options });
         return { code: 0, stdout: JSON.stringify({ data: { message_id: 'om_test_delivered' } }), stderr: '' };
       },
     }, quietLogger);
     const text = 'Verified **payment_api**';
-    await client.replyMessage({ message_id: 'om_test_origin', idempotency_key: 'progress',
+    await client.replyMessage({ message_id: 'om_test_origin', idempotency_key: 'progress', timeout_ms: 5_000,
       content: { type: 'markdown', text, plain_text: true } });
-    assert.ok(sent.includes('--text'));
-    assert.ok(!sent.includes('--markdown'));
-    assert.equal(sent[sent.indexOf('--text') + 1], text);
+    await client.replyMessage({ message_id: 'om_test_origin', idempotency_key: 'normal', content: { type: 'markdown', text } });
+    const [{ args, options }, normal] = calls;
+    assert.ok(args.includes('--text'));
+    assert.ok(!args.includes('--markdown'));
+    assert.equal(args[args.indexOf('--text') + 1], text);
+    assert.equal(options.timeoutMs, 5_000);
+    assert.equal(normal.options.timeoutMs, 30_000);
   });
 
   it('surfaces chat lookup permission failures for daemon retry handling', async () => {

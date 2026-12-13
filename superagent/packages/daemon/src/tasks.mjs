@@ -29,7 +29,7 @@ import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 // relays where the request was made. The router stays the only outlet, so
 // every check on the delivery path applies to the final reports. The optional
 // task-progress extension sends only explicit public checkpoints or heartbeats
-// to allowlisted group origins; it never relays the final task report.
+// to the original group; it never relays the final task report.
 //
 // Task state lives here, in SQLite (created on first use): the task with its
 // origin, the inputs routed to it (acknowledged after a successful turn), and an
@@ -395,6 +395,9 @@ export class TaskManager {
     // Tasks with a turn to run, in the order they asked for it.
     this.pending = [];
     this.running = new Map();
+    // A completed turn no longer holds a worker slot while its last progress
+    // reply is in flight. Only its own report and next turn wait for it.
+    this.progressDraining = new Set();
     this.catchUp = new Map();
     this.retries = new Map();
     this.reportRetry = null;
@@ -538,16 +541,24 @@ export class TaskManager {
     const head = `${task.id} [${task.status}] "${oneLine(task.title)}" for ${task.requester_name ?? 'unknown'} in ${where}${rounds}${asked.length ? ` (${asked.join(', ')})` : ''}${from ? ` (moved from ${from} to ${task.runtime})` : ''}${task.parent_id ? ` (follows ${task.parent_id})` : ''}${this.progressNote(task, delivery)}`;
     if (!detail) return head;
     const sent = delivery?.sent;
+    const showDraft = delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state);
+    const waitingQuestion = task.status === 'waiting' && delivery?.reportState === 'needs_user';
+    // Progress updates the task snapshot, not the final report it will relay.
+    // Use that report's text only when it belongs to the current round.
+    const final = showDraft || waitingQuestion
+      ? this.db.prepare('SELECT draft, question FROM task_reports WHERE id = ? AND round = ?').get(delivery.reportId, task.round ?? 1)
+      : null;
+    const draft = final?.draft ?? task.draft;
+    const question = waitingQuestion ? final?.question ?? task.question : task.question;
     return [head,
       `origin: message_id=${metadataTag(task.origin_message ?? '')} event=${metadataTag(task.origin_event ?? '')}`,
       ...(task.round > 1 ? this.rounds(task.id).slice(1).map((round) => `round ${round.round}: from ${round.requester_name ?? 'unknown'}`
         + ` message_id=${metadataTag(round.origin_message ?? '')} event=${metadataTag(round.origin_event ?? '')}${round.outcome ? ` (${round.outcome})` : ''}`) : []),
       ...(task.summary ? [`summary: ${oneLine(clip(task.summary, SUMMARY_CHARS))}`] : []),
-      ...(task.question ? [`question waiting: ${oneLine(clip(task.question, SUMMARY_CHARS))}`] : []),
+      ...(question ? [`question waiting: ${oneLine(clip(question, SUMMARY_CHARS))}`] : []),
       ...(JSON.parse(task.artifacts_json).length ? [`artifacts: ${JSON.parse(task.artifacts_json).map(oneLine).join(', ')}`] : []),
       ...(sent ? [`sent ${new Date(sent.at).toISOString().slice(0, 16)}Z as message_id=${metadataTag(sent.messageId ?? '')}: ${oneLine(clip(sent.text, SUMMARY_CHARS))}`] : []),
-      ...(delivery && !sent && ['offered', 'pending', 'unrelayed'].includes(delivery.state) && task.draft
-        ? [`draft never sent:\n${clip(task.draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
+      ...(showDraft && draft ? [`draft never sent:\n${clip(draft, PARENT_DRAFT_CHARS).split('\n').map((line) => `| ${line}`).join('\n')}`] : []),
       ...(task.model || task.effort ? [`worker: ${[task.runtime, task.model && `model ${task.model}`, task.effort && `effort ${task.effort}`].filter(Boolean).join(', ')}`] : []),
       `turns: ${task.turns}, updated ${new Date(task.updated_at_ms).toISOString().slice(0, 16)}Z`,
     ].join('\n');
@@ -1239,25 +1250,19 @@ export class TaskManager {
     if (!REPORT_STATES.includes(state)) throw new Error(`state must be one of ${REPORT_STATES.join(', ')}`);
     const task = this.get(taskId);
     if (!task) throw new Error(`no task ${taskId}`);
-    if (state === 'progress' && this.running.get(taskId)?.finalReported) return task;
-    // The public-only checkpoint lives on the current turn, not in the task
-    // ledger. There is no internal report or task change to save for it.
-    const publicOnly = state === 'progress' && publicProgress && !summary && !draft && !question && !artifacts.length;
-    if (!publicOnly) {
-      const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
-      this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
-        JSON.stringify(reportArtifacts), this.workerLine(task));
-      const known = JSON.parse(task.artifacts_json);
-      const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
-      this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
-        .run(clip(summary || task.summary, 4_000), state === 'progress' ? task.question : state === 'needs_user' ? clip(question, 2_000) : '',
-          state === 'progress' ? task.draft : clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
-    }
+    const reportArtifacts = [...new Set(artifacts.map((item) => clip(item, 300)))];
+    this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, artifacts_json, worker)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000), clip(draft, 20_000), clip(question, 2_000), this.now(), task.round ?? 1,
+      JSON.stringify(reportArtifacts), this.workerLine(task));
+    const known = JSON.parse(task.artifacts_json);
+    const merged = [...new Set([...known, ...artifacts.map((item) => clip(item, 300))])].slice(0, 50);
+    this.db.prepare(`UPDATE tasks SET summary = ?, question = ?, draft = ?, artifacts_json = ?, updated_at_ms = ? WHERE id = ?`)
+      .run(clip(summary || task.summary, 4_000), state === 'needs_user' ? clip(question, 2_000) : '',
+        clip(draft || task.draft, 20_000), JSON.stringify(merged), this.now(), taskId);
     if (state === 'progress') {
       // The worker must at least have read any change to the request before
       // we publish an update based on its work.
-      if (this.progress && publicProgress && this.unseen(taskId).length === 0) {
+      if (this.progress && publicProgress && !this.running.get(taskId)?.finalReported && this.unseen(taskId).length === 0) {
         this.progress.update(taskId, publicProgress);
       }
     } else {
@@ -1266,7 +1271,7 @@ export class TaskManager {
       this.progress?.stop(taskId);
       this.db.prepare('UPDATE task_input_claims SET reported = 1 WHERE task_id = ?').run(taskId);
     }
-    return publicOnly ? task : this.get(taskId);
+    return this.get(taskId);
   }
 
   // ---- scheduling -----------------------------------------------------------
@@ -1274,7 +1279,7 @@ export class TaskManager {
   // A task with a turn running needs nothing more: what was routed to it
   // meanwhile is still undelivered when the turn ends (afterTurn).
   request(taskId) {
-    if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId)) return;
+    if (this.stopped || this.pending.includes(taskId) || this.running.has(taskId) || this.progressDraining.has(taskId)) return;
     this.pending.push(taskId);
     this.pump();
   }
@@ -1482,7 +1487,7 @@ export class TaskManager {
     const inputs = this.undelivered(task.id);
     const origin = this.progress ? this.progress.originFor(this.roundOf(task)) : null;
     const brief = this.brief(task, inputs);
-    const prompt = origin ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
+    const prompt = origin && this.allowsPublicCheckpoint(task, origin) ? `${brief}\n\n${PROGRESS_BRIEF}` : brief;
     const reportsBefore = this.db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM task_reports WHERE task_id = ?').get(task.id).id;
     this.transaction(() => {
       this.db.prepare(`UPDATE tasks SET status = 'running', turns = turns + 1, recovering = 0, updated_at_ms = ?, ended_at_ms = NULL,
@@ -1525,8 +1530,8 @@ export class TaskManager {
     } finally {
       this.tokens.delete(token);
       sending = this.progress?.end(task.id);
-      if (sending) slot.progressDraining = true;
-      else this.running.delete(task.id);
+      if (sending) this.progressDraining.add(task.id);
+      this.running.delete(task.id);
     }
     // Persist the completed turn before waiting on the connector. Only the
     // final report's offer to the router waits for an in-flight progress reply.
@@ -1537,14 +1542,14 @@ export class TaskManager {
         this.logger?.error('task_after_turn_failed', { task: task.id, error: safeError(error) });
       }
     }
+    this.pump();
     if (sending) {
       await sending.catch(() => {}); // TaskProgress already handles the failure.
-      this.running.delete(task.id);
+      this.progressDraining.delete(task.id);
       if (this.stopped) return;
       this.flushReports();
       if (this.get(task.id)?.status === 'queued') this.request(task.id);
     }
-    this.pump();
   }
 
   afterTurn(taskId, result, reportsBefore, slot) {
@@ -1552,7 +1557,13 @@ export class TaskManager {
     if (!task || task.status === 'stopped') return;
     const structured = this.db.prepare('SELECT * FROM task_reports WHERE task_id = ? AND id > ? ORDER BY id DESC LIMIT 1')
       .get(taskId, reportsBefore);
-    const final = structured && structured.state !== 'progress' ? structured : null;
+    // The ledger accepts ordinary progress reports as before, but a later
+    // progress row must not supersede an already filed final report.
+    let final = structured?.state === 'progress' ? null : structured;
+    if (!final && slot.finalReported) {
+      final = this.db.prepare("SELECT * FROM task_reports WHERE task_id = ? AND id > ? AND state != 'progress' ORDER BY id DESC LIMIT 1")
+        .get(taskId, reportsBefore);
+    }
     // A turn whose worker filed its final report is complete however its CLI
     // exited after that (often a rate limit on its closing words): the report
     // stands, and running the turn again could repeat what it did outside.
@@ -1821,7 +1832,7 @@ export class TaskManager {
     let failed = false;
     for (const report of this.db.prepare(`SELECT r.* FROM task_report_deliveries d JOIN task_reports r ON r.id = d.report_id
       WHERE d.inbox_id IS NULL AND d.settled_at_ms IS NULL ORDER BY r.id`).all()) {
-      if (this.running.get(report.task_id)?.progressDraining) continue;
+      if (this.progressDraining.has(report.task_id)) continue;
       try {
         this.relayReport(this.get(report.task_id), report);
       } catch (error) {

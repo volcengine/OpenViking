@@ -5,7 +5,7 @@ import { conversationKeyFor } from '../event.mjs';
 import { redactSensitive } from '../logger.mjs';
 
 export const DEFAULT_PROGRESS_INTERVAL_MS = 300_000;
-export const PROGRESS_BRIEF = 'At a meaningful checkpoint, you may send task_report(state="progress", public_progress=...) with a short, verified update safe to share in this request\'s conversation. Include impact if known, what changed and what you will check next. Never include private data, raw logs, or details from another chat or thread. Keep findings from private reads in the internal summary for the router. Continue your work, and use the normal final report when done.';
+export const PROGRESS_BRIEF = 'At a meaningful checkpoint, you may send task_report(state="progress", public_progress=...) with a short, verified update safe to share publicly, even outside the organization. The daemon may send it automatically to the original group without a review. Use only public facts about this request; omit internal links, repositories, documents, names, private data, raw logs and details from other conversations. If in doubt, leave public_progress out. Keep the internal summary for the router and finish with the normal final report.';
 
 function publicText(text) {
   return redactSensitive(text).replace(/[\s\p{Cc}]+/gu, ' ').trim()
@@ -15,20 +15,17 @@ function publicText(text) {
 // This clock follows worker turns, not the user timers in TimerRepository.
 // Missing a tick (restart, suspended machine, slow connector) never replays it.
 export class TaskProgress {
-  constructor({ groups = [], instanceId, eventFor, isInternalGroup, deliver, logger,
+  constructor({ eventFor, deliver, logger,
     intervalMs = DEFAULT_PROGRESS_INTERVAL_MS, now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout }) {
-    Object.assign(this, { eventFor, isInternalGroup, deliver, logger, intervalMs, now, setTimer, clearTimer });
-    const prefix = `${instanceId}:`;
-    this.chats = new Set(groups.filter((item) => item.startsWith(prefix)).map((item) => item.slice(prefix.length))
-      .filter((id) => /^oc_[A-Za-z0-9_-]+$/.test(id)));
+    Object.assign(this, { eventFor, deliver, logger, intervalMs, now, setTimer, clearTimer });
     this.turns = new Map();
   }
 
   originFor(round) {
-    if (!this.chats.has(round.origin_chat) || round.origin_chat_type !== 'group' || round.origin_source !== 'lark') return null;
+    if (round.origin_chat_type !== 'group' || round.origin_source !== 'lark') return null;
     const event = this.eventFor(round.origin_seq);
     if (!event || event.status !== 'DONE' || event.kind !== 'message.created' || event.senderType !== 'user'
-      || event.source !== 'lark' || event.external || event.chatType !== 'group'
+      || event.source !== 'lark' || event.chatType !== 'group'
       || event.chatId !== round.origin_chat || event.connectorInstance !== round.origin_instance
       || event.eventId !== round.origin_event || event.messageId !== round.origin_message
       || (event.threadId && event.threadId !== round.origin_thread)
@@ -57,7 +54,9 @@ export class TaskProgress {
 
   update(taskId, text) {
     const entry = this.turns.get(taskId);
-    if (entry?.active && typeof text === 'string' && text.trim()) entry.text = publicText(text);
+    if (!entry?.active || typeof text !== 'string' || !text.trim()) return;
+    const event = entry.currentOrigin();
+    if (event && entry.allowsCheckpoint(event)) entry.text = publicText(text);
   }
 
   invalidate(taskId) {
@@ -79,10 +78,7 @@ export class TaskProgress {
 
   async publish(entry, tick) {
     try {
-      const origin = entry.currentOrigin();
-      if (!origin || await this.isInternalGroup(origin) !== true || !entry.active) return;
-      // The task can finish, receive a new request or gain a thread while the
-      // connector verifies the group. Read its current route before sending.
+      if (!entry.active) return;
       const event = entry.currentOrigin();
       if (!event) return;
       const age = Math.max(1, Math.floor((this.now() - entry.startedAt) / 60_000));
