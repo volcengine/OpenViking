@@ -64,7 +64,10 @@ from openviking.session.train.gates.experience_replay import (
     _valid_values,
 )
 from openviking.session.train.interfaces import SemanticGradient
+from openviking_cli.utils import get_logger
 from openviking_cli.utils.config.memory_config import ExperienceUpdateGateConfig
+
+logger = get_logger(__name__)
 
 REJECTED_KEY = "update_gate_rejected"
 NEUTRAL_KEY = "update_gate_neutral"
@@ -298,6 +301,12 @@ class ExperienceUpdateGate:
             if before is None or item.after_content is None:
                 continue  # ponytail: a new Experience has no old advice to compare against
             reports.append(await self.evaluate(item.target_uri, before, item.after_content))
+            r = reports[-1]
+            logger.info(
+                "Experience update gate %s: %s score=%s conflicts=%d reason=%s",
+                r.get("verdict"), item.target_uri, r.get("score"),
+                len(r.get("conflicts") or []), r.get("reason", ""),
+            )
         metadata = {**plan.metadata, REPORT_KEY: reports}
         verdicts = {r["verdict"] for r in reports}
         # Reject wins over neutral; either way nothing in this plan is written.

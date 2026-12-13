@@ -497,6 +497,8 @@ class ExtractLoop:
                     continue
                 gate_errors = await self._validate_content_gates(final_operations)
                 patch_errors = await self._validate_patch_operations(final_operations)
+                if gate_errors:
+                    logger.info("Memory content gate rejected: %s", gate_errors)
                 if gate_errors or patch_errors:
                     repaired = await self._try_edit_repair(
                         edit_repair, final_operations, [*gate_errors, *patch_errors]
@@ -531,7 +533,10 @@ class ExtractLoop:
                     continue
                 if gate_errors:
                     self._discard_invalid_content_operations(final_operations, gate_errors)
-                    tracer.info(f"Skipping invalid memory content after repair: {gate_errors}")
+                    tracer.info(
+                        f"Skipping invalid memory content after repair: {gate_errors}",
+                        console=True,
+                    )
                 break
             # If no tool calls either, continue to next iteration (don't break!)
             failure_kind = self._last_llm_failure_kind or "unknown"
