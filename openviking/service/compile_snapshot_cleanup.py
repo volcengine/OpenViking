@@ -13,7 +13,7 @@ import json
 import math
 import re
 import time
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
 from typing import Any, Optional, Protocol
 
 from openviking.core.namespace import classify_uri
@@ -309,6 +309,7 @@ class CompileSnapshotCleanup:
         *,
         own_task_id: Optional[str] = None,
     ) -> bool:
+        """Return False while a ref tip pins a snapshot or a read needs a retry."""
         meta = run.get("meta") or {}
         delete_oids = self.snapshot_oids(run) - keep_oids
         base_oid = meta.get("base_snapshot")
@@ -352,6 +353,8 @@ class CompileSnapshotCleanup:
             return True
         except AGFSNotFoundError:
             pass
+        except AGFSRefTipError:
+            pass  # Fall through to per-oid deletes so only the ref tip stays.
         except Exception as exc:
             logger.warning(
                 "Compile snapshot cleanup retrying account=%s task=%s error_type=%s",
@@ -359,12 +362,24 @@ class CompileSnapshotCleanup:
                 task_id,
                 type(exc).__name__,
             )
-        # Permanent failures (ref tip, Skill path, stale oid) drop only that oid.
+        # Permanent failures (Skill path, stale oid) drop only that oid.
+        deferred = False
         for oid in sorted(owned_oids):
             try:
                 await self._fs.delete_snapshots(commit_ids=[oid], dry_run=False, ctx=ctx)
             except AGFSNotFoundError:
                 continue
+            except AGFSRefTipError as exc:
+                # A ref tip becomes deletable once a newer commit moves the ref.
+                logger.info(
+                    "Compile snapshot cleanup deferred oid=%s account=%s task=%s "
+                    "error_type=%s",
+                    oid,
+                    account_id,
+                    task_id,
+                    type(exc).__name__,
+                )
+                deferred = True
             except (AGFSInvalidOperationError, InvalidArgumentError) as exc:
                 logger.info(
                     "Compile snapshot cleanup dropped oid=%s account=%s task=%s "
@@ -384,7 +399,7 @@ class CompileSnapshotCleanup:
                     type(exc).__name__,
                 )
                 return False
-        return True
+        return not deferred
 
     @staticmethod
     def snapshot_gc_path(account_id: str, user_id: str) -> str:
@@ -669,3 +684,22 @@ class CompileSnapshotCleanup:
             sorted(oids),
             sorted(pending),
         )
+
+    async def record_task_snapshot_gc(
+        self, account_id: str, user_id: str, task_id: str, oids: Iterable[str]
+    ) -> None:
+        """Queue one-off task snapshots for the tombstone drain to retry."""
+        existing = await self._load_tombstone(account_id, user_id) or {}
+        pending: dict[str, list[str]] = {
+            str(oid): [str(task) for task in task_ids]
+            for oid, task_ids in (existing.get("pending") or {}).items()
+        }
+        for oid in oids:
+            if oid and task_id not in pending.setdefault(str(oid), []):
+                pending[str(oid)].append(task_id)
+        if pending:
+            await self._save_tombstone(
+                account_id,
+                user_id,
+                {**existing, "account_id": account_id, "user_id": user_id, "pending": pending},
+            )

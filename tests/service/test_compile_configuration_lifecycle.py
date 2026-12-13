@@ -338,6 +338,29 @@ async def seed_run(
     return name, task, run
 
 
+def oneoff_task(snapshots="ab"):
+    """Return a finished one-off Compile task carrying the given start/finish snapshots."""
+    return DeletedTask(
+        "cmp_" + "1" * 32,
+        "acme",
+        "alice",
+        "compile",
+        start_snapshot=snapshots[0] * 40,
+        finish_snapshot=snapshots[1] * 40,
+    )
+
+
+def refuse_ref_tip(oid):
+    """Return a delete_snapshots side effect that rejects one commit as a branch tip."""
+
+    async def refuse_tip(**kwargs):
+        if oid in kwargs["commit_ids"]:
+            raise AGFSRefTipError(f"cannot delete {oid[0]}, tip of refs/heads/main")
+        return {"deleted": []}
+
+    return refuse_tip
+
+
 @pytest.fixture
 async def registered(setup):
     """Create a saved configuration and its unstarted task for lifecycle scenarios."""
@@ -1421,6 +1444,23 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup, monkeypatch, 
     assert len(full_calls) == 1
 
 
+async def test_cleanup_keeps_run_while_snapshot_is_ref_tip(setup):
+    """A ref tip defers the run instead of dropping its snapshot and forgetting it."""
+    setup.lifecycle.keep_success_runs = 0
+    name, task, _ = await seed_run(setup, "cd")
+    deleted = setup.fs.delete_snapshots
+    deleted.side_effect = refuse_ref_tip("d" * 40)
+    now = 30 * 24 * 3600 + 1000
+
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 0
+    assert await setup.store.get_run("acme", "alice", name, task.task_id) is not None
+    assert ["c" * 40] in [c.kwargs["commit_ids"] for c in deleted.await_args_list]
+
+    deleted.side_effect = None
+    assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
+    assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
+
+
 async def test_cleanup_keeps_recent_runs_progress_baselines_and_skill_targets(setup):
     setup.lifecycle.keep_success_runs = 1
     baseline = new_record(PARAMS)
@@ -1517,12 +1557,7 @@ async def test_tombstone_keeps_ref_tip_until_deletable(setup):
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
     path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
 
-    async def refuse_tip(**kwargs):
-        if "d" * 40 in kwargs["commit_ids"]:
-            raise AGFSRefTipError("cannot delete d, tip of refs/heads/main")
-        return {"deleted": []}
-
-    setup.fs.delete_snapshots.side_effect = refuse_tip
+    setup.fs.delete_snapshots.side_effect = refuse_ref_tip("d" * 40)
     assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
     assert json.loads(setup.files.files[path])["oids"] == ["d" * 40]
 
@@ -1564,14 +1599,7 @@ async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup,
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
     await setup.store.create("acme", "bob", other, compile_name="wiki")
-    task = DeletedTask(
-        "cmp_" + "1" * 32,
-        "acme",
-        "alice",
-        "compile",
-        start_snapshot="a" * 40,
-        finish_snapshot="b" * 40,
-    )
+    task = oneoff_task()
     creator = "2" if reused else "1"
     setup.fs.messages["a" * 40] = f"compile cmp_{creator * 32} start"
     setup.fs.messages["b" * 40] = f"compile cmp_{creator * 32} finish"
@@ -1584,6 +1612,25 @@ async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup,
     else:
         deleted.assert_awaited_once()
         assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40]
+
+
+async def test_oneoff_snapshot_cleanup_queues_ref_tip_until_deletable(setup):
+    task = oneoff_task()
+    setup.fs.messages["a" * 40] = f"compile {task.task_id} start"
+    setup.fs.messages["b" * 40] = f"compile {task.task_id} finish"
+    deleted = setup.fs.delete_snapshots
+    deleted.side_effect = refuse_ref_tip("b" * 40)
+
+    await setup.lifecycle.delete_oneoff_snapshots((task,))
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
+    pending = json.loads(setup.files.files[path])["pending"]
+    assert pending == {"a" * 40: [task.task_id], "b" * 40: [task.task_id]}
+
+    deleted.side_effect = None
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
+    assert path not in setup.files.files
 
 
 async def test_cancel_before_output_snapshot_rolls_back_without_advancing_progress(
