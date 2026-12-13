@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Literal, TypedDict
 
+from typing_extensions import NotRequired
+
 from openviking.core.global_policy import GlobalPolicyError, validate_global_policy_path
 from openviking.core.identifiers import (
     validate_identifier_length,
@@ -207,6 +209,8 @@ class GroupSummary(TypedDict):
 class AuthSnapshot(TypedDict):
     """Verified account identity and authorization state from one storage read."""
 
+    user_pk: NotRequired[int]
+
     account_id: str
     user_id: str
     role: str
@@ -215,6 +219,8 @@ class AuthSnapshot(TypedDict):
 
 class TrustedAuthSnapshot(TypedDict):
     """Current local authorization state for a gateway-asserted identity."""
+
+    user_pk: NotRequired[int | None]
 
     account_id: str
     user_id: str

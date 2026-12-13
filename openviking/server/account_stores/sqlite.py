@@ -26,19 +26,102 @@ from openviking.server.account_stores.credential_codec import (
 from openviking.server.account_stores.sql import _DEFAULT_ACCOUNT_ID, SQLAccountStore
 from openviking.server.account_stores.sql_schema import Account, Base
 from openviking.server.api_keys.key_mgr import parse_api_key
-from openviking.storage.sql_runtime import wait_sql_cleanup
+from openviking.storage.sql_runtime import sql_runtime_store, wait_sql_cleanup
 from openviking_cli.exceptions import InvalidArgumentError
 
 # At most two 64-MiB legacy verifications across stores, including cancelled calls.
 _LEGACY_ARGON2_SLOTS = AsyncSemaphore(2)
 
 
+@sql_runtime_store
 class SQLiteAccountStore(SQLAccountStore):
     """Durable account storage for processes sharing a local database."""
 
     provider_name = "SQLite"
     dependency_extra = "sqlite"
     SCHEMA_VERSION = 1
+
+    async def view_source(self, account_id: str, user_id: str):
+        """Read one source user's live role, memberships and active grant in one snapshot."""
+        statement = text("""
+            SELECT u.role, c.credential_id, c.material, g.group_id
+            FROM ov_accounts a JOIN ov_accounts_users u USING(service_name,account_pk)
+            JOIN ov_accounts_credentials c ON c.service_name=u.service_name
+              AND c.active_user_pk=u.user_pk AND c.user_pk=u.user_pk AND c.revoked=0
+            LEFT JOIN ov_accounts_group_members m ON m.service_name=u.service_name
+              AND m.account_pk=u.account_pk AND m.user_pk=u.user_pk
+            LEFT JOIN ov_accounts_groups g ON g.service_name=m.service_name
+              AND g.account_pk=m.account_pk AND g.group_pk=m.group_pk
+            WHERE a.service_name=:service AND a.account_id=:account AND u.user_id=:user
+              AND a.deletion_task_id IS NULL AND u.deletion_task_id IS NULL
+        """)
+        async with self._session_factory() as session:
+            rows = (
+                await session.execute(
+                    statement,
+                    {"service": self._service_name, "account": account_id, "user": user_id},
+                )
+            ).all()
+        if not rows:
+            return None
+        role, credential, material, _ = rows[0]
+        groups = tuple(sorted({r.group_id for r in rows if r.group_id is not None}))
+        return role, groups, self._credential_codec.fingerprint(credential + material)
+
+    async def view_sources(self, source_users):
+        """Read live snapshots for multiple source users in one SQLite session; missing ones map to None."""
+        requested = list(dict.fromkeys(source_users))
+        if not requested:
+            return {}
+        if len(requested) == 1:
+            pair = requested[0]
+            return {pair: await self.view_source(*pair)}
+        found: dict[tuple[str, str], tuple[str, str, str, set[str]]] = {}
+        async with self._session_factory() as session:
+            for start in range(0, len(requested), 400):
+                chunk = requested[start : start + 400]
+                params: dict[str, Any] = {"service": self._service_name}
+                values = []
+                for idx, (account, user) in enumerate(chunk):
+                    values.append(f"(:a{idx},:u{idx})")
+                    params[f"a{idx}"], params[f"u{idx}"] = account, user
+                statement = text(
+                    f"""
+                    WITH req(account_id, user_id) AS (VALUES {",".join(values)})
+                    SELECT a.account_id, u.user_id, u.role, c.credential_id, c.material, g.group_id
+                    FROM req
+                    JOIN ov_accounts a ON a.service_name=:service AND a.account_id=req.account_id
+                      AND a.deletion_task_id IS NULL
+                    JOIN ov_accounts_users u ON u.service_name=a.service_name
+                      AND u.account_pk=a.account_pk AND u.user_id=req.user_id
+                      AND u.deletion_task_id IS NULL
+                    JOIN ov_accounts_credentials c ON c.service_name=u.service_name
+                      AND c.active_user_pk=u.user_pk AND c.user_pk=u.user_pk AND c.revoked=0
+                    LEFT JOIN ov_accounts_group_members m ON m.service_name=u.service_name
+                      AND m.account_pk=u.account_pk AND m.user_pk=u.user_pk
+                    LEFT JOIN ov_accounts_groups g ON g.service_name=m.service_name
+                      AND g.account_pk=m.account_pk AND g.group_pk=m.group_pk
+                    """
+                )
+                rows = (await session.execute(statement, params)).all()
+                for account, user, role, credential, material, group in rows:
+                    pair = (account, user)
+                    entry = found.get(pair)
+                    if entry is None:
+                        entry = (role, credential, material, set())
+                        found[pair] = entry
+                    if group is not None:
+                        entry[3].add(group)
+        return {
+            pair: (
+                entry[0],
+                tuple(sorted(entry[3])),
+                self._credential_codec.fingerprint(entry[1] + entry[2]),
+            )
+            if (entry := found.get(pair)) is not None
+            else None
+            for pair in requested
+        }
 
     def _credential_lookup_candidates(
         self, api_key: str, account_id_hint: str | None, user_id_hint: str | None

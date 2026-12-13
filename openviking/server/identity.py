@@ -5,11 +5,12 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar, List, Optional
 
 if TYPE_CHECKING:
+    from openviking.service.view.model import RequestView
     from openviking.storage.acl import AclAction
     from openviking.storage.expr import FilterExpr
     from openviking.storage.viking_fs import VikingFS
@@ -20,6 +21,7 @@ from openviking.core.global_policy import (
     PolicyPathScope,
     PolicyScopePlan,
 )
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -154,6 +156,7 @@ class ResolvedIdentity:
     # rules that target raw API-key auth, since OAuth claims already pin
     # account/user.
     from_oauth: bool = False
+    view_owner: int | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
@@ -315,6 +318,8 @@ class RequestContext:
     # the triggering user's resource ACL. Tenant and namespace checks still apply.
     bypass_acl: bool = False
     data_access: DataAccessScope | None = field(default=None, repr=False)
+    view_owner: int | None = field(default=None, repr=False, compare=False)
+    view: RequestView | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
@@ -327,6 +332,26 @@ class RequestContext:
                 or self.data_access.operation is not AclAction.READ
             ):
                 raise ValueError("Delegated data access requires GLOBAL READ without ACL bypass")
+
+    def require_native_roots(self) -> None:
+        if self.view is not None and not self.view.table.has_native_roots:
+            raise PermissionDeniedError("This operation requires all four native roots")
+
+    def require_no_view(self) -> None:
+        if self.view is not None:
+            raise PermissionDeniedError("Use a client without a selected view")
+
+    def require_native(self, *uris: str) -> None:
+        """Validate all business targets before starting an operation with side effects."""
+        if self.view is not None:
+            self.view.require_native(*uris)
+
+    def native_for(self, *uris: str) -> RequestContext:
+        """Delegate a validated operation, including its derived storage and index work."""
+        if self.view is None:
+            return self
+        self.view.require_native(*uris)
+        return replace(self, view=None)
 
     @property
     def account_id(self) -> str:

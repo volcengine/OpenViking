@@ -141,6 +141,12 @@ class APIKeyManager:
             raise UnauthenticatedError("Registered account identity has an invalid role") from None
         return ResolvedIdentity(role=registered_role, account_id=account_id, user_id=user_id)
 
+    async def view_source(self, account_id: str, user_id: str):
+        return await self._store.view_source(account_id, user_id)
+
+    async def view_sources(self, source_users):
+        return await self._store.view_sources(source_users)
+
     async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
         return await self._store.get_trusted_auth_snapshot(account_id, user_id)
 
@@ -179,6 +185,7 @@ class APIKeyManager:
             account_id=snapshot["account_id"],
             user_id=snapshot["user_id"],
             group_ids=tuple(snapshot["group_ids"]),
+            view_owner=snapshot.get("user_pk"),
         )
 
     @staticmethod
