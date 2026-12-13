@@ -73,7 +73,7 @@ Claude Code、Codex、Antigravity 等 Coding Agent 本身提供内置 Subagent �
 
 默认配置提供 **3 个常规并发槽**（`OV_SUPERAGENT_WORKER_SLOTS=3`）和 **1 个预留槽**（`OV_SUPERAGENT_WORKER_RESERVED_SLOTS=1`），预留槽专供已有任务的追问和新轮次使用，避免正在迭代修改的任务被其他群突发的新需求阻塞。
 
-当 Worker 遇到模型配额耗尽（如 Claude Code 5 小时限流、Codex 用量上限、HTTP 402）或临时故障连续重试两次仍失败时，Core 将该 Runtime 冷却 **30 分钟**，写入交接记录（`task_handovers`），保留原 `tasks/tN` 工作目录，从旧会话末尾提取最多 **8 条关键消息（上限 6,000 字符，不含大段工具输出）**交由备用 Runtime 继续执行，并提示新 Worker 先核对目录现状与已完成的外部动作。
+当 Worker 遇到模型配额耗尽（如 Claude Code 5 小时限流、Codex 用量上限、HTTP 402）或临时故障连续重试两次仍失败时，Core 将该 Runtime 冷却 **30 分钟**，写入交接记录（`task_handovers`），保留原 `tasks/tN` 工作目录，从旧会话末尾提取最多 **8 条关键消息**（上限 6,000 字符，不含大段工具输出），交由备用 Runtime 继续执行，并提示新 Worker 先核对目录现状与已完成的外部动作。
 
 在数据一致性上，Worker 对输入的领取记录（`task_input_claims`）仅在该轮次成功完成后确认（ack），进程异常中断会自动释放以便重放；任务进入终态与写入 `task_report_deliveries` 在同一个 SQLite 事务内原子提交，报告投递回执需待 Router 实际携带 `task_ids` 发出回复或记录沉默后才结算，避免进程崩溃导致已完成的报告丢失。
 

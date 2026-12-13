@@ -273,7 +273,6 @@ onUnmounted(() => {
       role="dialog"
       aria-modal="true"
       :aria-label="labels.dialogLabel"
-      @wheel.prevent="onWheel"
     >
       <div class="ov-lightbox__toolbar" role="toolbar" :aria-label="labels.dialogLabel">
         <button
@@ -332,6 +331,7 @@ onUnmounted(() => {
         class="ov-lightbox__stage"
         :class="{ 'is-zoomed': scale > 1, 'is-dragging': dragging }"
         @click="onStageClick"
+        @wheel.prevent="onWheel"
       >
         <img
           :src="src"
@@ -349,7 +349,7 @@ onUnmounted(() => {
       </div>
 
       <div class="ov-lightbox__footer" :class="{ 'is-zoomed': scale > 1.15 }">
-        <p v-if="alt" class="ov-lightbox__caption">{{ alt }}</p>
+        <p v-if="alt" class="ov-lightbox__caption" tabindex="0" @click.stop @wheel.stop>{{ alt }}</p>
         <p class="ov-lightbox__hint">{{ labels.shortcutHint }}</p>
       </div>
     </div>
@@ -439,7 +439,7 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  padding: 64px 24px 86px;
+  padding: 64px 24px 108px;
   cursor: zoom-out;
   user-select: none;
   -webkit-user-select: none;
@@ -491,20 +491,44 @@ onUnmounted(() => {
   opacity: 0;
 }
 
+.ov-lightbox__footer.is-zoomed .ov-lightbox__caption {
+  pointer-events: none;
+}
+
 .ov-lightbox__caption {
+  box-sizing: border-box;
+  width: fit-content;
   max-width: min(920px, 92vw);
+  max-height: min(5.4em, 15vh);
   margin: 0;
-  padding: 6px 14px;
+  padding: 8px 14px;
   border-radius: 8px;
-  background: rgba(20, 24, 30, 0.78);
+  background: rgba(20, 24, 30, 0.84);
   color: #e9ece7;
   font-size: 13px;
   line-height: 1.5;
-  text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  text-align: left;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  cursor: default;
+  user-select: text;
+  -webkit-user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.36) transparent;
+}
+
+.ov-lightbox__caption::-webkit-scrollbar {
+  width: 6px;
+}
+
+.ov-lightbox__caption::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.36);
+}
+
+.ov-lightbox__caption::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .ov-lightbox__hint {
