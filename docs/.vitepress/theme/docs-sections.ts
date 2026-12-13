@@ -192,6 +192,43 @@ export const sections: DocSection[] = [
     ]
   },
   {
+    id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.', zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    entry: 'superagent/01-overview', aliases: [],
+    groups: [
+      g('Understand SuperAgent', '了解 SuperAgent', [
+        p('superagent/01-overview')
+      ]),
+      g('Get started', '上手与接入', [
+        p('superagent/02-install'),
+        p('superagent/03-channels')
+      ]),
+      g('In conversations', '在对话中', [
+        p('superagent/04-groups-and-boundaries'),
+        p('superagent/05-memory'),
+        p('superagent/06-timers-meetings-email')
+      ]),
+      g('Operate', '运维', [
+        p('superagent/07-operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/08-deepseek-comparison'),
+        p('superagent/09-memory-continuity'),
+        p('superagent/10-freshness-and-decisions'),
+        p('superagent/11-router-and-workers'),
+        p('superagent/12-message-gating'),
+        p('superagent/13-prompts-and-cache')
+      ])
+    ],
+    nextSteps: [
+      g('Related docs', '相关文档', [
+        p('agent-integrations/01-overview'),
+        p('guides/15-gateway'),
+        p('getting-started/02-quickstart')
+      ])
+    ]
+  },
+  {
     id: 'build', en: 'Develop', zh: '开发应用',
     enNote: 'Turn resources and sessions into reusable context and outputs.', zhNote: '把资源和会话用于检索、记忆与内容产出。',
     entry: 'workflows/01-overview', aliases: ['context-compilation'],

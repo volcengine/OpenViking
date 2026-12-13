@@ -38,6 +38,7 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 
 | If you use… | Use this |
 |-------------|----------|
+| **An agent that works directly in Feishu/Lark, Slack and other group chats** | [OpenViking SuperAgent](../superagent/01-overview.md) — OpenViking's own team agent: it brings the Claude Code, Codex or other agent on your machine into chat and keeps all memory in OpenViking, with no plugin to wire up |
 | **Chat clients / SDK and API apps / any client that takes a base URL** | [OpenViking Gateway](../guides/15-gateway.md) — nothing to install in the client; the gateway recalls context, saves conversations, and compacts long ones |
 | **Manus / Claude Desktop / ChatGPT / other MCP clients** | [MCP Clients](./06-mcp-clients.md) — connect straight to the built-in `/mcp` endpoint; the model calls the tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0 Package](./15-agent-plugins.md) — one portable package: the OpenViking MCP tools and skills |
