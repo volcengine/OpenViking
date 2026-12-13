@@ -63,17 +63,15 @@ function buildEcosystem(sourceEnv = process.env) {
     cwd: daemonDir,
     restart_delay: 2000,
     // A start that fails takes about a second, and pm2 counts it against
-    // max_restarts: ten of those were spent in twenty seconds, after which the
-    // instance stayed down. Back off and keep trying instead, so a condition
-    // that clears on its own (a lock handed over by the process being
-    // replaced, an OpenViking that is still booting) does clear.
+    // max_restarts: ten of those were spent in about half a minute, after which
+    // the instance stayed down. Back off (5 s, growing to pm2's 15 s cap) and
+    // keep trying for about five minutes instead, so a condition that clears
+    // on its own (an OpenViking that is still booting) does clear.
     exp_backoff_restart_delay: 5000,
     min_uptime: '30s',
     max_restarts: 20,
     kill_timeout: 30000,
-    // The daemon waits up to 30 seconds for a live holder of its lock before
-    // it gives up; the ready signal has to be able to arrive after that.
-    listen_timeout: 60000,
+    listen_timeout: 30000,
     env: defined({
       ...sharedDaemonEnv,
       NODE_ENV: 'production',

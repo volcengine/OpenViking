@@ -458,7 +458,11 @@ const LOCK_REASON = () => t({
   'lock-from-an-earlier-boot': '锁是上一次开机留下的',
   'record-unreadable': '锁文件内容读不出来',
   'record-being-written': '锁正在被写入',
-  'held-by-another-host': '另一台主机持有',
+  'pid-is-a-thread': '这个编号是某个进程里的线程，不是写锁的进程',
+  'written-on-another-host': '锁是另一个主机名写的',
+  'record-has-no-pid': '锁文件里没有 pid',
+  'alive-without-identity': '这个 pid 还活着，但锁里没有能核对的身份',
+  'no-process-identity': '这个 pid 还活着，但读不到它的身份',
   'same-process-same-boot': '同一个进程，确实在运行',
   'same-program-this-boot': '本机上这个程序在运行',
   'lock-unreadable': '锁文件读不了',
@@ -472,7 +476,11 @@ const LOCK_REASON = () => t({
   'lock-from-an-earlier-boot': 'the lock is from an earlier boot',
   'record-unreadable': 'the record cannot be read',
   'record-being-written': 'the record is being written',
-  'held-by-another-host': 'another machine holds it',
+  'pid-is-a-thread': 'the number is a thread of some process, not the process that wrote it',
+  'written-on-another-host': 'another hostname wrote it',
+  'record-has-no-pid': 'the record has no pid',
+  'alive-without-identity': 'the pid is alive and the record has nothing to check it against',
+  'no-process-identity': 'the pid is alive and its identity cannot be read',
   'same-process-same-boot': 'the same process is running',
   'same-program-this-boot': 'this program is running here',
   'lock-unreadable': 'the lock cannot be read',
@@ -501,8 +509,8 @@ function notServingLines(row, dataDir, deployment = null) {
 }
 
 const STATES = () => t(
-  { online: '运行中', stopped: '已停止', stopping: '停止中', launching: '启动中', errored: '出错了', 'one-launch-status': '启动中' },
-  { online: 'online', stopped: 'stopped', stopping: 'stopping', launching: 'starting', errored: 'errored', 'one-launch-status': 'starting' },
+  { online: '运行中', stopped: '已停止', stopping: '停止中', launching: '启动中', errored: '出错了', 'one-launch-status': '启动中', 'waiting restart': '等待重启' },
+  { online: 'online', stopped: 'stopped', stopping: 'stopping', launching: 'starting', errored: 'errored', 'one-launch-status': 'starting', 'waiting restart': 'waiting to restart' },
 );
 
 export async function statusCommand(options = {}) {
@@ -613,7 +621,9 @@ export async function statusCommand(options = {}) {
     if (status === 'online' && row.readiness === false) {
       detail.push(...notServingLines(row, row.dataDir));
       if (row.probeError) detail.push(t(`探测 ${row.probeError}`, `probe ${row.probeError}`));
-    } else if (status === 'errored') {
+    } else if (status === 'errored' || status === 'waiting restart' || status === 'launching') {
+      // pm2 shows an instance that keeps failing as "waiting restart" for most
+      // of each backoff, and as "errored" only once the restarts run out.
       detail.push(...notServingLines(row, row.dataDir));
     }
     for (const text of detail) context.stdout.write(`${' '.repeat(width + 2)}${s.gray(text)}\n`);

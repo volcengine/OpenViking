@@ -362,6 +362,24 @@ test('status shows the process, when it started, how often it restarted and why 
   assert.match(output, /日志 \/tmp\/logs\/superagent-alpha-error\.log/);
 });
 
+test('status explains an instance that pm2 is about to restart again', async (t) => {
+  // Between two failed starts pm2 reports "waiting restart", which with the
+  // backoff is most of the time an instance is down.
+  const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { status: 'waiting restart', restarts: 9, exitCode: 1 })]);
+  manifestHome(f);
+  const dataDir = path.join(f.options.env.HOME, 'data', 'alpha');
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(path.join(dataDir, 'daemon.last-start.json'), JSON.stringify({
+    at: '2026-12-12T17:03:02.000Z', message: 'another ov-superagent instance is running (pid 1522)',
+  }));
+
+  await statusCommand(f.options);
+  const output = f.output();
+  assert.match(output, /superagent-alpha\s+等待重启\s+\S+\s+pid 3410.*重启 9 次.*退出码 1/);
+  assert.match(output, /锁 .*daemon\.lock：没有锁文件/);
+  assert.match(output, /最近一次启动失败 \S+ another ov-superagent instance is running \(pid 1522\)/);
+});
+
 test('status reports what a ready instance says about itself', async (t) => {
   const f = withPm2(fixture(t), [pm2Entry('superagent-alpha', { restarts: 1 })]);
   manifestHome(f);
