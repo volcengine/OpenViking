@@ -175,13 +175,11 @@ export class PersonalAgentDaemon {
   async start() {
     fs.mkdirSync(this.config.dataDir, { recursive: true, mode: 0o700 });
     fs.mkdirSync(this.config.workspace, { recursive: true, mode: 0o700 });
-    const reclaimed = this.lock.acquire();
-    if (reclaimed) {
+    const replaced = this.lock.acquire();
+    if (replaced) {
       this.logger.info('daemon_lock_reclaimed', {
-        reason: reclaimed.reason,
-        holder: reclaimed.record
-          ? { pid: reclaimed.record.pid, startedAt: reclaimed.record.startedAt, ageMs: reclaimed.ageMs }
-          : null,
+        reason: replaced.reason,
+        holder: replaced.record ? { pid: replaced.record.pid, startedAt: replaced.record.startedAt } : null,
       });
     }
     try {
