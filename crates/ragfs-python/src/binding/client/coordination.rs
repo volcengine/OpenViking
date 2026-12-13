@@ -565,6 +565,38 @@ impl RAGFSBindingClient {
         Ok(())
     }
 
+    /// Abandon local handoff_ref in ctx; return None for cleanup or legacy refs.
+    #[pyo3(signature = (ctx, handoff_ref))]
+    fn pathlock_abandon(
+        &self,
+        py: Python<'_>,
+        ctx: Option<HashMap<String, String>>,
+        handoff_ref: HashMap<String, Py<PyAny>>,
+    ) -> PyResult<()> {
+        if !handoff_ref.contains_key("holder_id") { return Ok(()); }
+        let mgr = self.clone_pathlock_manager();
+        let fs_ctx = build_fs_context(ctx);
+        let lease_ref: String = handoff_ref
+            .get("lease_ref")
+            .ok_or_else(|| PyValueError::new_err("handoff_ref.lease_ref required"))?
+            .extract(py)?;
+        let owner_id: String = handoff_ref
+            .get("owner_id")
+            .ok_or_else(|| PyValueError::new_err("handoff_ref.owner_id required"))?
+            .extract(py)?;
+        if handoff_ref.get("holder_id").map(|v| v.extract::<String>(py)).transpose()?
+            != Some(lease_ref.clone())
+        {
+            return Err(PyValueError::new_err("handoff holder_id must match lease_ref"));
+        }
+        self.run_scoped(py, fs_ctx, move || {
+            let mgr = mgr.clone();
+            let (lease_ref, owner_id) = (lease_ref.clone(), owner_id.clone());
+            async move { mgr.abandon(&lease_ref, &owner_id).await }
+        })
+        .map_err(pathlock_err_to_py)
+    }
+
     /// Adopt a handoff ref, returning a new owned lease.
     #[pyo3(signature = (ctx, handoff_ref))]
     fn pathlock_adopt(

@@ -18,8 +18,22 @@ import (
 	"time"
 )
 
+func validatePackType(packType string) error {
+	switch packType {
+	case "", "data", "account":
+		return nil
+	case "full":
+		return fmt.Errorf("openviking: OVPack type full is not implemented")
+	default:
+		return fmt.Errorf("openviking: invalid OVPack type %q", packType)
+	}
+}
+
 // ExportOVPack exports a URI into a local .ovpack file or multi-part bundle directory.
 func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOptions) (string, error) {
+	if opts != nil && opts.Type != "" {
+		return "", fmt.Errorf("openviking: type is only valid for backup/restore, not export")
+	}
 	includeVectors := opts != nil && opts.IncludeVectors
 	if opts != nil && opts.MaxPartSize > 0 {
 		return c.downloadPackBundle(ctx, "/api/v1/pack/export", map[string]any{
@@ -38,17 +52,27 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 
 // BackupOVPack backs up public scopes into a local restore-only .ovpack file or multi-part bundle directory.
 func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions) (string, error) {
-	includeVectors := opts != nil && opts.IncludeVectors
+	payload := map[string]any{}
+	if opts != nil {
+		if err := validatePackType(opts.Type); err != nil {
+			return "", err
+		}
+		if opts.Type == "account" && opts.IncludeVectors {
+			return "", fmt.Errorf("openviking: include_vectors is not valid for type account")
+		}
+		if opts.Type != "data" {
+			setString(payload, "type", opts.Type)
+		}
+		if opts.IncludeVectors || opts.IncludeVectorsSet {
+			payload["include_vectors"] = opts.IncludeVectors
+		}
+	}
 	if opts != nil && opts.MaxPartSize > 0 {
-		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", map[string]any{
-			"include_vectors": includeVectors,
-			"max_part_size":   opts.MaxPartSize,
-		}, to)
+		payload["max_part_size"] = opts.MaxPartSize
+		return c.downloadPackBundle(ctx, "/api/v1/pack/backup", payload, to)
 	}
 	outPath := packOutputPath(to, "", "openviking-backup")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
-		"include_vectors": includeVectors,
-	}, outPath, "")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", payload, outPath, "")
 	return outPath, err
 }
 
@@ -392,6 +416,9 @@ func (c *Client) populatePackUploadPayload(ctx context.Context, filePath string,
 
 // ImportOVPack imports a local .ovpack file or multi-part bundle under parent.
 func (c *Client) ImportOVPack(ctx context.Context, filePath, parent string, opts *ImportPackOptions) (string, error) {
+	if opts != nil && opts.Type != "" {
+		return "", fmt.Errorf("openviking: type is only valid for backup/restore, not import")
+	}
 	payload := map[string]any{
 		"parent": NormalizeURI(parent),
 	}
@@ -411,11 +438,20 @@ func (c *Client) ImportOVPack(ctx context.Context, filePath, parent string, opts
 
 // RestoreOVPack restores a local backup .ovpack file or multi-part bundle.
 func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *ImportPackOptions) (string, error) {
+	if opts != nil {
+		if err := validatePackType(opts.Type); err != nil {
+			return "", err
+		}
+		if opts.Type == "account" && (opts.OnConflict != "" || opts.VectorMode != "") {
+			return "", fmt.Errorf("openviking: on_conflict and vector_mode are not valid for type account")
+		}
+	}
 	payload := map[string]any{}
 	if err := c.populatePackUploadPayload(ctx, filePath, payload); err != nil {
 		return "", err
 	}
 	if opts != nil {
+		setString(payload, "type", opts.Type)
 		setString(payload, "on_conflict", opts.OnConflict)
 		setString(payload, "vector_mode", opts.VectorMode)
 	}

@@ -350,10 +350,13 @@ pub async fn handle_export(
     to: Option<String>,
     include_vectors: bool,
     max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::export(
         &client,
         &uri,
@@ -369,16 +372,21 @@ pub async fn handle_export(
 
 pub async fn handle_backup(
     to: Option<String>,
-    include_vectors: bool,
+    include_vectors: Option<bool>,
+    backup_type: String,
     max_part_size: Option<u64>,
+    max_download_mbps: f64,
     wait: bool,
     ctx: CliContext,
 ) -> Result<()> {
-    let client = ctx.get_client();
+    let client = ctx
+        .get_client()
+        .with_pack_download_mbps(max_download_mbps)?;
     commands::pack::backup(
         &client,
         to.as_deref(),
         include_vectors,
+        &backup_type,
         max_part_size,
         wait,
         ctx.output_format,
@@ -411,6 +419,7 @@ pub async fn handle_import(
 
 pub async fn handle_restore(
     file_path: String,
+    backup_type: Option<String>,
     on_conflict: Option<String>,
     vector_mode: Option<String>,
     wait: bool,
@@ -420,6 +429,7 @@ pub async fn handle_restore(
     commands::pack::restore(
         &client,
         &file_path,
+        backup_type.as_deref(),
         on_conflict.as_deref(),
         vector_mode.as_deref(),
         wait,
@@ -1514,9 +1524,24 @@ fn validating_target_config(language: Language) -> &'static str {
 }
 
 /// Read a URI with a zero-based offset and line count; -1 reads through EOF.
-pub async fn handle_read(uri: String, offset: i64, limit: i64, ctx: CliContext) -> Result<()> {
+pub async fn handle_read(
+    uri: String,
+    offset: i64,
+    limit: i64,
+    with_meta: bool,
+    ctx: CliContext,
+) -> Result<()> {
     let client = ctx.get_client();
-    commands::content::read(&client, &uri, offset, limit, ctx.output_format, ctx.compact).await
+    commands::content::read(
+        &client,
+        &uri,
+        offset,
+        limit,
+        with_meta,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
 }
 
 pub async fn handle_abstract(uri: String, ctx: CliContext) -> Result<()> {
@@ -1541,6 +1566,7 @@ pub async fn handle_write(
     tags: Vec<String>,
     tag_mode: String,
     acl: Option<Value>,
+    expected_timestamp_version: Option<u64>,
     ctx: CliContext,
 ) -> Result<()> {
     let client = ctx.get_client();
@@ -1566,6 +1592,7 @@ pub async fn handle_write(
         tags,
         &tag_mode,
         acl,
+        expected_timestamp_version,
         ctx.output_format,
         ctx.compact,
     )
@@ -2229,6 +2256,7 @@ pub async fn handle_grep(
     level_limit: i32,
     tags: Vec<String>,
     fields: Option<Vec<String>>,
+    strict: bool,
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
@@ -2248,6 +2276,9 @@ pub async fn handle_grep(
     }
     if ignore_case {
         params.push("-i".to_string());
+    }
+    if strict {
+        params.push("--strict".to_string());
     }
     if after_context > 0 {
         params.push(format!("-a {}", after_context));
@@ -2276,6 +2307,7 @@ pub async fn handle_grep(
         level_limit,
         &tags,
         fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
+        strict,
         ctx.output_format,
         ctx.compact,
     )

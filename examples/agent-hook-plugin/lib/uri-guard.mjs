@@ -2,6 +2,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { decodeHookInput, stringifyHookJson } from "./hook-io.mjs";
+
 const DEFAULT_URI_KEYS = [
   "filePath",
   "file_path",
@@ -174,7 +176,8 @@ export const DEFAULT_TOOL_HINTS = {
 // in one is data (an `ov` argument, an HTTP payload, a grep pattern) as often as
 // a path the model hoped to open, so the command runs and the model gets a notice.
 // Only a name the host's hint table lists is guarded at all, so the PowerShell
-// names reach no host that does not map them (dsh's Windows `pwsh` tool does).
+// names reach only the hosts that map them (dsh's Windows `pwsh` tool, and the
+// PowerShell tool of Claude Code, Qoder and Copilot).
 const SHELL_TOOL_NAMES = new Set(["bash", "shell", "runcommand", "pwsh", "powershell"]);
 
 // `pattern` is where glob looks but what grep looks for: a grep for the text
@@ -260,7 +263,7 @@ export function denyCursorPermission(reason) {
 
 function readHookInput() {
   try {
-    const raw = readFileSync(0, "utf8").trim();
+    const raw = decodeHookInput(readFileSync(0)).trim();
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -287,5 +290,5 @@ function isEntrypoint(moduleUrl) {
 export function runUriGuardHook(moduleUrl, evaluate) {
   if (!isEntrypoint(moduleUrl)) return;
   const output = evaluate(readHookInput());
-  if (Object.keys(output).length > 0) process.stdout.write(`${JSON.stringify(output)}\n`);
+  if (Object.keys(output).length > 0) process.stdout.write(`${stringifyHookJson(output)}\n`);
 }

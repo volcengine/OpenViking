@@ -1,6 +1,8 @@
+import { Button } from '@arco-design/web-react';
 import { useEffect, useId, useRef, useState } from 'react';
-import { Button } from '../../shared/primitives/button/button.js';
-import { Modal } from '../../shared/primitives/modal/modal.js';
+
+import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
+
 import type { FilePreviewLabels } from './label-types.js';
 
 export function useFilePreviewLeave(
@@ -43,7 +45,7 @@ export function useFilePreviewLeave(
     confirm,
     triggerRef,
     dialog: (
-      <Modal
+      <ScopedModal
         open={pendingKey === identity && pending.current?.key === identity}
         title={text.discardTitle}
         triggerRef={triggerRef}
@@ -65,7 +67,7 @@ export function useFilePreviewLeave(
             {text.discardDraft}
           </Button>
         </div>
-      </Modal>
+      </ScopedModal>
     ),
   };
 }

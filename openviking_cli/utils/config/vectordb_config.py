@@ -424,6 +424,14 @@ class PgvectorConfig(BaseModel):
     index_type: Literal["flat", "hnsw"] = "flat"
     connection_pool_min_size: int = Field(default=1, ge=1)
     connection_pool_max_size: int = Field(default=10, ge=1)
+    connection_pool_write_size: int = Field(
+        default=0,
+        ge=0,
+        description=(
+            "Connections reserved for writes from the total pool maximum. "
+            "Zero keeps one shared pool; positive values enable separate read/write pools."
+        ),
+    )
     candidate_limit: int = Field(default=1000, ge=1, le=10000)
     m: int = Field(default=16, ge=2, le=100)
     ef_construction: int = Field(default=64, ge=4, le=1000)
@@ -442,6 +450,8 @@ class PgvectorConfig(BaseModel):
     def validate_pool(self):
         if self.connection_pool_min_size > self.connection_pool_max_size:
             raise ValueError("pgvector pool minimum must not exceed maximum")
+        if self.connection_pool_write_size >= self.connection_pool_max_size:
+            raise ValueError("pgvector write pool size must be less than the total maximum")
         if self.ef_construction < 2 * self.m:
             raise ValueError("pgvector ef_construction must be at least twice m")
         return self

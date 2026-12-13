@@ -8,13 +8,6 @@ import threading
 import time
 
 from openviking.models.model_error import ModelErrorKind, model_error_kind
-from openviking.utils.model_retry import (
-    ERROR_CLASS_AUTH,
-    ERROR_CLASS_INPUT_TOO_LARGE,
-    ERROR_CLASS_PERMANENT,
-    ERROR_CLASS_QUOTA_EXCEEDED,
-    classify_api_error,
-)
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -99,26 +92,20 @@ class CircuitBreaker:
     def record_failure(self, error: Exception) -> None:
         """Record a failed API call. May trip the breaker."""
         kind = model_error_kind(error)
-        legacy_class = classify_api_error(error) if kind is None else None
-        if (
-            kind
-            in {
-                ModelErrorKind.AUTHENTICATION_ERROR,
-                ModelErrorKind.PERMISSION_DENIED,
-                ModelErrorKind.MODEL_NOT_FOUND,
-                ModelErrorKind.UNSUPPORTED,
-                ModelErrorKind.INVALID_REQUEST,
-                ModelErrorKind.INPUT_TOO_LARGE,
-                ModelErrorKind.CONTENT_SAFETY,
-            }
-            or legacy_class == ERROR_CLASS_INPUT_TOO_LARGE
-        ):
-            label = kind.value if kind is not None else legacy_class
+        if kind in {
+            ModelErrorKind.AUTHENTICATION_ERROR,
+            ModelErrorKind.PERMISSION_DENIED,
+            ModelErrorKind.MODEL_NOT_FOUND,
+            ModelErrorKind.UNSUPPORTED,
+            ModelErrorKind.INVALID_REQUEST,
+            ModelErrorKind.INPUT_TOO_LARGE,
+            ModelErrorKind.CONTENT_SAFETY,
+        }:
             logger.debug(
                 "circuit breaker ignoring request error error_code=%s error_type=%s",
-                label,
+                kind.value,
                 type(error).__name__,
-                extra={"error_code": label, "error_type": type(error).__name__},
+                extra={"error_code": kind.value, "error_type": type(error).__name__},
             )
             return
 
@@ -138,19 +125,14 @@ class CircuitBreaker:
                     self._current_reset_timeout,
                     extra={"error_type": type(error).__name__},
                 )
-            elif kind is ModelErrorKind.QUOTA_EXHAUSTED or legacy_class in {
-                ERROR_CLASS_PERMANENT,
-                ERROR_CLASS_AUTH,
-                ERROR_CLASS_QUOTA_EXCEEDED,
-            }:
+            elif kind is ModelErrorKind.QUOTA_EXHAUSTED:
                 self._state = _STATE_OPEN
                 self._current_reset_timeout = self._base_reset_timeout
-                label = kind.value if kind is not None else legacy_class
                 logger.info(
                     "circuit breaker opened immediately error_code=%s error_type=%s",
-                    label,
+                    kind.value,
                     type(error).__name__,
-                    extra={"error_code": label, "error_type": type(error).__name__},
+                    extra={"error_code": kind.value, "error_type": type(error).__name__},
                 )
             elif self._failure_count >= self._failure_threshold:
                 self._state = _STATE_OPEN

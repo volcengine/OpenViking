@@ -505,13 +505,17 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
     config.identity.role.value = "root"
 
     if mode == "oidc":
-        import base64
         import time
 
         jwt = pytest.importorskip("jwt", minversion="2.15.1")
+
+        from cryptography.hazmat.primitives.asymmetric import rsa
+
         assert oidc_module._check_jwt_available()
         plugin = oidc_module.OIDCAuthPlugin()
-        secret = b"oidc-identity-mapping-test-secret"
+        signing_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        public_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(signing_key.public_key(), as_dict=True)
+        public_jwk.update(alg="RS256", kid="test")
         claims = {
             "iss": config.issuer,
             "aud": config.audience,
@@ -528,14 +532,12 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
             config.identity.account_id.normalize = "lowercase"
             config.identity.user_id.claim = "https://openviking.example/user_id"
             expected = ("team", "Alice")
-        token = jwt.encode(claims, secret, algorithm="HS256", headers={"kid": "test"})
+        token = jwt.encode(claims, signing_key, algorithm="RS256", headers={"kid": "test"})
         headers = [(b"authorization", f"Bearer {token}".encode())]
         server_config = SimpleNamespace(oidc=config)
         plugin.validate_config(server_config)
         await plugin.initialize(None, None, server_config)
-        plugin._jwks["test"] = jwt.PyJWK.from_dict(
-            {"kty": "oct", "k": base64.urlsafe_b64encode(secret).decode(), "alg": "HS256"}
-        )
+        plugin._jwks["test"] = jwt.PyJWK.from_dict(public_jwk)
 
         # Validly signed tokens must not acquire another identity through
         # implicit character replacement, including after an explicit mapping.
@@ -550,8 +552,8 @@ async def test_builtin_external_mapping_preserves_identity_and_user_role(
         for changes, field in invalid_claims:
             invalid_token = jwt.encode(
                 {**claims, **changes},
-                secret,
-                algorithm="HS256",
+                signing_key,
+                algorithm="RS256",
                 headers={"kid": "test"},
             )
             request = await make_request(

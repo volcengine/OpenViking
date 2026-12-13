@@ -1,5 +1,6 @@
-import { Empty } from '../../shared/primitives/empty/empty.js';
-import { Input } from '../../shared/primitives/input/input.js';
+import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+import { Input } from '@arco-design/web-react';
+
 import { useCallback } from 'react';
 import { Highlight } from './highlight.js';
 import { moveScopeFocus } from './scope-keyboard.js';
@@ -66,9 +67,7 @@ export function ScopePanel({
       value={keyword}
       aria-label={labels.searchPlaceholder}
       placeholder={labels.searchPlaceholder}
-      onChange={(event) =>
-        actions?.onSearchKeywordChange?.(event.currentTarget.value)
-      }
+      onChange={(value) => actions?.onSearchKeywordChange?.(value)}
     />
   ) : null;
   let list;
@@ -88,7 +87,7 @@ export function ScopePanel({
     list = (
       <div className="ov-scope-switcher__state">
         {slots?.emptyFallback == null ? (
-          <Empty
+          <IllustratedEmpty
             size="compact"
             illustration={hasKeyword ? 'search' : 'tray'}
             title={hasKeyword ? labels.noMatch : labels.empty}

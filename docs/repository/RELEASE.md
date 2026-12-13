@@ -97,7 +97,7 @@ If TOS secrets are not fully configured, the workflow skips uploading and report
 
 ### Memory Plugin Downloads on the Docs Site
 
-The installer and the memory plugins are downloaded from the documentation site, not from the TOS release bucket. Both docs deployments (`17. Docs` to GitHub Pages at `docs.openviking.ai`, `19. Docs TOS Deploy` to `docs.openviking.net`) run `.github/scripts/build-plugin-downloads.sh` and publish its output under `/dl`, with the same layout as the release bucket: `memory-plugin-shared/install.sh` and `bootstrap.sh`, `releases/latest/memory-plugin-marketplace.zip`, `plugins/claude/marketplace.json` with `plugins/claude/openviking-memory-<plugin version>.zip`, `plugins/memory-plugins.git`, and `releases/latest/channels.json`, which the install site's version check reads.
+The installer and the memory plugins are downloaded from the documentation site, not from the TOS release bucket. Both docs deployments (`17. Docs` to GitHub Pages at `docs.openviking.ai`, `19. Docs TOS Deploy` to `docs.openviking.net`) run `.github/scripts/build-plugin-downloads.sh` and publish its output under `/dl`, with the same layout as the release bucket: `memory-plugin-shared/install.sh`, `install.ps1`, `installer.zip`, `bootstrap.sh` and `bootstrap.ps1`, `releases/latest/memory-plugin-marketplace.zip`, `plugins/claude/marketplace.json` with `plugins/claude/openviking-memory-<plugin version>.zip`, `plugins/memory-plugins.git`, and `releases/latest/channels.json`, which the install site's version check reads.
 
 They deploy on every push to `main` that changes the docs, a plugin, the installer or `.github/scripts`, so a plugin change is published when it is merged, without a tag or a GitHub Release. The published installer reports `<date>-<commit>` as its version. To publish a plugin fix, merge it with the version bumps that `.github/scripts/check-plugin-version-bumps.sh` requires; to roll back, revert the change on `main` and bump the versions again. Both workflows can also be started by hand from `main`.
 
@@ -105,7 +105,7 @@ The TOS release bucket keeps receiving the same files with each release for inst
 
 ### Memory Plugin Hotfix and Rollback on TOS
 
-Installs that point at the TOS release bucket read its stable paths: `plugins/claude/marketplace.json` (Claude Code), `plugins/memory-plugins.git` (Codex and TraeCode CLI), `releases/latest/memory-plugin-marketplace.zip` (every other host), `releases/latest/channels.json` (install version resolution), and `memory-plugin-shared/install.sh` and `bootstrap.sh`. One run of the workflow builds all of them from the commit of the tag it is given.
+Installs that point at the TOS release bucket read its stable paths: `plugins/claude/marketplace.json` (Claude Code), `plugins/memory-plugins.git` (Codex and TraeCode CLI), `releases/latest/memory-plugin-marketplace.zip` (every other host), `releases/latest/channels.json` (install version resolution), and `memory-plugin-shared/install.sh`, `install.ps1`, `installer.zip`, `bootstrap.sh` and `bootstrap.ps1`. One run of the workflow builds all of them from the commit of the tag it is given.
 
 To publish a plugin hotfix there without a product release:
 
@@ -198,7 +198,8 @@ Recommended usage:
 
 - **TypeScript SDK Release** (`typescript-sdk-release.yml`): triggered by pushing a
   `typescript-sdk@X.Y.Z` tag, or manually. Publishes `@openviking/sdk` to npm.
-- **Plugin npm Release** (`plugin-npm-release.yml`): runs automatically on pushes to `main` that touch `examples/dsh-memory-plugin/**`, `examples/opencode-plugin/**`, or the shared plugin library `examples/agent-hook-plugin/lib/**`, or manually. Publishes `@openviking/dsh-memory-plugin` and `@openviking/opencode-plugin` to npm, one matrix job per package, and skips versions that already exist.
+- **Plugin npm Release** (`plugin-npm-release.yml`) publishes `@openviking/dsh-memory-plugin` and `@openviking/opencode-plugin` on matching pushes to `main` or on manual runs. It skips versions that already exist.
+- For changes that affect Magpie users, merge the intended version in `examples/magpie-memory-plugin/package.json`. Then run **Plugin npm Release** on `main` with the matching `magpie_version` input, for example `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`. The workflow publishes `@openviking/magpie-plugin` from the selected commit and skips already published versions. A release must advance the npm `latest` tag. Shared library changes still run Magpie's tests without requiring a version bump.
 - **Controlplane MCP Release** (`controlplane-mcp-release.yml`): manual only. Publishes
   `mcp-server-openviking-controlplane`, including the `ov-cp` CLI.
 

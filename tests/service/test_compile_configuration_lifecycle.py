@@ -87,6 +87,16 @@ class AsyncFiles:
                 names[name] = {"name": name, "isDir": "/" in rest}
         return list(names.values())
 
+    async def tree_directory(self, path, *, show_hidden=False, node_limit=None, **kwargs):
+        prefix = path.rstrip("/") + "/"
+        names = [
+            filename[len(prefix) :]
+            for filename in sorted(self.files)
+            if filename.startswith(prefix)
+            and (show_hidden or not filename.rsplit("/", 1)[-1].startswith("."))
+        ]
+        return [{"info": {"name": name}} for name in names[:node_limit]]
+
     async def rm(self, path, **kwargs):
         self.files.pop(path, None)
 
@@ -171,6 +181,8 @@ class SnapshotFS:
         self.restore = AsyncMock(return_value={"result": "applied", "new_commit_oid": "f" * 40})
         self.source_changes = []
         self.output_changes = []
+        self.source_counts = {}
+        self.source_is_dir = True
         self._can_access_many = AsyncMock(return_value={})
         self._schedule_restore_reindex_for_paths = AsyncMock(return_value=None)
         self._schedule_vector_rebuild = Mock()
@@ -179,6 +191,10 @@ class SnapshotFS:
         return "/local/acme/" + uri.removeprefix("viking://")
 
     _uri_to_tree_path = _uri_to_path
+
+    async def stat(self, uri, *, ctx=None, extra_fields=None, **kwargs):
+        del ctx, extra_fields, kwargs
+        return {"isDir": self.source_is_dir, "count": self.source_counts.get(uri, 1)}
 
     async def commit(self, *, paths, **kwargs):
         self.commits.append(list(paths))
@@ -548,7 +564,7 @@ async def test_legacy_task_work_settlement(
 async def test_deleted_history_settles_delegated_task(
     setup, monkeypatch, tmp_path, backend, deletion, status
 ):
-    """Deleted history preserves Runtime outcome, closes Work, and releases the target."""
+    """Deleted history preserves the Runtime outcome and closes Work."""
     compile_store = (
         SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
         if backend == "sqlite"
@@ -597,7 +613,6 @@ async def test_deleted_history_settles_delegated_task(
         await tracker.register_work(task.task_id, "work", "ExternalTask", **owner)
         await tracker.start_work(task.task_id, "work", queue_name="ExternalTask", **owner)
         await lifecycle.on_start(task)
-        external._owners[external._serialization_key(task)] = {task.task_id}
         commits = deepcopy(setup.fs.commits)
         terminal = ExternalTaskSnapshot(
             status=status,
@@ -649,8 +664,6 @@ async def test_deleted_history_settles_delegated_task(
             external = ExternalTaskService()
             external.register(provider)
             provider.configure_lifecycle(CompileLifecycle(compile_store, setup.fs))
-            await external.restore_tasks([await tracker.get(task.task_id, **owner)])
-            assert external._owners
             assert await external.execute(task.task_id, **owner)
         else:
             assert await external._apply_snapshot(terminal, task_id=task.task_id, auth={}, **owner)
@@ -662,7 +675,6 @@ async def test_deleted_history_settles_delegated_task(
         assert finished.status is TaskStatus(status)
         if status != "cancelled":
             assert finished.result == expected_result
-        assert not external._owners
         assert (
             await tracker.get_work_state(task.task_id, "work", **owner)
             is {
@@ -946,6 +958,50 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
     setup.finalize.assert_not_awaited()
 
 
+async def test_empty_source_counts_publish_completed_noop(setup, registered):
+    _, name, task = registered
+    setup.fs.source_counts = {SOURCE: 0}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"
+
+    snapshot = await setup.lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    assert snapshot.result["completion_status"] == "noop"
+    assert setup.fs.commits == []
+    run = await setup.store.get_run("acme", "alice", name, task.task_id)
+    assert run["meta"]["noop_reason"] == "empty_sources"
+
+
+async def test_empty_sources_with_baseline_proceed(setup, registered):
+    _, name, task = registered
+    await setup.store.update_config(
+        "acme", "alice", name, {"progress": {"source_commit": "a" * 40}}
+    )
+    setup.fs.source_counts = {SOURCE: 0}
+    assert await setup.lifecycle.on_start(task) == "proceed"
+
+
+async def test_one_off_empty_sources_publish_completed_noop(setup):
+    task = make_task(setup)
+    setup.fs.source_counts = {SOURCE: 0}
+
+    snapshot = await setup.lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    assert task.auth["compile_execution"]["noop_reason"] == "empty_sources"
+    assert setup.fs.commits == []
+
+
+@pytest.mark.parametrize("count", [None, 0])
+async def test_missing_or_zero_source_count_with_files_proceeds(setup, registered, count):
+    _, _, task = registered
+    setup.fs.source_counts = {SOURCE: count}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/note.md"] = "body"
+
+    assert await setup.lifecycle.on_start(task) == "proceed"
+    assert setup.fs.commits == [[TARGET, SOURCE]]
+
+
 @pytest.mark.parametrize("source_changed", [False, True])
 async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     setup, registered, source_changed
@@ -985,7 +1041,10 @@ async def test_scheduled_run_without_output_changes_preserves_manual_baseline(
     assert run["meta"]["trigger"] == "scheduled"
     assert run["meta"]["base_snapshot"] == first_plan["head"]
     assert (run["meta"]["finish_snapshot"] == run["meta"]["start_snapshot"]) != source_changed
-    assert run["result"] == {"created": 0, "updated": 0, "deleted": 0}
+    expected_result = {"created": 0, "updated": 0, "deleted": 0}
+    if not source_changed:
+        expected_result["completion_status"] = "noop"
+    assert run["result"] == expected_result
     assert (await setup.store.get("acme", "alice", compile_name))["progress"] == state["progress"]
 
 
@@ -1058,7 +1117,13 @@ async def test_partial_delivery_retains_baseline_after_restart(setup, registered
     setup.fs.source_changes = []
     unchanged = make_task(setup, compile_name=name, record=committed, created_at=500)
     assert await restarted.on_start(unchanged) == ExternalTaskSnapshot(
-        status="completed", result={"created": 0, "updated": 0, "deleted": 0}
+        status="completed",
+        result={
+            "created": 0,
+            "updated": 0,
+            "deleted": 0,
+            "completion_status": "noop",
+        },
     )
     setup.fs.source_changes = [{"uri": SOURCE + "/new.md", "change_type": "added"}]
     changed = make_task(setup, compile_name=name, record=committed, created_at=600)

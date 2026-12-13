@@ -12,7 +12,7 @@ import {
 import { Popover } from '../primitives/popover/popover.js';
 import { useCopyFeedbackLayout } from './use-copy-feedback-layout.js';
 
-const layerSelector = '.ov-modal, [data-ov-popover-layer]';
+const layerSelector = '.arco-modal, .ov-drawer, [data-ov-popover-layer]';
 
 export function CopyFeedbackPopover({
   children,
@@ -32,8 +32,23 @@ export function CopyFeedbackPopover({
   const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [hoverOpen, setHoverOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  const [previousFeedback, setPreviousFeedback] = useState(feedback);
+  if (previousFeedback !== feedback) {
+    setPreviousFeedback(feedback);
+    if (feedback !== undefined) {
+      setDismissed(false);
+      setRetrying(false);
+    } else if (!retrying) {
+      setDismissed(true);
+      setHoverOpen(false);
+      setKeyboardFocus(false);
+    }
+  }
   const popupVisible =
-    !disabled && !dismissed && (hasFeedback || keyboardFocus || hoverOpen);
+    !disabled &&
+    !dismissed &&
+    (hasFeedback || retrying || keyboardFocus || hoverOpen);
   // Escape cancels the hint before the owning dialog. Capture it at the layer
   // once focus has left the copy button, so the first press only hides the hint.
   useEffect(() => {
@@ -69,7 +84,11 @@ export function CopyFeedbackPopover({
         ariaHidden={hasFeedback}
         portalWithinModal
         open={
-          dismissed ? false : hasFeedback || keyboardFocus ? true : undefined
+          dismissed
+            ? false
+            : hasFeedback || retrying || keyboardFocus
+              ? true
+              : undefined
         }
         disabled={disabled}
         onOpenChange={setHoverOpen}
@@ -106,6 +125,9 @@ export function CopyFeedbackPopover({
           },
           onClick: (event: MouseEvent<HTMLElement>) => {
             anchor.current = event.currentTarget;
+            if (hasFeedback) {
+              setRetrying(true);
+            }
             setDismissed(false);
             children.props.onClick?.(event);
           },

@@ -100,7 +100,7 @@ description: 创建上下文配置，决定 OpenViking 网关为每个网关密�
 - 会话已经存在时（例如由更早版本的网关或另一种提交方式创建），网关在这段对话第一次写入前，以及修改 `openviking_auto_commit` 之后的第一次写入前，把它的自动提交策略（`auto_commit_policy`）改成当前方式的设置。
 - OpenViking Server 0.5.0 及以上版本默认继承用户的记忆策略，包括[记忆类型](../api/16-memory.md)限制，网关的提交不生成 Working Memory；更早版本的 Server 上，网关创建会话时关闭 Working Memory。要为会话策略指定类型，用管理 API 或 `X-OpenViking-Context` 请求头把 `capture_memory_types` 设为这些类型的名称，例如 `["preferences","events"]`；设为空列表时只保存对话，不提取记忆。Studio 中没有这项设置，在 Studio 中保存配置时保留原值。OpenViking 不认识的名称会使这段对话的每次保存都失败，见[配置参考](13-configuration.md#profile-saving)。
 
-**交给 OpenViking 提交。** 网关配置 `openviking_auto_commit: true`（见[网关字段](13-configuration.md#gateway-fields)）时，网关不提交，也不计时，而是把这三项写入会话的 `auto_commit_policy`，由 OpenViking 的会话自动提交完成，适合开启了会话自动提交的 OpenViking Server。唯一的例外是刚打开这项设置时：之前已经在等待的空闲提交仍由网关执行，因为这些会话要等对话再保存一轮之后，OpenViking 才会自动提交。三项设置的含义不变，与默认方式的区别如下：
+**交给 OpenViking 提交。** 网关配置 `openviking_auto_commit: true`（见[网关字段](13-configuration.md#gateway-fields)）时，网关不提交，也不计时，而是把这三项写入会话的 `auto_commit_policy`，由 OpenViking 的会话自动提交完成，适合开启了会话自动提交的 OpenViking Server。唯一的例外是刚打开这项设置时：之前已经在等待的空闲提交仍由网关执行，因为这些会话要等对话再保存一轮之后，OpenViking 才会自动提交。这类提交只在密钥记录里还有密钥时执行：这种方式下，直接使用的 OpenViking 密钥的记录不存密钥，原有记录在下次续期时去掉密钥，记录里没有密钥的提交不再执行。三项设置的含义不变，与默认方式的区别如下：
 
 - 按提交阈值提交在任何 Server 上都有效；如果之前的一次提交还在提取记忆，OpenViking 跳过这次提交，由之后的写入或空闲提交补上。
 - 空闲提交只在 OpenViking Server 开启 `memory.session_auto_commit.enabled`（0.4.x 版本为 `memory.session_auto_commit.idle_enabled`）时发生，开源版 Server 默认关闭，见[配置指南](../guides/01-configuration.md#session-auto-commit-配置)。没有开启时，达不到提交阈值的对话只保存为消息，不会归档，也不会提取记忆。

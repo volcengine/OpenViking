@@ -182,8 +182,9 @@ async def caller_tool_catalog(app, management, who):
     if who.role == "root" and who.identity.get("auth_mode") != "dev":
         # OV refuses root on /mcp. Every caller sees the same catalog, so read it with
         # a key issued in this account, or fall back to the last catalog read.
+        # Records saved under openviking_auto_commit hold no key: skip them.
         keys = await management.list(who.account_id, "keys")
-        key = next((item["openviking_key"] for item in keys), "")
+        key = next(filter(None, (item.get("openviking_key") for item in keys)), "")
     return await app.state.viking.tools(key) if key else app.state.viking.last_tools or []
 
 
@@ -225,14 +226,24 @@ async def register_user(app, account_id, user_id, ttl=None):
     await app.state.management.save(account_id, "users", user_id, {"user_id": user_id}, ttl=ttl)
 
 
+def kept_record(app, record):
+    """What the store keeps of an OpenViking key record.
+
+    After its request only the gateway's idle commit reads the key. With
+    openviking_auto_commit there is none, so the store keeps no key.
+    """
+    if app.state.config.openviking_auto_commit:
+        return {k: v for k, v in record.items() if k != "openviking_key"}
+    return record
+
+
 async def refresh_key_record(app, identifier, credential):
     """Keep the record of an OpenViking key in use, so saving its conversations goes on."""
     ttl = app.state.config.session_ttl_seconds
     if credential.get("expires_at", float("inf")) - time.time() >= ttl / 2:
         return
-    stored = {
-        k: v for k, v in credential.items() if k not in {"account", "id", "expires_at", "revision"}
-    }
+    dropped = {"account", "id", "expires_at", "revision"}
+    stored = kept_record(app, {k: v for k, v in credential.items() if k not in dropped})
     # The record still holds when this fails; the next request tries again.
     with contextlib.suppress(Exception):
         await app.state.management.save(credential["account"], "keys", identifier, stored, ttl=ttl)
@@ -247,7 +258,7 @@ async def openviking_credential(app, key):
         # A tenancy change moves the key to another partition: confirm it again.
         if (credential["account"] == "k_" + identifier) == partitioned:
             await refresh_key_record(app, identifier, credential)
-            return credential
+            return {**credential, "openviking_key": key}
         await app.state.management.delete(credential["account"], "keys", identifier)
     identity = await app.state.viking.health(key)
     account, user_id = identity["account_id"], identity["user_id"]
@@ -263,9 +274,10 @@ async def openviking_credential(app, key):
         "prefix": key.rsplit(".", 1)[-1][:8],
         "created_at": time.time(),
     }
-    await app.state.management.save(account, "keys", identifier, stored, ttl=ttl)
+    await app.state.management.save(account, "keys", identifier, kept_record(app, stored), ttl=ttl)
     await register_user(app, account, user_id, ttl=ttl)
-    return await app.state.management.credential(identifier)
+    # The request gets the key it presented, in a copy that no cache keeps.
+    return {**await app.state.management.credential(identifier), "openviking_key": key}
 
 
 async def import_vlm_objects(app, account_id):
@@ -596,8 +608,13 @@ def register_management(app):
                 allow_redirects=False,
             ) as response:
                 status = response.status
-                raw, truncated = await read_limited(response, UPSTREAM_TEST_RESPONSE_LIMIT)
-                response_text = raw.decode("utf-8", errors="replace")
+                # A model list is read whole, like the models route; a model reply is small.
+                limit = (
+                    UPSTREAM_TEST_RESPONSE_LIMIT if generating else UPSTREAM_MODELS_RESPONSE_LIMIT
+                )
+                raw, truncated = await read_limited(response, limit)
+                shown = raw[:UPSTREAM_TEST_RESPONSE_LIMIT]
+                response_text = shown.decode("utf-8", errors="replace")
                 result = {
                     "ok": False,
                     "status": status,
@@ -610,18 +627,18 @@ def register_management(app):
                     result.update(ok=True, reason="rate_limited")
                 elif not generating and 200 <= status < 300:
                     try:
-                        body = json.loads(response_text) if not truncated else None
+                        body = json.loads(raw) if not truncated else None
                     except (TypeError, ValueError):
                         body = None
-                    valid = (
-                        isinstance(body, dict)
-                        and isinstance(body.get("data"), list)
-                        and not body.get("error")
-                    )
-                    result.update(
-                        ok=valid,
-                        reason="passed" if valid else "upstream_key_rejected",
-                    )
+                    failed = isinstance(body, dict) and body.get("error")
+                    if truncated or (
+                        isinstance(body, dict) and isinstance(body.get("data"), list) and not failed
+                    ):
+                        # A list too large to read whole still answered this key: error
+                        # bodies and the pages a wrong address serves are small.
+                        result.update(ok=True, reason="passed")
+                    else:
+                        result["reason"] = "upstream_key_rejected" if failed else "invalid_response"
                 elif 200 <= status < 300:
                     try:
                         body = json.loads(response_text) if not truncated else None
@@ -653,7 +670,7 @@ def register_management(app):
                         "reason": response.reason,
                         "headers": response_headers,
                         "body": response_text,
-                        **({"truncated": True} if truncated else {}),
+                        **({"truncated": True} if len(shown) < len(raw) or truncated else {}),
                     }
                 return result
         except (aiohttp.ClientError, asyncio.TimeoutError):

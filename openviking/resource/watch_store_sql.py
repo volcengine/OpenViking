@@ -638,23 +638,23 @@ class SQLWatchStore(WatchStore):
             )
 
     async def create_task(self, task: WatchTask, *, initial_run_id: Optional[str] = None) -> None:
-        """Insert a Watch; the caller holds the target PathLock."""
+        """Insert a Watch; native callers hold the target PathLock."""
         c = self._tasks.c
         async with self._transaction() as session:
-            others = await self._rows(
-                session,
-                select(c.task_id, c.connector).where(
-                    self._scope,
-                    c.account_id == task.account_id,
-                    c.deleted.is_(False),
-                    c.target_uri_hash == _hash(task.to_uri),
-                    c.target_uri == task.to_uri,
-                ),
-            )
-            if others and not (
-                is_connector(task.auth_state) and all(row["connector"] for row in others)
-            ):
-                raise ConflictError(target_conflict_message(task.to_uri), resource=task.to_uri)
+            if not is_connector(task.auth_state):
+                others = await self._rows(
+                    session,
+                    select(c.task_id).where(
+                        self._scope,
+                        c.account_id == task.account_id,
+                        c.deleted.is_(False),
+                        c.connector.is_(False),
+                        c.target_uri_hash == _hash(task.to_uri),
+                        c.target_uri == task.to_uri,
+                    ),
+                )
+                if others:
+                    raise ConflictError(target_conflict_message(task.to_uri), resource=task.to_uri)
             try:
                 await session.execute(
                     insert(self._tasks).values(
@@ -849,11 +849,14 @@ class SQLWatchStore(WatchStore):
             row["user_id"],
             row["target_uri"],
             row["run_started_at"],
+            connector=bool(row["connector"]),
         )
 
     def _select_candidates(self) -> Any:
         c = self._tasks.c
-        return select(c.task_id, c.account_id, c.user_id, c.target_uri, c.run_started_at)
+        return select(
+            c.task_id, c.account_id, c.user_id, c.target_uri, c.run_started_at, c.connector
+        )
 
     async def get_candidate(self, task_id: str) -> Optional[WatchCandidate]:
         c = self._tasks.c
@@ -928,7 +931,7 @@ class SQLWatchStore(WatchStore):
         *,
         manual: bool = False,
     ) -> Optional[WatchRun]:
-        """Read and freeze current parameters under the target and row locks."""
+        """Read and freeze current parameters under the row lock and any native target lock."""
         c = self._tasks.c
         task_id, target_uri = candidate.task_id, candidate.to_uri
         where = [
@@ -939,6 +942,7 @@ class SQLWatchStore(WatchStore):
             c.target_uri_hash == _hash(target_uri),
             c.account_id == candidate.account_id,
             c.user_id == candidate.user_id,
+            c.connector == candidate.connector,
         ]
         where.append(c.target_uri.is_(None) if target_uri is None else c.target_uri == target_uri)
         if not manual:
@@ -1090,7 +1094,7 @@ class SQLWatchStore(WatchStore):
             return bool(changed)
 
     async def has_running_overlap(self, account_id: str, uris: Sequence[str]) -> bool:
-        """Whether a running Watch target equals, contains or lies under any of *uris*."""
+        """Whether a running native Watch target overlaps *uris*."""
         uris = sorted({uri.rstrip("/") for uri in uris if uri})
         if not uris:
             return False
@@ -1117,6 +1121,7 @@ class SQLWatchStore(WatchStore):
                     self._scope,
                     c.account_id == account_id,
                     c.run_started_at.is_not(None),
+                    c.connector.is_(False),
                     or_(*overlaps),
                 )
                 .limit(1),
@@ -1173,14 +1178,18 @@ class SQLWatchStore(WatchStore):
         moving_ids = {row["task_id"] for row, _ in plan}
         landing: dict[str, list[Any]] = {}
         for row, target in plan:
-            landing.setdefault(target, []).append(row)
+            if not row["connector"]:
+                landing.setdefault(target, []).append(row)
+        if not landing:
+            return plan
         staying = await self._rows(
             session,
-            select(c.task_id, c.target_uri, c.connector)
+            select(c.task_id, c.target_uri)
             .where(
                 self._scope,
                 c.account_id == account_id,
                 c.deleted.is_(False),
+                c.connector.is_(False),
                 c.target_uri_hash.in_(sorted(_hash(target) for target in landing)),
             )
             .with_for_update(),
@@ -1189,7 +1198,7 @@ class SQLWatchStore(WatchStore):
             if row["task_id"] not in moving_ids and row["target_uri"] in landing:
                 landing[row["target_uri"]].append(row)
         for target, occupants in landing.items():
-            if len(occupants) > 1 and not all(row["connector"] for row in occupants):
+            if len(occupants) > 1:
                 raise ConflictError(target_conflict_message(target), resource=target)
         return plan
 

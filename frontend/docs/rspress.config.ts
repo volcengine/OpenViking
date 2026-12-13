@@ -23,6 +23,10 @@ export default defineConfig({
   logo: { light: '/logo.svg', dark: '/logo-dark.svg' },
   logoText: 'OpenViking UI',
   globalStyles: fileURLToPath(new URL('./styles.css', import.meta.url)),
+  globalUIComponents: [
+    fileURLToPath(new URL('./arco-theme.tsx', import.meta.url)),
+    fileURLToPath(new URL('./ui-i18n.tsx', import.meta.url)),
+  ],
   plugins: [pluginPreview()],
   builderConfig: {
     plugins: [pluginWorkspaceDev()],

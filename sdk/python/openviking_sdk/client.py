@@ -29,6 +29,7 @@ from typing import (
     TypeVar,
     Union,
     cast,
+    overload,
 )
 from urllib.parse import quote
 
@@ -90,6 +91,7 @@ from .options import (
     UpdateSkillOptions,
     WriteOptions,
 )
+from .read_result import ReadResult
 from .uploads import zip_directory
 
 ERROR_CODE_TO_EXCEPTION = {
@@ -119,6 +121,13 @@ GATEWAY_MARKER_HEADER = "X-VikingBot-Gateway"
 GATEWAY_TOKEN_HEADER = "X-Gateway-Token"
 _SESSION_CONFIG_UNSET = object()
 _OptionsT = TypeVar("_OptionsT", bound=Mapping[str, Any])
+
+
+def _validate_pack_type(pack_type: Optional[str]) -> None:
+    if pack_type == "full":
+        raise ValueError("OVPack type full is not implemented")
+    if pack_type not in (None, "data", "account"):
+        raise ValueError(f"Invalid OVPack type: {pack_type}")
 
 
 def _option_keys(options_type: Type[Any]) -> set[str]:
@@ -1690,17 +1699,47 @@ class AsyncHTTPClient:
         )
         self._handle_response(response)
 
-    async def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    async def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        params = {
+            "uri": VikingURI.normalize_file_reference(uri),
+            "offset": offset,
+            "limit": limit,
+        }
+        if with_meta:
+            params["with_meta"] = True
         response = await self._request(
             "GET",
             "/api/v1/content/read",
-            params={
-                "uri": VikingURI.normalize_file_reference(uri),
-                "offset": offset,
-                "limit": limit,
-            },
+            params=params,
         )
-        return self._handle_response(response)
+        data = self._handle_response_data(response)
+        if with_meta:
+            return ReadResult(
+                content=data["result"],
+                meta=data.get("meta") or {"timestamp_version": None},
+            )
+        return data.get("result")
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         """Read the exact UTF-8 content stored for a file, including hidden metadata."""
@@ -1728,6 +1767,7 @@ class AsyncHTTPClient:
         return bytes(response.content)
 
     async def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         response = await self._request(
             "GET", "/api/v1/content/abstract", params={"uri": VikingURI.normalize(uri)}
         )
@@ -2006,13 +2046,17 @@ class AsyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
             "uri": self._normalize_target_uri(uri),
             "pattern": pattern,
             "case_insensitive": case_insensitive,
             "node_limit": node_limit,
         }
+        if strict:
+            request_json["strict"] = True
         if level_limit is not None:
             request_json["level_limit"] = level_limit
         if exclude_uri is not None:
@@ -2135,7 +2179,8 @@ class AsyncHTTPClient:
     ) -> Dict[str, Any]:
         """Save a persistent Compile configuration without starting an execution.
 
-        compile_name is unique for the caller within the account and is returned unchanged.
+        compile_name is unique for the caller within the account; spaces become underscores,
+        and the normalized name is returned.
         Scheduling controls belong in options.args; no execution is started.
         """
         if not compile_name:
@@ -2546,13 +2591,23 @@ class AsyncHTTPClient:
     async def backup_ovpack(
         self,
         to: str,
-        include_vectors: bool = False,
+        include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
+        type: Optional[str] = "data",
     ) -> str:
+        """Back up data or account metadata; reject unsupported types before download."""
+        _validate_pack_type(type)
+        if type == "account" and include_vectors is True:
+            raise ValueError("include_vectors is not valid for type account")
+        request_data: Dict[str, Any] = {}
+        if type is not None and type != "data":
+            request_data["type"] = type
+        if include_vectors is not None:
+            request_data["include_vectors"] = include_vectors
         if max_part_size is not None:
             return await self._export_pack_bundle(
                 "/api/v1/pack/backup",
-                {"include_vectors": include_vectors},
+                request_data,
                 to,
                 max_part_size,
             )
@@ -2566,7 +2621,7 @@ class AsyncHTTPClient:
             "POST",
             "/api/v1/pack/backup",
             to_path,
-            json={"include_vectors": include_vectors},
+            json=request_data,
         )
         return str(to_path)
 
@@ -2603,8 +2658,15 @@ class AsyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        type: Optional[str] = None,
     ) -> str:
+        """Restore serially to the same account; omit data options for account packages."""
+        _validate_pack_type(type)
+        if type == "account" and (on_conflict is not None or vector_mode is not None):
+            raise ValueError("on_conflict and vector_mode are not valid for type account")
         request_data: Dict[str, Any] = {}
+        if type is not None:
+            request_data["type"] = type
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
@@ -3679,8 +3741,31 @@ class SyncHTTPClient:
     def mv(self, from_uri: str, to_uri: str) -> None:
         run_async(self._async_client.mv(from_uri, to_uri))
 
-    def read(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        return run_async(self._async_client.read(uri, offset=offset, limit=limit))
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[False] = False
+    ) -> str:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: Literal[True]
+    ) -> ReadResult:
+        pass
+
+    @overload
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool
+    ) -> Union[str, ReadResult]:
+        pass
+
+    def read(
+        self, uri: str, offset: int = 0, limit: int = -1, *, with_meta: bool = False
+    ) -> Union[str, ReadResult]:
+        """Read text; with_meta=True also returns metadata including timestamp_version."""
+        return run_async(
+            self._async_client.read(uri, offset=offset, limit=limit, with_meta=with_meta)
+        )
 
     def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         return run_async(self._async_client.read_raw(uri, offset=offset, limit=limit))
@@ -3689,6 +3774,7 @@ class SyncHTTPClient:
         return run_async(self._async_client.download_bytes(uri))
 
     def abstract(self, uri: str) -> str:
+        """Read a directory's L0 summary or a file's stored index abstract."""
         return run_async(self._async_client.abstract(uri))
 
     def overview(self, uri: str) -> str:
@@ -3860,7 +3946,9 @@ class SyncHTTPClient:
         tags: Optional[List[str]] = None,
         include_tags: bool = False,
         level_limit: Optional[int] = None,
+        strict: bool = False,
     ) -> Dict[str, Any]:
+        """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
             self._async_client.grep(
                 uri=uri,
@@ -3871,6 +3959,7 @@ class SyncHTTPClient:
                 tags=tags,
                 include_tags=include_tags,
                 level_limit=level_limit,
+                strict=strict,
             )
         )
 
@@ -3935,7 +4024,7 @@ class SyncHTTPClient:
         *,
         compile_name: str,
     ) -> Dict[str, Any]:
-        """Save a Compile configuration and return its compile_name without executing it."""
+        """Save a Compile configuration and return its normalized compile_name without executing it."""
         return run_async(
             self._async_client.create_compile_task(
                 from_uris, to, skill, options, compile_name=compile_name
@@ -4039,14 +4128,16 @@ class SyncHTTPClient:
     def backup_ovpack(
         self,
         to: str,
-        include_vectors: bool = False,
+        include_vectors: Optional[bool] = None,
         max_part_size: Optional[int] = None,
+        type: Optional[str] = "data",
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
                 to,
                 include_vectors=include_vectors,
                 max_part_size=max_part_size,
+                type=type,
             )
         )
 
@@ -4071,12 +4162,14 @@ class SyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
+        type: Optional[str] = None,
     ) -> str:
         return run_async(
             self._async_client.restore_ovpack(
                 file_path,
                 on_conflict=on_conflict,
                 vector_mode=vector_mode,
+                type=type,
             )
         )
 

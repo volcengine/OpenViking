@@ -4,6 +4,7 @@
 
 import json
 import os
+import threading
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
@@ -17,7 +18,10 @@ from openviking_cli.exceptions import FailedPreconditionError
 from openviking_cli.utils.config.vectordb_config import PgvectorConfig, VectorDBBackendConfig
 
 
-@pytest.fixture(params=["flat", "hnsw"])
+@pytest.fixture(
+    params=[("flat", 0), ("hnsw", 0), ("flat", 2), ("hnsw", 2)],
+    ids=["flat-shared", "hnsw-shared", "flat-split", "hnsw-split"],
+)
 def adapter(request):
     if not os.environ.get("OV_PGVECTOR_TEST_DSN"):
         pytest.skip("Set OV_PGVECTOR_TEST_DSN for real PostgreSQL tests")
@@ -27,7 +31,11 @@ def adapter(request):
             name="test_pg_" + uuid.uuid4().hex[:12],
             dimension=3,
             sparse_weight=0.5,
-            pgvector={"dsn_env": "OV_PGVECTOR_TEST_DSN", "index_type": request.param},
+            pgvector={
+                "dsn_env": "OV_PGVECTOR_TEST_DSN",
+                "index_type": request.param[0],
+                "connection_pool_write_size": request.param[1],
+            },
         )
     )
     schema = {
@@ -84,7 +92,7 @@ def seed(a):
     )
 
 
-def test_crud_filter_reload(adapter):
+def test_crud_filter_reload(adapter, monkeypatch):
     seed(adapter)
     assert adapter.count() == 3
     assert adapter.get(["a"])[0]["vector"] == [1, 0, 0]
@@ -102,6 +110,49 @@ def test_crud_filter_reload(adapter):
     assert adapter.query(query_vector=[1, 0, 0])[0]["id"] == "a"
     assert adapter.delete(filter=Eq("account_id", "two")) == 1
     assert adapter.count() == 2
+
+    from openviking.storage.acl import ACL_GRANT_FIELDS, EMPTY_ACL_GRANT
+
+    collection = adapter.get_collection()
+    collection.update(
+        fields=[
+            {"FieldName": "acl_mode", "FieldType": "string"},
+            *[{"FieldName": f, "FieldType": "list<string>"} for f in ACL_GRANT_FIELDS],
+        ]
+    )
+    raw = collection._Collection__collection
+    types = Mock(wraps=raw._get_column_types)
+    no_catalog = Mock(side_effect=AssertionError("unexpected catalog query"))
+    with monkeypatch.context() as patch:
+        patch.setattr(raw, "_get_column_types", types)
+        patch.setattr(raw, "_get_all_columns", no_catalog)
+        prepared = adapter.prepare_upsert(
+            {
+                "id": "directory",
+                "uri": "viking://resources/team",
+                "account_id": "one",
+                "vector": [1, 0, 0],
+                "sparse_vector": {"summary": 2},
+                "search_tags": ["directory"],
+                "content": "",
+            }
+        )
+    types.assert_called_once()
+    assert adapter.get(["directory"]) == []
+    collection.update(fields=[{"FieldName": "extra", "FieldType": "string"}])
+    with monkeypatch.context() as patch:
+        patch.setattr(prepared.collection, "_get_all_columns", no_catalog)
+        patch.setattr(prepared.collection, "_get_column_types", no_catalog)
+        acl = {
+            "acl_mode": "restricted",
+            ACL_GRANT_FIELDS[0]: ["current"],
+            ACL_GRANT_FIELDS[1]: [EMPTY_ACL_GRANT],
+        }
+        assert adapter.upsert_prepared(prepared, acl) == ["directory"]
+    row = adapter.get(["directory"])[0]
+    assert row["uri"] == "viking://resources/team" and row["vector"] == [1, 0, 0]
+    assert row["search_tags"] == ["directory"] and row["content"] == ""
+    assert row[ACL_GRANT_FIELDS[0]] == ["current"] and row[ACL_GRANT_FIELDS[1]] == [EMPTY_ACL_GRANT]
 
 
 def test_sparse_hybrid_and_atomic_batch(adapter):
@@ -175,6 +226,10 @@ def test_4096_flat_roundtrip():
     "settings",
     [
         {"connection_pool_min_size": 3, "connection_pool_max_size": 2},
+        {"connection_pool_write_size": -1},
+        {"connection_pool_write_size": 10},
+        {"connection_pool_write_size": 11},
+        {"connection_pool_max_size": 1, "connection_pool_write_size": 1},
         {"m": 40, "ef_construction": 64},
         {"ef_search": 0},
         {"candidate_limit": 10001},
@@ -345,10 +400,77 @@ def test_enhanced_capability_probe_fails_explicitly(row, version, error):
         adapter._discover_filtered_knn(cursor)
 
 
-def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collection):
+def test_enhanced_dense_zero_limit_skips_budget_check(dense_pagination_collection, monkeypatch):
     collection = dense_pagination_collection
     assert collection.search_by_vector("default", [1, 0, 0], limit=0, offset=100001).data == []
     collection._query_rows.assert_not_called()
+
+    # Stored nonzero preflight accepts only expression validation and cleans up via savepoint.
+    from types import SimpleNamespace
+
+    class _ProbeError(RuntimeError):
+        def __init__(self, code, message):
+            super().__init__(message)
+            self.pgcode = code
+            self.diag = SimpleNamespace(message_primary=message)
+
+    for error, accepted in (
+        (None, False),
+        (_ProbeError("22023", "ov_filtered_knn: invalid stored nonzero expression"), True),
+        (_ProbeError("42501", "permission denied"), False),
+        (_ProbeError("22023", "ov_filtered_knn: unsupported vector operator class"), False),
+    ):
+        cursor = Mock()
+
+        def execute(sql, params=None, err=error):
+            if "ov_filtered_knn(" in sql and err:
+                raise err
+
+        cursor.execute.side_effect = execute
+        if accepted:
+            pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+        else:
+            with pytest.raises(type(error) if error else FailedPreconditionError):
+                pgvector_adapter._require_stored_nonzero_capability(cursor, "public")
+        sqls = [call.args[0] for call in cursor.execute.call_args_list]
+        assert sqls[-2:] == [
+            "ROLLBACK TO SAVEPOINT ov_nonzero_capability",
+            "RELEASE SAVEPOINT ov_nonzero_capability",
+        ]
+        assert not any("ALTER TABLE" in sql for sql in sqls)
+
+    # Old envelope-v1 binaries are rejected before any business DDL or advisory lock.
+    collection._conn = Mock()
+    collection._conn.cursor.return_value = Mock()
+    monkeypatch.setattr(collection, "_execute", Mock())
+    monkeypatch.setattr(collection, "create_sparse_index", Mock())
+    monkeypatch.setattr(collection, "_persist_index_meta_and_scalar_indexes", Mock())
+    monkeypatch.setattr(
+        collection, "_normalized_index_meta", lambda *_: collection._indexes["default"]
+    )
+    for op in (lambda: collection.create_index("default", {}), collection._ensure_nonzero_column):
+        collection._conn.rollback.reset_mock()
+        collection._conn.cursor.return_value.execute.reset_mock()
+        with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+            op()
+        cur_calls = collection._conn.cursor.return_value.execute.call_args_list
+        sqls = [call.args[0] for call in cur_calls]
+        assert not any("ALTER TABLE" in sql or "pg_advisory" in sql for sql in sqls)
+        collection._conn.rollback.assert_called_once()
+    collection._execute.assert_not_called()
+
+    adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
+        pgvector_adapter.PgvectorCollectionAdapter
+    )
+    adapter._config = PgvectorConfig(search_implementation="enhanced")
+    adapter._filtered_knn_schema = "public"
+    adapter._index_type, adapter._distance_metric, adapter._conn = "hnsw", "cosine", Mock()
+    with pytest.raises(FailedPreconditionError, match="upgrade the extension first"):
+        adapter.create_collection(
+            "preflight", {"Fields": []}, distance="cosine", sparse_weight=0.5, index_name="default"
+        )
+    sqls = [call.args[0] for call in adapter._conn.cursor.return_value.execute.call_args_list]
+    assert not any("CREATE TABLE" in sql or "pg_advisory_lock(" in sql for sql in sqls)
 
 
 def test_missing_driver_dsn(monkeypatch):
@@ -365,7 +487,8 @@ def test_missing_driver_dsn(monkeypatch):
 @pytest.mark.parametrize(
     "failure_stage", ["proxy", "checkout", "cursor", "version", "metadata", "close"]
 )
-def test_connect_failure_closes_pool(monkeypatch, failure_stage):
+@pytest.mark.parametrize("write_size", [0, 2])
+def test_connect_failure_closes_pool(monkeypatch, failure_stage, write_size):
     error = RuntimeError(f"{failure_stage} failed")
     cursor = Mock()
     cursor.fetchone.return_value = ("0.8.0",)
@@ -374,7 +497,8 @@ def test_connect_failure_closes_pool(monkeypatch, failure_stage):
     pool = Mock()
     pool.getconn.return_value = connection
     driver = Mock()
-    driver.pool.ThreadedConnectionPool.return_value = pool
+    read_pool = Mock()
+    driver.pool.ThreadedConnectionPool.side_effect = [read_pool, pool] if write_size else [pool]
     ensure_meta = Mock()
     if failure_stage == "proxy":
         monkeypatch.setattr(pgvector_adapter, "_PooledConnectionProxy", Mock(side_effect=error))
@@ -394,16 +518,43 @@ def test_connect_failure_closes_pool(monkeypatch, failure_stage):
     adapter = pgvector_adapter.PgvectorCollectionAdapter.__new__(
         pgvector_adapter.PgvectorCollectionAdapter
     )
-    adapter._config = PgvectorConfig(dsn_env="OV_PGVECTOR_TEST_DSN")
+    adapter._config = PgvectorConfig(
+        dsn_env="OV_PGVECTOR_TEST_DSN", connection_pool_write_size=write_size
+    )
 
     with pytest.raises(RuntimeError) as caught:
         adapter._connect()
     assert caught.value is error
     pool.closeall.assert_called_once_with()
+    if write_size:
+        read_pool.closeall.assert_called_once_with()
     assert adapter._conn is None
     assert adapter._pool is None
     if failure_stage not in {"proxy", "checkout", "cursor"}:
         cursor.close.assert_called_once_with()
+
+
+def test_reserved_write_pool_survives_read_saturation(adapter):
+    if not adapter._config.connection_pool_write_size:
+        pytest.skip("Requires separate read/write pools")
+    seed(adapter)
+    read = adapter._conn._read
+    held = []
+    try:
+        for _ in range(
+            adapter._config.connection_pool_max_size - adapter._config.connection_pool_write_size
+        ):
+            held.append(read._pool.getconn())
+        read._timeout = 0.05
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(adapter.upsert, {"id": "new", "vector": [1, 0, 0]}).result(timeout=5)
+        with pytest.raises(TimeoutError, match="pooled connection"):
+            adapter.query(query_vector=[1, 0, 0])
+    finally:
+        for connection in held:
+            read._pool.putconn(connection)
+    assert adapter.get(["new"])[0]["vector"] == [1, 0, 0]
+    assert adapter.query(query_vector=[1, 0, 0])
 
 
 @pytest.mark.parametrize("failure_stage", ["table", "metadata", "wrap"])
@@ -535,13 +686,354 @@ def test_sql_failure_rolls_back_batch_and_connection_survives(adapter):
     assert adapter.count() == 4
 
 
+@pytest.mark.parametrize("operation", ["scalar", "random", "fetch", "count", "group", "columns"])
+def test_scalar_reads_do_not_wait_for_write_lock(adapter, operation):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    reads = {
+        "scalar": lambda: raw.search_by_scalar("default", "uri"),
+        "random": lambda: raw.search_by_random("default"),
+        "fetch": lambda: raw.fetch_data(["a"]),
+        "count": lambda: raw.aggregate_data("default"),
+        "group": lambda: raw.aggregate_data("default", field="account_id"),
+        "columns": lambda: (raw._get_all_columns(), raw._get_column_types()),
+    }
+    executor = ThreadPoolExecutor(max_workers=1)
+    raw._lock.acquire()
+    try:
+        assert executor.submit(reads[operation]).result(timeout=2) is not None
+    finally:
+        raw._lock.release()
+        executor.shutdown(wait=True)
+
+
+def test_blocked_scalar_sql_does_not_block_write(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    entered = threading.Event()
+    cursor_factory = raw._cursor
+    key = int(uuid.uuid4().hex[:14], 16)
+    blocker = cursor_factory()
+    blocker.execute("SELECT pg_advisory_lock(%s)", (key,))
+    raw._conn.commit()
+
+    class BlockingCursor:
+        def __init__(self):
+            self.cursor = cursor_factory()
+
+        def __getattr__(self, name):
+            return getattr(self.cursor, name)
+
+        def execute(self, sql, params=None):
+            if "_scalar_val" in sql:
+                entered.set()
+                self.cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+            return self.cursor.execute(sql, params)
+
+    monkeypatch.setattr(raw, "_cursor", BlockingCursor)
+    executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        read = executor.submit(raw.search_by_scalar, "default", "uri")
+        assert entered.wait(2)
+        write = executor.submit(adapter.upsert, {"id": "independent", "vector": [1, 0, 0]})
+        write.result(timeout=2)
+        assert not read.done()
+        assert adapter.get(["independent"])[0]["id"] == "independent"
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    assert len(read.result().data) == 4
+
+
+@pytest.mark.parametrize("rollback", [False, True])
+def test_reads_observe_committed_snapshot_during_write(adapter, monkeypatch, rollback):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    cursor_factory = raw._cursor
+    entered = threading.Event()
+    key = int(uuid.uuid4().hex[:14], 16)
+    blocker = cursor_factory()
+    blocker.execute("SELECT pg_advisory_lock(%s)", (key,))
+    raw._conn.commit()
+
+    class PausedWriteCursor:
+        def __init__(self):
+            self.cursor = cursor_factory()
+
+        def __getattr__(self, name):
+            return getattr(self.cursor, name)
+
+        def execute(self, sql, params=None):
+            result = self.cursor.execute(sql, params)
+            if sql.startswith(f'UPDATE "{adapter.collection_name}"') and params[-1] == "a":
+                entered.set()
+                self.cursor.execute("SELECT pg_advisory_xact_lock(%s)", (key,))
+            return result
+
+    monkeypatch.setattr(raw, "_cursor", PausedWriteCursor)
+    executor = ThreadPoolExecutor(max_workers=2)
+    try:
+        write = executor.submit(
+            adapter.upsert,
+            [
+                {"id": "a", "account_id": "changed", "sparse_vector": {"new": 2}},
+                {"id": "x" * 257 if rollback else "new", "vector": [1, 0, 0]},
+            ],
+        )
+        assert entered.wait(2)
+
+        @pgvector_adapter.read_operation
+        def read_snapshot(collection):
+            record = adapter.get(["a"])[0]
+            assert record["account_id"] == "one"
+            assert record["sparse_vector"] == {"hello": 2}
+            assert adapter.count(Eq("account_id", "one")) == 2
+            _, rows = collection._query_rows(
+                f'SELECT id FROM "{raw._sparse_posting_table_name()}" WHERE term = %s',
+                ("hello",),
+            )
+            assert {row[0] for row in rows} == {"a", "b"}
+
+        executor.submit(read_snapshot, raw).result(timeout=2)
+        assert not write.done()
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(%s)", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    if rollback:
+        from psycopg2.errors import StringDataRightTruncation
+
+        with pytest.raises(StringDataRightTruncation):
+            write.result()
+        assert adapter.get(["a"])[0]["account_id"] == "one"
+        assert adapter.count() == 3
+    else:
+        write.result()
+        assert adapter.get(["a"])[0]["account_id"] == "changed"
+        assert adapter.count() == 4
+        assert [r["id"] for r in adapter.query(sparse_query_vector={"hello": 1})] == ["b"]
+
+
+def test_path_scope_index_lifecycle_and_explicit_upgrade(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    definitions = raw._scalar_index_definitions("default", "uri")
+    assert len(definitions) == 2
+    names = [name for name, _ in definitions]
+
+    def indexes():
+        _, rows = raw._query_rows(
+            "SELECT indexname FROM pg_indexes WHERE tablename = %s",
+            (adapter.collection_name,),
+        )
+        return {row[0] for row in rows}
+
+    assert set(names) <= indexes()
+    raw._execute(f'DROP INDEX "{names[1]}"')
+    adapter._collection = None
+    raw = adapter.get_collection()._Collection__collection
+    assert names[1] not in indexes()
+    raw._ensure_path_scope_indexes()
+    assert set(names) <= indexes()
+    raw._execute(f'DROP INDEX "{names[1]}"')
+    raw.update_index("default", scalar_index=["account_id", "uri"])
+    assert set(names) <= indexes()
+    raw.update_index("default", scalar_index=["account_id"])
+    assert not set(names) & indexes()
+    # A loader may have read the old declaration just before update_index.
+    raw._indexes["default"]["ScalarIndex"] = ["account_id", "uri"]
+    raw._ensure_path_scope_indexes()
+    assert not set(names) & indexes()
+    raw.update_index("default", scalar_index=["account_id", "uri"])
+    assert set(names) <= indexes()
+    raw.drop_index("default")
+    assert not set(names) & indexes()
+
+
+def test_collection_load_does_not_wait_for_path_migration_lock(adapter):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+    raw._execute(f'DROP INDEX "{path_index}"')
+    blocker = raw._cursor()
+    key = "openviking.pgvector.collection." + adapter.collection_name
+    blocker.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (key,))
+    raw._conn.commit()
+    adapter._collection = None
+    executor = ThreadPoolExecutor(max_workers=1)
+    try:
+
+        def read():
+            assert adapter.collection_exists()
+            assert adapter.get(["a"])[0]["content"] == "complete content"
+            assert adapter.count() == 3
+
+        executor.submit(read).result(timeout=2)
+    finally:
+        blocker.execute("SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (key,))
+        raw._conn.commit()
+        blocker.close()
+        executor.shutdown(wait=True)
+    _, rows = raw._query_rows("SELECT to_regclass(%s)", (path_index,))
+    assert rows == [(None,)]
+
+
+def test_drop_old_collection_does_not_migrate_path_indexes(adapter, monkeypatch):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+    raw._execute(f'DROP INDEX "{path_index}"')
+    migrate = Mock(side_effect=AssertionError("drop must not build indexes"))
+    monkeypatch.setattr(pgvector_adapter.PgvectorCollection, "_ensure_path_scope_indexes", migrate)
+    adapter._collection = None
+    assert adapter.drop_collection()
+    migrate.assert_not_called()
+    assert not adapter._table_exists(adapter.collection_name)
+
+
+@pytest.mark.parametrize("missing_path_index", [False, True])
+def test_dml_role_loads_and_reads_without_path_migration(adapter, monkeypatch, missing_path_index):
+    seed(adapter)
+    raw = adapter.get_collection()._Collection__collection
+    if missing_path_index:
+        path_index = raw._scalar_index_definitions("default", "uri")[1][0]
+        raw._execute(f'DROP INDEX "{path_index}"')
+    driver = pgvector_adapter._import_psycopg2()
+    role = "ov_dml_" + uuid.uuid4().hex[:12]
+    password = uuid.uuid4().hex
+    role_created = False
+    other = None
+    try:
+        cursor = raw._cursor()
+        try:
+            cursor.execute(
+                "SELECT rolcreaterole OR rolsuper FROM pg_roles WHERE rolname=current_user"
+            )
+            if not cursor.fetchone()[0]:
+                pytest.skip("Creating the isolated DML test role requires CREATEROLE")
+            cursor.execute(f'CREATE ROLE "{role}" LOGIN PASSWORD %s', (password,))
+            role_created = True
+            cursor.execute(f'GRANT USAGE ON SCHEMA public TO "{role}"')
+            for table in (pgvector_adapter._META_TABLE, raw._index_catalog_table()):
+                cursor.execute(f'GRANT SELECT ON "{table}" TO "{role}"')
+            for table in (adapter.collection_name, raw._sparse_posting_table_name()):
+                cursor.execute(f'GRANT SELECT,INSERT,UPDATE,DELETE ON "{table}" TO "{role}"')
+            raw._conn.commit()
+        finally:
+            cursor.close()
+        env = "OV_DML_TEST_DSN"
+        monkeypatch.setenv(
+            env,
+            driver.extensions.make_dsn(
+                os.environ["OV_PGVECTOR_TEST_DSN"], user=role, password=password
+            ),
+        )
+        other = pgvector_adapter.PgvectorCollectionAdapter(
+            adapter.collection_name,
+            PgvectorConfig(dsn_env=env, index_type=adapter._index_type),
+        )
+        assert other.collection_exists()
+        assert other.get(["a"])[0]["content"] == "complete content"
+        assert other.count() == 3
+        other.update_data([{"id": "a", "content": "DML update"}])
+        assert other.get(["a"])[0]["content"] == "DML update"
+        if missing_path_index:
+            _, rows = raw._query_rows("SELECT to_regclass(%s)", (path_index,))
+            assert rows == [(None,)]
+    finally:
+        if other is not None:
+            other.close()
+        if role_created:
+            raw._conn.rollback()
+            raw._execute(f'DROP OWNED BY "{role}"')
+            raw._execute(f'DROP ROLE "{role}"')
+
+
+@pytest.mark.parametrize(
+    "adapter", [("flat", 0), ("flat", 2)], ids=["flat-shared", "flat-split"], indirect=True
+)
+def test_normalized_path_scope_uses_index_with_acl_and_preserves_results(adapter):
+    from openviking.storage.vectordb_adapters.opengauss.sql import _build_where_clause
+
+    raw = adapter.get_collection()._Collection__collection
+    paths = [
+        " viking://resources/中文_%/ ",
+        "viking://resources/中文_%/child/",
+        "viking://resources/中文_%/child/deep",
+        "viking://resources/中文XY/child",
+        "/",
+        " /// ",
+        " ",
+        None,
+        "/child",
+    ]
+    adapter.upsert(
+        [
+            {"id": f"edge_{i}", "uri": path, "account_id": "one", "vector": [1, 0, 0]}
+            for i, path in enumerate(paths)
+        ]
+        + [{"id": "other", "uri": paths[0], "account_id": "two", "vector": [1, 0, 0]}]
+    )
+    cursor = raw._cursor()
+    try:
+        cursor.execute(
+            f'INSERT INTO "{adapter.collection_name}" (id, uri, account_id) '
+            "SELECT 'bulk_' || i, 'viking://resources/unrelated/' || i, 'one' "
+            "FROM generate_series(1, 43000) i"
+        )
+        cursor.execute(f'ANALYZE "{adapter.collection_name}"')
+        raw._conn.commit()
+    finally:
+        cursor.close()
+
+    name = raw._scalar_index_definitions("default", "uri")[1][0]
+    cases = [
+        ("viking://resources/中文_%/", 0, ["edge_0"]),
+        ("viking://resources/中文_%", 1, ["edge_0", "edge_1"]),
+        ("viking://resources/中文_%", -1, ["edge_0", "edge_1", "edge_2"]),
+        ("/", 0, ["edge_4", "edge_5", "edge_6"]),
+        ("/", 1, ["edge_4", "edge_5", "edge_6", "edge_8"]),
+    ]
+    for prefix, depth, expected in cases:
+        scope = And([Eq("account_id", "one"), PathScope("uri", prefix, depth)])
+        assert sorted(r["id"] for r in adapter.query(filter=scope, limit=20)) == expected
+        where, params = _build_where_clause(adapter._compile_filter(scope))
+        _, rows = raw._query_rows(
+            f'EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM "{adapter.collection_name}" '
+            f"WHERE {where}",
+            params,
+        )
+        plan = rows[0][0][0]
+        assert name in json.dumps(plan), plan
+
+
 def test_ttl_rejected_without_writes(adapter):
     with pytest.raises(NotImplementedError, match="TTL"):
         adapter.get_collection().upsert_data([{"id": "ttl", "vector": [1, 0, 0]}], ttl=10)
     assert adapter.count() == 0
 
 
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
+def test_hnsw_search_does_not_wait_for_collection_lock(adapter):
+    seed(adapter)
+    collection = adapter.get_collection()._Collection__collection
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        collection._lock.acquire()
+        try:
+            future = executor.submit(adapter.query, query_vector=[1, 0, 0], limit=1)
+            assert future.result(timeout=5)[0]["id"] == "a"
+        finally:
+            collection._lock.release()
+
+
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_hnsw_physical_plan_and_missing_index(adapter):
     seed(adapter)
     meta = adapter.get_collection().get_index_meta_data("default")
@@ -570,7 +1062,9 @@ def test_hnsw_physical_plan_and_missing_index(adapter):
 
 
 @pytest.mark.parametrize("physical_index", ["missing", "wrong_operator_class"])
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_drop_collection_with_unavailable_hnsw_after_reload(adapter, physical_index):
     seed(adapter)
     collection = adapter.get_collection()._Collection__collection
@@ -805,7 +1299,9 @@ def test_cosine_zero_vectors_scoped_pagination_and_ranked(adapter, depth):
         assert adapter.query(query_vector=[1, 0, 0], filter=scope, limit=3, offset=20) == []
 
 
-@pytest.mark.parametrize("adapter", ["hnsw"], indirect=True)
+@pytest.mark.parametrize(
+    "adapter", [("hnsw", 0), ("hnsw", 2)], ids=["hnsw-shared", "hnsw-split"], indirect=True
+)
 def test_cosine_ranked_candidates_use_hnsw_without_forcing_planner(adapter):
     collection = adapter.get_collection()._Collection__collection
     meta = collection._indexes["default"]

@@ -127,7 +127,7 @@ export function DashboardTabs<T extends string>({
                     delta +
                     tabs.length) %
                   tabs.length;
-          onChange(tabs[index]!.key);
+          onChange(tabs[index].key);
           const buttons =
             event.currentTarget.querySelectorAll<HTMLButtonElement>(
               '[role="tab"]',

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement, createRef } from 'react';
 import { CommandConsole } from '@openviking/react/components/command-console';
 import { act } from './helpers/command-console-dom.mjs';
-import { mount } from './helpers/console-dom.mjs';
+import { mount } from './helpers/console-activation-dom.mjs';
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 function deferred() {
@@ -35,6 +35,18 @@ const commandInput = (host) =>
       'textarea.ov-command-console__input[name="command"]',
     ),
   ].at(-1);
+async function visitTerminal(host) {
+  await host.press('Terminal');
+  const loading = () =>
+    host.container.querySelector('[role="status"][aria-label="Terminal"]');
+  for (let attempt = 0; attempt < 50 && loading(); attempt++) await tick();
+  assert.equal(loading(), null);
+  const input = commandInput(host);
+  assert.ok(input);
+  await host.press('VikingBot');
+  return input;
+}
+
 async function removeFocusedModes(host, eligible) {
   await act(() => host.button('VikingBot').focus());
   await act(() => eligible.resolve(false));
@@ -65,13 +77,12 @@ for (const example of ['hidden textarea', 'complete CommandConsole']) {
       }),
     );
     try {
+      const input = await visitTerminal(host);
       const help =
         example === 'hidden textarea'
           ? host.container.querySelector('[data-testid="help-input"]')
           : sample.current;
-      const input = commandInput(host);
       assert.equal(host.container.querySelector('textarea'), help);
-      assert.ok(input);
       await removeFocusedModes(host, eligible);
       assert.equal(document.activeElement, input);
       assert.notEqual(document.activeElement, help);
@@ -85,7 +96,7 @@ test('an input that refuses focus falls back to the visible command panel', asyn
   const eligible = deferred();
   const host = await mount(unexpectedRequest, propsFor(eligible));
   try {
-    const input = commandInput(host);
+    const input = await visitTerminal(host);
     const panel = input.closest('.ov-console__panel');
     let attempts = 0;
     input.focus = () => {
@@ -107,7 +118,7 @@ test('a focus handler moving to an outside control prevents the panel fallback',
   document.body.append(outside);
   const host = await mount(unexpectedRequest, propsFor(eligible));
   try {
-    const input = commandInput(host);
+    const input = await visitTerminal(host);
     const panel = input.closest('.ov-console__panel');
     let fallbackAttempts = 0;
     input.focus = () => outside.focus();
@@ -128,7 +139,7 @@ for (const property of ['readOnly', 'disabled']) {
     const eligible = deferred();
     const host = await mount(unexpectedRequest, propsFor(eligible));
     try {
-      const input = commandInput(host);
+      const input = await visitTerminal(host);
       const panel = input.closest('.ov-console__panel');
       let attempts = 0;
       input[property] = true;

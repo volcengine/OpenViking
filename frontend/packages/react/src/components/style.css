@@ -7,7 +7,9 @@
 @import './scope-switcher/style.css';
 @import './agent-connect/style.css';
 @import './viking-bot/style.css';
+@import './middle-ellipsis-path/style.css';
 @import './directory-tour/style.css';
+@import './user-avatar/style.css';
 @import './wiki-dashboard/style.css';
 @import './experience-dashboard/style.css';
 

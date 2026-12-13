@@ -68,7 +68,7 @@ test('native snapshot versions use commit IDs and snapshot cursors for preview a
     );
     assert.equal(pages.length, 2);
     assert.equal(pages[1].query.before_snapshot, commits[1].oid);
-    await click(button('Markdown', workflow()));
+    await click(button('Preview', workflow()));
     assert.equal(
       workflow().querySelector('time').dateTime,
       new Date(commits[0].committer.time_seconds * 1000).toISOString(),

@@ -138,33 +138,43 @@ async def prefetch_contents(
     candidates: Sequence[Candidate],
 ) -> Dict[str, str]:
     """Read every candidate body once, concurrently, tolerating failures."""
-    semaphore = asyncio.Semaphore(READ_CONCURRENCY)
-    wanted: List[Candidate] = []
+    groups: Dict[int, tuple[Any, List[tuple[Candidate, str]]]] = {}
     seen: set[str] = set()
     for candidate in candidates:
         uri = content_uri_for(candidate)
         if uri in seen:
             continue
         seen.add(uri)
-        wanted.append(candidate)
+        groups.setdefault(id(candidate.read_ctx), (candidate.read_ctx, []))[1].append(
+            (candidate, uri)
+        )
 
-    async def read_one(candidate: Candidate) -> tuple[str, str]:
-        uri = content_uri_for(candidate)
+    async def read_group(read_ctx: Any, items: List[tuple[Candidate, str]]) -> Dict[str, str]:
         try:
-            async with semaphore:
-                raw = await service.fs.read_visible(uri, ctx=candidate.read_ctx)
+            # Candidates already passed retrieval acl_filter; batch via read_visible_many.
+            raw_map = await service.fs.read_visible_many(
+                [uri for _, uri in items],
+                ctx=read_ctx,
+                concurrency=READ_CONCURRENCY,
+                bypass_acl=True,
+            )
         except Exception:
-            return uri, ""
-        content = _decode(raw)
-        if content and _is_memory_uri(uri) and not candidate.is_directory:
-            try:
-                content = MemoryFileUtils.read(content, uri=uri).content
-            except Exception:
-                pass
-        return uri, content
+            raw_map = {}
+        out: Dict[str, str] = {}
+        for candidate, uri in items:
+            content = _decode(raw_map.get(uri, ""))
+            if content and _is_memory_uri(uri) and not candidate.is_directory:
+                try:
+                    content = MemoryFileUtils.read(content, uri=uri).content
+                except Exception:
+                    pass
+            out[uri] = content
+        return out
 
-    pairs = await asyncio.gather(*(read_one(candidate) for candidate in wanted))
-    return dict(pairs)
+    contents: Dict[str, str] = {}
+    for group_map in await asyncio.gather(*(read_group(c, items) for c, items in groups.values())):
+        contents.update(group_map)
+    return contents
 
 
 def tier_text(

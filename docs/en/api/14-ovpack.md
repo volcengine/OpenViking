@@ -400,10 +400,12 @@ roots in the target account. Regular import rejects backup packages. Vector hand
 vectorization. Only ROOT or ADMIN can call this endpoint, and it restores all
 packaged user paths in the current account.
 
-`on_conflict=overwrite` performs a merge-upsert: package paths missing from the
-target are created, matching paths are overwritten, and target-only paths are
-preserved. It does not delete the full `viking://resources`, `viking://user`, or
-`viking://agent` tree. Only added or overwritten package content has its vectors updated. `skip`
+`on_conflict=overwrite` replaces content in the backup's declared scopes: missing paths
+are created, matching paths are overwritten, and target-only paths in those scopes are
+deleted. Excluded runtime/control files and other scopes remain. It does not automatically
+back up or roll back old content; back up the target first if needed. After interruption,
+submit a fresh overwrite restore with the same package. Tasks may report
+`target_may_be_partial: true` until successful completion, including indexing. `skip`
 remains a scope-root-level skip, but the complete manifest, content checksums,
 and vector metadata are validated before it can return. Corrupt backups fail
 even with `skip`.

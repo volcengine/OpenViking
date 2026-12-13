@@ -12,6 +12,7 @@ import {
   incrementRetry,
   listPending,
   replayPending,
+  releaseClaim,
 } from "../agent-hook-plugin/lib/pending-queue.mjs";
 import { createOvHttp } from "../agent-hook-plugin/lib/ov-http.mjs";
 import { withMockOpenViking, withPendingDir, writeJson } from "./testing/support.mjs";
@@ -185,11 +186,11 @@ async function queueWrites(sessionId, count, createdAt) {
   }
 }
 
-async function queueOrder() {
-  return (await listPending()).map(({ entry }) => [entry.type, entry.sessionId]);
+async function queueOrder(options) {
+  return (await listPending(options)).map(({ entry }) => [entry.type, entry.sessionId]);
 }
 
-async function withMessageReplayHeld(onHeld, onReleased) {
+async function withMessageReplayHeld(onHeld, onReleased, options = {}) {
   let arrived;
   let release;
   const messageArrived = new Promise((resolve) => { arrived = resolve; });
@@ -203,7 +204,7 @@ async function withMessageReplayHeld(onHeld, onReleased) {
     writeJson(res, { status: "ok", result: {} });
   }, async (baseUrl, requests) => {
     const fetchJSON = createOvHttp({ baseUrl }, { defaultTimeoutMs: 10_000 });
-    const first = replayPending(fetchJSON, () => {});
+    const first = replayPending(fetchJSON, () => {}, options);
     try {
       await Promise.race([
         messageArrived,
@@ -256,47 +257,53 @@ for (const sameSession of [true, false]) {
 }
 
 test("a second drainer defers a queued commit while its session's message is in flight", { timeout: 20_000 }, async () => {
-  await withPendingDir(async () => {
+  await withPendingDir(async (dir) => {
+    const options = { pendingDir: join(dir, "profile") };
     const sessionId = "concurrent-replay";
     const createdAt = Date.now() + 60_000;
-    await enqueue("addMessage", sessionId, { role: "user", content: "in flight" }, { createdAt });
-    await enqueue("commitSession", sessionId, {}, { createdAt: createdAt + 1 });
+    await enqueue("addMessage", sessionId, { role: "user", content: "in flight" }, { ...options, createdAt });
+    await enqueue("commitSession", sessionId, {}, { ...options, createdAt: createdAt + 1 });
 
     await withMessageReplayHeld(async (fetchJSON, requests) => {
-      const second = await replayPending(fetchJSON, () => {});
+      const second = await replayPending(fetchJSON, () => {}, options);
       assert.equal(second.replayed, 0);
       assert.deepEqual(requests.map(({ path }) => path), [`/api/v1/sessions/${sessionId}/messages`]);
-      assert.deepEqual(await queueOrder(), [["commitSession", sessionId]]);
+      assert.deepEqual(await queueOrder(options), [["commitSession", sessionId]]);
     }, async (fetchJSON, requests) => {
       assert.deepEqual(requests.map(({ path }) => path), [
         `/api/v1/sessions/${sessionId}/messages`,
         `/api/v1/sessions/${sessionId}/commit`,
       ]);
-      assert.deepEqual(await listPending(), []);
-    });
+      assert.deepEqual(await listPending(options), []);
+    }, options);
   });
 });
 
-test("a deferred commit leaves the replay limit available for its queued writes", async () => {
+test("a deferred commit leaves the replay limit available for another session", async () => {
   await withPendingDir(async () => {
-    process.env.OPENVIKING_PENDING_REPLAY_LIMIT = "1";
     const sessionId = "commit-before-write";
+    await queueWrites(sessionId, 1, Date.now() - 2000);
+    const [{ filename }] = await listPending();
+    const claimed = await claimForReplay(filename);
+    assert.ok(claimed);
     await enqueue("commitSession", sessionId, {}, { createdAt: Date.now() - 1000 });
-    await queueWrites(sessionId, 1, Date.now());
+    await queueWrites("other-session", 1, Date.now());
     const calls = [];
     const fetchJSON = async (path) => {
       calls.push(path);
       return { ok: true };
     };
 
-    const first = await replayPending(fetchJSON, () => {});
+    const first = await replayPending(fetchJSON, () => {}, { limit: 1 });
     assert.equal(first.replayed, 1);
-    assert.deepEqual(calls, [`/api/v1/sessions/${sessionId}/messages`]);
+    assert.deepEqual(calls, ["/api/v1/sessions/other-session/messages"]);
     assert.deepEqual(await queueOrder(), [["commitSession", sessionId]]);
 
-    const second = await replayPending(fetchJSON, () => {});
-    assert.equal(second.replayed, 1);
+    await releaseClaim(claimed);
+    const second = await replayPending(fetchJSON, () => {}, { limit: 2 });
+    assert.equal(second.replayed, 2);
     assert.deepEqual(calls, [
+      "/api/v1/sessions/other-session/messages",
       `/api/v1/sessions/${sessionId}/messages`,
       `/api/v1/sessions/${sessionId}/commit`,
     ]);

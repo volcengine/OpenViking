@@ -5,47 +5,55 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.ov-viking-bot__directory-trigger.ov-button {
+.ov-viking-bot__directory-trigger.arco-btn {
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+.ov-viking-bot__directory-trigger-content {
   display: flex;
   width: 100%;
   min-width: 0;
   align-items: center;
-  justify-content: flex-start;
   gap: 8px;
-  font-weight: 400;
 }
-.ov-viking-bot__directory-trigger > span {
+.ov-viking-bot__directory-trigger-content > span {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-align: start;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.ov-viking-bot__directory-trigger > svg {
+.ov-viking-bot__directory-trigger-content > svg {
   flex-shrink: 0;
 }
-.ov-viking-bot__directory-trigger > svg:last-child {
+.ov-viking-bot__directory-trigger-content > svg:last-child {
   transform: rotate(90deg);
 }
-.ov-viking-bot__directory-trigger.ov-button[aria-invalid='true'] {
+.ov-viking-bot__directory-trigger.arco-btn[aria-invalid='true'] {
   border-color: var(
     --ov-ui-color-error-border,
     var(--ov-ui-error-border-default)
   );
   background: var(--ov-ui-color-error-bg, var(--ov-ui-error-bg-default));
 }
-.ov-viking-bot__directory-trigger.ov-button[aria-invalid='true']:is(
+.ov-viking-bot__directory-trigger.arco-btn[aria-invalid='true']:is(
     :hover,
     :focus-visible
   ) {
   border-color: var(--ov-ui-color-error, var(--ov-ui-error-default));
 }
-.ov-viking-bot__directory-trigger.ov-button[aria-invalid='true']:focus-visible {
+.ov-viking-bot__directory-trigger.arco-btn[aria-invalid='true']:focus-visible {
   box-shadow: 0 0 0 2px
     color-mix(
       in srgb,
       var(--ov-ui-color-error, var(--ov-ui-error-default)) 30%,
       transparent
     );
+}
+.ov-viking-bot__create-directory .arco-modal-content {
+  padding: 24px;
 }
 .ov-viking-bot__create-directory-title {
   padding: 0;
@@ -57,7 +65,7 @@
 .ov-viking-bot__create-directory .ov-viking-bot__directory-status {
   margin-block: 8px;
 }
-.ov-viking-bot__create-directory .ov-input {
+.ov-viking-bot__create-directory .arco-input-inner-wrapper {
   width: 100%;
 }
 .ov-viking-bot__create-directory-actions {
