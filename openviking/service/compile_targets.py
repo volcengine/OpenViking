@@ -1062,6 +1062,13 @@ class CompileLifecycle:
                     keep_oids,
                     own_task_id=task.task_id,
                 ):
+                    # The task record is gone, so only the tombstone can retry these.
+                    await self._snapshot_cleanup.record_task_snapshot_gc(
+                        account_id,
+                        task.user_id,
+                        task.task_id,
+                        (task.start_snapshot, task.finish_snapshot),
+                    )
                     logger.warning(
                         "Compile one-off snapshot cleanup deferred account=%s task=%s",
                         account_id,
