@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import test from 'node:test';
-import { InstanceLock, bootIdentity, inspect } from '../src/lock.mjs';
+import { InstanceLock, inspect } from '../src/lock.mjs';
 
 const SELF = path.resolve(import.meta.dirname, '..', 'src', 'lock.mjs');
 const linux = process.platform === 'linux';
@@ -17,229 +17,181 @@ function workspace() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-lock-'));
   const procRoot = path.join(dir, 'proc');
   fs.mkdirSync(path.join(procRoot, 'sys/kernel/random'), { recursive: true });
-  fs.writeFileSync(path.join(procRoot, 'sys/kernel/random/boot_id'), 'boot-current\n');
+  fs.writeFileSync(path.join(procRoot, 'sys/kernel/random/boot_id'), 'boot-now\n');
   return { dir, procRoot, lockPath: path.join(dir, 'data', 'daemon.lock') };
 }
 
-// A minimal /proc/<pid> the lock reads the way it reads the real one.
-function fakeProcess(procRoot, pid, { startTicks = 100, cmdline = ['/usr/bin/something'] } = {}) {
+// A /proc/<pid> the lock reads the way it reads the real one.
+function fakeProcess(procRoot, pid, { startTicks = 100, tgid = pid, cmdline = ['/usr/sbin/cron'] } = {}) {
   const dir = path.join(procRoot, String(pid));
   fs.mkdirSync(dir, { recursive: true });
-  const rest = new Array(40).fill('0');
-  rest[0] = 'S';
-  rest[19] = String(startTicks);
-  fs.writeFileSync(path.join(dir, 'stat'), `${pid} (proc ${pid}) ${rest.join(' ')}\n`);
+  const fields = new Array(40).fill('0');
+  fields[19] = String(startTicks);
+  fs.writeFileSync(path.join(dir, 'stat'), `${pid} (node) ${fields.join(' ')}\n`);
+  fs.writeFileSync(path.join(dir, 'status'), `Name:\tnode\nTgid:\t${tgid}\nPid:\t${pid}\n`);
   fs.writeFileSync(path.join(dir, 'cmdline'), `${cmdline.join('\0')}\0`);
 }
 
-function put(lockPath, record, { ageMs = 0 } = {}) {
+function put(lockPath, record, { ageMs = 60_000 } = {}) {
   fs.mkdirSync(path.dirname(lockPath), { recursive: true });
   fs.writeFileSync(lockPath, typeof record === 'string' ? record : JSON.stringify(record));
-  if (ageMs > 0) {
-    const when = new Date(Date.now() - ageMs);
-    fs.utimesSync(lockPath, when, when);
-  }
+  const when = new Date(Date.now() - ageMs);
+  fs.utimesSync(lockPath, when, when);
 }
 
 const record = (over = {}) => ({
-  version: 2,
-  pid: 4242,
-  uid: typeof process.getuid === 'function' ? process.getuid() : undefined,
-  startTicks: 100,
-  bootId: 'boot-current',
-  entry: SELF,
-  hostname: os.hostname(),
-  startedAt: '2026-12-12T16:58:03.000Z',
-  ...over,
+  pid: 4242, hostname: os.hostname(), startedAt: '2026-12-12T16:58:03.000Z', bootId: 'boot-now', startTicks: 100, ...over,
 });
+// What a release before this one wrote.
+const oldRecord = { pid: 4242, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' };
+// What /proc shows for a process pm2 started: its title, not its argv.
+const underPm2 = ['node /opt/ovsa/packages/console/src/main.mjs'];
 
-test('a free lock is taken and released, and the record names this process', () => {
-  const { lockPath } = workspace();
-  const lock = new InstanceLock(lockPath);
-  assert.equal(inspect(lockPath).state, 'free');
-  assert.equal(lock.acquire(), null);
-  const written = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
-  assert.equal(written.pid, process.pid);
-  assert.equal(written.hostname, os.hostname());
-  assert.equal(inspect(lockPath).state, 'live');
-  lock.release();
-  assert.equal(inspect(lockPath).state, 'free');
-});
-
-test('a lock whose pid is gone is reclaimed, and the reason is kept next to it', () => {
-  const { lockPath, procRoot } = workspace();
-  put(lockPath, record({ pid: 999_999 }));
-  const decision = new InstanceLock(lockPath, { procRoot }).acquire();
-  assert.equal(decision.state, 'stale');
-  assert.equal(decision.reason, 'pid-gone');
-  assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid, process.pid);
-  const kept = fs.readFileSync(`${lockPath}.reclaimed`, 'utf8').trim().split('\n');
-  assert.equal(JSON.parse(kept.at(-1)).reason, 'pid-gone');
-});
-
-test('a lock from an earlier boot is stale even when its pid is alive now', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, process.pid, { startTicks: 100, cmdline: [process.argv[1] ?? SELF] });
-  put(lockPath, record({ pid: process.pid, bootId: 'boot-before-the-power-cut', entry: process.argv[1] ?? SELF }));
-  const decision = inspect(lockPath, { procRoot });
-  assert.equal(decision.state, 'stale');
-  assert.equal(decision.reason, 'lock-from-an-earlier-boot');
-});
-
-test('a recycled pid that now runs another program is stale', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, 4242, { startTicks: 777, cmdline: ['/usr/sbin/cron'] });
-  put(lockPath, record({ startTicks: 100 }));
-  const decision = inspect(lockPath, { procRoot });
-  assert.equal(decision.state, 'stale');
-  assert.equal(decision.reason, 'pid-recycled');
-  new InstanceLock(lockPath, { procRoot }).acquire();
-});
-
-test('the same pid with a different command line is stale', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, 4242, { startTicks: 100, cmdline: ['/usr/sbin/cron'] });
-  put(lockPath, record({ startTicks: 100 }));
-  assert.equal(inspect(lockPath, { procRoot }).reason, 'pid-runs-another-program');
-});
-
-test('a lock held by another account is stale, not "running"', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, process.pid, { startTicks: 100, cmdline: [process.argv[1] ?? SELF] });
-  put(lockPath, record({ pid: process.pid, uid: 65_000, entry: process.argv[1] ?? SELF }));
-  assert.equal(inspect(lockPath, { procRoot }).reason, 'pid-belongs-to-another-user');
-});
-
-test('a live instance of this program blocks a second one, with the evidence', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, process.pid, { startTicks: 9_999, cmdline: [process.argv[1] ?? SELF] });
-  put(lockPath, record({ pid: process.pid, startTicks: 9_999, entry: process.argv[1] ?? SELF }));
-  const second = new InstanceLock(lockPath, { procRoot, deadlineMs: 50 });
-  assert.throws(() => second.acquire(), (error) => {
-    assert.equal(error.code, 'lock_held');
-    assert.match(error.message, /another ov-superagent instance is running \(pid \d+/);
-    assert.equal(error.decision.reason, 'same-process-same-boot');
-    assert.ok(!fs.existsSync(`${lockPath}.reclaimed`), 'a live lock is not touched');
-    return true;
-  });
-});
-
-test('on this machine two instances of the program exclude each other', { skip: !linux && 'reads the real /proc' }, () => {
-  const { lockPath } = workspace();
-  const first = new InstanceLock(lockPath);
-  first.acquire();
-  try {
-    assert.equal(inspect(lockPath).reason, 'same-process-same-boot');
-    assert.throws(() => new InstanceLock(lockPath, { deadlineMs: 50 }).acquire(), /another ov-superagent instance is running/);
-  } finally {
-    first.release();
+test('a lock is judged by the process that wrote it', async (t) => {
+  const cases = [
+    ['its pid is gone', record({ pid: 999_999 }), null, 'stale', 'pid-gone'],
+    ['it is from an earlier boot', record({ bootId: 'boot-before' }), {}, 'stale', 'lock-from-an-earlier-boot'],
+    ['its pid started at another time', record(), { startTicks: 777 }, 'stale', 'pid-recycled'],
+    ['its pid is the same process', record(), { cmdline: underPm2 }, 'live', 'same-process-same-boot'],
+    ['its pid is now a thread', oldRecord, { tgid: 4237, cmdline: underPm2 }, 'stale', 'pid-is-a-thread'],
+    ['an old record names one of our programs', oldRecord, { cmdline: underPm2 }, 'live', 'same-program-this-boot'],
+    ['an old record names another program', oldRecord, {}, 'stale', 'pid-runs-another-program'],
+    ['an old record names this very pid', { ...oldRecord, pid: process.pid }, { cmdline: underPm2 }, 'stale', 'pid-recycled'],
+    ['another hostname wrote it', record({ hostname: 'raspberrypi', bootId: 'boot-before' }), {}, 'stale', 'written-on-another-host'],
+    ['the host was renamed while it ran', record({ hostname: 'raspberrypi' }), {}, 'live', 'same-process-same-boot'],
+    ['it was left empty', '', null, 'stale', 'record-unreadable'],
+  ];
+  for (const [name, written, proc, state, reason] of cases) {
+    await t.test(name, () => {
+      const { lockPath, procRoot } = workspace();
+      if (proc) fakeProcess(procRoot, written.pid, proc);
+      put(lockPath, written);
+      assert.deepEqual([inspect(lockPath, { procRoot }).state, inspect(lockPath, { procRoot }).reason], [state, reason]);
+      const lock = new InstanceLock(lockPath, { procRoot });
+      if (state === 'live') {
+        assert.throws(() => lock.acquire(), { code: 'lock_held', message: /another ov-superagent instance is running \(pid 4242/ });
+        assert.deepEqual(fs.readFileSync(lockPath, 'utf8'), JSON.stringify(written), 'a live lock is not touched');
+      } else {
+        assert.equal(lock.acquire().reason, reason);
+        assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid, process.pid);
+        lock.release();
+      }
+    });
   }
 });
 
-test('a record from an earlier release is respected while its pid runs one of our programs', () => {
+test('a lock being written right now is waited for, not taken', () => {
   const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, 4242, { startTicks: 100, cmdline: ['node', '/opt/0.5.8/packages/daemon/src/main.mjs'] });
-  put(lockPath, { pid: 4242, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' });
-  const decision = inspect(lockPath, { procRoot });
-  assert.equal(decision.state, 'live');
-  assert.equal(decision.reason, 'same-program-this-boot');
-});
-
-test('a record from an earlier release whose live pid is not one of ours is stale', () => {
-  const { lockPath, procRoot } = workspace();
-  fakeProcess(procRoot, 4242, { startTicks: 100, cmdline: ['/usr/sbin/cron', '-f'] });
-  put(lockPath, { pid: 4242, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' });
-  assert.equal(inspect(lockPath, { procRoot }).reason, 'pid-runs-another-program');
-});
-
-test('an empty lock being written right now is not stolen', () => {
-  const { lockPath, procRoot } = workspace();
-  put(lockPath, '');
+  put(lockPath, '', { ageMs: 0 });
   assert.equal(inspect(lockPath, { procRoot }).reason, 'record-being-written');
-  const lock = new InstanceLock(lockPath, { procRoot, deadlineMs: 150 });
-  assert.throws(() => lock.acquire(), (error) => {
-    assert.equal(error.code, 'lock_unavailable');
-    assert.equal(error.decision.reason, 'record-being-written');
-    return true;
-  });
-  assert.ok(fs.existsSync(lockPath), 'a half-written record may belong to a live writer');
+  assert.throws(() => new InstanceLock(lockPath, { procRoot, retryMs: 150 }).acquire(), { code: 'lock_unavailable' });
+  assert.ok(fs.existsSync(lockPath));
 });
 
-test('an empty lock left behind by a crash is reclaimed', () => {
-  const { lockPath, procRoot } = workspace();
-  put(lockPath, '', { ageMs: 60_000 });
-  assert.equal(new InstanceLock(lockPath, { procRoot }).acquire().reason, 'record-unreadable');
-});
-
-test('release does not remove a lock another instance took over', () => {
-  const { lockPath, procRoot } = workspace();
-  const lock = new InstanceLock(lockPath, { procRoot });
-  lock.acquire();
-  const other = record({ pid: process.pid + 1, startedAt: '2026-12-12T17:00:00.000Z' });
+test('a lock is taken, names this process and goes on release', () => {
+  const { lockPath } = workspace();
+  const lock = new InstanceLock(lockPath);
+  assert.equal(lock.acquire(), null);
+  assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid, process.pid);
+  assert.equal(inspect(lockPath).state, 'live');
+  // Released by someone else and taken over: that lock is not ours to remove.
+  const other = record({ pid: process.pid + 1 });
   put(lockPath, other);
   lock.release();
-  assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).startedAt, other.startedAt);
+  assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid, other.pid);
+  fs.rmSync(lockPath);
+  lock.acquire();
+  lock.release();
+  assert.equal(inspect(lockPath).state, 'free');
 });
 
-test('a process that exits without releasing leaves no lock behind', async () => {
-  const { dir, lockPath, procRoot } = workspace();
-  const script = path.join(dir, 'packages/daemon/src/main.mjs');
-  fs.mkdirSync(path.dirname(script), { recursive: true });
+// A process that holds the lock until told to go, with the title pm2 gives it.
+function holder(t, dir, lockPath, { title = true, exit = false } = {}) {
+  const script = path.join(dir, 'holder.mjs');
   fs.writeFileSync(script, `
 import { InstanceLock } from ${JSON.stringify(SELF)};
-new InstanceLock(${JSON.stringify(lockPath)}, { procRoot: ${JSON.stringify(procRoot)} }).acquire();
-process.exit(1);
+new InstanceLock(${JSON.stringify(lockPath)}).acquire();
+${title ? `process.title = ${JSON.stringify(`node ${path.join(dir, 'packages/daemon/src/main.mjs')}`)};` : ''}
+${exit ? 'process.exit(1);' : "process.stdout.write('held\\n'); setInterval(() => {}, 1e6);"}
 `);
-  const code = await new Promise((resolve) => {
-    spawn(process.execPath, [script], { stdio: 'ignore' }).once('exit', resolve);
+  const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  t.after(() => child.kill('SIGKILL'));
+  return new Promise((resolve) => {
+    child.stdout.once('data', () => resolve(child));
+    child.once('exit', (code) => resolve(code));
   });
-  assert.equal(code, 1);
-  assert.ok(!fs.existsSync(lockPath), 'the exit hook released it');
-  new InstanceLock(lockPath, { procRoot }).acquire();
+}
+
+test('a lock held by a running process under pm2 keeps a second start out', { skip: windows && 'spawns node on the real OS' }, async (t) => {
+  const { dir, lockPath } = workspace();
+  const child = await holder(t, dir, lockPath);
+  assert.equal(inspect(lockPath).state, 'live');
+  // Where there is no /proc, the start time ps reports decides.
+  const noProc = { procRoot: path.join(dir, 'no-proc') };
+  assert.equal(inspect(lockPath, noProc).state, 'live');
+  const written = JSON.parse(fs.readFileSync(lockPath, 'utf8'));
+  put(lockPath, { ...written, startMs: written.startMs - 3_600_000 });
+  assert.equal(inspect(lockPath, noProc).reason, 'pid-recycled');
+  put(lockPath, written);
+  assert.throws(() => new InstanceLock(lockPath).acquire(), { code: 'lock_held', message: new RegExp(`pid ${child.pid}`) });
+  child.kill('SIGKILL');
+  await new Promise((resolve) => child.once('exit', resolve));
+  assert.equal(new InstanceLock(lockPath).acquire().reason, 'pid-gone');
 });
 
-test('many starters cannot hold it at once', { skip: windows && 'spawns six node processes on the real /proc' }, async () => {
+test('a process that exits without releasing leaves no lock behind', { skip: windows && 'spawns node on the real OS' }, async (t) => {
+  const { dir, lockPath } = workspace();
+  assert.equal(await holder(t, dir, lockPath, { title: false, exit: true }), 1);
+  assert.ok(!fs.existsSync(lockPath));
+});
+
+test('a thread id of a running process is not its holder', { skip: !linux && 'reads the real /proc' }, async (t) => {
+  const { lockPath } = workspace();
+  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e6)'], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  let tid;
+  for (let attempt = 0; attempt < 50 && !tid; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    try { tid = fs.readdirSync(`/proc/${child.pid}/task`).map(Number).find((id) => id !== child.pid); } catch {}
+  }
+  process.kill(tid, 0); // what the old check took for a running holder
+  put(lockPath, { ...oldRecord, pid: tid });
+  assert.equal(new InstanceLock(lockPath).acquire().reason, 'pid-is-a-thread');
+});
+
+test('many starters never hold it at once', { skip: windows && 'spawns six node processes' }, async () => {
   const { dir, lockPath } = workspace();
   const trace = path.join(dir, 'trace.log');
-  // A script file, so each starter's argv[1] is the same entry: what an
-  // installed release looks like to the lock.
-  const script = path.join(dir, 'packages/daemon/src/main.mjs');
-  fs.mkdirSync(path.dirname(script), { recursive: true });
+  const script = path.join(dir, 'starter.mjs');
   fs.writeFileSync(script, `
 import fs from 'node:fs';
 import { InstanceLock } from ${JSON.stringify(SELF)};
-const lock = new InstanceLock(${JSON.stringify(lockPath)}, { deadlineMs: 8000, waitForHolderMs: 8000 });
-lock.acquire();
-fs.appendFileSync(${JSON.stringify(trace)}, 'start ' + process.pid + '\\n');
-await new Promise((r) => setTimeout(r, 60));
-fs.appendFileSync(${JSON.stringify(trace)}, 'end ' + process.pid + '\\n');
+const lock = new InstanceLock(${JSON.stringify(lockPath)});
+for (;;) {
+  try { lock.acquire(); break; } catch (error) {
+    if (error.code !== 'lock_held') throw error;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+fs.appendFileSync(${JSON.stringify(trace)}, '+');
+await new Promise((resolve) => setTimeout(resolve, 30));
+fs.appendFileSync(${JSON.stringify(trace)}, '-');
 lock.release();
 `);
-  const run = () => new Promise((resolve) => {
-    const child = spawn(process.execPath, [script], { stdio: ['ignore', 'ignore', 'pipe'] });
-    let stderr = '';
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    child.once('exit', (code) => resolve({ code, stderr }));
-  });
-  const results = await Promise.all(Array.from({ length: 6 }, run));
-  for (const result of results) assert.equal(result.code, 0, result.stderr);
-  const events = fs.readFileSync(trace, 'utf8').trim().split('\n').map((line) => line.split(' '));
-  assert.equal(events.length, 12);
-  let held = 0;
-  let peak = 0;
-  for (const [kind] of events) {
-    held += kind === 'start' ? 1 : -1;
-    assert.ok(held >= 0, `overlapping releases: ${JSON.stringify(events)}`);
-    peak = Math.max(peak, held);
-  }
-  assert.equal(peak, 1, `two starters held it at once: ${JSON.stringify(events)}`);
-  assert.equal(new Set(events.filter(([kind]) => kind === 'start').map(([, pid]) => pid)).size, 6);
+  const codes = await Promise.all(Array.from({ length: 6 }, () => new Promise((resolve) => {
+    spawn(process.execPath, [script], { stdio: 'inherit' }).once('exit', resolve);
+  })));
+  assert.deepEqual(codes, [0, 0, 0, 0, 0, 0]);
+  assert.equal(fs.readFileSync(trace, 'utf8'), '+-'.repeat(6));
 });
 
-test('breakStale removes the file and reports what it said', () => {
+test('breakStale removes a lock nothing holds, never a live one', () => {
   const { lockPath, procRoot } = workspace();
+  fakeProcess(procRoot, 4242);
+  put(lockPath, record());
+  assert.equal(InstanceLock.breakStale(lockPath, { procRoot }).state, 'live');
+  assert.ok(fs.existsSync(lockPath));
   put(lockPath, record({ pid: 999_999 }));
   assert.equal(InstanceLock.breakStale(lockPath, { procRoot }).reason, 'pid-gone');
   assert.ok(!fs.existsSync(lockPath));
-  assert.equal(bootIdentity(procRoot), 'boot-current');
 });
