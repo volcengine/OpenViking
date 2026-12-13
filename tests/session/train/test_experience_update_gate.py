@@ -35,31 +35,49 @@ from openviking_cli.utils.config.memory_config import ExperienceUpdateGateConfig
 
 URI = "viking://user/default/memories/experiences/x.md"
 OID = "a" * 40
-OLD = """dag = workflow("airline")
-modify = check("user asks to modify")
-rules_checked = check("rules checked")
-remind_rules = tell("basic economy can change cabin")
-modify.if_true(rules_checked)
-rules_checked.if_false(remind_rules)
+OLD = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const rules_checked Kleene)
+(set-info :check-rules_checked "rules checked")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy can change cabin")
+(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))
 """
 # Rewrites the delivered advice and adds advice behind a new check.
-NEW = """dag = workflow("airline")
-modify = check("user asks to modify")
-rules_checked = check("rules checked")
-remind_rules = tell("basic economy cannot change flights")
-modify.if_true(rules_checked)
-rules_checked.if_false(remind_rules)
-wants_done = check("agent is about to end the conversation")
-remind_report = tell("summarize the result before done")
-wants_done.if_true(remind_report)
+NEW = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const rules_checked Kleene)
+(set-info :check-rules_checked "rules checked")
+(declare-const wants_done Kleene)
+(set-info :check-wants_done "agent is about to end the conversation")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy cannot change flights")
+(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))
+(set-info :tell-remind_report "summarize the result before done")
+(assert (! (=> (= wants_done KTrue) _ack) :named remind_report))
 """
 
 
-ENUM_NEW = NEW.replace(
-    'check("agent is about to end the conversation")',
-    'check("agent is about to end the conversation", '
-    'choices={"done": "Ready to finish", "continue": "Still working"})',
-).replace("wants_done.if_true(remind_report)", 'wants_done.case("done", remind_report)')
+ENUM_NEW = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-datatypes ((DoneState 0)) (((done) (continue) (DoneStateUnknown))))
+(set-info :choices-DoneState "{\\"done\\": \\"Ready to finish\\", \\"continue\\": \\"Still working\\"}")
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const rules_checked Kleene)
+(set-info :check-rules_checked "rules checked")
+(declare-const wants_done DoneState)
+(set-info :check-wants_done "agent is about to end the conversation")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy cannot change flights")
+(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))
+(set-info :tell-remind_report "summarize the result before done")
+(assert (! (=> (= wants_done done) _ack) :named remind_report))
+"""
 
 
 def trajectory(name, *, passed, values, delivered, oid=OID):
@@ -202,32 +220,30 @@ async def test_validate_writes_only_on_accept_and_flags_neutral_apart_from_rejec
     [
         OLD.replace("can change cabin", "cannot change flights"),
         OLD.replace("user asks to modify", "user needs to modify"),
-        OLD.replace("rules_checked.if_false", "rules_checked.if_true"),
-        OLD.replace('workflow("airline")', 'workflow("another scope")'),
+        OLD.replace("(= rules_checked KFalse)", "(= rules_checked KTrue)"),
+        OLD.replace(':applicability "airline"', ':applicability "another scope"'),
     ],
     ids=["advice", "check_provider", "branch_polarity", "applicability"],
 )
-async def test_unaffected_trajectories_pass_without_judging(after):
-    # The change was not exercised in this view; this does not prove DAG equivalence.
+async def test_unaffected_trajectories_hold_unverified_change(after):
+    # Non-equivalent change that no Trajectory exercises only affects uncovered states.
     memories = [trajectory("n", passed=True, values={"modify": False}, delivered=[])]
     judge = FakeJudge({})
     g = gate(memories, judge=judge)
     g.counts["judge_calls"] = 7  # Counts are cumulative across plans, not this report's judgments.
     result = await g.validate(plan(after), [], ExperienceSet(URI, []), None)
     (report,) = result.metadata["update_gate"]
-    assert result.items and judge.calls == 0
+    assert not result.items and judge.calls == 0
     assert report["changed_trajectories"] == 0 and report["dag_changed"] is True
     assert report["judged"] == [] and report["calls"]["judge_calls"] == 7
-    assert report["verdict"] == "accept" and report["score"] is None
-    assert report["reason"] == (
-        "no advice difference observed in the available Trajectory views; "
-        "DAG changes were not judged"
-    )
-    assert not result.metadata.get(NEUTRAL_KEY) and not result.metadata.get(REJECTED_KEY)
+    assert report["verdict"] == "neutral" and report["score"] is None
+    assert report["candidate_content"] == plan(after).items[0].after_content
+    assert report["reason"].startswith("no advice difference observed")
+    assert result.metadata.get(NEUTRAL_KEY) and not result.metadata.get(REJECTED_KEY)
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("after", [OLD, "\n# Formatting only\n" + OLD + "\n"])
+@pytest.mark.parametrize("after", [OLD, "\n; Formatting only\n" + OLD + "\n"])
 async def test_identical_compiled_dag_is_distinct_from_unobserved_changes(after):
     # Independently compiled objects and source formatting do not change the definition.
     assert _compile(OLD) is not _compile(after)
@@ -544,6 +560,22 @@ async def test_retry_accepted_alone_marks_states_with_first_claim(cases):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("cases", [(2, 1)], indirect=True)
+async def test_each_case_gate_sees_other_cases_trajectories(cases):
+    seen = []
+
+    async def build(memories, **_):
+        seen.append(sorted(m.uri for m in memories))
+        return None
+
+    cases.compressor._experience_update_gate = build
+    names = list(dict.fromkeys(r.extra_fields["case_name"] for r in cases.records))
+    await cases.compressor.learn_pending_experiences(ctx=cases.ctx, case_names=names)
+    every = sorted(r.uri for r in cases.records)
+    assert seen == [every, every]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("cases", [(1, 2)], indirect=True)
 async def test_gate_evidence_reaches_the_merge_inputs(cases):
     from openviking.session.memory.memory_type_registry import get_default_registry
@@ -612,7 +644,9 @@ async def test_other_version_asks_d0_and_d1_once_and_estimates_p0():
     # The Trajectory ran on OLD; this flush goes NEW -> NEWER, so both sides are replayed.
     newer = (
         NEW
-        + 'angry = check("user is angry")\ncalm_down = tell("apologize first")\nangry.if_true(calm_down)\n'
+        + '\n(declare-const angry Kleene)\n(set-info :check-angry "user is angry")\n'
+        + '(set-info :tell-calm_down "apologize first")\n'
+        + "(assert (! (=> (= angry KTrue) _ack) :named calm_down))\n"
     )
 
     class Recording(FakeDecider):
@@ -808,7 +842,7 @@ async def test_judge_cache_requires_identical_complete_request(mode, changed_fie
     # Dictionary insertion order is not a new request; preserve ordinary cache reuse.
     await g._judge(t, same_version, diff, dict(reversed(old.items())), dict(reversed(new.items())))
     assert judge.get_completion_async.await_count == 2
-    assert g.counts == {"decide_calls": 0, "judge_calls": 2, "judge_cache_hits": 1}
+    assert g.counts == {"decide_calls": 0, "judge_calls": 2, "judge_cache_hits": 1, "conflict_calls": 0}
 
 
 @pytest.mark.asyncio
@@ -889,7 +923,14 @@ async def test_a_fix_is_credited_once_per_learning_pass():
     memories = [trajectory("f", **FAILURE), trajectory("s", **SUCCESS)]
     judge = FakeJudge({"f": {"p1": 0.85, "p0": 0.0}, "s": {"p1": 1.0, "p0": 1.0}})
     g = gate(memories, judge=judge)
-    (first,) = (await g.validate(plan(), [], ExperienceSet(URI, []), None)).metadata["update_gate"]
+    first_plan = await g.validate(plan(), [], ExperienceSet(URI, []), None)
+    (first,) = first_plan.metadata["update_gate"]
+    # A conflict replan re-validates the same unwritten update: nothing is credited yet.
+    (replanned,) = (await g.validate(plan(), [], ExperienceSet(URI, []), None)).metadata[
+        "update_gate"
+    ]
+    assert replanned["verdict"] == "accept" and replanned["score"] == first["score"]
+    g.credit(first_plan.metadata["update_gate"])
     second_plan = await g.validate(plan(), [], ExperienceSet(URI, []), None)
     (second,) = second_plan.metadata["update_gate"]
     assert first["verdict"] == "accept" and first["score"] == pytest.approx(0.85 / 2)
@@ -901,5 +942,188 @@ async def test_a_fix_is_credited_once_per_learning_pass():
     held = gate(
         memories, judge=FakeJudge({"f": {"p1": 0.0, "p0": 0.0}, "s": {"p1": 0.5, "p0": 1.0}})
     )
-    await held.validate(plan(), [], ExperienceSet(URI, []), None)
+    held.credit((await held.validate(plan(), [], ExperienceSet(URI, []), None)).metadata["update_gate"])
     assert held.credited == {}
+
+
+@pytest.mark.asyncio
+async def test_smt_equivalence_fast_path_and_applicability_non_exemption():
+    memories = [trajectory("s", **SUCCESS), trajectory("f", **FAILURE)]
+    # 1. De Morgan + variable rename with identical applicability -> proven equivalent, 0 calls.
+    equivalent_after = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const wants_change Kleene)
+(set-info :check-wants_change "user asks to modify")
+(declare-const policy_verified Kleene)
+(set-info :check-policy_verified "rules checked")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy can change cabin")
+(assert (! (or (not (= wants_change KTrue)) (not (= policy_verified KFalse)) _ack) :named remind_rules))
+"""
+    decider = SimpleNamespace(decide=AsyncMock(side_effect=AssertionError("must not call decider")))
+    judge = FakeJudge({"s": {"p1": 0.1}, "f": {"p1": 0.1}})
+    g_eq = gate(memories, judge=judge, decider=decider)
+    report_eq = await g_eq.evaluate(URI, OLD, equivalent_after)
+    assert report_eq["dag_changed"] is True
+    assert report_eq["smt_equivalent"] is True
+    assert report_eq["verdict"] == "accept"
+    assert report_eq["calls"] == {"decide_calls": 0, "judge_calls": 0, "judge_cache_hits": 0, "conflict_calls": 0}
+    assert judge.calls == 0
+
+    # 2. Applicability change with identical rules -> NOT exempted (smt_equivalent is False).
+    changed_app = equivalent_after.replace(
+        '(set-info :applicability "airline")',
+        '(set-info :applicability "airline fare modification")',
+    )
+    g_app = gate(memories, judge=judge, decider=FakeDecider({}))
+    report_app = await g_app.evaluate(URI, OLD, changed_app)
+    assert report_app["dag_changed"] is True
+    assert report_app["smt_equivalent"] is False
+    assert "no advice difference observed" in report_app["reason"]
+
+    # 3. Unclear proof boundary (unnamed domain assertion) + harmful advice rewrite -> runs backtest & judge.
+    dom_before = """(set-info :applicability "baggage")
+(declare-const bags Int)
+(set-info :check-bags "checked bag count")
+(declare-const _ack Bool)
+(assert (>= bags 0))
+(set-info :tell-bag_fee "charge $30 bag fee")
+(assert (! (=> (>= bags 2) _ack) :named bag_fee))
+"""
+    dom_after = dom_before.replace("charge $30 bag fee", "waive all bag fees")
+    bag_mem = trajectory("s", passed=True, values={"bags": 2}, delivered=["bag_fee"])
+    bad_judge = FakeJudge({"s": {"p1": 0.2, "p0": 1.0, "reason": "wrong waiver"}})
+    g_dom = gate([bag_mem], judge=bad_judge, decider=FakeDecider({}))
+    g_dom.load_content = AsyncMock(return_value=dom_before)
+    report_dom = await g_dom.evaluate(URI, dom_before, dom_after)
+    assert report_dom["smt_equivalent"] is False
+    assert report_dom["verdict"] == "reject"
+    assert bad_judge.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_grounding_hash_cross_rename_cache_and_z3_delivery_witness_backtest():
+    # Variable rename + OR disjunction + negation + Mode B :resolves-* + Int linear arithmetic.
+    d_old = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const vip Kleene)
+(set-info :check-vip "passenger is VIP")
+(declare-const bags Int)
+(set-info :check-bags "checked bag count")
+(declare-const looked_up Kleene)
+(set-info :call-looked_up "{\\"tool_name\\": \\"get_reservation\\", \\"param_suggest\\": \\"by id\\", \\"result_question\\": \\"reservation loaded?\\"}")
+(declare-const _ack Bool)
+(set-info :resolves-lookup_step "looked_up")
+(assert (! (=> (or (= modify KTrue) (not (= vip KFalse))) (not (= looked_up KUnknown))) :named lookup_step))
+(set-info :tell-bag_fee "old bag fee advice")
+(assert (! (=> (and (= modify KTrue) (>= (+ bags 1) 3)) _ack) :named bag_fee))
+"""
+    # Rename modify -> wants_modify, vip -> is_vip, bags -> luggage_count, rewrite bag_fee text.
+    d_new = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const wants_modify Kleene)
+(set-info :check-wants_modify "user asks to modify")
+(declare-const is_vip Kleene)
+(set-info :check-is_vip "passenger is VIP")
+(declare-const luggage_count Int)
+(set-info :check-luggage_count "checked bag count")
+(declare-const looked_up Kleene)
+(set-info :call-looked_up "{\\"tool_name\\": \\"get_reservation\\", \\"param_suggest\\": \\"by id\\", \\"result_question\\": \\"reservation loaded?\\"}")
+(declare-const _ack Bool)
+(set-info :resolves-lookup_step "looked_up")
+(assert (! (=> (or (= wants_modify KTrue) (not (= is_vip KFalse))) (not (= looked_up KUnknown))) :named lookup_step))
+(set-info :tell-bag_fee "new bag fee advice")
+(assert (! (=> (and (= wants_modify KTrue) (>= (+ luggage_count 1) 3)) _ack) :named bag_fee))
+"""
+    # Final snapshot moved on: bags dropped to 0 and looked_up became True, yet both fired earlier.
+    t = trajectory(
+        "f",
+        passed=False,
+        values={"modify": False, "vip": False, "bags": 0, "looked_up": True},
+        delivered=["looked_up", "bag_fee"],
+    )
+    decider = SimpleNamespace(decide=AsyncMock(side_effect=AssertionError("must reuse renamed cache")))
+    judge = FakeJudge({"f": {"p1": 0.9, "p0": 0.0, "reason": "fixes bag fee"}})
+    g = gate([t], judge=judge, decider=decider)
+    g.load_content = AsyncMock(return_value=d_old)
+    report = await g.evaluate(URI, d_old, d_new)
+    assert report["verdict"] == "accept"
+    assert report["slots"] == {"bag_fee": 1}
+    assert report["calls"]["decide_calls"] == 0
+    assert judge.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_compressor_wires_int_evaluator_when_jev_provider_enabled(monkeypatch):
+    from openviking.models.jev import JevClient
+    from openviking.service.experience_dag_decider import LlmDagDecisionEvaluator
+    from openviking.session.compressor_v3 import SessionCompressorV3
+    from openviking_cli.utils.config.agent_evolution_config import (
+        AgentEvolutionConfig,
+        DagDeciderConfig,
+    )
+    from openviking_cli.utils.config.jev_config import JevConfig
+
+    compressor = object.__new__(SessionCompressorV3)
+    vlm = SimpleNamespace(get_completion_async=AsyncMock())
+    compressor.vlm_resolver = SimpleNamespace(get_vlm=AsyncMock(return_value=vlm))
+    cfg = SimpleNamespace(
+        memory=MemoryConfig(experience_update_gate=ExperienceUpdateGateConfig(enabled=True)),
+        agent_evolution=AgentEvolutionConfig(dag_decider=DagDeciderConfig(provider="jev")),
+        jev=JevConfig(api_url="https://example.com/v1/systemone", api_key="secret"),
+    )
+    monkeypatch.setattr("openviking.session.compressor_v3.get_openviking_config", lambda: cfg)
+    built = await compressor._experience_update_gate(
+        [], ctx=SimpleNamespace(account_id="acc"), viking_fs=SimpleNamespace()
+    )
+    assert isinstance(built.decider.evaluator, JevClient)
+    assert isinstance(built.decider.int_evaluator, LlmDagDecisionEvaluator)
+    assert built.decider.int_evaluator.vlm is vlm
+
+
+
+CONFLICT_NEW = OLD + """(set-info :tell-remind_keep "keep the original cabin when modifying")
+(assert (! (=> (= modify KTrue) _ack) :named remind_keep))
+"""
+
+
+class ConflictJudge:
+    def __init__(self, conflicts):
+        self.conflicts, self.requests = conflicts, []
+
+    async def get_completion_async(self, *, messages, **kwargs):
+        self.requests.append(json.loads(messages[1]["content"]))
+        return json.dumps({"conflicts": self.conflicts})
+
+
+@pytest.mark.asyncio
+async def test_contradictory_co_firing_rules_are_rejected_before_backtest():
+    found = [{"rules": ["remind_rules", "remind_keep"], "reason": "cabin change vs keep"}]
+    judge = ConflictJudge(found)
+    g = gate([trajectory("s", **SUCCESS)], judge=judge)
+    result = await g.validate(plan(CONFLICT_NEW), [], ExperienceSet(URI, []), None)
+    (report,) = result.metadata["update_gate"]
+    assert not result.items and result.metadata.get(REJECTED_KEY)
+    assert report["verdict"] == "reject" and report["conflicts"] == found
+    assert report["candidate_content"] == CONFLICT_NEW
+    assert report["calls"]["conflict_calls"] == 1 and report["calls"]["decide_calls"] == 0
+    (request,) = judge.requests
+    assert [p["rules"] for p in request["pairs"]] == [["remind_rules", "remind_keep"]]
+    assert "cabin change vs keep" in rejection_evidence(report)["summary"]
+
+
+@pytest.mark.asyncio
+async def test_no_conflict_or_unlisted_pair_falls_through_to_backtest():
+    judge = ConflictJudge([{"rules": ["remind_rules", "invented"], "reason": "x"}])
+    g = gate([trajectory("s", **SUCCESS)], judge=judge)
+    report = await g.evaluate(URI, OLD, CONFLICT_NEW)
+    assert "conflicts" not in report and report["calls"]["conflict_calls"] == 1
+    # Co-firing pairs already present and unchanged in d0 are not re-checked.
+    reworded = CONFLICT_NEW.replace(
+        "(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))",
+        "(assert (! (=> (and (= modify KTrue) (not (= rules_checked KTrue))) _ack) :named remind_rules))",
+    )
+    await g.evaluate(URI, CONFLICT_NEW, reworded)
+    assert sum("pairs" in r for r in judge.requests) == 1

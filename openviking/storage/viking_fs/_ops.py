@@ -1992,6 +1992,20 @@ class _OpsMixin:
             auto_pathlock=auto_pathlock,
         )
 
+    async def _publish_local_document(self, uri, content=None, *, expected=None, ctx, lease_ref=None):
+        """Internal CAS publication. No content probes support without creating anything."""
+        await self._ensure_access(uri, ctx, action=AclAction.WRITE)
+        path = self._uri_to_path(uri, ctx=ctx)
+        binding = self._async_agfs
+        if not hasattr(binding._client, '_publish_local_document'):
+            raise RuntimeError('Recoverable publish requires the local native binding')
+        opts = {'ctx': self._pathlock_fs_ctx(ctx, lease_ref)}
+        if content is not None and not lease_ref:
+            raise ValueError('Recoverable publish requires a held lease')
+        await binding.run('_publish_local_document', path,
+                          content.encode() if isinstance(content, str) else content,
+                          expected.encode() if isinstance(expected, str) else expected, **opts)
+
     async def read_file(
         self,
         uri: str,

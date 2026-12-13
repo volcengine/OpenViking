@@ -490,8 +490,13 @@ async def test_fixed_case_merge_never_searches_or_renames_other_experiences():
     provider.search_files = AsyncMock(side_effect=AssertionError("fixed target must not search"))
     assert await provider._resolve_prefetch_file_uris() == [uri]
     provider.search_files.assert_not_called()
-    assert "Never rename" in provider.instruction()
-    assert uri in provider.instruction()
+    instruction = provider.instruction()
+    assert "Never rename" in instruction
+    assert uri in instruction
+    assert "three-way SMT-LIB 2.6 reconciliation" in instruction
+    assert ":choices-<Sort>" in instruction
+    assert "action_feedback" in instruction
+    assert "non-vacuity" in instruction
 
 
 @pytest.mark.asyncio
@@ -602,7 +607,7 @@ async def test_update_from_filtered_patch_keeps_stored_outgoing_and_incoming_rel
         ],
         backlinks=[
             {
-                "from_uri": "viking://user/u/memories/trajectories/source.md",
+                "from_uri": "viking://user/u/memories/events/2026/08/27/source.md",
                 "to_uri": uri,
                 "link_type": "related_to",
                 "weight": 1.0,

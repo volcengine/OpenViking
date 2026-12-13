@@ -1,8 +1,9 @@
 memory_type: experiences
 description: |
-  A reusable guidance DAG distilled from agent execution, stored as a complete Python program.
-  It describes context-grounded information requests, tool-step suggestions and reminders;
-  it is not a complete task plan and does not execute tools itself.
+  A reusable formal guidance specification distilled from agent execution, stored as a complete
+  standalone quantifier-free SMT-LIB 2.6 program. It describes context-grounded state variables,
+  domain enums/axioms, staged information/tool suggestions and reminders; it is not a complete
+  task plan and does not execute tools itself.
 
 directory: "viking://user/{{ user_space }}/memories/experiences"
 filename_template: "{{ experience_name }}.md"
@@ -22,27 +23,28 @@ fields:
   - name: content
     type: string
     description: |
-      There are two Python layers: the final reply is a write-only memory SDK program, while
-      this content field is a string containing one complete, standalone DAG program.
-      DAG source belongs only inside the content string, never at the top level of the reply.
-      Outer SDK string arguments use triple-single quotes. Inside the DAG, every newly written
-      string literal must use double quotes: "..." for single-line text, or """...""" only for
-      genuinely multiline text. Do not use single-quoted or triple-single-quoted DAG literals.
-      Preserve existing source text verbatim; do not change its quotes to match
-      this generation convention.
-      Inside the string, do NOT include Markdown or DAG JSON. The stored source must rebuild
-      the DAG from an empty graph: start with `dag = workflow("...")` and include every node
-      that the final DAG needs. After applying any edits, the stored result must still be a
-      complete valid DAG; preserve unaffected rules, node names, and relationships.
+      There are two layers: the final reply is a write-only Python memory SDK program, while
+      this content field is a string containing one complete, standalone quantifier-free
+      SMT-LIB 2.6 specification. SMT-LIB commands belong only inside the content string or edit
+      snippets, never at the top level of the Python reply.
+      Outer SDK string arguments use triple-single quotes (`'''...'''`). Inside SMT-LIB 2.6,
+      string literals use double quotes (`"..."`) and escape any internal double quote by
+      doubling it (`""`), e.g. `"{""key"": ""value""}"`, which needs no outer Python escaping
+      inside `'''...'''`. Comments in SMT-LIB 2.6 start with `;` to end of line (`#` is invalid).
+      Preserve existing source text verbatim when editing; do not reformat unchanged lines.
+      Inside the string, do NOT include Markdown code fences, prose, DAG JSON, or legacy Python
+      `workflow(...)` code. After applying any edits, the stored result must still be one
+      complete valid SMT-LIB 2.6 specification; preserve unaffected datatypes, grounded state
+      variables, action slot names, and assertions.
       Experience semantics:
       - An Experience is focused conditional guidance, not a full task plan, tool trace,
         transcription of a successful execution path, rubric transcription, or complete SOP.
       - Capture only a non-obvious risk, boundary, exception, calculation scope, ordering hazard,
         or decision distinction that the Session evidence shows the agent needs to correct or verify.
       - Do not reproduce ordinary task steps that the base policy and tool definitions already
-        specify. Do not map every Case requirement or every observed tool call into a node.
-      - A Case Experience may contain multiple independent guidance subgraphs. Keep unrelated
-        concerns separate instead of connecting them into an artificial path.
+        specify. Do not map every Case requirement or every observed tool call into a variable or rule.
+      - A Case Experience may contain multiple independent rules. Keep unrelated concerns separate
+        instead of chaining them into an artificial sequence.
       Evidence and learning rules:
       - External evaluation is authoritative for outcome and requirement compliance.
         Do not reinterpret an evaluated failure as success because the failed trajectory gives
@@ -57,108 +59,109 @@ fields:
       - Ground required behavior in runtime-visible evidence and preserve nearby correct cases.
         Do not invent hidden causes, unsupported policy rules or tool capabilities.
         A successful comparison alone does not authorize overriding an explicit source rule.
-      New Experience DAGs use only these node factories. The Python variable is the stable slot
-      name:
-      - check("one observable condition in the current conversation or tool evidence")
-      - ask("one yes/no question to answer from the user's reply")
-      - call("tool_name", "argument guidance", result="one question about the successful tool result")
-      - all_of(node_a, node_b, ...): a local AND join over distinct node variables, not a question
-      - any_of(node_a, node_b, ...): a local OR join over distinct node variables, not a question
-      - tell("one focused correction or verification reminder to inject into the agent context")
-      Select node types by the evidenced correction, not to include every available type.
-      A simple check -> tell graph is sufficient for a single reminder.
-      Missing user information belongs in ask; an independent necessary tool step belongs in
-      call. Independently, each information node has a result type: boolean by default, or
-      enum with `choices={"label": "meaning", ...}`. This keyword is shared by check, ask and call.
-      For example, `check("Which cabin does the current booking have?", choices={"economy": "Economy cabin", "business": "Business cabin"})`.
-      Boolean values answer the node's question; tool success alone is not True, and user
-      refusal can be a valid False. Missing evidence is unknown (omitted), never False.
-      Do not repeat questions or tool calls already satisfied by current evidence. When stages are needed, represent them as nodes rather than hiding
-      them inside a tell. Keep each tell local; do not pack a multi-step procedure into its text.
-      Use `ask(...)` and `call(...)` only for information or tool steps supported by the Session
-      evidence. The runtime extracts the declared value from user replies or successful tool results;
-      nodes without a value may be returned as suggestions, not executed by the DAG.
-      A call must specify `result=...`: what to determine from its result, not merely whether it ran.
-      Tool names must come from the supplied tool evidence; describe arguments using current
-      context rather than copying concrete entity IDs.
-      Preserve supported `ask(...)` and `call(...)` nodes when updating an Experience; remove
-      obsolete or unsupported steps instead of copying an entire observed workflow.
-      Condition rules:
-      - Each `check(...)` evaluates one atomic Boolean fact or one enum classification, not an instruction.
-        Ground it in the supplied user messages, assistant messages or tool results.
-        Split independently decidable conditions into separate nodes; express their logic with
-        all_of/any_of and if_true/if_false branches, not inside the question text.
-      - Phrase a condition in the plain terms of the situation it detects, so it holds however the
-        user or tool evidence expresses that situation. Do not narrow it to tool-argument or internal
-        vocabulary (record IDs, schema field names, parameter combinations) unless that exact detail
-        is what decides the rule.
-      - Do not join unrelated situations with "or" in one condition; give each its own `check(...)`
-        and combine them with any_of. Listing alternative wordings of one situation is fine.
-      - Trigger the reminder as soon as its situation is recognizable. A trigger describes why
-        the reminder applies, not whether the agent has already completed the work requested by
-        the reminder. Do not make facts such as "all records have been retrieved", "the total has
-        been calculated", or "the write is about to run" predecessors of a reminder that tells
-        the agent to retrieve, calculate, or prepare before writing.
-      - State the applicability boundary explicitly.
-      - Conditions describe evidence that already exists, never future steps that the agent is
-        expected to perform. Unknown evidence leaves the reminder inactive.
-      - Use an enum result for mutually exclusive cases supported by the node's information source.
-        Use separate `check(...)` nodes for independent needs that can coexist; do not force
-        them into a single choice.
-      Reminder rules:
-      - Each `tell(...)` is an instruction shown to the agent when its predecessor conditions are
-        satisfied. It is not a claim that the instruction has already been followed.
-      - Every root-to-leaf path must end in a `tell(...)` reminder. A `tell(...)` may have successors;
-        the runtime continues traversing them without waiting for the advice to be followed.
-        Emitting a reminder does not establish user confirmation or successful tool execution.
-        Express any required evidence as separate `check(...)`, `ask(...)` or `call(...)` nodes.
-      - Each reminder gives one evidence-backed, actionable correction or verification at a
-        concrete decision boundary. State what decision, action or output needs to change and
-        its applicability conditions, exceptions, scope and timing.
-      - Do not expand a restriction on one operation to the whole goal. Remind the agent to
-        check the restriction's scope and other allowed approaches against
-        task requirements and constraints; do not turn one correction into a full task plan.
-      - Keep the correction specific and concise, not just "be careful" or "review the policy".
-        Do not request a full policy recap, lengthy reasoning, or an extra user-facing review report.
-      - Generalize rollout-specific values unless they are invariant parts of the canonical Case.
-        Do not invent rules unsupported by the Session or evaluation evidence.
+      Pure Quantifier-Free SMT-LIB 2.6 specification contract:
+      - Allowed top-level commands ONLY: `set-logic`, `set-option` (optional; only `:produce-models`
+        and `:produce-unsat-cores` with `true`/`false`), `set-info`, `declare-datatypes`,
+        `declare-const`, `define-fun`, `assert`.
+      - Forbidden commands and constructs: `check-sat`, `check-sat-assuming`, `get-model`,
+        `get-value`, `get-unsat-core`, `get-proof`, `echo`, `eval`, `exit`, `reset`, `push`,
+        `pop`, `define-fun-rec`, `define-funs-rec`, `declare-fun`, `declare-sort`, `define-sort`,
+        `forall`, `exists`.
+      - Identifiers and global symbol uniqueness: every user identifier (datatype sort name,
+        enum constructor, non-`_ack` variable, `define-fun` name, and `:named` rule ID, plus
+        per-function `define-fun` parameter names) must match `^[A-Za-z][A-Za-z0-9_]*$` and must
+        never start with `__`. All datatype sorts, enum constructors, variables, `define-fun`
+        function names, and `:named` rule IDs share ONE global symbol namespace (no duplicates).
+        Total `variables + named assertions <= 256`, total size `<= 256 KiB`.
+      - Mandatory applicability header (declared exactly once):
+        `(set-info :applicability "non-empty summary of when this Experience applies")`
+      - Universal advice sink (declare once whenever Mode A rules reference `_ack`; never attach
+        grounding metadata to `_ack`):
+        `(declare-const _ack Bool)`
+      - Auto-induced Case schema (`declare-datatypes`):
+        - Built-in 3-valued boolean sort (declare when any variable uses `Kleene`; never declare
+          `:choices-Kleene`):
+          `(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))`
+          Use `Kleene` for runtime-extracted boolean facts so missing evidence stays `KUnknown`
+          rather than `KFalse`; test known truth with `(= x KTrue)` and known falsity with
+          `(= x KFalse)`.
+        - Domain-specific enum sorts for mutually exclusive cases:
+          `(declare-datatypes ((<SortName> 0)) (((<UnknownVariant>) (<Variant1>) (<Variant2>) ...)))`
+          paired with `(set-info :choices-<SortName> "{""Variant1"": ""meaning 1"", ""Variant2"": ""meaning 2""}")`
+          mapping every constructor EXCEPT the single `<UnknownVariant>` to its clear description.
+      - State variables and mandatory 1:1 grounding:
+        Every non-`_ack` `(declare-const <var> <Sort>)` (`Kleene`, `Bool`, `Int`, or a declared
+        `<SortName>`) MUST have exactly ONE grounding `set-info`:
+        - `(set-info :check-<var> "one atomic observable fact, enum classification, or integer value in conversation/tool evidence")`
+        - `(set-info :ask-<var> "one question to extract from the user's reply")`
+        - `(set-info :call-<var> "{""tool_name"": ""..."", ""param_suggest"": ""..."", ""result_question"": ""...""}")`
+          (`tool_name` and `result_question` are mandatory non-empty strings; describe arguments
+          from context without copying concrete entity IDs)
+        - `(set-info :probe-<var> "<probe_spec>")` (`Bool` or `Kleene` sort ONLY; deterministic
+          zero-LLM runtime state probe where `<probe_spec>` is `pending_tool:<tool_name|*>`,
+          `tool_called:<tool_name>`, or `checkpoint:<user_message|before_action|before_reply>`)
+      - Pure derived helpers and domain axioms (optional):
+        - `(define-fun <fn> ((<p> <Sort>) ...) <RetSort> <body>)` for non-recursive quantifier-free
+          derived predicates or values.
+        - Unnamed `(assert <expr>)` for invariant domain constraints over state variables. Unnamed
+          assertions must NEVER reference `_ack`, and the domain must be satisfiable in Z3.
+      - Named business rules and action bindings (at least one `(assert (! <formula> :named <rule_id>))`):
+        - Mode A (explicit action rule, `slot_name = <rule_id>`):
+          Bind `(set-info :tell-<rule_id> "...")`, `(set-info :ask_action-<rule_id> "...")`, or
+          `(set-info :call_action-<rule_id> "{""tool_name"": ""..."", ""param_suggest"": ""..."", ""result_question"": ""...""}")`
+          to `(assert (! (=> <precondition> _ack) :named <rule_id>))` (or `(assert (! _ack :named <rule_id>))`
+          when unconditional). Express composite preconditions directly with `(and ...)`,
+          `(or ...)`, `(not ...)`, `(= ...)`, `(distinct ...)`, and arithmetic comparisons.
+        - Mode B (staged variable acquisition, `slot_name = <var>`):
+          Gate an `:ask-<var>` or `:call-<var>` variable with `(set-info :resolves-<rule_id> "<var>")`
+          and `(assert (! (=> <precondition> (not (= <var> <UnknownVariant>))) :named <rule_id>))`
+          (using `KUnknown` for `Kleene` or the enum's `<UnknownVariant>`). When `<precondition>`
+          holds and `<var>` is still unknown, the runtime surfaces the ask/call suggestion; once
+          user/tool evidence supplies `<var>`, downstream rules over `<var>` evaluate automatically.
+        - Formal Z3 Non-Vacuity gate: for every `:named` assertion `phi`, `__dom ∧ (_ack = false) ∧ ¬phi`
+          MUST be satisfiable in Z3. Never write contradictory preconditions or dead/unreachable rules.
+      - Failed routes and footprints (the Experience's own map of what was already tried):
+        - `(define-fun <name> () Bool <condition>)` plus `(set-info :refuted-<name> "old instruction")`
+          records an instruction that was tried under `<condition>` and judged not useful. It is
+          never delivered to the agent. When a `:tell-` with not_useful history is rewritten or
+          removed, the system adds this record automatically. You may edit, merge, or delete these
+          records, or revive one as a rule if new evidence shows it was right.
+        - Do not propose an action equivalent to a refuted instruction under overlapping
+          conditions; choose a different action, or narrow the conditions to where the evidence
+          differs. If a route has both useful and not_useful footprints, split its conditions.
+          The compiler rejects a `:tell-` whose text equals a refuted instruction when some state
+          satisfies both the rule's trigger and the refuted condition.
+        - `(set-info :trace-<name> "...")` lines are system-owned footprint summaries (useful /
+          not_useful / unscored counts with evidence) for a rule or refuted record. They are read-only
+          and regenerated on every save; you may omit them.
+      Condition, action, and slot stability rules:
+      - Keep each `:check-<var>` atomic and phrased in plain situational terms rather than internal
+        parameter names unless that exact detail decides the rule. Split independent conditions
+        into separate variables and combine them in SMT formulas with `and`/`or`/`not`, not inside
+        the natural-language check text.
+      - Trigger a reminder as soon as its situation is recognizable, before the failing action.
+        Conditions describe evidence that already exists, never future work the reminder asks the
+        agent to perform. Unknown evidence (`KUnknown` / `<UnknownVariant>`) leaves downstream
+        implications inactive.
+      - Use `:ask-` / `:call-` only for missing user answers or tool steps supported by Session
+        evidence; tool success alone is not `KTrue`. Emitting a `:tell-` reminder does not prove
+        user confirmation or tool execution; model any downstream verification with grounded state
+        variables or `:probe-` variables.
+      - Each `:tell-<rule_id>` gives one concise, evidence-backed correction or verification at a
+        concrete decision boundary, stating scope, exceptions, and timing without expanding one
+        restriction to the whole goal or asking for a policy recap.
+      - Preserve stable `slot_name` identities (`<rule_id>` for Mode A actions, `<var>` for Mode B
+        gated `:ask-`/`:call-` variables) whenever an action's instruction is unchanged so
+        system-owned `action_feedback` history is retained.
       - Never copy concrete user, reservation, payment, flight, order, ticket, account or other
-        entity IDs into a condition or reminder, even if the same ID appears in every Trajectory
-        or in the canonical Case. Refer to the entity by its role in the current request.
-      Relationship methods use node object variables, never IDs:
-      - condition.if_true(target1, target2, ...), condition.if_false(target1, target2, ...) route a boolean result from any information source.
-      - selector.case("label", target1, target2, ...) routes a declared enum value to one or more successors.
-      - selector.default(target1, target2, ...) routes known declared values without a case edge, never unknown information.
-      - all_of, any_of and tell use if_true(target1, target2, ...) for their deterministic continuation: the join was satisfied or this evaluation emitted the reminder. This is not proof that the agent followed the reminder, and no model question is added.
-      - Every branch may fan out; repeated branch calls may add distinct targets. Duplicate targets within the same branch are rejected.
-      - Result type is declared independently of edges; boolean edges cannot be used on enum results.
-      A boolean branch may route to different reminders, and an omitted branch terminates without
-      a reminder. Declare all node variables before relation calls. Every program needs exactly one
-      `dag = workflow(...)` assignment. The compiler generates internal node IDs and reverse
-      dependencies.
-      Inside the stored DAG, only node declarations and these relation calls are allowed.
-      No imports, loops, functions, arbitrary method calls, attribute access, expressions
-      or real tool execution.
-      Graphs must be acyclic and nonempty (a single node is allowed), with at most 256 nodes.
-      Do not connect multiple conditions directly to an ordinary node; use an explicit join.
-      Use `both = all_of(a, b)` then `both.if_true(reminder)` when all inputs are required;
-      use `either = any_of(a, b)` then `either.if_true(reminder)` when any input is sufficient.
-      For `(a OR b) AND confirmed`, use `either = any_of(a, b)`,
-      `ready = all_of(either, confirmed)`, then `ready.if_true(reminder)`.
-      Joins are computed locally from currently reachable, satisfied inputs, without a model call.
-      False, unknown or unreachable inputs do not satisfy a join. Joins are not slots to ask,
-      fill, or emit as advice. Inputs must be distinct existing node variables; joins may be nested.
-      For enum branches, join the selected path nodes, not the selector.
-      Keep independent guidance separate; do not add joins merely to use every node type.
-      Boolean branch slots come from any node connected with `if_true/if_false`; use this form for
-      true/false applicability. A Check is true only when its condition holds. False or unknown
-      must not activate a `.if_true(...)` reminder. TellAgent is the reminder emitted for an active
-      rule; whether the agent later follows it is downstream execution evidence, not another
-      business-process step in this DAG.
-      Memory retrieval and lifecycle operations are outside the business DAG. Never create
-      nodes for `search_exp`, `search_experience` or `read_experience`.
-      Natural-language descriptions must be in {{ language }}; constructor names stay in English.
-      Use the supplied SDK syntax and real bindings for create/update/no-change. DAG source
-      and replacement text belong inside string arguments; never return a bare DAG.
+        entity IDs into grounding metadata, axioms, or reminders, even if the same ID appears in
+        every Trajectory or in the canonical Case. Refer to the entity by its role in the request.
+      - Memory retrieval and control-plane operations belong outside Experience specs. Never
+        reference `ask_for_advice`, `search_advice`, `search_exp`, `search_experience`, or
+        `read_experience` in `:call-`, `:call_action-`, or `:probe-`.
+      Natural-language descriptions must be in {{ language }}; SMT-LIB keywords and reserved sort
+      names (`Kleene`, `KTrue`, `KFalse`, `KUnknown`, `Bool`, `Int`, `_ack`) stay in English.
+      Use the supplied SDK syntax and real bindings for create/update/no-change; never return a
+      bare SMT-LIB program.
 
     merge_op: patch

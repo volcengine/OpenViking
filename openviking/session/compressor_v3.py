@@ -544,6 +544,7 @@ class SessionCompressorV3:
         peer_memory_enabled: bool = True,
         extraction_context: str = "",
         *,
+        recoverable_training: bool = False,
         extract_max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS,
         extract_thinking: bool = False,
         trajectory_experience_thinking: bool | None = None,
@@ -560,9 +561,18 @@ class SessionCompressorV3:
         message_list = list(messages)
         task = _training_case_from_first_message(message_list)
         cases_allowed = allowed_memory_types is None or _CASES_MEMORY_TYPE in allowed_memory_types
+        from openviking.session.memory.recoverable_effect import fingerprint
+        recover = recoverable_training
+        if recover and not (task and archive_uri and agent_evolution_enabled and cases_allowed):
+            raise ValueError("Invalid recoverable training archive")
+        if recover:
+            if ctx is None or set(allowed_memory_types or ()) != {'cases', 'trajectories'} or not archive_uri.startswith(f'viking://user/{ctx.user.user_id}/sessions/'):
+                raise ValueError('Recoverable training requires an owned Case/Trajectory-only archive')
+            await get_viking_fs()._publish_local_document(archive_uri + '/.case-plan-v1.json', ctx=ctx)
         try:
             result = await self._extract_user_memories(
                 messages=_training_conversation_messages(message_list),
+                **({'recoverable_input': fingerprint([m.to_dict() for m in message_list])} if recover else {}),
                 case_rubric_evidence=_case_rubric_model_evidence(
                     task, _training_evaluation_from_messages(message_list)
                 )
@@ -593,6 +603,7 @@ class SessionCompressorV3:
             ):
                 train_result = await self.train_from_extracted_cases(
                     cases=result.cases,
+                    **({"recoverable": True} if recover else {}),
                     task=task,
                     messages=message_list,
                     ctx=ctx,
@@ -636,7 +647,7 @@ class SessionCompressorV3:
                 archive_uri=archive_uri or "",
             )
         except Exception as exc:
-            if strict_extract_errors or isinstance(exc, ConflictError):
+            if recover or strict_extract_errors or isinstance(exc, ConflictError):
                 raise
             tracer.error(
                 "V3 memory extraction failed; returning empty result", e=exc, console=False
@@ -659,6 +670,7 @@ class SessionCompressorV3:
         event_search_tags: Optional[List[str]] = None,
         extraction_context: str = "",
         case_rubric_evidence: list[str] | None = None,
+        recoverable_input: str | None = None,
         *,
         extract_max_iterations: int = DEFAULT_EXTRACT_MAX_ITERATIONS,
         extract_thinking: bool = False,
@@ -731,7 +743,10 @@ class SessionCompressorV3:
             thinking=extract_thinking,
             python_edit_mode=python_edit_mode,
         )
-        operations, _tools_used = await orchestrator.run()
+        if recoverable_input and await viking_fs.exists(archive_uri + '/.case-plan-v1.json', ctx=ctx):
+            operations = ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
+        else:
+            operations, _tools_used = await orchestrator.run()
         if operations is None:
             tracer.info("[v3_patch_merge] No memory operations generated")
             return _V3ExtractionResult()
@@ -764,6 +779,7 @@ class SessionCompressorV3:
                     "peer_memory_enabled": peer_memory_enabled,
                 },
                 metadata={
+                    "recoverable_input": recoverable_input,
                     "source_extraction_id": extraction_id,
                     "session_id": session_id,
                     "archive_uri": archive_uri,
@@ -790,7 +806,7 @@ class SessionCompressorV3:
         contexts = _contexts_from_update_result(result)
         canonical_cases = await _canonical_cases_from_update_result(
             operations=patch_operations,
-            requested_operations=operations,
+            requested_operations=patch_operations if recoverable_input else operations,
             result=result,
             viking_fs=viking_fs,
             ctx=ctx,
@@ -935,6 +951,7 @@ class SessionCompressorV3:
         self,
         *,
         cases: list[Case],
+        recoverable: bool = False,
         task: Case | None = None,
         messages: list[Message],
         ctx: Optional[RequestContext],
@@ -979,6 +996,7 @@ class SessionCompressorV3:
                 request_context=ctx,
                 strict_extract_errors=strict_extract_errors,
                 include_session_skills=False,
+                recoverable=recoverable,
                 source_archive_uri=archive_uri or "",
                 memory_registry=registry,
                 thinking=thinking,
@@ -1181,8 +1199,10 @@ class SessionCompressorV3:
                 # Update gate (on by default): a rejected batch stays claimed and is merged
                 # once more with the next batch of the same baseline, or alone at the end.
                 # A neutral batch is archived as gate_neutral without a retry.
+                # Replay every pending Trajectory that ran this Experience, not just its own
+                # Case: an edit can regress another Case that recalls the same Experience.
                 update_gate = await self._experience_update_gate(
-                    group, ctx=ctx, viking_fs=viking_fs
+                    candidates, ctx=ctx, viking_fs=viking_fs
                 )
 
                 async def archive_by_gate(
@@ -1560,7 +1580,7 @@ class SessionCompressorV3:
     async def _experience_update_gate(
         self, group: list[MemoryFile], *, ctx: RequestContext, viking_fs: Any
     ) -> Any:
-        """The configured update gate for one Case's Trajectories, or None when disabled."""
+        """The configured update gate over pending Trajectories, or None when disabled."""
         config = get_openviking_config()
         gate_config = getattr(getattr(config, "memory", None), "experience_update_gate", None)
         if gate_config is None or not gate_config.enabled:
@@ -1577,11 +1597,9 @@ class SessionCompressorV3:
             raise ValueError("Experience update gate requires a VLM resolver")
         vlm = await self.vlm_resolver.get_vlm(ctx.account_id)
         decider_config = config.agent_evolution.dag_decider or DagDeciderConfig()
-        evaluator = (
-            JevClient(config.jev)
-            if decider_config.provider == "jev" and config.jev is not None
-            else LlmDagDecisionEvaluator(vlm)
-        )
+        use_jev = decider_config.provider == "jev" and config.jev is not None
+        evaluator = JevClient(config.jev) if use_jev else LlmDagDecisionEvaluator(vlm)
+        int_evaluator = LlmDagDecisionEvaluator(vlm) if use_jev else None
         judge = vlm
         if gate_config.judge_model:
             from openviking.models.vlm import VLMFactory
@@ -1602,7 +1620,11 @@ class SessionCompressorV3:
         return ExperienceUpdateGate(
             config=gate_config,
             trajectories=list(group),
-            decider=ExperienceDagDecider(config=decider_config, evaluator=evaluator),
+            decider=ExperienceDagDecider(
+                config=decider_config,
+                evaluator=evaluator,
+                int_evaluator=int_evaluator,
+            ),
             judge=judge,
             load_content=load_content,
         )
@@ -1681,6 +1703,8 @@ class SessionCompressorV3:
                     archive_uri=f"trajectory-batch:{batch_id}",
                     experience_session_map={target_uri: source_session_uris},
                 )
+            if update_gate is not None and visible_uris:
+                update_gate.credit(plan.metadata.get(UPDATE_GATE_REPORT_KEY) or [])
             completed = []
             for signal in batch_signals:
                 updated = await self._write_trajectory_update_state(
@@ -1764,25 +1788,7 @@ class SessionCompressorV3:
         selected_cases = dict.fromkeys(str(name) for name in case_names or [] if name)
         case_directories: dict[str, str] = {}
 
-        async def read_trajectory(uri: str) -> MemoryFile:
-            if not uri.startswith(root + "/") or not uri.endswith(".md"):
-                raise ValueError(f"Trajectory URI is outside the current user's root: {uri}")
-            # A listed inbox record may have been archived by another worker.
-            # Resolve its exact destination, never scan archive history.
-            try:
-                raw = await viking_fs.read_file(uri, ctx=ctx)
-            except Exception as exc:
-                if not is_storage_not_found(exc):
-                    raise
-                final_uri = trajectory_archive_uri(uri)
-                if final_uri == uri:
-                    raise
-                uri = final_uri
-                raw = await viking_fs.read_file(uri, ctx=ctx)
-            memory = MemoryFileUtils.read(raw, uri=uri)
-            if memory.memory_type != "trajectories":
-                raise ValueError(f"Not a Trajectory memory: {uri}")
-            return memory
+        from openviking.session.train.components.trajectory_lifecycle import read_training_trajectory
 
         trajectory_schema = registry.get(_TRAJECTORIES_MEMORY_TYPE)
 
@@ -1828,7 +1834,7 @@ class SessionCompressorV3:
 
         memories = []
         for uri in dict.fromkeys(uris):
-            memory = await read_trajectory(uri)
+            memory = await read_training_trajectory(viking_fs, uri, ctx)
             uri = memory.uri
             case_name = str(memory.extra_fields.get("case_name") or "")
             if not case_name or not memory.uri.startswith(case_directory(case_name) + "/"):
@@ -1935,10 +1941,8 @@ class SessionCompressorV3:
             uri = memory.uri
             if not await viking_fs.exists(uri, ctx=ctx):
                 uri = trajectory_archive_uri(uri)
-            latest = MemoryFileUtils.read(
-                await viking_fs.read_file(uri, ctx=ctx),
-                uri=uri,
-            )
+            latest_raw = await viking_fs.read_file(uri, ctx=ctx)
+            latest = MemoryFileUtils.read(latest_raw, uri=uri)
             previous = _trajectory_update_state(latest)
             # A later chunk failure must not undo a completed chunk's terminal state.
             if (
@@ -1987,12 +1991,10 @@ class SessionCompressorV3:
                 ),
                 "error": str(error or "")[:2_000] or None,
             }
-            await viking_fs.write_file(
-                latest.uri,
-                MemoryFileUtils.write(latest),
-                ctx=ctx,
-                lease_ref=lock,
-            )
+            if latest.extra_fields.get("_observation_source"):
+                await viking_fs._publish_local_document(latest.uri, MemoryFileUtils.write(latest), expected=latest_raw, ctx=ctx, lease_ref=lock)
+            else:
+                await viking_fs.write_file(latest.uri, MemoryFileUtils.write(latest),ctx=ctx,lease_ref=lock)
             return latest
         finally:
             await viking_fs._async_agfs.pathlock_release(lock)

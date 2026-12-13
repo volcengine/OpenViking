@@ -4,9 +4,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import Any
 
+from openviking.models.jev import JevClient
 from openviking.models.vlm.llm import parse_json_from_response
 from openviking.session.memory.experience.dag import (
     AllOfNode,
@@ -17,8 +19,12 @@ from openviking.session.memory.experience.dag import (
     DagInstance,
     EnumValueSchema,
     GeneralNode,
+    IntValueSchema,
+    StateProbe,
     TellAgent,
+    evaluate_state_probe,
 )
+from openviking.session.memory.experience.smt import relevant_unassigned_variables
 from openviking.session.memory.experience.state import serialize_state
 from openviking.telemetry import tracer
 from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
@@ -66,6 +72,10 @@ _VALUE_TYPE_RULES = {
         "Use one declared label with its stated meaning. Never invent labels or turn missing "
         "evidence into a default choice."
     ),
+    "int": (
+        "Extract the exact integer quantity established by the evidence. Never round floats, "
+        "guess, or turn missing evidence into zero."
+    ),
 }
 # Typed questions carry only their applicable source/type rules. Direct slot filling
 # sees all node kinds, so compose its guide from the same rule definitions once.
@@ -84,6 +94,7 @@ _LLM_DECISION_PROMPT = """Answer the supplied questions using each question's in
 Return only one JSON object: {"answers": {"question_id": answer}}.
 For `noul`: {"type": "noul", "noul": <number from 0 to 1>}.
 For `choice`: {"type": "choice", "choice": "<one listed choice>", "confidence": <number from 0 to 1>}.
+For `int`: {"type": "int", "value": <integer>}.
 For `score`: {"type": "score", "score": <number from 0 to len(criteria)-1>}.
 Omit questions whose value remains unknown.
 Do not call tools or add prose outside the JSON object.
@@ -155,6 +166,7 @@ class LlmDagDecisionEvaluator:
 class ExperienceDagDecider:
     config: DagDeciderConfig
     evaluator: Any
+    int_evaluator: Any = None
 
     @tracer("experience.dag.decide", ignore_args=True, ignore_result=True)
     async def decide(
@@ -163,7 +175,8 @@ class ExperienceDagDecider:
         *,
         state: Any,
         select_limit: int | None = None,
-    ) -> dict[str, dict[str, bool | str]]:
+        known_values_by_uri: dict[str, dict[str, bool | int | str]] | None = None,
+    ) -> dict[str, dict[str, bool | int | str]]:
         """Evaluate nodes, optionally selecting relevant Experiences in the same batch.
 
         Explicit targets and training replay need node decisions only.
@@ -172,7 +185,17 @@ class ExperienceDagDecider:
         """
         if select_limit is not None and select_limit < 1:
             raise ValueError("select_limit must be positive")
-        questions, targets = _build_questions(instances)
+        probe_values_by_uri: dict[str, dict[str, bool]] = {}
+        for instance in instances:
+            probes = _evaluate_probes(instance, state)
+            if probes:
+                probe_values_by_uri[instance.experience_uri] = probes
+
+        questions, targets = _build_questions(
+            instances,
+            probe_values_by_uri=probe_values_by_uri,
+            known_values_by_uri=known_values_by_uri,
+        )
         relevance_targets = {}
         if select_limit is not None:
             for index, instance in enumerate(instances):
@@ -180,7 +203,7 @@ class ExperienceDagDecider:
                 questions[question_id] = _relevance_question(instance)
                 relevance_targets[question_id] = instance.experience_uri
         if not questions:
-            return {}
+            return {uri: dict(probes) for uri, probes in probe_values_by_uri.items()}
 
         pending_rule = ""
         if (
@@ -220,12 +243,34 @@ class ExperienceDagDecider:
                         for key, description in question["criteria"].items()
                     }
 
-        answers = await self.evaluator.evaluate(
-            state=state,
-            questions=questions,
+        int_questions = (
+            {qid: q for qid, q in questions.items() if q["type"] == "int"}
+            if isinstance(self.evaluator, JevClient)
+            else {}
         )
+        if int_questions:
+            if self.int_evaluator is None:
+                raise RuntimeError(
+                    "Int DAG questions require an int_evaluator when the primary evaluator is JevClient"
+                )
+            other_questions = {qid: q for qid, q in questions.items() if q["type"] != "int"}
+            if other_questions:
+                other_answers, int_answers = await asyncio.gather(
+                    self.evaluator.evaluate(state=state, questions=other_questions),
+                    self.int_evaluator.evaluate(state=state, questions=int_questions),
+                )
+                answers = {**other_answers, **int_answers}
+            else:
+                answers = await self.int_evaluator.evaluate(state=state, questions=int_questions)
+        else:
+            answers = await self.evaluator.evaluate(
+                state=state,
+                questions=questions,
+            )
 
-        values: dict[str, dict[str, bool | str]] = {}
+        values: dict[str, dict[str, bool | int | str]] = {
+            uri: dict(probes) for uri, probes in probe_values_by_uri.items()
+        }
         for question_id, target in targets.items():
             answer = answers.get(question_id)
             if not isinstance(answer, dict) or answer.get("type") != target.question_type:
@@ -268,6 +313,14 @@ class ExperienceDagDecider:
         return {uri: values.get(uri, {}) for uri in selected}
 
 
+def _evaluate_probes(instance: DagInstance, state: Any) -> dict[str, bool]:
+    probes: dict[str, bool] = {}
+    for _, node in sorted(instance.dag.nodes.items()):
+        if isinstance(node, GeneralNode) and isinstance(node.slot_provider, StateProbe):
+            probes[node.slot_name] = evaluate_state_probe(node.slot_provider.probe, state)
+    return probes
+
+
 def _relevance_question(instance: DagInstance) -> dict[str, Any]:
     candidate = {
         "workflow": instance.dag.applicability,
@@ -295,16 +348,29 @@ def _relevance_question(instance: DagInstance) -> dict[str, Any]:
 
 def _build_questions(
     instances: list[DagInstance],
+    *,
+    probe_values_by_uri: dict[str, dict[str, bool]] | None = None,
+    known_values_by_uri: dict[str, dict[str, bool | int | str]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, _QuestionTarget]]:
     questions: dict[str, dict[str, Any]] = {}
     targets: dict[str, _QuestionTarget] = {}
     index = 0
     for instance in instances:
+        relevant_slots: set[str] | None = None
+        if instance.dag.smt_source.strip():
+            known_for_pruning: dict[str, bool | int | str] = {}
+            if known_values_by_uri and instance.experience_uri in known_values_by_uri:
+                known_for_pruning.update(known_values_by_uri[instance.experience_uri])
+            if probe_values_by_uri and instance.experience_uri in probe_values_by_uri:
+                known_for_pruning.update(probe_values_by_uri[instance.experience_uri])
+            relevant_slots = relevant_unassigned_variables(instance.dag, known_for_pruning)
         for _, node in sorted(instance.dag.nodes.items()):
             if isinstance(node, (AllOfNode, AnyOfNode)) or isinstance(
-                node.slot_provider, TellAgent
+                node.slot_provider, (TellAgent, StateProbe)
             ):
-                # Logic is computed locally; advice is not a delivery/completion question.
+                # Logic and state probes are computed locally; advice is not a question.
+                continue
+            if relevant_slots is not None and node.slot_name not in relevant_slots:
                 continue
             question_id = f"slot_{index}"
             index += 1
@@ -338,6 +404,22 @@ def _question_for_node(
                 question_type="choice",
                 source_type=node.slot_provider.type,
                 choices=valid_choices,
+            ),
+        )
+    if isinstance(node.value_schema, IntValueSchema):
+        return (
+            {
+                "type": "int",
+                "instructions": instructions,
+                "criteria": {
+                    "value": "Exact integer value established by the evidence; omit if unknown."
+                },
+            },
+            _QuestionTarget(
+                experience_uri=instance.experience_uri,
+                slot_name=node.slot_name,
+                question_type="int",
+                source_type=node.slot_provider.type,
             ),
         )
 
@@ -393,7 +475,11 @@ def _answer_value(
     answer: dict[str, Any],
     target: _QuestionTarget,
     config: DagDeciderConfig,
-) -> bool | str | None:
+) -> bool | int | str | None:
+    if target.question_type == "int":
+        val = answer.get("value")
+        return val if type(val) is int else None
+
     if target.question_type == "noul":
         score = _unit_score(answer.get("noul"))
         if score is None:

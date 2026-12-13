@@ -28,7 +28,12 @@ class AttrDict(dict):
     __getattr__ = dict.get
 
 
-_EXPERIENCE_PROGRAM = 'dag = workflow("report")\ndone = tell("Report the result")'
+_EXPERIENCE_PROGRAM = (
+    '(set-info :applicability "report")\n'
+    "(declare-const _ack Bool)\n"
+    '(set-info :tell-done "Report the result")\n'
+    "(assert (! _ack :named done))"
+)
 
 
 class TestResolveOperations:
@@ -65,7 +70,7 @@ class TestResolveOperations:
         profile = MemoryFile(uri=profile_uri, memory_type="profile", content="profile")
         event_uri = "viking://user/alice/memories/events/2026/08/27/demo.md"
 
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {profile_uri: profile}
         isolation_handler = Mock()
@@ -97,7 +102,7 @@ class TestResolveOperations:
         schema = self._event_schema()
         page_id_map = PageIdMap()
         event_uri = "viking://user/alice/memories/events/2026/08/27/demo.md"
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {}
         isolation_handler = Mock()
@@ -134,7 +139,7 @@ class TestResolveOperations:
         profile = MemoryFile(uri=profile_uri, memory_type="profile", content="profile")
         page_id_map = PageIdMap()
         assert page_id_map.get_page_id(profile_uri) == 1
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         profile_schema = MemoryTypeSchema(
             memory_type="profile",
             directory="viking://user/{{ user_space }}/memories",
@@ -179,7 +184,7 @@ class TestResolveOperations:
         clip_uri = (
             "viking://user/alice/memories/ss/projects/proj_1/plots/plot_1/clips/clip_1/clip.md"
         )
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.read_file_contents = {
             project_uri: MemoryFile(uri=project_uri, memory_type="ss_project"),
             plot_uri: MemoryFile(uri=plot_uri, memory_type="ss_plot"),
@@ -218,7 +223,7 @@ class TestResolveOperations:
         assert page_id_map.get_page_id(profile_uri) == 1
         assert page_id_map.get_page_id(old_entity_uri) == 2
 
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [entity_schema, experience_schema]
         context_provider.read_file_contents = {
             profile_uri: MemoryFile(uri=profile_uri, memory_type="profile", content="profile"),
@@ -284,7 +289,7 @@ class TestResolveOperations:
         )
         page_id_map = PageIdMap()
         assert page_id_map.get_page_id(profile_uri) == 1
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {profile_uri: dirty_profile}
         isolation_handler = Mock()
@@ -323,7 +328,7 @@ class TestResolveOperations:
         profile = MemoryFile(uri=profile_uri, content="profile")
         page_id_map = PageIdMap()
         assert page_id_map.get_page_id(profile_uri) == 1
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {profile_uri: profile}
         isolation_handler = Mock()
@@ -355,7 +360,7 @@ class TestResolveOperations:
             fields=[],
         )
         trajectory_uri = "viking://user/alice/memories/trajectories/demo.md"
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {}
         isolation_handler = Mock()
@@ -399,7 +404,7 @@ class TestResolveOperations:
             "profile": "viking://user/alice/memories/profile.md",
             "entities": "viking://user/alice/memories/entities/target.md",
         }
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [
             event_schema,
             profile_schema,
@@ -457,7 +462,7 @@ class TestResolveOperations:
             filename_template="{{ name }}.md",
             fields=[],
         )
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [profile_schema, entity_schema]
         context_provider.read_file_contents = {}
         isolation_handler = Mock()
@@ -511,7 +516,7 @@ class TestResolveOperations:
         deleted_file = MemoryFile(uri=deleted_uri, memory_type="entities", content="deleted")
         page_id_map = PageIdMap()
         assert page_id_map.get_page_id(deleted_uri) == 1
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [profile_schema, entity_schema]
         context_provider.read_file_contents = {deleted_uri: deleted_file}
         isolation_handler = Mock()
@@ -566,7 +571,7 @@ class TestResolveOperations:
             extra_fields={"name": "Melanie", "owner": "Alice", "count": 2},
         )
 
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider._get_registry.return_value = Mock(get=Mock(return_value=schema))
         context_provider.read_file_contents = {existing_uri: old_file}
@@ -620,7 +625,7 @@ class TestResolveOperations:
             extra_fields={"name": "Melanie", "owner": "Alice", "count": 2},
         )
 
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.read_file_contents = {existing_uri: old_file}
 
@@ -648,7 +653,7 @@ class TestResolveOperations:
         assert operation.memory_fields["count"] == 3
 
     def test_unresolved_page_ids_are_ignored(self):
-        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock())
+        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock(prepare_operation_fields=None, validate_resolved_operations=None))
         loop._extract_context = Mock()
         loop._extract_context.page_id_map = Mock()
         loop._extract_context.page_id_map._id_to_uri = {
@@ -696,7 +701,7 @@ class TestResolveLinksMultiUri:
         assert normalized == []
 
     def test_shared_page_id_pairs_matching_user_uris_only(self):
-        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock())
+        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock(prepare_operation_fields=None, validate_resolved_operations=None))
         loop._extract_context = Mock()
         loop._extract_context.page_id_map = Mock()
         loop._extract_context.page_id_map._id_to_uri = {}
@@ -739,7 +744,7 @@ class TestResolveLinksMultiUri:
         }
 
     def test_shared_page_id_self_link_is_ignored(self):
-        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock())
+        loop = ExtractLoop(vlm=Mock(model="test-model"), viking_fs=Mock(), context_provider=Mock(prepare_operation_fields=None, validate_resolved_operations=None))
         loop._extract_context = Mock()
         loop._extract_context.page_id_map = Mock()
         loop._extract_context.page_id_map._id_to_uri = {}
@@ -767,7 +772,7 @@ class TestResolutionRepair:
         return ExtractLoop(
             vlm=Mock(model="test-model"),
             viking_fs=Mock(),
-            context_provider=Mock(),
+            context_provider=Mock(prepare_operation_fields=None, validate_resolved_operations=None),
             isolation_handler=Mock(),
             ctx=ctx,
         )
@@ -879,7 +884,7 @@ class TestResolutionRepair:
         )
         event_uri = "viking://user/alice/memories/events/2026/08/27/demo.md"
         profile_uri = "viking://user/alice/memories/profile.md"
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [schema, profile_schema]
         context_provider.get_output_language.return_value = "zh-CN"
         context_provider.get_tools.return_value = []
@@ -1135,7 +1140,7 @@ class TestResolutionRepair:
             fields=[],
         )
         profile_uri = "viking://user/alice/memories/profile.md"
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [event_schema, profile_schema]
         context_provider.get_output_language.return_value = "zh-CN"
         context_provider.get_tools.return_value = []
@@ -1213,9 +1218,9 @@ class TestResolutionRepair:
 class TestPageIdInstruction:
     @pytest.mark.asyncio
     async def test_run_always_includes_page_id_rules_when_links_disabled(self):
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [
-            SimpleNamespace(memory_type="experiences")
+            MemoryTypeSchema(memory_type="experiences", fields=[])
         ]
         context_provider.get_output_language.return_value = "zh-CN"
         context_provider.get_tools.return_value = []
@@ -1275,14 +1280,10 @@ class TestPageIdInstruction:
         assert "## Read Format Rules" in system_content
         assert 'Every memory item you create or edit MUST include "page_id".' in system_content
         assert (
-            "The read tool accepts `uri`, optional `offset` (0-indexed), and optional `limit`."
+            "Memory read functions accept optional `offset` (0-indexed) and `limit` arguments."
             in system_content
         )
-        assert "each visible line is prefixed with `line_number<TAB>`" in system_content
-        assert (
-            "Never include the line-number prefix itself in `search`, `replace`, or `delete`."
-            in system_content
-        )
+        assert "SDK object fields are shown as plain text." in system_content
         assert "For existing items, use the page_id shown in read/search results." in system_content
         assert "For new items, assign a unique page_id >= 100." in system_content
         assert "When editing an existing item, reuse its existing page_id." in system_content
@@ -1290,9 +1291,9 @@ class TestPageIdInstruction:
 
     @pytest.mark.asyncio
     async def test_run_includes_link_page_id_rule_when_links_enabled(self):
-        context_provider = Mock()
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
         context_provider.get_memory_schemas.return_value = [
-            SimpleNamespace(memory_type="experiences")
+            MemoryTypeSchema(memory_type="experiences", fields=[])
         ]
         context_provider.get_output_language.return_value = "zh-CN"
         context_provider.get_tools.return_value = []
@@ -1353,7 +1354,7 @@ class TestPageIdInstruction:
         assert "## Read Format Rules" in system_content
         assert "## Link Rules" in system_content
         assert "Link fields `f` and `t` must reference these page_id values." in system_content
-        assert "each visible line is prefixed with `line_number<TAB>`" in system_content
+        assert "SDK object fields are shown as plain text." in system_content
         assert "Only create links when the relationship is meaningful" in system_content
 
 
@@ -1366,8 +1367,8 @@ class TestFinalOperationsHydration:
             memory_type="experiences",
         )
 
-        context_provider = Mock()
-        schema = SimpleNamespace(memory_type="experiences", fields=[])
+        context_provider = Mock(prepare_operation_fields=None, validate_resolved_operations=None)
+        schema = MemoryTypeSchema(memory_type="experiences", fields=[])
         context_provider.get_memory_schemas.return_value = [schema]
         context_provider.get_output_language.return_value = "zh-CN"
         context_provider.get_tools.return_value = []
@@ -1441,7 +1442,7 @@ class TestExtractionMaxOutputTokens:
         loop = ExtractLoop(
             vlm=Mock(model="test-model", max_tokens=vlm_max_tokens),
             viking_fs=Mock(),
-            context_provider=Mock(),
+            context_provider=Mock(prepare_operation_fields=None, validate_resolved_operations=None),
             isolation_handler=Mock(),
             max_output_tokens=per_loop,
         )

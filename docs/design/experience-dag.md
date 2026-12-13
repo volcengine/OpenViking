@@ -1,9 +1,11 @@
 # DAG experience memory
 
 Experience templates stay at `viking://user/{user}/memories/experiences/{name}.md`.
-The `content` field contains the complete DAG construction source. Python is never executed
-with `exec` or `eval`; a restricted interpreter validates and builds the runtime DAG.
-Existing text experiences are not converted or accepted as DAG templates.
+The `content` field stores one complete, standalone quantifier-free **SMT-LIB 2.6** formal
+specification (`openviking/session/memory/experience/smt.py`). No Python `exec`/`eval` or legacy
+imperative `dag = workflow(...)` DSL is accepted; a restricted S-expression parser and Z3 solver
+validate syntax, sorts, 1:1 variable groundings, domain consistency, and per-rule non-vacuity.
+Existing text or legacy Python-DSL experiences are not automatically converted or accepted.
 
 ## Case means a business domain
 
@@ -381,22 +383,37 @@ communication refusals are not projected as user replies. This changes newly pro
 it does not rewrite existing archives, Trajectories or cached rollouts.
 
 
-Updates read the old source and may apply local patches or a full replacement. The
-resulting complete program begins with `dag = workflow(...)`, declares observable trigger conditions with `check(...)`
-and reminder leaves with `tell(...)`, and adds relationships through object references. New
-Experience programs do not encode the agent's complete action path. Node variable names stay stable
-for unchanged behavior. The compiler generates internal IDs.
+Updates read the old source and may apply local patches or a full replacement. The resulting
+complete specification is a standalone quantifier-free SMT-LIB 2.6 program:
+- Allowed top-level commands ONLY: `set-logic`, `set-option`, `set-info`, `declare-datatypes`,
+  `declare-const`, `define-fun`, and `assert`. Interactive/query commands (`check-sat`,
+  `get-model`, `eval`, `echo`, `exit`, `push`, `pop`, etc.), quantifiers (`forall`, `exists`),
+  recursive functions (`define-fun-rec`), uninterpreted functions (`declare-fun`), and user
+  identifiers starting with `__` are rejected. Comments start with `;`.
+- Programs and serialized IRs are limited to 256 KiB, 20,000 tokens, nesting depth 64, and at
+  most 256 combined state variables and `:named` assertions (`MAX_NODES = 256`). Datatype names,
+  enum constructors, state variables, `define-fun` names, and `:named` rule IDs share one global
+  symbol namespace (`^[A-Za-z][A-Za-z0-9_]*$`, plus reserved `_ack`).
+- Every specification declares `(set-info :applicability "...")` exactly once, optional
+  `(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))` for 3-valued boolean facts,
+  optional auto-induced Case enums paired with `:choices-<Sort>` JSON dictionaries (leaving
+  exactly one unknown constructor outside `:choices-<Sort>`), and `(declare-const _ack Bool)` as
+  the universal advice sink.
+- Every non-`_ack` `(declare-const <var> <Sort>)` (`Kleene`, `Bool`, `Int`, or declared enum)
+  requires mandatory 1:1 grounding via `:check-<var>`, `:ask-<var>`, `:call-<var>`, or
+  deterministic zero-LLM `:probe-<var>` (`Bool`/`Kleene` only).
+- Unnamed `(assert <expr>)` clauses state domain axioms over state variables without referencing
+  `_ack`. Business rules use `(assert (! <formula> :named <rule_id>))` bound either in Mode A
+  (`:tell-<rule_id>`, `:ask_action-<rule_id>`, `:call_action-<rule_id>`, with `slot_name = <rule_id>`)
+  or Mode B (`:resolves-<rule_id> "<var>"` or `(not (= <var> <UnknownVariant>))`, gating an
+  `:ask-`/`:call-` variable with `slot_name = <var>`).
 
-The interpreter permits literals, lists, dictionaries, variable assignments and the listed
-constructors/methods. Imports, loops, arbitrary calls, attribute reads and computation are
-rejected. Programs and serialized graphs are limited to 256 KiB; graphs have at most 256 nodes.
-
-Validation runs after the complete program. The final graph must be nonempty, acyclic, have distinct slot names and positive
-IDs, and have matching branch targets/predecessors. Single-node templates are valid.
-Invalid extraction output gets one repair attempt. The optimizer uses the same construction
-and validation path. Storage validates again before accepting replacements or related deletes.
-The source body bypasses Markdown content templates and linkification; relations remain in
-`MEMORY_FIELDS` metadata.
+Compile-time validation runs on the complete materialized specification in Z3 (`timeout = 2000ms`):
+`__dom ∧ _ack` must be `sat` (Domain Consistency), and for every `:named` assertion `phi`,
+`__dom ∧ (_ack = false) ∧ ¬phi` must be `sat` (Per-Rule Non-Vacuity, rejecting dead or tautological
+rules). Invalid extraction output gets one repair attempt with concrete compiler/Z3 diagnostics.
+The optimizer and storage writer reuse the same validation gate. The source body bypasses Markdown
+content templates and linkification; relations remain in `MEMORY_FIELDS` metadata.
 
 ### JSON-string fields in the Python SDK
 
@@ -459,27 +476,28 @@ DAG still passes the type-owned content gate. Preview and locked persistence sha
 If the field changed after it was read, anchors must still match exactly to protect concurrent
 changes. Separate resolved operations retain the store's existing staged-view semantics.
 The generic SDK contract owns the local-edit example and method selection rule. Experience
-examples show a simple check/tell graph in a compact create call and a complete
-staged information-source graph with declared enum choices as read-only field content, not an
-overwrite template. No-op is a one-line instruction. Generated SDK text arguments use outer `'''...'''` strings; embedded DAG text
-literals use `"""..."""`, which need no outer-layer quote escaping. Plain strings are the default; use
-`f'''...'''` only for interpolation and escape literal braces. Escape literal outer delimiters,
-trailing quotes that would join the closing delimiter, and backslashes that must survive decoding.
-This is a generation convention, not a parser restriction: other valid quote styles remain accepted.
-Do not reformat saved content or copied search/drop anchors to enforce it. The shared generation
-and repair prompts demonstrate the same convention. Experience synthesis and fixed-target merge
-omit only the cross-memory link example, not link rules, parser support, or validation; other
-extraction contexts keep that example.
+examples show a simple Kleene `:check-` / `:tell-` specification in a compact create call and a
+complete staged Mode B + Mode A specification with a custom enum sort and `:choices-<Sort>` as
+read-only field content, not an overwrite template. No-op is a one-line instruction. Generated SDK
+text arguments use outer `'''...'''` strings; embedded SMT-LIB 2.6 string literals use `"..."` and
+double internal quotes as `""` (e.g. `"{""key"": ""value""}"`), requiring no outer-layer Python
+quote escaping. Plain strings are the default; use `f'''...'''` only for interpolation and escape
+literal braces. Do not reformat saved content or copied search/drop anchors to enforce formatting.
+The shared generation and repair prompts demonstrate the same convention. Experience synthesis and
+fixed-target merge omit only the cross-memory link example, not link rules, parser support, or
+validation; other extraction contexts keep that example.
 SDK editing and binding rules are defined by the output protocol, with fixed-target details in
-the Experience provider. The schema owns node selection, entity-ID generalization, preservation
-of unaffected graph structure, ordinary AND semantics, and explicit `all_of`/`any_of` joins. The provider owns trajectory evidence scope
-and attribution, rather than repeating those schema rules.
+the Experience provider and three-way SMT-LIB reconciliation guidance in `PatchMergeContextProvider`.
+The schema owns SMT-LIB 2.6 syntax, auto-induced Case enums, 1:1 variable grounding, Mode A/B
+action bindings, entity-ID generalization, and preservation of unaffected variables and slot names.
+The provider owns trajectory evidence scope and attribution, rather than repeating schema rules.
 
 The common path is **schema field merge → type-owned content gate → persistence**.
 `session/memory/validation/content.py` registers type-owned validators; the Experience
-implementation in `session/memory/experience/compiler.py` validates and canonicalizes full source.
-ExtractLoop and MemoryUpdater dispatch the gate without knowing DAG syntax or special-casing Experiences.
-This deterministic validity gate is mandatory and does not call a model.
+implementation in `session/memory/experience/smt.py` (re-exported via `compiler.py`) validates and
+normalizes full SMT-LIB 2.6 source. ExtractLoop and MemoryUpdater dispatch the gate without knowing
+SMT syntax or special-casing Experiences. This deterministic formal gate is mandatory and does not
+call a model.
 
 Create-only collision checks live in `session/memory/validation/create.py`. These mandatory
 checks are shared by extraction and persistence and are repeated under the write-set lease.
@@ -652,28 +670,24 @@ The caller supplies an explicit `query` for retrieval and the current session me
 `state` for DAG decisions. Jev receives this state directly alongside the generated `questions`. The server does not derive the query from conversation history. The server never
 executes the business tools described by `CallTool`.
 
-Memory retrieval is control-plane behavior and is never represented as a DAG node. In
-particular, `call("search_advice")`, `call("search_exp")`, `call("search_experience")`, and
-`call("read_experience")` are rejected by the compiler.
+Memory retrieval is control-plane behavior and is never represented as an Experience variable or
+action. In particular, `ask_for_advice`, `search_advice`, `search_exp`, `search_experience`, and
+`read_experience` are rejected in `:call-` and `:call_action-` metadata by the compiler.
 
 ### Advice applicability and presentation
 
 Each `instructions` entry returned by Experience search carries structured `conditions` for
-its reached predecessor path. Each entry has `description`, `operator` (`is_true`, `is_false`, or `equals`),
-and `values` for enum labels. Entries form one sufficient activation path: ordinary AND joins
-include all required inputs, while `any_of` includes one actually satisfied input path, not every
-alternative. Logical joins themselves are not model judgments or evidence facts. A condition's
-original predicate text, including any internal AND/OR, is retained.
-False branches negate the whole predicate; enum conditions retain the selected label and include
-its declared meaning in the description. An explicit default branch reports the actual declared
-value that selected it, not an unknown or missing answer.
-
-Only ancestors of the reached advice are included, with shared ancestors listed once.
-Unrelated/inactive branches are not included. Prior Tell nodes are traversed for ancestry but
-never rendered as a condition that another reminder was delivered. Information/tool prerequisites
-describe their actual boolean or enum values, not merely whether an answer or successful tool call exists. A root advice has no additional conditions.
-This description is derived deterministically from the existing DAG evaluation, with no new
-model call and no claim that the applicability text is independently verified ground truth.
+its minimal sufficient causal trigger core (`smt_trigger_conditions`). Each entry has
+`description`, `operator` (`is_true`, `is_false`, or `equals`), and `values` for enum or integer
+literals. Given the current assignment of state variables, Z3 verifies which triggered `:named`
+assertion emitted the advice and extracts a deterministic 1-minimal subset of assigned state
+variables whose values suffice (under `__dom` and `_ack = false`) to force the rule: conjunctive
+preconditions retain all required facts, while disjunctive (`or`) preconditions retain one
+actually satisfied witness rather than every alternative. Unrelated or unassigned variables are
+excluded. Unconditional root assertions (`(assert (! _ack :named r))`) produce an empty conditions
+list. Enum conditions include the selected constructor and its declared `:choices-<Sort>` meaning;
+integer conditions report the matched integer value. This causal core is derived deterministically
+by Z3 with no extra model call.
 
 The server API remains structured JSON. The Tau2 client's model-facing message is Markdown:
 
@@ -748,9 +762,7 @@ When a rollout is committed, the opening CaseSpec contains only static concrete-
 The final OutcomeEvaluation control message carries two sibling fields: `evaluation` and
 `experience_execution`. The latter is the final runtime snapshot keyed by Experience URI:
 current evaluation state, slot values, evaluated/current nodes, actions,
-completed condition nodes, action outcomes, and client-recorded `delivered_advice`. Server
-node state is not a delivery receipt; `delivered_advice` identifies actual context insertions. Node arrays use stable `slot_name` values, which are the Python variable
-names. These observations are passed directly to the reflection stage. They are not independently
+completed condition nodes, action outcomes, and client-recorded `delivered_advice`. Server node state is not a delivery receipt; `delivered_advice` identifies actual context insertions. Node arrays use stable `slot_name` values (`:named` rule IDs for Mode A actions and gated variable names for Mode B actions). These observations are passed directly to the reflection stage. They are not independently
 verified business outcomes; `evaluation` remains the authoritative external result. Missing
 evaluation is represented as unknown, never converted into a passing result.
 
@@ -877,77 +889,42 @@ strict/lenient commit error policy; no rejected quality-replay candidates are ad
 
 ## Semantics and state
 
-- Boolean sources may fan out with `source.if_true(a, b)` or `source.if_false(a, b)`.
-  Enum branches likewise support multiple targets via `case(label, a, b)` or `default(a, b)`.
-  Internal true/false/default branch targets and enum branch-map values are uniformly lists.
-  Multiple predecessor edges to an ordinary node still form an AND join and remain accepted
-  by the compiler/runtime. Generation instructions prohibit this implicit form and require
-  explicit joins instead; this is a prompt rule, not a new validation error.
-- `both = all_of(a, b)` creates a native `AllOfNode` requiring all incoming paths;
-  `either = any_of(a, b)` creates a native `AnyOfNode` requiring any incoming path.
-  Both are computed locally with no slot provider. False, unknown or unreachable inputs do
-  not satisfy the join. Results are recomputed, never latched across requests. Both node types
-  are excluded from JEV/LLM slot questions, advice and external completion facts.
-  Nested joins are supported; empty or duplicate inputs and cycles are rejected. Enum branch selectors
-  retain their routing semantics: join their selected path nodes rather than the selector itself.
-  For example, `(a OR b) AND confirmed` is expressed as:
-
-  ```python
-  either = any_of(a, b)
-  ready = all_of(either, confirmed)
-  ready.if_true(reminder)
-  ```
-- Generated `check(...)` nodes express one atomic Boolean fact or one enum classification.
-  Independently decidable conditions belong in separate nodes, combined by `all_of`/`any_of`
-  and `if_true`/`if_false` branches, not by compound question text. VLM/JEV supplies individual
-  node values; the runtime handles composition. This is a generation rule, not keyword-based
-  splitting or a new rejection of existing stored questions.
-- Information nodes have two independent fields: `slot_provider` (Check, AskUser or CallTool)
-  and `value_schema` (BooleanValueSchema or EnumValueSchema). `check(...)`, `ask(...)` and
-  `call(...)` all accept `choices={"label": "meaning", ...}` to declare an enum; omission means
-  boolean. CallTool additionally requires `result="question about the successful tool output"`.
-  Check derives a value from context, AskUser extracts the user's actual answer, and CallTool
-  extracts the requested business value from a successful matching tool result. Tool success
-  alone is not a true business value. No node automatically asks users or executes tools.
-- A known False completes value acquisition just as True does; only a missing value is unknown.
-  Completion describes this evaluation/acquisition, not success of the business task.
-  Boolean connections use only `.if_true/.if_false`; enum connections use `.case(label, ...targets)`
-  and optional `.default(...targets)`. Each selected branch activates all its targets. Default handles
-  remaining **declared** values, not unknown or undeclared values. Branch shape never determines
-  the value type. Enum labels and meanings are supplied to both model evaluators.
-- `.then(...)` is removed with no compatibility alias. Rewrite old Boolean connections as
-  `.if_true(...)`; an enum's all-known-values continuation is `.default(...)` without case edges.
-  `all_of`, `any_of` and `tell` continuations use `.if_true(...)` without an extra model-evaluated
-  condition: the join requirements were satisfied, or the reminder was emitted in this evaluation.
-  Their `.if_false(...)` is unsupported; emission is never proof of business-action completion.
-  Existing stored sources must be explicitly rewritten or regenerated before loading new code.
-- The standalone `choose(...)` factory is removed. Existing sources must replace it with the
-  appropriate provider plus `choices`, and add explicit `result` questions to call nodes.
-  There is no automatic source migration or legacy alias. Boolean check/tell sources using explicit `.if_true/.if_false` edges stay valid.
-- TellAgent nodes emit advice; models cannot mark them delivered. A Tell does not act as a cross-request
-  gate for subsequent advice. The server may return the same applicable advice on every call.
-- IfElse and Conditional branches are evaluated from current facts, including false/unknown
-  transitions. An empty branch target list ends only this evaluation's path, not future eligibility.
-- The server reads the current template each time. It does not read/write `.experience_instances`,
-  retain old candidates, pin a template per session, accept delivered-ID filters, or track receipt
-  state. Session existence and user ownership checks remain enforced. Evaluation does not take
-  state locks; ordinary Experience memory writes retain their existing concurrency protection.
-- Only the client deduplicates advice. Its local SessionManager persists
-  `metadata.delivered_experience_advice` after actual context insertion, using the Experience URI,
-  stable slot name and instruction text. Numeric node IDs can change with template order and
-  are not durable delivery identity. Different or updated advice remains eligible.
-- Constructing a note is not delivery. A client write failure is reported and does not undo the
-  already inserted note or its in-memory dedup; saving is attempted again on later delivery/close.
-  Invalid persisted delivery state disables advice for that rollout rather than silently clearing it.
-- Every fresh Tau2 rollout has a unique client conversation key, including across experiments.
-  Reopening the same client session preserves dedup facts; a separate conversation is independent.
-- The delivery ACK route, SDK methods, retry queue and `delivery_id` are removed. Deploy the
-  client and server together. Existing server delivery snapshots are left untouched but unused;
-  no old-server-to-client delivery-state migration is performed.
-- Graph/slot validation remains enabled. Runtime decisions no longer emit synthetic evidence
-  references. Trajectory evidence retains its existing format and budget. Delivery is not business
-  compliance or success; training must distinguish client `delivered_advice` from server evaluation.
-- Automatic conversion of legacy text and tool execution remain outside this release.
+- Logical composition uses native quantifier-free SMT-LIB 2.6 operators (`and`, `or`, `not`, `=>`,
+  `ite`, `=`, `distinct`, integer arithmetic/comparisons, `let`, and non-recursive `define-fun`
+  helpers) rather than imperative `.if_true`/`.if_false` edges or `all_of`/`any_of` join nodes.
+- Runtime-extracted boolean facts use the 3-valued `Kleene` datatype (`KTrue`, `KFalse`,
+  `KUnknown`): observed true maps to `KTrue`, observed false maps to `KFalse`, and missing or
+  low-confidence evidence maps to `KUnknown`, keeping `(= x KTrue)` and `(= x KFalse)` guards
+  safely inactive until evidence exists. Domain enums declare one explicit `<UnknownVariant>`
+  outside `:choices-<Sort>` with the same 3+-valued semantics.
+- Every state variable pairs an independent `SlotProvider` (`Check`, `AskUser`, `CallTool`, or
+  zero-LLM `StateProbe`) with a `SlotValueSchema` (`BooleanValueSchema`, `EnumValueSchema`, or
+  `IntValueSchema`). `StateProbe` variables (`pending_tool:<name|*>`, `tool_called:<name>`,
+  `checkpoint:<user_message|before_action|before_reply>`) are evaluated deterministically against
+  the runtime `state` messages without calling JEV or VLM.
+- Candidate slot questions are deduplicated across selected/evaluated specifications by
+  `grounding_hash` (SHA-1 of `(sort_kind, provider, value_schema)`), and `relevant_unassigned_variables`
+  prunes variables whose referencing rules are already satisfied or cannot violate under known
+  assignments (such as deterministic `StateProbe` results).
+- Runtime evaluation (`advance_smt_instance`) runs Z3 iterative `unsat_core` extraction over
+  `__dom`, `_ack = false`, known variable bindings (with unassigned `Kleene`/enum variables bound
+  to `KUnknown`/`<UnknownVariant>`), and assumption literals `__track_i` for uncompleted `:named`
+  assertions. Every assertion in an unsat core triggers its bound Mode A or Mode B `DagAction`
+  deterministically. Unassigned `Check`/`StateProbe` variables that can still falsify a remaining
+  assertion (while unassigned `AskUser`/`CallTool` variables stay unknown) are reported in `waiting`.
+- Mode A `:tell-<rule_id>` actions emit advice with `slot_name = <rule_id>`; Mode B `:resolves-`
+  rules emit gated `AskUser`/`CallTool` suggestions with `slot_name = <var>`. Emitting a reminder
+  does not prove user confirmation or tool execution, and the server remains stateless across
+  requests (reading the current specification on each call without server-side delivery locks or
+  `.experience_instances` files).
+- Only the client deduplicates delivered advice via `(Experience URI, stable slot_name, instruction
+  text)` in `metadata.delivered_experience_advice` after actual context insertion. Every fresh
+  Tau2 rollout uses a unique client conversation key; delivery ACK routes and `delivery_id` remain
+  removed.
+- `smt_rules_equivalent(dag_a, dag_b)` checks action-slot identity plus Z3 formal equivalence of
+  trigger preconditions modulo variable/enum renaming, used by update/merge gates to reject
+  paraphrased or logically redundant Experience rewrites.
+- Legacy text and Python `workflow(...)` experiences are rejected without automatic conversion.
 
 ## Checks
 

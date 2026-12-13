@@ -27,7 +27,12 @@ from openviking.session.train.gradients import PatchSemanticGradient
 
 A, B = "a" * 40, "b" * 40
 URI = f"{ROOT}/case_a.md"
-BASE = 'dag = workflow("case")\nstep = tell("Original advice")'
+BASE = (
+    '(set-info :applicability "case")\n'
+    "(declare-const _ack Bool)\n"
+    '(set-info :tell-step "Original advice")\n'
+    "(assert (! _ack :named step))"
+)
 
 
 def memory(content=BASE, version=1):
@@ -175,7 +180,8 @@ async def test_historical_proposal_is_merged_not_relabelled_as_current(
     run.trajectories[0].metadata["experience_execution"] = execution()
     baseline = memory()
     candidate = memory(BASE.replace("Original", "Corrected"))
-    current = memory(BASE + '\nother = tell("Concurrent change")', 2)
+    concurrent_tail = '\n(set-info :tell-other "Concurrent change")\n(assert (! _ack :named other))'
+    current = memory(BASE + concurrent_tail, 2)
     fs.files[URI] = MemoryFileUtils.write(current)
     policies = await policies.reload()
     proposal = PatchSemanticGradient(
@@ -196,7 +202,7 @@ async def test_historical_proposal_is_merged_not_relabelled_as_current(
         target_uri=URI,
         target_name="case_a",
         before_content=current.content,
-        after_content=candidate.content + '\nother = tell("Concurrent change")',
+        after_content=candidate.content + concurrent_tail,
         base_version=2,
     )
     merge = AsyncMock(return_value=PolicyUpdatePlan(items=[merged_item]))
@@ -302,7 +308,12 @@ async def test_real_extraction_can_propose_from_empty_baseline_when_target_now_e
     from openviking.session.train.domain import ExperienceSet
 
     fs, _, model, _, context, _ = setup_observation
-    fs.files[URI] = MemoryFileUtils.write(memory(BASE + '\nother = tell("Concurrent update")', 2))
+    fs.files[URI] = MemoryFileUtils.write(
+        memory(
+            BASE + '\n(set-info :tell-other "Concurrent update")\n(assert (! _ack :named other))',
+            2,
+        )
+    )
     fs.read_file = AsyncMock(side_effect=AssertionError("extraction must not read current"))
     fs.exists = AsyncMock(side_effect=AssertionError("live create checks belong to application"))
     run = analysis()

@@ -947,10 +947,10 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
     }
     assert messages[3]["content"].startswith("Use the Create/Update rules")
     assert len(messages) == 4
-    # Graph examples do not choose a write method; Edit usage stays in the shared contract.
+    # Spec examples do not choose a write method; Edit usage stays in the shared contract.
     dag_examples = re.findall(r"```text\n(.*?)\n```", instruction, re.DOTALL)
     assert dag_examples == [_EXPERIENCE_STAGED_DAG_EXAMPLE]
-    assert "DAG structure example (content only, not the SDK reply)" in instruction
+    assert "SMT-LIB 2.6 specification example (content only, not the SDK reply)" in instruction
     assert instruction.index(dag_examples[0]) < instruction.index("## Final response:")
     assert "experience.content.overwrite(" not in instruction
     assert "experience.content.edit(" not in instruction
@@ -962,8 +962,8 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
     assert "<complete DAG source>" not in instruction
     assert "sdk.create_experiences(" in examples[0]
     assert "content='''" in examples[0]
-    assert 'dag = workflow("' in examples[0]
-    assert 'dag = workflow("""' not in examples[0]
+    assert '(set-info :applicability "' in examples[0]
+    assert "dag = workflow(" not in examples[0]
     for token in tokenize.generate_tokens(io.StringIO(examples[0]).readline):
         if token.type == tokenize.STRING:
             assert token.string.startswith("'''")
@@ -996,11 +996,10 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
         dag_source = await PatchOp(FieldType.STRING).apply_checked(
             old.content if existing else None, changes[0]["content"]
         )
-        assert dag_source.startswith("dag = workflow(")
+        assert "(set-info :applicability " in dag_source
         compiled = json.loads(compile_dag(dag_source))
         if method == "create":
-            assert "total_requested.if_true(remind_total_scope)" in dag_source
-            assert "reservations_known.if_true(remind_total_scope)" not in dag_source
+            assert "(assert (! (=> (= total_requested KTrue) _ack) :named remind_total_scope))" in dag_source
             assert len(compiled["nodes"]) == 2
             assert "re-check which reservations" in dag_source
             assert "before or after proposed changes" in dag_source
@@ -1012,29 +1011,22 @@ async def test_experience_prompt_templates_parse_with_real_prefetch_bindings(
             )
         else:
             assert len(compiled["nodes"]) == 6
-            calls = {
-                node.func.id
-                for node in ast.walk(ast.parse(dag_source))
-                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-            }
-            assert calls == {"workflow", "check", "call", "tell"}
-            assert 'call("get_record_details"' in dag_source
-            assert 'classify_state.case("already_matches", review_existing_state)' in dag_source
-            assert 'classify_state.case("needs_change", review_change_scope)' in dag_source
+            assert ":choices-RecordState" in dag_source
+            assert ":call-inspect_record" in dag_source and "get_record_details" in dag_source
+            assert ':resolves-gate_inspect_record "inspect_record"' in dag_source
+            assert "(= classify_state already_matches)" in dag_source
+            assert "(= classify_state needs_change)" in dag_source
         assert "Before any mutation, retrieve every reservation" not in dag_source
         assert "include reservations that the user also plans to modify" not in dag_source
     assert "Identify the trigger, minimal rule change, changed action or output" in instruction
-    assert "Either graph shape can be used for creation or updates" in instruction
-    assert "Do not add node types just to match an example" in instruction
-    assert "Do not repeat questions or tool calls already satisfied" not in instruction
-    assert "do not pack a multi-step procedure" not in instruction
+    assert "Either specification shape can be used for creation or updates" in instruction
+    assert "Do not add datatypes or provider kinds just to match an example" in instruction
     assert "hypothetical Session" in instruction
-    assert "as separate check -> tell subgraphs" not in instruction
-    assert "workflow/check/ask/call/tell/all_of/any_of" in instruction
+    assert "set-logic" in instruction and "declare-datatypes" in instruction
     assert "Do not assign its result to" in instruction
     assert "even when it is an error" in instruction
     assert "permission, network or other read error" in instruction
-    assert "Do not return a bare DAG" in messages[-1]["content"]
+    assert "Do not return a bare SMT-LIB specification" in messages[-1]["content"]
     assert "experience.content.overwrite(...)" not in messages[-1]["content"]
     assert "sdk.create_experiences(...)" not in messages[-1]["content"]
 
@@ -1046,12 +1038,11 @@ def test_experience_schema_requires_atomic_conditions_without_duplicate_split_gu
     model = SchemaModelGenerator([schema]).create_flat_data_model(schema)
     description = " ".join(model.model_fields["content"].description.split())
     for rule in (
-        "one atomic Boolean fact or one enum classification",
-        "Split independently decidable conditions into separate nodes",
-        "all_of/any_of and if_true/if_false branches, not inside the question text",
+        "one atomic observable fact, enum classification, or integer value",
+        "Split independent conditions into separate variables and combine them in SMT formulas with `and`/`or`/`not`",
     ):
         assert description.count(rule) == 1
-    assert "Split independent conditions into separate check nodes" not in description
+    assert "dag = workflow(" not in description or "legacy Python `workflow(...)` code" in description
 
 
 def test_experience_schema_allows_focused_node_types_and_tell_successors():
@@ -1080,43 +1071,25 @@ def test_experience_schema_allows_focused_node_types_and_tell_successors():
         "Every search must match a unique, non-overlapping region of the original field" in contract
     )
     assert "The final SDK program is write-only." in contract
-    assert "the stored result must still be a complete valid DAG" in contract
-    assert "Do not map every Case requirement or every observed tool call into a node" in contract
-    assert 'ask("one yes/no question to answer from the user\'s reply")' in contract
-    assert (
-        'call("tool_name", "argument guidance", result="one question about the successful tool result")'
-        in contract
-    )
-    assert 'choices={"label": "meaning", ...}' in contract
+    assert "the stored result must still be one complete valid SMT-LIB 2.6 specification" in contract
+    assert "Do not map every Case requirement or every observed tool call into a variable or rule" in contract
+    assert "(set-info :applicability " in contract
+    assert "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))" in contract
+    assert ":choices-<SortName>" in contract
+    assert ":check-<var>" in contract
+    assert ":ask-<var>" in contract
+    assert ":call-<var>" in contract
+    assert ":probe-<var>" in contract
+    assert ":tell-<rule_id>" in contract
+    assert ":resolves-<rule_id>" in contract
+    assert "Z3 Non-Vacuity gate" in contract
+    assert "action_feedback" in contract
+    assert "search_advice" in contract and "read_experience" in contract
     assert "choose(" not in contract
-    assert 'selector.case("label", target1, target2, ...)' in contract
-    assert "selector.default(target1, target2, ...)" in contract
     assert ".then(" not in contract
-    assert "uses then" not in contract
-    assert "deterministic continuation" in contract
-    assert "mutually exclusive cases" in contract
-    assert "independent needs that can coexist" in contract
-    assert "never unknown information" in contract
-    assert "not use `ask(...)`, `call(...)`" not in contract
-    assert "do not turn that action into a DAG step" not in contract
-    assert "replace obsolete action nodes" not in contract
-    assert "Preserve supported `ask(...)` and `call(...)` nodes" in contract
-    assert "A simple check -> tell graph is sufficient" in contract
-    assert "Missing user information belongs in ask" in contract
-    assert "Do not repeat questions or tool calls already satisfied" in contract
-    assert "do not pack a multi-step procedure" in contract
-    assert "Every root-to-leaf path must end in a `tell(...)` reminder" in contract
-    assert "A `tell(...)` may have successors" in contract
-    assert "without waiting for the advice to be followed" in contract
-    assert "reminder nodes must not have outgoing edges" not in contract
-    assert "does not establish user confirmation or successful tool execution" in contract
-    assert "Trigger the reminder as soon as its situation is recognizable" in contract
-    assert '"all records have been retrieved"' in contract
-    assert "DAG source belongs only inside the content string" in contract
+    assert "Trigger a reminder as soon as its situation is recognizable" in contract
+    assert "SMT-LIB commands belong only inside the content string" in contract
     assert "real bindings for create/update/no-change" in contract
-    assert "Example content:" not in contract
-    assert "reservations_known.if_true(remind_total_scope)" not in contract
-    assert "confirm_cancel.if_true(cancel)" not in contract
 
 
 @pytest.mark.parametrize("phase", ["synthesis", "merge"])
@@ -1151,7 +1124,12 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
                     after_file=MemoryFile(
                         uri=uri,
                         memory_type="experiences",
-                        content='dag = workflow("review")\nr = tell("Check the requested scope")',
+                        content=(
+                            '(set-info :applicability "review")\n'
+                            "(declare-const _ack Bool)\n"
+                            '(set-info :tell-r "Check the requested scope")\n'
+                            "(assert (! _ack :named r))"
+                        ),
                         extra_fields={"experience_name": "case_a"},
                     ),
                 )
@@ -1177,7 +1155,7 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     instruction = provider.instruction()
     assert "permitted field writes in the output contract" in instruction
     assert "prefer edit()/drop()" not in instruction
-    assert "one complete valid DAG" in instruction
+    assert "SMT-LIB 2.6 specification" in instruction
     assert "Replace the whole content field" not in instruction
     assert "not a snippet patch" not in instruction
     assert "Return one full standalone Python DAG" not in instruction
@@ -1190,29 +1168,13 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
     assert "The final SDK program is write-only." in contract
     assert "Keep search as small as possible" in contract
     assert "outside intended changes" in contract
-    assert "Missing user information belongs in ask" in contract
-    assert "Do not repeat questions or tool calls already satisfied" in contract
-    assert "do not pack a multi-step procedure" in contract
     assert "Never copy concrete user, reservation, payment, flight" in contract
     assert "even if the same ID appears in every Trajectory" in contract
-    assert "Refer to the entity by its role in the current request" in contract
-    assert "preserve unaffected rules, node names, and relationships" in contract
-    assert contract.count("Do not connect multiple conditions directly to an ordinary node") == 1
-    assert "all_of(node_a, node_b, ...)" in contract
-    assert "both = all_of(a, b)" in contract
-    assert "ready = all_of(either, confirmed)" in contract
-    assert "one atomic Boolean fact or one enum classification" in contract
-    assert "Split independently decidable conditions into separate nodes" in contract
-    assert "all_of/any_of and if_true/if_false branches, not inside the question text" in contract
-    assert "any_of(node_a, node_b, ...)" in contract
-    assert "either = any_of(a, b)" in contract
-    assert "(a OR b) AND confirmed" in contract
-    assert "without a model call" in contract
-    assert "connect both `either` and `confirmed` to the reminder" not in contract
+    assert "Refer to the entity by its role in the request" in contract
+    assert "preserve unaffected datatypes, grounded state" in contract
+    assert "one atomic observable fact, enum classification, or integer value" in contract
+    assert "Split independent conditions" in contract
     for duplicated_rule in (
-        "Missing user information belongs in ask",
-        "Do not repeat questions or tool calls already satisfied",
-        "do not pack a multi-step procedure",
         "Never copy a concrete user",
         "Preserve unaffected node",
         "with unaffected paths preserved",
@@ -1245,30 +1207,14 @@ def test_experience_evidence_rules_are_shared_by_synthesis_and_merge(phase):
         "the decision belongs to the agent using current policy and facts",
     ):
         assert obsolete not in " ".join((contract + instruction).split())
-    assert "one evidence-backed, actionable correction or verification" in contract
-    assert "applicability conditions, exceptions, scope and timing" in contract
-    assert "Do not expand a restriction on one operation to the whole goal" in contract
-    assert "check the restriction's scope and other allowed approaches" in contract
-    assert "task requirements and constraints" in contract
-    assert 'not just "be careful" or "review the policy"' in contract
-    assert "Do not request a full policy recap, lengthy reasoning" in contract
-    assert 'ask("one yes/no question to answer from the user\'s reply")' in contract
-    assert (
-        'call("tool_name", "argument guidance", result="one question about the successful tool result")'
-        in contract
-    )
-    assert "A `tell(...)` may have successors" in contract
-    assert "without waiting for the advice to be followed" in contract
-    assert 'choices={"label": "meaning", ...}' in contract
-    assert "choose(" not in contract
-    assert 'selector.case("label", target1, target2, ...)' in contract
-    assert "selector.default(target1, target2, ...)" in contract
-    assert ".then(" not in contract
-    assert "uses then" not in contract
-    assert "deterministic continuation" in contract
+    assert "one concise, evidence-backed correction or verification" in contract
+    assert "scope, exceptions, and timing" in contract
+    assert "expanding one" in contract
+    assert "policy recap" in contract
+    assert ":ask-<var>" in contract
+    assert ":call-<var>" in contract
+    assert ":choices-<SortName>" in contract
     assert "mutually exclusive cases" in contract
-    assert "independent needs that can coexist" in contract
-    assert "never unknown information" in contract
 
 
 def test_python_trajectory_output_exposes_only_extracted_fields():
@@ -3543,7 +3489,7 @@ def test_python_escaped_triple_quoted_content_round_trips(content, delimiter, pr
 def test_python_unescaped_nested_quotes_stay_invalid_and_receive_escape_guidance():
     protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     context = _context([_preference_schema()])
-    inner = 'dag = workflow("example")\nreminder = tell("""中文：第一行\n第二行""")\n'
+    inner = '; example\nnote = """中文：第一行\n第二行"""\n'
     program = (
         f'sdk.create_preferences(topic="""nested""", content="""{inner}""", score=1)\nsdk.commit()'
     )
@@ -3678,16 +3624,27 @@ def test_experience_schema_allows_local_edits_and_full_replacement(operation):
     old = MemoryFile(
         uri="viking://user/alice/memories/experiences/case_a.md",
         memory_type="experiences",
-        content='dag = workflow("review")\n# stale comment\nr = tell("old reminder")',
+        content=(
+            '(set-info :applicability "review")\n'
+            "; stale comment\n"
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-r "old reminder")\n'
+            "(assert (! _ack :named r))"
+        ),
         extra_fields={"experience_name": "case_a"},
     )
     context = _context([registry.get("experiences")], files=[old])
     protocol = create_extraction_output_protocol("python", python_edit_mode="edit")
     _bind(protocol, context)
-    replacement = 'dag = workflow("review")\nr = tell("new reminder")'
+    replacement = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "new reminder")\n'
+        "(assert (! _ack :named r))"
+    )
     statement = {
         "edit": 'experiences_1.content.edit(search="old reminder", replace="new reminder")',
-        "drop": 'experiences_1.content.drop(text="# stale comment\\n")',
+        "drop": 'experiences_1.content.drop(text="; stale comment\\n")',
         "overwrite": f"experiences_1.content.overwrite({replacement!r})",
     }[operation]
     operations, error = protocol.parse(statement + "\nsdk.commit()", context)
@@ -3695,7 +3652,7 @@ def test_experience_schema_allows_local_edits_and_full_replacement(operation):
     result = operations.model_dump()["experiences"][0]["content"]
     expected = {
         "edit": {"blocks": [{"search": "old reminder", "replace": "new reminder"}]},
-        "drop": {"blocks": [{"delete": "# stale comment\n"}]},
+        "drop": {"blocks": [{"delete": "; stale comment\n"}]},
         "overwrite": replacement,
     }[operation]
     assert result == expected
@@ -4185,10 +4142,11 @@ def test_experience_quote_contract_distinguishes_outer_and_inner_strings():
         context
     )
     assert "for EVERY string literal in the outer SDK program" in contract
-    assert "Do not use single-quoted or triple-single-quoted DAG literals" in contract
-    assert '"..." for single-line text, or """...""" only for genuinely multiline text' in contract
+    assert "Outer SDK string arguments use triple-single quotes" in contract
+    assert 'Inside SMT-LIB 2.6,' in contract
+    assert 'doubling it (`""`)' in contract
     assert "Preserve existing source text verbatim" in contract
-    assert 'start with `dag = workflow("...")`' in contract
+    assert '(set-info :applicability "' in contract
     assert 'start with `dag = workflow("""...""")`' not in contract
 
 

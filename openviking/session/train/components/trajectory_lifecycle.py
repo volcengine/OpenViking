@@ -42,6 +42,45 @@ def trajectory_archive_uri(uri: str) -> str:
     raise ValueError(f"Expected a dated inbox or archive Trajectory URI: {uri}")
 
 
+async def read_training_trajectory(viking_fs, uri: str, ctx) -> MemoryFile:
+    """Read a training reference without changing its historical completion receipt."""
+    from openviking.session.archive_store import is_storage_not_found
+    from openviking.session.memory.recoverable_effect import fingerprint
+
+    owner = f"viking://user/{ctx.user.user_id}/"
+    if not uri.startswith(owner + "memories/trajectories/"):
+        raise ValueError(f"Trajectory outside current user: {uri}")
+    if not uri.endswith('.md') or normalize_storage_target_uri(uri) != uri:
+        raise ValueError(f"Invalid Trajectory URI: {uri}")
+    try:
+        raw = await viking_fs.read_file(uri, ctx=ctx)
+    except Exception as exc:
+        if not is_storage_not_found(exc):
+            raise
+        final = trajectory_archive_uri(uri)
+        if uri == final:
+            raise
+        uri = final
+        raw = await viking_fs.read_file(uri, ctx=ctx)
+    memory = MemoryFileUtils.read(raw, uri=uri)
+    if memory.memory_type != "trajectories":
+        raise ValueError(f"Not a Trajectory memory: {uri}")
+    if _ARCHIVE.fullmatch(uri):
+        _state(memory)
+        case = uri.removeprefix(owner + "memories/trajectories/").split("/", 1)[0]
+        fields = memory.extra_fields
+        name = uri.rsplit("/", 1)[1][2:-3]
+        source = trajectory_source_session_uri(memory)
+        if (fields.get("case_name") != case or fields.get("trajectory_name") != name
+                or not source.startswith(owner + "sessions/")):
+            raise ValueError(f"Archived Trajectory identity mismatch: {uri}")
+        if "_observation_source" in fields or re.fullmatch(r"[0-9a-f]{64}", name):
+            expected = fingerprint([source, f"{owner}memories/cases/{case}.md"])
+            if fields.get("_observation_source") != name or name != expected:
+                raise ValueError(f"Archived Trajectory source mismatch: {uri}")
+    return memory
+
+
 def _state(memory: MemoryFile) -> dict:
     value = memory.extra_fields.get("experience_update")
     if isinstance(value, str):
@@ -113,16 +152,18 @@ async def archive_trajectory(
             await viking_fs.mkdir(
                 target_uri.rsplit("/", 1)[0], exist_ok=True, ctx=ctx, lease_ref=lock
             )
-            await viking_fs.cp(
-                source_uri, target_uri, ctx=ctx, lease_ref=lock, lock_timeout_secs=30
-            )
+            if not source.extra_fields.get("_observation_source"):
+                await viking_fs.cp(
+                    source_uri, target_uri, ctx=ctx, lease_ref=lock, lock_timeout_secs=30
+                )
             archived = source.model_copy(deep=True, update={"uri": target_uri})
             for link in archived.links:
                 if "from_uri" in link:
                     link["from_uri"] = target_uri
-            await viking_fs.write_file(
-                target_uri, MemoryFileUtils.write(archived), ctx=ctx, lease_ref=lock
-            )
+            if archived.extra_fields.get("_observation_source"):
+                await viking_fs._publish_local_document(target_uri,MemoryFileUtils.write(archived),expected=None,ctx=ctx,lease_ref=lock)
+            else:
+                await viking_fs.write_file(target_uri,MemoryFileUtils.write(archived),ctx=ctx,lease_ref=lock)
 
         state = dict(_state(archived))
         if vikingdb is not None and not state.get("embedding_enqueued"):
@@ -143,11 +184,13 @@ async def archive_trajectory(
             # Persist before deleting inbox so a delete failure does not enqueue again.
             # A crash between enqueue and this write may repeat an idempotent upsert;
             # it must never trigger another Experience update.
+            previous_raw = await viking_fs.read_file(target_uri,ctx=ctx) if archived.extra_fields.get("_observation_source") else None
             state["embedding_enqueued"] = True
             archived.extra_fields["experience_update"] = state
-            await viking_fs.write_file(
-                target_uri, MemoryFileUtils.write(archived), ctx=ctx, lease_ref=lock
-            )
+            if previous_raw is not None:
+                await viking_fs._publish_local_document(target_uri,MemoryFileUtils.write(archived),expected=previous_raw,ctx=ctx,lease_ref=lock)
+            else:
+                await viking_fs.write_file(target_uri,MemoryFileUtils.write(archived),ctx=ctx,lease_ref=lock)
         if source is not None:
             await viking_fs.rm(source_uri, ctx=ctx, lease_ref=lock)
         return archived

@@ -1520,7 +1520,12 @@ class Session:
             )
             original_messages = list(self._messages)
             task_id = str(uuid4())
+            from openviking.session.memory.recoverable_effect import enabled as recovery_enabled
+            recoverable = recovery_enabled() and set((effective_memory_policy or {}).get("memory_types") or ()) == {"cases", "trajectories"} and agent_evolution_enabled
+            if recoverable:
+                await self._viking_fs._publish_local_document(archive_uri + "/.done", ctx=self.ctx)
             queue_msg = SessionCommitMsg(
+                recoverable_training=recoverable,
                 task_id=task_id,
                 session_id=self.session_id,
                 session_uri=self._session_uri,
@@ -1716,16 +1721,22 @@ class Session:
         )
 
         try:
-            await self._viking_fs.read_file(f"{msg.archive_uri}/.done", ctx=self.ctx)
+            done_raw = await self._viking_fs.read_file(f"{msg.archive_uri}/.done", ctx=self.ctx)
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
         else:
             if task.status.value == "completed":
                 return True
+            restored = {"session_id": self.session_id, "archive_uri": msg.archive_uri}
+            if msg.recoverable_training:
+                done = json.loads(done_raw)
+                restored = done["commit_result"]
+                if done["task_id"] != msg.task_id or restored.get("session_id") != self.session_id or restored.get("archive_uri") != msg.archive_uri:
+                    raise ValueError("Stored completion belongs to another commit")
             await tracker.complete(
                 msg.task_id,
-                {"session_id": self.session_id, "archive_uri": msg.archive_uri},
+                restored,
                 account_id=self.ctx.account_id,
                 user_id=self.ctx.user.user_id,
             )
@@ -1829,6 +1840,7 @@ class Session:
             first_message_id=archive_messages[0].id,
             last_message_id=archive_messages[-1].id,
             memory_policy=msg.memory_policy,
+            **({"recoverable_training": True} if msg.recoverable_training else {}),
             agent_evolution_enabled=agent_evolution_enabled,
             agent_memory_skip_reason=agent_memory_skip_reason,
             user_config_error=user_config_error,
@@ -1975,6 +1987,7 @@ class Session:
         event_search_tags: Optional[List[str]] = None,
         auto_commit_policy: Optional[Dict[str, Any]] = None,
         extraction_context: str = "",
+        recoverable_training: bool = False,
     ) -> None:
         """Phase 2: Extract memories and enqueue semantic work in the background."""
         from openviking.service.task_tracker import get_task_tracker
@@ -2206,7 +2219,7 @@ class Session:
                     long_term_messages = [
                         message
                         for message in extraction_messages
-                        if message.id not in completed_memory_steps.get("long_term", set())
+                        if recoverable_training or message.id not in completed_memory_steps.get("long_term", set())
                     ]
 
                     long_term_has_work = (
@@ -2233,6 +2246,7 @@ class Session:
                                 batch_messages: Optional[List[Message]] = None,
                             ) -> Any:
                                 return await self._session_compressor.extract_long_term_memories(
+                                    **({"recoverable_training": True} if recoverable_training else {}),
                                     messages=(
                                         long_term_messages
                                         if batch_messages is None
@@ -2257,7 +2271,9 @@ class Session:
                                     python_edit_mode=effective_policy.python_edit_mode,
                                 )
 
-                            if extraction_batch_limits.enabled:
+                            if recoverable_training and len(plan_extraction_batches(long_term_messages, extraction_batch_limits)) > 1:
+                                raise ValueError("Recoverable Case planning needs the complete training archive")
+                            if extraction_batch_limits.enabled and not recoverable_training:
                                 extraction_tasks.append(
                                     self._extract_long_term_memories_with_batching(
                                         messages=long_term_messages,
@@ -2406,20 +2422,6 @@ class Session:
                 record_auto_commit_success=record_auto_commit_success,
             )
 
-            # Write .done last so a recovered queue item can skip completed work.
-            await self._write_done_file(
-                archive_uri,
-                first_message_id,
-                last_message_id,
-                working_memory_enabled=working_memory_enabled,
-                coverage_start_archive=coverage_start_archive,
-                coverage_end_archive=coverage_end_archive,
-                covered_failed_archives=covered_failed_archives,
-                completed_memory_steps=self._archives.serialize_completed_memory_steps(
-                    completed_memory_steps
-                ),
-            )
-
             result_payload = {
                 "session_id": self.session_id,
                 "archive_uri": archive_uri,
@@ -2457,6 +2459,21 @@ class Session:
                 result_payload["memory_diff_uri"] = memory_diff_uri
             if user_config_error:
                 result_payload["user_config_error"] = user_config_error
+
+            # Write .done last so a recovered queue item can skip completed work.
+            await self._write_done_file(
+                archive_uri,
+                first_message_id,
+                last_message_id,
+                **({"result_payload": result_payload, "task_id": task_id} if recoverable_training else {}),
+                working_memory_enabled=working_memory_enabled,
+                coverage_start_archive=coverage_start_archive,
+                coverage_end_archive=coverage_end_archive,
+                covered_failed_archives=covered_failed_archives,
+                completed_memory_steps=self._archives.serialize_completed_memory_steps(
+                    completed_memory_steps
+                ),
+            )
 
             await tracker.complete(
                 task_id,
@@ -2498,6 +2515,8 @@ class Session:
         first_message_id: str,
         last_message_id: str,
         *,
+        result_payload: Optional[dict] = None,
+        task_id: Optional[str] = None,
         working_memory_enabled: Optional[bool] = None,
         coverage_start_archive: Optional[str] = None,
         coverage_end_archive: Optional[str] = None,
@@ -2510,6 +2529,7 @@ class Session:
         archive_id = archive_uri.rstrip("/").split("/")[-1]
         content = json.dumps(
             {
+                **({"commit_result": result_payload, "task_id":task_id} if result_payload is not None else {}),
                 "starting_message_id": first_message_id,
                 "ending_message_id": last_message_id,
                 "working_memory_enabled": working_memory_enabled,
@@ -2520,6 +2540,14 @@ class Session:
             },
             ensure_ascii=False,
         )
+        if result_payload is not None:
+            uri = archive_uri + "/.done"
+            lease = await self._viking_fs._async_agfs.pathlock_acquire_exact(self._viking_fs._uri_to_path(uri, ctx=self.ctx), timeout_secs=30)
+            try:
+                await self._viking_fs._publish_local_document(uri, content, expected=None, ctx=self.ctx, lease_ref=lease)
+            finally:
+                await self._viking_fs._async_agfs.pathlock_release(lease)
+            return
         await self._viking_fs.write_file(
             uri=f"{archive_uri}/.done",
             content=content,

@@ -187,6 +187,29 @@ def _build_operation_payload(msg: EmbeddingMsg) -> dict:
 
 
 @pytest.mark.asyncio
+async def test_legacy_directory_job_projects_only_model_input():
+    from openviking.storage.abstract_overview import body_for_embedding, render_abstract_overview
+
+    uri = "viking://user/private/index"
+    raw = render_abstract_overview(1, uri, "Business text", {"generated_by": {"component": "test", "trigger": "ingest"}})
+    explicit = body_for_embedding(raw, whitelist=("directory", "generated_by"))
+    assert uri not in explicit and "trigger: ingest" in explicit
+    old = f"---\ndirectory: {uri}/\n---\n\nBusiness text"
+    embedder = _DummyEmbedder()
+    embedder.embed_async = AsyncMock(return_value=EmbedResult(dense_vector=[0.1, 0.2]))
+    db = SimpleNamespace(is_closing=False, account_uses_content_field=AsyncMock(return_value=False),
+                         upsert=AsyncMock(return_value="id"))
+    msg = EmbeddingMsg(message=old, context_data={"account_id": "default", "level": 1, "uri": uri})
+    handler = ProductionTextEmbeddingHandler(db, SimpleNamespace(bind=lambda _: embedder))
+    for _ in range(2):
+        result = await handler.on_dequeue(_build_operation_payload(msg))
+        assert result.outcome is ProcessOutcome.SUCCESS
+        embedder.embed_async.assert_called_with("Business text", is_query=False)
+        assert db.upsert.call_args.args[0]["uri"] == uri
+    assert msg.message == old
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_delete_skips_embedder_and_strictly_deletes_ids(monkeypatch):
     class _DeletingVikingDB:
         is_closing = False

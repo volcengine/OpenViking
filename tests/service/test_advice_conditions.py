@@ -64,18 +64,21 @@ def render(action):
 
 def test_only_reached_ancestors_are_included_with_shared_ancestors_once():
     actions = advance(
-        """dag = workflow("compound checks")
-root = check("A or B")
-left = check("C")
-right = check("D")
-other = check("Unrelated condition")
-remind = tell("Review the total")
-unrelated = tell("Unrelated advice")
-root.if_true(left)
-root.if_true(right)
-left.if_true(remind)
-right.if_true(remind)
-other.if_true(unrelated)""",
+        """(set-info :applicability "compound checks")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const root Kleene)
+(set-info :check-root "A or B")
+(declare-const left Kleene)
+(set-info :check-left "C")
+(declare-const right Kleene)
+(set-info :check-right "D")
+(declare-const other Kleene)
+(set-info :check-other "Unrelated condition")
+(declare-const _ack Bool)
+(set-info :tell-remind "Review the total")
+(assert (! (=> (and (= root KTrue) (= left KTrue) (= right KTrue)) _ack) :named remind))
+(set-info :tell-unrelated "Unrelated advice")
+(assert (! (=> (= other KTrue) _ack) :named unrelated))""",
         root=True,
         left=True,
         right=True,
@@ -91,14 +94,17 @@ other.if_true(unrelated)""",
 
 def test_prior_tell_is_not_a_delivery_condition_but_its_ancestors_are_preserved():
     actions = advance(
-        """dag = workflow("two reminders")
-ready = check("User has requested a review")
-first = tell("First reminder")
-later = check("New facts available")
-second = tell("Second reminder")
-ready.if_true(first)
-first.if_true(later)
-later.if_true(second)""",
+        """(set-info :applicability "two reminders")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const ready Kleene)
+(set-info :check-ready "User has requested a review")
+(declare-const later Kleene)
+(set-info :check-later "New facts available")
+(declare-const _ack Bool)
+(set-info :tell-first "First reminder")
+(assert (! (=> (= ready KTrue) _ack) :named first))
+(set-info :tell-second "Second reminder")
+(assert (! (=> (and (= ready KTrue) (= later KTrue)) _ack) :named second))""",
         ready=True,
         later=True,
     )
@@ -115,12 +121,15 @@ later.if_true(second)""",
 )
 def test_if_else_preserves_whole_predicate_negation(value, slot, operator):
     actions = advance(
-        """dag = workflow("condition branches")
-eligible = check("A AND B")
-yes = tell("Review eligible handling")
-no = tell("Review ineligible handling")
-eligible.if_true(yes)
-eligible.if_false(no)""",
+        """(set-info :applicability "condition branches")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const eligible Kleene)
+(set-info :check-eligible "A AND B")
+(declare-const _ack Bool)
+(set-info :tell-yes "Review eligible handling")
+(assert (! (=> (= eligible KTrue) _ack) :named yes))
+(set-info :tell-no "Review ineligible handling")
+(assert (! (=> (= eligible KFalse) _ack) :named no))""",
         eligible=value,
     )
     assert list(actions) == [slot]
@@ -141,14 +150,18 @@ eligible.if_false(no)""",
 )
 def test_choice_conditions_keep_selected_or_explicit_default_branch(choice, slot, operator, values):
     actions = advance(
-        """dag = workflow("intent")
-intent = check("What is the current request?", choices={'cancel': 'Cancellation requested', 'change': 'Change requested', 'other': 'Another explicitly identified request'})
-change_note = tell("Review change rules")
-cancel_note = tell("Review cancellation rules")
-other_note = tell("Review other requests")
-intent.case("change", change_note)
-intent.case("cancel", cancel_note)
-intent.default(other_note)""",
+        """(set-info :applicability "intent")
+(declare-datatypes ((Intent 0)) (((cancel) (change) (other) (IntentUnknown))))
+(set-info :choices-Intent "{\\"cancel\\": \\"Cancellation requested\\", \\"change\\": \\"Change requested\\", \\"other\\": \\"Another explicitly identified request\\"}")
+(declare-const intent Intent)
+(set-info :check-intent "What is the current request?")
+(declare-const _ack Bool)
+(set-info :tell-change_note "Review change rules")
+(assert (! (=> (= intent change) _ack) :named change_note))
+(set-info :tell-cancel_note "Review cancellation rules")
+(assert (! (=> (= intent cancel) _ack) :named cancel_note))
+(set-info :tell-other_note "Review other requests")
+(assert (! (=> (and (not (= intent IntentUnknown)) (not (= intent change)) (not (= intent cancel))) _ack) :named other_note))""",
         intent=choice,
     )
     assert list(actions) == [slot]
@@ -159,20 +172,25 @@ intent.default(other_note)""",
 
 
 def test_unknown_choice_does_not_become_default_and_inactive_true_nodes_do_not_leak():
-    source = """dag = workflow("choice with conditions")
-intent = check("Which operation?", choices={'a': 'Operation A', 'b': 'Operation B', 'other': 'Another explicitly identified operation'})
-a = check("Condition for A")
-b = check("Condition for B")
-a_note = tell("Review A")
-b_note = tell("Review B")
-other_note = tell("Review other")
-intent.case("a", a)
-intent.case("b", b)
-intent.default(other_note)
-a.if_true(a_note)
-b.if_true(b_note)"""
-    assert advance(source, a=True, b=True) == {}
-    actions = advance(source, intent="a", a=True, b=True)
+    source = """(set-info :applicability "choice with conditions")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-datatypes ((Op 0)) (((a) (b) (other) (OpUnknown))))
+(set-info :choices-Op "{\\"a\\": \\"Operation A\\", \\"b\\": \\"Operation B\\", \\"other\\": \\"Another explicitly identified operation\\"}")
+(declare-const intent Op)
+(set-info :check-intent "Which operation?")
+(declare-const cond_a Kleene)
+(set-info :check-cond_a "Condition for A")
+(declare-const cond_b Kleene)
+(set-info :check-cond_b "Condition for B")
+(declare-const _ack Bool)
+(set-info :tell-a_note "Review A")
+(assert (! (=> (and (= intent a) (= cond_a KTrue)) _ack) :named a_note))
+(set-info :tell-b_note "Review B")
+(assert (! (=> (and (= intent b) (= cond_b KTrue)) _ack) :named b_note))
+(set-info :tell-other_note "Review other")
+(assert (! (=> (= intent other) _ack) :named other_note))"""
+    assert advance(source, cond_a=True, cond_b=True) == {}
+    actions = advance(source, intent="a", cond_a=True, cond_b=True)
     assert list(actions) == ["a_note"]
     assert [c.description for c in actions["a_note"].conditions] == [
         "Which operation? — Operation A",
@@ -182,12 +200,17 @@ b.if_true(b_note)"""
 
 def test_completed_information_and_tool_steps_are_not_dropped_from_trigger_path():
     actions = advance(
-        """dag = workflow("review after lookup")
-known = ask("Do you confirm the identified order?")
-looked_up = call("lookup_order", "Use the supplied order ID", result="Was the order found?")
-review = tell("Review the returned facts")
-known.if_true(looked_up)
-looked_up.if_true(review)""",
+        """(set-info :applicability "review after lookup")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const known Kleene)
+(set-info :ask-known "Do you confirm the identified order?")
+(declare-const looked_up Kleene)
+(set-info :call-looked_up "{\\"tool_name\\": \\"lookup_order\\", \\"param_suggest\\": \\"Use the supplied order ID\\", \\"result_question\\": \\"Was the order found?\\"}")
+(declare-const _ack Bool)
+(assert (! (not (= known KUnknown)) :named ask_known))
+(assert (! (=> (= known KTrue) (not (= looked_up KUnknown))) :named call_looked_up))
+(set-info :tell-review "Review the returned facts")
+(assert (! (=> (and (= known KTrue) (= looked_up KTrue)) _ack) :named review))""",
         known=True,
         looked_up=True,
     )
@@ -199,8 +222,10 @@ looked_up.if_true(review)""",
 
 
 def test_root_advice_has_no_invented_conditions_and_preserves_markdown_body():
-    action = advance("""dag = workflow("review")
-remind = tell("First line\\n\\n- Keep this list\\n- And this item")""")["remind"]
+    action = advance("""(set-info :applicability "review")
+(declare-const _ack Bool)
+(set-info :tell-remind "First line\\n\\n- Keep this list\\n- And this item")
+(assert (! _ack :named remind))""")["remind"]
     note = render(action)
     assert action.conditions == []
     assert "未设置额外条件" in note
@@ -215,10 +240,13 @@ async def test_server_structured_conditions_reach_markdown_without_extra_model_c
     from vikingbot.session.manager import SessionManager
 
     ctx, fs, model, resolver = env
-    source = """dag = workflow("review totals")
-requested = check("User asks for the full total")
-remind = tell("Review all qualifying items before reporting the total")
-requested.if_true(remind)"""
+    source = """(set-info :applicability "review totals")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const requested Kleene)
+(set-info :check-requested "User asks for the full total")
+(declare-const _ack Bool)
+(set-info :tell-remind "Review all qualifying items before reporting the total")
+(assert (! (=> (= requested KTrue) _ack) :named remind))"""
     fs.files[fs._uri_to_path(EXPERIENCE, ctx)] = MemoryFileUtils.write(
         MemoryFile(content=source, memory_type="experiences")
     )

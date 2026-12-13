@@ -14,13 +14,13 @@ from test_content_gate import (
     URI,
     Store,
     batch,
-    extraction_case,
     file,
     operation,
     patch,
     registry,
     updater,
 )
+from test_content_gate import extraction_case as _extraction_case
 
 from openviking.models.vlm.base import ToolCall, VLMResponse
 from openviking.session.memory.dataclass import MemoryField, MemoryTypeSchema, StoredLink
@@ -35,6 +35,10 @@ def reply(search="old reminder", replace="new reminder", *, edit_index=0):
         "status": "repaired",
         "repairs": [{"edit_index": edit_index, "search": search, "replace": replace}],
     }
+
+
+def extraction_case(monkeypatch, responses, *, python_edit_mode="edit", **kwargs):
+    return _extraction_case(monkeypatch, responses, python_edit_mode=python_edit_mode, **kwargs)
 
 
 def repairer(response):
@@ -58,14 +62,19 @@ async def run(repair, ops=None, *, errors=None, schemas=None):
 @pytest.mark.asyncio
 async def test_isolated_json_repairs_both_strings_and_preserves_plan():
     source = (
-        'dag = workflow("review")\n# 17. No duplicate DOB collection\n'
-        'condition = check("""DOB already available""")\n'
-        'reminder = tell("""Use existing DOB""")\ncondition.if_true(reminder)'
+        '(set-info :applicability "review")\n; 17. No duplicate DOB collection\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const _ack Bool)\n"
+        "(declare-const condition Kleene)\n"
+        '(set-info :check-condition "DOB already available")\n'
+        '(set-info :tell-reminder "Use existing DOB")\n'
+        "(assert (! (=> (= condition KTrue) _ack) :named reminder))"
     )
-    bad_old = source.replace("# 17.", "#17.").replace('"""', '"')
-    bad_new = bad_old + '\nextra = tell("first line\nsecond line")'
-    anchor = "condition.if_true(reminder)"
-    corrected_new = anchor + '\nextra = tell("""first line\nsecond line""")'
+    bad_old = source.replace("; 17.", ";17.")
+    bad_new = bad_old + '\n(set-info :tell-extra "first line")\n(assert (! _ack)'
+    anchor = "(assert (! (=> (= condition KTrue) _ack) :named reminder))"
+    added = '\n(set-info :tell-extra "first line\nsecond line")\n(assert (! _ack :named extra))'
+    corrected_new = anchor + added
     op = operation(patch(bad_old, bad_new), file(source))
     op.memory_fields["execution_count"] = 1
     op.old_memory_file_content.extra_fields["execution_count"] = 4
@@ -84,7 +93,7 @@ async def test_isolated_json_repairs_both_strings_and_preserves_plan():
     expected.upsert_operations[0].memory_fields.pop("content")
     assert candidate == expected  # Counters, source, identities, links and other writes untouched.
     text = await PatchOp(FieldType.STRING).apply(source, updated)
-    assert text == source + '\nextra = tell("""first line\nsecond line""")'
+    assert text == source + added
     assert compile_dag(text)
     request = model.get_completion_async.await_args.kwargs
     assert request["tools"] == [] and request["tool_choice"] is None
@@ -148,7 +157,7 @@ async def test_one_request_covers_multiple_fields_with_global_indices():
         '{"status":"cannot_repair","status":"repaired","repairs":[]}',
         reply(search="still absent"),
         reply(search="reminder"),
-        reply(replace="invalid\nstring"),
+        reply(replace='broken " quote'),
         VLMResponse(content=json.dumps(reply()), finish_reason="length"),
         VLMResponse(content=json.dumps(reply()), finish_reason="error"),
         VLMResponse(content=json.dumps(reply()), tool_calls=[ToolCall("1", "write", {})]),
@@ -205,7 +214,7 @@ async def test_revalidates_batch_overlap_and_keeps_unchanged_siblings():
 async def test_drop_siblings_are_read_only_and_keep_literal_deletion_semantics():
     ops = broken()
     op = ops.upsert_operations[0]
-    op.old_memory_file_content.content = SOURCE + "\n# obsolete note"
+    op.old_memory_file_content.content = SOURCE + "\n; obsolete note"
     op.memory_fields["content"].blocks.append(DeleteBlock(delete="obsolete"))
     repair, _ = repairer(reply("obsolete", "invented", edit_index=1))
     assert (await run(repair, ops)).operations is ops
@@ -214,7 +223,7 @@ async def test_drop_siblings_are_read_only_and_keep_literal_deletion_semantics()
     value = result.operations.upsert_operations[0].memory_fields["content"]
     assert isinstance(value.blocks[1], DeleteBlock)
     text = await PatchOp(FieldType.STRING).apply(op.old_memory_file_content.content, value)
-    assert text.endswith("\n#  note")
+    assert text.endswith("\n;  note")
     payload = json.loads(model.get_completion_async.await_args.kwargs["messages"][1]["content"])
     assert payload["targets"][0]["edits"][1]["editable"] is False
     assert "match_hints" not in payload["targets"][0]["edits"][1]

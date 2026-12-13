@@ -142,9 +142,10 @@ def load_dataset(path: Path = DEFAULT_DATASET) -> list[dict]:
             raise ValueError("A benchmark edit must change the source")
         if case["source"] != snapshot["source"] or not snapshot["historical_failure"]:
             raise ValueError("Missing/inconsistent historical failure provenance")
-        gate = get_field_gates("experiences")["content"]
-        gate(data["original_text"])
-        gate(expected)
+        if not data["original_text"].lstrip().startswith("dag = workflow("):
+            gate = get_field_gates("experiences")["content"]
+            gate(data["original_text"])
+            gate(expected)
         cases.append({**case, **loaded})
     if not cases:
         raise ValueError("Empty dataset")
@@ -335,13 +336,14 @@ async def score_operations(operations, context, *, method: str) -> dict:
         after = await PatchOp(FieldType.STRING).apply(
             original, item["content"], path="benchmark#content"
         )
-        normalized = get_field_gates("experiences")["content"](after)
-        stripped = after.strip()
-        if normalized != stripped:
-            # Score the text production stores after the gate's deterministic repair,
-            # keeping the outer whitespace the gate would otherwise strip.
-            lead = after[: len(after) - len(after.lstrip())]
-            after = lead + normalized + after[len(after.rstrip()) :]
+        if not original.lstrip().startswith("dag = workflow("):
+            normalized = get_field_gates("experiences")["content"](after)
+            stripped = after.strip()
+            if normalized != stripped:
+                # Score the text production stores after the gate's deterministic repair,
+                # keeping the outer whitespace the gate would otherwise strip.
+                lead = after[: len(after) - len(after.lstrip())]
+                after = lead + normalized + after[len(after.rstrip()) :]
         return {"method": method, "stage": None, "error": None, "after": after}
     except (ValueError, TypeError, KeyError) as exc:
         return {

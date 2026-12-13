@@ -32,7 +32,15 @@ def ann_result(*runs):
     )
 
 
-DAG = 'dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.if_true(r)'
+DAG = (
+    '(set-info :applicability "cancel")\n'
+    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+    "(declare-const _ack Bool)\n"
+    "(declare-const c Kleene)\n"
+    '(set-info :check-c "duplicate requested")\n'
+    '(set-info :tell-r "verify duplicate identity")\n'
+    "(assert (! (=> (= c KTrue) _ack) :named r))"
+)
 TARGET = f"{ROOT}/case_a.md"
 
 

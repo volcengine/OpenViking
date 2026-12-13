@@ -180,7 +180,11 @@ async def test_statistics_use_normal_writer_and_are_idempotent(fs, monkeypatch):
         ]
         is True
     )
-    assert after.content == before.content
+    assert after.content.startswith(before.content)
+    assert after.content.endswith(
+        '(set-info :trace-reminder "useful 1 / not_useful 0 / unscored 0'
+        ' | useful: Observed action-specific evidence.")'
+    )
     assert after.extra_fields["version"] == before.extra_fields["version"] + 1
     assert not fs.lock.locked()
 
@@ -214,7 +218,11 @@ async def test_two_actions_in_one_experience_get_independent_scores(fs):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("use_patch", [False, True])
 async def test_changed_instruction_resets_only_its_counts_and_evidence(fs, use_patch):
-    original = SOURCE + '\nother = tell("Keep this reminder")\ncondition.if_true(other)'
+    original = (
+        SOURCE
+        + '\n(set-info :tell-other "Keep this reminder")\n'
+        + "(assert (! (=> (= condition KFalse) _ack) :named other))"
+    )
     fs.files[URI] = MemoryFileUtils.write(file(source=original))
     values = [
         trajectory(
@@ -239,9 +247,17 @@ async def test_changed_instruction_resets_only_its_counts_and_evidence(fs, use_p
 
     assert not result.errors
     assert fs.writes[write_count:] == [URI]  # DAG and reset are one locked file write.
-    assert stats(fs) == {"schema_version": 2, "actions": {"other": before["actions"]["other"]}}
+    assert stats(fs) == {
+        "schema_version": 2,
+        "actions": {
+            "other": before["actions"]["other"],
+            "reminder_refuted": before["actions"]["reminder"],
+        },
+    }
     assert all(fs.files[uri] == raw for uri, raw in historical.items())
-    assert "new reminder" in MemoryFileUtils.read(fs.files[URI], uri=URI).content
+    content = MemoryFileUtils.read(fs.files[URI], uri=URI).content
+    assert "new reminder" in content
+    assert ':refuted-reminder_refuted "old reminder"' in content
     assert (
         action_feedback_for_content(stats(fs), updated_source, config=SINGLE_SAMPLE)["revise"][0][
             "slot_name"
@@ -264,26 +280,29 @@ async def test_changed_instruction_resets_only_its_counts_and_evidence(fs, use_p
     "updated_source",
     [
         SOURCE,
-        "# Comment only\n" + SOURCE,
-        SOURCE.replace('"', "'").replace(" = ", "  =  "),
+        "; Comment only\n" + SOURCE,
+        SOURCE.replace("(assert (! ", "(assert  (!  "),
         "\n".join(
             [
-                SOURCE.splitlines()[0],
-                SOURCE.splitlines()[2],
-                SOURCE.splitlines()[1],
-                SOURCE.splitlines()[3],
+                *SOURCE.splitlines()[:6],
+                SOURCE.splitlines()[7],
+                SOURCE.splitlines()[6],
             ]
         ),
         SOURCE.replace("Current request applies", "A different condition applies"),
-        SOURCE.replace('workflow("review")', 'workflow("updated description")'),
-        SOURCE + '\nother = tell("An independent action")',
+        SOURCE.replace("(= condition KTrue)", "(not (= condition KFalse))"),
+        SOURCE.replace(':applicability "review"', ':applicability "updated description"'),
+        SOURCE
+        + '\n(set-info :tell-other "An independent action")\n'
+        + "(assert (! (=> (= condition KFalse) _ack) :named other))",
     ],
     ids=[
         "identical",
         "comment",
         "formatting",
-        "node-order",
+        "info-order",
         "condition",
+        "formula-change",
         "description",
         "new-action",
     ],
@@ -302,30 +321,65 @@ async def test_unchanged_action_preserves_feedback_on_other_dag_changes(fs, upda
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("before", "after"),
+    ("before_line", "after_line"),
     [
-        ('ask("Original question")', 'ask("New question")'),
         (
-            'call("lookup", "Use confirmed input", result="Was the record found?")',
-            'call("search", "Use confirmed input", result="Was the record found?")',
+            '(set-info :ask_action-reminder "Original question")',
+            '(set-info :ask_action-reminder "New question")',
         ),
         (
-            'call("lookup", "Original input", result="Was the record found?")',
-            'call("lookup", "New input", result="Was the record found?")',
+            '(set-info :call_action-reminder "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"Use confirmed input\\", \\"result_question\\": \\"Was the record found?\\"}")',
+            '(set-info :call_action-reminder "{\\"tool_name\\": \\"search\\", \\"param_suggest\\": \\"Use confirmed input\\", \\"result_question\\": \\"Was the record found?\\"}")',
         ),
-        ('tell("Original question")', 'ask("Original question")'),
-        ('tell("old reminder")', 'check("old reminder")'),
+        (
+            '(set-info :call_action-reminder "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"Original input\\", \\"result_question\\": \\"Was the record found?\\"}")',
+            '(set-info :call_action-reminder "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"New input\\", \\"result_question\\": \\"Was the record found?\\"}")',
+        ),
+        (
+            '(set-info :tell-reminder "Original question")',
+            '(set-info :ask_action-reminder "Original question")',
+        ),
     ],
-    ids=["ask-question", "call-tool", "call-parameters", "provider-type", "action-to-check"],
+    ids=["ask-question", "call-tool", "call-parameters", "provider-type"],
 )
-async def test_action_provider_changes_reset_feedback(fs, before, after):
-    original = SOURCE.replace('tell("old reminder")', before)
+async def test_action_provider_changes_reset_feedback(fs, before_line, after_line):
+    original = SOURCE.replace('(set-info :tell-reminder "old reminder")', before_line)
     fs.files[URI] = MemoryFileUtils.write(file(source=original))
     await record(fs, trajectory())
     updater = MemoryUpdater(registry=registry())
     updater._viking_fs = fs
 
-    result = await updater.apply_operations(batch(operation(original.replace(before, after))), CTX)
+    result = await updater.apply_operations(
+        batch(operation(original.replace(before_line, after_line))), CTX
+    )
+
+    assert not result.errors
+    assert stats(fs) == {"schema_version": 2, "actions": {}}
+
+
+@pytest.mark.asyncio
+async def test_converting_resolves_action_variable_to_check_resets_feedback(fs):
+    original = """(set-logic ALL)
+(set-info :applicability "review")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const _ack Bool)
+(declare-const reminder Kleene)
+(set-info :ask-reminder "old reminder")
+(assert (! (not (= reminder KUnknown)) :named gate_reminder))"""
+    converted = """(set-logic ALL)
+(set-info :applicability "review")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const _ack Bool)
+(declare-const reminder Kleene)
+(set-info :check-reminder "old reminder")
+(set-info :tell-other "Proceed carefully")
+(assert (! (=> (= reminder KTrue) _ack) :named other))"""
+    fs.files[URI] = MemoryFileUtils.write(file(source=original))
+    await record(fs, trajectory())
+    updater = MemoryUpdater(registry=registry())
+    updater._viking_fs = fs
+
+    result = await updater.apply_operations(batch(operation(converted)), CTX)
 
     assert not result.errors
     assert stats(fs) == {"schema_version": 2, "actions": {}}
@@ -336,11 +390,11 @@ async def test_action_provider_changes_reset_feedback(fs, before, after):
 async def test_removed_or_renamed_action_drops_its_feedback(fs, rename):
     await record(fs, trajectory("old"))
     changed = (
-        SOURCE.replace("reminder = tell", "renamed = tell").replace(
-            "condition.if_true(reminder)", "condition.if_true(renamed)"
-        )
+        SOURCE.replace(":tell-reminder", ":tell-renamed").replace(":named reminder", ":named renamed")
         if rename
-        else SOURCE.split("reminder = tell")[0]
+        else SOURCE.replace(":tell-reminder", ":tell-other")
+        .replace("old reminder", "different reminder")
+        .replace(":named reminder", ":named other")
     )
     updater = MemoryUpdater(registry=registry())
     updater._viking_fs = fs
@@ -364,7 +418,7 @@ async def test_failed_action_update_does_not_clear_feedback(fs, monkeypatch, fai
     updater._viking_fs = fs
     content = SOURCE.replace("old reminder", "new reminder")
     if failure == "validation":
-        content += "\ninvalid python!"
+        content += "\n(check-sat)"
     else:
         monkeypatch.setattr(fs, "write_file", AsyncMock(side_effect=OSError("write failed")))
 
@@ -426,7 +480,11 @@ async def test_feedback_and_unrelated_dag_update_preserve_each_other(fs):
     updater._viking_fs = fs
     result, _ = await asyncio.gather(
         updater.apply_operations(
-            batch(operation(SOURCE.replace('workflow("review")', 'workflow("updated review")'))),
+            batch(
+                operation(
+                    SOURCE.replace(':applicability "review"', ':applicability "updated review"')
+                )
+            ),
             CTX,
         ),
         record(fs, trajectory()),
@@ -629,7 +687,7 @@ async def test_policy_snapshot_preserves_newer_feedback_only_for_unchanged_actio
                 after_content=(
                     before.content.replace("old reminder", "new reminder")
                     if change_action
-                    else before.content + "\n# unchanged action"
+                    else before.content + "\n; unchanged action"
                 ),
             )
         ]
@@ -666,13 +724,18 @@ def test_nested_score_yaml_is_unscored_without_blocking():
 
 @pytest.mark.asyncio
 async def test_feedback_view_matches_ask_call_and_tell_actions(fs):
-    program = (
-        'dag = workflow("review")\n'
-        'question = ask("Do you confirm the identified record?")\n'
-        'lookup = call("get_record", "Use the confirmed identifier", result="Was the record found?")\n'
-        'hint = tell("Review the result")\n'
-        "question.if_true(lookup)\nlookup.if_true(hint)"
-    )
+    program = r"""(set-logic ALL)
+(set-info :applicability "review")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const _ack Bool)
+(declare-const question Kleene)
+(set-info :ask-question "Do you confirm the identified record?")
+(declare-const lookup Kleene)
+(set-info :call-lookup "{\"tool_name\": \"get_record\", \"param_suggest\": \"Use the confirmed identifier\", \"result_question\": \"Was the record found?\"}")
+(assert (! (not (= question KUnknown)) :named ask_record))
+(assert (! (=> (= question KTrue) (not (= lookup KUnknown))) :named call_record))
+(set-info :tell-hint "Review the result")
+(assert (! (=> (= lookup KTrue) _ack) :named hint))"""
     fs.files[URI] = MemoryFileUtils.write(file(source=program))
     value = trajectory(
         sources=[
@@ -768,11 +831,23 @@ def test_feedback_groups_order_by_ratio_and_cap_each_group():
         revise_next=(2, 8, 0),
         removed=(0, 100, 0),
         condition=(0, 100, 0),
+        probe_var=(0, 100, 0),
     )
-    content = 'dag = workflow("review")\ncondition = check("scope")\n' + "\n".join(
-        f'{slot} = tell("instruction")\ncondition.if_true({slot})'
-        for slot in state["actions"]
-        if slot not in {"removed", "condition"}
+    content = (
+        '(set-logic ALL)\n'
+        '(set-info :applicability "review")\n'
+        '(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n'
+        '(declare-const _ack Bool)\n'
+        '(declare-const condition Kleene)\n'
+        '(set-info :check-condition "scope")\n'
+        '(declare-const probe_var Bool)\n'
+        '(set-info :probe-probe_var "checkpoint:before_reply")\n'
+        + "\n".join(
+            f'(set-info :tell-{slot} "instruction")\n'
+            f"(assert (! (=> (= condition KTrue) _ack) :named {slot}))"
+            for slot in state["actions"]
+            if slot not in {"removed", "condition", "probe_var"}
+        )
     )
     groups = action_feedback_for_content(state, content)
     assert [item["slot_name"] for item in groups["unchanged"]] == [
@@ -937,18 +1012,25 @@ async def test_experience_write_drops_incoming_history_index_and_only_source_lin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("provider", ["ask", "call"])
 async def test_action_result_schema_changes_reset_feedback(fs, provider):
-    args = '"What is the record state?"'
-    if provider == "call":
-        args = f'"lookup_record", "Use the current record", result={args}'
-    before = f'{provider}({args}, choices={{"ready": "Ready", "waiting": "Waiting"}})'
-    after = before.replace('"waiting": "Waiting"', '"waiting": "Waiting for approval"')
-    original = SOURCE.replace('tell("old reminder")', before)
+    grounding = (
+        '(set-info :ask-reminder "What is the record state?")'
+        if provider == "ask"
+        else r'(set-info :call-reminder "{\"tool_name\": \"lookup_record\", \"param_suggest\": \"Use the current record\", \"result_question\": \"What is the record state?\"}")'
+    )
+    original = f"""(set-logic ALL)
+(set-info :applicability "review")
+(declare-datatypes ((RecordState 0)) (((ready) (waiting) (StateUnknown))))
+(set-info :choices-RecordState "{{\\"ready\\": \\"Ready\\", \\"waiting\\": \\"Waiting\\"}}")
+(declare-const reminder RecordState)
+{grounding}
+(assert (! (not (= reminder StateUnknown)) :named resolve_state))"""
+    updated = original.replace('\\"Waiting\\"', '\\"Waiting for approval\\"')
     fs.files[URI] = MemoryFileUtils.write(file(source=original))
     await record(fs, trajectory())
     updater = MemoryUpdater(registry=registry())
     updater._viking_fs = fs
 
-    result = await updater.apply_operations(batch(operation(original.replace(before, after))), CTX)
+    result = await updater.apply_operations(batch(operation(updated)), CTX)
 
     assert not result.errors
     assert stats(fs) == {"schema_version": 2, "actions": {}}

@@ -21,6 +21,7 @@ from openviking.core.context import ContextType, ResourceContentType
 from openviking.models.embedder.base import embed_compat
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.abstract_overview import body_for_embedding
 from openviking.storage.acl import ACL_GRANT_FIELDS, ACL_MODE_FIELD, AclMode
 from openviking.storage.errors import (
     CollectionNotFoundError,
@@ -739,9 +740,17 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         import time as _time
 
                         _embed_t0 = _time.monotonic()
+                        content = embedding_msg.message
+                        # Older directory jobs carry an OKF routing header in the queued text.
+                        if (
+                            inserted_data.get("level") in (0, 1)
+                            and isinstance(content, str)
+                            and content.startswith("---\ndirectory:")
+                        ):
+                            content = body_for_embedding(content)
                         result = await embed_compat(
                             embedder,
-                            embedding_msg.message,
+                            content,
                             is_query=False,
                         )
                         self._breaker_open_last_log_at.pop(account_id, None)

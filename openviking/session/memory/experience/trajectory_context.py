@@ -23,6 +23,7 @@ from openviking.session.memory.experience.rubric import (
     snapshot_rubric_results,
     validate_external_rubric_results,
 )
+from openviking.session.memory.experience.trajectory_prompt import action_aliases
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.skill.session_skill_context_provider import (
@@ -205,6 +206,7 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
 
     async def prefetch(self) -> List[Dict[str, Any]]:
         if self.source_steps is not None:
+            aliases = action_aliases(self.targets.values())
             return [
                 {
                     "role": "user",
@@ -215,7 +217,7 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                                     "case": {**target.case, "rubric": target.rubric},
                                     "task_spec": target.task_spec,
                                     "external_evaluation": target.external_evaluation,
-                                    "injected_actions": target.injected_actions,
+                                    "injected_actions": [{"experience_uri": aliases[g['experience_uri']], "actions": [{"slot_name": a['slot_name'], "instructions": a['instructions']} for a in g['actions']]} for g in target.injected_actions],
                                 }
                                 for target in self.targets.values()
                             ],
@@ -247,6 +249,13 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                         "比较参数时分两行写：「参考：」抄 action_checks 里的参数，「实际：」抄 source_steps 中该 tool 的 tool_input，"
                         "不得把参考参数写成 agent 的实际调用。"
                         "先按操作和目标实体对齐后逐字段比较，不能在其它参数相同时臆造另一种失配。"
+                        "如果外部评估指出了哪一处做错了，就从这一处倒查："
+                        "1. 这一处实际做成了什么，是 agent 在哪一步决定的（从 source_steps 找）；"
+                        "2. 按用户的要求，这一处本该是什么；看不出来就写“无法判断”，不要猜；"
+                        "3. 逐句读完每条已送达的提醒，看有没有哪一句促成了这个错误决定。"
+                        "有，就给这条提醒判 -1，哪怕它其余的话只是重复政策。"
+                        "已知这一处是错的，如果某句提醒规定的写法正好就是这一处被判错的写法，"
+                        "就算它促成了错误，不需要先知道正确值。"
                         "evaluation_criteria 使用严格JSON数组字符串，逐项原样复制所有外部 criterion_name、passed、score，"
                         "包括 false、0、null；这些外部分值不能搬到 action_scores，后者仍只允许 1、-1 或不写 score。"
                         "两个JSON字段都不能夹用YAML竖线块，evidence应是字符串；evidence 里引用原句一律用「」包裹，"
@@ -336,9 +345,15 @@ class AgentTrajectoryContextProvider(SessionExtractContextProvider):
                 {"case_name": target.case_name, **error}
                 for error in validate_external_rubric_results(criteria, target.external_evaluation)
             )
-            scores = normalize_action_scores(
-                operation.memory_fields.get("action_scores", []), target.injected_actions
-            )
+            aliases = action_aliases(self.targets.values())
+            reverse = {alias: uri for uri, alias in aliases.items()}
+            raw_scores = operation.memory_fields.get('action_scores', [])
+            if isinstance(raw_scores, str):
+                for alias, uri in reverse.items():
+                    raw_scores = raw_scores.replace(json.dumps(alias), json.dumps(uri))
+            elif isinstance(raw_scores, list):
+                raw_scores = [{**g, 'experience_uri': reverse.get(g.get('experience_uri'), g.get('experience_uri'))} for g in raw_scores if isinstance(g, dict)]
+            scores = normalize_action_scores(raw_scores, target.injected_actions)
             operation.memory_fields.update(
                 {
                     "trajectory_name": target.trajectory_name,

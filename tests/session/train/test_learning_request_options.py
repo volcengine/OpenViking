@@ -208,7 +208,12 @@ async def test_experience_merge_uses_request_override_without_changing_config(
     )
     policies = _experience_set()
     current = policies.policies[0]
-    current.content = 'dag = workflow("review")\nr = tell("Verify the current request")'
+    current.content = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "Verify the current request")\n'
+        "(assert (! _ack :named r))"
+    )
     current.version = 3
     fs = FakeVikingFS(
         {
@@ -294,7 +299,12 @@ async def test_selected_experience_editor_applies_its_own_script(setup_observati
 
     fs, _, model, _, context, policies = setup_observation
     target = f"{ROOT}/case_a.md"
-    original = 'dag = workflow("review")\nr = tell("Old instruction")'
+    original = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "Old instruction")\n'
+        "(assert (! _ack :named r))"
+    )
     fs.files[target] = MemoryFileUtils.write(
         MemoryFile(
             uri=target,

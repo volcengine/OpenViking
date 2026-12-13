@@ -140,7 +140,9 @@ async def test_real_extraction_uses_current_snapshot_for_unversioned_trajectory(
     fs.read_file = AsyncMock(side_effect=AssertionError("must read frozen content, not live file"))
     run = analysis()
     run.trajectories[0].metadata["experience_execution"] = execution(None)
-    model.get_completion_async.return_value = "experience.content.edit(search='Original advice', replace='Corrected advice')\nsdk.commit()"
+    model.get_completion_async.return_value = (
+        f"experience.content.overwrite({BASE.replace('Original', 'Corrected')!r})\nsdk.commit()"
+    )
     proposals = await ExperienceGradientEstimator(viking_fs=fs, vlm=model).estimate(
         run, policies, context
     )
@@ -152,8 +154,8 @@ async def test_real_extraction_uses_current_snapshot_for_unversioned_trajectory(
     fs.show.assert_awaited_once_with(oid, path=URI, ctx=ctx)
     fs.commit.assert_awaited_once()
     fs.read_file.assert_not_awaited()
-    prompt = model.get_completion_async.await_args.kwargs["messages"][0]["content"]
-    assert "do not claim they executed this version" in prompt
+    messages = model.get_completion_async.await_args.kwargs["messages"]
+    assert any("do not claim they executed this version" in m["content"] for m in messages)
     assert run.trajectories[0].metadata["experience_execution"] == execution(None)
 
 

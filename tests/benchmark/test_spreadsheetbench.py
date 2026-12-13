@@ -17,22 +17,10 @@ from benchmark.spreadsheetbench.train import experience_recall, service_app  # n
 from benchmark.spreadsheetbench.train import rollout_executor_vikingbot as executor_module  # noqa: E402
 from benchmark.spreadsheetbench.train.case_loader import SpreadsheetBenchCaseLoader  # noqa: E402
 from openviking.session.train import ExecutionContext, ExperienceSet  # noqa: E402
-from openviking.session.train.components.session_commit import _build_commit_messages  # noqa: E402
-from openviking_cli.exceptions import NotFoundError, UnavailableError  # noqa: E402
+from openviking.session.train.components.session_commit import build_commit_messages  # noqa: E402
+from openviking_cli.exceptions import UnavailableError  # noqa: E402
 
 EXPERIENCES_URI = "viking://user/default/memories/experiences"
-CASE_URI = "viking://user/default/memories/cases/ssb_train_0.md"
-CASE_PAGE = """# ssb_train_0
-
-## Task Signature
-spreadsheetbench:train:510-3
-
-## Linked Experiences
-- [sum_rows](../experiences/sum_rows.md)
-
-<!-- MEMORY_FIELDS
-{"links": ["../experiences/not_linked.md"]}
--->"""
 
 
 def _write_workbook(path, cells):
@@ -147,62 +135,137 @@ def test_score_runs_solution_when_output_is_missing(data_root, tmp_path):
     assert "boom" in evaluator.score_task(task, **paths)["reason"]
 
 
+OID = "a" * 40
+ADVICE_RESULT = {
+    "experiences": [{"experience_uri": f"{EXPERIENCES_URI}/sum_rows.md", "exp_oid": OID}],
+    "matched_experience_uris": [f"{EXPERIENCES_URI}/sum_rows.md"],
+    "instructions": [
+        {
+            "experience_uri": f"{EXPERIENCES_URI}/sum_rows.md",
+            "slot_name": "sum_rows",
+            "provider": {"type": "tell", "instruction": "Sum rows in Python."},
+            "conditions": [],
+        }
+    ],
+}
+
+
 class FakeClient:
-    def __init__(self, pages=(), found=()):
-        self.pages, self.found, self.calls = dict(pages), found, []
+    def __init__(self, result=None):
+        self.result, self.calls = result or {}, []
 
     async def initialize(self):
         pass
 
     async def close(self):
-        self.calls.append("close")
+        pass
 
     async def wait_processed(self):
-        self.calls.append("wait")
+        pass
 
-    async def read(self, uri):
-        page = self.pages.get(uri)
-        if isinstance(page, Exception):
-            raise page
-        if page is None:
-            raise NotFoundError(uri)
-        return page
-
-    async def find(self, *, query, target_uri, limit):
-        self.calls.append((query, target_uri, limit))
-        return {"memories": [{"uri": uri} for uri in self.found]}
+    async def search(self, *, query, limit, options):
+        self.calls.append((query, options["state"], dict(options["experience_oids"])))
+        result = self.result.pop(0) if isinstance(self.result, list) else self.result
+        if isinstance(result, Exception):
+            raise result
+        return result
 
 
-async def _recall(monkeypatch, client, case):
+def _runtime(monkeypatch, client):
     monkeypatch.setattr(experience_recall, "_openviking_client", lambda *args: client)
-    return await experience_recall.recall_experiences(
-        case, query="the task", policy_set=_policy_set(), config_path=None
+    return experience_recall.SsbAdviceRuntime(_policy_set(), None, query="the task")
+
+
+async def _drive(runtime, messages, **kwargs):
+    notes = [note async for note in runtime.recall(messages, **kwargs)]
+    for note in notes:
+        runtime.messages.append({"role": "user", "content": note, "after_tool_count": 0})
+        await runtime.record_injected(note)
+    return notes
+
+
+def _exec_proposal(name="exec"):
+    return {"role": "assistant", "tool_calls": [{"function": {"name": name, "arguments": "{}"}}]}
+
+
+@pytest.mark.asyncio
+async def test_runtime_recalls_at_start_before_actions_and_before_reply(monkeypatch):
+    client = FakeClient(ADVICE_RESULT)
+    runtime = _runtime(monkeypatch, client)
+    history = [
+        {"role": "system", "content": "sys"},
+        {"role": "user", "content": "the task"},
+    ]
+    notes = await _drive(runtime, history)
+    assert notes[0].startswith("[Experience Reminder]\n\n### 建议 1")
+    assert notes[0].endswith("**建议**\nSum rows in Python.")
+    # The start recall runs once; later model decisions without a proposal do not recall.
+    assert await _drive(runtime, history) == []
+    # Read-only tools are not reviewed.
+    assert await _drive(runtime, [*history, _exec_proposal("read_file")], before_tools=True) == []
+
+    history += [
+        {"role": "tool", "tool_call_id": "1", "name": "exec", "content": "A1=7"},
+        {"role": "user", "content": "Reflect on the results and decide next steps."},
+    ]
+    # Same advice again is not repeated, but the full state incl. tool output is judged.
+    assert await _drive(runtime, [*history, _exec_proposal()], before_tools=True) == []
+    query, state, oids = client.calls[-1]
+    assert query.startswith("Before executing tools: exec")
+    assert {"role": "tool", "tool_call_id": "1", "name": "exec", "content": "A1=7"} in state
+    assert all(m.get("content") != "Reflect on the results and decide next steps." for m in state)
+    assert oids == {f"{EXPERIENCES_URI}/sum_rows.md": OID}  # pinned snapshot
+
+    reply = {"role": "assistant", "content": "Done."}
+    await _drive(runtime, [*history, reply], before_tools=True)
+    assert client.calls[-1][0].startswith("Before replying to the user (draft not sent):\nDone.")
+
+    assert [(r["trigger"], r["status"]) for r in runtime.recalls] == [
+        ("user_message", "advice"),
+        ("before_action", "already_delivered"),
+        ("before_reply", "already_delivered"),
+    ]
+    assert runtime.recalls[0]["delivered"] == [
+        {"experience": "sum_rows", "slot_name": "sum_rows", "exp_oid": OID}
+    ]
+    assert runtime.delivered_uris() == [f"{EXPERIENCES_URI}/sum_rows.md"]
+    delivered = [e for e in runtime.dag_runtime()["events"] if e.get("event")]
+    assert [(e["trigger"], e["exp_oid"]) for e in delivered] == [("user_message", OID)]
+
+
+@pytest.mark.asyncio
+async def test_runtime_delivers_advice_that_applies_only_later(monkeypatch):
+    client = FakeClient([{**ADVICE_RESULT, "instructions": []}, ADVICE_RESULT])
+    runtime = _runtime(monkeypatch, client)
+    history = [{"role": "user", "content": "the task"}]
+    assert await _drive(runtime, history) == []
+    assert runtime.recalls[0]["status"] == "no_applicable_advice"
+    notes = await _drive(runtime, [*history, _exec_proposal("write_file")], before_tools=True)
+    assert notes and runtime.recalls[1]["trigger"] == "before_action"
+    assert runtime.recalls[1]["delivered"][0]["slot_name"] == "sum_rows"
+    assert (await _drive(_runtime(monkeypatch, FakeClient({})), history)) == []
+
+
+@pytest.mark.asyncio
+async def test_runtime_retries_errors_with_capped_backoff(monkeypatch):
+    results = (
+        [UnavailableError("server")]
+        + [{"errors": [{"experience_uri": "x", "error": "429", "retryable": True}]}] * 9
+        + [ADVICE_RESULT]
     )
+    waits = []
 
+    async def sleep(seconds):
+        waits.append(seconds)
 
-@pytest.mark.asyncio
-async def test_train_recalls_linked_experiences(monkeypatch, data_root):
-    page = f"{EXPERIENCES_URI}/sum_rows.md"
-    client = FakeClient({CASE_URI: CASE_PAGE, page: "Sum rows.\n<!-- MEMORY_FIELDS {} -->"})
-    recalled = await _recall(monkeypatch, client, _case(data_root))
-    assert [(item.uri, item.content) for item in recalled] == [(page, "Sum rows.")]
-    assert client.calls == ["close"]
-
-    other_task = CASE_PAGE.replace("510-3", "other")
-    assert await _recall(monkeypatch, FakeClient({CASE_URI: other_task}), _case(data_root)) == []
-    assert await _recall(monkeypatch, FakeClient(), _case(data_root)) == []
-    with pytest.raises(UnavailableError):
-        unavailable = FakeClient({CASE_URI: UnavailableError("server")})
-        await _recall(monkeypatch, unavailable, _case(data_root))
-
-
-@pytest.mark.asyncio
-async def test_test_split_searches_experiences(monkeypatch, data_root):
-    uris = [f"{EXPERIENCES_URI}/{name}.md" for name in ("a", "b", ".overview")]
-    client = FakeClient({uri: uri for uri in uris}, found=uris)
-    recalled = await _recall(monkeypatch, client, _case(data_root, "test"))
-    assert [item.uri for item in recalled] == uris[:2]
-    assert client.calls == ["wait", ("the task", EXPERIENCES_URI, 10), "close"]
+    monkeypatch.setattr(experience_recall.asyncio, "sleep", sleep)
+    runtime = _runtime(monkeypatch, FakeClient(results))
+    assert await _drive(runtime, [{"role": "user", "content": "the task"}])
+    assert runtime.retry_count == 10 and runtime.recalls[0]["retry_count"] == 10
+    assert runtime.retry_wait_seconds == pytest.approx(sum(waits), abs=1e-3)
+    assert 1.0 <= waits[0] <= 2.0 and 128.0 <= waits[7] <= 256.0
+    assert all(wait <= experience_recall.RETRY_MAX_WAIT_SECONDS for wait in waits)
+    assert waits[9] >= experience_recall.RETRY_MAX_WAIT_SECONDS / 2
 
 
 @pytest.fixture
@@ -219,8 +282,16 @@ def run_rollout(monkeypatch, data_root, tmp_path):
             )
             return agent, None, agent.work_dir
 
-        async def run_agent(agent, session_key, *, system_prompt, user_prompt):
+        async def run_agent(agent, session_key, *, system_prompt, user_prompt, runtime=None):
             prompts.append(user_prompt)
+            if runtime is not None:
+                runtime.messages.append(
+                    {
+                        "role": "user",
+                        "content": "[Experience Reminder]\nCheck.",
+                        "after_tool_count": 1,
+                    }
+                )
             behavior = next(attempts)
             if isinstance(behavior, Exception):
                 raise behavior
@@ -230,13 +301,9 @@ def run_rollout(monkeypatch, data_root, tmp_path):
                 tools_used=[{"tool_name": "exec", "args": '{"command": "ls"}', "result": "ok"}],
             )
 
-        async def recall(case, **kwargs):
-            return [experience_recall.RecalledExperience(uri="viking://x", content="Use pandas.")]
-
         monkeypatch.setattr(executor_module, "_build_agent", build_agent)
         monkeypatch.setattr(executor_module, "_make_render_tool", lambda work_dir: None)
         monkeypatch.setattr(executor_module, "_run_agent", run_agent)
-        monkeypatch.setattr(executor_module, "recall_experiences", recall)
         executor = executor_module.VikingBotSpreadsheetBenchRolloutExecutor(
             work_root=tmp_path / "work",
             data_root=str(data_root),
@@ -254,14 +321,15 @@ def run_rollout(monkeypatch, data_root, tmp_path):
 async def test_rollout_passes_and_pushes_experience(run_rollout):
     rollout, prompts = await run_rollout({"A1": 1, "A2": 987654})
     assert rollout.evaluation.passed
-    assert prompts[0].startswith(
-        "[Experience Reminder]\n## Relevant Agent Experience\n\nUse pandas.\n\n---\n\n# Instruction"
-    )
+    assert prompts[0].startswith("# Instruction")
+    assert rollout.metadata["memory"] == "[Experience Reminder]\nCheck."
+    assert rollout.metadata["advice_retry_count"] == 0
+    assert rollout.metadata["advice_recalls"] == []  # the fake agent never asks for advice
     assert [message.id for message in rollout.messages] == [
         "ssb-system",
-        "ssb-experience",
         "ssb-user",
         "ssb-tool-0",
+        "ssb-experience-0",
         "ssb-final",
     ]
 
@@ -271,7 +339,7 @@ async def test_committed_messages_do_not_contain_golden_values(run_rollout):
     rollout, _ = await run_rollout({"A1": 1, "A2": 5})
     assert rollout.evaluation.score == 0.0
     assert "987654" in json.dumps(rollout.metadata["evaluation_result"])
-    committed = json.dumps(_build_commit_messages(rollout))
+    committed = json.dumps(build_commit_messages(rollout))
     assert "value@Data!A2: comparison values withheld" in committed
     assert "987654" not in committed
 

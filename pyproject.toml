@@ -87,6 +87,7 @@ dependencies = [
     "pathspec>=1.1.1",
     "grep-ast==0.9.0",
     "tree-sitter-language-pack==1.13.3",
+    "z3-solver>=4.12.0",
 ]
 
 

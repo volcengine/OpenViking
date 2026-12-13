@@ -134,11 +134,13 @@ async def test_commit_retention_boundary_and_pending_tokens_after_reload(
 def test_phase2_queue_snapshot_parameters_are_appended():
     signature = inspect.signature(Session._run_memory_extraction)
 
-    assert list(signature.parameters)[-2:] == ["auto_commit_policy", "extraction_context"]
-    assert [item.name for item in fields(SessionCommitMsg)[-2:]] == [
-        "auto_commit_policy",
-        "extraction_context",
-    ]
+    # Keep the old positional slots. New recovery metadata must be appended and
+    # must not opt an older queue message into a new write protocol.
+    suffix = ["auto_commit_policy", "extraction_context", "recoverable_training"]
+    assert list(signature.parameters)[-3:] == suffix
+    assert [item.name for item in fields(SessionCommitMsg)[-3:]] == suffix
+    assert signature.parameters["recoverable_training"].default is False
+    assert fields(SessionCommitMsg)[-1].default is False
 
 
 @pytest.mark.asyncio

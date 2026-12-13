@@ -2095,7 +2095,12 @@ async def test_streaming_merge_uses_server_editor_and_experience_only_thinking(
     file = MemoryFile(
         uri=f"viking://user/u/memories/{memory_type}/old.md",
         memory_type=memory_type,
-        content='dag = workflow("Review")\nr = tell("Check the source")',
+        content=(
+            '(set-info :applicability "Review")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-r "Check the source")\n'
+            "(assert (! _ack :named r))"
+        ),
         extra_fields={"experience_name" if memory_type == "experiences" else "note_name": "old"},
     )
     fs = InMemoryVikingFS({file.uri: MemoryFileUtils.write(file)})

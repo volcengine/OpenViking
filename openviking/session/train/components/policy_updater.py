@@ -13,7 +13,7 @@ from openviking.session.memory.dataclass import (
     ResolvedOperation,
     ResolvedOperations,
 )
-from openviking.session.memory.experience.feedback import reset_changed_action_feedback
+from openviking.session.memory.experience.feedback import sync_experience_history
 from openviking.session.memory.memory_type_registry import get_default_registry
 from openviking.session.memory.memory_updater import MemoryUpdater
 from openviking.session.train.domain import (
@@ -179,13 +179,14 @@ def _apply_items_to_snapshot(items: list[PolicyPlanItem], policy_set: PolicySet)
         metadata.pop("success_trajectory_refs", None)
         metadata.setdefault("memory_type", item.memory_type or "experiences")
         metadata["experience_name"] = item.target_name
+        content = item.after_content
         if (
             existing is not None
             and metadata["memory_type"] == "experiences"
             and "action_feedback" in metadata
         ):
-            metadata["action_feedback"] = reset_changed_action_feedback(
-                metadata["action_feedback"], existing.content, item.after_content
+            content, metadata["action_feedback"] = sync_experience_history(
+                metadata["action_feedback"], existing.content, content
             )
         version = (existing.version + 1) if existing is not None else 1
         updated = Policy(
@@ -193,7 +194,7 @@ def _apply_items_to_snapshot(items: list[PolicyPlanItem], policy_set: PolicySet)
             uri=uri,
             version=version,
             status=(existing.status if existing is not None else "draft"),
-            content=item.after_content,
+            content=content,
             metadata=metadata,
             links=list(existing.links or []) if existing is not None else [],
             backlinks=list(existing.backlinks or []) if existing is not None else [],

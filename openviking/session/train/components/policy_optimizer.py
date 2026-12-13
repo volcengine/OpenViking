@@ -12,6 +12,7 @@ from openviking.config.vlm import VLMResolver
 from openviking.message import Message
 from openviking.server.identity import RequestContext
 from openviking.session.memory.dataclass import MemoryFile, StoredLink
+from openviking.session.memory.experience.trajectory_prompt import TrajectoryPromptModel
 from openviking.session.memory.extract_loop import ExtractLoop
 from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
@@ -192,6 +193,11 @@ class PatchMergePolicyOptimizer:
             console=False,
         )
 
+        if provider.fixed_target:
+            # The model sees a request-local alias; the real target stays in local SDK state.
+            vlm = TrajectoryPromptModel(
+                vlm, context.request_context, [], {provider.patches[0].target_uri: "target_1"}
+            )
         orchestrator = ExtractLoop(
             vlm=vlm,
             viking_fs=viking_fs,

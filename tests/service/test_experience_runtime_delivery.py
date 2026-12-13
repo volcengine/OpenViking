@@ -134,14 +134,17 @@ async def test_each_request_ignores_old_server_delivery_state_and_reads_latest_t
 async def test_stateless_tell_nodes_do_not_block_later_advice(env, runtime):
     store(
         env,
-        """dag = workflow("Review")
-relevant = check("Current concern?")
-first = tell("First concern")
-later = check("Second concern?")
-second = tell("Second concern")
-relevant.if_true(first)
-first.if_true(later)
-later.if_true(second)""",
+        """(set-info :applicability "Review")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const relevant Kleene)
+(set-info :check-relevant "Current concern?")
+(declare-const later Kleene)
+(set-info :check-later "Second concern?")
+(declare-const _ack Bool)
+(set-info :tell-first "First concern")
+(assert (! (=> (= relevant KTrue) _ack) :named first))
+(set-info :tell-second "Second concern")
+(assert (! (=> (and (= relevant KTrue) (= later KTrue)) _ack) :named second))""",
     )
     fill(env, runtime, relevant=True, later=False)
     assert [i.slot_name for i in (await search(env, runtime)).instructions] == ["first"]
@@ -205,22 +208,27 @@ async def test_tell_successors_request_information_and_tool_steps_without_execut
 ):
     store(
         env,
-        """dag = workflow("Review the requested record")
-review = tell("Check which record the user means")
-identifier = ask("Do you confirm the identified record?")
-lookup = call("lookup_record", "Use the ID supplied by the user", result="Was the record found?")
-result = tell("Review the returned record before deciding")
-review.if_true(identifier)
-identifier.if_true(lookup)
-lookup.if_true(result)""",
+        """(set-info :applicability "Review the requested record")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const identifier Kleene)
+(set-info :ask-identifier "Do you confirm the identified record?")
+(declare-const lookup Kleene)
+(set-info :call-lookup "{\\"tool_name\\": \\"lookup_record\\", \\"param_suggest\\": \\"Use the ID supplied by the user\\", \\"result_question\\": \\"Was the record found?\\"}")
+(declare-const _ack Bool)
+(set-info :tell-review "Check which record the user means")
+(assert (! _ack :named review))
+(assert (! (not (= identifier KUnknown)) :named ask_identifier))
+(assert (! (=> (= identifier KTrue) (not (= lookup KUnknown))) :named call_lookup))
+(set-info :tell-result "Review the returned record before deciding")
+(assert (! (=> (and (= identifier KTrue) (= lookup KTrue)) _ack) :named result))""",
     )
     before = dict(env[1].files)
     for values, expected in [
         (
             {},
-            [("review", "TellAgent"), ("identifier", "AskUser")],
+            [("identifier", "AskUser"), ("review", "TellAgent")],
         ),
-        ({"identifier": True}, [("review", "TellAgent"), ("lookup", "CallTool")]),
+        ({"identifier": True}, [("lookup", "CallTool"), ("review", "TellAgent")]),
         ({"identifier": True, "lookup": True}, [("review", "TellAgent"), ("result", "TellAgent")]),
     ]:
         fill(env, runtime, **values)
@@ -236,9 +244,9 @@ lookup.if_true(result)""",
 @pytest.mark.parametrize(
     "choice,confidence,expected",
     [
-        ("modify", 0.9, ("modify", "TellAgent")),
-        ("cancel", 0.9, ("cancel", "TellAgent")),
-        ("other", 0.9, ("other", "TellAgent")),
+        ("modify", 0.9, ("modify_note", "TellAgent")),
+        ("cancel", 0.9, ("cancel_note", "TellAgent")),
+        ("other", 0.9, ("other_note", "TellAgent")),
         ("__unknown__", 0.9, None),
         ("modify", 0.1, None),
         ("undeclared", 0.9, None),
@@ -249,14 +257,18 @@ async def test_enum_check_routes_known_cases_without_treating_unknown_as_default
 ):
     store(
         env,
-        """dag = workflow("Review the current operation")
-intent = check("Which operation is currently requested?", choices={'modify': 'Modification requested', 'cancel': 'Cancellation requested', 'other': 'Another explicitly identified operation'})
-modify = tell("Review modification constraints")
-cancel = tell("Review cancellation eligibility")
-other = tell("Review the rules for the other operation")
-intent.case("modify", modify)
-intent.case("cancel", cancel)
-intent.default(other)""",
+        """(set-info :applicability "Review the current operation")
+(declare-datatypes ((Op 0)) (((modify) (cancel) (other) (OpUnknown))))
+(set-info :choices-Op "{\\"modify\\": \\"Modification requested\\", \\"cancel\\": \\"Cancellation requested\\", \\"other\\": \\"Another explicitly identified operation\\"}")
+(declare-const intent Op)
+(set-info :check-intent "Which operation is currently requested?")
+(declare-const _ack Bool)
+(set-info :tell-modify_note "Review modification constraints")
+(assert (! (=> (= intent modify) _ack) :named modify_note))
+(set-info :tell-cancel_note "Review cancellation eligibility")
+(assert (! (=> (= intent cancel) _ack) :named cancel_note))
+(set-info :tell-other_note "Review the rules for the other operation")
+(assert (! (=> (and (not (= intent OpUnknown)) (not (= intent modify)) (not (= intent cancel))) _ack) :named other_note))""",
     )
     before = dict(env[1].files)
     env[2].get_completion_async.side_effect = None
@@ -288,12 +300,16 @@ intent.default(other)""",
 async def test_any_of_search_is_local_recomputed_and_reports_only_its_witness(env, runtime):
     store(
         env,
-        """dag = workflow("Either current situation")
-a = check("Situation A holds")
-b = check("Situation B holds")
-either = any_of(a, b)
-r = tell("Apply the scoped correction")
-either.if_true(r)""",
+        """(set-info :applicability "Either current situation")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const a Kleene)
+(set-info :check-a "Situation A holds")
+(declare-const b Kleene)
+(set-info :check-b "Situation B holds")
+(define-fun either () Bool (or (= a KTrue) (= b KTrue)))
+(declare-const _ack Bool)
+(set-info :tell-r "Apply the scoped correction")
+(assert (! (=> either _ack) :named r))""",
     )
     before = dict(env[1].files)
     model = env[2]
@@ -328,14 +344,19 @@ either.if_true(r)""",
 @pytest.mark.asyncio
 @pytest.mark.parametrize("join", ["any_of", "all_of"])
 async def test_decider_cannot_supply_a_true_join_slot(env, join):
+    op = "or" if join == "any_of" else "and"
     store(
         env,
-        f"""dag = workflow("Either current situation")
-a = check("A")
-b = check("B")
-either = {join}(a, b)
-r = tell("Act")
-either.if_true(r)""",
+        f"""(set-info :applicability "Either current situation")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const a Kleene)
+(set-info :check-a "A")
+(declare-const b Kleene)
+(set-info :check-b "B")
+(define-fun either () Bool ({op} (= a KTrue) (= b KTrue)))
+(declare-const _ack Bool)
+(set-info :tell-r "Act")
+(assert (! (=> either _ack) :named r))""",
     )
     decider = SimpleNamespace(decide=AsyncMock(return_value={EXPERIENCE: {"either": True}}))
     runtime = ExperienceRuntime(env[1], env[3], dag_decider=decider)

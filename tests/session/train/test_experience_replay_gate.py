@@ -15,23 +15,30 @@ from openviking.session.train.gates.experience_replay import (
 )
 
 URI = "viking://user/default/memories/experiences/x.md"
-OLD = """dag = workflow("airline")
-modify = check("user asks to modify")
-rules_checked = check("rules checked")
-remind_rules = tell("basic economy can change cabin")
-modify.if_true(rules_checked)
-rules_checked.if_false(remind_rules)
+OLD = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const rules_checked Kleene)
+(set-info :check-rules_checked "rules checked")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy can change cabin")
+(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))
 """
 # NEW rewrites the harmful advice and adds a new gated advice behind a new check.
-NEW = """dag = workflow("airline")
-modify = check("user asks to modify")
-rules_checked = check("rules checked")
-remind_rules = tell("basic economy cannot change flights; split cabin and flight changes")
-modify.if_true(rules_checked)
-rules_checked.if_false(remind_rules)
-wants_done = check("agent is about to end the conversation")
-remind_report = tell("summarize the result before done")
-wants_done.if_true(remind_report)
+NEW = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const rules_checked Kleene)
+(set-info :check-rules_checked "rules checked")
+(declare-const wants_done Kleene)
+(set-info :check-wants_done "agent is about to end the conversation")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy cannot change flights; split cabin and flight changes")
+(assert (! (=> (and (= modify KTrue) (= rules_checked KFalse)) _ack) :named remind_rules))
+(set-info :tell-remind_report "summarize the result before done")
+(assert (! (=> (= wants_done KTrue) _ack) :named remind_report))
 """
 FEEDBACK = {
     "schema_version": 2,
@@ -258,3 +265,213 @@ def test_stratify_keeps_one_per_task_outcome_preferring_cached():
     picked = stratify(rows, prefer={"t1"})
     assert [(r["task_id"], r["reward"]) for r in picked] == [("1", 1.0), ("1", 0.0), ("2", 1.0)]
     assert "t1" in {r["id"] for r in picked}
+
+
+async def test_smt_equivalence_fast_path_skips_replay_for_demorgan_rename_and_int_rewrite():
+    renamed_demorgan = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const wants_change Kleene)
+(set-info :check-wants_change "user asks to modify")
+(declare-const policy_verified Kleene)
+(set-info :check-policy_verified "rules checked")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "basic economy can change cabin")
+(assert (! (or (not (= wants_change KTrue)) (not (= policy_verified KFalse)) _ack) :named remind_rules))
+"""
+    decider = FakeDecider({"wants_change": False})
+    judge = FakeJudge(pushes=True)
+    report = await ExperienceReplayGate(decider=decider, judge=judge).evaluate(
+        experience_uri=URI,
+        old_content=OLD,
+        new_content=renamed_demorgan,
+        trajectories=_trajectories(),
+    )
+    assert report["smt_equivalent"] is True
+    assert report["ask_slots"] == []
+    assert decider.calls == [] and judge.calls == []
+    assert report["counts"]["decide_calls"] == 0
+
+    int_old = """(set-info :applicability "baggage")
+(declare-const bags Int)
+(set-info :check-bags "checked bag count")
+(declare-const _ack Bool)
+(set-info :tell-bag_fee "charge bag fee")
+(assert (! (=> (>= bags 3) _ack) :named bag_fee))
+"""
+    int_new = """(set-info :applicability "baggage")
+(declare-const luggage Int)
+(set-info :check-luggage "checked bag count")
+(declare-const _ack Bool)
+(set-info :tell-bag_fee "charge bag fee")
+(assert (! (=> (> (+ luggage 1) 3) _ack) :named bag_fee))
+"""
+    int_report = await ExperienceReplayGate(decider=decider, judge=judge).evaluate(
+        experience_uri=URI,
+        old_content=int_old,
+        new_content=int_new,
+        trajectories=[
+            {
+                "id": "s",
+                "reward": 1.0,
+                "events": [_event(_state({"role": "user", "content": "3 bags"}), {"bags": 3}, {"bag_fee": "charge bag fee"})],
+            }
+        ],
+    )
+    assert int_report["smt_equivalent"] is True
+    assert int_report["ask_slots"] == []
+    assert decider.calls == [] and judge.calls == []
+
+
+async def test_applicability_change_and_unclear_boundary_are_never_exempted():
+    from openviking.session.train.gates.experience_replay import _compile, _proven_dag_equivalent
+
+    # Applicability change affects semantic recall: must NOT be exempted even with identical rules.
+    changed_applicability = OLD.replace(
+        '(set-info :applicability "airline")',
+        '(set-info :applicability "airline basic economy modifications")',
+    )
+    decider = FakeDecider({})
+    report = await ExperienceReplayGate(decider=decider).evaluate(
+        experience_uri=URI,
+        old_content=OLD,
+        new_content=changed_applicability,
+        trajectories=_trajectories(),
+    )
+    assert report["smt_equivalent"] is False
+
+    # 1. Unnamed domain assertion -> unclear boundary under partial Unknown assignments.
+    dom_a = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-const n Int)\n"
+        '(set-info :check-n "count")\n'
+        "(declare-const _ack Bool)\n"
+        "(assert (>= n 0))\n"
+        '(set-info :tell-r "act")\n'
+        "(assert (! (=> (>= n 2) _ack) :named r))"
+    )
+    dom_b = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-const n Int)\n"
+        '(set-info :check-n "count")\n'
+        "(declare-const _ack Bool)\n"
+        "(assert (>= n 0))\n"
+        '(set-info :tell-r "act")\n'
+        "(assert (! (=> (> (+ n 1) 2) _ack) :named r))"
+    )
+    assert _proven_dag_equivalent(dom_a, dom_b) is False
+
+    # 2. Mode B :resolves-* on Int/Bool -> no Unknown constructor in Z3 equivalence check.
+    mode_b_1 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-const done Bool)\n"
+        '(set-info :call-done "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"id\\", \\"result_question\\": \\"found?\\"}")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :resolves-step "done")\n'
+        "(assert (! (=> true (or done _ack)) :named step))"
+    )
+    mode_b_2 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-const done Bool)\n"
+        '(set-info :call-done "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"id\\", \\"result_question\\": \\"found?\\"}")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :resolves-step "done")\n'
+        "(assert (! (or done _ack) :named step))"
+    )
+    assert _proven_dag_equivalent(mode_b_1, mode_b_2) is False
+
+    # 3. Multiple assertions sharing one slot_name over unassigned Int (forall does not distribute over or).
+    multi_1 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const n Int)\n"
+        '(set-info :check-n "count")\n'
+        "(declare-const done Kleene)\n"
+        '(set-info :call-done "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"id\\", \\"result_question\\": \\"found?\\"}")\n'
+        "(assert (! (=> (>= n 0) (not (= done KUnknown))) :named r1))\n"
+        "(assert (! (=> (< n 0) (not (= done KUnknown))) :named r2))"
+    )
+    multi_2 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const n Int)\n"
+        '(set-info :check-n "count")\n'
+        "(declare-const done Kleene)\n"
+        '(set-info :call-done "{\\"tool_name\\": \\"lookup\\", \\"param_suggest\\": \\"id\\", \\"result_question\\": \\"found?\\"}")\n'
+        "(assert (! (not (= done KUnknown)) :named r1))"
+    )
+    assert _proven_dag_equivalent(multi_1, multi_2) is False
+
+    # 4. Duplicate grounding_hash across variables -> ambiguous variable pairing.
+    dup_1 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const v1 Kleene)\n"
+        '(set-info :check-v1 "same check")\n'
+        "(declare-const v2 Kleene)\n"
+        '(set-info :check-v2 "same check")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "act")\n'
+        "(assert (! (=> (= v1 KTrue) _ack) :named r))"
+    )
+    dup_2 = _compile(
+        '(set-info :applicability "a")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const v1 Kleene)\n"
+        '(set-info :check-v1 "same check")\n'
+        "(declare-const v2 Kleene)\n"
+        '(set-info :check-v2 "same check")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "act")\n'
+        "(assert (! (=> (= v2 KTrue) _ack) :named r))"
+    )
+    assert _proven_dag_equivalent(dup_1, dup_2) is False
+
+
+async def test_grounding_hash_reuses_values_across_variable_renames_and_unpruned_probes():
+    old_with_probe = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const at_action Bool)
+(set-info :probe-at_action "checkpoint:before_action")
+(declare-const modify Kleene)
+(set-info :check-modify "user asks to modify")
+(declare-const pruned_var Kleene)
+(set-info :check-pruned_var "reservation has infant")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "old text")
+(assert (! (=> (= modify KTrue) _ack) :named remind_rules))
+(set-info :tell-infant_rule "check infant lap policy")
+(assert (! (=> (and at_action (= pruned_var KTrue)) _ack) :named infant_rule))
+"""
+    # Rename modify -> is_modification (same grounding_hash -> reused), and drop at_action guard
+    # on infant_rule so pruned_var (never asked at user turn when at_action=False) IS asked now.
+    new_renamed = """(set-info :applicability "airline")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const is_modification Kleene)
+(set-info :check-is_modification "user asks to modify")
+(declare-const pruned_var Kleene)
+(set-info :check-pruned_var "reservation has infant")
+(declare-const _ack Bool)
+(set-info :tell-remind_rules "new text")
+(assert (! (=> (= is_modification KTrue) _ack) :named remind_rules))
+(set-info :tell-infant_rule "check infant lap policy")
+(assert (! (=> (= pruned_var KTrue) _ack) :named infant_rule))
+"""
+    decider = FakeDecider({"pruned_var": False})
+    user_msg = {"role": "user", "content": "change flight"}
+    report = await ExperienceReplayGate(decider=decider).evaluate(
+        experience_uri=URI,
+        old_content=old_with_probe,
+        new_content=new_renamed,
+        trajectories=[
+            {
+                "id": "failed",
+                "reward": 0.0,
+                "events": [_event(_state(user_msg), {"modify": True}, {"remind_rules": "old text"})],
+            }
+        ],
+        old_feedback=FEEDBACK,
+    )
+    # is_modification reused modify=True via grounding_hash; only pruned_var was asked.
+    assert decider.calls == [["pruned_var"]]
+    assert report["trajectories"]["failed"]["label"] == "fix"
+

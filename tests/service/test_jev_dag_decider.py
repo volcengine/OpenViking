@@ -86,19 +86,24 @@ def _status_error_response(
 
 
 def _instance() -> DagInstance:
-    source = """dag = workflow("Route a cancellation")
-known = ask("Do you confirm the identified reservation?")
-eligible = check("Is the reservation eligible?")
-cancel = tell("Cancel the reservation")
-deny = tell("Explain why cancellation is unavailable")
-intent = check("Which follow-up did the user request?", choices={'cancel': 'Cancellation requested', 'modify': 'Modification requested', 'other': 'Another explicitly identified operation'})
-modify = tell("Modify the reservation")
-known.if_true(eligible)
-eligible.if_true(cancel)
-eligible.if_false(deny)
-intent.case("cancel", cancel)
-intent.case("modify", modify)
-intent.default(deny)"""
+    source = """(set-info :applicability "Route a cancellation")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-datatypes ((Intent 0)) (((cancel) (modify) (other) (IntentUnknown))))
+(set-info :choices-Intent "{\\"cancel\\": \\"Cancellation requested\\", \\"modify\\": \\"Modification requested\\", \\"other\\": \\"Another explicitly identified operation\\"}")
+(declare-const known Kleene)
+(set-info :ask-known "Do you confirm the identified reservation?")
+(declare-const eligible Kleene)
+(set-info :check-eligible "Is the reservation eligible?")
+(declare-const intent Intent)
+(set-info :check-intent "Which follow-up did the user request?")
+(declare-const _ack Bool)
+(assert (! (not (= known KUnknown)) :named ask_known))
+(set-info :tell-do_cancel "Cancel the reservation")
+(assert (! (=> (or (and (= known KTrue) (= eligible KTrue)) (= intent cancel)) _ack) :named do_cancel))
+(set-info :tell-do_deny "Explain why cancellation is unavailable")
+(assert (! (=> (or (and (= known KTrue) (= eligible KFalse)) (= intent other)) _ack) :named do_deny))
+(set-info :tell-do_modify "Modify the reservation")
+(assert (! (=> (= intent modify) _ack) :named do_modify))"""
     return DagInstance(
         experience_uri="viking://user/u/memories/experiences/cancel.md",
         dag=Dag.model_validate_json(compile_dag(source)),
@@ -459,6 +464,108 @@ async def test_jev_logs_final_timeout_without_http_status(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_probe_evaluated_locally_and_prunes_unreachable_variables():
+    source = """(set-info :applicability "Booking write guard")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const before_write Bool)
+(set-info :probe-before_write "pending_tool:update_booking")
+(declare-const confirmed Kleene)
+(set-info :check-confirmed "user explicitly confirmed the booking update")
+(declare-const _ack Bool)
+(set-info :tell-warn "Ask for confirmation before updating")
+(assert (! (=> (and before_write (= confirmed KFalse)) _ack) :named warn))
+"""
+    uri = "viking://user/u/memories/experiences/probe.md"
+    instance = DagInstance(experience_uri=uri, dag=Dag.model_validate_json(compile_dag(source)))
+    evaluator = SimpleNamespace(
+        evaluate=AsyncMock(return_value={"slot_0": {"type": "noul", "noul": 0.05}})
+    )
+    decider = ExperienceDagDecider(DagDeciderConfig(provider="jev"), evaluator)
+
+    # Probe is false on a user turn -> confirmed cannot violate warn -> 0 evaluator calls.
+    idle = await decider.decide([instance], state=[{"role": "user", "content": "hi"}])
+    assert idle == {uri: {"before_write": False}}
+    evaluator.evaluate.assert_not_awaited()
+
+    # Probe is true on pending update_booking -> only confirmed is asked, never before_write.
+    pending_state = [
+        {"role": "user", "content": "change flight"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c1", "function": {"name": "update_booking", "arguments": "{}"}}],
+        },
+    ]
+    active = await decider.decide([instance], state=pending_state)
+    assert active == {uri: {"before_write": True, "confirmed": False}}
+    evaluator.evaluate.assert_awaited_once()
+    questions = evaluator.evaluate.await_args.kwargs["questions"]
+    assert list(questions) == ["slot_0"]
+    assert "confirmed" in questions["slot_0"]["instructions"]
+    assert "before_write" not in json.dumps(questions)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("raw_int_answer", "expected"),
+    [
+        ({"type": "int", "value": 3}, {"vip": False, "bags": 3}),
+        ({"type": "int", "value": True}, {"vip": False}),
+        ({"type": "int", "value": 3.0}, {"vip": False}),
+        ({"type": "int", "value": "3"}, {"vip": False}),
+    ],
+)
+async def test_int_questions_route_to_int_evaluator_with_strict_int_validation(
+    raw_int_answer, expected
+):
+    source = """(set-info :applicability "Baggage fee check")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const vip Kleene)
+(set-info :check-vip "passenger has VIP status")
+(declare-const bags Int)
+(set-info :check-bags "checked bag count")
+(declare-const _ack Bool)
+(set-info :tell-fee "Apply checked baggage fee")
+(assert (! (=> (and (= vip KFalse) (>= (+ bags 1) 4)) _ack) :named fee))
+"""
+    uri = "viking://user/u/memories/experiences/bags.md"
+    instance = DagInstance(experience_uri=uri, dag=Dag.model_validate_json(compile_dag(source)))
+    jev_transport = FakeAsyncClient(
+        FakeResponse(
+            {
+                "answers": {
+                    "slot_0": {"type": "noul", "noul": 0.05},
+                    "experience_0_relevance": {"type": "score", "score": 3.6},
+                }
+            }
+        )
+    )
+    jev = JevClient(
+        JevConfig(api_url="https://example.com/v1/systemone", api_key="secret"),
+        client=jev_transport,
+    )
+    int_eval = SimpleNamespace(evaluate=AsyncMock(return_value={"slot_1": raw_int_answer}))
+
+    with pytest.raises(RuntimeError, match="int_evaluator"):
+        await ExperienceDagDecider(DagDeciderConfig(provider="jev"), jev).decide(
+            [instance], state=[{"role": "user", "content": "3 bags"}]
+        )
+
+    decider = ExperienceDagDecider(
+        DagDeciderConfig(provider="jev"), evaluator=jev, int_evaluator=int_eval
+    )
+    result = await decider.decide(
+        [instance], state=[{"role": "user", "content": "3 bags"}], select_limit=1
+    )
+    assert result == {uri: expected}
+    jev_questions = jev_transport.calls[0][1]["questions"]
+    int_questions = int_eval.evaluate.await_args.kwargs["questions"]
+    assert set(jev_questions) == {"slot_0", "experience_0_relevance"}
+    assert set(int_questions) == {"slot_1"}
+    assert int_questions["slot_1"]["type"] == "int"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("status", "body", "code", "error_type"),
     [
@@ -683,7 +790,7 @@ async def test_dag_decider_passes_tool_messages_without_summarizing():
 async def test_decider_rechecks_previously_true_and_selected_conditions():
     instance = _instance()
     instance.merge_slot_values(
-        {"known": True, "eligible": True, "intent": "cancel", "cancel": True}
+        {"known": True, "eligible": True, "intent": "cancel", "do_cancel": True}
     )
     instance.advance()
     assert instance.executed_nodes
@@ -702,15 +809,20 @@ async def test_decider_rechecks_previously_true_and_selected_conditions():
 @pytest.mark.parametrize("join", ["any_of", "all_of"])
 @pytest.mark.parametrize("b", [False, True])
 async def test_join_is_not_a_model_question_or_external_fact(provider, join, b):
+    op = "or" if join == "any_of" else "and"
     instance = DagInstance(
         experience_uri="experience:or",
         dag=Dag.from_content(
-            compile_dag(f"""dag = workflow("Alternative conditions")
-a = check("A")
-b = check("B")
-either = {join}(a, b)
-r = tell("Act")
-either.if_true(r)""")
+            compile_dag(f"""(set-info :applicability "Alternative conditions")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const a Kleene)
+(set-info :check-a "A")
+(declare-const b Kleene)
+(set-info :check-b "B")
+(define-fun either () Bool ({op} (= a KTrue) (= b KTrue)))
+(declare-const _ack Bool)
+(set-info :tell-r "Act")
+(assert (! (=> either _ack) :named r))""")
         ),
     )
     answers = {
@@ -752,12 +864,15 @@ async def test_negated_atomic_condition_is_combined_by_graph_branch(transfer_sco
     instance = DagInstance(
         experience_uri="experience:policy",
         dag=Dag.from_content(
-            compile_dag("""dag = workflow("Policy question without transfer")
-transfer = check("The user explicitly requests a transfer")
-policy = check("The user is asking a policy question")
-r = tell("Answer the policy question")
-transfer.if_false(policy)
-policy.if_true(r)""")
+            compile_dag("""(set-info :applicability "Policy question without transfer")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const transfer Kleene)
+(set-info :check-transfer "The user explicitly requests a transfer")
+(declare-const policy Kleene)
+(set-info :check-policy "The user is asking a policy question")
+(declare-const _ack Bool)
+(set-info :tell-r "Answer the policy question")
+(assert (! (=> (and (= transfer KFalse) (= policy KTrue)) _ack) :named r))""")
         ),
     )
     evaluator = SimpleNamespace(
@@ -791,23 +906,43 @@ async def test_value_semantics_reach_both_backends_once_per_information_question
     """Inspect actual client payloads; this does not test live model judgment quality."""
     from openviking.service.experience_dag_decider import DAG_VALUE_RULES
 
-    args = '"Is the current booking eligible?"'
-    if source == "ask":
-        args = '"Do you confirm this cancellation?"'
-    elif source == "call":
-        args = '"lookup_booking", "Use the current booking", result="Is it eligible?"'
+    if source == "call":
+        call_spec = json.dumps(
+            {
+                "tool_name": "lookup_booking",
+                "param_suggest": "Use the current booking",
+                "result_question": "Is it eligible?",
+            }
+        ).replace('"', '\\"')
+        grounding = f'(set-info :call-value "{call_spec}")'
+    elif source == "ask":
+        grounding = '(set-info :ask-value "Do you confirm this cancellation?")'
+    else:
+        grounding = '(set-info :check-value "Is the current booking eligible?")'
     if value_type == "enum":
-        args += ', choices={"yes": "Confirmed eligibility", "no": "Confirmed ineligibility"}'
+        smt_prog = (
+            '(set-info :applicability "Verify the current decision")\n'
+            "(declare-datatypes ((Elig 0)) (((yes) (no) (EligUnknown))))\n"
+            '(set-info :choices-Elig "{\\"yes\\": \\"Confirmed eligibility\\", \\"no\\": \\"Confirmed ineligibility\\"}")\n'
+            "(declare-const value Elig)\n"
+            f"{grounding}\n"
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-note "Review the decision")\n'
+            "(assert (! (=> (not (= value EligUnknown)) _ack) :named note))"
+        )
+    else:
+        smt_prog = (
+            '(set-info :applicability "Verify the current decision")\n'
+            "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+            "(declare-const value Kleene)\n"
+            f"{grounding}\n"
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-note "Review the decision")\n'
+            "(assert (! (=> (= value KTrue) _ack) :named note))"
+        )
     instance = DagInstance(
         experience_uri="experience:typed",
-        dag=Dag.from_content(
-            compile_dag(
-                f'dag = workflow("Verify the current decision")\n'
-                f"value = {source}({args})\n"
-                'note = tell("Review the decision")\n'
-                + ("value.default(note)" if value_type == "enum" else "value.if_true(note)")
-            )
-        ),
+        dag=Dag.from_content(compile_dag(smt_prog)),
     )
     state = [{"role": "user", "content": "I am considering cancellation, not confirming it yet."}]
     if backend == "jev":

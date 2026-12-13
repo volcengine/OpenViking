@@ -19,11 +19,7 @@ from benchmark.spreadsheetbench.common.dataset import load_task
 from benchmark.spreadsheetbench.common.evaluator import redact_result, score_task
 from benchmark.spreadsheetbench.common.prompts import build_system_prompt, build_user_prompt
 from benchmark.spreadsheetbench.common.recalc import render_workbook_values
-from benchmark.spreadsheetbench.train.experience_recall import (
-    SEPARATOR,
-    recall_experiences,
-    render_reminder,
-)
+from benchmark.spreadsheetbench.train.experience_recall import SsbAdviceRuntime
 from openviking.message import Message, TextPart, ToolPart
 from openviking.session.train import (
     Case,
@@ -66,7 +62,7 @@ class VikingBotSpreadsheetBenchRolloutExecutor:
     experience_mode: str = "push"
     concurrency: int = 1
     max_iterations: int = 30
-    task_timeout_seconds: float = 600.0
+    task_timeout_seconds: float = 1800.0
     max_attempts: int = 4
     retry_delay_seconds: float = 30.0
 
@@ -139,21 +135,18 @@ class VikingBotSpreadsheetBenchRolloutExecutor:
         user_prompt = build_user_prompt(
             task, input_path=input_path, output_path=output_path, solution_path=solution_path
         )
-        experiences = []
+        runtime = None
         if self.experience_mode == "push" and not _is_baseline(context):
-            experiences = await recall_experiences(
-                case,
-                # Bare file names keep the search query identical across trials of a task.
+            runtime = SsbAdviceRuntime(
+                policy_set,
+                self.config_path,
                 query=build_user_prompt(
                     task,
                     input_path=input_path.name,
                     output_path=output_path.name,
                     solution_path=solution_path.name,
                 ),
-                policy_set=policy_set,
-                config_path=self.config_path,
             )
-        reminder = render_reminder(experiences)
 
         agent.tools.register(_make_render_tool(work_dir))
         try:
@@ -162,7 +155,8 @@ class VikingBotSpreadsheetBenchRolloutExecutor:
                     agent,
                     session_key,
                     system_prompt=system_prompt,
-                    user_prompt=f"{reminder}{SEPARATOR}{user_prompt}" if reminder else user_prompt,
+                    user_prompt=user_prompt,
+                    runtime=runtime,
                 ),
                 timeout=self.task_timeout_seconds,
             )
@@ -178,9 +172,9 @@ class VikingBotSpreadsheetBenchRolloutExecutor:
             case=case,
             messages=_build_rollout_messages(
                 system_prompt=system_prompt,
-                reminder=reminder,
                 user_prompt=user_prompt,
                 result=result,
+                reminders=runtime.messages if runtime else [],
             ),
             policy_snapshot_id=context.policy_snapshot_id,
             evaluation=_evaluation(evaluation_result),
@@ -199,8 +193,14 @@ class VikingBotSpreadsheetBenchRolloutExecutor:
                 "token_usage": result.token_usage,
                 "iterations": result.iterations,
                 "timed_out": result.timed_out,
-                "memory": reminder or None,
-                "experience_uris": [item.uri for item in experiences],
+                "memory": "\n\n".join(m["content"] for m in runtime.messages) or None
+                if runtime
+                else None,
+                "experience_uris": runtime.delivered_uris() if runtime else [],
+                "advice_recalls": runtime.recalls if runtime else [],
+                "dag_runtime": runtime.dag_runtime() if runtime else None,
+                "advice_retry_count": runtime.retry_count if runtime else 0,
+                "advice_retry_wait_seconds": runtime.retry_wait_seconds if runtime else 0.0,
                 "system_prompt": system_prompt,
                 "user_prompt": user_prompt,
                 "final_content": result.final_content,
@@ -370,7 +370,12 @@ def _make_render_tool(work_dir: Path):
 
 
 async def _run_agent(
-    agent: Any, session_key: Any, *, system_prompt: str, user_prompt: str
+    agent: Any,
+    session_key: Any,
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    runtime: SsbAdviceRuntime | None = None,
 ) -> _AgentResult:
     messages = await agent.context.build_messages(
         history=[],
@@ -396,6 +401,12 @@ async def _run_agent(
         sender_id="spreadsheetbench",
         ov_tools_enable=True,  # keep the tool definitions, see _disable_tools
         inject_write_experience=False,
+        experience_context_provider=runtime.recall if runtime else None,
+        experience_context_injected=runtime.record_injected if runtime else None,
+        captured_experience_messages=runtime.messages if runtime else None,
+        # The loop asks for advice before a final reply only when a plain-text hook exists;
+        # returning None keeps the default final-answer handling.
+        on_plain_text=_final_reply_hook if runtime else None,
     )
     return _AgentResult(
         final_content=final_content,
@@ -405,14 +416,35 @@ async def _run_agent(
     )
 
 
+async def _final_reply_hook(context: Any) -> None:
+    del context
+
+
 def _build_rollout_messages(
-    *, system_prompt: str, reminder: str, user_prompt: str, result: _AgentResult
+    *,
+    system_prompt: str,
+    user_prompt: str,
+    result: _AgentResult,
+    reminders: list[dict[str, Any]] = (),
 ) -> list[Message]:
-    messages = [_text_message("ssb-system", "user", f"system:\n{system_prompt}")]
-    if reminder:
-        messages.append(_text_message("ssb-experience", "user", reminder))
-    messages.append(_text_message("ssb-user", "user", user_prompt))
-    for index, tool in enumerate(result.tools_used or []):
+    messages = [
+        _text_message("ssb-system", "user", f"system:\n{system_prompt}"),
+        _text_message("ssb-user", "user", user_prompt),
+    ]
+    reminder_index = 0
+
+    def add_reminders(tool_count: int) -> None:
+        nonlocal reminder_index
+        for reminder in reminders:
+            if reminder.get("after_tool_count", 0) == tool_count:
+                messages.append(
+                    _text_message(f"ssb-experience-{reminder_index}", "user", reminder["content"])
+                )
+                reminder_index += 1
+
+    tools = result.tools_used or []
+    for index, tool in enumerate(tools):
+        add_reminders(index)
         output = tool.get("result")
         messages.append(
             Message(
@@ -429,6 +461,7 @@ def _build_rollout_messages(
                 ],
             )
         )
+    add_reminders(len(tools))
     if result.timed_out:
         messages.append(_text_message("ssb-final", "assistant", "(stopped: time limit reached)"))
     elif result.final_content and result.final_content.strip():

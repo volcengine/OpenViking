@@ -262,3 +262,31 @@ def test_read_time_header_compaction_preserves_old_file_and_quoted_body():
     assert projected.endswith(body)
     assert _trajectory_model_content(projected) == projected
     assert stored == original
+
+
+def test_action_scores_block_lists_only_scored_actions_of_target_experience():
+    from openviking.session.memory.experience.experience_context import _action_scores_block
+
+    target = "viking://user/u/memories/experiences/case_a.md"
+    metadata = {
+        "action_scores": [
+            {
+                "experience_uri": target,
+                "actions": [
+                    {"slot_name": "bad", "evidence": "excluded a valid row", "score": -1},
+                    {"slot_name": "good", "evidence": "matched intent", "score": 1},
+                    {"slot_name": "idle", "evidence": "not applicable"},
+                ],
+            },
+            {
+                "experience_uri": "viking://user/u/memories/experiences/other.md",
+                "actions": [{"slot_name": "x", "evidence": "e", "score": -1}],
+            },
+        ]
+    }
+    assert _action_scores_block(metadata, target) == (
+        "\n\n# Action Scores (this Experience, this run)\n"
+        "- bad: -1 — excluded a valid row\n"
+        "- good: +1 — matched intent"
+    )
+    assert _action_scores_block({}, target) == ""

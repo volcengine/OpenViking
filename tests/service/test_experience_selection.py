@@ -86,7 +86,12 @@ async def test_relevance_and_mixed_node_types_share_one_backend_request(backend)
         calls = [json.loads(model.get_completion_async.await_args.kwargs["messages"][1]["content"])]
     assert len(calls) == 1
     payload = calls[0]
-    assert payload["state"] == STATE == state
+    assert payload["state"] == {
+        "context": [STATE[0]],
+        "history": [STATE[1]],
+        "current": STATE[2],
+    }
+    assert state == STATE
     assert set(payload) == {"state", "questions"}
     assert len(payload["questions"]) == 8
     assert payload["questions"]["slot_5"]["type"] == "choice"

@@ -165,7 +165,12 @@ async def store_existing_experience(fs, policies, run):
     fs.files[target] = MemoryFileUtils.write(
         MemoryFile(
             uri=target,
-            content='dag = workflow("cancel")\nstep = tell("verify duplicate identity")',
+            content=(
+                '(set-info :applicability "cancel")\n'
+                "(declare-const _ack Bool)\n"
+                '(set-info :tell-step "verify duplicate identity")\n'
+                "(assert (! _ack :named step))"
+            ),
             memory_type="experiences",
             extra_fields={
                 "experience_name": run.rollout.case.name,
@@ -427,15 +432,18 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     context.python_edit_mode = "edit" if method in ("edit", "drop") else None
     target = f"{ROOT}/case_a.md"
     old_content = (
-        'dag = workflow("cancel")\n'
-        'requested = check("The user requests cancellation")\n'
-        "reminder = tell(\n"
-        '    "Verify identity and eligibility"\n'
-        '    "; skip eligibility"\n'
-        ")\n"
-        "requested.if_true(reminder)"
+        '(set-info :applicability "cancel")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const _ack Bool)\n"
+        "(declare-const requested Kleene)\n"
+        '(set-info :check-requested "The user requests cancellation")\n'
+        '(set-info :tell-reminder "\n'
+        "Verify identity and eligibility\n"
+        "; skip eligibility\n"
+        '")\n'
+        "(assert (! (=> (= requested KTrue) _ack) :named reminder))"
     )
-    obsolete_line = '    "; skip eligibility"'
+    obsolete_line = "; skip eligibility"
     obsolete_block = obsolete_line + "\n"
     new_content = old_content.replace(obsolete_block, "")
     programs = {
@@ -495,10 +503,13 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     assert "### obj.field.overwrite(new_value)" in system_prompt
     assert ("### obj.field.edit" in system_prompt) is (method != "overwrite")
     assert "### obj.field.sed" not in system_prompt
-    assert system_prompt.count("Missing user information belongs in ask") == 1
+    assert system_prompt.count("Use `:ask-` / `:call-` only for missing user answers or tool steps") == 1
     assert system_prompt.count("Never copy concrete user, reservation, payment, flight") == 1
-    assert "preserve unaffected rules, node names, and relationships" in system_prompt
-    assert "workflow/check/ask/call/tell/all_of/any_of" in system_prompt
+    assert (
+        "preserve unaffected datatypes, grounded state variables, action slot names, and assertions"
+        in system_prompt
+    )
+    assert "declare-datatypes" in system_prompt and "declare-const" in system_prompt
     assert system_prompt.count("fictional execution") == 1
     assert "omitted checks are not proof of success" in system_prompt
     assert system_prompt.count("Analyze each candidate:") == 1
@@ -510,7 +521,7 @@ async def test_experience_request_has_separate_plain_user_messages_and_working_u
     assert "permitted field writes" in messages[0]["content"]
     assert "Syntax-only example (string value, not a write operation)" not in system_prompt
     assert "for EVERY string literal in the outer SDK program" in system_prompt
-    assert "Do not use single-quoted or triple-single-quoted DAG literals" in system_prompt
+    assert "Outer SDK string arguments use triple-single quotes" in system_prompt
     assert "Pass ONE positional string containing the COMPLETE new field value." in system_prompt
     assert system_prompt.count("Local replacement example") == int(method != "overwrite")
     assert "experience.content.overwrite(" not in messages[0]["content"]
@@ -801,7 +812,15 @@ async def test_concurrent_sessions_batch_once_and_load_one_historical_success(
         payload = await presented_trajectories(provider)
         captured.append(payload)
         result = operations(
-            content='dag = workflow("cancel")\nc = check("duplicate requested")\nr = tell("verify duplicate identity")\nc.if_true(r)'
+            content=(
+                '(set-info :applicability "cancel")\n'
+                "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+                "(declare-const _ack Bool)\n"
+                "(declare-const c Kleene)\n"
+                '(set-info :check-c "duplicate requested")\n'
+                '(set-info :tell-r "verify duplicate identity")\n'
+                "(assert (! (=> (= c KTrue) _ack) :named r))"
+            )
         )
         result.upsert_operations[0].old_memory_file_content = provider.read_file_contents[
             f"{ROOT}/case_a.md"
@@ -1021,10 +1040,13 @@ async def test_deferred_experience_learning_claims_and_applies_pending_trajector
             provider,
             operations(
                 content=(
-                    'dag = workflow("cancel")\n'
-                    'c = check("duplicate requested")\n'
-                    'r = tell("verify duplicate identity")\n'
-                    "c.if_true(r)"
+                    '(set-info :applicability "cancel")\n'
+                    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+                    "(declare-const _ack Bool)\n"
+                    "(declare-const c Kleene)\n"
+                    '(set-info :check-c "duplicate requested")\n'
+                    '(set-info :tell-r "verify duplicate identity")\n'
+                    "(assert (! (=> (= c KTrue) _ack) :named r))"
                 )
             ),
         )

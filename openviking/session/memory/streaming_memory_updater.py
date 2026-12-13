@@ -189,6 +189,9 @@ class StreamingMemoryUpdater:
             raise ValueError("MemoryUpdateRequest.ctx is required")
         validate_operation_targets(request.operations)
         attach_source_to_request_operations(request)
+        if request.metadata.get('recoverable_input'):
+            from openviking.session.memory.recoverable_effect import apply_case_plan
+            return await apply_case_plan(request, self)
         append_only_request, merge_request = self._split_append_only_request(request)
         append_result = (
             await self._apply_append_only_request_now(append_only_request)

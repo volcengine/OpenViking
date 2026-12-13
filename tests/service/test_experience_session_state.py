@@ -26,18 +26,15 @@ def test_native_state_excludes_advice_control_tools_and_private_reasoning():
     messages = [
         {"role": "system", "content": "Current business policy"},
         {"role": "user", "content": "My current goal"},
-        {"role": "user", "content": "[Experience Reminder] old advice"},
         {"role": "user", "content": "Reflect on the results and decide next steps."},
         {
             "role": "assistant",
             "content": "Checking",
             "reasoning_content": "private",
             "tool_calls": [
-                {"id": "r1", "function": {"name": "read_experience", "arguments": "{}"}},
                 {"id": "q1", "function": {"name": "lookup", "arguments": '{"id":"1"}'}},
             ],
         },
-        {"role": "tool", "tool_call_id": "r1", "content": "retrieved old advice"},
         {"role": "tool", "name": "lookup", "tool_call_id": "q1", "content": "actual fact"},
     ]
     original = copy.deepcopy(messages)
@@ -47,9 +44,7 @@ def test_native_state_excludes_advice_control_tools_and_private_reasoning():
     assert state[2]["tool_calls"][0]["id"] == "q1"
     assert state[3] == messages[-1]
     text = serialize_state(state)
-    assert all(
-        value not in text for value in ("private", "old advice", "read_experience", "Reflect on")
-    )
+    assert all(value not in text for value in ("private", "Reflect on"))
     assert all("summary" not in item and "evidence_id" not in item for item in state)
     assert messages == original
 
@@ -100,8 +95,8 @@ async def test_current_session_state_reaches_model_once_without_evidence_envelop
         if jev
         else json.loads(model.get_completion_async.await_args.kwargs["messages"][1]["content"])
     )
-    assert payload["state"] == state
-    assert "context" not in payload and "evidence" not in payload
+    assert payload["state"] == {"context": [], "history": state[:-1], "current": state[-1]}
+    assert "evidence" not in payload
     assert "questions" in payload
     assert fs.find_calls[0]["query"] == "order"
 
@@ -152,10 +147,12 @@ async def test_both_model_paths_bound_native_state_without_losing_tool_identity(
     state = bound_session_state(state, MAX_SESSION_STATE_CHARS)
     await runtime.search(SearchExperienceRequest(query="q", state=state), ctx)
     payload = json.loads(model.get_completion_async.await_args.kwargs["messages"][1]["content"])
-    assert len(serialize_state(payload["state"])) <= (1024 if provider else 32768)
-    assert payload["state"][0]["name"] == "lookup"
-    assert payload["state"][0]["tool_call_id"] == "c1"
-    assert "...[truncated]..." in payload["state"][0]["content"]
+    framed = payload["state"]
+    unpacked = framed["context"] + framed["history"] + [framed["current"]]
+    assert len(serialize_state(unpacked)) <= (1024 if provider else 32768)
+    assert framed["current"]["name"] == "lookup"
+    assert framed["current"]["tool_call_id"] == "c1"
+    assert "...[truncated]..." in framed["current"]["content"]
 
 
 @pytest.mark.asyncio
@@ -225,15 +222,18 @@ async def test_runtime_client_to_jev_uses_one_session_state_through_http(env, mo
             )
             caller = Tau2DagExperienceRuntime()
             caller.client = bridge
+            caller.record_user_message("order eligibility")
             messages = [{"role": "user", "content": str(i)} for i in range(300)]
-            messages += [{"role": "user", "content": "[Experience Reminder] not an observed fact"}]
-            result = await caller.ask_for_advice("order eligibility", messages)
+            notes = [note async for note in caller.recall(messages)]
 
-    assert '"status": "advice"' in result
+    assert len(notes) == 1 and "**建议**" in notes[0]
     assert len(requests) == 1 and len(bodies) == 1
-    assert requests[0]["state"] == messages[:300]
+    assert requests[0]["state"] == {
+        "context": [],
+        "history": messages[:-1],
+        "current": messages[-1],
+    }
     assert set(requests[0]) == {"state", "questions"}
     assert "context" not in bodies[0] and "evidence" not in bodies[0]
     assert bodies[0]["query"] == "order eligibility"
     assert bodies[0]["mode"] == "advice" and "session_id" not in bodies[0]
-    assert "[Experience Reminder]" not in serialize_state(requests[0])

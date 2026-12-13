@@ -35,15 +35,23 @@ from openviking.service.experience_runtime import (
     _LoadedExperience,
     _merge_decisions,
 )
-from openviking.session.memory.experience.compiler import compile_dag
 from openviking.session.memory.experience.dag import (
     AllOfNode,
     AnyOfNode,
     Dag,
     DagInstance,
     EnumValueSchema,
+    IntValueSchema,
+    StateProbe,
     TellAgent,
     branch_targets,
+    evaluate_state_probe,
+)
+from openviking.session.memory.experience.smt import (
+    compile_smt_dag,
+    grounding_hash,
+    relevant_unassigned_variables,
+    smt_rules_equivalent,
 )
 from openviking.session.memory.experience.state import bound_session_state, serialize_state
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
@@ -71,9 +79,12 @@ class ReplayGateConfig:
 class _Point:
     trajectory: str
     index: int
+    point_key: str
     state: list[dict[str, Any]]
     slot_values: dict[str, Any]
     old_actions: dict[str, str]
+    base_values: dict[str, Any] = field(default_factory=dict)
+    needed_slots: list[str] = field(default_factory=list)
     new_actions: dict[str, str] | None = None
     reproduced: bool = True
     needs_ask: bool = False
@@ -92,7 +103,7 @@ class _Point:
 
 
 def _compile(content: str) -> Dag:
-    dag = Dag.model_validate_json(compile_dag(content))
+    dag = compile_smt_dag(content)
     dag.validate_graph()
     return dag
 
@@ -101,12 +112,94 @@ def _by_slot(dag: Dag) -> dict[str, Any]:
     return {node.slot_name: node for node in dag.nodes.values()}
 
 
+def _top_level_assert_count(smt_source: str) -> int:
+    count = depth = i = 0
+    n = len(smt_source)
+    while i < n:
+        ch = smt_source[i]
+        if ch == ";":
+            nl = smt_source.find("\n", i)
+            i = n if nl == -1 else nl + 1
+        elif ch == "|":
+            end = smt_source.find("|", i + 1)
+            i = n if end == -1 else end + 1
+        elif ch == '"':
+            i += 1
+            while i < n:
+                if smt_source[i] == '"':
+                    if i + 1 < n and smt_source[i + 1] == '"':
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+        elif ch == "(":
+            depth += 1
+            i += 1
+            if depth == 1:
+                while i < n and smt_source[i].isspace():
+                    i += 1
+                if smt_source.startswith("assert", i) and (
+                    i + 6 == n or smt_source[i + 6].isspace() or smt_source[i + 6] in "()"
+                ):
+                    count += 1
+        elif ch == ")":
+            depth = max(0, depth - 1)
+            i += 1
+        else:
+            i += 1
+    return count
+
+
+def _has_clear_equivalence_boundary(dag: Dag) -> bool:
+    if not dag.smt_source.strip():
+        return False
+    # Ambiguous variable pairing when multiple variables share identical grounding metadata.
+    if len({grounding_hash(v) for v in dag.variables}) != len(dag.variables):
+        return False
+    # Unnamed domain assertions behave differently under partial Unknown assignments vs total models.
+    if _top_level_assert_count(dag.smt_source) != len(dag.assertions):
+        return False
+    vars_by_name = {v.name: v for v in dag.variables}
+    # Mode B :resolves-* on Bool/Int has no Unknown constructor in smt_rules_equivalent.
+    if any(
+        a.resolves_var is not None and vars_by_name[a.resolves_var].sort_kind in ("bool", "int")
+        for a in dag.assertions
+    ):
+        return False
+    # Multiple assertions sharing one slot_name over unassigned Bool/Int do not distribute ∀ over ∨.
+    has_partial_bool_int = any(
+        v.sort_kind in ("bool", "int") and not isinstance(v.provider, StateProbe)
+        for v in dag.variables
+    )
+    if has_partial_bool_int and len({a.slot_name for a in dag.assertions}) != len(dag.assertions):
+        return False
+    return True
+
+
+def _proven_dag_equivalent(d0: Dag, d1: Dag) -> bool:
+    """True only when applicability matches and Z3 proves rule equivalence within sound boundaries."""
+    if d0.applicability != d1.applicability:
+        return False
+    if d0.model_dump(mode="json", exclude={"smt_source"}) == d1.model_dump(
+        mode="json", exclude={"smt_source"}
+    ):
+        return True
+    if not (_has_clear_equivalence_boundary(d0) and _has_clear_equivalence_boundary(d1)):
+        return False
+    try:
+        return smt_rules_equivalent(d0, d1)
+    except Exception:
+        return False
+
+
 def _shape(dag: Dag, node: Any) -> tuple:
-    """Node identity by slot names, so renumbered ids do not count as a change."""
+    """Node identity by slot names and SMT assertions, so renumbered ids do not count as a change."""
     names = {key: n.slot_name for key, n in dag.nodes.items()}
     targets = branch_targets(node)
     return (
         type(node).__name__,
+        getattr(node, "sort_kind", None),
         getattr(node, "slot_provider", None),
         getattr(node, "value_schema", None),
         sorted(names[p] for p in node.predecessors),
@@ -114,6 +207,7 @@ def _shape(dag: Dag, node: Any) -> tuple:
         sorted((k, sorted(names[t] for t in v)) for k, v in node.branch_mapping.items())
         if hasattr(node, "branch_mapping")
         else None,
+        tuple((a.resolves_var, a.expr) for a in dag.assertions if a.slot_name == node.slot_name),
     )
 
 
@@ -121,6 +215,20 @@ def _is_info(node: Any) -> bool:
     return not isinstance(node, (AllOfNode, AnyOfNode)) and not isinstance(
         node.slot_provider, TellAgent
     )
+
+
+def _info_slots(dag: Dag) -> set[str]:
+    if dag.smt_source.strip():
+        return {v.name for v in dag.variables}
+    return {n.slot_name for n in dag.nodes.values() if _is_info(n)}
+
+
+def _probe_values_for_dag(dag: Dag, state: Any) -> dict[str, bool]:
+    return {
+        node.slot_name: evaluate_state_probe(node.slot_provider.probe, state)
+        for node in dag.nodes.values()
+        if isinstance(node.slot_provider, StateProbe)
+    }
 
 
 def _action_text(action: Any) -> str:
@@ -135,8 +243,16 @@ def diff_dags(old: Dag, new: Dag) -> dict[str, list[str]]:
     changed = [
         s
         for s in common
-        if (old_slots[s].__class__, getattr(old_slots[s], "slot_provider", None))
-        != (new_slots[s].__class__, getattr(new_slots[s], "slot_provider", None))
+        if (
+            old_slots[s].__class__,
+            getattr(old_slots[s], "sort_kind", None),
+            getattr(old_slots[s], "slot_provider", None),
+        )
+        != (
+            new_slots[s].__class__,
+            getattr(new_slots[s], "sort_kind", None),
+            getattr(new_slots[s], "slot_provider", None),
+        )
         or getattr(old_slots[s], "value_schema", None)
         != getattr(new_slots[s], "value_schema", None)
     ]
@@ -162,13 +278,17 @@ def _advance(uri: str, dag: Dag, values: dict[str, Any]) -> tuple[dict[str, str]
 
 def _valid_values(dag: Dag, values: dict[str, Any], skip: set[str]) -> dict[str, Any]:
     slots = _by_slot(dag)
-    kept = {}
+    info_names = _info_slots(dag)
+    kept: dict[str, Any] = {}
     for name, value in values.items():
         node = slots.get(name)
-        if node is None or name in skip or not _is_info(node):
+        if node is None or name in skip or name not in info_names:
             continue
         if isinstance(node.value_schema, EnumValueSchema):
-            if isinstance(value, str) and value in node.value_schema.choices:
+            if type(value) is str and value in node.value_schema.choices:
+                kept[name] = value
+        elif isinstance(node.value_schema, IntValueSchema):
+            if type(value) is int:
                 kept[name] = value
         elif type(value) is bool:
             kept[name] = value
@@ -222,6 +342,7 @@ class ExperienceReplayGate:
     judge: Any = None  # VLM with get_completion_async; None skips risk judging
     config: ReplayGateConfig = field(default_factory=ReplayGateConfig)
     max_state_chars: int = 32768
+    slot_cache: dict[tuple[str, str], Any] = field(default_factory=dict)
     counts: dict[str, int] = field(default_factory=lambda: {"decide_calls": 0, "judge_calls": 0})
 
     async def evaluate(
@@ -238,11 +359,24 @@ class ExperienceReplayGate:
             return {"gate": type(self).__name__, "verdict": "skipped", "reason": "disabled"}
         old, new = _compile(old_content), _compile(new_content)
         diff = diff_dags(old, new)
-        new_slots = _by_slot(new)
-        ask_slots = {
-            s for s in diff["added"] + diff["rewritten"] if _is_info(new_slots[s])
-        }  # information nodes whose recorded values cannot be reused
-        ask_ids = {new_slots[s].id for s in ask_slots}
+        smt_equivalent = _proven_dag_equivalent(old, new)
+        old_slots, new_slots = _by_slot(old), _by_slot(new)
+        old_non_probe = [
+            old_slots[s]
+            for s in sorted(_info_slots(old))
+            if not isinstance(old_slots[s].slot_provider, StateProbe)
+        ]
+        new_non_probe = [
+            new_slots[s]
+            for s in sorted(_info_slots(new))
+            if not isinstance(new_slots[s].slot_provider, StateProbe)
+        ]
+        old_info_hashes = {grounding_hash(n) for n in old_non_probe}
+        ask_slots = (
+            set()
+            if smt_equivalent
+            else {n.slot_name for n in new_non_probe if grounding_hash(n) not in old_info_hashes}
+        )
         not_useful = {
             slot
             for slot, item in ((old_feedback or {}).get("actions") or {}).items()
@@ -264,20 +398,60 @@ class ExperienceReplayGate:
                 if key in seen:
                     continue
                 seen.add(key)
+                point_key = f"{trajectory['id']}:{key}"
                 point = _Point(
                     trajectory=trajectory["id"],
                     index=len(seen) - 1,
+                    point_key=point_key,
                     state=event["decision_state"],
                     slot_values=event["slot_values"],
                     old_actions={a["slot_name"]: _action_text(a) for a in event["actions"]},
                 )
-                reproduced, _ = _advance(
-                    experience_uri, old, _valid_values(old, point.slot_values, set())
-                )
+                old_probes = _probe_values_for_dag(old, point.state)
+                old_valid = {
+                    **_valid_values(old, point.slot_values, set()),
+                    **old_probes,
+                }
+                reproduced, _ = _advance(experience_uri, old, old_valid)
                 point.reproduced = set(reproduced) == set(point.old_actions)
-                base = _valid_values(new, point.slot_values, ask_slots)
+                old_asked = (
+                    relevant_unassigned_variables(old, old_probes)
+                    if old.smt_source.strip()
+                    else {n.slot_name for n in old_non_probe}
+                )
+                for node in old_non_probe:
+                    if node.slot_name in old_valid:
+                        self.slot_cache.setdefault(
+                            (point_key, grounding_hash(node)), old_valid[node.slot_name]
+                        )
+                    elif node.slot_name in old_asked:
+                        self.slot_cache.setdefault((point_key, grounding_hash(node)), None)
+
+                base: dict[str, Any] = dict(_probe_values_for_dag(new, point.state))
+                for node in new_non_probe:
+                    cached = self.slot_cache.get((point_key, grounding_hash(node)))
+                    if cached is not None:
+                        base[node.slot_name] = cached
+                base = _valid_values(new, base, set())
+                point.base_values = base
                 point.new_actions, frontier = _advance(experience_uri, new, base)
-                point.needs_ask = bool(frontier & ask_ids)
+                if smt_equivalent:
+                    point.needed_slots = []
+                else:
+                    uncached = {
+                        n.slot_name
+                        for n in new_non_probe
+                        if (point_key, grounding_hash(n)) not in self.slot_cache
+                    }
+                    if new.smt_source.strip():
+                        point.needed_slots = sorted(
+                            relevant_unassigned_variables(new, base) & uncached
+                        )
+                    else:
+                        point.needed_slots = sorted(
+                            s for s in uncached if new_slots[s].id in frontier
+                        )
+                point.needs_ask = bool(point.needed_slots)
                 point.status = "replay_needed" if point.needs_ask else "deterministic"
                 points.append(point)
 
@@ -302,24 +476,33 @@ class ExperienceReplayGate:
             else:
                 queue.extend(own)
         semaphore = asyncio.Semaphore(self.config.concurrency)
-        ask_dag = Dag(
-            applicability=new.applicability,
-            nodes={new_slots[s].id: new_slots[s] for s in sorted(ask_slots)},
-        )
 
         async def replay(point: _Point) -> None:
+            point_ask_dag = Dag(
+                applicability=new.applicability,
+                nodes={new_slots[s].id: new_slots[s] for s in point.needed_slots},
+            )
             async with semaphore:
                 self.counts["decide_calls"] += 1
                 try:
                     values = await self.decider.decide(
-                        [DagInstance(experience_uri=experience_uri, dag=ask_dag)],
+                        [DagInstance(experience_uri=experience_uri, dag=point_ask_dag)],
                         state=bound_session_state(point.state, self.max_state_chars),
                     )
                 except Exception as exc:  # report, never hide a failed replay as neutral
                     point.status, point.error = "error", f"{type(exc).__name__}: {exc}"
                     return
-            merged = _valid_values(new, point.slot_values, ask_slots)
-            merged.update(_valid_values(new, values.get(experience_uri, {}), set()))
+            answered = values.get(experience_uri, {}) if isinstance(values, dict) else {}
+            valid_new = _valid_values(
+                point_ask_dag, answered if isinstance(answered, dict) else {}, set()
+            )
+            if isinstance(answered, dict):
+                for s in point.needed_slots:
+                    if s not in answered or answered[s] is None or s in valid_new:
+                        self.slot_cache[(point.point_key, grounding_hash(new_slots[s]))] = (
+                            valid_new.get(s)
+                        )
+            merged = {**point.base_values, **valid_new}
             point.new_actions, _ = _advance(experience_uri, new, merged)
             point.status = "replayed"
 
@@ -519,6 +702,7 @@ class ExperienceReplayGate:
             "reasons": reasons,
             "config": asdict(self.config),
             "diff": diff,
+            "smt_equivalent": smt_equivalent,
             "ask_slots": sorted(ask_slots),
             "not_useful_slots": sorted(not_useful),
             "not_useful_still_injected": persisting,
@@ -666,7 +850,10 @@ async def _main(args: argparse.Namespace) -> dict[str, Any]:
     import httpx
 
     from openviking.models.jev import JevClient
-    from openviking.service.experience_dag_decider import ExperienceDagDecider
+    from openviking.service.experience_dag_decider import (
+        ExperienceDagDecider,
+        LlmDagDecisionEvaluator,
+    )
     from openviking_cli.utils.config import get_openviking_config
 
     out = Path(args.out)
@@ -700,6 +887,7 @@ async def _main(args: argparse.Namespace) -> dict[str, Any]:
             ExperienceDagDecider(
                 config=config.agent_evolution.dag_decider,
                 evaluator=JevClient(jev, client=counter),
+                int_evaluator=LlmDagDecisionEvaluator(config.vlm.get_vlm_instance()),
             ),
             Path(args.cache),
         )

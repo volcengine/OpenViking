@@ -408,7 +408,15 @@ async def test_external_learning_reuses_streaming_trainer_and_serializes_finaliz
             provider,
             operations(
                 name=provider.case.name,
-                content='dag = workflow("case")\nc = check("user asks")\nr = tell("verify")\nc.if_true(r)',
+                content=(
+                    '(set-info :applicability "case")\n'
+                    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+                    "(declare-const _ack Bool)\n"
+                    "(declare-const c Kleene)\n"
+                    '(set-info :check-c "user asks")\n'
+                    '(set-info :tell-r "verify")\n'
+                    "(assert (! (=> (= c KTrue) _ack) :named r))"
+                ),
             ),
         )
 
@@ -513,7 +521,12 @@ async def test_buffered_trainer_keeps_provenance_in_plan_not_experience(tmp_path
                     target_name="case_a",
                     target_uri=target,
                     before_content=None,
-                    after_content='dag = workflow("case")\nr = tell("verify")',
+                    after_content=(
+                        '(set-info :applicability "case")\n'
+                        "(declare-const _ack Bool)\n"
+                        '(set-info :tell-r "verify")\n'
+                        "(assert (! _ack :named r))"
+                    ),
                     links=[StoredLink(from_uri=target, to_uri=source, link_type="derived_from")],
                 )
             ],
@@ -579,7 +592,15 @@ async def test_later_chunk_failure_preserves_completed_state_and_snapshot_source
             return (
                 await validated_operations(
                     provider,
-                    operations(name="case_0", content='dag = workflow("case")\nr = tell("verify")'),
+                    operations(
+                        name="case_0",
+                        content=(
+                            '(set-info :applicability "case")\n'
+                            "(declare-const _ack Bool)\n"
+                            '(set-info :tell-r "verify")\n'
+                            "(assert (! _ack :named r))"
+                        ),
+                    ),
                 )
                 if first_state == "applied"
                 else None
@@ -629,7 +650,15 @@ async def test_chunk_noop_is_not_overwritten_by_later_chunk_apply(cases, monkeyp
         assert states(cases)[0]["state"] == "no_op"
         return await validated_operations(
             provider,
-            operations(name="case_0", content='dag = workflow("case")\nr = tell("verify")'),
+            operations(
+                name="case_0",
+                content=(
+                    '(set-info :applicability "case")\n'
+                    "(declare-const _ack Bool)\n"
+                    '(set-info :tell-r "verify")\n'
+                    "(assert (! _ack :named r))"
+                ),
+            ),
         )
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", synthesize)
@@ -669,7 +698,12 @@ async def test_large_case_uses_old_count_chunks_and_retains_every_trajectory(cas
             provider,
             operations(
                 name="case_0",
-                content=f'dag = workflow("case")\nr = tell("verify step {len(current_batches)}")',
+                content=(
+                    '(set-info :applicability "case")\n'
+                    "(declare-const _ack Bool)\n"
+                    f'(set-info :tell-r "verify step {len(current_batches)}")\n'
+                    "(assert (! _ack :named r))"
+                ),
             ),
         )
 
@@ -702,7 +736,15 @@ async def test_rejected_candidate_marks_case_failed_and_can_be_retried(cases, mo
         provider.case.input["reservation"] = "XEHM4B"
         return await validated_operations(
             provider,
-            operations(name="case_0", content='dag = workflow("case")\nr = tell("Cancel XEHM4B")'),
+            operations(
+                name="case_0",
+                content=(
+                    '(set-info :applicability "case")\n'
+                    "(declare-const _ack Bool)\n"
+                    '(set-info :tell-r "Cancel XEHM4B")\n'
+                    "(assert (! _ack :named r))"
+                ),
+            ),
         )
 
     monkeypatch.setattr(ExperienceGradientEstimator, "_run_extract_loop", rejected)
@@ -717,7 +759,12 @@ async def test_rejected_candidate_marks_case_failed_and_can_be_retried(cases, mo
             provider,
             operations(
                 name="case_0",
-                content='dag = workflow("case")\nr = tell("Verify the selected reservation")',
+                content=(
+                    '(set-info :applicability "case")\n'
+                    "(declare-const _ack Bool)\n"
+                    '(set-info :tell-r "Verify the selected reservation")\n'
+                    "(assert (! _ack :named r))"
+                ),
             ),
         )
 

@@ -40,7 +40,12 @@ async def test_content_failure_continues_but_system_error_leaves_tail_unclaimed(
                 provider,
                 operations(
                     name="case_0",
-                    content='dag = workflow("case")\nr = tell("chunk zero completed")',
+                    content=(
+                        '(set-info :applicability "case")\n'
+                        "(declare-const _ack Bool)\n"
+                        '(set-info :tell-r "chunk zero completed")\n'
+                        "(assert (! _ack :named r))"
+                    ),
                 ),
             )
         assert "chunk zero completed" in cases.fs.files[f"{ROOT}/case_0.md"]

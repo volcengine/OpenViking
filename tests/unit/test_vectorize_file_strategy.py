@@ -716,9 +716,10 @@ async def test_vectorize_directory_meta_l1_abstract_is_overview(monkeypatch):
     assert l0.context_data["abstract"] == "Visible abstract."
     assert l1.context_data["level"] == 1
     assert l1.context_data["abstract"] == overview.rstrip()
-    assert l1.message == (f"---\ndirectory: {uri}/\n---\n\n{overview.rstrip()}")
+    assert l1.message.rstrip() == overview.rstrip()
     for item in (l0, l1):
-        assert f"directory: {uri}/" in item.message
+        assert item.context_data["uri"] == uri
+        assert uri not in item.message
         assert "source:" not in item.message
         assert "generated_by:" not in item.message
         assert "freshness:" not in item.message

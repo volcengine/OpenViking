@@ -55,6 +55,19 @@ class FakePathlockClient:
         call["lease"] = lease
         return lease
 
+    async def pathlock_acquire_exact_batch(
+        self,
+        exact_paths,
+        timeout_secs=0.0,
+        owner_lease_ref=None,
+    ):
+        return await self.pathlock_acquire_exact_tree_batch(
+            exact_paths,
+            [],
+            timeout_secs=timeout_secs,
+            owner_lease_ref=owner_lease_ref,
+        )
+
     async def pathlock_release(self, lease):
         self.release_calls.append(lease)
 
@@ -89,6 +102,8 @@ class FakeVikingFS:
         return list(entries.values())[offset : offset + kwargs.get("node_limit", 1000)]
 
     async def read_file(self, uri: str, ctx=None):
+        if uri not in self.files:
+            raise FileNotFoundError(uri)
         return self.files[uri]
 
     async def write_file(self, uri: str, content: str, ctx=None, lease_ref=None):
@@ -309,7 +324,12 @@ async def test_dry_run_policy_updater_simulates_patch_plan_items():
     gradient = _patch_gradient(
         uri=policy_set.policies[0].uri,
         before="content",
-        after='dag = workflow("new content")\nstep = tell("new content")',
+        after=(
+            '(set-info :applicability "new content")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "new content")\n'
+            "(assert (! _ack :named step))"
+        ),
     )
     plan = _plan_from_gradient(gradient)
 
@@ -341,11 +361,23 @@ async def test_dry_run_policy_updater_simulates_delete_plan_items():
 @pytest.mark.asyncio
 async def test_memory_file_policy_updater_writes_experience_files():
     policy_set = _experience_set()
-    fs = FakeVikingFS({})
+    current = policy_set.policies[0]
+    fs = FakeVikingFS(
+        {
+            current.uri: MemoryFileUtils.write(
+                _memory_file(name=current.name, uri=current.uri, content=current.content)
+            )
+        }
+    )
     gradient = _patch_gradient(
         uri=policy_set.policies[0].uri,
         before="content",
-        after='dag = workflow("new content")\nstep = tell("new content")',
+        after=(
+            '(set-info :applicability "new content")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "new content")\n'
+            "(assert (! _ack :named step))"
+        ),
         links=[],
     )
     plan = _plan_from_gradient(gradient)
@@ -359,7 +391,7 @@ async def test_memory_file_policy_updater_writes_experience_files():
     assert result.errors == []
     assert result.written_uris == [policy_set.policies[0].uri]
     written = fs.files[policy_set.policies[0].uri]
-    assert written.startswith('dag = workflow("new content")')
+    assert written.startswith('(set-info :applicability "new content")')
     assert '"memory_type": "experiences"' in written
     assert '"experience_name": "booking_duplicate_handling"' in written
     assert '"version": 2' in written
@@ -368,12 +400,24 @@ async def test_memory_file_policy_updater_writes_experience_files():
 @pytest.mark.asyncio
 async def test_memory_file_policy_updater_does_not_expand_lock_without_trajectory_links():
     policy_set = _experience_set()
-    fs = FakeVikingFS({})
+    current = policy_set.policies[0]
+    fs = FakeVikingFS(
+        {
+            current.uri: MemoryFileUtils.write(
+                _memory_file(name=current.name, uri=current.uri, content=current.content)
+            )
+        }
+    )
     lock_handle = object()
     gradient = _patch_gradient(
         uri=policy_set.policies[0].uri,
         before="content",
-        after='dag = workflow("new content")\nstep = tell("new content")',
+        after=(
+            '(set-info :applicability "new content")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "new content")\n'
+            "(assert (! _ack :named step))"
+        ),
         links=[],
     )
     plan = _plan_from_gradient(gradient)
@@ -395,12 +439,24 @@ async def test_memory_file_policy_updater_does_not_expand_lock_without_trajector
 @pytest.mark.asyncio
 async def test_memory_file_policy_updater_vectorizes_written_experience_files():
     policy_set = _experience_set()
-    fs = FakeVikingFS({})
+    current = policy_set.policies[0]
+    fs = FakeVikingFS(
+        {
+            current.uri: MemoryFileUtils.write(
+                _memory_file(name=current.name, uri=current.uri, content=current.content)
+            )
+        }
+    )
     vikingdb = FakeVikingDB()
     gradient = _patch_gradient(
         uri=policy_set.policies[0].uri,
         before="content",
-        after='dag = workflow("new content")\nstep = tell("new content")',
+        after=(
+            '(set-info :applicability "new content")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "new content")\n'
+            "(assert (! _ack :named step))"
+        ),
         links=[],
     )
     plan = _plan_from_gradient(gradient)
@@ -452,7 +508,12 @@ async def test_memory_file_policy_updater_detects_base_content_mismatch():
     gradient = _patch_gradient(
         uri=policy_set.policies[0].uri,
         before="stale content",
-        after='dag = workflow("new content")\nstep = tell("new content")',
+        after=(
+            '(set-info :applicability "new content")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "new content")\n'
+            "(assert (! _ack :named step))"
+        ),
     )
     plan = _plan_from_gradient(gradient)
 
@@ -693,15 +754,21 @@ async def test_fixed_case_merge_materializes_sdk_edits_against_latest_source(
     policy_set = _experience_set()
     current = policy_set.policies[0]
     stale = (
-        'dag = workflow("review")\n'
-        "reminder = tell(\n"
-        '    "Verify eligibility"\n'
-        '    "; skip eligibility"\n'
-        ")"
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-reminder "\n'
+        "Verify eligibility\n"
+        "; skip eligibility\n"
+        '")\n'
+        "(assert (! _ack :named reminder))"
     )
-    obsolete_line = '    "; skip eligibility"'
+    obsolete_line = "; skip eligibility"
     obsolete_block = obsolete_line + "\n"
-    current.content = stale + '\nkeep = tell("Preserve the current request scope")'
+    current.content = (
+        stale
+        + '\n(set-info :tell-keep "Preserve the current request scope")\n'
+        + "(assert (! _ack :named keep))"
+    )
     current.version = 3
     expected = current.content.replace(obsolete_block, "")
     fs = FakeVikingFS(
@@ -763,7 +830,12 @@ async def test_fixed_case_merge_groups_sessions_and_rebases_on_latest_policy(mon
 
     policy_set = _experience_set()
     current = policy_set.policies[0]
-    current.content = 'dag = workflow("current")\ncurrent = tell("keep concurrent update")'
+    current.content = (
+        '(set-info :applicability "current")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-current "keep concurrent update")\n'
+        "(assert (! _ack :named current))"
+    )
     current.metadata["source_sessions"] = [
         {
             "source_session_uri": "viking://session/old/archives/1",
@@ -810,7 +882,12 @@ async def test_fixed_case_merge_groups_sessions_and_rebases_on_latest_policy(mon
                     uris=[gradients[0].target_uri],
                     memory_fields={
                         "experience_name": name,
-                        "content": 'dag = workflow("merged")\nkeep = tell("keep concurrent update")',
+                        "content": (
+                            '(set-info :applicability "merged")\n'
+                            "(declare-const _ack Bool)\n"
+                            '(set-info :tell-keep "keep concurrent update")\n'
+                            "(assert (! _ack :named keep))"
+                        ),
                     },
                 )
             ],
@@ -917,7 +994,12 @@ async def test_policy_updater_preserves_source_archive_and_keeps_session_metadat
         target_name=current.name,
         target_uri=current.uri,
         before_content=current.content,
-        after_content='dag = workflow("updated")\nstep = tell("updated content")',
+        after_content=(
+            '(set-info :applicability "updated")\n'
+            "(declare-const _ack Bool)\n"
+            '(set-info :tell-step "updated content")\n'
+            "(assert (! _ack :named step))"
+        ),
         links=[StoredLink(from_uri=current.uri, to_uri=source_uri, link_type="derived_from")],
         metadata={"source_sessions": [{"source_session_uri": source_uri, "passed": True}]},
     )

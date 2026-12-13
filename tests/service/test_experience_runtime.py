@@ -29,14 +29,21 @@ from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 
 EXPERIENCE = "viking://user/u/memories/experiences/order.md"
 EXPERIENCE_TWO = "viking://user/u/memories/experiences/order-two.md"
-PROGRAM = """dag = workflow("Check an order")
-known = ask("Do you confirm the identified order?")
-done = call("query_order", result="Was the order found?")
-known.if_true(done)"""
-TELL_PROGRAM = """dag = workflow("Remind about an order")
-relevant = check("Is the user asking about an order?")
-reminder = tell("Verify the complete order total before acting")
-relevant.if_true(reminder)"""
+PROGRAM = """(set-info :applicability "Check an order")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const known Kleene)
+(set-info :ask-known "Do you confirm the identified order?")
+(declare-const done Kleene)
+(set-info :call-done "{\\"tool_name\\": \\"query_order\\", \\"param_suggest\\": \\"\\", \\"result_question\\": \\"Was the order found?\\"}")
+(assert (! (not (= known KUnknown)) :named ask_known))
+(assert (! (=> (= known KTrue) (not (= done KUnknown))) :named call_done))"""
+TELL_PROGRAM = """(set-info :applicability "Remind about an order")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const relevant Kleene)
+(set-info :check-relevant "Is the user asking about an order?")
+(declare-const _ack Bool)
+(set-info :tell-reminder "Verify the complete order total before acting")
+(assert (! (=> (= relevant KTrue) _ack) :named reminder))"""
 
 
 class MemoryFS:
@@ -526,12 +533,16 @@ async def test_ack_endpoint_is_removed(env, monkeypatch):
     [
         (PROGRAM, {"known": True}),
         (
-            'dag = workflow("Alternative evidence")\n'
-            'a = check("A holds")\n'
-            'b = check("B holds")\n'
-            "either = any_of(a, b)\n"
-            'order = call("query_order", "Use the current order ID", result="Was the order found?")\n'
-            "either.if_true(order)",
+            '(set-info :applicability "Alternative evidence")\n'
+            "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+            "(declare-const a Kleene)\n"
+            '(set-info :check-a "A holds")\n'
+            "(declare-const b Kleene)\n"
+            '(set-info :check-b "B holds")\n'
+            "(declare-const order Kleene)\n"
+            '(set-info :call-order "{\\"tool_name\\": \\"query_order\\", \\"param_suggest\\": \\"Use the current order ID\\", \\"result_question\\": \\"Was the order found?\\"}")\n'
+            "(define-fun either () Bool (or (= a KTrue) (= b KTrue)))\n"
+            "(assert (! (=> either (not (= order KUnknown))) :named call_order))",
             {"a": True},
         ),
     ],
@@ -570,9 +581,9 @@ async def test_python_extraction_to_storage_to_runtime(env, monkeypatch, source,
         "openviking.session.memory.extract_loop.get_openviking_config", lambda: configuration
     )
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: configuration)
-    # Exercise both the ordinary SDK program parser and the nested DAG program
-    # interpreter, including the existing one-retry extraction repair path.
-    bad = 'sdk.create_experiences(experience_name="fresh", content="dag.delete_node(999)", supersedes="")\nsdk.commit()'
+    # Exercise both the ordinary SDK program parser and the nested SMT DAG
+    # compiler, including the existing one-retry extraction repair path.
+    bad = 'sdk.create_experiences(experience_name="fresh", content="(set-info :applicability \\"bad\\")\\n(delete-node 999)", supersedes="")\nsdk.commit()'
     good = f'sdk.create_experiences(experience_name="fresh", content={source!r}, supersedes="")\nsdk.commit()'
     model.model = "mock"
     model.get_completion_async.side_effect = [bad, good]
@@ -598,7 +609,10 @@ async def test_python_extraction_to_storage_to_runtime(env, monkeypatch, source,
         "Memory content validation failed after applying the proposed edits" in message["content"]
         for message in retry_messages
     )
-    assert any("Unsupported DAG relation" in message["content"] for message in retry_messages)
+    assert any(
+        "Unsupported or forbidden top-level SMT command" in message["content"]
+        for message in retry_messages
+    )
 
     updater = MemoryUpdater(registry=registry)
     updater._viking_fs = fs
@@ -719,12 +733,17 @@ def test_sync_http_client_forwards_explicit_advice_query(options, expected_thres
 @pytest.mark.parametrize("join", ["any_of", "all_of"])
 async def test_direct_slot_filling_cannot_override_local_join_logic(env, join):
     ctx, fs, model, resolver = env
-    program = f"""dag = workflow("Alternative conditions")
-a = check("A")
-b = check("B")
-either = {join}(a, b)
-r = tell("Act")
-either.if_true(r)"""
+    op = "or" if join == "any_of" else "and"
+    program = f"""(set-info :applicability "Alternative conditions")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const a Kleene)
+(set-info :check-a "A")
+(declare-const b Kleene)
+(set-info :check-b "B")
+(define-fun either () Bool ({op} (= a KTrue) (= b KTrue)))
+(declare-const _ack Bool)
+(set-info :tell-r "Act")
+(assert (! (=> either _ack) :named r))"""
     fs.files[fs._uri_to_path(EXPERIENCE, ctx)] = MemoryFileUtils.write(
         MemoryFile(content=program, memory_type="experiences")
     )
@@ -759,30 +778,55 @@ either.if_true(r)"""
 @pytest.mark.parametrize("enum", [False, True])
 async def test_advance_preserves_business_values_independently_of_provider(env, provider, enum):
     ctx, fs, model, resolver = env
-    question = '"What is the eligibility?"' if enum else '"Is this booking eligible?"'
-    args = (
-        f'"lookup_booking", "Use the current booking", result={question}'
-        if provider == "call"
-        else question
-    )
+    question = "What is the eligibility?" if enum else "Is this booking eligible?"
+    if provider == "call":
+        call_spec = json.dumps(
+            {
+                "tool_name": "lookup_booking",
+                "param_suggest": "Use the current booking",
+                "result_question": question,
+            }
+        ).replace('"', '\\"')
+        grounding = f'(set-info :call-value "{call_spec}")'
+    else:
+        grounding = f'(set-info :{provider}-value "{question}")'
     if enum:
-        args += ', choices={"yes": "Eligible", "no": "Not eligible"}'
-    source = f"""dag = workflow("Typed business evidence")
-value = {provider}({args})
-yes = tell("Review eligibility")
-no = tell("Review ineligibility")
+        source = f"""(set-info :applicability "Typed business evidence")
+(declare-datatypes ((Eligibility 0)) (((eligible) (ineligible) (EligibilityUnknown))))
+(set-info :choices-Eligibility "{{\\"eligible\\": \\"Eligible\\", \\"ineligible\\": \\"Not eligible\\"}}")
+(declare-const value Eligibility)
+{grounding}
+(declare-const _ack Bool)
 """
-    source += (
-        'value.case("yes", yes)\nvalue.case("no", no)'
-        if enum
-        else "value.if_true(yes)\nvalue.if_false(no)"
-    )
+        if provider in ("ask", "call"):
+            source += "(assert (! (not (= value EligibilityUnknown)) :named resolve_value))\n"
+        source += (
+            '(set-info :tell-yes "Review eligibility")\n'
+            "(assert (! (=> (= value eligible) _ack) :named yes))\n"
+            '(set-info :tell-no "Review ineligibility")\n'
+            "(assert (! (=> (= value ineligible) _ack) :named no))"
+        )
+    else:
+        source = f"""(set-info :applicability "Typed business evidence")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const value Kleene)
+{grounding}
+(declare-const _ack Bool)
+"""
+        if provider in ("ask", "call"):
+            source += "(assert (! (not (= value KUnknown)) :named resolve_value))\n"
+        source += (
+            '(set-info :tell-yes "Review eligibility")\n'
+            "(assert (! (=> (= value KTrue) _ack) :named yes))\n"
+            '(set-info :tell-no "Review ineligibility")\n'
+            "(assert (! (=> (= value KFalse) _ack) :named no))"
+        )
     await fs.write_file(
         EXPERIENCE,
         MemoryFileUtils.write(MemoryFile(content=source, memory_type="experiences")),
         ctx,
     )
-    negative = "no" if enum else False
+    negative = "ineligible" if enum else False
     model.get_completion_async.return_value = json.dumps({"slot_values": {"value": negative}})
     service = ExperienceRuntime(fs, resolver)
     result = await service.advance("viking://session/s1", request(), ctx)
@@ -818,3 +862,73 @@ async def test_direct_slot_request_uses_shared_decision_rules_once(env):
     assert '"answers"' not in messages[0]["content"]
     assert "joins are computed locally" in messages[0]["content"]
     assert DAG_VALUE_RULES not in messages[1]["content"]
+
+
+@pytest.mark.asyncio
+async def test_runtime_probe_and_int_linear_arithmetic_end_to_end(env, monkeypatch):
+    from openviking_cli.utils.config.jev_config import JevConfig
+
+    ctx, fs, model, resolver = env
+    source = """(set-info :applicability "Group baggage gate")
+(declare-const at_action Bool)
+(set-info :probe-at_action "checkpoint:before_action")
+(declare-const count Int)
+(set-info :check-count "number of passengers in reservation")
+(declare-const _ack Bool)
+(set-info :tell-group_check "Verify group baggage allowance before modifying")
+(assert (! (=> (and at_action (>= (- count 1) 2)) _ack) :named group_check))
+"""
+    await fs.write_file(
+        EXPERIENCE,
+        MemoryFileUtils.write(MemoryFile(content=source, memory_type="experiences")),
+        ctx,
+    )
+    jev_calls = []
+
+    async def fake_jev_eval(self, *, state, questions):
+        jev_calls.append(questions)
+        return {"experience_0_relevance": {"type": "score", "score": 3.8}}
+
+    monkeypatch.setattr("openviking.models.jev.JevClient.evaluate", fake_jev_eval)
+    model.get_completion_async.return_value = json.dumps(
+        {"answers": {"slot_0": {"type": "int", "value": 3}}}
+    )
+    runtime = ExperienceRuntime(
+        fs,
+        resolver,
+        dag_decider_config=DagDeciderConfig(provider="jev"),
+        jev_config=JevConfig(api_url="https://example.com/v1/systemone", api_key="secret"),
+    )
+    pending_state = [
+        {"role": "user", "content": "3 passengers"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{"id": "c1", "function": {"name": "modify", "arguments": "{}"}}],
+        },
+    ]
+    searched = await runtime.search(
+        SearchExperienceRequest(query="group baggage", state=pending_state), ctx
+    )
+    assert not searched.errors
+    assert [i.slot_name for i in searched.instructions] == ["group_check"]
+    assert searched.experiences[0].slot_values == {"at_action": True, "count": 3}
+    conds = [(c.description, c.operator, c.values) for c in searched.instructions[0].conditions]
+    assert ("Runtime state probe: checkpoint:before_action", "is_true", []) in conds
+    assert ("number of passengers in reservation = 3", "equals", ["3"]) in conds
+    assert set(jev_calls[0]) == {"experience_0_relevance"}
+    model.get_completion_async.assert_awaited_once()
+
+    # Direct advance overwrites any LLM-spoofed probe value with deterministic evaluate_state_probe.
+    model.get_completion_async.reset_mock()
+    model.get_completion_async.return_value = json.dumps(
+        {"slot_values": {"at_action": False, "count": 3}}
+    )
+    advanced = await runtime.advance(
+        "viking://session/s1",
+        AdvanceExperienceRequest(experience_uri=EXPERIENCE, state=pending_state),
+        ctx,
+    )
+    assert advanced.slot_values == {"at_action": True, "count": 3}
+    assert [a.slot_name for a in advanced.actions] == ["group_check"]
+

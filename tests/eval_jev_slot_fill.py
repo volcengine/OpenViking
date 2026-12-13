@@ -25,12 +25,37 @@ from openviking.session.memory.experience.dag import (
     DagInstance,
     EnumValueSchema,
     GeneralNode,
+    IntValueSchema,
+    StateProbe,
     TellAgent,
 )
 from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_DATASET = ROOT / "benchmark/jev_slot_fill_eval/cases.jsonl"
+
+
+def _load_eval_dag(raw: dict[str, Any]) -> Dag:
+    """Load an SMT-LIB 2.6 Dag or project a historical snapshot's GeneralNodes for slot-fill eval."""
+    if isinstance(raw.get("smt_source"), str) and raw["smt_source"].strip():
+        dag = Dag.model_validate(raw)
+        dag.validate_graph()
+        return dag
+    nodes: dict[int, GeneralNode] = {}
+    for key, node in (raw.get("nodes") or {}).items():
+        if not isinstance(node, dict):
+            continue
+        if node.get("node_type") in {"AllOfNode", "AnyOfNode"}:
+            continue
+        nid = int(node.get("id", key))
+        nodes[nid] = GeneralNode(
+            id=nid,
+            predecessors=[],
+            slot_name=node["slot_name"],
+            slot_provider=node["slot_provider"],
+            value_schema=node.get("value_schema") or {"type": "boolean"},
+        )
+    return Dag(applicability=str(raw.get("applicability") or ""), nodes=nodes)
 
 
 def fingerprint(value: Any) -> str:
@@ -69,8 +94,7 @@ def load_dataset(path: Path) -> list[dict]:
             raise ValueError(f"Snapshot fingerprint mismatch: {case_id}")
         if snapshot["dag"] != data["dag"] or snapshot["experience_uri"] != data["experience_uri"]:
             raise ValueError(f"DAG differs from historical snapshot: {case_id}")
-        dag = Dag.model_validate(data["dag"])
-        dag.validate_graph()
+        dag = _load_eval_dag(data["dag"])
         nodes = {n.slot_name: n for n in dag.nodes.values()}
         annotated = set()
         if not case["labels"]:
@@ -81,13 +105,15 @@ def load_dataset(path: Path) -> list[dict]:
             if (
                 name in annotated
                 or not isinstance(node, GeneralNode)
-                or isinstance(node.slot_provider, TellAgent)
+                or isinstance(node.slot_provider, (TellAgent, StateProbe))
             ):
                 raise ValueError(f"Invalid/duplicate/non-information slot: {case_id}/{name}")
             annotated.add(name)
             valid = expected is None
             if isinstance(node.value_schema, EnumValueSchema):
                 valid |= isinstance(expected, str) and expected in node.value_schema.choices
+            elif isinstance(node.value_schema, IntValueSchema):
+                valid |= type(expected) is int
             else:
                 valid |= type(expected) is bool
             if not valid:
@@ -119,6 +145,8 @@ def answer_error(answer: Any, target: Any) -> str | None:
         return "wrong answer type"
     if target.question_type == "noul":
         return None if _unit_score(answer.get("noul")) is not None else "invalid noul"
+    if target.question_type == "int":
+        return None if type(answer.get("value")) is int else "invalid int"
     if _unit_score(answer.get("confidence")) is None:
         return "invalid choice confidence"
     if answer.get("choice") not in (*target.choices, "__unknown__"):
@@ -152,7 +180,7 @@ async def evaluate_case(case: dict, evaluator: Any, config: DagDeciderConfig) ->
     recorder = RecordingEvaluator(evaluator)
     data = case["input"]
     instance = DagInstance(
-        experience_uri=data["experience_uri"], dag=Dag.model_validate(data["dag"])
+        experience_uri=data["experience_uri"], dag=_load_eval_dag(data["dag"])
     )
     values, errors, error = {}, {}, None
     try:
@@ -195,6 +223,8 @@ def label_class(value: Any) -> str:
         return "unknown"
     if type(value) is bool:
         return "true" if value else "false"
+    if type(value) is int:
+        return "int"
     return "enum"
 
 

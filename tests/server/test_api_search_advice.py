@@ -27,10 +27,13 @@ from openviking_cli.utils.config.agent_evolution_config import (
 
 URI = "viking://user/alice/memories/experiences/order.md"
 STATE = [{"role": "user", "content": "Please review the total."}]
-PROGRAM = """dag = workflow("review totals")
-ready = check("User asks for the total")
-remind = tell("Review all qualifying items")
-ready.if_true(remind)"""
+PROGRAM = """(set-info :applicability "review totals")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const ready Kleene)
+(set-info :check-ready "User asks for the total")
+(declare-const _ack Bool)
+(set-info :tell-remind "Review all qualifying items")
+(assert (! (=> (= ready KTrue) _ack) :named remind))"""
 
 
 @pytest.fixture

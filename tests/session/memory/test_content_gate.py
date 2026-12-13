@@ -32,10 +32,14 @@ from tests.session.train.test_fakes import render_trajectory_template
 
 URI = "viking://user/alice/memories/experiences/case_a.md"
 OTHER = "viking://user/alice/memories/records/a.md"
-SOURCE = """dag = workflow("review")
-condition = check("Current request applies")
-reminder = tell("old reminder")
-condition.if_true(reminder)"""
+SOURCE = """(set-logic ALL)
+(set-info :applicability "review")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const _ack Bool)
+(declare-const condition Kleene)
+(set-info :check-condition "Current request applies")
+(set-info :tell-reminder "old reminder")
+(assert (! (=> (= condition KTrue) _ack) :named reminder))"""
 
 
 def registry():
@@ -151,8 +155,14 @@ async def test_latest_locked_content_preserves_concurrent_unrelated_change():
 
 @pytest.mark.asyncio
 async def test_latest_content_gate_catches_invalid_graph_despite_valid_preview():
-    original = 'dag = workflow("review")\ncondition = check("ready")\nreminder = tell("old")'
-    update = patch('reminder = tell("old")', 'reminder = tell("new")\ncondition.if_true(reminder)')
+    original = SOURCE.replace(
+        '(set-info :tell-reminder "old reminder")',
+        '(declare-const ready Kleene)\n(set-info :check-ready "Ready state confirmed")\n(set-info :tell-reminder "old reminder")',
+    )
+    update = patch(
+        "(assert (! (=> (= condition KTrue) _ack) :named reminder))",
+        "(assert (! (=> (= ready KTrue) _ack) :named reminder))",
+    )
     op = operation(update, file(original))
     assert await loop()._validate_content_gates(batch(op)) == []
     deleted = file(uri=URI.replace("case_a.md", "obsolete.md"))
@@ -163,7 +173,7 @@ async def test_latest_content_gate_catches_invalid_graph_despite_valid_preview()
             deleted.uri: MemoryFileUtils.write(deleted),
         }
     )
-    latest = 'dag = workflow("review")\nreminder = tell("old")'
+    latest = SOURCE
     fs.on_lock = lambda: fs.files.update({URI: MemoryFileUtils.write(file(latest))})
     result = await updater(fs).apply_operations(
         batch(
@@ -184,13 +194,18 @@ async def test_latest_content_gate_catches_invalid_graph_despite_valid_preview()
     "latest",
     [
         SOURCE.replace("old reminder", "almost old reminder!"),
-        SOURCE + '\nother = tell("old reminder")',
+        SOURCE
+        + '\n(set-info :tell-other "old reminder")\n'
+        + "(assert (! (=> (= condition KFalse) _ack) :named other))",
     ],
 )
 async def test_stale_or_ambiguous_anchor_does_not_use_fuzzy_matching(latest):
     # Match the full declaration, so a changed string cannot match as a substring.
-    update = patch('reminder = tell("old reminder")', 'reminder = tell("new reminder")')
-    if "other =" in latest:
+    update = patch(
+        '(set-info :tell-reminder "old reminder")',
+        '(set-info :tell-reminder "new reminder")',
+    )
+    if ":tell-other" in latest:
         update = patch("old reminder", "new reminder")
     fs = Store({URI: MemoryFileUtils.write(file(latest))})
     before = dict(fs.files)
@@ -201,7 +216,14 @@ async def test_stale_or_ambiguous_anchor_does_not_use_fuzzy_matching(latest):
 
 
 @pytest.mark.asyncio
-async def test_invalid_candidate_blocks_unrelated_write_and_dependent_delete():
+@pytest.mark.parametrize(
+    "invalid_source",
+    [
+        'dag = workflow("legacy python workflow is rejected")',
+        SOURCE + "\n(assert (! (=> (and (= condition KTrue) (= condition KFalse)) _ack) :named dead_rule))\n(set-info :tell-dead_rule \"never triggers\")",
+    ],
+)
+async def test_invalid_candidate_blocks_unrelated_write_and_dependent_delete(invalid_source):
     deleted = file(uri=URI.replace("case_a.md", "obsolete.md"))
     fs = Store(
         {
@@ -213,7 +235,7 @@ async def test_invalid_candidate_blocks_unrelated_write_and_dependent_delete():
     result = await updater(fs).apply_operations(
         batch(
             operation("changed", memory_type="records", uri=OTHER),
-            operation('dag = workflow("broken")', file()),
+            operation(invalid_source, file()),
             deletes=[deleted],
         ),
         CTX,
@@ -224,13 +246,17 @@ async def test_invalid_candidate_blocks_unrelated_write_and_dependent_delete():
 
 @pytest.mark.asyncio
 async def test_delete_patch_checks_the_complete_result_and_allows_safe_node_removal():
-    source = SOURCE + '\nextra = tell("Unrelated reminder")'
-    good = StrPatch(blocks=[DeleteBlock(delete='extra = tell("Unrelated reminder")')])
+    extra_block = (
+        '\n(set-info :tell-extra "Unrelated reminder")\n'
+        "(assert (! (=> (= condition KFalse) _ack) :named extra))"
+    )
+    source = SOURCE + extra_block
+    good = StrPatch(blocks=[DeleteBlock(delete=extra_block.lstrip("\n"))])
     fs = Store({URI: MemoryFileUtils.write(file(source))})
     result = await updater(fs).apply_operations(batch(operation(good, file(source))), CTX)
     assert not result.errors
     assert MemoryFileUtils.read(fs.files[URI], uri=URI).content == SOURCE
-    bad = StrPatch(blocks=[DeleteBlock(delete='reminder = tell("old reminder")')])
+    bad = StrPatch(blocks=[DeleteBlock(delete='(set-info :tell-reminder "old reminder")')])
     result = await updater(fs).apply_operations(batch(operation(bad, file())), CTX)
     assert result.errors
     assert MemoryFileUtils.read(fs.files[URI], uri=URI).content == SOURCE
@@ -420,7 +446,7 @@ def extraction_case(
     ("bad_edit", "expected_search", "expected_count"),
     [
         pytest.param(
-            """drop(text='condition = check("Current request applies")')""",
+            """drop(text='(declare-const condition Kleene)')""",
             None,
             None,
             id="broken_graph",
@@ -438,16 +464,16 @@ def extraction_case(
             id="ambiguous_anchor",
         ),
         pytest.param(
-            r"""edit(search='reminder = tell(\n    "old reminder"\n)', replace="new reminder")""",
-            'reminder = tell(\n    "old reminder"\n)',
+            r"""edit(search='(set-info :tell-reminder\n  "old reminder"\n)', replace="new reminder")""",
+            '(set-info :tell-reminder\n  "old reminder"\n)',
             0,
             id="reformatted_anchor",
         ),
         pytest.param(
-            r'edit(search="old reminder", replace="new\nreminder")',
+            """edit(search="old reminder", replace='broken " quote')""",
             None,
             None,
-            id="invalid_dag_string",
+            id="invalid_smt_string",
         ),
     ],
 )
@@ -615,8 +641,8 @@ async def test_patch_formats_share_fuzzy_preview_and_locked_write(
     monkeypatch, output_format, original_fragment, approximate_text
 ):
     source = SOURCE.replace("old reminder", original_fragment)
-    search = f'reminder = tell("{approximate_text}")'
-    replacement = 'reminder = tell("new reminder")'
+    search = f'(set-info :tell-reminder "{approximate_text}")'
+    replacement = '(set-info :tell-reminder "new reminder")'
     change = patch(search, replacement)
     assert search not in source
     expected = await PatchOp(FieldType.STRING).apply(source, change)
@@ -657,8 +683,8 @@ async def test_failed_block_after_fuzzy_match_does_not_persist_partial_edits(as_
     change = StrPatch(
         blocks=[
             SearchReplaceBlock(
-                search='reminder = tell("old reminder")   ',
-                replace='reminder = tell("new reminder")',
+                search='(set-info :tell-reminder "old reminder")   ',
+                replace='(set-info :tell-reminder "new reminder")',
             ),
             SearchReplaceBlock(search="UNRELATED_MISSING_ANCHOR_12345", replace="never saved"),
         ]
@@ -694,7 +720,10 @@ async def test_failed_block_after_fuzzy_match_does_not_persist_partial_edits(as_
 
 @pytest.mark.asyncio
 async def test_fuzzy_edit_does_not_rebase_over_a_concurrently_changed_field():
-    change = patch('reminder = tell("old reminder")   ', 'reminder = tell("new reminder")')
+    change = patch(
+        '(set-info :tell-reminder "old reminder")   ',
+        '(set-info :tell-reminder "new reminder")',
+    )
     candidate = operation(change, file())
     assert await loop()._validate_content_gates(batch(candidate)) == []
     latest = SOURCE.replace("old reminder", "independently changed reminder")
@@ -709,12 +738,12 @@ async def test_fuzzy_edit_does_not_rebase_over_a_concurrently_changed_field():
 @pytest.mark.asyncio
 async def test_fuzzy_match_still_requires_a_valid_final_dag():
     change = patch(
-        'reminder = tell("old reminder")   ',
-        'reminder = tell("new reminder")\nmissing.if_true(reminder)',
+        '(set-info :tell-reminder "old reminder")   ',
+        '(set-info :tell-reminder "new reminder")\n(assert (! (=> (= missing KTrue) _ack) :named broken))',
     )
     candidate = operation(change, file())
     errors = await loop()._validate_content_gates(batch(candidate))
-    assert len(errors) == 1 and "Unsupported DAG relation" in errors[0]["error"]
+    assert len(errors) == 1 and "requires an action binding" in errors[0]["error"]
     fs = Store({URI: MemoryFileUtils.write(file())})
     before = dict(fs.files)
     result = await updater(fs).apply_operations(batch(candidate), CTX)

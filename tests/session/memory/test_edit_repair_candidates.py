@@ -95,7 +95,12 @@ def test_search_limits_are_explicit_and_no_match_does_not_invent_source():
 
 @pytest.mark.asyncio
 async def test_model_can_copy_candidate_but_matcher_never_applies_it_automatically():
-    source = 'dag = workflow("test")\nreminder = tell("""\n' + ACTUAL + '\n""")'
+    source = (
+        '(set-info :applicability "test")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-reminder "\n' + ACTUAL + '\n")\n'
+        "(assert (! _ack :named reminder))"
+    )
     ops = batch(operation(patch(WRONG, ACTUAL + " 已确认。"), file(source)))
     before = ops.model_copy(deep=True)
     # Candidate scores alone must not repair the operation. An unchanged model

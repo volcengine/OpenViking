@@ -7,14 +7,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from pydantic import Field, StrictBool, StrictStr, field_validator
+from pydantic import Field, StrictBool, StrictInt, StrictStr, field_validator
 
 from openviking.core.namespace import canonical_user_root
 from openviking.models.jev import JevClient
 from openviking.server.identity import RequestContext
 from openviking.session.archive_store import is_storage_not_found
-from openviking.session.memory.experience.compiler import compile_dag
 from openviking.session.memory.experience.dag import (
+    MAX_NODES,
     AllOfNode,
     AnyOfNode,
     BooleanValueSchema,
@@ -28,6 +28,7 @@ from openviking.session.memory.experience.dag import (
     SlotValueSchema,
     TellAgent,
 )
+from openviking.session.memory.experience.smt import compile_smt_dag
 from openviking.session.memory.experience.state import (
     MAX_SESSION_STATE_CHARS,
     bound_session_state,
@@ -40,7 +41,12 @@ from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedErro
 from openviking_cli.utils.config.agent_evolution_config import DagDeciderConfig
 from openviking_cli.utils.config.jev_config import JevConfig
 
-from .experience_dag_decider import DAG_VALUE_RULES, ExperienceDagDecider, LlmDagDecisionEvaluator
+from .experience_dag_decider import (
+    DAG_VALUE_RULES,
+    ExperienceDagDecider,
+    LlmDagDecisionEvaluator,
+    _evaluate_probes,
+)
 
 _EXPERIENCE_CANDIDATE_LIMIT = 10
 
@@ -78,7 +84,7 @@ class AdvanceExperienceResult(DagModel):
     state: Literal["pending", "running", "completed"]
     actions: list[DagAction]
     waiting_for_context: list[int]
-    slot_values: dict[str, bool | str]
+    slot_values: dict[str, StrictBool | StrictInt | StrictStr]
     executed_nodes: list[int]
     current_nodes: list[int]
     node_slots: dict[int, str]
@@ -160,13 +166,35 @@ class _LoadedExperience:
     instance: DagInstance
 
 
+@dataclass(slots=True)
+class _LazyVlmDecisionEvaluator:
+    vlm_resolver: Any
+    account_id: str
+
+    async def evaluate(
+        self,
+        *,
+        state: Any,
+        questions: dict[str, dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        if not questions:
+            return {}
+        if self.vlm_resolver is None:
+            raise RuntimeError(
+                "Int DAG questions require a VLM resolver when Jev is the primary decider"
+            )
+        vlm = await self.vlm_resolver.get_vlm(self.account_id)
+        return await LlmDagDecisionEvaluator(vlm).evaluate(state=state, questions=questions)
+
+
 class _SlotFillingResult(DagModel):
-    slot_values: dict[str, StrictBool | StrictStr]
+    slot_values: dict[str, StrictBool | StrictInt | StrictStr]
 
 
 _SLOT_PROMPT = (
     """Return only JSON: {"slot_values": {"slot_name": value}}. Never call tools.
 Use each node's value_schema, not its branch shape: boolean emits a JSON boolean;
+int emits a JSON integer;
 enum emits one exact key from value_schema.choices. Omit unknown slots.
 Output only defined information-source slots, not raw IDs, objects or undeclared values.
 Never emit values for AllOfNode, AnyOfNode or TellAgent: joins are computed locally and advice is emitted separately.
@@ -295,6 +323,7 @@ class ExperienceRuntime:
                 decider = ExperienceDagDecider(
                     config=config,
                     evaluator=JevClient(self.jev_config),
+                    int_evaluator=_LazyVlmDecisionEvaluator(self.vlm_resolver, ctx.account_id),
                 )
             elif config.provider == "vlm":
                 if self.vlm_resolver is None:
@@ -309,9 +338,10 @@ class ExperienceRuntime:
             else:
                 raise RuntimeError("DAG decision provider configuration is missing")
 
+            decision_state = self._decision_state(request.state)
             values_by_uri = await decider.decide(
                 [item.instance for item in loaded],
-                state=self._decision_state(request.state),
+                state=decision_state,
                 select_limit=None if request.experience_names else request.limit,
             )
         except Exception as exc:
@@ -334,7 +364,9 @@ class ExperienceRuntime:
         )
         for item in selected:
             try:
-                _merge_decisions(item.instance, values_by_uri.get(item.uri, {}))
+                merged = dict(values_by_uri.get(item.uri, {}))
+                merged.update(_evaluate_probes(item.instance, decision_state))
+                _merge_decisions(item.instance, merged)
                 results[item.uri] = _advance_result(item)
             except Exception as exc:
                 errors.append(_search_error(item.uri, exc))
@@ -363,7 +395,7 @@ class ExperienceRuntime:
                 return None
             raise
         memory = MemoryFileUtils.read(raw.decode("utf-8"), uri=uri)
-        dag = Dag.model_validate_json(compile_dag(memory.plain_content()))
+        dag = compile_smt_dag(memory.plain_content())
         dag.validate_graph()
         return _LoadedExperience(
             uri=uri, exp_oid=exp_oid, instance=DagInstance(experience_uri=uri, dag=dag)
@@ -398,6 +430,7 @@ class ExperienceRuntime:
         ctx: RequestContext,
     ) -> AdvanceExperienceResult:
         try:
+            decision_state = self._decision_state(request.state)
             vlm = await self.vlm_resolver.get_vlm(ctx.account_id)
             response = await vlm.get_completion_async(
                 messages=[
@@ -407,7 +440,7 @@ class ExperienceRuntime:
                         "content": serialize_state(
                             {
                                 "dag": loaded.instance.dag.model_dump(mode="json"),
-                                "state": self._decision_state(request.state),
+                                "state": decision_state,
                             }
                         ),
                     },
@@ -420,7 +453,9 @@ class ExperienceRuntime:
                 raise ValueError("Slot filling did not return a complete text response")
             content = response if isinstance(response, str) else response.content
             filled = _SlotFillingResult.model_validate_json(content)
-            _merge_decisions(loaded.instance, filled.slot_values)
+            merged: dict[str, bool | int | str] = dict(filled.slot_values)
+            merged.update(_evaluate_probes(loaded.instance, decision_state))
+            _merge_decisions(loaded.instance, merged)
             return _advance_result(loaded)
         except (ValueError, TypeError) as exc:
             raise InvalidArgumentError(f"Invalid experience DAG or slot values: {exc}") from exc
@@ -436,15 +471,21 @@ def _search_error(uri: str, exc: Exception) -> SearchExperienceError:
     )
 
 
-def _merge_decisions(
-    instance: DagInstance,
-    values: dict[str, bool | str],
-) -> None:
-    internal_slots = {
+def _internal_slots(dag: Dag) -> set[str]:
+    mode_a_slots = {a.slot_name for a in dag.assertions if a.resolves_var is None}
+    define_slots = {d.name for d in dag.defines}
+    return mode_a_slots | define_slots | {
         node.slot_name
-        for node in instance.dag.nodes.values()
+        for node in dag.nodes.values()
         if isinstance(node, (AllOfNode, AnyOfNode)) or isinstance(node.slot_provider, TellAgent)
     }
+
+
+def _merge_decisions(
+    instance: DagInstance,
+    values: dict[str, bool | int | str],
+) -> None:
+    internal_slots = _internal_slots(instance.dag)
     instance.merge_slot_values(
         {name: value for name, value in values.items() if name not in internal_slots},
     )
@@ -453,7 +494,7 @@ def _merge_decisions(
 def _advance_result(loaded: _LoadedExperience) -> AdvanceExperienceResult:
     instance = loaded.instance
     actions_by_id: dict[int, DagAction] = {}
-    while True:
+    for _ in range(MAX_NODES + 1):
         actions, waiting = instance.advance()
         actions_by_id.update((action.node_id, action) for action in actions)
         tells = [action for action in actions if isinstance(action.provider, TellAgent)]
@@ -462,11 +503,7 @@ def _advance_result(loaded: _LoadedExperience) -> AdvanceExperienceResult:
         # A Tell emits advice; it is not a delivery gate. Traverse its successors in
         # this evaluation without asking whether any client has received that advice.
         instance.merge_slot_values(dict.fromkeys((action.slot_name for action in tells), True))
-    internal_slots = {
-        node.slot_name
-        for node in instance.dag.nodes.values()
-        if isinstance(node, (AllOfNode, AnyOfNode)) or isinstance(node.slot_provider, TellAgent)
-    }
+    internal_slots = _internal_slots(instance.dag)
     values = {
         name: value for name, value in instance.slot_values.items() if name not in internal_slots
     }

@@ -13,6 +13,7 @@ import yaml
 
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperations
 from openviking.session.memory.experience.feedback import action_feedback_for_content
+from openviking.session.memory.experience.smt import co_firing_rule_pairs, compile_smt_dag
 from openviking.session.memory.experience.version import validate_exp_oid
 from openviking.session.memory.extraction_output_protocol.python_protocol import quote_sdk_string
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
@@ -33,36 +34,37 @@ MAX_TRAJECTORY_COMPARISON_CHARS = 500_000
 
 
 # Keep multiline SDK templates in instruction(): schema field descriptions are flattened.
-# Syntax-only DAG examples for creation, editing and overwriting, not Session evidence.
-_EXPERIENCE_DAG_EXAMPLE = """dag = workflow("Remind the agent about the scope of an upcoming-travel total")
-total_requested = check("The user asks for the total cost of upcoming travel")
-remind_total_scope = tell(
-    "Before reporting an upcoming-travel total, re-check which reservations the current "
-    "request includes, whether the total refers to the state before or after proposed changes, "
-    "and whether the available records cover that scope. Resolve these distinctions against "
-    "the current rules and evidence before deciding what to calculate."
-)
-total_requested.if_true(remind_total_scope)"""
+# Syntax-only SMT-LIB 2.6 examples for creation, editing and overwriting, not Session evidence.
+_EXPERIENCE_DAG_EXAMPLE = """(set-logic ALL)
+(set-info :applicability "Remind the agent about the scope of an upcoming-travel total")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-const _ack Bool)
+(declare-const total_requested Kleene)
+(set-info :check-total_requested "The user asks for the total cost of upcoming travel")
+(set-info :tell-remind_total_scope "Before reporting an upcoming-travel total, re-check which reservations the current request includes, whether the total refers to the state before or after proposed changes, and whether the available records cover that scope. Resolve these distinctions against the current rules and evidence before deciding what to calculate.")
+(assert (! (=> (= total_requested KTrue) _ack) :named remind_total_scope))"""
 
 
-_EXPERIENCE_STAGED_DAG_EXAMPLE = """dag = workflow("Review current state before repeating a requested change")
-change_requested = check("The user requests a change to an existing record")
-identify_target = check("The record targeted by the requested change is unambiguously identified")
-inspect_record = call("get_record_details", "Use the record identified in this conversation", result="Does the result provide the record's current state?")
-classify_state = check("Compare current state with the requested change", choices={"already_matches": "Current state already matches the requested change", "needs_change": "Current state differs from the requested change"})
-review_existing_state = tell(
-    "Before repeating a mutation, re-check whether the existing state fully satisfies the "
-    "requested change. Preserve unrelated fields."
-)
-review_change_scope = tell(
-    "Before changing the record, re-check which fields the user authorized and which current "
-    "constraints apply. Resolve those boundaries before deciding whether and how to update."
-)
-change_requested.if_true(identify_target)
-identify_target.if_true(inspect_record)
-inspect_record.if_true(classify_state)
-classify_state.case("already_matches", review_existing_state)
-classify_state.case("needs_change", review_change_scope)"""
+_EXPERIENCE_STAGED_DAG_EXAMPLE = """(set-logic ALL)
+(set-info :applicability "Review current state before repeating a requested change")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-datatypes ((RecordState 0)) (((state_unknown) (already_matches) (needs_change))))
+(set-info :choices-RecordState "{""already_matches"": ""Current state already matches the requested change"", ""needs_change"": ""Current state differs from the requested change""}")
+(declare-const _ack Bool)
+(declare-const change_requested Kleene)
+(set-info :check-change_requested "The user requests a change to an existing record")
+(declare-const identify_target Kleene)
+(set-info :check-identify_target "The record targeted by the requested change is unambiguously identified")
+(declare-const inspect_record Kleene)
+(set-info :call-inspect_record "{""tool_name"": ""get_record_details"", ""param_suggest"": ""Use the record identified in this conversation"", ""result_question"": ""Does the result provide the record's current state?""}")
+(declare-const classify_state RecordState)
+(set-info :check-classify_state "Compare current state with the requested change")
+(set-info :resolves-gate_inspect_record "inspect_record")
+(assert (! (=> (and (= change_requested KTrue) (= identify_target KTrue)) (not (= inspect_record KUnknown))) :named gate_inspect_record))
+(set-info :tell-review_existing_state "Before repeating a mutation, re-check whether the existing state fully satisfies the requested change. Preserve unrelated fields.")
+(assert (! (=> (and (= change_requested KTrue) (= identify_target KTrue) (= inspect_record KTrue) (= classify_state already_matches)) _ack) :named review_existing_state))
+(set-info :tell-review_change_scope "Before changing the record, re-check which fields the user authorized and which current constraints apply. Resolve those boundaries before deciding whether and how to update.")
+(assert (! (=> (and (= change_requested KTrue) (= identify_target KTrue) (= inspect_record KTrue) (= classify_state needs_change)) _ack) :named review_change_scope))"""
 
 
 class AgentExperienceContextProvider(SessionExtractContextProvider):
@@ -126,8 +128,9 @@ multiple tasks; each Trajectory's outcome and evaluation describe that execution
 
 Output exactly ONE experience entry with this exact name, or no operations if no useful
 change is supported. Do not rename, delete, supersede, split into smaller Experiences,
-or update another Case. Keep this Case's focused guidance in one complete standalone Python
-DAG after applying the update. Emit restricted Python memory SDK code only, not a bare DAG program.
+or update another Case. Keep this Case's focused guidance in one complete standalone
+quantifier-free SMT-LIB 2.6 specification after applying the update. Emit restricted Python
+memory SDK code only, not a bare SMT-LIB program.
 
 Analyze each candidate:
 1. Compare successful and failed runs with comparable requests, constraints and initial states.
@@ -138,7 +141,7 @@ Analyze each candidate:
    the criterion. Trigger before the failing action.
 4. Reject advice already followed in the failed run; find a change to its decision logic.
    Check counterexamples and preserve nearby correct behavior.
-5. Keep independent corrections in separate subgraphs; each need only repair its own failure pattern.
+5. Keep independent corrections in separate rules; each need only repair its own failure pattern.
    If the cause is unknown, use supported local verification or make no change.
 
 Each Trajectory record is a separate user message describing an independent execution.
@@ -162,41 +165,47 @@ statements can be wrong. Apply the content schema's evidence and learning rules 
 competing interpretations.
 Verify an assistant's calculation against tool evidence, including its inputs and omitted components.
 Repeated behavior alone is not proof of correctness.
-Action feedback aggregates model assessments by slot_name, not causal proof. Counts and evidence
-reset when that action's instruction changes. Ratios exclude unscored observations. In this update:
+Action feedback aggregates model assessments by slot_name, not causal proof. When an instruction with
+not_useful history is rewritten or removed, its old condition and text are kept as a `:refuted-` record
+with its footprints; `:trace-` lines show each rule's footprints. Ratios exclude unscored observations. In this update:
 - unchanged: do not delete, rename or rewrite these actions, or change when they trigger.
 - revise: check negative evidence against user intent and source steps; repair or delete harmful parts
   while preserving supported benefits. Non-adoption or inapplicability alone does not justify deletion.
 Unlisted actions are not necessarily useless. Historical counts are not side-effect rates or proof
 that revised instructions work. Do not edit this system-owned field.
+A current Trajectory's # Action Scores block assesses the Existing Experience's current action text
+in that run. For a -1 action, verify its evidence against the source steps; if the action caused
+harm, delete it or narrow its trigger conditions instead of adding a separate corrective rule.
 Recorded Experience Reminder steps identify where guidance entered the agent context.
 Use them to guide inspection, not as causal proof, policy authority or a substitute for the source steps and evaluation.
 Delivery is not proof that an Ask or Call suggestion was executed, and not that the business task succeeded.
 Judge reminders against the surrounding steps. Misleading, incomplete, or overly broad reminders may need repair.
-Keep the exact Case name even if its language differs. Write DAG descriptions in
+Keep the exact Case name even if its language differs. Write SMT metadata descriptions in
 {self._output_language}.
 
-## DAG structure example (content only, not the SDK reply)
+## SMT-LIB 2.6 specification example (content only, not the SDK reply)
 This staged example assumes a hypothetical Session with duplicate-update failures and a
-get_record_details tool. It shows how to resolve the target, inspect state and choose the
-relevant reminder, not a complete update workflow. Use only tool names and needs supported
-by the real Session; the example does not make get_record_details available to your agent.
-Existing answers and matching successful tool results can satisfy ask/call nodes immediately.
+get_record_details tool. It shows how to declare a custom enum sort, ground state variables,
+gate a tool check in Mode B, and emit conditional Mode A reminders, not a complete update
+workflow. Use only tool names and needs supported by the real Session; the example does not
+make get_record_details available to your agent. Existing answers and matching successful tool
+results can satisfy :ask-/:call- variables immediately.
 ```text
 {_EXPERIENCE_STAGED_DAG_EXAMPLE}
 ```
 
 ## Final response: create, update, or leave unchanged
-There are two Python layers: the outer reply is a write-only memory SDK program; the inner
-DAG source is stored in content. workflow/check/ask/call/tell/all_of/any_of and node relation calls belong
-ONLY inside content strings or edit snippets, never at the top level of the reply.
+There are two layers: the outer reply is a write-only Python memory SDK program; the inner
+SMT-LIB 2.6 specification is stored in content. SMT-LIB commands (`set-logic`, `set-option`,
+`set-info`, `declare-datatypes`, `declare-const`, `define-fun`, `assert`) belong ONLY inside
+content strings or edit snippets, never at the top level of the reply.
 The Existing Experience message contains a system-provided read result. Its SDK binding is
 experience; it is already registered, not code to repeat. Never put sdk.read(), sdk.existing()
 or sdk.error() in the final reply.
-The examples demonstrate syntax, not evidence. Use the DAG or edits justified by this
+The examples demonstrate syntax, not evidence. Use the specification or edits justified by this
 Case's Trajectories; do not copy the example reminder into unrelated Cases.
-Either graph shape can be used for creation or updates. Choose the smallest graph supported by
-the actual correction. Do not add node types just to match an example.
+Either specification shape can be used for creation or updates. Choose the smallest set of
+variables and rules supported by the actual correction. Do not add datatypes or provider kinds just to match an example.
 
 ### Create: only when the prefetch explicitly reports that the fixed target does not exist
 Use a bare create call with the exact experience_name below. Do not assign its result to
@@ -214,7 +223,7 @@ sdk.commit()
 ### Update: when the prefetch supplies experience as an existing memory object
 Use experience directly. Do not redeclare it, create a replacement object, or invent another
 variable name. Follow the permitted field writes in the output contract.
-The final content after applying edits must still be one complete valid DAG.
+The final content after applying edits must still be one complete valid SMT-LIB 2.6 specification.
 
 For no change, return only `sdk.commit()`."""
 
@@ -268,7 +277,12 @@ For no change, return only `sdk.commit()`."""
             {
                 "trajectory_uri": item.uri,
                 "outcome": item.outcome,
-                "content": _trajectory_model_content(item.content),
+                "content": _trajectory_model_content(item.content)
+                + (
+                    _action_scores_block(item.metadata, self.target_uri)
+                    if not self.current_trajectory_uris or item.uri in self.current_trajectory_uris
+                    else ""
+                ),
             }
             for item in self.trajectories
         ]
@@ -333,7 +347,7 @@ For no change, return only `sdk.commit()`."""
                 "role": "user",
                 "content": "Use the Create/Update rules above and the permitted field writes "
                 "for the prefetched target; return sdk.commit() for no change. "
-                "Output the complete SDK program. Do not return a bare DAG. "
+                "Output the complete SDK program. Do not return a bare SMT-LIB specification. "
                 "Do not repeat the prefetch read call or recreate the system-provided binding.",
             }
         )
@@ -345,6 +359,9 @@ For no change, return only `sdk.commit()`."""
         # not SDK object declarations or instruction rewrites of quoted source messages.
         del messages
         return list(self._model_prefetch_messages)
+
+
+MAX_CO_FIRING_PAIRS = 20
 
 
 def _metadata_block(value: Any) -> str:
@@ -364,6 +381,23 @@ def _trajectory_model_content(content: str) -> str:
         return content  # No complete metadata block to project.
     fields = trajectory_record_header(yaml.safe_load(header))
     return "# Trajectory Record\n\n" + _metadata_block(fields) + "\n" + body
+
+
+def _action_scores_block(metadata: dict[str, Any], target_uri: str) -> str:
+    # History Trajectories are already aggregated and may score since-rewritten slot text.
+    name = target_uri.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+    lines = [
+        f"- {action['slot_name']}: {action['score']:+d} — {action['evidence']}"
+        for group in metadata.get("action_scores") or []
+        if isinstance(group, dict)
+        and str(group.get("experience_uri") or "").rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+        == name
+        for action in group.get("actions") or []
+        if isinstance(action, dict) and action.get("score") in (-1, 1)
+    ]
+    if not lines:
+        return ""
+    return "\n\n# Action Scores (this Experience, this run)\n" + "\n".join(lines)
 
 
 def _trajectory_comparison_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -475,6 +509,18 @@ def _existing_experience_message(
                 for item in items:
                     evidence = f" — {item['evidence']}" if item["evidence"] else ""
                     text += f"\n- {item['slot_name']}: {item['feedback']}{evidence}"
+        try:
+            pairs = co_firing_rule_pairs(compile_smt_dag(content))
+        except Exception:
+            pairs = []  # an uncompilable stored Experience is repaired by the update itself
+        if pairs:
+            text += (
+                "\n\n## Rules that can fire together (Z3, read-only)\n\n"
+                "Each pair shares a condition variable and some state triggers both, so the agent "
+                "may receive both instructions at once. Make sure they do not contradict; if they "
+                "do, change an instruction or make the conditions mutually exclusive.\n"
+                + "\n".join(f"- {a} + {b}" for a, b in pairs[:MAX_CO_FIRING_PAIRS])
+            )
         if editing:
             text += "\n\n## Editing\n\n" + editing
         return text

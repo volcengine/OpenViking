@@ -63,6 +63,7 @@ class SessionAnalyzerContext:
     evaluator_context: Any = None
     include_session_skills: bool = False
     source_archive_uri: str = ""
+    recoverable: bool = False
     memory_registry: MemoryTypeRegistry | None = None
     thinking: bool | None = None
     python_edit_mode: str | None = None
@@ -162,6 +163,8 @@ class SessionRolloutAnalyzer:
         ctx = context.request_context
         targets = []
         naming_contexts = {}
+        pending = []
+        sources = {}
         created_at = datetime.now(timezone.utc)
         for analysis in analyses:
             rollout = analysis.rollout
@@ -175,13 +178,34 @@ class SessionRolloutAnalyzer:
                 else "failure"
             )
             naming = ExtractContext(rollout.messages, split_long_text_messages=False)
-            naming._session_timestamp = created_at.strftime("%Y%m%d%H%M%S")
+            if context.recoverable:
+                from openviking.session.memory.recoverable_effect import fingerprint
+                if not rollout.messages or not rollout.messages[0].created_at or not analysis.metadata.get('case_uri'):
+                    raise ValueError('Recoverable observation requires archived timestamp and Case URI')
+                naming._session_timestamp = datetime.fromisoformat(rollout.messages[0].created_at).strftime('%Y%m%d%H%M%S')
+                sources[rollout.case.name] = naming._random_id = fingerprint([analysis.metadata['source_session_uri'], analysis.metadata['case_uri']])
+            else:
+                naming._session_timestamp = created_at.strftime("%Y%m%d%H%M%S")
             fields = {
                 "trajectory_name": naming.get_random_id(),
                 "case_name": rollout.case.name,
                 "outcome": outcome,
             }
-            uri = await self._allocate_trajectory_uri(fs, schema, fields, ctx, naming)
+            if context.recoverable:
+                from openviking.session.train.components.trajectory_lifecycle import trajectory_archive_uri
+                from openviking.session.memory.recoverable_effect import read_optional
+                uri = generate_uri(schema, fields, user_space=ctx.user.user_id, extract_context=naming)
+                for stored_uri in (trajectory_archive_uri(uri), uri):
+                    raw = await read_optional(fs, stored_uri, ctx)
+                    if raw is not None:
+                        await self._finish_observation(analysis,stored_uri,raw,fs,registry,ctx,sources[rollout.case.name])
+                        break
+                else:
+                    raw = None
+                if raw is not None: continue
+            else:
+                uri = await self._allocate_trajectory_uri(fs, schema, fields, ctx, naming)
+            pending.append(analysis)
             naming_contexts[rollout.case.name] = naming
             targets.append(
                 TrajectoryTarget(
@@ -198,11 +222,18 @@ class SessionRolloutAnalyzer:
                     ),
                 )
             )
+        if not pending: return
+        analyses = pending
         model = self.vlm
         if model is None:
             if self.vlm_resolver is None:
                 raise RuntimeError("Trajectory extraction requires a VLM or VLM resolver")
             model = await self.vlm_resolver.get_vlm(ctx.account_id)
+        from openviking.message.part import ImagePart
+        from openviking.session.memory.experience.trajectory_prompt import TrajectoryPromptModel
+        if any(isinstance(part, ImagePart) for message in analyses[0].rollout.messages for part in message.parts):
+            raise ValueError('Trajectory model privacy boundary does not support image inputs')
+        model = TrajectoryPromptModel(model, ctx, targets)
         provider = AgentTrajectoryContextProvider(
             messages=analyses[0].rollout.messages,
             targets=targets,
@@ -225,7 +256,8 @@ class SessionRolloutAnalyzer:
                 operation.uris = [target.target_uri]
             return []
 
-        provider.operation_validator = allocate_targets
+        if not context.recoverable:
+            provider.operation_validator = allocate_targets
         await provider.prepare_extraction_messages()
         extract_context = provider.get_extract_context()
         extract_context._random_id = targets[0].trajectory_name
@@ -285,39 +317,47 @@ class SessionRolloutAnalyzer:
                 registry,
                 ctx,
                 naming_contexts[target.case_name],
+                **({"observation_source": sources[target.case_name]} if context.recoverable else {}),
             )
-            memory = MemoryFileUtils.read(raw, uri=uri)
-            linked_source = trajectory_source_session_uri(memory)
-            if (
-                memory.extra_fields.get("case_name") != target.case_name
-                or linked_source != analysis.metadata["source_session_uri"]
-            ):
-                raise ValueError("Trajectory identity mismatch")
-            if memory.extra_fields.get("task_spec") != analysis.metadata.get("task_spec"):
-                raise ValueError("Trajectory task identity mismatch")
-            metadata = dict(memory.extra_fields)
-            metadata["source_session_uri"] = linked_source
-            metadata["gate_evidence"] = observation_evidence(
-                analysis.rollout.messages,
-                analysis.evaluation,
-                metadata.get("experience_execution") or {},
+            await self._finish_observation(analysis, uri, raw, fs, registry, ctx, sources.get(target.case_name))
+
+    @staticmethod
+    async def _finish_observation(analysis, uri, raw, fs, registry, ctx, observation_source):
+        memory = MemoryFileUtils.read(raw, uri=uri)
+        if observation_source and memory.extra_fields.get("_observation_source") != observation_source:
+            raise ValueError("Stored observation source mismatch")
+        linked_source = trajectory_source_session_uri(memory)
+        if (
+            memory.extra_fields.get("case_name") != analysis.rollout.case.name
+            or linked_source != analysis.metadata["source_session_uri"]
+        ):
+            raise ValueError("Trajectory identity mismatch")
+        if memory.extra_fields.get("task_spec") != analysis.metadata.get("task_spec"):
+            raise ValueError("Trajectory task identity mismatch")
+        metadata = dict(memory.extra_fields)
+        metadata["source_session_uri"] = linked_source
+        metadata["gate_evidence"] = observation_evidence(
+            analysis.rollout.messages,
+            analysis.evaluation,
+            metadata.get("experience_execution") or {},
+        )
+        metadata["feedback"] = (
+            list(analysis.evaluation.feedback) if analysis.evaluation is not None else []
+        )
+        analysis.trajectories = [
+            Trajectory(
+                name=memory.extra_fields["trajectory_name"],
+                uri=uri,
+                content=memory.content,
+                outcome=memory.extra_fields["outcome"],
+                metadata=metadata,
             )
-            metadata["feedback"] = (
-                list(analysis.evaluation.feedback) if analysis.evaluation is not None else []
-            )
-            analysis.trajectories = [
-                Trajectory(
-                    name=memory.extra_fields["trajectory_name"],
-                    uri=uri,
-                    content=memory.content,
-                    outcome=memory.extra_fields["outcome"],
-                    metadata=metadata,
-                )
-            ]
-            analysis.metadata["trajectory_memory"] = memory
-            analysis.metadata["experience_feedback_stats"] = await record_experience_feedback_stats(
-                memory, registry=registry, viking_fs=fs, ctx=ctx
-            )
+        ]
+        analysis.metadata["trajectory_memory"] = memory
+        analysis.metadata["experience_feedback_stats"] = await record_experience_feedback_stats(
+            memory, registry=registry, viking_fs=fs, ctx=ctx,
+            **({"commit_source": observation_source} if observation_source else {})
+        )
 
     async def _write_trajectory(
         self,
@@ -328,6 +368,7 @@ class SessionRolloutAnalyzer:
         registry: MemoryTypeRegistry,
         ctx: RequestContext,
         naming_context: ExtractContext,
+        observation_source: str | None = None,
     ) -> tuple[str, str]:
         """Lock only the actual write set; a filename collision never becomes an overwrite."""
         fields = operation.memory_fields
@@ -336,6 +377,9 @@ class SessionRolloutAnalyzer:
                 schema, fields, user_space=ctx.user.user_id, extract_context=naming_context
             )
             write_uris = [uri]
+            if observation_source:
+                from openviking.session.train.components.trajectory_lifecycle import trajectory_archive_uri
+                write_uris.append(trajectory_archive_uri(uri))
             if schema.overview_template:
                 write_uris.append(uri.rsplit("/", 1)[0] + "/.overview.md")
             lock = await fs._async_agfs.pathlock_acquire_exact_batch(
@@ -348,6 +392,11 @@ class SessionRolloutAnalyzer:
                     trajectory_archive_uri,
                 )
 
+                if observation_source:
+                    from openviking.session.memory.recoverable_effect import read_optional
+                    for stored_uri in (trajectory_archive_uri(uri), uri):
+                        raw = await read_optional(fs,stored_uri,ctx)
+                        if raw is not None: return stored_uri, raw
                 if await fs.exists(uri, ctx=ctx) or await fs.exists(
                     trajectory_archive_uri(uri), ctx=ctx
                 ):
@@ -375,6 +424,15 @@ class SessionRolloutAnalyzer:
                 # embedding at the final URI during archival, before removing inbox.
                 updater = MemoryUpdater(registry=registry, transaction_handle=lock)
                 updater._viking_fs = fs
+                if observation_source:
+                    updater._distribute_links_to_operations(operations)
+                    [(target, raw)] = await updater._prepare_upsert(operation, ctx)
+                    if target != uri: raise ValueError('Observation destination changed')
+                    memory=MemoryFileUtils.read(raw,uri=uri)
+                    memory.extra_fields['_observation_source']=observation_source
+                    raw=MemoryFileUtils.write(memory)
+                    await fs._publish_local_document(uri,raw,expected=None,ctx=ctx,lease_ref=lock)
+                    return uri,raw
                 result = await updater.apply_operations(operations, ctx)
                 if result.errors:
                     raise ValueError(

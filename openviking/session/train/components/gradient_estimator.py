@@ -19,6 +19,7 @@ from openviking.session.memory.experience.dag import (
 from openviking.session.memory.experience.experience_context import (
     AgentExperienceContextProvider,
 )
+from openviking.session.memory.experience.trajectory_prompt import TrajectoryPromptModel
 from openviking.session.memory.experience.version import (
     resolve_trajectory_baselines,
     trajectory_exp_oid,
@@ -295,6 +296,10 @@ class ExperienceGradientEstimator:
             provider._vlm_config = vlm
         else:
             vlm = self.vlm
+        # The model sees a request-local alias; the real target stays in local SDK state.
+        vlm = TrajectoryPromptModel(
+            vlm, context.request_context, [], {provider.target_uri: "target_1"}
+        )
         viking_fs = self.viking_fs or get_viking_fs()
         if viking_fs is None:
             raise RuntimeError("VikingFS is required for experience gradient estimation")

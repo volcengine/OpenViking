@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from typing import Any
 
@@ -11,7 +12,7 @@ import yaml
 
 from openviking.session.archive_store import is_storage_not_found
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperation, ResolvedOperations
-from openviking.session.memory.experience.dag import Check, Dag, GeneralNode, clip_evidence_summary
+from openviking.session.memory.experience.dag import TellAgent, clip_evidence_summary
 from openviking.session.memory.utils.json_parser import JsonUtils
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking_cli.utils.config.memory_config import ActionFeedbackConfig
@@ -131,31 +132,76 @@ def _feedback_state(value: Any) -> dict[str, Any]:
     return {"schema_version": 2, "actions": deepcopy(value["actions"])}
 
 
-def reset_changed_action_feedback(value: Any, before: str, after: str) -> dict[str, Any] | None:
-    """Retain counters and evidence only for unchanged action providers and result schemas."""
-    if value is None or before == after:
-        return value
-    from openviking.session.memory.experience.compiler import compile_dag
+_TRACE_LINE_RE = re.compile(r'^[ \t]*\(set-info :trace-\S+ ".*"\)[ \t]*(?:\n|$)', re.M)
+_MAX_REFUTED = 8  # ponytail: oldest dead ends are not evicted; Z3 region merge can compact later
+
+
+def _merge_feedback(a: dict[str, Any] | None, b: dict[str, Any]) -> dict[str, Any]:
+    if a is None:
+        return b
+    return {
+        **{name: a[name] + b[name] for name in _COUNTS},
+        "examples": {**a["examples"], **b["examples"]},
+    }
+
+
+def _trace_text(item: dict[str, Any]) -> str:
+    parts = [" / ".join(f"{name.removesuffix('_count')} {item[name]}" for name in _COUNTS)]
+    for label in ("not_useful", "useful"):
+        evidence = item["examples"].get(label, {}).get("evidence", "")
+        if evidence:
+            clipped = clip_evidence_summary("action_feedback", " ".join(evidence.split()), 160)
+            parts.append(f"{label}: {clipped}".replace("\n", " "))
+    return " | ".join(parts)
+
+
+def sync_experience_history(value: Any, before: str, after: str) -> tuple[str, dict[str, Any] | None]:
+    """Keep feedback across rewrites: failed old routes become :refuted- entries; footprints become :trace-."""
+    if value is None:
+        return after, value
+    from openviking.session.memory.experience.smt import (
+        _encode_smt_string,
+        _normalize_raw_source,
+        compile_smt_dag,
+        refuted_rule_snippet,
+    )
 
     state = _feedback_state(value)
-    if not state["actions"]:
-        return state
-
-    def actions(content: str) -> dict:
-        dag = Dag.model_validate_json(compile_dag(content))
-        return {
-            node.slot_name: (node.slot_provider, node.value_schema)
-            for node in dag.nodes.values()
-            if isinstance(node, GeneralNode) and not isinstance(node.slot_provider, Check)
-        }
-
-    previous, current = actions(before), actions(after)
-    state["actions"] = {
-        slot: item
-        for slot, item in state["actions"].items()
-        if slot in previous and slot in current and previous[slot] == current[slot]
-    }
-    return state
+    after = _TRACE_LINE_RE.sub("", _normalize_raw_source(after)).rstrip()
+    before = _TRACE_LINE_RE.sub("", _normalize_raw_source(before)).rstrip()
+    cur = compile_smt_dag(after)
+    if before != after and state["actions"]:
+        prev = compile_smt_dag(before).action_slots()
+        kept: dict[str, dict[str, Any]] = {}
+        for slot, item in state["actions"].items():
+            now = cur.action_slots()
+            if slot in cur.refuted or (slot in prev and slot in now and prev[slot] == now[slot]):
+                kept[slot] = _merge_feedback(kept.get(slot), item)
+                continue
+            provider = prev.get(slot, (None,))[0]
+            if not isinstance(provider, TellAgent) or item["not_useful_count"] == 0:
+                continue
+            name = next((n for n, t in cur.refuted.items() if t == provider.instruction), None)
+            if name is None:
+                if len(cur.refuted) >= _MAX_REFUTED:
+                    continue
+                name = f"{slot}_refuted"
+                n = 2
+                while re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", after):
+                    name, n = f"{slot}_refuted_{n}", n + 1
+                snippet = refuted_rule_snippet(before, after, slot, name, provider.instruction)
+                if snippet is None:
+                    continue
+                after = f"{after}\n{snippet}"
+                cur = compile_smt_dag(after)
+            kept[name] = _merge_feedback(kept.get(name), item)
+        state["actions"] = kept
+    traces = [
+        f"(set-info :trace-{name} {_encode_smt_string(_trace_text(state['actions'][name]))})"
+        for name in [*cur.action_slots(), *cur.refuted]
+        if name in state["actions"]
+    ]
+    return ("\n".join([after, *traces]) if traces else after), state
 
 
 def action_feedback_for_content(
@@ -164,18 +210,16 @@ def action_feedback_for_content(
     """Group current slots by historical feedback ratios without changing cumulative counts."""
     if value is None:
         return {}
-    from openviking.session.memory.experience.compiler import compile_dag
+    from openviking.session.memory.experience.smt import compile_smt_dag
 
     config = config if config is not None else ActionFeedbackConfig()
     state = _feedback_state(value)
     if not state["actions"]:
         return {}
-    dag = Dag.model_validate_json(compile_dag(content))
+    dag = compile_smt_dag(content)
     groups: dict[str, list[tuple[float, dict[str, str]]]] = {"unchanged": [], "revise": []}
-    for node in dag.nodes.values():
-        if not isinstance(node, GeneralNode) or isinstance(node.slot_provider, Check):
-            continue
-        item = state["actions"].get(node.slot_name)
+    for slot_name in dag.action_slots():
+        item = state["actions"].get(slot_name)
         if item is None:
             continue
         total = item["useful_count"] + item["not_useful_count"]
@@ -195,7 +239,7 @@ def action_feedback_for_content(
             (
                 ratio,
                 {
-                    "slot_name": node.slot_name,
+                    "slot_name": slot_name,
                     "feedback": f"{polarity} {ratio:.1%} ({item[label + '_count']}/{total})",
                     "evidence": clip_evidence_summary(
                         "action_feedback", " ".join(evidence.split()), 160
@@ -221,6 +265,7 @@ async def record_experience_feedback_stats(
     registry: Any,
     viking_fs: Any,
     ctx: Any,
+    commit_source: str | None = None,
 ) -> dict[str, list[str]]:
     """Accumulate feedback and mark the Trajectory processed under a shared write lock.
 
@@ -286,9 +331,10 @@ async def record_experience_feedback_stats(
     if lease is None:
         raise RuntimeError("Experience feedback requires a write-set pathlock")
     try:
-        latest = MemoryFileUtils.read(
-            await viking_fs.read_file(trajectory.uri, ctx=ctx), uri=trajectory.uri
-        )
+        latest_raw = await viking_fs.read_file(trajectory.uri, ctx=ctx)
+        latest = MemoryFileUtils.read(latest_raw, uri=trajectory.uri)
+        if commit_source and (latest.extra_fields.get('_observation_source') != commit_source or latest.extra_fields.get('action_scores') != scores):
+            raise ValueError('Stored trajectory does not match feedback source')
         update_state = latest.extra_fields.get("experience_update") or {}
         if not isinstance(update_state, dict):
             raise ValueError("Invalid Trajectory experience_update metadata")
@@ -324,6 +370,19 @@ async def record_experience_feedback_stats(
             operation.old_memory_file_content = previous
             updater = MemoryUpdater(registry=registry, transaction_handle=lease)
             updater._viking_fs = viking_fs
+            if commit_source:
+                from openviking.session.memory.recoverable_effect import publish_effect
+
+                async def render():
+                    [(target, candidate)] = await updater._prepare_upsert(operation, ctx)
+                    if target != uri:
+                        raise ValueError('Feedback target changed')
+                    return candidate
+
+                saved = await publish_effect(viking_fs, uri, source=commit_source, effect=actions,
+                                             previous=raw, render=render, ctx=ctx, lease=lease)
+                result['skipped_uris' if saved == raw else 'updated_uris'].append(uri)
+                continue
             updated = await updater.apply_operations(
                 ResolvedOperations(
                     upsert_operations=[operation], delete_file_contents=[], errors=[]
@@ -334,9 +393,12 @@ async def record_experience_feedback_stats(
                 raise RuntimeError(f"Experience feedback update failed: {updated.errors}")
             result["updated_uris"].append(uri)
         latest.extra_fields["experience_update"] = {**update_state, "feedback_recorded": True}
-        await viking_fs.write_file(
-            latest.uri, MemoryFileUtils.write(latest), ctx=ctx, lease_ref=lease
-        )
+        if commit_source:
+            await viking_fs._publish_local_document(latest.uri, MemoryFileUtils.write(latest), expected=latest_raw, ctx=ctx, lease_ref=lease)
+        else:
+            await viking_fs.write_file(
+                latest.uri, MemoryFileUtils.write(latest), ctx=ctx, lease_ref=lease
+            )
     finally:
         await viking_fs._async_agfs.pathlock_release(lease)
     return result

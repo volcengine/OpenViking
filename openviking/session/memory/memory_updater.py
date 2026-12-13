@@ -1329,6 +1329,9 @@ class MemoryUpdater:
                         raise ValueError(f"Memory disappeared before content validation: {uri}")
 
             metadata: Dict[str, Any] = dict(resolved_op.memory_fields)
+            # Provenance is attached only after schema rendering by the commit publisher.
+            metadata.pop('_commit_effects_v1', None)
+            metadata.pop('_observation_source', None)
             metadata["memory_type"] = memory_type
             source = getattr(resolved_op, "source", None)
             source_extraction_id = getattr(source, "extraction_id", None) if source else None
@@ -1357,10 +1360,10 @@ class MemoryUpdater:
 
             if memory_type == "experiences" and old_content and "action_feedback" in metadata:
                 from openviking.session.memory.experience.feedback import (
-                    reset_changed_action_feedback,
+                    sync_experience_history,
                 )
 
-                metadata["action_feedback"] = reset_changed_action_feedback(
+                metadata["content"], metadata["action_feedback"] = sync_experience_history(
                     metadata["action_feedback"], old_content.plain_content(), metadata["content"]
                 )
 

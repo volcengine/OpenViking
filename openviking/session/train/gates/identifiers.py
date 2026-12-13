@@ -9,8 +9,8 @@ import re
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
-from openviking.session.memory.experience.compiler import compile_dag
-from openviking.session.memory.experience.dag import Dag, GeneralNode, TellAgent
+from openviking.session.memory.experience.dag import AskUser, CallTool, Check, TellAgent
+from openviking.session.memory.experience.smt import compile_smt_dag
 from openviking.session.train.domain import PolicySet, PolicyUpdatePlan, RolloutAnalysis
 from openviking.session.train.gates.errors import ExperienceGateRejected
 from openviking.session.train.interfaces import SemanticGradient
@@ -55,17 +55,32 @@ class ExperienceIdentifierGate:
         return plan
 
 
+def _provider_texts(provider: Any) -> list[str]:
+    if isinstance(provider, TellAgent):
+        return [provider.instruction]
+    if isinstance(provider, Check):
+        return [provider.check_info]
+    if isinstance(provider, AskUser):
+        return [provider.question]
+    if isinstance(provider, CallTool):
+        return [t for t in (provider.param_suggest, provider.result_question) if t]
+    return []
+
+
 def _session_identifier_leaks(
     candidate_source: str,
     analysis: RolloutAnalysis,
 ) -> list[str]:
-    """Find entity-like identifiers copied from Session evidence into tell reminders."""
-    compiled = Dag.model_validate_json(compile_dag(candidate_source))
-    reminder_text = "\n".join(
-        node.slot_provider.instruction
-        for node in compiled.nodes.values()
-        if isinstance(node, GeneralNode) and isinstance(node.slot_provider, TellAgent)
-    ).casefold()
+    """Find entity-like identifiers copied from Session evidence into SMT natural-language fields."""
+    compiled = compile_smt_dag(candidate_source)
+    text_parts: list[str] = [compiled.applicability]
+    for enum_spec in compiled.enums.values():
+        text_parts.extend(enum_spec.choices.values())
+    for var in compiled.variables:
+        text_parts.extend(_provider_texts(var.provider))
+    for assertion in compiled.assertions:
+        text_parts.extend(_provider_texts(assertion.provider))
+    reminder_text = "\n".join(part for part in text_parts if part).casefold()
     if not reminder_text:
         return []
     rollout = analysis.rollout

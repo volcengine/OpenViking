@@ -83,7 +83,7 @@ def test_instruction_uses_one_candidate_local_analysis_sequence(language):
         "2. Locate this failure pattern's earliest correctable decision",
         "3. Identify the trigger, minimal rule change, changed action or output",
         "4. Reject advice already followed in the failed run",
-        "5. Keep independent corrections in separate subgraphs",
+        "5. Keep independent corrections in separate rules",
     )
     positions = []
     for step in steps:
@@ -100,8 +100,8 @@ def test_instruction_uses_one_candidate_local_analysis_sequence(language):
         "each need only repair its own failure pattern",
         "If the cause is unknown, use supported local verification or make no change",
         "Without successful comparisons, rely on direct evidence; do not invent success",
-        "Emit restricted Python memory SDK code only, not a bare DAG program",
-        f"Write DAG descriptions in {language}",
+        "Emit restricted Python memory SDK code only, not a bare SMT-LIB program",
+        f"Write SMT metadata descriptions in {language}",
     ):
         assert requirement in instruction
     assert instruction.count("Only failed entries are shown") == 1
@@ -147,8 +147,13 @@ def test_existing_experience_errors_are_shown_without_claiming_an_existing_memor
 def test_existing_experience_content_uses_lossless_source_index():
     from openviking.session.memory.utils.line_numbers import render_source_index
 
-    source = 'dag = workflow("示例")\nreminder = tell("Verify eligibility")'
-    numbered = '1\tdag = workflow("示例")\n2\treminder = tell("Verify eligibility")'
+    source = (
+        '(set-info :applicability "示例")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-reminder "Verify eligibility")\n'
+        "(assert (! _ack :named reminder))"
+    )
+    numbered = "\n".join(f"{idx}\t{line}" for idx, line in enumerate(source.splitlines(), 1))
     text = _existing_experience_message("experience", {"content": numbered})
     assert text.endswith(render_source_index(source))
     assert "\\n" not in text
@@ -191,7 +196,14 @@ def test_existing_experience_shows_only_line_numbers_and_one_ending_summary(sour
 def test_existing_experience_feedback_is_compact_and_does_not_repeat_actions():
     from openviking.session.memory.utils.line_numbers import render_source_index
 
-    source = 'dag = workflow("review")\nfirst = tell("First instruction")\nsecond = tell("Second instruction")'
+    source = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-first "First instruction")\n'
+        "(assert (! _ack :named first))\n"
+        '(set-info :tell-second "Second instruction")\n'
+        "(assert (! _ack :named second))"
+    )
     result = {
         "content": source,
         "action_feedback": {
@@ -262,10 +274,16 @@ async def test_prefetch_reads_only_fixed_case_experience():
     for trajectory in provider.trajectories:
         trajectory.metadata["trajectory_format"] = TRAJECTORY_FORMAT
         trajectory.content = render_trajectory_template(trajectory)
+    sample_smt = (
+        '(set-info :applicability "cancel")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "Check scope")\n'
+        "(assert (! _ack :named r))"
+    )
     provider._eval_memory = AsyncMock(
         return_value={
             "experience": {
-                "content": "dag = workflow('cancel')",
+                "content": sample_smt,
                 "source_sessions": [{"feedback": "raw evaluator payload"}],
             }
         }
@@ -291,7 +309,7 @@ async def test_prefetch_reads_only_fixed_case_experience():
     assert provider.target_uri == uri
     assert "raw evaluator payload" not in text
     assert result[1]["content"].startswith("# Existing Experience\n")
-    assert result[1]["content"].endswith("dag = workflow('cancel')")
+    assert result[1]["content"].endswith("(assert (! _ack :named r))")
     trajectory = metadata(result[2])
     assert trajectory["outcome"] == "failure"
     assert result[2]["content"] == _trajectory_model_content(provider.trajectories[0].content)
@@ -308,9 +326,9 @@ async def test_prefetch_reads_only_fixed_case_experience():
     assert "prefetched target" in final_instruction
     assert "experience.content.edit(" not in final_instruction
     assert "experience.content.overwrite(" not in final_instruction
-    assert "one complete valid DAG" in provider.instruction()
+    assert "one complete valid SMT-LIB 2.6 specification" in provider.instruction()
     assert "sdk.commit() for no change" in final_instruction
-    assert "Do not return a bare DAG" in final_instruction
+    assert "Do not return a bare SMT-LIB specification" in final_instruction
 
 
 def test_comparison_budget_keeps_all_current_and_omits_history():
@@ -578,3 +596,14 @@ async def test_prefetch_rejects_incomplete_legacy_format_without_rebuilding_it(f
         await provider.prefetch()
     provider._eval_memory.assert_not_awaited()
     assert trajectory.content == "Old observation only."
+
+
+def test_existing_experience_lists_co_firing_rules():
+    src = (
+        '(set-info :applicability "x")\n(declare-const _ack Bool)\n'
+        '(declare-const d Bool)\n(set-info :check-d "d?")\n'
+        '(set-info :tell-a "a")\n(assert (! (=> d _ack) :named a))\n'
+        '(set-info :tell-b "b")\n(assert (! (=> d _ack) :named b))\n'
+    )
+    assert "## Rules that can fire together" in _existing_experience_message("e", {"content": src})
+    assert "fire together" not in _existing_experience_message("e", {"content": "old"})

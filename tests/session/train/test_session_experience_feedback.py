@@ -24,11 +24,23 @@ from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.config.memory_config import ActionFeedbackConfig
 
 URI = f"{ROOT}/payment_review.md"
-SOURCE = 'dag = workflow("review")\nready = check("Payment needed")\nhint = tell("Review payment scope")\nready.if_true(hint)'
+SOURCE = (
+    '(set-info :applicability "review")\n'
+    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+    "(declare-const _ack Bool)\n"
+    "(declare-const ready Kleene)\n"
+    '(set-info :check-ready "Payment needed")\n'
+    '(set-info :tell-hint "Review payment scope")\n'
+    "(assert (! (=> (= ready KTrue) _ack) :named hint))"
+)
 
 
 def prepare(fs, *, second=False):
-    content = SOURCE + ('\nother = tell("Repeat an already completed check")' if second else "")
+    extra = (
+        '\n(set-info :tell-other "Repeat an already completed check")\n'
+        "(assert (! (=> (= ready KFalse) _ack) :named other))"
+    )
+    content = SOURCE + (extra if second else "")
     fs.files[URI] = MemoryFileUtils.write(
         MemoryFile(
             uri=URI,

@@ -23,7 +23,9 @@ score = (alpha*sum(gain) - beta*sum(loss)) / N the update is accepted if score >
 neutral (not written) if score == 0 within
 SCORE_EPSILON, and rejected if score < 0.
 
-No-diff acceptances remain unjudged. Reports distinguish unchanged compiled DAG definitions
+Before the backtest, new or reworded rule pairs that Z3 shows can fire together are sent to the
+judge once; a contradictory pair rejects the update. A non-equivalent change that no Trajectory
+exercises is held as neutral; with no backtest Trajectory at all it is accepted unjudged. Reports distinguish unchanged compiled DAG definitions
 from changed definitions with no advice difference observed in the available Trajectory views.
 
 Unlike the offline validation, the judge receives no gold actions: only the stored
@@ -42,20 +44,23 @@ from openviking.models.vlm.llm import parse_json_from_response
 from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.experience.dag import (
     MAX_EVIDENCE_SUMMARY_CHARS,
-    AnyOfNode,
-    ConditionalBranch,
     Dag,
     DagInstance,
-    EnumValueSchema,
-    IfElseBranch,
+    StateProbe,
+)
+from openviking.session.memory.experience.smt import (
+    co_firing_rule_pairs,
+    grounding_hash,
+    relevant_unassigned_variables,
+    solve_delivery_witness,
 )
 from openviking.session.memory.experience.state import serialize_state
 from openviking.session.train.domain import PolicySet, PolicyUpdatePlan
 from openviking.session.train.gates.experience_replay import (
     _advance,
-    _by_slot,
     _compile,
-    _is_info,
+    _info_slots,
+    _proven_dag_equivalent,
     _valid_values,
 )
 from openviking.session.train.interfaces import SemanticGradient
@@ -66,18 +71,7 @@ NEUTRAL_KEY = "update_gate_neutral"
 REPORT_KEY = "update_gate"
 SCORE_EPSILON = 1e-9
 
-
-def node_hash(node: Any) -> str:
-    """Identity of a node's question: provider and value schema, not its slot name or edges."""
-    return hashlib.sha1(
-        serialize_state(
-            [
-                type(node).__name__,
-                node.slot_provider.model_dump(mode="json"),
-                node.value_schema.model_dump(mode="json"),
-            ]
-        ).encode()
-    ).hexdigest()
+node_hash = grounding_hash
 
 
 def _experience_name(uri: str) -> str:
@@ -85,7 +79,8 @@ def _experience_name(uri: str) -> str:
 
 
 def _infos(dag: Dag) -> list[Any]:
-    return [node for _, node in sorted(dag.nodes.items()) if _is_info(node)]
+    info_names = _info_slots(dag)
+    return [node for _, node in sorted(dag.nodes.items()) if node.slot_name in info_names]
 
 
 def _action_texts(dag: Dag) -> dict[str, str]:
@@ -99,42 +94,15 @@ def _action_texts(dag: Dag) -> dict[str, str]:
     }
 
 
-def _edge_value(parent: Any, child_id: int) -> bool | str | None:
-    """The parent value that lets execution reach ``child_id``; None when not determined."""
-    if isinstance(parent, IfElseBranch):
-        on_true, on_false = child_id in parent.true_branch, child_id in parent.false_branch
-        return None if on_true == on_false else on_true
-    if isinstance(parent, ConditionalBranch):
-        labels = [k for k, v in parent.branch_mapping.items() if child_id in v]
-        return labels[0] if len(labels) == 1 and child_id not in parent.default_branch else None
-    if isinstance(parent.value_schema, EnumValueSchema):
-        return None  # any known label passes a plain enum edge
-    return True
-
-
-def forced_ancestor_values(dag: Dag, slot: str) -> dict[str, bool | str]:
-    """Values the information ancestors of an emitted action must have had."""
-    by_slot = _by_slot(dag)
-    if slot not in by_slot:
+def forced_ancestor_values(
+    dag: Dag, slot: str, recorded_values: dict[str, Any] | None = None
+) -> dict[str, bool | int | str]:
+    """Variable values of a Z3 witness snapshot that triggers ``slot`` on ``dag``."""
+    if not dag.smt_source.strip():
         return {}
-    forced: dict[str, bool | str] = {}
-    stack, seen = [by_slot[slot].id], set()
-    while stack:
-        key = stack.pop()
-        if key in seen:
-            continue
-        seen.add(key)
-        node = dag.nodes[key]
-        if isinstance(node, AnyOfNode):
-            continue  # ponytail: an OR join's witness is unknown; force nothing above it
-        for parent_id in node.predecessors:
-            parent = dag.nodes[parent_id]
-            if _is_info(parent):
-                value = _edge_value(parent, key)
-                if value is not None:
-                    forced[parent.slot_name] = value
-            stack.append(parent_id)
-    return forced
+    valid_recorded = _valid_values(dag, recorded_values or {}, set())
+    witness = solve_delivery_witness(dag, slot, valid_recorded)
+    return witness if witness is not None else {}
 
 
 @dataclass(slots=True)
@@ -214,6 +182,15 @@ No gold/expected actions are provided: rely on the evaluation evidence, the Traj
 Return only JSON: {"winner": "X"|"Y"|"tie", "confidence": <0..1>, "reason": "<one sentence>", "key_step": <string or null>}"""
 
 
+_CONFLICT_PROMPT = """You check an agent guidance specification for contradictory instructions.
+Each pair lists two rules whose instructions can be delivered to the agent at the same time,
+with the trigger formula of each rule. A pair conflicts only if, in some situation where both
+trigger, following one instruction necessarily violates the other. Different focus, overlap or
+redundancy is not a conflict.
+Return JSON only: {"conflicts": [{"rules": ["<rule_a>", "<rule_b>"], "reason": "<one sentence>"}]}
+with an empty list when no pair conflicts."""
+
+
 def x_is_new(trajectory_id: str) -> bool:
     """Fixed, logged position of the new version in pairwise prompts."""
     return int(hashlib.sha1(trajectory_id.encode()).hexdigest()[0], 16) % 2 == 0
@@ -285,10 +262,15 @@ class ExperienceUpdateGate:
     slot_cache: dict[tuple[str, str], Any] = field(default_factory=dict)
     judge_cache: dict[str, dict[str, Any]] = field(default_factory=dict)
     counts: dict[str, int] = field(
-        default_factory=lambda: {"decide_calls": 0, "judge_calls": 0, "judge_cache_hits": 0}
+        default_factory=lambda: {
+            "decide_calls": 0,
+            "judge_calls": 0,
+            "judge_cache_hits": 0,
+            "conflict_calls": 0,
+        }
     )
     _versions: dict[tuple[str, str], tuple[str, Dag] | None] = field(default_factory=dict)
-    # Gain already credited per Trajectory by accepted updates of this learning pass. The judge
+    # Gain already credited per Trajectory by written updates of this learning pass. The judge
     # anchors p0 on the recorded failure even when an earlier chunk already wrote the fix, so
     # without this every later chunk touching the same slot is credited the same fix again.
     credited: dict[str, float] = field(default_factory=dict)
@@ -331,6 +313,16 @@ class ExperienceUpdateGate:
             items=plan.items, metadata=metadata, read_policy_uris=plan.read_policy_uris
         )
 
+    def credit(self, reports: list[dict[str, Any]]) -> None:
+        """Credit accepted gains once the update is written; a replanned validate must not."""
+        for report in reports:
+            if report.get("verdict") != "accept":
+                continue
+            for row in report.get("judged") or []:
+                if "error" not in row:
+                    tid = row["trajectory"]
+                    self.credited[tid] = self.credited.get(tid, 0.0) + row["gain"]
+
     async def _dag_tau(self, uri: str, oid: str | None, d0_content: str, d0: Dag) -> Dag | None:
         if oid is None:
             return None
@@ -354,41 +346,63 @@ class ExperienceUpdateGate:
         self, uri: str, trajectory: BacktestTrajectory, d_tau: Dag, d0: Dag, d1: Dag
     ) -> tuple[dict[str, str], dict[str, str]]:
         """(a0, a1) as {slot: advice text} for one Trajectory."""
+        valid_recorded_tau = _valid_values(d_tau, trajectory.slot_values, set())
         for node in _infos(d_tau):  # seed: recorded final answers; absent = asked, unknown
+            if isinstance(node.slot_provider, StateProbe) and node.slot_name not in valid_recorded_tau:
+                continue
             self.slot_cache.setdefault(
-                (trajectory.id, node_hash(node)), trajectory.slot_values.get(node.slot_name)
+                (trajectory.id, node_hash(node)), valid_recorded_tau.get(node.slot_name)
             )
-        tau_slots = _by_slot(d_tau)
-        # One evaluation on the final values, plus one per delivered advice with its ancestors
-        # forced to the values that must have held then and its own value unset (a CallTool
-        # advice is emitted only while its result is unknown).
-        moments = [{}] + [
-            {
-                **{
-                    node_hash(tau_slots[slot]): value
-                    for slot, value in forced_ancestor_values(d_tau, s).items()
-                },
-                **({node_hash(tau_slots[s]): None} if s in tau_slots else {}),
-            }
-            for s in trajectory.delivered
-        ]
+        # One evaluation on the final values, plus one per delivered advice with a Z3 witness
+        # snapshot that triggers it under d_tau (preferring recorded values) and any Mode B
+        # action variable left unset (emitted only while its result is unknown).
+        moments: list[dict[str, Any]] = [{}]
+        for s in trajectory.delivered:
+            matching = [a for a in d_tau.assertions if a.slot_name == s]
+            if not matching:
+                continue
+            witness = solve_delivery_witness(d_tau, s, valid_recorded_tau)
+            if witness is None:
+                continue
+            resolves_vars = {a.resolves_var for a in matching if a.resolves_var is not None}
+            moment: dict[str, Any] = {}
+            for var in d_tau.variables:
+                h = node_hash(var)
+                if var.name in witness:
+                    moment[h] = witness[var.name]
+                elif var.name in resolves_vars or var.name in valid_recorded_tau:
+                    moment[h] = None
+            moments.append(moment)
 
         def emitted(dag: Dag) -> tuple[dict[str, str], list[Any]]:
             """Advice over all moments, and uncached nodes some moment's frontier waits on."""
             nodes = [(n, node_hash(n)) for n in _infos(dag)]
             cache = {h: self.slot_cache.get((trajectory.id, h)) for _, h in nodes}
-            missing = [n for n, h in nodes if (trajectory.id, h) not in self.slot_cache]
-            ids, out, need = {n.id for n in missing}, {}, False
+            missing = [
+                n
+                for n, h in nodes
+                if not isinstance(n.slot_provider, StateProbe)
+                and (trajectory.id, h) not in self.slot_cache
+            ]
+            missing_names = {n.slot_name for n in missing}
+            ids = {n.id for n in missing}
+            out: dict[str, str] = {}
+            need_names: set[str] = set()
             for forced in moments:
                 values = {}
                 for node, key in nodes:
                     value = forced[key] if key in forced else cache[key]
                     if value is not None:
                         values[node.slot_name] = value
-                actions, frontier = self._emit(uri, dag, values)
+                valid_vals = _valid_values(dag, values, set())
+                actions, frontier = _advance(uri, dag, valid_vals)
                 out.update(actions)
-                need = need or bool(frontier & ids)
-            return out, missing if need else []
+                if missing_names:
+                    if dag.smt_source.strip():
+                        need_names |= relevant_unassigned_variables(dag, valid_vals) & missing_names
+                    elif frontier & ids:
+                        need_names |= {dag.nodes[nid].slot_name for nid in (frontier & ids)}
+            return out, [n for n in missing if n.slot_name in need_names]
 
         targets = [d1] if d_tau is d0 else [d1, d0]
         asks = [(dag, missing) for dag in targets for missing in [emitted(dag)[1]] if missing]
@@ -452,15 +466,40 @@ class ExperienceUpdateGate:
 
     async def evaluate(self, uri: str, before: str, after: str) -> dict[str, Any]:
         d0, d1 = _compile(before), _compile(after)
+        dag_changed = d0.model_dump(mode="json", exclude={"smt_source"}) != d1.model_dump(
+            mode="json", exclude={"smt_source"}
+        )
+        smt_equivalent = True if not dag_changed else _proven_dag_equivalent(d0, d1)
         report: dict[str, Any] = {
             "target_uri": uri,
             "verdict": "accept",
             "score": None,
-            # Definition equality, not object identity or behavioral/graph equivalence.
-            "dag_changed": d0.model_dump(mode="json") != d1.model_dump(mode="json"),
+            # Definition equality (excluding raw smt_source formatting/comments).
+            "dag_changed": dag_changed,
+            "smt_equivalent": smt_equivalent,
         }
         pool = [t for m in self.trajectories if (t := backtest_trajectory(m, uri)) is not None]
         report["trajectories"] = len(pool)
+        if smt_equivalent:
+            report["changed_trajectories"] = 0
+            report["judged"] = []
+            report["reason"] = (
+                "SMT rules logically equivalent with unchanged applicability; no judge evaluation"
+                if dag_changed
+                else "compiled DAG unchanged; no judge evaluation"
+            )
+            return {**report, "calls": dict(self.counts)}
+        conflicts = await self._rule_conflicts(d0, d1)
+        if conflicts:
+            report.update(
+                verdict="reject",
+                changed_trajectories=0,
+                judged=[],
+                conflicts=conflicts,
+                candidate_content=after,
+                reason="rules that can fire together give contradictory instructions",
+            )
+            return {**report, "calls": dict(self.counts)}
         # Trajectories are independent (slot_cache is keyed by Trajectory id), so their
         # decide/judge calls run concurrently; gather keeps the serial result order.
         limit = asyncio.Semaphore(self.config.max_concurrency)
@@ -480,11 +519,16 @@ class ExperienceUpdateGate:
         report["changed_trajectories"] = len(changed)
         if not changed:
             report["judged"] = []
+            if not pool:
+                report["reason"] = "no backtest Trajectory available; DAG changes were not judged"
+                return {**report, "calls": dict(self.counts)}
+            # Not SMT-equivalent yet no Trajectory exercises the difference: the change only
+            # affects unverified states, so hold it until some Trajectory covers them.
+            report["verdict"] = "neutral"
+            report["candidate_content"] = after
             report["reason"] = (
                 "no advice difference observed in the available Trajectory views; "
-                "DAG changes were not judged"
-                if report["dag_changed"]
-                else "compiled DAG unchanged; no judge evaluation"
+                "non-equivalent change only affects uncovered states, held"
             )
             return {**report, "calls": dict(self.counts)}
         affected: dict[str, list[BacktestTrajectory]] = {}
@@ -538,12 +582,6 @@ class ExperienceUpdateGate:
                 }
             )
         score = gate_score(gains, losses, len(pool), self.config.alpha, self.config.beta)
-        if gate_verdict(score) == "accept":
-            # ponytail: credited on accept, before the write; a later apply failure keeps the credit.
-            for row in judged:
-                if "error" not in row:
-                    tid = row["trajectory"]
-                    self.credited[tid] = self.credited.get(tid, 0.0) + row["gain"]
         report.update(
             score=score,
             verdict=gate_verdict(score),
@@ -557,6 +595,57 @@ class ExperienceUpdateGate:
             # Not written anywhere else; kept so a counterfactual rollout can test it.
             report["candidate_content"] = after
         return {**report, "calls": dict(self.counts)}
+
+    async def _rule_conflicts(self, d0: Dag, d1: Dag) -> list[dict[str, Any]]:
+        """Co-firing rule pairs of d1 that are new or reworded and that the judge finds contradictory."""
+        t0, t1 = _action_texts(d0), _action_texts(d1)
+        old_pairs = set(co_firing_rule_pairs(d0))
+        pairs = [
+            (a, b)
+            for a, b in co_firing_rule_pairs(d1)
+            if (a, b) not in old_pairs or t0.get(a) != t1[a] or t0.get(b) != t1[b]
+        ]
+        if not pairs:
+            return []
+        exprs = {a.rule_id: a.expr for a in d1.assertions}
+        data = {
+            "pairs": [
+                {
+                    "rules": [a, b],
+                    "instructions": [t1[a], t1[b]],
+                    "triggers": [exprs[a], exprs[b]],
+                }
+                for a, b in pairs
+            ]
+        }
+        messages = [
+            {"role": "system", "content": _CONFLICT_PROMPT},
+            {"role": "user", "content": json.dumps(data, ensure_ascii=False, sort_keys=True)},
+        ]
+        key = hashlib.sha1(serialize_state(["conflicts", messages]).encode()).hexdigest()
+        if key in self.judge_cache:
+            self.counts["judge_cache_hits"] += 1
+            parsed = self.judge_cache[key]
+        else:
+            self.counts["conflict_calls"] += 1
+            try:
+                response = await self.judge.get_completion_async(
+                    messages=messages, thinking=False, max_tokens=2048
+                )
+                parsed = parse_json_from_response(response)
+            except Exception:
+                return []  # ponytail: fail open; the backtest still judges the update
+            if not isinstance(parsed, dict) or not isinstance(parsed.get("conflicts"), list):
+                return []
+            self.judge_cache[key] = parsed
+        allowed = {frozenset(p) for p in pairs}
+        return [
+            {"rules": list(c["rules"]), "reason": str(c.get("reason", ""))}
+            for c in parsed["conflicts"]
+            if isinstance(c, dict)
+            and isinstance(c.get("rules"), list)
+            and frozenset(map(str, c["rules"])) in allowed
+        ]
 
     async def _judge(
         self,
@@ -641,6 +730,7 @@ def rejection_evidence(report: dict[str, Any]) -> dict[str, Any]:
     )[:5]
     summary = {
         "score": report.get("score"),
+        "conflicts": report.get("conflicts"),
         "slots": report.get("slots"),
         "evidence": [
             {
@@ -657,7 +747,8 @@ def rejection_evidence(report: dict[str, Any]) -> dict[str, Any]:
         "kind": "experience_update_gate",
         "summary": (
             "A previous Experience update merged from these Trajectories was rejected by the "
-            "backtest gate (score < 0). Avoid repeating the harmful advice changes: "
+            "backtest gate (score < 0 or contradictory co-firing rules). Avoid repeating the "
+            "harmful advice changes: "
             + json.dumps(summary, ensure_ascii=False, default=str)
         )[:MAX_EVIDENCE_SUMMARY_CHARS],
     }

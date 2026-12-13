@@ -103,6 +103,35 @@ async def test_archive_keeps_creation_date_body_source_and_terminal_state(setup_
 
 
 @pytest.mark.asyncio
+async def test_training_read_never_falls_back_on_permission_error(setup_observation):
+    from openviking.session.train.components.trajectory_lifecycle import read_training_trajectory
+
+    fs, ctx = setup_observation[:2]
+    uri = f"{ROOT}/inbox/20261019_S_abcdef.md"
+    fs.read_file = AsyncMock(side_effect=PermissionError("denied"))
+    with pytest.raises(PermissionError):
+        await read_training_trajectory(fs, uri, ctx)
+    fs.read_file.assert_awaited_once_with(uri, ctx=ctx)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('field', ['case_name', '_observation_source', 'trajectory_name', 'ambiguous_source'])
+async def test_training_read_rejects_wrong_archive_identity(setup_observation, field):
+    from openviking.session.train.components.trajectory_lifecycle import read_training_trajectory
+
+    fs, ctx = setup_observation[:2]
+    original = await observation(setup_observation)
+    archived = await archive(setup_observation, original)
+    if field == 'ambiguous_source':
+        archived.links.append({**archived.links[0], 'to_uri': 'viking://user/u/sessions/other/history/archive_001'})
+    else:
+        archived.extra_fields[field] = 'other'
+    fs.files[archived.uri] = MemoryFileUtils.write(archived)
+    with pytest.raises(ValueError):
+        await read_training_trajectory(fs, original.uri, ctx)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("state", ["pending", "processing", "failed"])
 async def test_unfinished_records_stay_in_inbox(setup_observation, state):
     memory = await observation(setup_observation, state)

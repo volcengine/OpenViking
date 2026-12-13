@@ -23,9 +23,13 @@ class SessionCommitMsg:
     auto_commit_policy: Dict[str, Any] = field(default_factory=dict)
     # Snapshot of trusted Session-level context used by every Phase 2 batch.
     extraction_context: str = ""
+    recoverable_training: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        if not self.recoverable_training:
+            payload.pop("recoverable_training")
+        return payload
 
     @classmethod
     def from_dict(cls, payload: Dict[str, Any]) -> "SessionCommitMsg":

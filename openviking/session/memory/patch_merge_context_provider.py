@@ -24,6 +24,8 @@ if TYPE_CHECKING:
     from openviking.config.vlm import VLMHandle
 
 _SYSTEM_HIDDEN_FIELDS = {
+    "_commit_effects_v1",
+    "_observation_source",
     "action_feedback",
     "action_score_sources",
     # Relations are maintained by storage, not reconciled as model-editable fields.
@@ -249,13 +251,27 @@ class PatchMergeContextProvider(SessionExtractContextProvider):
             target = self.patches[0]
             return f"""Merge the Session proposals for ONE canonical Case Experience.
 The only target is {target.target_uri}; keep the exact name {target.target_name!r}.
-The prefetched file is the latest stored version. Proposals can be based on older
-versions: apply their intended changes to the latest file while preserving unrelated
-changes and successful paths. Follow the permitted field writes in the output contract,
-using the latest source, not a stale proposal. The final content after applying
-edits must be one complete valid DAG. Return no operations if the proposals add no useful change.
+The prefetched file is the latest stored version (Current). Proposals may be based on older
+baselines (Base -> Candidate): perform a three-way SMT-LIB 2.6 reconciliation onto the latest
+file while preserving unrelated concurrent rules and validated paths:
+- Merge enum constructors in `declare-datatypes` and keep each `:choices-<Sort>` JSON object
+  synchronized with every non-unknown variant (leaving exactly one unknown constructor).
+- Unify synonymous `declare-const` state variables and maintain strict 1:1 grounding
+  (`:check-`, `:ask-`, `:call-`, `:probe-`). Preserve unchanged `slot_name` identities
+  (`:named <rule_id>` for Mode A `:tell-`/`:ask_action-`/`:call_action-` rules, and `<var>`
+  for Mode B gated `:ask-`/`:call-` variables) so `action_feedback` history is retained.
+- Reconcile `define-fun` helpers, unnamed domain axioms (never referencing `_ack` and keeping
+  the domain satisfiable), and `:named` assertions without colliding any symbol across sorts,
+  constructors, variables, functions, and `:named` rule IDs, and without introducing
+  contradictory preconditions or dead/vacuous rules that fail Z3 non-vacuity verification.
+- Keep `:refuted-<name>` failed-route records (nullary Bool `define-fun` + metadata) unless a
+  proposal deliberately edits, merges, or revives them; never re-propose a refuted instruction
+  under overlapping conditions. `:trace-` lines are system-owned and may be omitted.
+Follow the permitted field writes in the output contract, using the latest source, not a stale
+proposal. The final content after applying edits must be one complete valid quantifier-free
+SMT-LIB 2.6 specification. Return no operations if the proposals add no useful change.
 Never rename, delete, supersede, create another Experience, or merge another Case. Output restricted Python memory SDK code only.
-Keep the fixed name; write natural-language DAG descriptions in {output_language}."""
+Keep the fixed name; write natural-language SMT metadata descriptions in {output_language}."""
         case_sources = (
             "\nFor Case proposals, retain execution associations independently of content writes. "
             "For each final Case, list the input Patch numbers that belong to it in case_sources. "
@@ -278,6 +294,15 @@ Keep the fixed name; write natural-language DAG descriptions in {output_language
                 "same business domain are one Case even when their names or wording differ. "
                 "Keep the existing Case's name; among only new proposals, use the most frequently "
                 "proposed name.\n"
+            )
+        elif self.memory_type == "experiences":
+            identity += (
+                "An Experience's `content` must remain one complete valid quantifier-free "
+                "SMT-LIB 2.6 specification: reconcile `declare-datatypes`/`:choices-<Sort>`, "
+                "unify synonymous 1:1 grounded `declare-const` variables, preserve unchanged "
+                "action `slot_name` IDs (`:named <rule_id>` or gated `<var>`), keep all symbols "
+                "globally unique, and ensure unnamed domain axioms and `:named` rules stay "
+                "satisfiable and non-vacuous in Z3.\n"
             )
         return f"""You are a memory patch merge agent.
 

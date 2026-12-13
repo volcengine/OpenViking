@@ -60,22 +60,42 @@ Each train rollout is committed as an OpenViking session, which updates the `cas
 and `experiences` memories. The committed evaluation says which cell is wrong but withholds the
 golden value.
 
-Before a rollout, recalled experiences are pushed in front of the task prompt, at most 10 pages:
+Train and test rollouts recall advice from OpenViking advice search (`search` with
+`mode="advice"`) as tau2 does, at three points:
 
-| Task | Recalled experiences |
-|------|----------------------|
-| Train | The experiences linked from the task's own case memory, matched by exact `task_signature` as in tau2 |
-| Test | Semantic search over all experiences, with the task prompt as the query |
-| Pre-training baseline | None |
+| Trigger | When |
+|---------|------|
+| `user_message` | Once, before the agent's first model call |
+| `before_action` | Before executing a proposed `write_file` or `exec` call |
+| `before_reply` | Before the agent's final reply |
 
-Unlike tau2, test tasks do not use exact matching: a test task has no case memory, so it would never
-recall anything. A failed recall fails the rollout instead of running it without memory.
+Each recall sends the whole conversation so far, including workbook reads and command output,
+truncated to the newest 128K characters as in tau2. The server finds up to 3 matching experiences,
+loads each from the snapshot pinned at its first use in the rollout and decides all its conditions
+again, so a condition judged false at the start (for example "output saved") is judged again
+later. Applicable instructions are inserted as an `[Experience Reminder]` message; a proposal that
+triggered new advice is dropped and the agent decides again. Identical advice is delivered once per
+rollout. The pre-training baseline gets none.
+
+Each rollout records `advice_recalls` (trigger, status, delivered action names and exp_oid per
+recall) and `dag_runtime` (snapshot OIDs and delivery events), which the learner uses to credit each
+experience.
+
+With advice enabled, an empty model reply no longer ends the rollout: VikingBot only asks for advice
+before a final reply when a plain-text hook is set, and with the hook it answers an empty reply
+with a request to continue.
+
+A failed search or decision is retried without limit, never run without memory: exponential
+backoff from 2 seconds with random jitter, each wait capped at 5 minutes. Each retry logs the error
+type, retry number and wait in `service_logs/ssb-service.log`; the rollout records
+`advice_retry_count` and `advice_retry_wait_seconds`. Unrecoverable errors, such as a rejected API
+key, are retried too, so a run that keeps logging the same error needs to be stopped by hand.
 
 The agent cannot search OpenViking or the web itself: it sees VikingBot's default tools, but only the
 file, `exec`, `message` and `render_spreadsheet_values` tools work. The definitions of the other
 tools are kept because hiding them lowers the score by several points.
 
-To try another scheme, change `recall_experiences` in `experience_recall.py`. Everything around it
+To try another scheme, change `SsbAdviceRuntime` in `experience_recall.py`. Everything around it
 (the agent, scoring and committing) stays the same, so results remain comparable. To change how
 experiences are learned instead, edit `openviking/session/train` or the memory templates; the
 launcher runs the server from this checkout.

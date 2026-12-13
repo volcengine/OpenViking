@@ -1,11 +1,13 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""SOP templates and session-local execution state for experience memory."""
+"""SMT-LIB 2.6 IR models and Z3-backed execution state for experience memory."""
 
 from __future__ import annotations
 
 import json
-from typing import Annotated, Literal
+import re
+from collections.abc import Mapping
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     BaseModel,
@@ -13,8 +15,10 @@ from pydantic import (
     Field,
     PrivateAttr,
     StrictBool,
+    StrictInt,
     StrictStr,
     field_validator,
+    model_validator,
 )
 
 MAX_NODES = 256
@@ -22,6 +26,150 @@ MAX_CONTENT_BYTES = 256 * 1024
 MAX_EVIDENCE_SUMMARY_CHARS = 16 * 1024
 DEFAULT_BRANCH_CHOICE = "__default__"
 _TRUNCATION_MARKER = "\n...[truncated]...\n"
+_SLOT_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_]*$"
+_PROBE_TOOL_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+_VALID_CHECKPOINTS = frozenset({"user_message", "before_action", "before_reply"})
+
+
+def validate_probe_spec(probe: str) -> str:
+    if not isinstance(probe, str) or not probe or probe != probe.strip():
+        raise ValueError("StateProbe spec must be a non-empty trimmed string")
+    kind, sep, target = probe.partition(":")
+    if not sep or not target:
+        raise ValueError(
+            f"Invalid probe spec {probe!r}; expected pending_tool:<name|*>, "
+            "tool_called:<name>, or checkpoint:<user_message|before_action|before_reply>"
+        )
+    if kind == "pending_tool":
+        if target != "*" and not _PROBE_TOOL_RE.match(target):
+            raise ValueError(f"Invalid pending_tool target in probe spec {probe!r}")
+        return probe
+    if kind == "tool_called":
+        if not _PROBE_TOOL_RE.match(target):
+            raise ValueError(f"Invalid tool_called target in probe spec {probe!r}")
+        return probe
+    if kind == "checkpoint":
+        if target not in _VALID_CHECKPOINTS:
+            raise ValueError(
+                f"Invalid checkpoint kind {target!r} in probe spec {probe!r}; "
+                f"expected one of {sorted(_VALID_CHECKPOINTS)}"
+            )
+        return probe
+    raise ValueError(
+        f"Unsupported probe prefix {kind!r} in {probe!r}; expected pending_tool, "
+        "tool_called, or checkpoint"
+    )
+
+
+def _extract_tool_call_names(message: dict[str, Any]) -> list[str]:
+    names: list[str] = []
+    for call in message.get("tool_calls") or ():
+        if not isinstance(call, dict):
+            continue
+        func = call.get("function")
+        name = func.get("name") if isinstance(func, dict) else call.get("name")
+        if isinstance(name, str) and name:
+            names.append(name)
+    content = message.get("content")
+    if isinstance(content, list):
+        for part in content:
+            if isinstance(part, dict) and part.get("type") in ("tool_use", "tool_call"):
+                name = part.get("name")
+                if isinstance(name, str) and name:
+                    names.append(name)
+    return names
+
+
+def _has_nonblank_content(message: dict[str, Any]) -> bool:
+    content = message.get("content")
+    if isinstance(content, str):
+        return bool(content.strip())
+    if isinstance(content, list):
+        return any(
+            isinstance(part, dict)
+            and part.get("type") not in ("tool_use", "tool_call")
+            and str(part.get("text") or "").strip()
+            for part in content
+        )
+    return False
+
+
+def _normalize_probe_state(
+    state: Any,
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None, str | None]:
+    if isinstance(state, list):
+        messages = [msg for msg in state if isinstance(msg, dict)]
+        return messages, (messages[-1] if messages else None), None
+    if isinstance(state, dict):
+        checkpoint = state.get("checkpoint") if isinstance(state.get("checkpoint"), str) else None
+        if any(key in state for key in ("context", "history", "current")):
+            ctx_msgs = [m for m in (state.get("context") or ()) if isinstance(m, dict)]
+            hist_msgs = [m for m in (state.get("history") or ()) if isinstance(m, dict)]
+            cur = state.get("current") if isinstance(state.get("current"), dict) else None
+            messages = [*ctx_msgs, *hist_msgs, *([cur] if cur is not None else [])]
+            return messages, cur, checkpoint
+        if isinstance(state.get("messages"), list):
+            messages = [msg for msg in state["messages"] if isinstance(msg, dict)]
+            return messages, (messages[-1] if messages else None), checkpoint
+        if "role" in state:
+            return [state], state, checkpoint
+        return [], None, checkpoint
+    return [], None, None
+
+
+def evaluate_state_probe(probe: str, state: Any) -> bool:
+    """Deterministically evaluate a runtime state probe over conversation state."""
+    validate_probe_spec(probe)
+    kind, _, target = probe.partition(":")
+    messages, current, explicit_checkpoint = _normalize_probe_state(state)
+
+    if kind == "pending_tool":
+        if current is None or current.get("role") != "assistant":
+            return False
+        pending = _extract_tool_call_names(current)
+        return bool(pending) if target == "*" else (target in pending)
+
+    if kind == "tool_called":
+        call_id_to_name: dict[str, str] = {}
+        for msg in messages:
+            if msg.get("role") == "assistant":
+                for call in msg.get("tool_calls") or ():
+                    if not isinstance(call, dict):
+                        continue
+                    call_id = call.get("id")
+                    func = call.get("function")
+                    name = func.get("name") if isinstance(func, dict) else call.get("name")
+                    if isinstance(call_id, str) and call_id and isinstance(name, str) and name:
+                        call_id_to_name[call_id] = name
+        for msg in messages:
+            if msg.get("role") != "tool":
+                continue
+            if msg.get("name") == target:
+                return True
+            tool_call_id = msg.get("tool_call_id")
+            if isinstance(tool_call_id, str) and call_id_to_name.get(tool_call_id) == target:
+                return True
+        return False
+
+    # checkpoint:<kind>
+    if explicit_checkpoint in _VALID_CHECKPOINTS:
+        return explicit_checkpoint == target
+    if current is None:
+        return False
+    role = current.get("role")
+    if target == "user_message":
+        return role == "user"
+    pending = _extract_tool_call_names(current) if role == "assistant" else []
+    if target == "before_action":
+        return role == "assistant" and bool(pending)
+    if target == "before_reply":
+        return (
+            role == "assistant"
+            and not pending
+            and _has_nonblank_content(current)
+            and current.get("delivered_to_user") is not True
+        )
+    return False
 
 
 class DagModel(BaseModel):
@@ -50,11 +198,35 @@ class TellAgent(DagModel):
     instruction: str = Field(min_length=1)
 
 
-SlotProvider = Annotated[CallTool | AskUser | Check | TellAgent, Field(discriminator="type")]
+class StateProbe(DagModel):
+    type: Literal["probe"] = "probe"
+    probe: str = Field(min_length=1)
+
+    @field_validator("probe")
+    @classmethod
+    def _check_probe(cls, probe: str) -> str:
+        return validate_probe_spec(probe)
+
+
+SlotProvider = Annotated[
+    CallTool | AskUser | Check | TellAgent | StateProbe,
+    Field(discriminator="type"),
+]
 
 
 class BooleanValueSchema(DagModel):
     type: Literal["boolean"] = "boolean"
+
+
+def _validate_enum_choices(choices: dict[str, str]) -> dict[str, str]:
+    for label, description in choices.items():
+        if not label.strip() or label != label.strip():
+            raise ValueError("Enum labels must be nonempty and have no surrounding whitespace")
+        if label in {DEFAULT_BRANCH_CHOICE, "__unknown__"}:
+            raise ValueError(f"Reserved enum label: {label}")
+        if not description.strip():
+            raise ValueError(f"Enum choice {label!r} must describe its meaning")
+    return choices
 
 
 class EnumValueSchema(DagModel):
@@ -64,26 +236,85 @@ class EnumValueSchema(DagModel):
     @field_validator("choices")
     @classmethod
     def validate_choices(cls, choices: dict[str, str]) -> dict[str, str]:
-        for label, description in choices.items():
-            if not label.strip() or label != label.strip():
-                raise ValueError("Enum labels must be nonempty and have no surrounding whitespace")
-            if label in {DEFAULT_BRANCH_CHOICE, "__unknown__"}:
-                raise ValueError(f"Reserved enum label: {label}")
-            if not description.strip():
-                raise ValueError(f"Enum choice {label!r} must describe its meaning")
-        return choices
+        return _validate_enum_choices(choices)
 
 
-SlotValueSchema = Annotated[BooleanValueSchema | EnumValueSchema, Field(discriminator="type")]
+class IntValueSchema(DagModel):
+    type: Literal["int"] = "int"
+
+
+SlotValueSchema = Annotated[
+    BooleanValueSchema | EnumValueSchema | IntValueSchema,
+    Field(discriminator="type"),
+]
+
+SortKind = Literal["kleene", "bool", "int", "enum"]
+
+
+class SmtEnumSpec(DagModel):
+    unknown_variant: str = Field(min_length=1)
+    choices: dict[str, str] = Field(min_length=1, max_length=MAX_NODES)
+
+    @field_validator("choices")
+    @classmethod
+    def validate_choices(cls, choices: dict[str, str]) -> dict[str, str]:
+        return _validate_enum_choices(choices)
+
+
+class SmtVariableSpec(DagModel):
+    name: str = Field(pattern=_SLOT_NAME_PATTERN)
+    sort: str = Field(min_length=1)
+    sort_kind: SortKind
+    provider: SlotProvider
+    value_schema: SlotValueSchema
+    node_id: int = Field(gt=0, strict=True)
+
+    @property
+    def slot_name(self) -> str:
+        return self.name
+
+    @property
+    def slot_provider(self) -> SlotProvider:
+        return self.provider
+
+
+class SmtDefineSpec(DagModel):
+    name: str = Field(pattern=_SLOT_NAME_PATTERN)
+    params: list[tuple[str, str]] = Field(default_factory=list)
+    return_sort: str = Field(min_length=1)
+    body: str = Field(min_length=1)
+
+
+class SmtAssertionSpec(DagModel):
+    rule_id: str = Field(pattern=_SLOT_NAME_PATTERN)
+    expr: str = Field(min_length=1)
+    slot_name: str = Field(pattern=_SLOT_NAME_PATTERN)
+    resolves_var: str | None = None
+    provider: SlotProvider
+    value_schema: SlotValueSchema = Field(default_factory=BooleanValueSchema)
+    node_id: int = Field(gt=0, strict=True)
+    referenced_vars: list[str] = Field(default_factory=list)
 
 
 class GeneralNode(DagModel):
     id: int = Field(gt=0, strict=True)
     predecessors: list[int] = Field(default_factory=list, max_length=MAX_NODES)
     node_type: Literal["GeneralNode"] = "GeneralNode"
-    slot_name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    slot_name: str = Field(pattern=_SLOT_NAME_PATTERN)
     slot_provider: SlotProvider
     value_schema: SlotValueSchema = Field(default_factory=BooleanValueSchema)
+    sort_kind: SortKind | None = None
+
+    @model_validator(mode="after")
+    def _ensure_sort_kind(self) -> GeneralNode:
+        if self.sort_kind is None:
+            if isinstance(self.value_schema, EnumValueSchema):
+                self.sort_kind = "enum"
+            elif isinstance(self.value_schema, IntValueSchema):
+                self.sort_kind = "int"
+            else:
+                self.sort_kind = "kleene"
+        return self
 
     def action_description(self) -> str:
         provider = self.slot_provider
@@ -96,6 +327,8 @@ class GeneralNode(DagModel):
             )
         elif isinstance(provider, AskUser):
             description = f"Ask the user: {provider.question}"
+        elif isinstance(provider, StateProbe):
+            description = f"Probe runtime state: {provider.probe}"
         else:
             description = f"Check the context: {provider.check_info}"
         if isinstance(self.value_schema, EnumValueSchema):
@@ -105,6 +338,7 @@ class GeneralNode(DagModel):
         return description
 
 
+# Retained for import compatibility with downstream runtime modules prior to #5 migration.
 class IfElseBranch(GeneralNode):
     node_type: Literal["IfElseBranch"] = "IfElseBranch"
     true_branch: list[int] = Field(default_factory=list, max_length=MAX_NODES)
@@ -123,21 +357,17 @@ class ParallelBranch(GeneralNode):
 
 
 class AllOfNode(DagModel):
-    """A deterministic AND join, with no model-provided slot value."""
-
     id: int = Field(gt=0, strict=True)
     predecessors: list[int] = Field(min_length=1, max_length=MAX_NODES)
     node_type: Literal["AllOfNode"] = "AllOfNode"
-    slot_name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    slot_name: str = Field(pattern=_SLOT_NAME_PATTERN)
 
 
 class AnyOfNode(DagModel):
-    """A deterministic OR join, with no model-provided slot value."""
-
     id: int = Field(gt=0, strict=True)
     predecessors: list[int] = Field(min_length=1, max_length=MAX_NODES)
     node_type: Literal["AnyOfNode"] = "AnyOfNode"
-    slot_name: str = Field(pattern=r"^[a-z][a-z0-9_]*$")
+    slot_name: str = Field(pattern=_SLOT_NAME_PATTERN)
 
 
 Node = Annotated[
@@ -159,120 +389,44 @@ def branch_targets(node: Node) -> set[int] | None:
 
 
 class Dag(DagModel):
-    """A reusable template with AND dependencies and explicit local AND/OR joins."""
+    """Compiled SMT-LIB 2.6 Experience IR with a 1-based GeneralNode view."""
 
     version: Literal[1] = 1
+    format: Literal["smt2"] = "smt2"
     applicability: str = ""
-    nodes: dict[int, Node] = Field(default_factory=dict, max_length=MAX_NODES)
-
-    def add_node(self, node: Node) -> None:
-        if node.id in self.nodes:
-            raise ValueError(f"Node {node.id} already exists; use update_node")
-        if len(self.nodes) >= MAX_NODES:
-            raise ValueError(f"DAG exceeds {MAX_NODES} nodes")
-        self.nodes[node.id] = node
-
-    def update_node(self, node: Node) -> None:
-        if node.id not in self.nodes:
-            raise ValueError(f"Node {node.id} does not exist")
-        self.nodes[node.id] = node
-
-    def delete_node(self, node_id: int) -> None:
-        if node_id not in self.nodes:
-            raise ValueError(f"Node {node_id} does not exist")
-        # Rewiring is explicit: validation rejects any remaining references.
-        del self.nodes[node_id]
+    smt_source: str = ""
+    enums: dict[str, SmtEnumSpec] = Field(default_factory=dict)
+    variables: list[SmtVariableSpec] = Field(default_factory=list, max_length=MAX_NODES)
+    defines: list[SmtDefineSpec] = Field(default_factory=list, max_length=MAX_NODES)
+    assertions: list[SmtAssertionSpec] = Field(default_factory=list, max_length=MAX_NODES)
+    nodes: dict[int, GeneralNode] = Field(default_factory=dict, max_length=MAX_NODES)
+    refuted: dict[str, str] = Field(default_factory=dict)
+    _ir_verified: bool = PrivateAttr(default=False)
 
     def set_applicability(self, applicability: str) -> None:
-        if not isinstance(applicability, str):
-            raise ValueError("applicability must be a string")
+        if not isinstance(applicability, str) or not applicability.strip():
+            raise ValueError("applicability must be a non-empty string")
         self.applicability = applicability
 
     def successors(self, node_id: int) -> list[int]:
         return sorted(key for key, node in self.nodes.items() if node_id in node.predecessors)
 
     def normalize_branch_edges(self) -> None:
-        for branch in self.nodes.values():
-            targets = branch_targets(branch)
-            if targets is None:
-                continue
-            for node in self.nodes.values():
-                if branch.id in node.predecessors and node.id not in targets:
-                    node.predecessors.remove(branch.id)
-            for target in targets:
-                node = self.nodes.get(target)
-                if node is not None and branch.id not in node.predecessors:
-                    node.predecessors.append(branch.id)
+        return None
+
+    def action_slots(self) -> dict[str, tuple[SlotProvider, SlotValueSchema]]:
+        """Return exposed action slots: explicit :tell/:ask_action/:call_action and gated :ask/:call."""
+        slots: dict[str, tuple[SlotProvider, SlotValueSchema]] = {}
+        for assertion in self.assertions:
+            slots.setdefault(assertion.slot_name, (assertion.provider, assertion.value_schema))
+        return slots
 
     def validate_graph(self) -> None:
-        if not self.nodes:
-            raise ValueError("Experience DAG must contain at least one node")
-        slots: set[str] = set()
-        for key, node in self.nodes.items():
-            if key != node.id:
-                raise ValueError(f"Node key {key} differs from id {node.id}")
-            if node.slot_name in slots:
-                raise ValueError(f"Duplicate slot_name: {node.slot_name}")
-            slots.add(node.slot_name)
-            if isinstance(node, (AllOfNode, AnyOfNode)) and not node.predecessors:
-                raise ValueError(f"{node.node_type} {key} must have at least one predecessor")
-            if len(set(node.predecessors)) != len(node.predecessors):
-                raise ValueError(f"Duplicate predecessors for node {key}")
-            missing = set(node.predecessors) - self.nodes.keys()
-            if missing:
-                raise ValueError(f"Node {key} has missing predecessors: {sorted(missing)}")
-            targets = branch_targets(node)
-            if targets is not None and targets != set(self.successors(key)):
-                raise ValueError(f"Branch {key} targets must match its successors/predecessors")
-            if isinstance(node, ParallelBranch) and (
-                not node.branches or len(node.branches) != len(targets)
-            ):
-                raise ValueError(f"Parallel branch {key} must have distinct nonempty targets")
-            if isinstance(node, (IfElseBranch, ConditionalBranch)):
-                groups = (
-                    [node.true_branch, node.false_branch]
-                    if isinstance(node, IfElseBranch)
-                    else [*node.branch_mapping.values(), node.default_branch]
-                )
-                if any(len(group) != len(set(group)) for group in groups):
-                    raise ValueError(f"Duplicate targets in branch {key}")
-            if isinstance(node, GeneralNode):
-                if isinstance(node.slot_provider, TellAgent) and (
-                    not isinstance(node.value_schema, BooleanValueSchema)
-                    or isinstance(node, (IfElseBranch, ConditionalBranch))
-                ):
-                    raise ValueError("TellAgent emits advice, not a model-evaluated value")
-                if isinstance(node, IfElseBranch) and not isinstance(
-                    node.value_schema, BooleanValueSchema
-                ):
-                    raise ValueError(f"Boolean branch {key} requires a boolean value schema")
-                if isinstance(node, ConditionalBranch):
-                    if not isinstance(node.value_schema, EnumValueSchema):
-                        raise ValueError(f"Conditional branch {key} requires an enum value schema")
-                    if not node.branch_mapping and not node.default_branch:
-                        raise ValueError(f"Conditional branch {key} must have a branch")
-                    invalid = set(node.branch_mapping) - node.value_schema.choices.keys()
-                    if invalid:
-                        raise ValueError(
-                            f"Branch {key} uses undeclared enum labels: {sorted(invalid)}"
-                        )
+        from openviking.session.memory.experience.smt import validate_smt_dag
 
-        # Kahn's algorithm checks cycles in every connected component.
-        indegrees = {key: len(node.predecessors) for key, node in self.nodes.items()}
-        ready = [key for key, degree in indegrees.items() if degree == 0]
-        visited = 0
-        while ready:
-            key = ready.pop()
-            visited += 1
-            for successor in self.successors(key):
-                indegrees[successor] -= 1
-                if indegrees[successor] == 0:
-                    ready.append(successor)
-        if visited != len(self.nodes):
-            raise ValueError("Experience graph contains a cycle")
+        validate_smt_dag(self)
 
     def to_content(self) -> str:
-        self.normalize_branch_edges()
         self.validate_graph()
         content = json.dumps(
             self.model_dump(mode="json"), ensure_ascii=False, sort_keys=True, indent=2
@@ -286,13 +440,12 @@ class Dag(DagModel):
         if len(content.encode("utf-8")) > MAX_CONTENT_BYTES:
             raise ValueError("Experience DAG content is too large")
         dag = cls.model_validate_json(content)
-        dag.normalize_branch_edges()
         dag.validate_graph()
         return dag
 
 
 class DagTriggerCondition(DagModel):
-    """One predicate on an advice's reached path; the list of predicates is conjunctive."""
+    """One predicate in an action's minimal causal core; the list is conjunctive."""
 
     description: str
     operator: Literal["is_true", "is_false", "equals", "not_in"]
@@ -343,8 +496,6 @@ def tool_evidence_summary(
     if len(complete) <= max_chars:
         return complete
 
-    # Tool identity and result matter more than optional request metadata when
-    # fitting one evidence item into the request schema.
     payload.pop("tool_input", None)
     low = 0
     high = len(tool_output)
@@ -394,42 +545,39 @@ def _clip_evidence_text(value: str, max_chars: int) -> str:
 class DagCompletedNode(DagModel):
     node_id: int
     slot_name: str
-    slot_value: bool | str
+    slot_value: StrictBool | StrictInt | StrictStr
     evidence_refs: list[str] = Field(default_factory=list, max_length=64)
 
 
 class DagInstance(DagModel):
-    """One task's state, independent of the shared experience template."""
+    """One task's state evaluated against the compiled SMT-LIB 2.6 specification via Z3."""
 
     instance_id: str = "default"
     experience_uri: str
     dag: Dag
-    slot_values: dict[str, StrictBool | StrictStr] = Field(default_factory=dict)
+    slot_values: dict[str, StrictBool | StrictInt | StrictStr] = Field(default_factory=dict)
     slot_evidence: dict[str, list[str]] = Field(default_factory=dict)
     executed_nodes: list[int] = Field(default_factory=list)
     current_nodes: list[int] = Field(default_factory=list)
+    completed_nodes: list[DagCompletedNode] = Field(default_factory=list)
     state: Literal["pending", "running", "completed"] = "pending"
-    # Ephemeral witness edges from the latest traversal, never persisted as slot facts.
-    _active_predecessors: dict[int, set[int]] = PrivateAttr(default_factory=dict)
 
     def merge_slot_values(
         self,
-        values: dict[str, bool | str],
-        slot_evidence: dict[str, list[str]] | None = None,
+        values: Mapping[str, bool | int | str | None],
+        slot_evidence: Mapping[str, list[str]] | None = None,
     ) -> None:
         by_slot = {node.slot_name: node for node in self.dag.nodes.values()}
         for name, value in values.items():
             node = by_slot.get(name)
             if node is None:
                 raise ValueError(f"Unknown slot: {name}")
-            if isinstance(node, (AllOfNode, AnyOfNode)):
-                raise ValueError(
-                    f"{node.node_type} {name} is evaluated locally, not supplied as a slot"
-                )
             if value is None:
                 continue
             if isinstance(node.value_schema, EnumValueSchema):
-                valid = isinstance(value, str) and value in node.value_schema.choices
+                valid = type(value) is str and value in node.value_schema.choices
+            elif isinstance(node.value_schema, IntValueSchema):
+                valid = type(value) is int
             else:
                 valid = type(value) is bool
             if not valid:
@@ -447,134 +595,15 @@ class DagInstance(DagModel):
         )
 
     def advance(self) -> tuple[list[DagAction], list[int]]:
+        from openviking.session.memory.experience.smt import advance_smt_instance
+
         self.dag.validate_graph()
         self.merge_slot_values(self.slot_values)
-        self.state = "running"
-        self._active_predecessors = {}
-        reached: dict[int, set[int]] = {}
-        executed = set(self.executed_nodes)
-        # Recompute reachability from current slot facts, not a previous frontier.
-        # Only edges actually traversed on this path can satisfy either kind of join.
-        processed: set[int] = set()
-        current = {key for key, node in self.dag.nodes.items() if not node.predecessors}
-        while True:
-            finished: set[int] = set()
-            candidate_successors: set[int] = set()
-            for key in sorted(current):
-                node = self.dag.nodes[key]
-                value = self.slot_values.get(node.slot_name)
-                if isinstance(node, (AllOfNode, AnyOfNode)):
-                    # Reaching a join proves its incoming requirements are satisfied.
-                    targets = self.dag.successors(key)
-                elif value is None:
-                    continue
-                elif isinstance(node.slot_provider, TellAgent) and value is not True:
-                    continue
-                elif isinstance(node, IfElseBranch):
-                    targets = node.true_branch if value else node.false_branch
-                elif isinstance(node, ConditionalBranch):
-                    targets = node.branch_mapping.get(value, node.default_branch)
-                else:
-                    # False is a known result, not missing information. A plain
-                    # boolean edge still requires True; enum edges require any known label.
-                    if isinstance(node.value_schema, BooleanValueSchema) and value is False:
-                        targets = []
-                    else:
-                        targets = (
-                            node.branches
-                            if isinstance(node, ParallelBranch)
-                            else self.dag.successors(key)
-                        )
-                finished.add(key)
-                candidate_successors.update(targets)
-                for target in targets:
-                    reached.setdefault(target, set()).add(key)
-            if not finished:
-                break
-            successors = {
-                successor
-                for successor in candidate_successors
-                if isinstance(self.dag.nodes[successor], AnyOfNode)
-                or set(self.dag.nodes[successor].predecessors).issubset(reached[successor])
-            }
-            for successor in successors:
-                # Freeze the first sufficient witness: later alternatives need not also hold.
-                parents = reached[successor]
-                if isinstance(self.dag.nodes[successor], AnyOfNode):
-                    parents = {min(parents)}
-                self._active_predecessors.setdefault(successor, set(parents))
-            self.executed_nodes.extend(sorted(finished - executed))
-            executed.update(finished)
-            processed.update(finished)
-            current = (current | successors) - processed
-        self.current_nodes = sorted(current)
-        if not current:
-            self.state = "completed"
-        actions: list[DagAction] = []
-        waiting: list[int] = []
-        for key in sorted(current):
-            node = self.dag.nodes[key]
-            if isinstance(node, (AllOfNode, AnyOfNode)):
-                continue
-            if isinstance(node.slot_provider, Check):
-                waiting.append(key)
-            else:
-                actions.append(
-                    DagAction(
-                        node_id=key,
-                        slot_name=node.slot_name,
-                        provider=node.slot_provider,
-                        value_schema=node.value_schema,
-                        description=node.action_description(),
-                    )
-                )
-        return actions, waiting
+        return advance_smt_instance(self)
 
     def trigger_conditions(self, node_id: int) -> list[DagTriggerCondition]:
-        """Describe only ancestors of an action reached by this advance, in path order.
+        from openviking.session.memory.experience.smt import smt_trigger_conditions
 
-        AND nodes retain all required inputs; OR nodes retain one sufficient witness.
-        Tell and logic nodes are traversed but never presented as external facts.
-        """
-        visited: set[int] = set()
-        conditions: list[DagTriggerCondition] = []
-
-        def visit(key: int) -> None:
-            for parent_id in sorted(self._active_predecessors.get(key, ())):
-                if parent_id in visited:
-                    continue
-                visited.add(parent_id)
-                visit(parent_id)
-                parent = self.dag.nodes[parent_id]
-                if isinstance(parent, GeneralNode) and not isinstance(
-                    parent.slot_provider, TellAgent
-                ):
-                    conditions.append(
-                        _trigger_condition(parent, self.slot_values[parent.slot_name])
-                    )
-
-        visit(node_id)
-        return conditions
-
-
-def _trigger_condition(node: GeneralNode, value: bool | str) -> DagTriggerCondition:
-    provider = node.slot_provider
-    if isinstance(provider, Check):
-        description = provider.check_info
-    elif isinstance(provider, AskUser):
-        description = f"The user's answer to: {provider.question}"
-    elif isinstance(provider, CallTool):
-        description = f"From successful {provider.tool_name} results: {provider.result_question}"
-    else:
-        raise ValueError("Advice is not an information condition")
-
-    if isinstance(node.value_schema, EnumValueSchema):
-        return DagTriggerCondition(
-            description=f"{description} — {node.value_schema.choices[str(value)]}",
-            operator="equals",
-            values=[str(value)],
-        )
-    return DagTriggerCondition(
-        description=description,
-        operator="is_false" if value is False else "is_true",
-    )
+        self.dag.validate_graph()
+        self.merge_slot_values(self.slot_values)
+        return smt_trigger_conditions(self, node_id)

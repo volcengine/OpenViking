@@ -101,7 +101,15 @@ def operations(name="case_a", **fields):
                 uris=[f"{ROOT}/{name}.md"],
                 memory_fields={
                     "experience_name": name,
-                    "content": 'dag = workflow("cancel")\ncancel = call("cancel", "duplicate", result="Was the cancellation completed?")',
+                    "content": (
+                        '(set-info :applicability "cancel")\n'
+                        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+                        "(declare-const _ack Bool)\n"
+                        "(declare-const cancel Kleene)\n"
+                        '(set-info :call-cancel "{""tool_name"": ""cancel"", ""param_suggest"": ""duplicate"", ""result_question"": ""Was the cancellation completed?""}")\n'
+                        '(set-info :resolves-run_cancel "cancel")\n'
+                        "(assert (! (not (= cancel KUnknown)) :named run_cancel))"
+                    ),
                     **fields,
                 },
             )
@@ -184,7 +192,12 @@ async def test_candidate_can_generalize_evaluator_backed_success_value(monkeypat
         return await validated_operations(
             provider,
             operations(
-                content='dag = workflow("total")\nr = tell("calculate the total from current records")'
+                content=(
+                    '(set-info :applicability "total")\n'
+                    "(declare-const _ack Bool)\n"
+                    '(set-info :tell-r "calculate the total from current records")\n'
+                    "(assert (! _ack :named r))"
+                )
             ),
         )
 
@@ -210,12 +223,15 @@ async def test_candidate_copying_session_entity_ids_into_reminder_is_rejected(mo
         mock_extract_loop(
             operations(
                 content=(
-                    'dag = workflow("scope")\n'
-                    'a = check("A")\n'
-                    'b = check("B")\n'
-                    "either = any_of(a, b)\n"
-                    'r = tell("Only modify XEHM4B and 59XX6W unless the user adds another")\n'
-                    "either.if_true(r)"
+                    '(set-info :applicability "scope")\n'
+                    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+                    "(declare-const _ack Bool)\n"
+                    "(declare-const a Kleene)\n"
+                    '(set-info :check-a "A")\n'
+                    "(declare-const b Kleene)\n"
+                    '(set-info :check-b "B")\n'
+                    '(set-info :tell-r "Only modify XEHM4B and 59XX6W unless the user adds another")\n'
+                    "(assert (! (=> (or (= a KTrue) (= b KTrue)) _ack) :named r))"
                 )
             )
         ),
@@ -242,9 +258,11 @@ async def test_generalized_reminder_and_numeric_rule_value_are_accepted(monkeypa
         mock_extract_loop(
             operations(
                 content=(
-                    'dag = workflow("scope")\n'
-                    'r = tell("Only modify reservations explicitly selected in the current '
-                    'request; communicate total 1628")'
+                    '(set-info :applicability "scope")\n'
+                    "(declare-const _ack Bool)\n"
+                    '(set-info :tell-r "Only modify reservations explicitly selected in the current '
+                    'request; communicate total 1628")\n'
+                    "(assert (! _ack :named r))"
                 )
             )
         ),
@@ -346,7 +364,12 @@ async def test_patch_proposal_materializes_valid_dag_and_retains_observed_base(
 ):
     from openviking.session.memory.merge_op import SearchReplaceBlock, StrPatch
 
-    source = 'dag = workflow("review")\nr = tell("old reminder")'
+    source = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "old reminder")\n'
+        "(assert (! _ack :named r))"
+    )
     patch = StrPatch(blocks=[SearchReplaceBlock(search="old reminder", replace="new reminder")])
     value = patch.model_dump() if as_dict else patch
     ops = operations(content=value)

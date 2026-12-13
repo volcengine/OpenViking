@@ -111,14 +111,14 @@ async def test_fixed_name_can_disappear_without_remembered_active_state(env, run
 )
 async def test_other_file_errors_are_not_swallowed(env, runtime, monkeypatch, error):
     ctx, fs, model, resolver = env
-    read = fs.read_file
+    show = fs.show
 
-    async def fail(uri, ctx):
-        if uri == EXPERIENCE:
+    async def fail(oid, *, path, ctx):
+        if path == EXPERIENCE:
             raise error
-        return await read(uri, ctx)
+        return await show(oid, path=path, ctx=ctx)
 
-    monkeypatch.setattr(fs, "read_file", fail)
+    monkeypatch.setattr(fs, "show", fail)
     result = await runtime.search(fixed("order"), ctx)
     assert len(result.errors) == 1
     assert result.errors[0].experience_uri == EXPERIENCE
@@ -128,14 +128,14 @@ async def test_other_file_errors_are_not_swallowed(env, runtime, monkeypatch, er
 @pytest.mark.asyncio
 async def test_not_found_wrapping_read_failure_is_not_normal_absence(env, runtime, monkeypatch):
     ctx, fs, model, resolver = env
-    read = fs.read_file
+    show = fs.show
 
-    async def fail(uri, ctx):
-        if uri == EXPERIENCE:
-            raise NotFoundError(uri, "file") from httpx.ReadError("transport failed")
-        return await read(uri, ctx)
+    async def fail(oid, *, path, ctx):
+        if path == EXPERIENCE:
+            raise NotFoundError(path, "file") from httpx.ReadError("transport failed")
+        return await show(oid, path=path, ctx=ctx)
 
-    monkeypatch.setattr(fs, "read_file", fail)
+    monkeypatch.setattr(fs, "show", fail)
     result = await runtime.search(fixed("order"), ctx)
     assert len(result.errors) == 1
 
@@ -181,13 +181,13 @@ async def test_cancellation_is_not_normal_absence(env, runtime, monkeypatch):
     import asyncio
 
     ctx, fs, model, resolver = env
-    read = fs.read_file
+    show = fs.show
 
-    async def cancel(uri, ctx):
-        if uri == EXPERIENCE:
+    async def cancel(oid, *, path, ctx):
+        if path == EXPERIENCE:
             raise asyncio.CancelledError()
-        return await read(uri, ctx)
+        return await show(oid, path=path, ctx=ctx)
 
-    monkeypatch.setattr(fs, "read_file", cancel)
+    monkeypatch.setattr(fs, "show", cancel)
     with pytest.raises(asyncio.CancelledError):
         await runtime.search(fixed("order"), ctx)

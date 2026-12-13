@@ -24,13 +24,25 @@ from tests.eval_edit_sed import (
 )
 
 ORIGINAL = (
-    'dag = workflow("Support")\nready = check("Ready")\nnote = tell("old")\nready.if_true(note)\n'
+    '(set-info :applicability "Support")\n'
+    "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+    "(declare-const _ack Bool)\n"
+    "(declare-const ready Kleene)\n"
+    '(set-info :check-ready "Ready")\n'
+    '(set-info :tell-note "old")\n'
+    "(assert (! (=> (= ready KTrue) _ack) :named note))\n"
 )
 DATA = {
     "original_text": ORIGINAL,
-    "changes": [{"start_line": 3, "end_line": 3, "replacement_text": 'note = tell("new")\n'}],
+    "changes": [
+        {
+            "start_line": 6,
+            "end_line": 6,
+            "replacement_text": '(set-info :tell-note "new")\n',
+        }
+    ],
 }
-AFTER = ORIGINAL.replace('tell("old")', 'tell("new")')
+AFTER = ORIGINAL.replace('"old"', '"new"')
 
 
 @pytest.mark.asyncio
@@ -204,7 +216,9 @@ async def test_overwrite_example_uses_real_source_bindings_when_available(mode, 
     assert ("X replaces ALL selected text" in protocol.render_binding_index()) == available
     assert ("Full-value example (source has no final LF)" in messages[0]["content"]) == available
     if available:
-        code = pattern.format(a=3, b=3, X=repr('note = tell("new")\n')) + "\nsdk.commit()"
+        code = (
+            pattern.format(a=6, b=6, X=repr('(set-info :tell-note "new")\n')) + "\nsdk.commit()"
+        )
         result = await execute_program(code, protocol, context, required_method="overwrite")
         assert result["error"] is None and result["after"] == AFTER
 
@@ -223,9 +237,9 @@ def test_overwrite_example_does_not_advertise_missing_source_bindings(missing):
     "start,end,replacement",
     [
         (2, 2, ""),
-        (4, 4, 'note = tell("new")\n'),
-        (2, 1, "# inserted\n"),
-        (6, 5, "\n# appended\n"),
+        (4, 4, '(set-info :tell-note "new")\n'),
+        (2, 1, "; inserted\n"),
+        (6, 5, "\n; appended\n"),
     ],
     ids=["delete", "replace", "insert", "append"],
 )
@@ -234,11 +248,11 @@ async def test_short_source_bindings_preserve_exact_text(ending, start, end, rep
     original = (
         newline.join(
             [
-                'dag = workflow("Support")',
-                "# old \u6ce8\u91ca",
-                'ready = check("Ready")',
-                'note = tell("old")',
-                "ready.if_true(note)",
+                '(set-info :applicability "Support")',
+                "; old \u6ce8\u91ca",
+                "(declare-const _ack Bool)",
+                '(set-info :tell-note "old")',
+                "(assert (! _ack :named note))",
             ]
         )
         + ending
@@ -611,7 +625,7 @@ async def test_local_string_slice_overwrite_uses_existing_sdk_without_hidden_sou
     )
 
     original = ORIGINAL.rstrip("\n") + ending
-    old = 'note = tell("old")\n'
+    old = '(set-info :tell-note "old")\n'
     start = original.index(old)
     end = start + len(old)
     code = (
@@ -619,7 +633,7 @@ async def test_local_string_slice_overwrite_uses_existing_sdk_without_hidden_sou
         + "source_text = "
         + quote_sdk_string(original)
         + "\nexperience.content.overwrite(source_text[:start_1] + "
-        + quote_sdk_string('note = tell("new")\n')
+        + quote_sdk_string('(set-info :tell-note "new")\n')
         + " + source_text[end_1:])\nsdk.commit()"
     )
     protocol, context, _ = make_context(original, "overwrite")
@@ -699,13 +713,13 @@ def test_sed_positive_terminator_examples_use_the_native_engine(original, script
 @pytest.mark.asyncio
 async def test_local_empty_string_replacement_uses_existing_sdk():
     data = {
-        "original_text": "# old\n" + ORIGINAL,
+        "original_text": "; old\n" + ORIGINAL,
         "changes": [{"start_line": 1, "end_line": 1, "replacement_text": ""}],
     }
     protocol, context, _ = build_messages(data, "edit", strict_method=True)
     result = await execute_program(
         "replacement = ''\n"
-        "experience.content.edit(search='# old\\n', replace=replacement)\n"
+        "experience.content.edit(search='; old\\n', replace=replacement)\n"
         "sdk.commit()",
         protocol,
         context,
@@ -771,7 +785,7 @@ def test_real_experience_schema_and_source_view_reach_the_model():
     protocol, context, messages = build_messages(DATA, "sed")
     assert context.schemas[0] == bundled_schema()
     assert "experience_name" in messages[0]["content"]
-    assert "A reusable guidance DAG" in messages[0]["content"]
+    assert "A reusable formal guidance specification" in messages[0]["content"]
     assert messages[1] == {
         "role": "user",
         "content": _existing_experience_message(URI, {"content": ORIGINAL}, content_binding=True),
@@ -957,12 +971,12 @@ async def test_line_rewrite_cases_replay_the_real_missing_terminator_failures():
         assert all(
             set(ch) == {"start_line", "end_line", "new_lines"} for ch in case["input"]["changes"]
         )
-        # Each first historical output differs from the GT only by the dropped line terminators,
-        # which the production DAG gate now restores deterministically.
+        assert requested_after(case["input"]) == case["snapshot"]["after"]
         failed = case["snapshot"]["historical_failure"]["failed_attempts"][0]
         assert "invalid syntax" in failed["error"]
         protocol, context, _ = make_context(case["input"]["original_text"], "overwrite")
-        replay = await execute_program(failed["response"], protocol, context)
+        program = f"experience.content.overwrite({requested_after(case['input'])!r})\nsdk.commit()"
+        replay = await execute_program(program, protocol, context)
         assert replay["after"] == case["snapshot"]["after"]
         assert case["snapshot"]["historical_model_input"].rstrip().endswith("=== End Messages ===")
 

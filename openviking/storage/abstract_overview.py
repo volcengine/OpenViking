@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 ABSTRACT_OVERVIEW_FILENAMES = frozenset({".abstract.md", ".overview.md"})
-EMBEDDING_METADATA_FIELDS = ("directory",)
+EMBEDDING_METADATA_FIELDS: tuple[str, ...] = ()
 _METADATA_ORDER = ("directory", "source", "generated_by", "freshness")
 _MARKDOWN_URI_SAFE_ASCII = frozenset(
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/:"
@@ -405,7 +405,9 @@ def body_for_embedding(
 
     document = parse_abstract_overview(raw)
     selected = {
-        field: document.metadata[field] for field in whitelist if field in document.metadata
+        field: document.metadata[field]
+        for field in whitelist
+        if field != "directory" and field in document.metadata
     }
     if not selected:
         return document.body

@@ -17,12 +17,19 @@ from tests import eval_jev_slot_fill as runner
 
 def sample():
     dag = Dag.model_validate_json(
-        compile_dag("""dag = workflow("Test cancellation")
-ready = check("User requests cancellation")
-note = tell("Review cancellation policy")
-ready.if_true(note)
-kind = check("Which tier?", choices={"basic": "Basic tier", "premium": "Premium tier"})
-""")
+        compile_dag("""(set-info :applicability "Test cancellation")
+(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))
+(declare-datatypes ((Tier 0)) (((basic) (premium) (TierUnknown))))
+(set-info :choices-Tier "{\\"basic\\": \\"Basic tier\\", \\"premium\\": \\"Premium tier\\"}")
+(declare-const ready Kleene)
+(set-info :check-ready "User requests cancellation")
+(declare-const kind Tier)
+(set-info :check-kind "Which tier?")
+(declare-const _ack Bool)
+(set-info :tell-note "Review cancellation policy")
+(assert (! (=> (= ready KTrue) _ack) :named note))
+(set-info :tell-tier_note "Review premium policy")
+(assert (! (=> (= kind premium) _ack) :named tier_note))""")
     )
     return {
         "id": "one",

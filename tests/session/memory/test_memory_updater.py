@@ -853,7 +853,12 @@ class TestMemoryUpdater:
                 MemoryFile(
                     uri=uri,
                     memory_type="experiences",
-                    content='dag = workflow("review")\nr = tell("new content")',
+                    content=(
+                        '(set-info :applicability "review")\n'
+                        "(declare-const _ack Bool)\n"
+                        '(set-info :tell-r "new content")\n'
+                        "(assert (! _ack :named r))"
+                    ),
                 )
             )
 

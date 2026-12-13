@@ -19,8 +19,18 @@ from openviking.session.train.gates.errors import ExperienceGateRejected
 from openviking.session.train.gates.identifiers import ExperienceIdentifierGate
 
 TARGET = ROOT + "/case_a.md"
-BAD = 'dag = workflow("review")\nr = tell("Cancel XEHM4B")'
-GOOD = 'dag = workflow("review")\nr = tell("Verify the reservation selected by this user")'
+BAD = (
+    '(set-info :applicability "review")\n'
+    "(declare-const _ack Bool)\n"
+    '(set-info :tell-r "Cancel XEHM4B")\n'
+    "(assert (! _ack :named r))"
+)
+GOOD = (
+    '(set-info :applicability "review")\n'
+    "(declare-const _ack Bool)\n"
+    '(set-info :tell-r "Verify the reservation selected by this user")\n'
+    "(assert (! _ack :named r))"
+)
 
 
 def create(source):
@@ -29,6 +39,7 @@ def create(source):
 
 def harness(setup, monkeypatch, replies, *, gates=(), old=None):
     fs, ctx, model, _analyzer, context, policies = setup
+    context.python_edit_mode = "edit"
     if old is not None:
         fs.files[TARGET] = MemoryFileUtils.write(
             MemoryFile(
@@ -105,7 +116,7 @@ async def test_identifier_gate_uses_real_extract_loop_bounded_repair(
 @pytest.mark.asyncio
 async def test_gate_checks_whole_materialized_patch_not_only_edit(setup_observation, monkeypatch):
     monkeypatch.setattr(ExperienceIdentifierGate, "ENABLED", True)
-    old = BAD + '\nother = tell("old reminder")'
+    old = BAD + '\n(set-info :tell-other "old reminder")\n(assert (! _ack :named other))'
     bad = 'experience.content.edit(search="old reminder", replace="new reminder")\nsdk.commit()'
     good = (
         'experience.content.edit(search="Cancel XEHM4B", replace="Verify the selected reservation")\n'
@@ -143,8 +154,17 @@ async def test_identifier_gate_is_disabled_by_default(
 ):
     assert ExperienceIdentifierGate.ENABLED is False
     assert "ENABLED" not in {f.name for f in fields(ExperienceIdentifierGate)}
-    source = f'dag = workflow("review")\nr = tell({reminder!r})'
-    old = source + '\nother = tell("old reminder")' if patch else None
+    source = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        f"(set-info :tell-r {json.dumps(reminder)})\n"
+        "(assert (! _ack :named r))"
+    )
+    old = (
+        source + '\n(set-info :tell-other "old reminder")\n(assert (! _ack :named other))'
+        if patch
+        else None
+    )
     reply = (
         'experience.content.edit(search="old reminder", replace="new reminder")\nsdk.commit()'
         if patch
@@ -201,7 +221,12 @@ async def test_custom_gate_uses_existing_repair_path_without_quality_replay(
 
 @pytest.mark.asyncio
 async def test_invalid_dag_is_not_silently_discarded_after_repair(setup_observation, monkeypatch):
-    invalid = 'dag = workflow("review")\nr = tell("verify")\nmissing.if_true(r)'
+    invalid = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "verify")\n'
+        "(assert (! (=> missing _ack) :named r))"
+    )
     estimator, item, context, policies, model, fs = harness(
         setup_observation, monkeypatch, [create(invalid), create(invalid)]
     )
@@ -222,11 +247,16 @@ async def test_edit_repair_runs_before_provider_retry_and_revalidates_all_gates(
     setup_observation, monkeypatch, outcome, loop_repaired
 ):
     monkeypatch.setattr(ExperienceIdentifierGate, "ENABLED", True)
-    old = 'dag = workflow("review")\nr = tell("old reminder")'
+    old = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "old reminder")\n'
+        "(assert (! _ack :named r))"
+    )
     bad = 'experience.content.edit(search="missing reminder", replace="new reminder")\nsdk.commit()'
     replacement = {
         "valid": "new reminder",
-        "invalid_dag": "invalid\nstring",
+        "invalid_dag": 'invalid " unclosed',
         "identifier_rejected": "Cancel XEHM4B",
     }.get(outcome, "new reminder")
     repair = (
@@ -314,7 +344,12 @@ async def test_gate_rejected_repair_does_not_prevent_repair_of_the_next_draft(
     setup_observation, monkeypatch
 ):
     monkeypatch.setattr(ExperienceIdentifierGate, "ENABLED", True)
-    old = 'dag = workflow("review")\nr = tell("old reminder")'
+    old = (
+        '(set-info :applicability "review")\n'
+        "(declare-const _ack Bool)\n"
+        '(set-info :tell-r "old reminder")\n'
+        "(assert (! _ack :named r))"
+    )
     bad = 'experience.content.edit(search="missing reminder", replace="new reminder")\nsdk.commit()'
 
     def repair(replacement):
