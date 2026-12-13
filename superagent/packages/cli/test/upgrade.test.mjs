@@ -161,6 +161,22 @@ test('the blocking step waits for the restarted console and starts one that does
   assert.deepEqual(started, ['console']);
 });
 
+test('the console failure names whether the socket is missing or silent', { skip: !posix }, async (t) => {
+  const dir = socketDir(t);
+  // No socket at all: the console is not running.
+  await assert.rejects(
+    prepareConsole({ socketPath: path.join(dir, 'none.sock'), restartDirect: async () => {} }),
+    /does not exist/,
+  );
+  // A path nobody listens on: it exists, but nothing answers on it.
+  const silent = path.join(dir, 'silent.sock');
+  fs.writeFileSync(silent, '');
+  await assert.rejects(
+    prepareConsole({ socketPath: silent, restartDirect: async () => {} }),
+    /nothing answers on the socket/,
+  );
+});
+
 test('after starting the console directly the command does not ask it to restart again', { skip: !posix }, async (t) => {
   const dir = socketDir(t);
   const socketPath = path.join(dir, 'u.sock');

@@ -126,7 +126,7 @@ function replacePm2Harness({ app, initialEntry, entriesByConfig }) {
   };
 }
 
-function request(socketPath, method, urlPath, body = null, extraHeaders = {}) {
+function request(socketPath, method, urlPath, body = null, extraHeaders = {}, extra = {}) {
   const payload = body === null ? '' : JSON.stringify(body);
   return new Promise((resolve, reject) => {
     const outgoing = http.request({
@@ -134,6 +134,7 @@ function request(socketPath, method, urlPath, body = null, extraHeaders = {}) {
       path: urlPath,
       method,
       headers: { 'content-length': Buffer.byteLength(payload), ...extraHeaders },
+      ...extra,
     }, (response) => {
       const chunks = [];
       response.on('data', (chunk) => chunks.push(chunk));
@@ -147,7 +148,7 @@ function request(socketPath, method, urlPath, body = null, extraHeaders = {}) {
   });
 }
 const post = (socketPath, body, extraHeaders = {}, urlPath = '/v1/jobs') => request(socketPath, 'POST', urlPath, body, extraHeaders);
-const get = (socketPath, urlPath) => request(socketPath, 'GET', urlPath);
+const get = (socketPath, urlPath, body = null, extra = {}) => request(socketPath, 'GET', urlPath, body, {}, extra);
 
 test('upgradeTarget cold-starts only the allowlisted Beta app from current release', async () => {
   const fixture = await fixtureRelease();
@@ -1171,6 +1172,69 @@ test('a second console cannot unlink the live console socket', { skip: process.p
 
   await assert.rejects(createUpgradeServer({ socketPath }), /already listening/);
   assert.equal((await get(socketPath, '/ready')).status, 200);
+});
+
+test('a console takes its endpoint back after the file is removed', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fixtureTempRoot('superagent-console-rebind-');
+  const socketPath = path.join(root, 'updater.sock');
+  const events = [];
+  const upgradeServer = await createUpgradeServer({ socketPath, socketCheckMs: 60_000, log: ({ event }) => events.push(event) });
+  t.after(() => upgradeServer.close());
+  // What an `rm` or a cleanup script leaves: a process listening on a socket
+  // nothing can find, online as far as pm2 knows.
+  await fs.promises.rm(socketPath);
+  await upgradeServer.checkEndpoint();
+  // A fresh connection: a kept-alive one would still reach the old inode.
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
+  assert.deepEqual(events, ['console_socket_rebound']);
+  assert.deepEqual((await fs.promises.readdir(root)).filter((name) => name.endsWith('~')), []);
+});
+
+test('two consoles neither take the endpoint from each other nor remove it on close', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fixtureTempRoot('superagent-console-two-');
+  const socketPath = path.join(root, 'updater.sock');
+  const events = [];
+  const first = await createUpgradeServer({ socketPath, socketCheckMs: 60_000, log: ({ event }) => events.push(event) });
+  t.after(() => first.close());
+  const start = async () => {
+    const next = await createUpgradeServer({ socketPath, socketCheckMs: 60_000 });
+    t.after(() => next.close());
+    return next;
+  };
+  const endpoint = async () => (await fs.promises.lstat(socketPath)).ino;
+
+  // A console started while the first has lost its name takes the endpoint,
+  // and the first leaves it alone, however often it checks.
+  await fs.promises.rm(socketPath);
+  const second = await start();
+  const taken = await endpoint();
+  await first.checkEndpoint();
+  await first.checkEndpoint();
+  assert.equal(await endpoint(), taken);
+  assert.deepEqual(events, ['console_socket_taken']);
+
+  // Once the endpoint is free again the first takes it back.
+  await second.close();
+  await first.checkEndpoint();
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
+  assert.deepEqual(events, ['console_socket_taken', 'console_socket_rebound']);
+
+  // Node removes the path a server listened on when it closes: a console that
+  // stops after another took the endpoint must not take it along.
+  await fs.promises.rm(socketPath);
+  await start();
+  const third = await endpoint();
+  await first.close();
+  assert.equal(await endpoint(), third);
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
+});
+
+test('a second console names the process that already answers', { skip: process.platform === 'win32' }, async (t) => {
+  const root = await fixtureTempRoot('superagent-console-named-');
+  const socketPath = path.join(root, 'updater.sock');
+  const first = await createUpgradeServer({ socketPath });
+  t.after(() => first.close());
+  await assert.rejects(createUpgradeServer({ socketPath }), new RegExp(`already listening on .* \\(pid ${process.pid}`));
 });
 
 // ---- Windows installer publication -----------------------------------------
