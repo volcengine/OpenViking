@@ -383,6 +383,20 @@ async def test_account_isolation_show_misses_other_account(vfs):
         await vfs.show("main", ctx=ctx_b)
 
 
+@pytest.mark.asyncio
+async def test_remove_account_drops_only_its_snapshot_storage(vfs):
+    ctx_a, ctx_b = _make_ctx(account="acct_rm_a"), _make_ctx(account="acct_rm_b")
+    for ctx, name in ((ctx_a, "a"), (ctx_b, "b")):
+        await vfs.write_file(f"viking://resources/{name}.md", name.encode(), ctx=ctx)
+        await vfs.commit(message="m", paths=[f"viking://resources/{name}.md"], ctx=ctx)
+
+    await vfs._async_agfs.run("git_remove_account", account="acct_rm_a")
+
+    with pytest.raises(AGFSNotFoundError):
+        await vfs.show("main", ctx=ctx_a)
+    await vfs.show("main", ctx=ctx_b)
+
+
 # =========================================================================
 # 7. Double-encryption end-to-end (the §3.1 invariant)
 # =========================================================================
