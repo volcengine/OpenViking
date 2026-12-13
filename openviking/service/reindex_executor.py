@@ -52,7 +52,8 @@ from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_utils import (
     _apply_file_size,
-    _plaintext_file_size,
+    _stat_for_index,
+    _stored_file_size,
     _truncate_abstract_bytes,
     vectorize_directory_meta,
     vectorize_file,
@@ -1140,19 +1141,27 @@ class ReindexExecutor:
         )
         run.counters.scanned_records += len(snapshot.formal.entries)
         # Unchanged sources have no embedding action, but legacy records still
-        # need their size. The snapshot already read the complete plaintext.
+        # need their stored size.
         rebuilt_ids = {
             action.record_id
             for action in plan.direct_index_actions
             if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
         }
         for record_id, record in snapshot.vectors.records_by_id.items():
-            size = snapshot.source_sizes.get((record.uri, record.level))
+            entry = snapshot.formal.entries.get(record.relative_path)
             if (
-                size is None
+                entry is None
+                or record.level not in entry.level_md5s
                 or record_id in rebuilt_ids
                 or file_size_from_tags(record.fields.get("search_tags")) is not None
             ):
+                continue
+            source_uri = record.uri
+            if record.level in (0, 1):
+                source_uri += ("/.abstract.md", "/.overview.md")[record.level]
+            stat = await _stat_for_index(source_uri, run.ctx, service.viking_fs)
+            size = _stored_file_size(stat)
+            if size is None:
                 continue
             await self._enqueue_reindex_embedding(
                 EmbeddingMsg.for_update_fields(
@@ -1454,8 +1463,8 @@ class ReindexExecutor:
                     code="FAILED_PRECONDITION",
                     details={"uri": dir_uri},
                 )
-            _, size = await _plaintext_file_size(viking_fs, f"{dir_uri}/{marker_name}", ctx)
-            _apply_file_size(msg, size)
+            stat = await _stat_for_index(f"{dir_uri}/{marker_name}", ctx, viking_fs)
+            _apply_file_size(msg, _stored_file_size(stat))
             await self._enqueue_reindex_embedding(msg)
         finally:
             await viking_fs._async_agfs.pathlock_release(lease)
@@ -1821,7 +1830,7 @@ class ReindexExecutor:
                     context_type=ContextType.MEMORY.value,
                     ctx=self._content_owner_ctx(file_uri, ctx),
                     ingest_options=ingest_options,
-                    file_content=body.encode("utf-8") if body_source.exists else None,
+                    file_content=body.encode("utf-8"),
                     write_embedding=self._enqueue_reindex_embedding,
                     viking_fs=viking_fs,
                 )

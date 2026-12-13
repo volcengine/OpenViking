@@ -133,7 +133,7 @@ class FindResult:
 ```python
 class MatchedContext:
     uri: str                         # Viking URI
-    size: Optional[int]              # Complete plaintext bytes; None for unknown sizes or Item roots
+    size: Optional[int]              # Stored bytes in RAGFS; None for unknown sizes or Item roots
     context_type: ContextType        # "resource", "memory", or "skill"
     level: int                       # Tier (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 content
@@ -148,7 +148,7 @@ class MatchedContext:
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
 
-`size` comes from the indexed internal tag `__file_size`, without extra file reads during retrieval. Zero means an empty file; a missing size is `null`. L0/L1 sizes refer to the complete `.abstract.md` / `.overview.md` files. Reindex backfills legacy records; unchanged files receive a scalar update without regenerating embeddings. When MCP maps a skill hit to `SKILL.md`, size is `null` unless that file was the original hit.
+`size` is the file size reported by RAGFS `stat`, including encryption overhead when present. Retrieval reads the indexed internal tag `__file_size` without extra file reads. A zero-byte stored file reports `0`; an unknown size is `null`. L0/L1 refer to `.abstract.md` / `.overview.md`. Reindex backfills legacy records; unchanged files receive a scalar update without regenerating embeddings. When MCP maps a skill hit to `SKILL.md`, size is `null` unless that file was the original hit.
 
 #### 3. Usage Examples
 

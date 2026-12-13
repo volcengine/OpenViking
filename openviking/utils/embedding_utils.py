@@ -65,26 +65,22 @@ logger = get_logger(__name__)
 _ABSTRACT_MAX_BYTES = 50_000
 
 
-async def _plaintext_file_size(
-    fs: Any, uri: str, ctx: RequestContext, content: bytes | None = None
-) -> tuple[bytes | None, int | None]:
-    """Reuse plaintext bytes, or stat storage only when it is unencrypted."""
-    if content is not None:
-        return content, len(content)
+async def _stat_for_index(uri: str, ctx: RequestContext, viking_fs: Any = None) -> dict[str, Any]:
     try:
-        fs = fs if fs is not None else get_viking_fs()
-        if getattr(fs, "_encryptor", None) is not None:
-            content = await fs.read_file_bytes(uri, ctx=ctx)
-            return content, len(content)
-        size = (await fs.stat_raw(uri, ctx=ctx)).get("size")
-        return None, size if isinstance(size, int) and size >= 0 else None
+        fs = viking_fs if viking_fs is not None else get_viking_fs()
+        return await fs.stat_raw(uri, ctx=ctx) or {}
     except Exception as exc:
         logger.debug(
-            "file size unavailable uri=%s error_type=%s",
+            "index metadata unavailable uri=%s error_type=%s",
             safe_uri_for_log(uri),
             type(exc).__name__,
         )
-        return None, None
+        return {}
+
+
+def _stored_file_size(stat: dict[str, Any]) -> int | None:
+    size = stat.get("size")
+    return size if type(size) is int and size >= 0 else None
 
 
 def _apply_file_size(msg: EmbeddingMsg, size: int | None) -> None:
@@ -236,19 +232,11 @@ async def _get_existing_created_at(
 async def _resolve_context_timestamps(
     uri: str,
     ctx: Optional[RequestContext],
+    stat: dict[str, Any],
     *,
     preserve_existing_created_at: bool = False,
-    viking_fs: Any = None,
 ) -> tuple[datetime, datetime]:
-    updated_at = datetime.now(timezone.utc)
-    try:
-        fs = viking_fs if viking_fs is not None else get_viking_fs()
-        stat_result = await fs.stat_raw(uri, ctx=ctx)
-        stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
-        if stat_mod_time is not None:
-            updated_at = stat_mod_time
-    except Exception:
-        pass
+    updated_at = _coerce_datetime(stat.get("modTime")) or datetime.now(timezone.utc)
 
     created_at = updated_at
     if preserve_existing_created_at:
@@ -536,7 +524,8 @@ async def vectorize_directory_meta(
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
 
-        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, viking_fs=viking_fs)
+        stat = await _stat_for_index(uri, ctx, viking_fs)
+        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, stat)
         # Cap the abstract scalar below the bytes_row 65535-byte limit. #2774
         # added this for the memory path; the resource indexing paths (here and
         # index_resource, which feeds this function) were missed, so an
@@ -580,8 +569,8 @@ async def vectorize_directory_meta(
             if not msg:
                 continue
             sidecar = ".abstract.md" if level is ContextLevel.ABSTRACT else ".overview.md"
-            _, size = await _plaintext_file_size(viking_fs, f"{uri.rstrip('/')}/{sidecar}", ctx)
-            _apply_file_size(msg, size)
+            stat = await _stat_for_index(f"{uri.rstrip('/')}/{sidecar}", ctx, viking_fs)
+            _apply_file_size(msg, _stored_file_size(stat))
             if level is ContextLevel.ABSTRACT:
                 item_root = ingest_options.item_root if ingest_options else None
                 if item_root and item_root["uri"].rstrip("/") == uri.rstrip("/"):
@@ -659,9 +648,7 @@ async def vectorize_file(
 
         submit = write_embedding or queued_embedding_writer()
         resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
-        file_content, file_size = await _plaintext_file_size(
-            resolved_fs, file_path, ctx, file_content
-        )
+        stat = await _stat_for_index(file_path, ctx, resolved_fs)
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
@@ -671,8 +658,8 @@ async def vectorize_file(
         created_at, updated_at = await _resolve_context_timestamps(
             file_path,
             ctx,
+            stat,
             preserve_existing_created_at=preserve_existing_created_at,
-            viking_fs=resolved_fs,
         )
         context = Context(
             uri=file_path,
@@ -859,7 +846,7 @@ async def vectorize_file(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
         _apply_planned_field_patch(embedding_msg, field_patch)
-        _apply_file_size(embedding_msg, file_size)
+        _apply_file_size(embedding_msg, _stored_file_size(stat))
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

@@ -272,9 +272,10 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
 
     uri = "viking://resources/demo.md"
     body = b"same body"
+    stored_size = 123
 
     class FakeFS:
-        stat = AsyncMock(return_value={"isDir": False})
+        stat = AsyncMock(return_value={"isDir": False, "size": stored_size})
         stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
@@ -293,7 +294,7 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
                     "uri": uri,
                     "level": 2,
                     "md5": content_md5(body),
-                    "search_tags": [f"__file_size={len(body)}"] if has_size else ["team=search"],
+                    "search_tags": [f"__file_size={stored_size}"] if has_size else ["team=search"],
                 }
             }
 
@@ -330,7 +331,7 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
         assert msg.context_data["owner_user_id"] == "alice"
         assert msg.message is None
         assert msg.field_patch.resolve({"search_tags": ["team=search"]}) == {
-            "search_tags": ["team=search", f"__file_size={len(body)}"]
+            "search_tags": ["team=search", f"__file_size={stored_size}"]
         }
 
 

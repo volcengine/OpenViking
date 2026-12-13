@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -13,7 +12,7 @@ from openviking.service.session_service import SessionService
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.index_action import FieldPatch
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
-from openviking.utils.embedding_utils import _apply_file_size, _plaintext_file_size
+from openviking.utils.embedding_utils import _apply_file_size
 from openviking.utils.tags import file_size_from_tags, validate_user_tags
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve.types import ContextType, FindResult, MatchedContext
@@ -65,7 +64,7 @@ async def test_public_write_boundaries_reject_internal_tags():
         (["__file_size=bad"], None),
     ],
 )
-def test_find_size_is_nullable_plaintext_bytes(tags, size):
+def test_find_size_is_nullable_stored_bytes(tags, size):
     match = MatchedContext("viking://resources/a.md", ContextType.RESOURCE, search_tags=tags)
     assert file_size_from_tags(tags) == size
     assert match.size == size
@@ -84,29 +83,6 @@ def test_field_patch_replace_keeps_reserved_tags_and_allows_internal_update(inco
     assert "__future=yes" in tags
     assert f"__file_size={9 if incoming == ['__file_size=9'] else 3}" in tags
     assert "team=old" not in tags
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("encrypted", [False, True])
-async def test_size_uses_plaintext_or_stat_without_unnecessary_read(encrypted):
-    raw = "你好".encode()
-    fs = SimpleNamespace(
-        _encryptor=object() if encrypted else None,
-        stat_raw=AsyncMock(return_value={"size": len(raw) if not encrypted else 999}),
-        read_file_bytes=AsyncMock(return_value=raw),
-    )
-    content, size = await _plaintext_file_size(fs, "uri", None)
-    assert size == len(raw)
-    if encrypted:
-        assert content == raw
-        fs.read_file_bytes.assert_awaited_once()
-        fs.stat_raw.assert_not_awaited()
-    else:
-        assert content is None
-        fs.read_file_bytes.assert_not_awaited()
-    fs.read_file_bytes.reset_mock()
-    assert await _plaintext_file_size(fs, "uri", None, b"") == (b"", 0)
-    fs.read_file_bytes.assert_not_awaited()
 
 
 @pytest.mark.parametrize("mode", ["replace", "append"])

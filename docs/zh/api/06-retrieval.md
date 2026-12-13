@@ -133,7 +133,7 @@ class FindResult:
 ```python
 class MatchedContext:
     uri: str                         # Viking URI
-    size: Optional[int]              # 完整文件的明文字节数；未知或 Item 根为 None
+    size: Optional[int]              # 文件在 RAGFS 中存储的字节数；未知或 Item 根为 None
     context_type: ContextType        # "resource"、"memory" 或 "skill"
     level: int                       # 层级 (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 内容
@@ -148,7 +148,7 @@ class MatchedContext:
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
 
-`size` 从索引中的内部标签 `__file_size` 读取，检索时不额外读取文件；`0` 表示空文件，缺失为 `null`。L0/L1 对应 `.abstract.md` / `.overview.md` 的完整大小。存量记录可通过 reindex 回填，未变更的文件只更新标量，无需重新生成向量。MCP 将 skill 命中地址映射为 `SKILL.md` 时，若原命中不是该文件，大小返回 `null`。
+`size` 使用 RAGFS `stat` 报告的文件大小，包含加密开销。检索时直接读取索引中的内部标签 `__file_size`；存储大小为零时返回 `0`，未知时返回 `null`。L0/L1 对应 `.abstract.md` / `.overview.md`。存量记录可通过 reindex 回填，未变更的文件只更新标量，无需重新生成向量。MCP 将 skill 命中地址映射为 `SKILL.md` 时，若原命中不是该文件，大小返回 `null`。
 
 #### 3. 使用示例
 
