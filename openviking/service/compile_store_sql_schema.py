@@ -133,6 +133,7 @@ def make_compile_tables(
         Column("start_snapshot", unicode_text(255)),
         Column("finish_snapshot", unicode_text(255)),
         Column("skill_snapshot_id", unicode_text(255)),
+        Column("noop_reason", unicode_text(32)),
         Column("params", json_type, nullable=False),
         Column("result", json_type(none_as_null=True)),
         Column("error", Text),

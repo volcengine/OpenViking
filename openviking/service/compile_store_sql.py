@@ -47,6 +47,7 @@ _RUN_META = (
     "start_snapshot",
     "finish_snapshot",
     "skill_snapshot_id",
+    "noop_reason",
 )
 _CONFIG_COLUMNS = {key: (key,) for key in sorted(STATE_FIELDS)}
 _CONFIG_COLUMNS.update(

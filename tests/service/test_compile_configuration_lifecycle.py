@@ -9,10 +9,13 @@ from unittest.mock import AsyncMock, Mock, call
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from openviking.pyagfs.exceptions import AGFSRefTipError
 from openviking.server.identity import Role
 from openviking.service.compile_service import CompileService
+from openviking.service.compile_store_sql_schema import make_compile_tables
 from openviking.service.compile_store_sqlite import SQLiteCompileStore
 from openviking.service.compile_targets import (
     CompileLifecycle,
@@ -1030,6 +1033,30 @@ async def test_empty_source_counts_publish_completed_noop(setup, registered):
     assert setup.fs.commits == []
     run = await setup.store.get_run("acme", "alice", name, task.task_id)
     assert run["meta"]["noop_reason"] == "empty_sources"
+
+
+async def test_sqlite_store_upgrades_older_table_and_records_noop_reason(setup, tmp_path):
+    path = tmp_path / "compile.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{path}")
+    async with engine.begin() as connection:
+        tables = make_compile_tables("ov_compile", "sqlite")
+        await connection.run_sync(tables[2].metadata.create_all)
+        await connection.execute(text("ALTER TABLE ov_compile_runs DROP COLUMN noop_reason"))
+    await engine.dispose()
+    store = SQLiteCompileStore({"path": str(path)}, "test")
+    await store.load()
+    await store.create_config("acme", "alice", "wiki", new_record(PARAMS))
+    lifecycle = CompileLifecycle(store, setup.fs)
+    record = await lifecycle.get_config("acme", "alice", "wiki")
+    task = make_task(setup, compile_name="wiki", record=record)
+    setup.fs.source_counts = {SOURCE: 0}
+    setup.files.files[f"{setup.fs._uri_to_path(SOURCE)}/.abstract.md"] = "body"
+
+    snapshot = await lifecycle.on_start(task)
+
+    assert snapshot.status == "completed"
+    runs = await store.list_runs("acme", "alice", "wiki", task_id=task.task_id)
+    assert runs[0]["meta"]["noop_reason"] == "empty_sources"
 
 
 async def test_empty_sources_with_baseline_proceed(setup, registered):
