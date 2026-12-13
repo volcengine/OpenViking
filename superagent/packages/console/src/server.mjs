@@ -5,15 +5,13 @@ import { tryDeployLock } from './deploy-lock.mjs';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
-import { chmod, link, lstat, mkdir, readFile, realpath, rm, rmdir, writeFile } from 'node:fs/promises';
+import { chmod, link, lstat, mkdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import * as platform from '../../daemon/src/platform/index.mjs';
-import { inspect as inspectIdentity, processIdentity } from '../../daemon/src/lock.mjs';
 import {
   assertUpgradeTarget,
   defaultReleaseLink,
@@ -566,8 +564,6 @@ export async function stopApps(target, {
   return { apps: specs.map((spec) => spec.app), stopped, status: 'stopped' };
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
 // What is on the other end of an endpoint, by asking it the one question it
 // answers without doing anything: `answering` is a live console, `refused` is a
 // name nobody holds, `silent` is a socket that accepts but never answers.
@@ -622,40 +618,6 @@ async function removeStaleSocket(socketPath) {
     throw new Error(`console socket changed during stale check: ${socketPath}`);
   }
   await rm(socketPath);
-}
-
-// The console that wrote this record is alive while the endpoint has no name.
-// A console of this release takes its name back within one check
-// (verifySocketName), so wait that long before taking the name: stopping it
-// instead would end the job it may be running. One that does not come back (a
-// release without the check, or one stuck in its shutdown) leaves the name to
-// this console, and its own close no longer removes it (bind).
-async function awaitRecordedConsole(ownerPath, socketPath, { waitMs, log = () => {} }) {
-  const decision = inspectIdentity(ownerPath);
-  if (decision.state !== 'live' || Number(decision.record?.pid) === process.pid) return;
-  if (decision.record?.socket && decision.record.socket !== socketPath) return;
-  const deadline = Date.now() + waitMs;
-  while (Date.now() < deadline) {
-    // Back under its name: removeStaleSocket names it, or removes it if dead.
-    if (await lstat(socketPath).catch(() => null)) return;
-    await sleep(100);
-  }
-  log({ event: 'console_socket_unclaimed', pid: Number(decision.record.pid), waitedMs: waitMs });
-}
-
-// Who serves this endpoint, for the next console that starts. Written after
-// listen succeeds, so a record existing without a socket is exactly the orphan
-// case above.
-async function writeSocketOwner(ownerPath, { release, ino }) {
-  const record = {
-    ...processIdentity(),
-    release,
-    ino,
-    socket: ownerPath.replace(/\.owner$/, ''),
-  };
-  await mkdir(path.dirname(ownerPath), { recursive: true, mode: 0o700 });
-  await writeFile(ownerPath, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
-  return record;
 }
 
 // A named pipe cannot say who is on the other end, so the console keeps a token
@@ -973,9 +935,7 @@ export async function createUpgradeServer({
   const namedPipe = platform.isNamedPipe(socketPath);
   pipeToken = namedPipe ? await ensureConsoleToken(tokenPath) : '';
   const resolvedSocketPath = namedPipe ? socketPath : path.resolve(socketPath);
-  const ownerPath = namedPipe ? null : `${resolvedSocketPath}.owner`;
   let socketIdentity = null;
-  let socketHealth = 'listening';
   let closing = false;
 
   const listen = (where) => new Promise((resolve, reject) => {
@@ -987,112 +947,96 @@ export async function createUpgradeServer({
   });
   const stopListening = () => new Promise((resolve) => {
     if (!server.listening) return resolve();
-    if (typeof server.closeAllConnections === 'function') server.closeAllConnections();
+    server.closeAllConnections();
     server.close(() => resolve());
   });
 
-  // Node removes the path a server listened on when that server closes,
-  // whatever that path names by then. Listening on the endpoint itself let a
-  // console that closed after another one took the endpoint delete the other's
-  // socket, leaving it online and unreachable. So listen on a name of this
-  // process and link the endpoint to that socket: closing removes only the
-  // private name, and link() refuses an endpoint that already exists, so two
-  // consoles cannot both take it.
+  // Node removes the path a server listened on when it closes, whatever that
+  // path names by then: a console listening on the endpoint itself, closing
+  // after another console took the endpoint, deleted the other's socket and
+  // left it online and unreachable. So listen on a name of this process, link
+  // the endpoint to that socket (link() refuses an endpoint that exists) and
+  // remove the private name: closing then removes nothing, and close() below
+  // removes the endpoint only while it is still this socket.
   async function bind() {
-    if (namedPipe) {
-      await listen(resolvedSocketPath);
-      return;
-    }
+    if (namedPipe) return listen(resolvedSocketPath);
     const privatePath = `${resolvedSocketPath}.${process.pid}~`;
     await rm(privatePath, { force: true });
     await listen(privatePath);
     try {
       await chmod(privatePath, 0o600);
       socketIdentity = await lstat(privatePath);
-      try {
-        await link(privatePath, resolvedSocketPath);
-      } catch (error) {
+      // Where the filesystem has no hard links, a rename leaves no name behind
+      // either; it is only tried once the endpoint is known to be free.
+      const take = () => link(privatePath, resolvedSocketPath).catch((error) => {
+        if (error?.code === 'EEXIST') throw error;
+        return rename(privatePath, resolvedSocketPath);
+      });
+      await take().catch(async (error) => {
         if (error?.code !== 'EEXIST') throw error;
-        // Taken since it was checked: name an answering console, remove a dead
-        // socket, and try once more.
         await removeStaleSocket(resolvedSocketPath);
-        await link(privatePath, resolvedSocketPath);
-      }
+        await take();
+      });
     } catch (error) {
       await stopListening();
       throw error;
     } finally {
       await rm(privatePath, { force: true });
     }
-    if (ownerPath) await writeSocketOwner(ownerPath, { release: realSelfRelease, ino: socketIdentity.ino });
   }
 
   if (!namedPipe) {
     await mkdir(path.dirname(resolvedSocketPath), { recursive: true, mode: 0o700 });
-    // A recorded console that lost its name gets one check to take it back;
-    // then an answering console is reported by name and a name nobody holds
-    // is removed.
-    await awaitRecordedConsole(ownerPath, resolvedSocketPath, { waitMs: socketCheckMs + 1_000, log });
     await removeStaleSocket(resolvedSocketPath);
   }
   await bind();
 
-  // The path is a name for an inode. Whoever removes the file leaves this
-  // process listening on something no client can resolve, while pm2 still sees
-  // an online app: take the name back when it is free. A name another console
-  // answers on is that console's: taking it would have the two take it from
-  // each other on every check, so this one stays up for the job it may be
-  // running and takes the name once it is free again.
+  // Whoever removes the endpoint file leaves this process listening on a
+  // socket no client can find, while pm2 still shows it online: take the name
+  // back when it is free. A name another console answers on is that console's
+  // (taking it would have the two take it from each other on every check), so
+  // this one stays up for the job it may be running and waits for the name.
+  let lastEvent = null; // said once until the endpoint is this socket again
+  const report = (event, detail = {}) => {
+    if (event !== lastEvent) log({ event, path: resolvedSocketPath, ...detail });
+    lastEvent = event;
+  };
   let checking = false;
-  let lastRebindFailure = null;
-  async function verifySocketName() {
+  async function checkEndpoint() {
     if (namedPipe || closing || checking) return;
     checking = true;
     try {
       const current = await lstat(resolvedSocketPath).catch(() => null);
-      if (current && socketIdentity && current.dev === socketIdentity.dev && current.ino === socketIdentity.ino) return;
-      if (socketHealth === 'listening') {
-        log({ event: 'console_socket_lost', path: resolvedSocketPath, ino: socketIdentity?.ino ?? null, present: Boolean(current) });
-      }
-      if (current?.isSocket()) {
-        const answer = await probeConsole(resolvedSocketPath);
-        if (answer.state === 'answering' || answer.state === 'silent') {
-          if (socketHealth !== 'taken') {
-            log({ event: 'console_socket_taken', path: resolvedSocketPath, by: answer.body?.pid ?? null });
-          }
-          socketHealth = 'taken';
-          return;
-        }
-      }
-      socketHealth = 'detached';
-      if (closing) return;
-      await stopListening();
-      try {
-        await removeStaleSocket(resolvedSocketPath);
-        await bind();
-        socketHealth = 'listening';
-        log({ event: 'console_socket_rebound', path: resolvedSocketPath, ino: socketIdentity?.ino ?? null });
-      } catch (error) {
-        // The path is not ours to replace (not a socket, another owner): keep
-        // the process (and its jobs) alive and try again on the next check,
-        // saying so once per cause.
-        const reason = String(error?.message ?? error);
-        if (reason !== lastRebindFailure) log({ event: 'console_socket_rebind_failed', path: resolvedSocketPath, error: reason });
-        lastRebindFailure = reason;
+      if (current?.dev === socketIdentity?.dev && current?.ino === socketIdentity?.ino && server.listening) {
+        lastEvent = null;
         return;
       }
-      lastRebindFailure = null;
+      const answer = current?.isSocket() ? await probeConsole(resolvedSocketPath) : null;
+      if (answer?.state === 'answering' || answer?.state === 'silent') {
+        report('console_socket_taken', { by: answer.body?.pid ?? null });
+        return;
+      }
+      if (closing) return;
+      await stopListening();
+      await bind();
+      report('console_socket_rebound', { ino: socketIdentity.ino });
+    } catch (error) {
+      // Not ours to replace (not a socket, say): stay up for the jobs and try
+      // again on the next check.
+      report('console_socket_rebind_failed', { error: String(error?.message ?? error) });
     } finally {
       checking = false;
     }
   }
-  const socketCheck = namedPipe ? null : setInterval(() => { void verifySocketName(); }, socketCheckMs);
-  socketCheck?.unref?.();
+  const socketCheck = namedPipe ? null : setInterval(() => { void checkEndpoint(); }, socketCheckMs);
+  socketCheck?.unref();
 
   return {
     server,
     socketPath: resolvedSocketPath,
     jobs: pageJobs,
+    // What the timer runs every socketCheckMs; tests call it directly.
+    checkEndpoint,
     // Resolves when no job is running.
     async idle() {
       await active?.done;
@@ -1105,12 +1049,6 @@ export async function createUpgradeServer({
         ? server.close((error) => (error ? reject(error) : resolve()))
         : resolve()));
       if (namedPipe) return;
-      // The owner file goes with the endpoint, and only if it still names this
-      // process: a successor's record is not ours to delete.
-      try {
-        const owner = JSON.parse(await readFile(ownerPath, 'utf8'));
-        if (Number(owner.pid) === process.pid) await rm(ownerPath, { force: true });
-      } catch {}
       const current = await lstat(resolvedSocketPath).catch((error) => {
         if (error?.code === 'ENOENT') return null;
         throw error;

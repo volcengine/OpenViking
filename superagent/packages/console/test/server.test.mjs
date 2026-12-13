@@ -1174,115 +1174,59 @@ test('a second console cannot unlink the live console socket', { skip: process.p
   assert.equal((await get(socketPath, '/ready')).status, 200);
 });
 
-test('a console whose socket name was taken away takes the name back', { skip: process.platform === 'win32' }, async (t) => {
+test('a console takes its endpoint back after the file is removed', { skip: process.platform === 'win32' }, async (t) => {
   const root = await fixtureTempRoot('superagent-console-rebind-');
   const socketPath = path.join(root, 'updater.sock');
-  const upgradeServer = await createUpgradeServer({ socketPath, socketCheckMs: 40 });
-  t.after(() => upgradeServer.close());
-  assert.equal((await get(socketPath, '/ready')).status, 200);
-  // What an `rm` or a cleanup script leaves behind: the process still listens
-  // on an inode nothing can reach, and the path is free for a new bind.
-  await fs.promises.rm(socketPath);
-  let rebound = false;
-  for (let attempt = 0; attempt < 100 && !rebound; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    // A fresh connection each time: a kept-alive one still reaches the old,
-    // nameless inode and would report a console that nothing can resolve.
-    rebound = await get(socketPath, '/ready', null, { agent: false }).then((answer) => answer.status === 200, () => false);
-  }
-  assert.ok(rebound, 'the console bound the path again');
-  const owner = JSON.parse(await fs.promises.readFile(`${socketPath}.owner`, 'utf8'));
-  assert.equal(owner.pid, process.pid);
-});
-
-// A console in another process, so the new one judges a record that is not its
-// own: what pm2 leaves when it starts a console while an older one still runs.
-async function consoleInChild(t, root, socketPath, { socketCheckMs = 100 } = {}) {
-  const script = path.join(root, 'console-child.mjs');
-  const serverUrl = new URL('../src/server.mjs', import.meta.url).href;
-  await writeFile(script, [
-    `const { createUpgradeServer } = await import(${JSON.stringify(serverUrl)});`,
-    `const server = await createUpgradeServer({ socketPath: ${JSON.stringify(socketPath)}, socketCheckMs: ${socketCheckMs},`,
-    '  log: (event) => process.stdout.write(`${JSON.stringify(event)}\\n`) });',
-    "process.stdout.write(JSON.stringify({ event: 'up' }) + '\\n');",
-    "process.once('SIGTERM', async () => { await server.close(); process.exit(0); });",
-  ].join('\n'));
-  const child = spawn(process.execPath, [script], { stdio: ['ignore', 'pipe', 'inherit'] });
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
   const events = [];
-  let buffered = '';
-  child.stdout.on('data', (chunk) => {
-    buffered += chunk;
-    const lines = buffered.split('\n');
-    buffered = lines.pop();
-    for (const line of lines) if (line) events.push(JSON.parse(line));
-  });
-  for (let attempt = 0; attempt < 250 && !events.some((event) => event.event === 'up'); attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  assert.ok(events.some((event) => event.event === 'up'), 'the child console started');
-  return { child, events };
-}
-
-test('a new console waits for a recorded console to take its name back, and leaves it running', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-console-orphan-');
-  const socketPath = path.join(root, 'updater.sock');
-  const { child, events } = await consoleInChild(t, root, socketPath, { socketCheckMs: 100 });
-  // The name goes away while the older console runs (and may be running a job).
-  await fs.promises.rm(socketPath);
-  await assert.rejects(
-    createUpgradeServer({ socketPath, socketCheckMs: 100 }),
-    new RegExp(`already listening on .* \\(pid ${child.pid}`),
-  );
-  assert.equal(child.exitCode, null);
-  assert.equal(child.signalCode, null);
-  assert.ok(events.some((event) => event.event === 'console_socket_rebound'));
-  assert.equal((await get(socketPath, '/ready', null, { agent: false })).body.pid, child.pid);
-});
-
-test('a console that closes after another took its endpoint leaves the other one reachable', { skip: process.platform === 'win32' }, async (t) => {
-  const root = await fixtureTempRoot('superagent-console-handover-');
-  const socketPath = path.join(root, 'updater.sock');
-  const { child } = await consoleInChild(t, root, socketPath, { socketCheckMs: 60_000 });
-  // The older console's name is gone (and nothing says who held it), so the
-  // next console takes the endpoint while the older one still runs.
-  await fs.promises.rm(socketPath);
-  await fs.promises.rm(`${socketPath}.owner`);
-  const upgradeServer = await createUpgradeServer({ socketPath, socketCheckMs: 60_000 });
+  const upgradeServer = await createUpgradeServer({ socketPath, socketCheckMs: 60_000, log: ({ event }) => events.push(event) });
   t.after(() => upgradeServer.close());
-  const taken = await fs.promises.lstat(socketPath);
-  // Node removes the path a server listened on when it closes: the older
-  // console must not take the new console's endpoint with it.
-  child.kill('SIGTERM');
-  await new Promise((resolve) => child.once('exit', resolve));
-  const after = await fs.promises.lstat(socketPath);
-  assert.equal(after.ino, taken.ino);
-  assert.equal((await get(socketPath, '/ready', null, { agent: false })).body.pid, process.pid);
+  // What an `rm` or a cleanup script leaves: a process listening on a socket
+  // nothing can find, online as far as pm2 knows.
+  await fs.promises.rm(socketPath);
+  await upgradeServer.checkEndpoint();
+  // A fresh connection: a kept-alive one would still reach the old inode.
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
+  assert.deepEqual(events, ['console_socket_rebound']);
   assert.deepEqual((await fs.promises.readdir(root)).filter((name) => name.endsWith('~')), []);
 });
 
-test('two running consoles do not take the endpoint from each other', { skip: process.platform === 'win32' }, async (t) => {
+test('two consoles neither take the endpoint from each other nor remove it on close', { skip: process.platform === 'win32' }, async (t) => {
   const root = await fixtureTempRoot('superagent-console-two-');
   const socketPath = path.join(root, 'updater.sock');
-  const { child, events } = await consoleInChild(t, root, socketPath, { socketCheckMs: 40 });
+  const events = [];
+  const first = await createUpgradeServer({ socketPath, socketCheckMs: 60_000, log: ({ event }) => events.push(event) });
+  t.after(() => first.close());
+  const start = async () => {
+    const next = await createUpgradeServer({ socketPath, socketCheckMs: 60_000 });
+    t.after(() => next.close());
+    return next;
+  };
+  const endpoint = async () => (await fs.promises.lstat(socketPath)).ino;
+
+  // A console started while the first has lost its name takes the endpoint,
+  // and the first leaves it alone, however often it checks.
   await fs.promises.rm(socketPath);
-  await fs.promises.rm(`${socketPath}.owner`);
-  const upgradeServer = await createUpgradeServer({ socketPath, socketCheckMs: 40 });
-  t.after(() => upgradeServer.close());
-  const taken = await fs.promises.lstat(socketPath);
-  await new Promise((resolve) => setTimeout(resolve, 400));
-  assert.equal((await fs.promises.lstat(socketPath)).ino, taken.ino);
-  assert.equal((await get(socketPath, '/ready', null, { agent: false })).body.pid, process.pid);
-  assert.equal(events.filter((event) => event.event === 'console_socket_taken').length, 1);
-  assert.equal(events.filter((event) => event.event === 'console_socket_rebound').length, 0);
-  // Once the endpoint is free again, the one left takes it back.
-  await upgradeServer.close();
-  let answered = null;
-  for (let attempt = 0; attempt < 100 && !answered; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    answered = await get(socketPath, '/ready', null, { agent: false }).then((answer) => answer.body?.pid ?? null, () => null);
-  }
-  assert.equal(answered, child.pid);
+  const second = await start();
+  const taken = await endpoint();
+  await first.checkEndpoint();
+  await first.checkEndpoint();
+  assert.equal(await endpoint(), taken);
+  assert.deepEqual(events, ['console_socket_taken']);
+
+  // Once the endpoint is free again the first takes it back.
+  await second.close();
+  await first.checkEndpoint();
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
+  assert.deepEqual(events, ['console_socket_taken', 'console_socket_rebound']);
+
+  // Node removes the path a server listened on when it closes: a console that
+  // stops after another took the endpoint must not take it along.
+  await fs.promises.rm(socketPath);
+  await start();
+  const third = await endpoint();
+  await first.close();
+  assert.equal(await endpoint(), third);
+  assert.equal((await get(socketPath, '/ready', null, { agent: false })).status, 200);
 });
 
 test('a second console names the process that already answers', { skip: process.platform === 'win32' }, async (t) => {
