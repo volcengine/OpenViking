@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
 import os from 'node:os';
-import { spawn as nodeSpawn, execFile as nodeExecFile } from 'node:child_process';
+import { spawn as nodeSpawn, execFile as nodeExecFile, execFileSync } from 'node:child_process';
 
 // Object spreads can retain Windows' inherited `Path` beside an explicit
 // `PATH` override. Node otherwise chooses one duplicate lexicographically.
@@ -243,3 +243,23 @@ export const directoryLinkType = 'junction';
 
 // Native command tool used by the managed Pi runtime.
 export const codingShell = 'powershell';
+
+// When a pid started and what it runs (CreationDate, UTC), or nothing for a
+// pid that does not exist.
+export function describeProcess(pid) {
+  try {
+    const out = execFileSync('powershell', ['-NoProfile', '-Command',
+      `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Number(pid)}"; `
+      + 'if ($p) { "{0}|{1}" -f $p.CreationDate.ToUniversalTime().ToString("o"), $p.CommandLine }'],
+    { encoding: 'utf8', timeout: 5_000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (!out) return { state: 'gone' };
+    const split = out.indexOf('|');
+    return {
+      state: 'running',
+      startMs: Date.parse(out.slice(0, split)) || null,
+      cmdline: out.slice(split + 1).split(/\s+/).filter(Boolean),
+    };
+  } catch {
+    return { state: 'unreadable' };
+  }
+}
