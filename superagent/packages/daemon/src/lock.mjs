@@ -85,6 +85,14 @@ function readProcSignature(pid, procRoot) {
   }
   const rest = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
   const startTicks = Number(rest[19]);
+  // /proc/<n> also answers for a thread id, though no listing shows it: `ps -p`
+  // finds nothing while kill(n, 0) succeeds. A lock is written by a process, so
+  // a number that now names a thread of some other process is not its writer.
+  let tgid = null;
+  try {
+    tgid = Number(/^Tgid:\s*(\d+)/m.exec(fs.readFileSync(path.join(dir, 'status'), 'utf8'))?.[1]);
+  } catch {}
+  if (Number.isSafeInteger(tgid) && tgid > 0 && tgid !== pid) return { state: 'thread', uid: info.uid, tgid };
   let cmdline = null;
   try {
     cmdline = fs.readFileSync(path.join(dir, 'cmdline'), 'utf8').split('\0').filter(Boolean);
@@ -227,11 +235,14 @@ export function inspect(lockPath, {
   const base = { record, ageMs };
   const pid = Number(record.pid);
   if (!Number.isSafeInteger(pid) || pid <= 0) return { state: 'stale', reason: 'record-has-no-pid', ...base };
-  if (record.hostname && record.hostname !== hostname) {
-    // A data directory shared over the network: another machine holds it.
-    return { state: 'live', reason: 'held-by-another-host', ...base };
-  }
   const boot = bootIdentity(procRoot);
+  // Another hostname is a record from before a rename, or from another machine
+  // sharing the directory, which SQLite does not support anyway. Refusing on it
+  // would refuse forever, so it is stale, as it always was. The same boot id
+  // means this machine was renamed while the writer ran: judge the pid.
+  if (record.hostname && record.hostname !== hostname && !(boot && record.bootId === boot)) {
+    return { state: 'stale', reason: 'written-on-another-host', ...base };
+  }
   if (boot && record.bootId && record.bootId !== boot) {
     return { state: 'stale', reason: 'lock-from-an-earlier-boot', ...base };
   }
@@ -252,6 +263,7 @@ export function inspect(lockPath, {
   }
   const signature = readProcSignature(pid, procRoot);
   if (signature.state === 'gone') return { state: 'stale', reason: 'pid-gone', ...base };
+  if (signature.state === 'thread') return { state: 'stale', reason: 'pid-is-a-thread', ...base, pid, tgid: signature.tgid };
   if (signature.state === 'denied' || !sameUser(record.uid, signature.uid)) {
     return { state: 'stale', reason: 'pid-belongs-to-another-user', ...base, uid: signature.uid };
   }

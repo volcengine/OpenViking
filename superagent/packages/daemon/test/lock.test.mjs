@@ -22,9 +22,10 @@ function workspace() {
 }
 
 // A minimal /proc/<pid> the lock reads the way it reads the real one.
-function fakeProcess(procRoot, pid, { startTicks = 100, cmdline = ['/usr/bin/something'] } = {}) {
+function fakeProcess(procRoot, pid, { startTicks = 100, cmdline = ['/usr/bin/something'], tgid } = {}) {
   const dir = path.join(procRoot, String(pid));
   fs.mkdirSync(dir, { recursive: true });
+  if (tgid !== undefined) fs.writeFileSync(path.join(dir, 'status'), `Name:\tnode\nTgid:\t${tgid}\nPid:\t${pid}\n`);
   const rest = new Array(40).fill('0');
   rest[0] = 'S';
   rest[19] = String(startTicks);
@@ -150,6 +151,51 @@ test('a record from an earlier release whose live pid is not one of ours is stal
   fakeProcess(procRoot, 4242, { startTicks: 100, cmdline: ['/usr/sbin/cron', '-f'] });
   put(lockPath, { pid: 4242, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' });
   assert.equal(inspect(lockPath, { procRoot }).reason, 'pid-runs-another-program');
+});
+
+test('a pid that now names a thread of one of our programs is stale', () => {
+  const { lockPath, procRoot } = workspace();
+  // After a power cut the old number can come back as a thread id: kill(n, 0)
+  // succeeds, `ps -p n` shows nothing, and the cmdline is the whole process's.
+  fakeProcess(procRoot, 4242, { tgid: 4237, startTicks: 100, cmdline: ['node', '/opt/0.5.8/packages/console/src/main.mjs'] });
+  put(lockPath, { pid: 4242, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' });
+  const decision = inspect(lockPath, { procRoot });
+  assert.equal(decision.state, 'stale');
+  assert.equal(decision.reason, 'pid-is-a-thread');
+  assert.equal(decision.tgid, 4237);
+});
+
+test('a real thread id of a running console is reclaimed', { skip: !linux && 'reads the real /proc' }, async () => {
+  const { dir, lockPath } = workspace();
+  const program = path.join(dir, 'packages', 'console', 'src', 'main.mjs');
+  fs.mkdirSync(path.dirname(program), { recursive: true });
+  fs.writeFileSync(program, 'setInterval(() => {}, 1e6);\n');
+  const child = spawn(process.execPath, [program], { stdio: 'ignore' });
+  try {
+    let tid;
+    for (let attempt = 0; attempt < 50 && !tid; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      try { tid = fs.readdirSync(`/proc/${child.pid}/task`).map(Number).find((id) => id !== child.pid); } catch {}
+    }
+    assert.ok(tid, 'node runs more than one thread');
+    process.kill(tid, 0); // what the old check took for "running"
+    put(lockPath, { pid: tid, hostname: os.hostname(), startedAt: '2026-11-01T00:00:00.000Z' });
+    const decision = new InstanceLock(lockPath).acquire();
+    assert.equal(decision.reason, 'pid-is-a-thread');
+    assert.equal(JSON.parse(fs.readFileSync(lockPath, 'utf8')).pid, process.pid);
+  } finally {
+    child.kill();
+  }
+});
+
+test('a record from another hostname is stale unless it is from this very boot', () => {
+  const { lockPath, procRoot } = workspace();
+  fakeProcess(procRoot, process.pid, { startTicks: 9_999, cmdline: [process.argv[1] ?? SELF] });
+  put(lockPath, record({ pid: process.pid, startTicks: 9_999, entry: process.argv[1] ?? SELF, hostname: 'raspberrypi', bootId: 'boot-before' }));
+  assert.equal(inspect(lockPath, { procRoot }).reason, 'written-on-another-host');
+  // Renamed while the writer kept running: the process decides, not the name.
+  put(lockPath, record({ pid: process.pid, startTicks: 9_999, entry: process.argv[1] ?? SELF, hostname: 'raspberrypi' }));
+  assert.equal(inspect(lockPath, { procRoot }).state, 'live');
 });
 
 test('an empty lock being written right now is not stolen', () => {
