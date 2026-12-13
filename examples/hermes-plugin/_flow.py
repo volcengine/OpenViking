@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -44,13 +45,15 @@ def find_node():
         return shutil.which("node")
 
 
-def child_env(provider):
-    """Translate resolved Hermes settings; inherited lib settings never leak in."""
+def child_env(provider, *, self_only_namespace=""):
+    """Translate profile settings and isolate the self-only queue and cursor."""
     cfg, profile_env = provider._profile_config_and_env()
     def setting(key):
         return provider._setting(key, cfg, env=profile_env)
     home = Path(provider._hermes_home)
     state = home / "openviking"
+    if self_only_namespace:
+        state = state / f"self-only-{self_only_namespace}"
     env = {key: value for key, value in os.environ.items() if not key.startswith(("OPENVIKING_", "OV_HOOK_"))}
     values = {
         "CREDENTIAL_SOURCE": "env", "BASE_URL": provider._endpoint, "INTEGRATION_VERSION": _VERSION,
@@ -84,6 +87,12 @@ class Flow:
         provider = self.provider
         if not provider._endpoint or provider._shutting_down:
             return ""
+        namespace = payload.get("self_only_session_namespace")
+        if "self_only_session_namespace" in payload and (
+            not isinstance(namespace, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", namespace)
+        ):
+            logger.warning("Invalid OpenViking self_only_session_namespace. Automatic context is paused.")
+            return ""
         node = find_node()
         problem = bridge_problem() if node else "Node.js is not available"
         if problem:
@@ -99,12 +108,14 @@ class Flow:
             result = subprocess.run(
                 [node, str(BRIDGE_DIR / "run.mjs"), event],
                 input=json.dumps(payload), text=True, capture_output=True,
-                env=child_env(provider), cwd=provider._hermes_home,
+                env=child_env(provider, self_only_namespace=namespace), cwd=provider._hermes_home,
                 timeout=remaining, check=False,
                 # Ctrl-C and service managers signal Hermes's whole process group. Hermes
                 # drains its turn writes on that signal; a child in the group would die first.
                 start_new_session=True,
             )
+            if namespace and "openviking:self-only-policy-conflict" in result.stderr.splitlines():
+                logger.warning("OpenViking paused automatic writes to a session with a different memory policy.")
             return result.stdout.strip() if result.returncode == 0 else ""
         except (OSError, subprocess.TimeoutExpired):
             # subprocess.run kills and waits for the child before returning.

@@ -51,7 +51,7 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert result["payload"] == {"query": "tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
-    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.2"
+    assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.3"
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
     assert env["OPENVIKING_RECALL_TIMEOUT_MS"] == "4000"
@@ -63,6 +63,30 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
         assert Path(env["OPENVIKING_" + key]).is_relative_to(home / "openviking")
     assert not Path(env["OPENVIKING_CONFIG_FILE"]).exists()
     assert not Path(env["OPENVIKING_CLI_CONFIG_FILE"]).exists()
+
+
+def test_self_only_uses_bound_profile_queue_and_pauses_invalid_names(external_provider, monkeypatch, caplog):
+    home, provider, bridge = wired(external_provider)
+    config = home / "config.yaml"
+    config.write_text("memory:\n  openviking:\n    self_only_session_namespace: personal\n", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(bridge, "find_node", lambda: sys.executable)
+
+    def run(*args, **kwargs):
+        calls.append(kwargs)
+        return type("Result", (), {"stdout": "", "stderr": "", "returncode": 0})()
+
+    monkeypatch.setattr(bridge.subprocess, "run", run)
+    provider.sync_turn("tea", "ok")
+    assert json.loads(calls[0]["input"])["self_only_session_namespace"] == "personal"
+    env = calls[0]["env"]
+    assert Path(env["OPENVIKING_PENDING_DIR"]) == home / "openviking" / "self-only-personal" / "pending"
+    assert Path(env["OPENVIKING_HOOK_STATE_DIR"]).parent == home / "openviking" / "self-only-personal"
+
+    config.write_text("memory:\n  openviking:\n    self_only_session_namespace: invalid/name\n", encoding="utf-8")
+    provider.sync_turn("tea", "ok")
+    assert len(calls) == 1
+    assert "Automatic context is paused" in caplog.text
 
 
 @pytest.mark.parametrize("installed", ["no node", None, "2.9.0"])

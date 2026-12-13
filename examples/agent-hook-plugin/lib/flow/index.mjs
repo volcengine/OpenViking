@@ -102,6 +102,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     minTimeoutMs: host.minRequestMs,
     ...(counterpart ? { getActorPeerId: () => peer.peerId } : {}),
   });
+  const fetchJSON = withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs, read.signal);
   const ctx = {
     host,
     event,
@@ -117,7 +118,7 @@ export async function runStage(host, event, payload = {}, { detached = false, cf
     stateKey: child ? `${nativeId}__${child.replace(/[^A-Za-z0-9._-]/g, "-")}` : nativeId,
     sessionId: eventSessionId(host, read, nativeId),
     budgetMs: host.budgets?.[event] || 0,
-    fetchJSON: withRequestBudget(agent.fetchJSON, host.budgets?.[event], writes ? cfg.captureTimeoutMs : cfg.timeoutMs, host.minRequestMs, read.signal),
+    fetchJSON: host.wrapFetch?.(fetchJSON, payload, log) ?? fetchJSON,
     // The peer the actor-peer header already carries, stamped into captured
     // messages because session writes read it from the body only.
     get peerId() { return counterpart ? "" : agent.effectivePeer.peerId; },

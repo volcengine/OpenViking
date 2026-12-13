@@ -41,6 +41,23 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 
 Their `OPENVIKING_<SETTING>` forms override YAML. The four retired keys listed in the README no longer affect behavior. The server also receives the shared idle commit policy; idle extraction requires server-side `memory.session_auto_commit.enabled`.
 
+## Self-only session capture
+
+To save extracted conversation memories only under the OpenViking user, set
+`memory.openviking.self_only_session_namespace` in that Hermes profile's
+`config.yaml`. Choose a stable name such as `personal-desktop`. Use 1 to 32
+lowercase letters, digits, or hyphens, starting with a letter or digit. Use a
+different name for each profile that connects as the same OpenViking user.
+
+The profile starts separate OpenViking sessions and uses a separate local
+capture queue. Start a new Hermes conversation when enabling this setting.
+The namespace and the encoded session ID must fit in 200 characters.
+The plugin keeps the sender on each message. Recall continues to use
+`recall_scope`. The setting applies to automatic session capture and
+extraction. The plugin pauses writes when an existing session has a different
+policy. Earlier capture queues stay on disk and resume if you remove the
+setting. Keep the namespace stable while its queue has pending items.
+
 ## State and isolation
 
 All generated state is under the active `$HERMES_HOME/openviking/`: `hooks/` holds flow state and locks, `pending/` holds offline writes, and `state/` holds shared caches. The child starts in `$HERMES_HOME`, receives only explicitly translated OpenViking variables, and has both shared-library config paths pointed at nonexistent files. Its host reports `cwd: null`, so workspace settings and git-derived peers cannot leak into a chat.
