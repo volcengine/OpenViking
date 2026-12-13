@@ -410,11 +410,14 @@ During questions, Left or Esc returns to the previous step with prior answers as
 
 ```bash
 ovsa start|stop|restart [instance|console]   # Uses installed release; does not fetch source
-ovsa status
+ovsa status                                    # pid, start time, restarts; why an instance is not serving
+ovsa lock [instance] [--break]                 # Whose the instance lock is; --break removes one nothing holds
 ovsa logs [instance]
 ovsa login lark|weixin|email|telegram [instance] # Reauthorize after expiry or password changes
 ovsa pi                                        # Open bundled Pi, e.g. /login
 ```
+
+`ovsa status` names each process with its pid, start time, restart count and last exit code, and for a ready instance its model and connector states. An instance that is not serving (including pm2's `waiting restart` between two failed starts) adds what explains it: whose `daemon.lock` is (for example that the pid in it is gone, is now a thread of another process, or that the lock is from an earlier boot), the last start failure the daemon recorded in `<dataDir>/daemon.last-start.json`, and the log to read. For the console it says when `updater.sock` is missing, or answered by another process than the one pm2 runs. `ovsa lock` shows whose the lock is on its own; with `--break` it removes a lock no running process holds and leaves a held one alone. A daemon removes a stale lock by itself when it starts.
 
 `ovsa login` reauthorizes already connected channels. Feishu first checks scopes, message/comment events, and callbacks, then offers an owner/admin QR scan to repair missing items (`s` skips). If a version is under review, it warns that scanning withdraws it and defaults to skipping. User authorization follows. WeChat rescans; Telegram rebinds token + Start; Slack verifies tokens + passphrase; QQ verifies credentials + direct-chat code; OneBot verifies the WebSocket address/token + private-chat code; email selects an account and replaces its password. A sole instance need not be named; otherwise choose among instances using the channel. Adding a channel or changing a Feishu app uses setup instead. A newly connected Feishu bot introduces itself; WeChat requires an incoming message after every scan before proactive delivery. Bare `ovsa` lists instances and channels.
 
