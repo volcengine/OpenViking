@@ -124,7 +124,7 @@ The API name and range of every setting are in the [Configuration reference](13-
 X-OpenViking-Context: {"recall":false,"max_tokens":800,"context_types":["memory"]}
 ```
 
-- **What it can change.** Every setting except `name`, `client_overrides`, `seal_secrets` and `enroll_tool_secrets`. Fields the header leaves out keep the profile's values. Tool access only narrows: `disabled_tools` in the header adds to the tools the profile unchecks, and `gateway_tools` can turn OpenViking tools off but not back on, so `{"disabled_tools":[]}` or `{"gateway_tools":true}` offers nothing the profile withholds.
+- **What it can change.** Every setting except `name`, `client_overrides`, `seal_secrets` and `enroll_tool_secrets`. Fields the header leaves out keep the profile's values. Tool access only narrows: `disabled_tools` in the header adds to the tools the profile unchecks, and `gateway_tools` can turn OpenViking tools off but not back on, and `tools_read_only` can turn read-only tools on but not off, so `{"disabled_tools":[]}`, `{"gateway_tools":true}` or `{"tools_read_only":false}` offers nothing the profile withholds.
 - **When it applies.** As with a saved profile change, a conversation keeps the settings it started with: only the header on a conversation's first request shapes it. Later headers are still checked, so an invalid one, or any header once the switch is off, still fails.
 - **Errors.** With the switch off, any request that carries the header gets 403 `context_override_not_allowed` instead of being served with the saved settings. With it on, the request gets 400 `context_override_invalid` when the header:
   - is not a JSON object;

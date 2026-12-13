@@ -38,6 +38,8 @@ Operators can set `default_upstreams` in the gateway configuration for clients t
 - Keep the object keys, such as `ark-chat`, stable: each key is the upstream ID frozen into conversations and used to route later turns.
 - For managed credentials, write `"api_key": "$ARK_API_KEY"` and inject `ARK_API_KEY` from a Secret through `extraEnv` in Helm deployments. The gateway expands environment references when loading the file; keep plaintext API keys out of ConfigMaps.
 
+Under `upstream_egress: public`, model endpoints must use HTTPS. If a trusted provider uses private DNS, the operator can add its exact hostname to `upstream_egress_exempt_hosts`. For example, `["ark.cn-beijing.volces.com"]` lets the gateway reach Ark at its private address while validating its TLS certificate. This setting applies across the deployment. See [Upstream addresses](11-security-and-data.md#upstream-egress).
+
 ## Add an upstream {#add-an-upstream}
 
 1. On the **Upstreams** tab, choose **Add upstream**. The **New upstream** editor opens with four sections: **Endpoint**, **Credentials**, **Models** and **Routing**.
@@ -195,6 +197,8 @@ With write access, drag a row by its handle, focus the handle and press the up o
 
 An enabled upstream with an empty model list accepts any model name. If another enabled upstream with the same protocol appears below it, Studio warns that it may take requests intended for upstreams below. This warning considers the whole account, so an individual key's selected upstreams may differ.
 
+An upstream with `accept_unlisted: true` (API only) also serves models its model list does not name, but only when no enabled upstream bound to the key lists the requested model or accepts any model. With an empty model list and `accept_unlisted: true`, an upstream is a pure fallback: it never outranks an upstream that lists the model. The gateway then picks among the upstreams that accept unlisted models, in the same order, and [failover](#failover) stays among them.
+
 Other endpoints, such as embeddings, pass through without memory to the first enabled upstream bound to the key that appends endpoint paths and serves the requested model, across all protocols. The model list itself is handled by the gateway.
 
 The API still represents order with `priority`: higher values come first, with ties broken by upstream ID in ascending Unicode code point order. Studio sets these values when you move rows; there is no numeric priority field in the editor. New upstreams default to `0`, below upstreams already reordered in Studio. See [When changes take effect](06-manage-in-studio.md#when-changes-take-effect).
@@ -222,10 +226,11 @@ With the switch on, the gateway can send the original client request to another 
 | Cannot connect, or the connection drops before the response arrives | Yes: `upstream_unreachable` or `upstream_disconnected` |
 | HTTP 402, 429 or 5xx | Yes: includes insufficient balance, exhausted quota, rate limits and provider errors |
 | HTTP 403 | Only with error code `AccountOverdueError`, `OperationDenied.ServiceOverdue` or `InvalidSubscription` |
+| HTTP 404 | Only for a model no upstream lists, served by upstreams that [accept unlisted models](#routing): the upstream does not have the model, and another one may |
 | Timeout (`upstream_timeout`) | Never: the upstream may still be generating |
 | Other errors, including other 4xx responses | No |
 
-The gateway decides before relaying any response, from the HTTP status (plus the error code in a 403 body) or a connection failure. Once it relays a response, it never switches upstreams. A dropped connection may already have reached the original upstream, so both attempts can consume provider quota.
+The gateway decides before relaying any response, from the HTTP status (plus the error code in a 403 body, and for a 404 whether the model is unlisted) or a connection failure. Once it relays a response, it never switches upstreams. A dropped connection may already have reached the original upstream, so both attempts can consume provider quota.
 
 Targets must be enabled, match the API and model, be available to the client's key, and hold their own stored API key. **Each client sends its own key** upstreams and blocked Coding Plan upstreams cannot be targets. The gateway never sends the client's passthrough key to another upstream. Any `X-OpenViking-Upstream-URL` restriction still applies. Only Messages, Chat Completions and Responses requests fail over. Other endpoints, such as embeddings or file uploads, are forwarded once.
 

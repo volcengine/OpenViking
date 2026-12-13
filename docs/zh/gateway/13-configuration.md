@@ -50,14 +50,16 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `request_log_backup_count` | 两者 | `168` | 0 及以上 | `file` 输出保留的旧文件数；`0` 表示全部保留 |
 | `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
-| `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
+| `trusted_host_headers` | 两者 | `false` | `true`, `false` | 把网关前置服务发来的 `X-OpenViking-Resource-Id` 和 `X-OpenViking-Request-Source` 记为 `resource_id` 和 `request_source`，并采纳 `X-OpenViking-Probe`；资源 ID 还用来区分 OpenViking 熔断、工具列表和封存密钥的缓存；见[宿主集成约定](../guides/22-gateway-operations.md#host-integration-contract)。只有客户端无法直接访问网关时才打开，见[来自宿主的请求头](11-security-and-data.md#headers-from-a-host) |
 | `log_retention_days` | 两者 | `30` | 1 及以上 | 存储中的请求日志保留天数；stdout 和文件的保留期限由日志采集系统管理 |
 | `max_body_bytes` | 两者 | `268435456`（256 MiB） | 1,024 及以上 | 请求和上传的大小上限，单位为字节 |
 | `upstream_timeout_seconds` | 两者 | `600` | 大于 0 | 网关等待服务商的秒数：等回复开始（建立连接、发送请求、收到响应头），以及之后等回复的每一部分。持续有数据的回复不会被切断，无论持续多久。等待超时时，客户端收到 504 `upstream_timeout`；已经开始的流以一条错误事件结束 |
+| `upstream_egress` | 两者 | `any` | `any`、`public` | `public` 要求使用 HTTPS。保存上游和加载默认上游时检查 IP 字面量，建立连接时检查 URL 和 DNS 解析结果。被拦截的模型请求返回 403 `upstream_address_blocked`。见[上游地址](11-security-and-data.md#upstream-egress) |
+| `upstream_egress_exempt_hosts` | 两者 | `[]` | ASCII DNS 主机名数组，逐项精确匹配 | 在 `public` 模式下，这些主机名可以解析到非公网地址。匹配时忽略大小写和末尾的一个点，仅对列出的主机生效。IP 字面量、通配符、URL 和端口均无效。列出的主机名在所有端口上豁免，DNS 解析出的任何地址（包括回环和链路本地地址）都放行，因此只列出 DNS 由你控制的主机名。仍须使用 HTTPS 并校验证书。 |
 | `prepare_timeout_seconds` | 两者 | `0` | 0 及以上 | 网关为请求补充记忆（查找会话、召回、画像、工具）最多花费的秒数，超过后不带记忆转发请求，并标记 `prepare_timeout`。压缩摘要请求的时间不计入。`0` 表示不限制 |
 | `summary_timeout_seconds` | 两者 | `0` | 0 及以上 | 一次压缩摘要请求的总秒数，见[摘要怎么生成](05-long-conversations.md#how-the-summary-is-written)。`0` 表示使用 `upstream_timeout_seconds` |
 | `openviking_budget_seconds` | 两者 | `0` | 0 及以上 | 每个请求一个从到达时开始计算的截止时间，覆盖密钥检查、召回、用户画像和工具列表；见[OpenViking 异常](12-troubleshooting.md#openviking-is-degraded)。`0` 表示各调用沿用自己的超时 |
-| `openviking_breaker_failures` | 两者 | `0` | 0 及以上 | 某个账号的 OpenViking 调用连续这么多次没有应答后，它的请求在 `openviking_breaker_seconds` 内跳过 OpenViking，之后由一次试探调用决定是否恢复。`0` 表示关闭 |
+| `openviking_breaker_failures` | 两者 | `0` | 0 及以上 | 某个账号（带可信 `X-OpenViking-Resource-Id` 时为某个资源）的 OpenViking 调用连续这么多次没有应答后，它的请求在 `openviking_breaker_seconds` 内跳过 OpenViking，之后由一次试探调用决定是否恢复。`0` 表示关闭 |
 | `openviking_breaker_seconds` | 两者 | `30` | 大于 0 | 一个账号的 OpenViking 调用被跳过多久后进行试探调用 |
 | `health_interval_seconds` | 两者 | `60` | 1 及以上 | 检查 OpenViking 状态的间隔秒数 |
 | `openviking_auto_commit` | 两者 | `false` | `true`、`false` | 保存的对话不由网关提交，改由 OpenViking 的会话自动提交按上下文配置的[保存对话](#profile-saving)设置提交。空闲提交需要 OpenViking Server 开启 `memory.session_auto_commit.enabled`；`false` 时由网关提交，任何 Server 都适用。开启时，直接使用的 OpenViking 密钥的记录里不存密钥。见[保存对话](08-context-profiles.md#save-conversations) |
@@ -135,6 +137,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 - 文件中的值也可以写成 `"$VAR"`，从环境变量中取值。
 - `encryption` 块只能写在文件里。
 - `client_rules`、`storage`、`default_upstreams` 和 `default_profile` 用 JSON 传整段配置，例如 `OPENVIKING_GATEWAY_CLIENT_RULES='{"auxiliary_patterns":{"add":["You are the Acme title writer"]}}'` 或 `OPENVIKING_GATEWAY_DEFAULT_PROFILE='{"max_tokens":2400}'`。
+- 环境变量 `OPENVIKING_GATEWAY_UPSTREAM_EGRESS_EXEMPT_HOSTS` 接受 JSON 数组，例如 `["ark.cn-beijing.volces.com"]`。
 - 容器通常不需要配置文件，用环境变量设置需要的字段即可。
 
 ## 校验 {#validation}
@@ -252,6 +255,7 @@ OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 | --- | --- | --- | --- | --- |
 | OpenViking 工具 | `gateway_tools` | `true` | | 为 Chat Completions、完整历史的 Responses 和 Anthropic Messages 提供 OpenViking 工具。 |
 | 工具（未勾选的项） | `disabled_tools` | `[]`（不排除） | OpenViking 工具原名，不带 `openviking_` | 新对话不提供这些工具，其余可用工具都提供，包括以后新增的。 |
+| —（仅 API） | `tools_read_only` | `false` | | 只提供 OpenViking 标为只读的工具（`readOnlyHint` 为真且不带 `destructiveHint`）。 |
 | 显示工具调用 | `show_tool_calls` | `true` | | 每次 OpenViking 工具调用都在回复里加一行提示。 |
 | 每次请求的工具轮数 | `tool_max_rounds` | `null`（不限） | 1 及以上 | 工具调用达到这个轮数后，拒绝继续调用 OpenViking 工具。 |
 | 单次调用超时 | `tool_timeout_seconds` | `30`（秒） | 大于 0，最多 120 | 超时的调用向模型返回错误。 |
@@ -291,6 +295,7 @@ API 请求省略 `disabled_tools` 时使用空列表，`gateway_tools` 开启时
 | Studio 名称 | API 名称 | 默认值 | 可选值 | 含义 |
 | --- | --- | --- | --- | --- |
 | 模型 | `models` | `[]` | 模型名 | 提供的模型名；留空表示接受任何名称。 |
+| —（仅 API） | `accept_unlisted` | `false` | | 没有上游列出所请求的模型时，也接受列表里没有的模型；见[路由](07-upstreams.md#routing)。 |
 | 模型别名 | `aliases` | `{}` | 客户端使用的名称 → 发给上游的模型 | |
 | 上下文窗口 | `context_windows` | `{}` | 模型 → token 数，每项至少 1,024 | 各模型的上下文窗口，见[设置模型的上下文窗口](05-long-conversations.md#context-window)。 |
 

@@ -33,7 +33,7 @@ from .management import (
 )
 from .observe import VIKING_DETAILS, GatewayError, RequestRecord, degrade
 from .protocols import configure_rules
-from .proxy import ProxyRequest, filtered_headers, resolve_binding
+from .proxy import ProxyRequest, filtered_headers, resolve_binding, upstream_session
 from .sealing import Sealer
 from .sinks import FileSink, Stats, snapshot_loop
 from .storage import (
@@ -158,12 +158,15 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         try:
             await store.initialize()
             await management.initialize()
-            async with aiohttp.ClientSession(
-                auto_decompress=False,
-                trust_env=False,
-                connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
-            ) as http:
-                app.state.http = http
+            async with (
+                aiohttp.ClientSession(
+                    auto_decompress=False,
+                    trust_env=False,
+                    connector=aiohttp.TCPConnector(limit=1024, limit_per_host=512),
+                ) as http,
+                upstream_session(config, http) as upstream_http,
+            ):
+                app.state.http, app.state.upstream_http = http, upstream_http
                 app.state.viking = VikingClient(
                     http,
                     openviking_url,
@@ -270,6 +273,8 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
                 "Claude subscription OAuth credentials are not supported",
             )
         call = CALL.get()
+        if call:
+            call.resource = record.metrics.get("resource_id", "")
         if call and config.openviking_budget_seconds:
             # The budget covers the first confirmation of a key as well.
             call.deadline = record.started + config.openviking_budget_seconds
@@ -288,8 +293,10 @@ def create_app(config: GatewayConfig, *, openviking_url: str, vlm_source=None, e
         if not credential:
             raise invalid
         if call:
-            # From here on, this account's circuit applies.
-            call.circuit = credential.get("openviking_account", credential["account"])
+            # From here on, this resource's or account's circuit applies.
+            call.circuit = call.resource or credential.get(
+                "openviking_account", credential["account"]
+            )
         if reason := app.state.viking.unavailable_reason:
             # Like recall, skip the check while OV is down instead of waiting for its timeout.
             record.metrics["revocation_reason"] = reason
