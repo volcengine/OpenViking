@@ -56,7 +56,7 @@ class BackupRequest(BaseModel):
     include_vectors: Optional[bool] = False
     wait: bool = True
     max_part_size: Optional[int] = None
-    type: Literal["data", "account", "full"] = "data"
+    type: Literal["data", "full"] = "data"
 
 
 class ImportRequest(BaseModel):
@@ -88,7 +88,8 @@ class RestoreRequest(BaseModel):
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
-    type: Optional[Literal["data", "account", "full"]] = None
+    # The internal service can infer the package type; public restore always selects one.
+    type: Literal["data", "full"] = "data"
 
 
 def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
@@ -199,8 +200,6 @@ async def backup_ovpack(
         if body is not None and "include_vectors" in body.model_fields_set
         else None
     )
-    if backup_type == "account" and include_vectors:
-        raise InvalidArgumentError("include_vectors is not valid for type account")
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
@@ -318,7 +317,6 @@ async def restore_ovpack(
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
-    # Keep explicit null options non-None so inferred account packages reject them too.
     options = {
         name: normalize(getattr(body, name))
         for name, normalize in (
@@ -327,17 +325,11 @@ async def restore_ovpack(
         )
         if name in body.model_fields_set
     }
-    if body.type is not None:
-        normalize_backup_type(body.type)
-    if body.type == "account" and options:
-        raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(sorted(options))
-        )
+    normalize_backup_type(body.type)
     if not body.wait:
         args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
         args.update(options)
-        if body.type is not None:
-            args["backup_type"] = body.type
+        args["backup_type"] = body.type
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 

@@ -20,7 +20,7 @@ import (
 
 func validatePackType(packType string) error {
 	switch packType {
-	case "", "data", "account":
+	case "", "data":
 		return nil
 	case "full":
 		return fmt.Errorf("openviking: OVPack type full is not implemented")
@@ -56,12 +56,6 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 	if opts != nil {
 		if err := validatePackType(opts.Type); err != nil {
 			return "", err
-		}
-		if opts.Type == "account" && opts.IncludeVectors {
-			return "", fmt.Errorf("openviking: include_vectors is not valid for type account")
-		}
-		if opts.Type != "data" {
-			setString(payload, "type", opts.Type)
 		}
 		if opts.IncludeVectors || opts.IncludeVectorsSet {
 			payload["include_vectors"] = opts.IncludeVectors
@@ -441,9 +435,6 @@ func (c *Client) RestoreOVPack(ctx context.Context, filePath string, opts *Impor
 	if opts != nil {
 		if err := validatePackType(opts.Type); err != nil {
 			return "", err
-		}
-		if opts.Type == "account" && (opts.OnConflict != "" || opts.VectorMode != "") {
-			return "", fmt.Errorf("openviking: on_conflict and vector_mode are not valid for type account")
 		}
 	}
 	payload := map[string]any{}

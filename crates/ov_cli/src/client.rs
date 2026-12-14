@@ -58,7 +58,7 @@ fn pattern_search_scope(uris: &[String]) -> Value {
 
 fn validate_pack_type(pack_type: Option<&str>) -> Result<()> {
     match pack_type {
-        None | Some("data" | "account") => Ok(()),
+        None | Some("data") => Ok(()),
         Some("full") => Err(Error::Client("OVPack type full is not implemented".into())),
         Some(value) => Err(Error::Client(format!("Invalid OVPack type: {value}"))),
     }
@@ -2114,11 +2114,6 @@ impl HttpClient {
         show_progress: bool,
     ) -> Result<Value> {
         validate_pack_type(Some(backup_type))?;
-        if backup_type == "account" && include_vectors == Some(true) {
-            return Err(Error::Client(
-                "--include-vectors is not valid for --type account".into(),
-            ));
-        }
         let mut body = serde_json::json!({});
         if backup_type != "data" {
             body["type"] = json!(backup_type);
@@ -2247,11 +2242,6 @@ impl HttpClient {
         show_progress: bool,
     ) -> Result<serde_json::Value> {
         validate_pack_type(backup_type)?;
-        if backup_type == Some("account") && (on_conflict.is_some() || vector_mode.is_some()) {
-            return Err(Error::Client(
-                "--on-conflict and --vector-mode are not valid for --type account".into(),
-            ));
-        }
         let mut body = serde_json::json!({});
         if let Some(backup_type) = backup_type {
             body["type"] = json!(backup_type);
@@ -3359,22 +3349,17 @@ mod tests {
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
-        for (domain, vectors) in [("account", Some(true)), ("full", None), ("unknown", None)] {
+        for domain in ["account", "full", "unknown"] {
             assert!(matches!(
                 client
-                    .backup_ovpack(Some("missing/output.ovpack"), vectors, domain, None, false)
+                    .backup_ovpack(Some("missing/output.ovpack"), None, domain, None, false)
                     .await,
                 Err(crate::error::Error::Client(_))
             ));
         }
-        for (domain, conflict, vectors) in [
-            ("account", Some("fail"), None),
-            ("account", None, Some("auto")),
-            ("full", None, None),
-            ("unknown", None, None),
-        ] {
+        for domain in ["account", "full", "unknown"] {
             assert!(matches!(
-                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, true, false).await,
+                client.restore_ovpack("missing.ovpack", Some(domain), None, None, true, false).await,
                 Err(crate::error::Error::Client(message)) if message.contains("type")
             ));
         }
@@ -3421,7 +3406,7 @@ mod tests {
             .backup_ovpack(
                 Some(single_path.to_str().unwrap()),
                 Some(false),
-                "account",
+                "data",
                 None,
                 false,
             )

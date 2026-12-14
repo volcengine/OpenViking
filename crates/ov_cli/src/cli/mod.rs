@@ -1172,8 +1172,8 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
         include_vectors: Option<bool>,
-        /// Business domains to back up (full is reserved and not implemented)
-        #[arg(long = "type", default_value = "data", value_parser = ["data", "account", "full"])]
+        /// Backup type (default: data; full is reserved and not implemented)
+        #[arg(long = "type", default_value = "data", value_parser = ["data", "full"])]
         backup_type: String,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
@@ -1237,8 +1237,8 @@ pub(crate) enum Commands {
         /// Input backup .ovpack file, bundle directory, or manifest.json path
         #[arg(value_name = "path")]
         file_path: String,
-        /// Business domains to restore (default: infer from package; full is not implemented)
-        #[arg(long = "type", value_parser = ["data", "account", "full"])]
+        /// Restore type (default: data; full is reserved and not implemented)
+        #[arg(long = "type", value_parser = ["data", "full"])]
         backup_type: Option<String>,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(

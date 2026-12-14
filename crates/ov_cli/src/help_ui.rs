@@ -879,17 +879,11 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Back up data or account metadata in a restore-only .ovpack.",
-        examples: &[
-            HelpItem {
-                label: "ov backup ./openviking-backup.ovpack --include-vectors",
-                description: "Create a backup with vectors when compatible.",
-            },
-            HelpItem {
-                label: "ov backup ./account.ovpack --type account",
-                description: "Back up users, groups, memberships, and frozen settings without API keys.",
-            },
-        ],
+        purpose: "Back up data in a restore-only .ovpack.",
+        examples: &[HelpItem {
+            label: "ov backup ./openviking-backup.ovpack --include-vectors",
+            description: "Create a backup with vectors when compatible.",
+        }],
         next_steps: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack",
             description: "Restore this backup later.",

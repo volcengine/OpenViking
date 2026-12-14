@@ -721,18 +721,22 @@ fn cli_import_rejects_removed_force_flag() {
         }
         _ => panic!("expected backup command"),
     }
-    let account = Cli::try_parse_from([
+    let backup = Cli::try_parse_from([
         "ov",
         "backup",
         "./out",
         "--type",
-        "account",
+        "data",
         "--include-vectors=false",
     ])
     .unwrap();
     assert!(
-        matches!(account.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "account")
+        matches!(backup.command, Commands::Backup { backup_type, include_vectors: Some(false), .. } if backup_type == "data")
     );
+    for command in ["backup", "restore"] {
+        assert!(Cli::try_parse_from(["ov", command, "./out", "--type", "account"]).is_err());
+        assert!(Cli::try_parse_from(["ov", command, "./out", "--type", "full"]).is_ok());
+    }
     let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
     assert!(matches!(
         restore.command,

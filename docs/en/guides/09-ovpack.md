@@ -157,7 +157,9 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 ### Full Backup and Restore
 
-Do not use `export viking://` for full migration. Use a backup package:
+To migrate account data, use a backup package. Both `ov backup` and `ov restore`
+default to `--type data`. The `full` type is reserved and currently returns a
+not-implemented error.
 
 ```bash
 ov backup ./backups/openviking.ovpack

@@ -1271,14 +1271,11 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if matches, err := filepath.Glob(filepath.Join(directory, ".docs.ovpack-*.tmp")); err != nil || len(matches) != 0 {
 		t.Fatalf("temporary files = %v, err = %v", matches, err)
 	}
-	for _, opts := range []*PackOptions{{Type: "data"}, {Type: "account"}, {Type: "account", IncludeVectorsSet: true}} {
+	for _, opts := range []*PackOptions{{}, {Type: "data"}, {Type: "data", IncludeVectorsSet: true}} {
 		if _, err := client.BackupOVPack(context.Background(), outPath, opts); err != nil {
 			t.Fatal(err)
 		}
 		want := map[string]any{}
-		if opts.Type == "account" {
-			want["type"] = "account"
-		}
 		if opts.IncludeVectorsSet {
 			want["include_vectors"] = false
 		}
@@ -1292,10 +1289,10 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if _, err := client.ImportOVPack(context.Background(), "missing.ovpack", "resources", &ImportPackOptions{Type: "data"}); err == nil || !strings.Contains(err.Error(), "not import") {
 		t.Fatalf("import type error = %v", err)
 	}
-	if _, err := client.BackupOVPack(context.Background(), outPath, &PackOptions{Type: "account", IncludeVectors: true}); err == nil || !strings.Contains(err.Error(), "type account") {
+	if _, err := client.BackupOVPack(context.Background(), outPath, &PackOptions{Type: "account"}); err == nil || !strings.Contains(err.Error(), "invalid OVPack type") {
 		t.Fatalf("backup type error = %v", err)
 	}
-	if _, err := client.RestoreOVPack(context.Background(), "missing.ovpack", &ImportPackOptions{Type: "account", OnConflict: "fail"}); err == nil || !strings.Contains(err.Error(), "type account") {
+	if _, err := client.RestoreOVPack(context.Background(), "missing.ovpack", &ImportPackOptions{Type: "account"}); err == nil || !strings.Contains(err.Error(), "invalid OVPack type") {
 		t.Fatalf("restore type error = %v", err)
 	}
 
@@ -1322,7 +1319,7 @@ func TestExportOVPackWritesFile(t *testing.T) {
 	if importBody["manifest_temp_file_id"] != "shared_1" {
 		t.Fatalf("importBody = %#v", importBody)
 	}
-	for _, domain := range []string{"", "data", "account"} {
+	for _, domain := range []string{"", "data"} {
 		if _, err := client.RestoreOVPack(context.Background(), outPath, &ImportPackOptions{Type: domain}); err != nil {
 			t.Fatal(err)
 		}

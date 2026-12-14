@@ -140,7 +140,8 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 ### 全量备份和恢复
 
-全量迁移不要用 `export viking://`；使用专门的备份包：
+迁移账号数据时使用备份包。`ov backup` 和 `ov restore` 默认使用 `--type data`；
+`full` 为预留类型，调用会报未实现。
 
 ```bash
 ov backup ./backups/openviking.ovpack

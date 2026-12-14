@@ -913,12 +913,6 @@ describe("OpenVikingClient", () => {
       for (const [options, vectors, expected] of [
         [{}, undefined, {}],
         [{ type: "data" }, false, { include_vectors: false }],
-        [{ type: "account" }, undefined, { type: "account" }],
-        [
-          { type: "account" },
-          false,
-          { type: "account", include_vectors: false },
-        ],
       ] as const) {
         fetcher.mockResolvedValueOnce(new Response("backup"));
         await client.backupOVPack(output, vectors, options);
@@ -1194,15 +1188,16 @@ describe("OpenVikingClient", () => {
         client.importOVPack("missing.ovpack", "resources", { type: "data" }),
       ).rejects.toThrow("not import");
       await expect(
-        client.backupOVPack(directory, true, { type: "account" }),
+        // @ts-expect-error Account type is not public; JS callers still get validation.
+        client.backupOVPack(directory, undefined, { type: "account" }),
       ).rejects.toThrow("type account");
       await expect(
         client.backupOVPack(directory, undefined, { type: "full" }),
       ).rejects.toThrow("full is not implemented");
       await expect(
         client.restoreOVPack("missing.ovpack", {
+          // @ts-expect-error Account type is not public; JS callers still get validation.
           type: "account",
-          onConflict: "fail",
         }),
       ).rejects.toThrow("type account");
       expect(fetcher).not.toHaveBeenCalled();

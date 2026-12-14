@@ -579,7 +579,8 @@ type ListTasksOptions struct {
 
 // PackOptions controls ovpack export/backup.
 type PackOptions struct {
-	// Type selects data or account for backup only; export rejects a nonempty Type.
+	// Type selects the backup type. Empty defaults to data; full is reserved and unimplemented.
+	// Export rejects a nonempty Type.
 	// full is reserved and rejected locally.
 	Type           string
 	IncludeVectors bool
@@ -590,7 +591,8 @@ type PackOptions struct {
 
 // ImportPackOptions controls ovpack import/restore.
 type ImportPackOptions struct {
-	// Type selects data or account for restore only; import rejects a nonempty Type.
+	// Type selects the restore type. Empty defaults to data; full is reserved and unimplemented.
+	// Import rejects a nonempty Type.
 	// full is reserved and rejected locally.
 	Type       string
 	OnConflict string

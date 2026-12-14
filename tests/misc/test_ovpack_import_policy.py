@@ -967,24 +967,24 @@ async def test_backup_restore_contract(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
             for wait in (True, False):
-                for value in ("omitted", False, None, True):
-                    body = {"type": "account", "wait": wait}
-                    if value != "omitted":
-                        body["include_vectors"] = value
-                    response = await client.post("/api/v1/pack/backup", json=body)
-                    assert response.status_code == (400 if value is True else 200), response.text
-                for name in ("on_conflict", "vector_mode"):
-                    body = {"type": "account", "temp_file_id": "upload", "wait": wait}
-                    body[name] = None
-                    assert (await client.post("/api/v1/pack/restore", json=body)).status_code == 400
+                for requested, status, code in (
+                    ("account", 400, "INVALID_ARGUMENT"),
+                    ("full", 501, "UNIMPLEMENTED"),
+                ):
+                    for operation, inputs in (
+                        ("backup", {}),
+                        ("restore", {"temp_file_id": "upload"}),
+                    ):
+                        body = dict(type=requested, wait=wait, **inputs)
+                        response = await client.post(f"/api/v1/pack/{operation}", json=body)
+                        assert response.status_code == status, response.text
+                        assert response.json()["error"]["code"] == code
             store.resolve_for_consume.assert_not_awaited()
+            submit.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
             for bundle in (False, True):
-                sources = (
-                    ("account", acct_bundle if bundle else acct_file, bman),
-                    ("data", bundle_dir if bundle else temp_ovpack_path, bundle_manifest),
-                )
-                for source_type, path, manifest in sources:
+                for type_fields in ({}, {"type": "data"}):
+                    path = acct_bundle if bundle else acct_file
                     before = await mgr.export_account_state("acct")
                     store.resolve_for_consume.side_effect = (
                         lambda upload, ctx, path=path, bundle=bundle: SimpleNamespace(
@@ -995,11 +995,10 @@ async def test_backup_restore_contract(
                     if bundle:
                         inputs = {
                             "manifest_temp_file_id": "manifest.json",
-                            "part_temp_file_ids": [p["filename"] for p in manifest["parts"]],
+                            "part_temp_file_ids": [p["filename"] for p in bman["parts"]],
                         }
-                    requested = "data" if source_type == "account" else "account"
                     for wait in (True, False):
-                        body = dict(type=requested, wait=wait, **inputs)
+                        body = dict(wait=wait, **type_fields, **inputs)
                         response = await client.post("/api/v1/pack/restore", json=body)
                         assert response.status_code == (400 if wait else 200)
                         if wait:
@@ -1015,7 +1014,7 @@ async def test_backup_restore_contract(
                             handler = PackTasks(acct_pack)
                             handler.upload_store = store
                             args = submit.await_args.args[1]
-                            assert args["backup_type"] == requested
+                            assert args["backup_type"] == "data"
                             payload = {
                                 "operation": "restore",
                                 "args": args,
@@ -1034,35 +1033,11 @@ async def test_backup_restore_contract(
                             assert "target_may_be_partial" not in result
                         assert result["code"] == "INVALID_ARGUMENT"
                         assert result["details"] == {
-                            "requested_type": requested,
-                            "manifest_type": source_type,
+                            "requested_type": "data",
+                            "manifest_type": "account",
                         }
                         assert await mgr.export_account_state("acct") == before
             assert cleanup.await_count == store.resolve_for_consume.await_count == 8
-            store.resolve_for_consume.side_effect = None
-            store.resolve_for_consume.return_value = SimpleNamespace(
-                local_path=str(acct_file), cleanup=cleanup
-            )
-            for name in ("type", "on_conflict", "vector_mode", "omitted"):
-                body = {"temp_file_id": "upload"}
-                if name != "omitted":
-                    body[name] = "account" if name == "type" else None
-                response = await client.post("/api/v1/pack/restore", json=body)
-                assert response.status_code == (
-                    400 if name in {"on_conflict", "vector_mode"} else 200
-                )
-            app.dependency_overrides.clear()
-            before = await mgr.export_account_state("acct")
-            headers = {
-                "X-API-Key": "root-secret",
-                "X-OpenViking-Account": "acct",
-                "X-OpenViking-User": "reader",
-                "X-OpenViking-Role": "admin",
-            }
-            body = {"temp_file_id": "upload", "type": "account"}
-            response = await client.post("/api/v1/pack/restore", json=body, headers=headers)
-            assert response.status_code == 200, response.text
-            assert await mgr.export_account_state("acct") == before
         entered, release = threading.Event(), threading.Event()
 
         def hold(sources, read=operations.read_archive_account, **kwargs):
