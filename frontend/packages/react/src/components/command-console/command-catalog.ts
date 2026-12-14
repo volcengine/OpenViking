@@ -40,6 +40,8 @@ export interface CommandConsoleCommandDefinition {
   inputText?: string;
   /** Additional complete input prefixes, independent of the text inserted on selection. */
   inputAliases?: readonly string[];
+  /** Keep an ambiguous prefix on Space and in examples containing arguments. */
+  preserveInputPrefix?: (prefix: string) => boolean;
   aliases?: readonly string[];
   group?: string;
   /** 保留输入识别，从候选列表隐藏。Keeps input matching while hiding suggestions. */

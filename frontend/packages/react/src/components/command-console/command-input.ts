@@ -65,6 +65,8 @@ export function formatCommandConsoleCommandInput(
   commands: readonly CommandConsoleCommandDefinition[],
 ): string {
   const match = matchCommandConsoleCommandInput(value, commands);
+  if (match?.rest.trim() && match.command.preserveInputPrefix?.(match.prefix))
+    return value;
   return match
     ? `${match.leadingWhitespace}${getCommandConsoleCommandInputText(match.command)}${match.rest}`
     : value;

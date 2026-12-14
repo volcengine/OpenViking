@@ -177,32 +177,7 @@ export function preserveSharedPrefixes(
     }
   }
   if (!prefixes.size) return commands;
-  const shared = (label: string) => prefixes.has(commandKey(label));
-  return commands.flatMap((command) => {
-    const aliases = command.aliases ?? [];
-    const separate = shared(command.name) ? aliases : aliases.filter(shared);
-    if (!separate.length) return [command];
-    const input = command.inputText?.trim().replace(/^ov[ \t]+/i, '');
-    return [
-      {
-        ...command,
-        inputText:
-          input && (shared(input) || shared(command.name))
-            ? `ov ${command.name}`
-            : command.inputText,
-        aliases: aliases.filter((label) => !separate.includes(label)),
-        inputAliases: command.inputAliases?.filter(
-          (label) => !separate.includes(label.replace(/^ov /i, '')),
-        ),
-      },
-      ...separate.map((alias) => ({
-        ...command,
-        name: alias,
-        inputText: `ov ${alias}`,
-        aliases: [],
-        inputAliases: [],
-        hiddenFromSuggestions: true,
-      })),
-    ];
-  });
+  const preserveInputPrefix = (prefix: string) =>
+    prefixes.has(commandKey(prefix).replace(/^(?:ov |\/)/, ''));
+  return commands.map((command) => ({ ...command, preserveInputPrefix }));
 }

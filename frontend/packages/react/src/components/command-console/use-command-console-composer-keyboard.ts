@@ -113,10 +113,13 @@ export function useCommandConsoleComposerKeyboard({
           );
           return;
         }
-        const spaceCommand =
+        const spaceMatch =
           event.key === ' ' && atEnd
-            ? matchCommandConsoleCommandInput(value, options)?.command
+            ? matchCommandConsoleCommandInput(value, options)
             : undefined;
+        if (spaceMatch?.command.preserveInputPrefix?.(spaceMatch.prefix))
+          return;
+        const spaceCommand = spaceMatch?.command;
         if (
           event.key === 'Tab' ||
           (event.key === 'Enter' && !event.shiftKey) ||

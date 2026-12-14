@@ -42,10 +42,10 @@ for (const [name, alias, inputText] of [
       const uri = 'viking://resources/demo';
       if (alias === 'delete -r') {
         await type(host.input, '/delete');
-        await key(host.input, ' ');
-        assert.match(host.input.value, /^(?:ov |\/)delete *$/i);
-      }
-      await type(host.input, '/' + alias);
+        const space = await key(host.input, ' ');
+        assert.equal(space.defaultPrevented, false);
+        await type(host.input, host.input.value + ' -r');
+      } else await type(host.input, '/' + alias);
       await key(host.input, ' ');
       const expected = inputText ?? 'ov ' + name;
       assert.equal(host.input.value.trim(), expected);
@@ -64,6 +64,22 @@ for (const [name, alias, inputText] of [
 for (const fallback of ['native', 'host', 'primary']) {
   test(`a denied multiword command cannot fall through to a shorter ${fallback} alias on recall`, async () => {
     const calls = [];
+    const hostCommand = (name, aliases, inputText) => ({
+      name,
+      aliases,
+      inputText,
+      description: name,
+      usage: name + ' <uri>',
+      async execute(args) {
+        calls.push([name, args]);
+        return { variant: 'text', text: 'Done' };
+      },
+    });
+    const hostCommands = [hostCommand('archive', ['Delete -r'])];
+    if (fallback !== 'native') {
+      const name = fallback === 'primary' ? 'delete' : 'save';
+      hostCommands.push(hostCommand(name, ['delete'], 'ov save'));
+    }
     const host = await mount(
       async (url) => {
         calls.push(url);
@@ -72,37 +88,22 @@ for (const fallback of ['native', 'host', 'primary']) {
       {
         commandOptions: {
           allowCommand: (name) => name !== 'archive',
-          hostCommands: [
-            ...(fallback !== 'native'
-              ? [
-                  {
-                    name: fallback === 'primary' ? 'delete' : 'save',
-                    aliases: ['delete'],
-                    inputText: 'ov save',
-                    description: 'Save',
-                    usage: 'save <uri>',
-                    async execute(args) {
-                      calls.push(args);
-                      return { variant: 'text', text: 'Saved' };
-                    },
-                  },
-                ]
-              : []),
-            {
-              name: 'archive',
-              aliases: ['Delete -r'],
-              description: 'Archive',
-              usage: 'archive <uri>',
-              async execute(args) {
-                calls.push(args);
-                return { variant: 'text', text: 'Done' };
-              },
-            },
-          ],
+          hostCommands,
         },
       },
     );
     try {
+      if (fallback === 'primary') {
+        await type(host.input, '/save');
+        await key(host.input, ' ');
+        assert.equal(host.input.value, 'ov save ');
+      }
+      await type(host.input, '/delete');
+      await key(host.input, 'Tab');
+      assert.equal(
+        host.input.value,
+        fallback === 'native' ? 'ov rm ' : 'ov save ',
+      );
       await type(host.input, '/delete');
       const space = await key(host.input, ' ');
       const prefix = host.input.value + (space.defaultPrevented ? '' : ' ');

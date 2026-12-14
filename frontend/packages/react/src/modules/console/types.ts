@@ -165,7 +165,7 @@ export interface ConsoleCommandOptions {
   /** Commands implemented by the host for its own service. Built-in command names take precedence. */
   hostCommands?: readonly (Omit<
     CommandConsoleCommandDefinition,
-    'inputAliases'
+    'inputAliases' | 'preserveInputPrefix'
   > & {
     execute: (
       argumentsText: string,
