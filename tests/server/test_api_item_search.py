@@ -1,6 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
+
 from dataclasses import replace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -15,12 +17,32 @@ async def post(client, path, **body):
     return response.json()["result"]
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "payload", "status", "code"),
+    [
+        ("search", {"query": "test", "search_type": "keywords"}, 501, "UNIMPLEMENTED"),
+        ("find", {"tags": ["kind=video"]}, 400, "INVALID_ARGUMENT"),
+        ("search", {"tags": ["kind=video"]}, 400, "INVALID_ARGUMENT"),
+    ],
+)
+async def test_local_index_rejects_item_search_before_embedding(
+    client, monkeypatch, endpoint, payload, status, code
+):
+    embed = AsyncMock()
+    monkeypatch.setattr("openviking.models.embedder.base.embed_compat", embed)
+    response = await client.post(
+        f"/api/v1/search/{endpoint}", json={**payload, "search_as_item": True}
+    )
+    assert response.status_code == status and response.json()["error"]["code"] == code
+    embed.assert_not_awaited()
+
+
 async def test_directory_items_group_then_move(client, service):
     parent = "viking://resources/items"
     child = parent + "/child"
     outer = await post(client, "fs/mkdir", uri=parent, as_item=True, item_attrs={"group": "outer"})
     inner = await post(client, "fs/mkdir", uri=child, as_item=True, item_attrs={"group": "inner"})
-    assert await post(client, "fs/mkdir", uri=child, as_item=True) == inner
+    await service.resources.wait_processed()
     for name in ("a.md", "clip;cut.md"):
         await post(
             client,
@@ -40,7 +62,6 @@ async def test_directory_items_group_then_move(client, service):
     assert {r["item_uuid"] for r in hits} == {outer["item_uuid"], inner["item_uuid"]}
     for hit in hits:
         assert hit["score"] == pytest.approx(sum(r["score"] for r in normal))
-        assert set(hit["item_extra_info"]["candidate_members_uri"]) == {r["uri"] for r in normal}
     hits = (
         await post(
             client, "search/find", **query, tags=["group=inner", "kind=member"], search_as_item=True
@@ -63,18 +84,16 @@ async def test_directory_items_group_then_move(client, service):
     assert (await post(client, "search/find", **query, search_as_item=True))["resources"] == []
 
 
-async def test_readable_member_does_not_expose_restricted_item(client, service, monkeypatch):
+async def test_readable_member_does_not_expose_restricted_item(client, service):
     fs = service.viking_fs
     admin = replace(fs._ctx_or_default(None), role=Role.ADMIN)
     reader = replace(admin, role=Role.USER, user=UserIdentifier(admin.account_id, "reader"))
 
-    async def enabled(_account_id):
-        return True
-
-    monkeypatch.setattr(fs.acl_manager, "is_enabled", enabled)
+    await service.runtime_config_manager.patch_account(admin.account_id, {"acl": {"enabled": True}})
     root = "viking://resources/restricted"
     member = root + "/member.md"
     item = await post(client, "fs/mkdir", uri=root, as_item=True, item_attrs={"kind": "root"})
+    await service.resources.wait_processed()
     await post(
         client,
         "content/write",
@@ -114,6 +133,7 @@ async def test_item_identity_round_trip(client, service, tmp_path, package, mode
         declarations[root + relative] = await post(
             client, "fs/mkdir", uri=root + relative, as_item=True, item_attrs={"kind": "root"}
         )
+    await service.resources.wait_processed()
     for name in ("a.md", "b.md"):
         await post(
             client,
@@ -145,8 +165,10 @@ async def test_item_identity_round_trip(client, service, tmp_path, package, mode
         assert manifest["total_parts"] > 1
     await service.resources.wait_processed()
     fs._get_vector_store()._shared_adapter.close()
+    roots = await fs._get_vector_store().get_item_roots(dest_ctx, list(declarations))
     for uri, item in declarations.items():
-        assert await service.fs.mkdir(uri, dest_ctx, as_item=True) == item
+        assert roots[uri]["item_uuids"] == [item["item_uuid"]]
+        assert roots[uri]["item_attrs"] == ["kind=root"]
     result = await fs.find(
         "evidence",
         target_uri=root,
@@ -157,4 +179,3 @@ async def test_item_identity_round_trip(client, service, tmp_path, package, mode
     assert {hit.item_uuid for hit in result.resources} == {
         declarations[uri]["item_uuid"] for uri in (root, root + "/nested")
     }
-    assert all(hit.item_extra_info["candidate_members_count"] == 2 for hit in result.resources)

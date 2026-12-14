@@ -13,6 +13,7 @@ from typing import Any, Dict, Iterator, List, Optional
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
+from openviking.core.item_search import ITEM_ROOT_FIELDS, decode_item_attrs
 from openviking.observability.log_safety import safe_path_for_log, short_hash
 from openviking.storage.expr import required_account_ids
 from openviking.storage.vector_ids import vector_record_id
@@ -53,7 +54,6 @@ from openviking.storage.vectordb.utils.path_safety import (
     safe_join_name,
 )
 from openviking.storage.vectordb.utils.str_to_uint64 import str_to_uint64
-from openviking.utils.tags import item_tags_filter
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -289,86 +289,6 @@ class LocalCollection(ICollection):
                 self.indexes.remove(name)
             self.store_mgr = None
 
-    def catalog_execute(self, request: dict[str, Any]) -> dict[str, Any]:
-        """Resolve Item declarations against existing directory L0 records."""
-        op = request["op"]
-        if op not in ("declare_item", "validate_resource_update"):
-            raise NotImplementedError(f"Local Item operation is not supported: {op}")
-        if op == "validate_resource_update" and request.get("as_item") is False:
-            return {"valid": True}
-        scope = request.get("scope")
-        if not isinstance(scope, str) or not scope or "\0" in scope:
-            raise ValueError("Catalog requires an account scope")
-
-        def item_path(value: Any) -> str:
-            if not isinstance(value, str) or not value.startswith("/"):
-                raise ValueError("Catalog URI must be an absolute path")
-            if "\0" in value or any(part in (".", "..") for part in value.split("/")):
-                raise ValueError("Invalid Catalog URI")
-            return value.rstrip("/") or "/"
-
-        uri = item_path(request["uri"])
-        if op == "validate_resource_update":
-            rows = self._fetch_item_roots(scope, [item_path(p) for p in request.get("uris", [])])
-            if any(p != uri and row.get("item_uuids") for p, row in rows.items()):
-                raise ValueError(
-                    "Cannot replace a resource root containing independent child Items"
-                )
-            return {"valid": True}
-
-        # A new Skill seeds its declaration in the normal L0 merge.
-        own = {} if request.get("new_skill") else self._fetch_item_roots(scope, [uri]).get(uri, {})
-        existing = own.get("item_uuids") or []
-        attrs = None
-        if "item_attrs" in request:
-            values = request["item_attrs"]
-            if not isinstance(values, list) or any(
-                not isinstance(v, str) or "\0" in v or "=" not in v or not v.split("=", 1)[0]
-                for v in values
-            ):
-                raise ValueError("item_attrs must contain key=value strings")
-            attrs = sorted(values)
-        if existing and attrs is not None and attrs != sorted(own.get("item_attrs") or []):
-            raise ValueError("item_attrs cannot change after an Item is declared")
-        ids = request.get("item_uuids", [])
-        if "item_uuids" in request and (
-            not isinstance(ids, list)
-            or len(ids) != 1
-            or not isinstance(ids[0], str)
-            or not ids[0]
-            or "\0" in ids[0]
-        ):
-            raise ValueError("Item declaration requires one item_uuids value")
-        if not (existing or ids):
-            return {"has_root_record": bool(own)}
-        return {
-            "uri": uri,
-            "item_uuid": (existing or ids)[0],
-            "item_attrs": own.get("item_attrs") if existing else attrs or [],
-            "index_with_root": not existing,
-            "has_root_record": bool(own),
-        }
-
-    def _fetch_item_roots(self, scope: str, uris: list[str]):
-        paths = {
-            str_to_uint64(vector_record_id(scope, "viking://" + u.lstrip("/"), 0)): u for u in uris
-        }
-        if self.store_mgr is None:
-            raise RuntimeError("Store manager is not initialized")
-        roots = {}
-        for uri, payload in zip(
-            paths.values(), self.store_mgr.fetch_cands_fields(list(paths)), strict=True
-        ):
-            if payload:
-                row = json.loads(payload)
-                if (
-                    row.get("account_id") == scope
-                    and row.get("uri") == uri
-                    and row.get("level") == 0
-                ):
-                    roots[uri] = row
-        return roots
-
     def search_item_groups(
         self,
         index_name: str,
@@ -376,16 +296,14 @@ class LocalCollection(ICollection):
         dense_vector: Optional[List[float]] = None,
         sparse_vector: Optional[Dict[str, float]] = None,
         filters: Optional[Dict[str, Any]] = None,
-        item_tags: Optional[List[str]] = None,
         max_groups: int = 10,
         aggregation: str = "max",
         score_threshold: Optional[float] = None,
-        filter_only: bool = False,
         keywords_query: Optional[str] = None,
         keywords_args: Optional[Dict[str, Any]] = None,
-    ) -> Dict[str, Any]:
-        if keywords_query is not None and not filter_only:
-            raise NotImplementedError("Local Item Search supports vector and filter queries")
+    ) -> list[dict[str, Any]]:
+        if keywords_query is not None:
+            raise NotImplementedError("Local Item Search requires a vector query")
         if aggregation not in ("max", "sum") or not 0 < max_groups <= 0xFFFFFFFF:
             raise ValueError("Invalid Item Search aggregation or limit")
         predicate = (filters or {}).get("filter", filters or {})
@@ -393,13 +311,11 @@ class LocalCollection(ICollection):
         if len(scopes) != 1:
             raise ValueError("Item Search requires a single account scope")
         scope = scopes.pop()
-        if item_tags:
-            predicate = item_tags_filter(predicate, item_tags)
         index = self.indexes.get(index_name)
         if index is None:
             if self.store_mgr is None:
                 raise RuntimeError("Store manager is not initialized")
-            return {"groups": []}
+            return []
         if not isinstance(index, LocalIndex) or index.engine_proxy is None:
             raise NotImplementedError("Item Search requires the native local index")
         if index.field_type_converter:
@@ -411,8 +327,8 @@ class LocalCollection(ICollection):
             row_codec=CandidateData.bytes_row,
             table=StoreManager.CandsTable,
             scope=scope,
-            query_vector=[] if filter_only else (dense_vector or []),
-            sparse_vector={} if filter_only else (sparse_vector or {}),
+            query_vector=dense_vector or [],
+            sparse_vector=sparse_vector or {},
             filters=predicate,
             max_groups=max_groups,
             sum_scores=aggregation == "sum",
@@ -420,15 +336,22 @@ class LocalCollection(ICollection):
         )
 
         groups = result["groups"]
-        own = self._fetch_item_roots(scope, [g["entity_uri"] for g in groups]) if groups else {}
-        result["groups"] = [
-            g
-            for g in groups
-            if (g["entity_id"] in (own.get(g["entity_uri"], {}).get("item_uuids") or []))
-        ]
-        for group in result["groups"]:
-            group["entity_attrs"] = own[group["entity_uri"]].get("item_attrs") or []
-        return result
+        if not groups:
+            return []
+        keys = [vector_record_id(scope, "viking://" + g["item_uri"].lstrip("/"), 0) for g in groups]
+        records = self.fetch_data(keys, output_fields=list(ITEM_ROOT_FIELDS))
+        roots = {
+            item.fields["uri"]: item.fields
+            for item in records.items
+            if item.fields.get("account_id") == scope and item.fields.get("level") == 0
+        }
+        hits = []
+        for group in groups:
+            root = roots.get(group["item_uri"])
+            if root and group["item_id"] in (root.get("item_uuids") or []):
+                group["item_attrs"] = decode_item_attrs(root.get("item_attrs") or [])
+                hits.append(group)
+        return hits
 
     def begin_bulk_ingest(self) -> None:
         """Defer optional derived-index rebuilds until the outer scope exits."""
@@ -1047,7 +970,9 @@ class LocalCollection(ICollection):
         result.ids = primary_keys
         return result
 
-    def fetch_data(self, primary_keys: List[Any]) -> FetchDataInCollectionResult:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> FetchDataInCollectionResult:
         result = FetchDataInCollectionResult()
         pk = self.meta.primary_key
         labels_list = (
@@ -1072,10 +997,12 @@ class LocalCollection(ICollection):
                     zip(cand_data.sparse_raw_terms, cand_data.sparse_values, strict=False)
                 )
             raw_data = validation.fix_fields_data(raw_data, self.meta.fields_dict)
+            if output_fields:
+                raw_data = {key: raw_data[key] for key in output_fields if key in raw_data}
             raw_data_list.append(raw_data)
 
         for i, item_data in enumerate(raw_data_list):
-            if not item_data:
+            if item_data is None:
                 result.ids_not_exist.append(primary_keys[i])
                 continue
             result.items.append(DataItem(id=primary_keys[i], fields=item_data))

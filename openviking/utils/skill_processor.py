@@ -14,7 +14,6 @@ import tempfile
 import time
 import zipfile
 from collections.abc import AsyncIterator, Iterable
-from contextlib import suppress
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +24,7 @@ from urllib.parse import unquote
 import yaml
 
 from openviking.config.vlm import VLMResolver
+from openviking.core.item_search import declare_item
 from openviking.core.mcp_converter import is_mcp_format, mcp_to_skill
 from openviking.core.namespace import canonical_user_root
 from openviking.core.skill_loader import SkillLoader
@@ -51,7 +51,6 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import deny_direct_local_skill_input
 from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.storage.catalog import declare_item
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.vikingdb_manager import VikingDBManager
@@ -63,7 +62,6 @@ from openviking_cli.exceptions import (
     ConflictError,
     InvalidArgumentError,
     ResourceExhaustedError,
-    UnimplementedError,
 )
 from openviking_cli.utils import get_logger
 
@@ -167,6 +165,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """
         Process and store a skill.
@@ -208,6 +207,7 @@ class SkillProcessor:
             lease_ref=lease_ref,
             request_id=request_id,
             before_hash=before_hash,
+            as_item=as_item,
         )
 
     async def process_prepared_skill(
@@ -224,6 +224,7 @@ class SkillProcessor:
         lease_ref: Any = None,
         request_id: Optional[str] = None,
         before_hash: Optional[str] = None,
+        as_item: bool = False,
     ) -> Dict[str, Any]:
         """Store a prepared package and apply privacy changes under its write lease."""
         cleanup_path = preparation.cleanup_path
@@ -261,6 +262,16 @@ class SkillProcessor:
                 before_hash = (previous_history or {}).get("current_revision")
                 if before_hash is None and skill_exists:
                     before_hash = await skill_package_hash(viking_fs, ctx, skill_dir_uri)
+            item_root = None
+            if as_item:
+                _, item_root = await run_to_completion(
+                    lambda: declare_item(
+                        viking_fs,
+                        skill_dir_uri,
+                        ctx,
+                        existing_only=skill_exists,
+                    )
+                )
             # Privacy changes finish under the package lease even if installation is cancelled.
             if apply_privacy:
                 skill_dict = await run_to_completion(
@@ -271,14 +282,6 @@ class SkillProcessor:
                         change_reason=privacy_change_reason,
                     )
                 )
-            item_root = None
-            if not skill_exists:
-                # Leave SKILL.md unwritten if the declaration needs to be retried.
-                with suppress(UnimplementedError):
-                    declaration = await run_to_completion(
-                        lambda: declare_item(viking_fs, skill_dir_uri, ctx, new_skill=True)
-                    )
-                    item_root = declaration.get("_item_root")
             write_start = time.perf_counter()
             await run_to_completion(
                 lambda: self._write_skill_content(

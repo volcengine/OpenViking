@@ -1,6 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+
+import { writeFileAtomic } from "./atomic-write.mjs";
+import { userOvDir } from "./home.mjs";
 
 import { compressRecallContext } from "./recall-compress-core.mjs";
 
@@ -415,7 +417,7 @@ const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 function stateFile(name, cfg = {}) {
   const override = String(cfg.stateDir || process.env.OPENVIKING_STATE_DIR || "").trim();
-  return override ? join(override, name) : join(homedir(), ".openviking", "state", name);
+  return override ? join(override, name) : join(userOvDir(), "state", name);
 }
 
 async function readJsonFile(path) {
@@ -425,9 +427,7 @@ async function readJsonFile(path) {
 async function writeJsonFile(path, value) {
   try {
     await mkdir(dirname(path), { recursive: true });
-    const tmp = `${path}.tmp`;
-    await writeFile(tmp, JSON.stringify(value));
-    await rename(tmp, path);
+    await writeFileAtomic(path, JSON.stringify(value));
   } catch { /* best effort */ }
 }
 

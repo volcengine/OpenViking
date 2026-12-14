@@ -211,7 +211,8 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
 
     let profile = json.get("profile").filter(|profile| !profile.is_null());
     let has_more = json.get("has_more").filter(|has_more| !has_more.is_null());
-    if profile.is_none() && has_more.is_none() {
+    let meta = json.get("meta").filter(|value| !value.is_null());
+    if profile.is_none() && has_more.is_none() && meta.is_none() {
         return result.clone();
     }
 
@@ -223,6 +224,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
         if let Some(has_more) = has_more {
             merged.insert("has_more".to_string(), has_more.clone());
         }
+        if let Some(meta) = meta {
+            merged.insert("meta".to_string(), meta.clone());
+        }
         return Value::Object(merged);
     }
 
@@ -233,6 +237,9 @@ pub fn unwrap_success_envelope(json: Value, preserve_profile: bool) -> Value {
     }
     if let Some(has_more) = has_more {
         wrapped.insert("has_more".to_string(), has_more.clone());
+    }
+    if let Some(meta) = meta {
+        wrapped.insert("meta".to_string(), meta.clone());
     }
     Value::Object(wrapped)
 }

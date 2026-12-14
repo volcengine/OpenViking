@@ -1,5 +1,4 @@
-import { useConsoleCommandRecords } from './use-console-command-records.js';
-import { clearCommand, commandHandlers } from './clear-command.js';
+import { clearCommand } from './clear-command.js';
 import { useConsoleActivation } from './use-console-activation.js';
 import { useConversationMode } from './use-conversation-mode.js';
 import { useConsoleHostTasks } from './use-console-host-tasks.js';
@@ -9,16 +8,13 @@ import { ConsoleTaskNotifications } from './task-notifications.js';
 import { TaskNoticeCenterPresence } from './task-notice-center.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { useContext, useId, useRef } from 'react';
-import { CommandConsole } from '../../components/command-console/index.js';
 import { VikingBotSessionActions } from '../../components/viking-bot/index.js';
 import { useConsole } from './use-console.js';
 import { useConversation } from './use-conversation.js';
-import {
-  consoleCommandGroups,
-  consoleQuickCommands,
-} from './command-catalog.js';
 import { ConsoleToolbar } from './console-toolbar.js';
+import { ConsoleCommandPanel } from './console-command-panel.js';
 import { ConsoleConversationPanel } from './console-conversation-panel.js';
+import { useConsoleCommandInput } from './use-console-focus-recovery.js';
 import { useConversationDraftIdentity } from './use-conversation-draft-identity.js';
 import type { ConsoleMode, ConsoleProps } from './types.js';
 
@@ -51,7 +47,6 @@ export function ConsoleView(props: ConsoleProps) {
     ...rest
   } = props;
   const locale = useLocale(localeProp);
-  const openCommandUri = command?.onOpenUri ?? onOpenUri;
   const renderErrors = useRenderErrors();
   const { activation, chatReady, visibleModes } = useConsoleActivation(
     props,
@@ -63,7 +58,6 @@ export function ConsoleView(props: ConsoleProps) {
     { ...props, modes: visibleModes, locale },
     draftIdentity,
   );
-  const commandRecords = useConsoleCommandRecords(state.records, locale);
   const labels = consoleLabels(locale, overrides);
   const managedConversation = useConversation(
     { ...props, locale, modes: chatReady ? modes : [] },
@@ -87,7 +81,8 @@ export function ConsoleView(props: ConsoleProps) {
   const hasNoticeCenter = useContext(TaskNoticeCenterPresence);
   const id = useId();
   const commandPanel = useRef<HTMLDivElement>(null);
-  const commandInput = useRef<HTMLTextAreaElement>(null);
+  const [commandInput, attachCommandInput] =
+    useConsoleCommandInput(commandPanel);
   const fillCommand = (command: string) => {
     state.setCommand(command);
     commandInput.current?.focus({ preventScroll: true });
@@ -161,41 +156,21 @@ export function ConsoleView(props: ConsoleProps) {
             {...{ onOpenUri, locale: botLocale, labels: botLabels }}
           />
         ) : null}
-        {visibleModes.includes('command') ? (
-          <div
-            id={`${id}-command`}
-            ref={commandPanel}
-            className="ov-console__panel"
-            tabIndex={-1}
-            hidden={state.mode !== 'command'}
-          >
-            <ErrorBoundary
-              {...{
-                monitoringRegion: 'commands',
-                message: renderErrors.command,
-                resetKeys: [scopeKey],
-              }}
-            >
-              {slots?.commandHelp}
-              <CommandConsole
-                inputRef={commandInput}
-                records={commandRecords}
-                history={state.history}
-                value={state.command}
-                commands={state.commands}
-                commandGroups={consoleCommandGroups(locale, commandOptions)}
-                {...{
-                  locale,
-                  busy: state.isExecuting,
-                  onValueChange: state.setCommand,
-                }}
-                quickCommands={quickCommands ?? consoleQuickCommands(locale)}
-                {...commandHandlers(state.execute, openCommandUri)}
-                labels={labels.commandConsole}
-              />
-            </ErrorBoundary>
-          </div>
-        ) : null}
+        <ConsoleCommandPanel
+          id={`${id}-command`}
+          panelRef={commandPanel}
+          inputRef={attachCommandInput}
+          visible={visibleModes.includes('command')}
+          state={state}
+          locale={locale}
+          labels={labels}
+          scopeKey={scopeKey}
+          quickCommands={quickCommands}
+          commandOptions={commandOptions}
+          onOpenUri={command?.onOpenUri ?? onOpenUri}
+          help={slots?.commandHelp}
+          errorMessage={renderErrors.command}
+        />
       </div>
     </LocaleProvider>
   );

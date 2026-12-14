@@ -1,5 +1,7 @@
 /** Exercise the extension lifecycle with REST available and MCP refused. */
 
+// First: the modules below read the home as they load.
+import "../../memory-plugin-shared/testing/temp-home.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -150,7 +152,7 @@ async function withExtension(t, fn) {
   // Dynamic, so the resolve hook above is already installed. The module is
   // evaluated once per process; each call to its default export builds a fresh
   // extension instance with its own bridge and its own session state.
-  const mod = await import(join(EXTENSION_DIR, "index.ts"));
+  const mod = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
   assert.equal(typeof mod.default, "function");
 
   const { pi, handlers, tools } = fakePi();
@@ -292,7 +294,7 @@ for (const plugin of [{ mcpEnabled: false }, { bypassSession: true }]) {
       // The instance loads configuration at construction, so reload it first.
       await shutdown();
       await writeFile(configPath, JSON.stringify({ plugin: { pi: plugin } }));
-      const { default: extension } = await import(join(EXTENSION_DIR, "index.ts"));
+      const { default: extension } = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
       const { pi, handlers } = fakePi();
       await extension(pi);
       await handlers.get("before_agent_start")({ prompt: "hello", systemPrompt: "BASE" }, fakeCtx());
@@ -307,7 +309,7 @@ for (const plugin of [{ autoCapture: false }, { autoCapture: false, takeoverEnab
     await withExtension(t, async ({ server, shutdown, configPath }) => {
       await shutdown();
       await writeFile(configPath, JSON.stringify({ plugin: { pi: { ...plugin, mcpEnabled: false } } }));
-      const { default: extension } = await import(join(EXTENSION_DIR, "index.ts"));
+      const { default: extension } = await import(pathToFileURL(join(EXTENSION_DIR, "index.ts")).href);
       const { pi, handlers } = fakePi();
       await extension(pi);
       await handlers.get("before_agent_start")({ prompt: "hello", systemPrompt: "BASE" }, fakeCtx());

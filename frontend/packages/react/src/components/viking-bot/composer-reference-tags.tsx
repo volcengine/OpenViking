@@ -1,10 +1,5 @@
-import type { CSSProperties } from 'react';
-import {
-  getFileTypeColor,
-  getFileTypeIcon,
-  resolveFileTypeIconKey,
-} from '../../icons/file-type-icon.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import { MiddleEllipsisPath } from '../middle-ellipsis-path/index.js';
 import { ResourceLink } from '../../shared/resource-link/resource-link.js';
 import { BotPopover } from './bot-popover.js';
@@ -29,8 +24,6 @@ function ReferenceTag({
   onRemove: () => void;
   onOpenUri?: (_uri: string) => void;
 }) {
-  const FileIcon = getFileTypeIcon(item.name);
-  const iconKey = resolveFileTypeIconKey(item.name);
   const path = (
     <MiddleEllipsisPath
       value={item.uri}
@@ -42,23 +35,7 @@ function ReferenceTag({
       {item.type === 'directory' ? (
         <VikingBotIcon name="contextFolder" width={14} height={14} />
       ) : (
-        <FileIcon
-          className="ov-viking-bot__reference-icon"
-          width={14}
-          height={14}
-          aria-hidden="true"
-          focusable="false"
-          style={
-            {
-              '--ov-ui-viking-bot-reference-icon-light':
-                getFileTypeColor(iconKey),
-              '--ov-ui-viking-bot-reference-icon-dark': getFileTypeColor(
-                iconKey,
-                'dark',
-              ),
-            } as CSSProperties
-          }
-        />
+        renderFileTypeIcon(item.name, { size: 14 })
       )}
       {onOpenUri ? (
         <ResourceLink

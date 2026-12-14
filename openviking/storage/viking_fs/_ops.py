@@ -21,6 +21,7 @@ from openviking.core.namespace import (
     uri_leaf_name,
     uri_parts,
 )
+from openviking.core.namespace_policy import NamespaceProcessingMode, namespace_policy_for_uri
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.facts import (
     emit_file_change,
@@ -46,6 +47,7 @@ from openviking.storage.abstract_overview import (
 from openviking.storage.acl import AclAction, AclLevel, is_acl_uri
 from openviking.storage.expr import And, Eq, In, PathScope, RawDSL
 from openviking.storage.internal_names import is_storage_internal_name
+from openviking.storage.read_result import ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs._base import (
     LS_ALL_NODES,
@@ -62,8 +64,6 @@ from openviking_cli.exceptions import (
     ResourceExhaustedError,
 )
 from openviking_cli.utils.uri import VikingURI
-
-_UNSET: Any = object()
 
 
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
@@ -1264,55 +1264,74 @@ class _OpsMixin:
             raise NotFoundError(uri_or_id, "file", reason=missing_reason)
         return resolved
 
+    async def stat_raw(
+        self,
+        uri: str,
+        ctx: Optional[RequestContext] = None,
+        *,
+        refresh: bool = False,
+    ) -> Dict[str, Any]:
+        """Read physical AGFS metadata without resource ACL, vector count, or lock lookups.
+
+        Mirrors :meth:`exists`: enforces URI path safety and namespace isolation
+        (user, actor-peer, upload, internal, and delegated GLOBAL scope), then
+        reads AGFS metadata directly. Does not resolve 32-char vector record IDs
+        or query the vector store or pathlock backend.
+        ``refresh`` bypasses metadata caches and requests fresh backend metadata.
+        """
+        real_ctx = self._ctx_or_default(ctx)
+        if real_ctx.role == Role.GLOBAL:
+            real_ctx = self.authorize_read(real_ctx, [uri])
+        self._safe_uri_parts(uri)
+        if (
+            not self._is_accessible(uri, real_ctx)
+            and self._access_decision(uri, real_ctx) is not AccessDecision.CONTAINER
+        ):
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED"
+                if real_ctx.data_access is not None and self._safe_uri_parts(uri)[:1] == ["user"]
+                else f"Access denied for {uri}: read permission required",
+                resource=uri,
+            )
+        path = self._uri_to_path(uri, ctx=real_ctx)
+        try:
+            result = await self._async_agfs.stat(path, refresh=refresh)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                raise NotFoundError(uri, "file") from exc
+            raise
+        if (
+            real_ctx.data_access is not None
+            and self._access_decision(uri, real_ctx) is AccessDecision.CONTAINER
+            and not result.get("isDir", False)
+        ):
+            raise PermissionDeniedError(
+                "GLOBAL_ACCESS_DENIED: only directories are traversable", resource=uri
+            )
+        if isinstance(result, dict):
+            result["uri"] = uri
+        return result
+
     async def stat(
         self,
         uri: str,
         ctx: Optional[RequestContext] = None,
-        skip_count: bool = False,
-        include_lock_status: bool = False,
-        include_vector_fields: bool = True,
         *,
-        permission: Any = _UNSET,
+        extra_fields: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
-        """
-        File/directory information.
-
-        example: {'name': 'resources', 'size': 128, 'mode': 2147484141, 'modTime': '2026-02-10T21:26:02.934376379+08:00', 'isDir': True, 'count': 42, 'meta': {'Name': 'localfs', 'Type': 'local', 'Content': {'local_path': '...'}}}
-
-        Extra fields:
-            access (str): The caller's effective read/write/manage level, or container
-                for a directory that can only be traversed.
-            isLocked (bool): When ``include_lock_status`` is True, whether the
-                path is currently held by a path lock
-                (either the path itself or any ancestor directory). Returns
-                False when the pathlock system is not enabled or the lookup
-                fails.
-            id (str): For files (non-directories), the deterministic VikingDB
-                vector record primary key (level 2), computed as
-                ``md5(f"{account_id}:{uri}")``. This matches the ID used in the
-                vector collection so callers can cross-reference without an
-                extra lookup. Not present for directories (which may have
-                multiple records across L0/L1/L2 levels).
-            count (int): For directories, the number of visible level-2 vector
-                records under this directory (including subdirectories). For
-                files, this field is not included.
+        """File/directory status with authorization and optional extra fields.
 
         Args:
-            uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store)
-            ctx: Request context
-            skip_count: If True, skip the vector_store.count() call for directories.
-                Use this when the count field is not needed (e.g. in grep) to avoid
-                an extra VikingDB API call.
-            include_lock_status: If True, include ``isLocked`` in the result.
-                Leave disabled for internal metadata checks to avoid the extra
-                PathLock filesystem lookup.
+            uri: Viking URI, or a 32-char hex vector record id (resolves to URI via vector store).
+            ctx: Request context.
+            extra_fields: Optional extra fields to include: ``"id"``, ``"count"``, ``"locked"``.
+                Vector-backed fields (``"id"``, ``"count"``) are omitted for FILE_ONLY namespaces.
         """
         real_ctx = self._ctx_or_default(ctx)
         uri = await self.resolve_uri(uri, real_ctx)
         ctx = self.authorize_read(real_ctx, [uri])
         real_ctx = ctx
-        if permission is _UNSET:
-            permission = await self._ensure_traversable(uri, ctx)
+        permission = await self._ensure_traversable(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
         try:
             result = await self._async_agfs.stat(path)
@@ -1331,19 +1350,20 @@ class _OpsMixin:
         if isinstance(result, dict):
             result["uri"] = uri
             result["access"] = permission.value if permission is not None else "container"
-            if include_lock_status:
-                result["isLocked"] = await self._is_path_locked_async(path)
-            # Add deterministic vector record id for files (level 2).
-            # This matches the ID used in VikingDB so callers can cross-reference
-            # vector records without an extra lookup.
-            if include_vector_fields and not result.get("isDir", False):
-                result["id"] = vector_record_id(real_ctx.account_id, uri, level=2)
-            # Add count for directories if vector store available
-            if include_vector_fields and not skip_count and result.get("isDir", False):
-                try:
-                    vector_store = self._get_vector_store()
-                    if vector_store:
-                        if not may_include_hidden_actor_peers(uri, real_ctx):
+            if extra_fields:
+                fields = set(extra_fields)
+                is_file_only = (
+                    namespace_policy_for_uri(uri).processing_mode
+                    is NamespaceProcessingMode.FILE_ONLY
+                )
+                if "locked" in fields:
+                    result["isLocked"] = await self._is_path_locked_async(path)
+                if "id" in fields and not is_file_only and not result.get("isDir", False):
+                    result["id"] = vector_record_id(real_ctx.account_id, uri, level=2)
+                if "count" in fields and not is_file_only and result.get("isDir", False):
+                    try:
+                        vector_store = self._get_vector_store()
+                        if vector_store and not may_include_hidden_actor_peers(uri, real_ctx):
                             result["count"] = await vector_store.count(
                                 filter=And(
                                     [
@@ -1353,8 +1373,10 @@ class _OpsMixin:
                                 ),
                                 ctx=real_ctx,
                             )
-                except Exception as e:
-                    logger.info("Failed to count nodes for directory stat: %s", type(e).__name__)
+                    except Exception as e:
+                        logger.info(
+                            "Failed to count nodes for directory stat: %s", type(e).__name__
+                        )
         return result
 
     async def exists(
@@ -1745,9 +1767,7 @@ class _OpsMixin:
                     entry_uri: str, entry: Dict[str, Any], permission: AclLevel
                 ) -> Dict[str, Any]:
                     try:
-                        entry_stat = await self.stat(
-                            entry_uri, ctx=ctx, skip_count=True, permission=permission
-                        )
+                        entry_stat = await self.stat_raw(entry_uri, ctx=ctx)
                     except NotFoundError:
                         name = entry.get("name") or entry["path"].rsplit("/", 1)[-1]
                         entry_stat = {
@@ -1755,6 +1775,8 @@ class _OpsMixin:
                             "name": name,
                             "isDir": bool(entry.get("is_dir", False)),
                         }
+                    else:
+                        entry_stat["access"] = permission.value
                     entry_stat.setdefault("uri", entry_uri)
                     return entry_stat
 
@@ -2066,14 +2088,11 @@ class _OpsMixin:
             async def _stat_missing(entry: Dict[str, Any]) -> None:
                 entry_uri = entry["uri"]
                 try:
-                    stat = await self.stat(
-                        entry_uri,
-                        ctx=ctx,
-                        skip_count=True,
-                        permission=permissions.get(entry_uri, _UNSET),
-                    )
+                    stat = await self.stat_raw(entry_uri, ctx=ctx)
                 except Exception:
                     return
+                permission = permissions.get(entry_uri)
+                stat["access"] = permission.value if permission is not None else "container"
                 stat.update({k: v for k, v in entry.items() if v is not None})
                 entry.clear()
                 entry.update(stat)
@@ -2545,12 +2564,13 @@ class _OpsMixin:
         ctx: RequestContext,
         *,
         max_bytes: Optional[int] = None,
+        file_stat: Dict[str, Any] | None = None,
     ) -> bytes:
         """Read bytes for a URI already resolved and authorized for ``ctx``."""
         path = self._uri_to_path(uri, ctx=ctx)
         if max_bytes is not None:
             try:
-                stat = await self._async_agfs.stat(path)
+                stat = file_stat if file_stat is not None else await self._async_agfs.stat(path)
             except Exception as exc:
                 if is_not_found_error(exc):
                     raise NotFoundError(uri, "file") from exc
@@ -2609,14 +2629,51 @@ class _OpsMixin:
         offset: int = 0,
         limit: int = -1,
         ctx: Optional[RequestContext] = None,
-    ) -> str:
-        """Read single file, optionally sliced by line range."""
-        text = self._decode_bytes(await self.read_file_bytes(uri, ctx=ctx))
+        *,
+        with_meta: bool = False,
+        max_bytes: Optional[int] = None,
+        bypass_acl: bool = False,
+    ) -> str | ReadResult:
+        """Read text, optionally sliced by lines, with opt-in fresh metadata.
+
+        Metadata is read before the body without locking writers. Its precision
+        follows the backend's modification time.
+
+        ``bypass_acl`` is for trusted internal callers that already checked the
+        resolved URI's ACL. Namespace visibility is still enforced.
+        """
+        if max_bytes is not None and max_bytes < 0:
+            raise InvalidArgumentError("max_bytes must be non-negative")
+        ctx = self._ctx_or_default(ctx)
+        uri = await self.resolve_uri(uri, ctx)
+        ctx = self.authorize_read(ctx, [uri])
+        if bypass_acl:
+            if not self._is_accessible(uri, ctx):
+                raise PermissionDeniedError(f"Access denied for {uri}", resource=uri)
+        else:
+            await self._ensure_access(uri, ctx)
+        stat = None
+        meta = None
+        if with_meta:
+            path = self._uri_to_path(uri, ctx=ctx)
+            try:
+                stat = await self._async_agfs.stat(
+                    path, fs_ctx={"account_id": ctx.account_id}, refresh=True
+                )
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    raise NotFoundError(uri, "file") from exc
+                raise
+            meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
+        text = self._decode_bytes(
+            await self._read_bytes(uri, ctx, max_bytes=max_bytes, file_stat=stat)
+        )
         if offset == 0 and limit == -1:
-            return text
+            return ReadResult(text, meta) if with_meta else text
         lines = text.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        text = "".join(sliced)
+        return ReadResult(text, meta) if with_meta else text
 
     async def read_file_bytes(
         self,

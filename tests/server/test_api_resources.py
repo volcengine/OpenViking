@@ -713,7 +713,12 @@ async def test_local_index_imports_declared_item(client: httpx.AsyncClient, uplo
     assert read.json()["result"].strip() == content
     searched = await client.post(
         "/api/v1/search/find",
-        json={"target_uri": root, "tags": ["asset_id=sample"], "search_as_item": True},
+        json={
+            "target_uri": root,
+            "query": "sample",
+            "tags": ["asset_id=sample"],
+            "search_as_item": True,
+        },
     )
     assert searched.status_code == 200, searched.text
     (item,) = searched.json()["result"]["resources"]

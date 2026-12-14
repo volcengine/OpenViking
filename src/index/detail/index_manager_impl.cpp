@@ -927,50 +927,19 @@ ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSe
   }};
 }
 
-struct ItemEvidence {
-  float score;
-  uint64_t label;
-  const std::string* uri;
-};
-
-bool better(const ItemEvidence& left, const ItemEvidence& right) {
-  return left.score != right.score ? left.score > right.score : left.label < right.label;
-}
-
 struct ItemGroup {
   const ItemRoots::value_type* root;
-  double score = 0;
-  uint64_t count = 0;
-  std::vector<ItemEvidence> members;
-
-  void add(ItemEvidence member, bool sum) {
-    constexpr size_t kEvidenceLimit = 1000;
-    score = sum ? score + member.score : count ? std::max<double>(score, member.score)
-                                               : member.score;
-    ++count;
-    if (members.size() < kEvidenceLimit) {
-      members.push_back(member);
-      if (members.size() == kEvidenceLimit) {
-        std::make_heap(members.begin(), members.end(), better);
-      }
-    } else if (better(member, members.front())) {
-      std::pop_heap(members.begin(), members.end(), better);
-      members.back() = member;
-      std::push_heap(members.begin(), members.end(), better);
-    }
-  }
+  double score;
 };
 
 JsonValue text(std::string_view value, JsonAllocator& alloc) {
   return JsonValue(value.data(), value.size(), alloc);
 }
 
-std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& options,
-                   bool filter_only) {
+std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& options) {
   std::vector<ItemGroup*> top;
   for (auto& group : groups) {
-    if (group.count && (filter_only || !options.score_threshold ||
-                        group.score >= *options.score_threshold)) {
+    if (!options.score_threshold || group.score >= *options.score_threshold) {
       top.push_back(&group);
     }
   }
@@ -988,18 +957,9 @@ std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& opti
     auto& group = *top[i];
     const auto& [uri, declaration] = *group.root;
     JsonValue item(rapidjson::kObjectType);
-    item.AddMember("entity_id", text(declaration.uuid, alloc), alloc);
-    item.AddMember("entity_uri", text(uri, alloc), alloc);
-    item.AddMember("entity_score", group.score, alloc);
-    item.AddMember("candidate_members_count", group.count, alloc);
-    item.AddMember("candidate_members_truncated", group.count > group.members.size(), alloc);
-    std::sort(group.members.begin(), group.members.end(), better);
-    JsonValue members(rapidjson::kArrayType);
-    for (const auto& hit : group.members) {
-      auto uri = std::string_view(*hit.uri);
-      members.PushBack(text(uri, alloc), alloc);
-    }
-    item.AddMember("candidate_members_uri", std::move(members), alloc);
+    item.AddMember("item_id", text(declaration.uuid, alloc), alloc);
+    item.AddMember("item_uri", text(uri, alloc), alloc);
+    item.AddMember("item_score", group.score, alloc);
     output.PushBack(std::move(item), alloc);
   }
   result.AddMember("groups", std::move(output), alloc);
@@ -1025,12 +985,12 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   if (!predicate.IsObject()) throw std::invalid_argument("Invalid Item Search predicate");
 
   std::shared_lock read_lock(rw_mutex_);
-  if (!req.query.empty() && req.query.size() != vector_index_->get_embedding_dim()) {
+  if (req.query.empty() || req.query.size() != vector_index_->get_embedding_dim()) {
     throw std::invalid_argument("Invalid Item query dimension");
   }
   const auto fields = scalar_index_->get_field_sets();
   auto candidates = fields->get_bitmap("account_id", options.scope);
-  if (!candidates || candidates->empty()) return render(groups, options, req.query.empty());
+  if (!candidates || candidates->empty()) return render(groups, options);
   BitmapPtr filtered;
   GroupPredicate matches;
   if (!predicate.ObjectEmpty()) {
@@ -1045,7 +1005,7 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     }
     if (filtered) candidates = filtered.get();
   }
-  if (candidates->empty()) return render(groups, options, req.query.empty());
+  if (candidates->empty()) return render(groups, options);
 
   // Join the existing scalar postings for this request only. No Item store,
   // snapshot, move hook, or mutable per-row membership index.
@@ -1053,7 +1013,7 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   const auto* l0 = fields->get_bitmap("level", "0");
   const auto ids = fields->find_field_group("item_uuids");
   const auto uris = fields->find_field_group("uri");
-  if (!ids || !uris || !l0) return render(groups, options, req.query.empty());
+  if (!ids || !uris || !l0) return render(groups, options);
   ItemRoots roots;
   std::unordered_map<uint32_t, const std::string*> member_paths;
   std::vector<uint32_t> offsets;
@@ -1153,7 +1113,7 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       posting.get_set_list(offsets);
       for (auto n : offsets) if (account->Isset(n) && l0->Isset(n)) declared.emplace(n, uuid);
     });
-    if (declared.empty()) return render(groups, options, req.query.empty());
+    if (declared.empty()) return render(groups, options);
     visit_paths([&](const std::string& uri, const Bitmap& posting) {
       offsets.clear();
       posting.get_set_list(offsets);
@@ -1165,14 +1125,14 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       return true;
     });
   }
-  if (roots.empty()) return render(groups, options, req.query.empty());
+  if (roots.empty()) return render(groups, options);
   VectorRecallRequest request{
-      .dense_vector = req.query.empty() ? nullptr : req.query.data(),
+      .dense_vector = req.query.data(),
       .topk = 0,
       .bitmap = candidates,
       .sparse_terms = req.sparse_raw_terms.empty() ? nullptr : &req.sparse_raw_terms,
       .sparse_values = req.sparse_values.empty() ? nullptr : &req.sparse_values};
-  vector_index_->visit_scores(request, [&](size_t, uint64_t label, uint32_t offset, float score) {
+  vector_index_->visit_scores(request, [&](uint32_t offset, float score) {
     auto member = member_paths.find(offset);
     if (member == member_paths.end() || !std::isfinite(score)) return;
     const auto* uri = member->second;
@@ -1183,16 +1143,18 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
         auto& group = root->second.group;
         if (group == kNoItemGroup) {
           group = groups.size();
-          groups.push_back({&*root, 0, 0, {}});
+          groups.push_back({&*root, score});
+        } else {
+          auto& total = groups[group].score;
+          total = options.sum ? total + score : std::max<double>(total, score);
         }
-        groups[group].add({score, label, uri}, options.sum);
       }
       const auto slash = path.rfind('/');
       if (slash == std::string_view::npos) break;
       path = path.substr(0, slash);
     }
   });
-  return render(groups, options, req.query.empty());
+  return render(groups, options);
 }
 
 }  // namespace vectordb

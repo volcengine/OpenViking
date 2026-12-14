@@ -87,7 +87,7 @@ export const searchCopy = () => ({
     '当前检索方式不支持此筛选',
   ),
   searchResultCount: (count: number) =>
-    i18next.t('file_browser_search_result_count', '检索到 {{count}} 条结果', {
+    i18next.t('file_browser_search_result_count', '检索到 {count} 条结果', {
       count,
     }),
   searchVia: i18next.t('file_browser_search_via', '检索方式'),
@@ -103,7 +103,7 @@ export const searchCopy = () => ({
   searchAdvancedLabelWithCount: (label: string, count: string) =>
     i18next.t(
       'file_browser_search_advanced_label_with_count',
-      '{{label}}（{{formattedCount}}）',
+      '{label}（{formattedCount}）',
       { label, formattedCount: count },
     ),
 });

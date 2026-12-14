@@ -38,6 +38,7 @@ These hosts run the same OpenViking plugin flow. Once installed, each one recall
 
 | If you use… | Use this |
 |-------------|----------|
+| **An agent that works directly in Feishu/Lark, Slack and other group chats** | [OpenViking SuperAgent](../superagent/01-overview.md) — OpenViking's own team agent: it brings the Claude Code, Codex or other agent on your machine into chat and keeps all memory in OpenViking, with no plugin to wire up |
 | **Chat clients / SDK and API apps / any client that takes a base URL** | [OpenViking Gateway](../guides/15-gateway.md) — nothing to install in the client; the gateway recalls context, saves conversations, and compacts long ones |
 | **Manus / Claude Desktop / ChatGPT / other MCP clients** | [MCP Clients](./06-mcp-clients.md) — connect straight to the built-in `/mcp` endpoint; the model calls the tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0 Package](./15-agent-plugins.md) — one portable package: the OpenViking MCP tools and skills |
@@ -48,6 +49,24 @@ Agents that can install a plugin can also use the gateway. To decide between the
 ## How the integrations work
 
 The coding hosts above, OpenClaw, Hermes, and [magpie](./16-capability-reference.md#magpie) share one plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ; see [Host differences](./16-capability-reference.md#host-differences).
+
+## Install the plugins {#install-the-plugins}
+
+One installer sets up Claude Code, Codex, Cursor, TRAE, CodeBuddy Code, Qoder CLI, GitHub Copilot, DeepSeek Harness, OpenCode, pi, ZCode, Kimi Code and Antigravity. It finds the agents on your machine, asks for your OpenViking connection, and lists every change before it makes one:
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+On Windows it works in the PowerShell that ships with the system, without WSL or Git for Windows, and offers to install Node.js if it is missing. Options and details are in [Unified installer](./16-capability-reference.md#_3-1-2-unified-installer).
 
 ## Compare integrations side by side
 

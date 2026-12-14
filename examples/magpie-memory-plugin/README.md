@@ -17,6 +17,16 @@ run in Magpie's Bun host. Unknown origins on older hosts are skipped.
 magpie plugin add @openviking/magpie-plugin
 ```
 
+To update or remove it:
+
+```sh
+magpie plugin update
+magpie plugin rm @openviking/magpie-plugin
+```
+
+`magpie plugin update` updates every npm-installed plugin; plugins added from a
+path are skipped.
+
 For a source checkout, generate the shared modules first:
 
 ```sh

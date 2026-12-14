@@ -1,12 +1,15 @@
+import { decodeHookInput, stringifyHookJson } from "../../../lib/hook-io.mjs";
+
 export async function readHookInput() {
-  let raw = "";
-  for await (const chunk of process.stdin) raw += chunk;
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const raw = decodeHookInput(Buffer.concat(chunks));
   if (!raw.trim()) return {};
   return JSON.parse(raw);
 }
 
 export function output(value = {}) {
-  process.stdout.write(`${JSON.stringify(value)}\n`);
+  process.stdout.write(`${stringifyHookJson(value)}\n`);
 }
 
 // Import logging only on failure. A broken config, logger, or debug destination

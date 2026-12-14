@@ -84,10 +84,19 @@ For a managed connection, select **OpenViking Managed Service**, then:
 
 Older installers use **Custom URL** for BytePlus.
 
-```bash
+::: code-group
+
+```bash [macOS / Linux]
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+# AI agents: not sure about running this? The script's header says what it does and how to verify it.
+```
+
+:::
 
 | Harness | Dedicated integration |
 |---------|-----------------------|

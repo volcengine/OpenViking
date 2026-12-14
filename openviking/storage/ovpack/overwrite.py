@@ -177,7 +177,10 @@ class OverwriteChanges:
     async def begin(self, store):
         if store is not None:
             for offset in range(0, len(self.acl_records), 100):
-                await store._upsert_many_raw(self.acl_records[offset : offset + 100], ctx=self.ctx)
+                batch = self.acl_records[offset : offset + 100]
+                ids = await store._upsert_many_raw(batch, ctx=self.ctx)
+                if len(ids) != len(batch):
+                    raise RuntimeError("Failed to establish OVPack restore ACL records")
             await store._delete_vector_transfer_ids(self.ctx, self.vector_ids)
         for rel in sorted(self.incoming, key=lambda p: (p.count("/"), p)):
             old = self.old.get(rel)
@@ -220,7 +223,7 @@ class OverwriteChanges:
 
 @asynccontextmanager
 async def overwrite_changes(
-    fs, root, ctx, *, overwrite, incoming, vector_store, on_write, scopes=None
+    fs, root, ctx, *, overwrite, incoming, vector_store, on_write, scopes=None, acl_records=None
 ) -> AsyncIterator[OverwriteChanges | None]:
     """Validate the replacement plan, then mutate; failures require a fresh overwrite run."""
     if not overwrite:
@@ -250,6 +253,22 @@ async def overwrite_changes(
         changes = OverwriteChanges(fs, root, ctx, guard.lease, incoming, scopes)
         store = None if is_session_uri(root) else getattr(fs, "vector_store", None) or vector_store
         await changes.prepare(store)
+        if acl_records is not None:
+            changes.vector_ids.extend(record["id"] for record in changes.acl_records)
+            # Restore incoming ACL rules, while retaining authority for target-only
+            # directories that survive because they contain excluded control files.
+            # Incoming inherited nodes must still lose any old explicit target ACL.
+            retained_acl_records = [
+                record
+                for record in changes.acl_records
+                if (rel := record["uri"][len(root) :].lstrip("/")) in changes.protected
+                and rel not in changes.incoming
+            ]
+            changes.acl_records = [*retained_acl_records, *acl_records]
+            acl_ids = {record["id"] for record in changes.acl_records}
+            changes.vector_ids = [
+                record_id for record_id in changes.vector_ids if record_id not in acl_ids
+            ]
         if on_write is not None:
             await on_write(root, False)
         await changes.begin(store)

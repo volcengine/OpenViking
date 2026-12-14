@@ -8,9 +8,9 @@ test('Console shows the Compile guide and extended parameters in the selected lo
     [
       'en',
       'ov find "What is the value of OpenViking?"',
-      /Create a configuration to run with compile/,
-      /server Runtime configuration/,
-      /built-in VikingBot Runtime uses the server's agent_loop provider and model[\s\S]*If the Runtime uses an Ark endpoint/,
+      /Create a compilation configuration/,
+      /server-side Runtime configuration/,
+      /built-in VikingBot Runtime uses the server-side agent_loop provider and model[\s\S]*when the Runtime uses the Ark access point/,
     ],
     [
       'zh',

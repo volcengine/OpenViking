@@ -1173,7 +1173,7 @@ class RuleService:
             (root, "Durable rules compiled from explicit user or agent instructions."),
         ):
             try:
-                stat = await fs.stat(uri, ctx, skip_count=True)
+                stat = await fs.stat(uri, ctx)
             except NotFoundError:
                 await fs.mkdir(uri, ctx, description=description)
             else:
@@ -1290,7 +1290,7 @@ class RuleService:
         limit: int,
     ) -> str:
         fs, _, _ = self._dependencies()
-        stat = await fs.stat(uri, ctx, skip_count=True)
+        stat = await fs.stat(uri, ctx)
         if not stat.get("isDir"):
             try:
                 content = await fs.read_visible(uri, ctx)
@@ -1315,7 +1315,7 @@ class RuleService:
             if not child_uri or used >= limit:
                 continue
             try:
-                child_stat = await fs.stat(child_uri, ctx, skip_count=True)
+                child_stat = await fs.stat(child_uri, ctx)
                 if child_stat.get("isDir"):
                     continue
                 content = await fs.read_visible(child_uri, ctx)
@@ -1339,7 +1339,7 @@ class RuleService:
     ) -> list[StoredScenario]:
         fs, _, search = self._dependencies()
         root = _rules_root(ctx)
-        await fs.stat(root, ctx, skip_count=True)
+        await fs.stat(root, ctx)
         page = await fs.glob("*/abstract.md", ctx=ctx, uri=root)
         scenario_uris = {
             item if isinstance(item, str) else str(item.get("uri") or "")

@@ -501,7 +501,7 @@ class _SnapshotFS:
                 {"uri": f"{root}/docs/a.md", "rel_path": "docs/a.md", "isDir": False},
             ]
         )
-        self.stat = AsyncMock(return_value={"isDir": True})
+        self.stat_raw = AsyncMock(return_value={"isDir": True})
         self.read_file_bytes = AsyncMock(
             side_effect=lambda uri, ctx=None: {
                 f"{root}/docs/.abstract.md": b"docs abstract",
@@ -538,7 +538,7 @@ async def test_build_rfv_snapshot_reuses_inventory_and_reads_each_source_once():
     )
 
     fs.tree.assert_awaited_once()
-    fs.stat.assert_not_awaited()
+    fs.stat_raw.assert_not_awaited()
     db.get_incremental_inventory_under_uri.assert_not_awaited()
     assert snapshot.vectors.records_by_id["old"].relative_path == "gone.md"
     assert fs.read_file_bytes.await_count == 3
@@ -600,7 +600,7 @@ async def test_vectors_only_force_plan_preserves_existing_file_summary():
 
     uri = "viking://resources/demo/a.md"
     fs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": False}),
+        stat_raw=AsyncMock(return_value={"isDir": False}),
         read_file_bytes=AsyncMock(return_value=b"current body"),
     )
     db = SimpleNamespace(
@@ -701,7 +701,7 @@ async def test_non_recursive_semantic_plan_reuses_direct_child_summaries_without
     root = "viking://resources/demo"
 
     class _OneLevelFS:
-        stat = AsyncMock(return_value={"isDir": True})
+        stat_raw = AsyncMock(return_value={"isDir": True})
         tree = AsyncMock(side_effect=AssertionError("non-recursive plan must not walk descendants"))
         ls = AsyncMock(
             return_value=[
@@ -784,7 +784,7 @@ async def test_non_recursive_semantic_plan_rejects_direct_child_without_reusable
     root = "viking://resources/demo"
 
     class _OneLevelFS:
-        stat = AsyncMock(return_value={"isDir": True})
+        stat_raw = AsyncMock(return_value={"isDir": True})
         ls = AsyncMock(
             return_value=[
                 {"uri": f"{root}/child", "name": "child", "isDir": True},
@@ -850,7 +850,7 @@ async def test_non_recursive_plan_keeps_hidden_children_and_never_mutates_input_
     root = "viking://resources/demo"
 
     class _OneLevelFS:
-        stat = AsyncMock(return_value={"isDir": True})
+        stat_raw = AsyncMock(return_value={"isDir": True})
         ls = AsyncMock(
             return_value=[
                 {"uri": f"{root}/.env", "name": ".env", "isDir": False},

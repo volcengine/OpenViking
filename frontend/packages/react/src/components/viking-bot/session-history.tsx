@@ -5,7 +5,6 @@ import {
   Dropdown,
   DropdownItem,
 } from '../../shared/primitives/dropdown/index.js';
-import { Select } from '../../shared/primitives/select/index.js';
 import type { Locale } from '../../shared/locale.js';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 import type { VikingBotSessions } from './capabilities.js';
@@ -53,7 +52,6 @@ export function SessionHistory({
       setAction(undefined);
     }
   }
-  const managed = Boolean(sessions.onRename || sessions.onRemove);
   const paging = useSessionHistoryPaging(open, sessions);
   const loading = sessions.isLoading || paging.loading;
   const changeOpen = (next: boolean) => {
@@ -81,7 +79,6 @@ export function SessionHistory({
       }}
       labels={labels}
       locale={locale}
-      managed={managed}
       onCopy={onCopy}
       onSelect={onSelect}
       onAction={(next) => {
@@ -94,69 +91,25 @@ export function SessionHistory({
     <>
       <Tooltip content={open ? null : labels.sessionHistory}>
         <span className="ov-viking-bot__popover-anchor">
-          {managed ? (
-            <Dropdown
-              open={open}
-              onOpenChange={changeOpen}
-              className={popupClass}
-              menuClassName="ov-viking-bot__managed-session-history"
-              trigger={historyTrigger}
-            >
-              {list}
-              {paging.canLoad ? (
-                <DropdownItem
-                  className="ov-viking-bot__history-load-more"
-                  closeOnClick={false}
-                  disabled={loading}
-                  onClick={paging.loadMore}
-                >
-                  {paging.loading ? labels.loading : labels.loadMore}
-                </DropdownItem>
-              ) : null}
-            </Dropdown>
-          ) : (
-            <Select<string>
-              variant="simple"
-              alignment="end"
-              value={sessions.currentId ? [sessions.currentId] : []}
-              onChange={([id]) => {
-                if (id) onSelect(id);
-              }}
-              open={open}
-              onOpenChange={changeOpen}
-              popupClassName={popupClass}
-              renderValue={() => <VikingBotIcon name="history" />}
-              emptyContent={null}
-              renderTrigger={({ triggerRef, triggerProps, content }) => (
-                <Button
-                  {...triggerProps}
-                  ref={triggerRef}
-                  size="small"
-                  type="text"
-                  iconOnly
-                  className="ov-viking-bot__header-action"
-                  aria-label={labels.sessionHistory}
-                >
-                  {content}
-                </Button>
-              )}
-              popupFooter={
-                paging.canLoad ? (
-                  <Button
-                    type="text"
-                    size="small"
-                    className="ov-viking-bot__history-load-more"
-                    disabled={loading}
-                    onClick={paging.loadMore}
-                  >
-                    {paging.loading ? labels.loading : labels.loadMore}
-                  </Button>
-                ) : undefined
-              }
-            >
-              {list}
-            </Select>
-          )}
+          <Dropdown
+            open={open}
+            onOpenChange={changeOpen}
+            className={popupClass}
+            menuClassName="ov-viking-bot__managed-session-history"
+            trigger={historyTrigger}
+          >
+            {list}
+            {paging.canLoad ? (
+              <DropdownItem
+                className="ov-viking-bot__history-load-more"
+                closeOnClick={false}
+                disabled={loading}
+                onClick={paging.loadMore}
+              >
+                {paging.loading ? labels.loading : labels.loadMore}
+              </DropdownItem>
+            ) : null}
+          </Dropdown>
         </span>
       </Tooltip>
       {action ? (

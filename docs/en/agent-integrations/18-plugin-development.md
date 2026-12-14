@@ -89,7 +89,7 @@ examples/agent-hook-plugin/
   hosts/index.mjs              loadHost(id): imports hosts/<id>/host.mjs on demand
   hosts/<host>/                host.mjs, decode.mjs, registration files, fixtures/, host-only extras
 
-examples/memory-plugin-shared/ Installer (install.sh), sync.mjs, release tooling, and their tests
+examples/memory-plugin-shared/ Installer (installer/, run by install.sh and install.ps1), sync.mjs, release tooling, and their tests
 ```
 
 Host directories: `claude-code`, `codex`, `cursor`, `trae` (also serves `trae-cn`), `antigravity`, `zcode`, `kimicode`, `codebuddy`, `qoder`, `copilot`. Claude Code's directory also holds its statusline state, compressor, doctor, seal, and skill-experience code; Codex's holds its compressor, usage, and doctor code.
@@ -245,7 +245,7 @@ Keep imports discoverable; do not hide them behind constructed strings. Do not r
 
 ### 8.2 Installation and removal contracts
 
-Reuse [`install.sh`](https://github.com/volcengine/OpenViking/blob/main/examples/memory-plugin-shared/install.sh). Keep JSON/JSONC merge logic in [`lib/install/`](https://github.com/volcengine/OpenViking/tree/main/examples/memory-plugin-shared/lib/install/). Installers should:
+Reuse the Node.js installer in [`installer/`](https://github.com/volcengine/OpenViking/tree/main/examples/memory-plugin-shared/installer/), which `install.sh` (macOS, Linux) and `install.ps1` (Windows) run: a new agent is a module under `installer/hosts/`. Keep JSON/JSONC merge logic in [`lib/install/`](https://github.com/volcengine/OpenViking/tree/main/examples/memory-plugin-shared/lib/install/). Installers should:
 
 1. Parse, validate, and prepare required files before changing user configuration. Invalid JSON/JSONC must produce an error and preserve the original file.
 2. Be idempotent, without duplicate hook/MCP entries. Preserve other plugins, user settings, and meaningful comments.

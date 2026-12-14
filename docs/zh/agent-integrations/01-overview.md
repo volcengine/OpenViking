@@ -38,6 +38,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 
 | 你在用… | 选这个 |
 |---------|---------|
+| **想要一个直接在飞书、Slack 等群聊里干活的 Agent** | [OpenViking SuperAgent](../superagent/01-overview.md) — OpenViking 自己的团队 Agent，把你本机的 Claude Code、Codex 等接进聊天，记忆统一存进 OpenViking，不用自己接插件 |
 | **聊天客户端 / SDK 与 API 应用 / 任何能填 Base URL 的客户端** | [OpenViking 网关](../guides/15-gateway.md) — 客户端里不用装任何东西，由网关召回上下文、保存对话、压缩长对话 |
 | **Manus / Claude Desktop / ChatGPT / 其他 MCP 客户端** | [MCP 客户端](./06-mcp-clients.md) — 直接对接内置 `/mcp` 端点，由模型自己调用工具 |
 | **任意支持 Agent Plugins 1.0 的客户端** | [Agent Plugins 1.0 插件包](./15-agent-plugins.md) — 一个可移植的包：OpenViking MCP 工具与 skill |
@@ -48,6 +49,24 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 ## 集成是怎么工作的
 
 上述编码宿主、OpenClaw、Hermes 和 [magpie](./16-capability-reference.md#magpie) 共用一套插件流程，处理召回、开场上下文、采集、提交和离线重试。每个宿主接入自己的事件，并在工具 hook 支持时使用共享的 `viking://` 防护。安装、身份、工具和可用生命周期事件仍因宿主而异，见[宿主差异](./16-capability-reference.md#host-differences)。
+
+## 安装插件 {#install-the-plugins}
+
+一个安装器即可接入 Claude Code、Codex、Cursor、TRAE、CodeBuddy Code、Qoder CLI、GitHub Copilot、DeepSeek Harness、OpenCode、pi、ZCode、Kimi Code 和 Antigravity。它会找出本机已有的 Agent，询问 OpenViking 连接信息，并在动手前列出每一项改动：
+
+::: code-group
+
+```bash [macOS / Linux]
+curl -fsSL https://openviking.ai/install | bash
+```
+
+```powershell [Windows PowerShell (Beta)]
+irm https://openviking.ai/install.ps1 | iex
+```
+
+:::
+
+Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL 或 Git for Windows；没有 Node.js 时会提出帮你安装。选项和细节见[统一安装器](./16-capability-reference.md#_3-1-2-unified-installer)。
 
 ## 横向对比各集成能力
 

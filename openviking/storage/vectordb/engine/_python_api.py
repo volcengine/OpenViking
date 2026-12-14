@@ -502,7 +502,14 @@ def build_abi3_exports(backend: Any) -> dict[str, Any]:
             table: str,
         ) -> str:
             return self._backend._index_engine_search_items(
-                self._handle, req, scope, sum_scores, threshold, store._handle, row_codec._handle, table
+                self._handle,
+                req,
+                scope,
+                sum_scores,
+                threshold,
+                store._handle,
+                row_codec._handle,
+                table,
             )
 
         def search_with_filter_token(

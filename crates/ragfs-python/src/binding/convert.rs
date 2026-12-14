@@ -64,7 +64,8 @@ fn to_py_err(e: ragfs::core::Error) -> PyErr {
 }
 
 /// Convert FileInfo to a Python dict matching the Go binding JSON format:
-/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool}
+/// {"name": str, "size": int, "mode": int, "modTime": str, "isDir": bool,
+///  "timestamp_version": int}
 fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>> {
     let dict = PyDict::new(py);
     dict.set_item("name", &info.name)?;
@@ -72,15 +73,12 @@ fn file_info_to_py_dict(py: Python<'_>, info: &FileInfo) -> PyResult<Py<PyDict>>
     dict.set_item("mode", info.mode)?;
 
     // modTime as RFC3339 string (Go binding format)
-    let secs = info
-        .mod_time
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
-    let mod_time = format_rfc3339(secs);
+    let duration = info.mod_time.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let mod_time = format_rfc3339(duration.as_secs());
     dict.set_item("modTime", mod_time)?;
 
     dict.set_item("isDir", info.is_dir)?;
+    dict.set_item("timestamp_version", duration.as_millis() as u64)?;
     Ok(dict.into())
 }
 
@@ -149,6 +147,7 @@ fn grep_result_to_py_dict(py: Python<'_>, result: &GrepResult) -> PyResult<Py<Py
     for m in &result.matches {
         let match_dict = PyDict::new(py);
         match_dict.set_item("file", &m.file)?;
+        match_dict.set_item("size", m.size)?;
         match_dict.set_item("line", m.line)?;
         match_dict.set_item("content", &m.content)?;
         if let Some(lines) = &m.before_context {

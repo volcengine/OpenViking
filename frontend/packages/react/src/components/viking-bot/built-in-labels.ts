@@ -64,7 +64,7 @@ export const getBuiltInLabels = localizedCopy(() => ({
   attachmentLimit: (limit: number) =>
     i18next.t(
       'viking_bot_attachment_limit',
-      '单次最多上传 {{formattedLimit}} 个附件',
+      '单次最多上传 {formattedLimit} 个附件',
       { formattedLimit: new Intl.NumberFormat(i18next.language).format(limit) },
     ),
   removeAttachment: i18next.t('viking_bot_remove_attachment', '移除附件'),

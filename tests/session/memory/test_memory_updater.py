@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from openviking.message import Message
-from openviking.message.part import TextPart, ToolPart
+from openviking.message.part import ImagePart, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSIoError
 from openviking.server.identity import RequestContext, Role
 from openviking.session.memory.dataclass import (
@@ -174,6 +174,74 @@ class TestMemoryUpdater:
         assert len(unsplit_context.messages) == 1
         assert unsplit_context.messages[0] is messages[0]
         assert unsplit_context.chunk_meta == {}
+
+    def test_extract_context_splits_text_around_images_in_source_order(self):
+        image_before = ImagePart(url="https://example.invalid/before.png")
+        image_between = ImagePart(url="https://example.invalid/between.png", detail="high")
+        image_after = ImagePart(url="https://example.invalid/after.png")
+        first, second, third, fourth = (f"{letter * 110}\n" for letter in "abcd")
+        message = Message(
+            id="mixed",
+            role="assistant",
+            peer_id="browser",
+            created_at="2026-01-02T03:04:05Z",
+            parts=[
+                image_before,
+                TextPart(first + second),
+                image_between,
+                TextPart(third + fourth),
+                image_after,
+            ],
+        )
+        original_parts = list(message.parts)
+
+        context = ExtractContext([message])
+
+        assert [chunk.parts for chunk in context.messages] == [
+            [image_before, TextPart(first)],
+            [TextPart(second), image_between, TextPart(third)],
+            [TextPart(fourth), image_after],
+        ]
+        assert message.parts == original_parts
+        assert all(
+            (chunk.role, chunk.peer_id, chunk.created_at)
+            == (message.role, message.peer_id, message.created_at)
+            for chunk in context.messages
+        )
+        assert [context.chunk_meta[id(chunk)] for chunk in context.messages] == [
+            ChunkMeta(source_message_id="mixed", chunk_index=i, chunk_count=3) for i in range(3)
+        ]
+        assert context.read_message_ranges("1").elements == [context.messages[1:2]]
+        assert context.get_event_content("0-2", "summary", 0) == (
+            f"**assistant [peer=browser]**: {first}{second}{third}{fourth}"
+        )
+
+    @pytest.mark.parametrize(
+        "parts",
+        [
+            pytest.param([ImagePart(url="https://example.invalid/only.png")], id="image-only"),
+            pytest.param(
+                [TextPart("short"), ImagePart(url="https://example.invalid/short.png")],
+                id="short-mixed",
+            ),
+            pytest.param(
+                [
+                    TextPart("a" * 110 + "\n" + "b" * 110),
+                    ImagePart(url="https://example.invalid/tool.png"),
+                    ToolPart(tool_name="read"),
+                ],
+                id="mixed-with-tool",
+            ),
+        ],
+    )
+    def test_extract_context_keeps_unsplittable_mixed_messages(self, parts):
+        message = Message(id="mixed", role="user", parts=parts)
+
+        context = ExtractContext([message])
+
+        assert context.messages == [message]
+        assert context.messages[0] is message
+        assert context.chunk_meta == {}
 
     def test_extract_context_resource_event_content_hides_add_resource_fields(self):
         resource_uri = "viking://resources/images/2026/06/12/yueqian_jpeg"

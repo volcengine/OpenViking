@@ -31,12 +31,12 @@ import type { FileBrowserDashboardLabels } from './types.js';
 /**
  * 左栏：内置操作栏、搜索行与目录树。
  *
- * 宽度由外层的可拖拽分隔条决定，长名称在行尾图标前省略，悬停展示全文。
+ * 宽度由外层的可拖拽分隔条决定，长名称可横向滚动，看板入口固定在可视区右侧。
  *
  * The left column: the built-in entries, the search row and the tree.
  *
- * The draggable divider sets the width. Long names truncate before trailing
- * icons and reveal their full text on hover.
+ * The draggable divider sets the width. Long names scroll horizontally while
+ * dashboard indicators stay at the visible right edge.
  */
 export interface FileBrowserTreePaneProps {
   treeRef?: Ref<FileTreeHandle>;
@@ -141,17 +141,20 @@ function FileBrowserTreePaneContent({
           refresh={false}
           locale={locale}
           rows={rows}
+          rowTrailingPosition="viewport-end-scroll"
           rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
           selectedId={browser.selectedId}
           isReady={browser.isReady}
           labels={treeLabels}
           getRowAttributes={getTreeRowAttributes}
-          renderRowIcon={(row: FileTreeEntryRow) =>
-            browser.dashboards.get(row.uri)?.isRoot ? (
+          renderDirectoryIcon={(row: FileTreeEntryRow) => {
+            const dashboard = browser.dashboards.get(row.uri);
+            return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
               <WikiBookIcon width={14} height={14} />
-            ) : (
-              fileTypeIcon(displayNameFromUri(row.uri))
-            )
+            ) : null;
+          }}
+          renderRowIcon={(row: FileTreeEntryRow) =>
+            fileTypeIcon(displayNameFromUri(row.uri))
           }
           renderRowTrailing={(row) => {
             const dashboard = browser.dashboards.get(row.uri);

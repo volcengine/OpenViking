@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import { loadAgentHookConfig } from "../../lib/agent-hook-runtime.mjs";
 import { answerContext } from "./usage/display.mjs";
 import { usageOutput } from "./usage/settings.mjs";
+import { homeEnv } from "../../../memory-plugin-shared/test-home.mjs";
 
 const scriptsDir = dirname(fileURLToPath(import.meta.url));
 
 // A scratch home and no config files: the hooks resolve nothing from this machine.
 function scratchEnv(dir, extra = {}) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("OPENVIKING_")));
-  return { ...env, HOME: dir, OPENVIKING_CODEX_STATE_DIR: dir,
+  return { ...env, ...homeEnv(dir), OPENVIKING_CODEX_STATE_DIR: dir,
     OPENVIKING_CONFIG_FILE: join(dir, "missing-ov.conf"), OPENVIKING_CLI_CONFIG_FILE: join(dir, "missing-ovcli.conf"), ...extra };
 }
 

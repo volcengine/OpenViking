@@ -8,6 +8,7 @@ from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
+from openviking.core.item_search import ITEM_ATTRS_OMITTED
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_content_target_uri
 from openviking.parse.mode import ParseMode
@@ -16,7 +17,6 @@ from openviking.server.identity import RequestContext
 from openviking.server.local_input_guard import require_remote_resource_source
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.storage.acl import AclSpec
-from openviking.storage.catalog import ITEM_ATTRS_OMITTED
 from openviking.telemetry import TelemetryRequest
 from openviking_cli.exceptions import InvalidArgumentError
 
