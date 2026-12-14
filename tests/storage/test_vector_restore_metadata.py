@@ -41,6 +41,7 @@ async def test_restore_reads_real_collection_and_named_index(monkeypatch, mode, 
     metadata = {"Fields": [{"FieldName": "vector", "FieldType": "vector", "Dim": 4}]}
     index = {"VectorIndex": {"Distance": "COSINE"}, "ScalarIndex": ["account_id"]}
     unavailable = False
+    failed_read = None
     collection = collection_type.__new__(collection_type)
     if mode in {"local", "cuvs"}:
         collection.meta = SimpleNamespace(get_meta_data=lambda: metadata)
@@ -64,6 +65,8 @@ async def test_restore_reads_real_collection_and_named_index(monkeypatch, mode, 
         collection.url_prefix = "http://unused/"
 
         def response(params):
+            if failed_read == ("index" if "IndexName" in params else "collection"):
+                raise OSError("metadata unavailable")
             if unavailable and "IndexName" not in params:
                 return SimpleNamespace(status_code=503, text="")
             value = index if params.get("IndexName") == "saved-index" else metadata
@@ -85,41 +88,34 @@ async def test_restore_reads_real_collection_and_named_index(monkeypatch, mode, 
     manager = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
     settings = SimpleNamespace(vectordb=config, embedding=SimpleNamespace(hybrid=None, sparse=None))
     await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
+    # Reuse each real collection path for dimension, distance and sparse contracts.
+    for candidate in (
+        config.model_copy(update={"dimension": 8}),
+        config.model_copy(update={"distance_metric": "l2"}),
+    ):
+        settings.vectordb = candidate
+        with pytest.raises(FailedPreconditionError, match="contract"):
+            await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
+    settings.vectordb = config
+    settings.embedding.sparse = object()
+    with pytest.raises(FailedPreconditionError, match="contract"):
+        await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
+    index["VectorIndex"]["EnableSparse"] = True
+    await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
     assert "VectorIndex" not in metadata
     backend._index_name = "missing-index"
     with pytest.raises(FailedPreconditionError, match="contract"):
         await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
+    backend._index_name = "saved-index"
     if mode == "http":
         unavailable = True
-        backend._index_name = "saved-index"
         index["VectorIndex"]["Dimension"] = 4
         with pytest.raises(FailedPreconditionError, match="metadata is unavailable"):
             await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("failed_read", ["collection", "index"])
-async def test_restore_propagates_provider_metadata_failure(failed_read):
-    from openviking.storage.viking_vector_index_backend import _AsyncVectorAdapter
-
-    collection = VolcengineCollection.__new__(VolcengineCollection)
-    collection.project_name, collection.collection_name, collection.meta_data = (
-        "test",
-        "context",
-        {},
-    )
-
-    def request(method, **kwargs):
-        reading_index = "IndexName" in kwargs["req_body"]
-        if reading_index == (failed_read == "index"):
-            raise OSError("metadata unavailable")
-        return SimpleNamespace(status_code=200, json=lambda: {"Result": {"Fields": []}})
-
-    collection.console_client = SimpleNamespace(do_req=request)
-    adapter = _AsyncVectorAdapter(
-        SimpleNamespace(mode="volcengine", get_collection=lambda: Collection(collection))
-    )
-    if failed_read == "index":
-        assert await adapter.collection_meta("saved-index") == {"Fields": []}
-    with pytest.raises(OSError, match="metadata unavailable"):
-        await adapter.collection_meta("saved-index", raise_on_error=True)
+    if mode == "volcengine":
+        for failed_read in ("collection", "index"):
+            if failed_read == "index":
+                # Ordinary remote schema reads must not fetch the index.
+                assert await backend._async_adapter.collection_meta("saved-index") == metadata
+            with pytest.raises(OSError, match="metadata unavailable"):
+                await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
