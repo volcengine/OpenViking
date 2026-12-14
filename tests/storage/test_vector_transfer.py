@@ -142,6 +142,9 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         del ctx
         return [dict(self.records[record_id]) for record_id in ids if record_id in self.records]
 
+    async def get_strict(self, ids: list[str], *, ctx: RequestContext) -> list[dict[str, Any]]:
+        return await self.get(ids, ctx=ctx)
+
     async def upsert(self, data: dict[str, Any], *, ctx: RequestContext, options=None) -> str:
         del ctx, options
         self.upsert_calls += 1

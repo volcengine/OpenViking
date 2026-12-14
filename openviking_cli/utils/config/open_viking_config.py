@@ -197,6 +197,7 @@ class CompileApiConfig(BaseModel):
     """Configuration for the external Compile task API."""
 
     base_url: str = ""
+    worker_local: bool = False
     gateway_token: str = ""
     http_timeout_seconds: float = 10.0
     poll_interval_ms: int = 30000
@@ -206,6 +207,8 @@ class CompileApiConfig(BaseModel):
 
     @model_validator(mode="after")
     def _validate(self) -> "CompileApiConfig":
+        if self.worker_local and self.base_url:
+            raise ValueError("compile_api.worker_local cannot be combined with base_url")
         if self.base_url and "://" not in self.base_url:
             raise ValueError("compile_api.base_url must include scheme (e.g., https://...)")
         if self.http_timeout_seconds <= 0:

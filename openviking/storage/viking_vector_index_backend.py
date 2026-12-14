@@ -3384,7 +3384,8 @@ class VikingVectorIndexBackend:
             target_acl_fields = {
                 uri: effective.context_fields()
                 for uri, effective in (
-                    await self.acl_manager.resolve_many(acl_target_uris, ctx)
+                    # 复制/移动保留目标已提交ACL元数据，不用实时权限计算改写目标快照。
+                    await self.acl_manager.resolve_many(acl_target_uris, ctx, preserve_stored=True)
                 ).items()
             }
         return _PreparedVectorTransfer(

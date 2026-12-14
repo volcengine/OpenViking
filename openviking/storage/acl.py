@@ -12,6 +12,7 @@ from openviking.core.identifiers import validate_identifier_part, validate_user_
 from openviking.core.namespace import uri_parts
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.expr import And, Eq, FilterExpr, In, Or, PathScope, RawDSL
+from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
 
 if TYPE_CHECKING:
@@ -60,8 +61,8 @@ _MASK_LEVEL = {mask: level for level, mask in _LEVEL_MASK.items()}
 EMPTY_ACL_GRANT = "none"
 ACL_GRANT_FIELDS = ("acl_direct_grants", "acl_inherited_grants")
 ACL_MODE_FIELD = "acl_mode"
+DIRECTORY_ACL_LOCK_TIMEOUT_SECS = 10.0
 ACL_CONTEXT_FIELDS = frozenset((ACL_MODE_FIELD, *ACL_GRANT_FIELDS))
-_ACL_OUTPUT_FIELDS = ["uri", *sorted(ACL_CONTEXT_FIELDS)]
 
 
 @dataclass(frozen=True)
@@ -412,9 +413,18 @@ class AclManager:
     ) -> list[dict[str, Any]]:
         unique = sorted(set(uris))
         records: list[dict[str, Any]] = []
+        read_ctx = replace(ctx, bypass_acl=True, data_access=None)
         for offset in range(0, len(unique), 100):
-            conditions = [PathScope("uri", uri, depth=0) for uri in unique[offset : offset + 100]]
-            records.extend(await self._scroll_all(Or(conditions), _ACL_OUTPUT_FIELDS, ctx))
+            chunk = unique[offset : offset + 100]
+            conditions = [PathScope("uri", uri, depth=0) for uri in chunk]
+            refs = await self._scroll_all(Or(conditions), ["id", "uri"], ctx)
+            # 索引只发现外部写入的ID，权限一律读主键；原生ID不依赖异步索引是否已发现。
+            ids = [
+                vector_record_id(ctx.account_id, uri, level) for uri in chunk for level in (0, 1, 2)
+            ]
+            ids = list(dict.fromkeys([*ids, *(str(row["id"]) for row in refs if row.get("id"))]))
+            rows = await self._context_store.get_strict(ids, ctx=read_ctx)
+            records.extend(row for row in rows if row.get("uri") in chunk)
         return records
 
     async def _scroll_all(
@@ -472,7 +482,14 @@ class AclManager:
 
     async def _subtree_records(self, uri: str, ctx: RequestContext) -> list[dict[str, Any]]:
         refs = await self._scroll_all(PathScope("uri", uri, depth=-1), ["id"], ctx)
-        ids = [str(record["id"]) for record in refs if record.get("id")]
+        ids = list(
+            dict.fromkeys(
+                [
+                    *(str(record["id"]) for record in refs if record.get("id")),
+                    *(vector_record_id(ctx.account_id, uri, level) for level in (0, 1, 2)),
+                ]
+            )
+        )
         records: list[dict[str, Any]] = []
         for offset in range(0, len(ids), 500):
             records.extend(
@@ -484,54 +501,56 @@ class AclManager:
         return (await self.resolve(uri, ctx)).direct
 
     async def resolve_many(
-        self, uris: Iterable[str], ctx: RequestContext, *, update: AclUpdate | None = None
+        self,
+        uris: Iterable[str],
+        ctx: RequestContext,
+        *,
+        update: AclUpdate | None = None,
+        preserve_stored: bool = False,
     ) -> dict[str, EffectiveAcl]:
         unique_uris = list(dict.fromkeys(uris))
         ancestors_by_uri = {uri: acl_ancestors(uri) for uri in unique_uris}
-        exact_records = await self._records_for_uris(unique_uris, ctx)
-        exact_groups = self._group_by_uri(exact_records)
+        # 初始记录和异步索引可能保留旧继承快照；只用已提交direct/mode按原规则计算祖先权限。
+        ancestor_records = await self._records_for_uris(
+            (ancestor for uri in unique_uris for ancestor in ancestors_by_uri[uri]), ctx
+        )
+        ancestor_groups = self._group_by_uri(ancestor_records)
+        acl_map = {
+            uri: self._effective_from_records(records) for uri, records in ancestor_groups.items()
+        }
+        acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
         result: dict[str, EffectiveAcl] = {}
-        for uri, records in exact_groups.items():
-            effective = self._effective_from_records(records)
-            if not effective.enabled:
+        for uri in unique_uris:
+            stored_target = acl_map.get(uri)
+            # 传输保留目标已有ACL字段；实时权限判定仍计算祖先，避免旧继承快照扩大权限。
+            if (
+                preserve_stored
+                and update is None
+                and stored_target is not None
+                and stored_target.enabled
+            ):
+                result[uri] = stored_target
                 continue
-            # An update to this node or an ancestor requires recalculating inheritance.
-            if update is not None and update.uri in ancestors_by_uri[uri]:
-                continue
+            effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
+            for ancestor in ancestors_by_uri[uri]:
+                stored = acl_map.get(ancestor)
+                direct = stored.direct if stored is not None else DirectAcl()
+                mode = stored.mode if stored is not None else AclMode.NONE
+                if update is not None and ancestor == update.uri:
+                    if update.acl.entries is not None:
+                        direct = DirectAcl.from_entries(update.acl.entries)
+                    if update.acl.acl_mode is not None:
+                        mode = update.acl.acl_mode
+                effective = EffectiveAcl.from_permissions(
+                    direct,
+                    # restricted不依赖父授权，保留其已提交继承字段以维持报告/传输合同。
+                    stored.inherited
+                    if stored is not None and stored.mode == mode == AclMode.RESTRICTED
+                    else effective.permissions,
+                    mode=mode,
+                    parent_mode=effective.mode,
+                )
             result[uri] = effective
-
-        if "viking://resources" in ancestors_by_uri:
-            result["viking://resources"] = _RESOURCES_ROOT_ACL
-
-        unresolved_uris = [uri for uri in unique_uris if uri not in result]
-        if unresolved_uris:
-            ancestor_records = await self._records_for_uris(
-                (ancestor for uri in unresolved_uris for ancestor in ancestors_by_uri[uri]), ctx
-            )
-            ancestor_groups = self._group_by_uri(ancestor_records)
-            acl_map = {
-                uri: self._effective_from_records(records)
-                for uri, records in ancestor_groups.items()
-            }
-            acl_map["viking://resources"] = _RESOURCES_ROOT_ACL
-            for uri in unresolved_uris:
-                effective = EffectiveAcl(AclMode.NONE, DirectAcl(), DirectAcl())
-                for ancestor in ancestors_by_uri[uri]:
-                    stored = acl_map.get(ancestor)
-                    direct = stored.direct if stored is not None else DirectAcl()
-                    mode = stored.mode if stored is not None else AclMode.NONE
-                    if update is not None and ancestor == update.uri:
-                        if update.acl.entries is not None:
-                            direct = DirectAcl.from_entries(update.acl.entries)
-                        if update.acl.acl_mode is not None:
-                            mode = update.acl.acl_mode
-                    effective = EffectiveAcl.from_permissions(
-                        direct,
-                        effective.permissions,
-                        mode=mode,
-                        parent_mode=effective.mode,
-                    )
-                result[uri] = effective
         return result
 
     async def resolve(self, uri: str, ctx: RequestContext) -> EffectiveAcl:

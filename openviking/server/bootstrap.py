@@ -449,7 +449,14 @@ def _main(recovery):
         config.roles = ServerConfig(roles=[role.strip() for role in args.roles.split(",")]).roles
     if config.workers < 1:
         raise ValueError("--workers must be at least 1")
-    if config.with_bot and "api" not in config.roles:
+    worker_local = getattr(getattr(ov_config, "compile_api", None), "worker_local", False)
+    if worker_local and "queue_worker" in config.roles and (
+        config.roles != ["queue_worker"] or not config.with_bot or config.workers != 1
+    ):
+        raise ValueError("worker_local requires a dedicated queue_worker with --with-bot --workers 1")
+    if worker_local and config.with_bot and "queue_worker" not in config.roles:
+        raise ValueError("only the queue_worker hosts the worker_local Compile runtime")
+    if config.with_bot and "api" not in config.roles and not worker_local:
         raise ValueError("--with-bot requires the api role")
     validate_server_config(config)
 
@@ -482,7 +489,8 @@ def _main(recovery):
             bot_log_dir,
             bot_port,
             config_path=args.config,
-            managed_server_url=get_server_url_from_server_data(config),
+            # 集群 Worker 没有业务 API；Bot 从显式 ov_server 配置认证并回调本实例 API。
+            managed_server_url=None if worker_local else get_server_url_from_server_data(config),
         )
         if bot_process is None:
             print(
@@ -715,9 +723,12 @@ def _start_vikingbot_gateway(
         cli_config_path = _resolve_cli_config_for_bot(config_path)
         if cli_config_path is not None:
             env[OPENVIKING_CLI_CONFIG_ENV] = cli_config_path
-        env["VIKINGBOT_WITH_OPENVIKING_SERVER"] = "1"
         if managed_server_url:
+            env["VIKINGBOT_WITH_OPENVIKING_SERVER"] = "1"
             env["VIKINGBOT_MANAGED_OV_SERVER_URL"] = managed_server_url
+        else:
+            env.pop("VIKINGBOT_WITH_OPENVIKING_SERVER", None)
+            env.pop("VIKINGBOT_MANAGED_OV_SERVER_URL", None)
 
         process = subprocess.Popen(
             vikingbot_cmd,

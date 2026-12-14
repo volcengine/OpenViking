@@ -25,7 +25,15 @@ from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.storage.acl import ACL_GRANT_FIELDS, ACL_MODE_FIELD, EMPTY_ACL_GRANT, AclMode
+from openviking.service.task_work_index import get_task_context
+from openviking.storage.acl import (
+    ACL_GRANT_FIELDS,
+    ACL_MODE_FIELD,
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+    EMPTY_ACL_GRANT,
+    AclMode,
+    is_acl_uri,
+)
 from openviking.storage.errors import (
     CollectionNotFoundError,
     EmbeddingConfigurationError,
@@ -42,6 +50,7 @@ from openviking.storage.queuefs.process_result import ProcessResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
     VIKINGDB_CONTENT_MAX_SIZE,
+    UpsertOptions,
     VikingVectorIndexBackend,
     normalize_upsert_options,
 )
@@ -703,6 +712,21 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             raise RuntimeError(f"failed to create missing vector record: {record_id}")
         return {"id": record_id, "status": "created"}
 
+    async def _upsert_directory_refresh(
+        self, data: Dict[str, Any], ctx: RequestContext, options: UpsertOptions
+    ) -> str:
+        from openviking.storage.viking_fs import get_viking_fs
+
+        fs = get_viking_fs()
+        # 复用 main #8919：目录索引的 ACL 读取和写入与 SetACL 共用租约，计算阶段不占锁。
+        lease = await fs._async_agfs.pathlock_acquire_exact(
+            fs._uri_to_path(data["uri"], ctx=ctx), timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+        )
+        try:
+            return await self._vikingdb.upsert(data, ctx=ctx, options=options)
+        finally:
+            await fs._async_agfs.pathlock_release(lease)
+
     async def on_dequeue(self, data: Optional[Dict[str, Any]]) -> ProcessResult:
         """Process dequeued message and add embedding vector(s)."""
         if not data:
@@ -952,7 +976,21 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )
-                    if inserted_data.get("context_type") == ContextType.SKILL.value:
+                    task = get_task_context()
+                    if (
+                        task is not None
+                        and task.task_type == "semantic_refresh"
+                        and inserted_data.get("is_leaf") is False
+                        and uri
+                        and is_acl_uri(uri)
+                    ):
+                        # 原云分支 on_dequeue 仅处理队列；有调用方写租约的 content_write 不重复加锁。
+                        result = await run_to_completion(
+                            lambda: self._upsert_directory_refresh(
+                                inserted_data, ctx, upsert_options
+                            )
+                        )
+                    elif inserted_data.get("context_type") == ContextType.SKILL.value:
                         # Cancelling the waiter cannot stop a threaded DB write.
                         # Keep this task active until that write has settled.
                         result = await run_to_completion(

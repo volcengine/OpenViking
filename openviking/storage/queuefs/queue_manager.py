@@ -7,7 +7,9 @@ All queues are managed through NamedQueue.
 
 import asyncio
 import atexit
+import os
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, Set, Union
 
 from openviking.observability.log_safety import safe_path_for_log, short_hash
@@ -25,6 +27,18 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 DEFAULT_MAX_CONCURRENT_SESSION_COMMIT = 8
+_DRAIN_TIMEOUT_ENV = "OPENVIKING_QUEUE_DRAIN_TIMEOUT_SECONDS"
+
+
+def _drain_timeout_seconds() -> int:
+    """沿用原版五秒默认值，允许部署为在途任务留出更长的退出时间。"""
+    try:
+        seconds = int(os.environ.get(_DRAIN_TIMEOUT_ENV, "5"))
+    except ValueError:
+        seconds = 0
+    if not 1 <= seconds <= 600:
+        raise ValueError(f"{_DRAIN_TIMEOUT_ENV} requires an integer in 1..600")
+    return seconds
 
 # ========== Singleton Pattern ==========
 _instance: Optional["QueueManager"] = None
@@ -132,6 +146,7 @@ class QueueManager:
         self._max_concurrent_reindex = max_concurrent_reindex
         self._max_concurrent_session_commit = max_concurrent_session_commit
         self._max_concurrent_external_task = max_concurrent_external_task
+        self._drain_timeout_seconds = _drain_timeout_seconds()
         self._queues: Dict[str, NamedQueue] = {}
         self._started = False
         self._queue_threads: Dict[str, threading.Thread] = {}
@@ -406,7 +421,7 @@ class QueueManager:
             active_tasks = {t for t in active_tasks if not t.done()}
 
             # While capacity remains, keep draining the queue
-            while len(active_tasks) < max_concurrent:
+            while len(active_tasks) < max_concurrent and not stop_event.is_set():
                 if not queue.has_dequeue_handler():
                     break
                 data = await queue.dequeue_raw()
@@ -427,7 +442,7 @@ class QueueManager:
             try:
                 await asyncio.wait_for(
                     asyncio.gather(*active_tasks, return_exceptions=True),
-                    timeout=5.0,
+                    timeout=self._drain_timeout_seconds,
                 )
             except asyncio.TimeoutError as _log_error:
                 logger.info(
@@ -448,8 +463,10 @@ class QueueManager:
         if self.EMBEDDING not in self._queue_threads:
             self._embedding_worker_stopped.set()
         alive_workers = []
+        # 多个队列并行排空，退出预算不能按线程个数累加。
+        deadline = time.monotonic() + self._drain_timeout_seconds + 10
         for name, thread in self._queue_threads.items():
-            thread.join(timeout=10.0)
+            thread.join(timeout=max(0, deadline - time.monotonic()))
             if thread.is_alive():
                 logger.info("Worker thread %s did not exit in time", short_hash(str(name)))
                 alive_workers.append(name)

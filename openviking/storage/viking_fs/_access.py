@@ -28,6 +28,7 @@ from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
 from openviking.storage.acl import (
+    DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
     AclAction,
     AclEntry,
     AclLevel,
@@ -567,12 +568,11 @@ class _AccessMixin:
         """
         is_dir = await self._ensure_acl_target_exists(uri, ctx)
         path = self._uri_to_path(uri, ctx=ctx)
-        acquire = (
-            self._async_agfs.pathlock_acquire_tree
-            if is_dir
-            else self._async_agfs.pathlock_acquire_exact
-        )
-        return await acquire(path)
+        if is_dir:
+            return await self._async_agfs.pathlock_acquire_tree(
+                path, timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+            )
+        return await self._async_agfs.pathlock_acquire_exact(path)
 
     async def get_acl(self, uri: str, ctx: Optional[RequestContext] = None) -> Dict[str, Any]:
         real_ctx, effective = await self._ensure_acl_manage(uri, ctx)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import posixpath
 import shlex
 import shutil
@@ -251,6 +252,10 @@ class BotCompileService:
         self._tasks: set[asyncio.Task[Any]] = set()
         self._start_lock = asyncio.Lock()
         self._started = False
+        # 私有化滚动可给已受理任务留出发布窗口；未配置时保留原版关闭行为。
+        self._drain_seconds = int(os.environ.get("OPENVIKING_BOT_DRAIN_TIMEOUT_SECONDS", "0"))
+        if not 0 <= self._drain_seconds <= 600:
+            raise ValueError("OPENVIKING_BOT_DRAIN_TIMEOUT_SECONDS requires 0..600 seconds")
 
     async def start(self) -> None:
         async with self._start_lock:
@@ -261,8 +266,10 @@ class BotCompileService:
             self._started = True
 
     async def close(self) -> None:
-        """Cancel active work and let task finally blocks release their sandboxes."""
-        tasks = list(self._tasks)
+        """After HTTP shutdown, drain accepted work before cancelling any remainder."""
+        tasks = set(self._tasks)
+        if tasks and self._drain_seconds:
+            _, tasks = await asyncio.wait(tasks, timeout=self._drain_seconds)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

@@ -52,6 +52,33 @@ def test_queue_concurrency_uses_separate_configured_values() -> None:
     assert manager._max_concurrent_for_queue(manager.SESSION_COMMIT) == 5
 
 
+@pytest.mark.asyncio
+async def test_concurrent_worker_settles_work_after_native_drain_window(monkeypatch) -> None:
+    monkeypatch.setenv("OPENVIKING_QUEUE_DRAIN_TIMEOUT_SECONDS", "8")
+    started = asyncio.Event()
+    stop = threading.Event()
+
+    async def process(_):
+        started.set()
+        await asyncio.sleep(6)
+        return ProcessResult.success()
+
+    queue = SimpleNamespace(
+        name="test",
+        has_dequeue_handler=lambda: True,
+        dequeue_raw=AsyncMock(side_effect=[{"id": "work"}, *([None] * 100)]),
+        process_dequeued=process,
+        settle_dequeued=AsyncMock(),
+    )
+    manager = QueueManager(agfs=object())
+    worker = asyncio.create_task(manager._worker_async_concurrent(queue, stop, 2))
+    await asyncio.wait_for(started.wait(), 2)
+    stop.set()
+    await asyncio.wait_for(worker, 10)
+    queue.settle_dequeued.assert_awaited_once()
+    assert queue.dequeue_raw.await_count <= 2
+
+
 def test_queue_worker_closes_loop_scoped_clients_before_closing_its_loop() -> None:
     cache = LoopScopedAsyncClientCache()
     stop_event = threading.Event()

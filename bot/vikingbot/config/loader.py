@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import os
+import socket
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -141,6 +142,14 @@ def load_config() -> Config:
                 bot_data["storage_workspace"] = storage_data["workspace"]
             else:
                 bot_data["storage_workspace"] = "~/.openviking/data"
+
+            if full_data.get("compile_api", {}).get("worker_local") is True:
+                if not (bot_data.get("ov_server") or {}).get("server_url"):
+                    raise ValueError("worker_local requires bot.ov_server.server_url")
+                # 业务资料共享，Bot 会话隔离：启动扫描不能修改其他 Pod 的在途任务。
+                bot_data["storage_workspace"] = str(
+                    Path(bot_data["storage_workspace"]).expanduser() / ".worker-runtime" / socket.gethostname()
+                )
 
             # Extract the root VLM config. When Bot does not explicitly configure
             # agents.model or agents.credentials, the runtime inherits this

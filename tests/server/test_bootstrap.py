@@ -59,8 +59,11 @@ def test_main_resolves_cli_host_and_preserves_config_port(
     assert f"OpenViking HTTP Server is running on {expected_host}:1933" in capsys.readouterr().out
 
 
-def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
+@pytest.mark.parametrize("worker_local", [False, True])
+def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch, worker_local):
     config = ServerConfig(host="127.0.0.1", port=1933, with_bot=True)
+    if worker_local:
+        config.roles = ["queue_worker"]
     captured: dict[str, object] = {}
     bot_process = object()
 
@@ -70,7 +73,8 @@ def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
     monkeypatch.setattr(
         OpenVikingConfigSingleton,
         "initialize",
-        classmethod(lambda cls, config_path: None),
+        classmethod(lambda cls, config_path: SimpleNamespace(
+            compile_api=SimpleNamespace(worker_local=worker_local, scheduler_enabled=False))),
     )
     monkeypatch.setattr(
         bootstrap.argparse.ArgumentParser,
@@ -95,6 +99,7 @@ def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
                 "enable_logging": enable_logging,
                 "log_dir": log_dir,
                 "port": port,
+                "callback": kwargs["managed_server_url"],
             }
         )
         return bot_process
@@ -109,6 +114,7 @@ def test_main_enables_bot_logging_when_with_bot_comes_from_config(monkeypatch):
         "enable_logging": True,
         "log_dir": "/tmp/bot-logs",
         "port": bootstrap.VIKINGBOT_DEFAULT_PORT,
+        "callback": None if worker_local else bootstrap.get_server_url_from_server_data(config),
     }
 
 

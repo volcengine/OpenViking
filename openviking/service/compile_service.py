@@ -519,6 +519,8 @@ class CompileService:
     def configure_local_backend(self, base_url: str, gateway_token: str) -> None:
         if self._config.base_url:
             return
+        if self._config.worker_local and not gateway_token:
+            raise ValueError("worker_local requires bot.gateway.token")
         self._local_endpoint = _CompileEndpoint(
             base_url=base_url.rstrip("/"),
             gateway_token=gateway_token,
@@ -543,6 +545,10 @@ class CompileService:
         return CompileAPIClient(self._endpoint())
 
     def capabilities(self, ctx: RequestContext) -> dict[str, Any]:
+        if self._config.worker_local:
+            # API 只受理入队；回环传输不改变调用者的鉴权要求。
+            return {"configured": True, "can_create": bool(ctx.api_key),
+                    "reason_code": None if ctx.api_key else "API_KEY_REQUIRED"}
         try:
             endpoint = self._endpoint()
         except UnavailableError:
@@ -804,8 +810,9 @@ class CompileService:
                         existing, locked_record=locked_record, executor_user_id=ctx.user.user_id
                     )
                 return existing
-        endpoint = self._endpoint()
-        if not endpoint.local and not str(connection.get("api_key") or "").strip():
+        if (self._config.worker_local or not self._endpoint().local) and not str(
+            connection.get("api_key") or ""
+        ).strip():
             raise UnauthenticatedError("Compile requires a forwardable OpenViking API key")
         normalized = await self._normalize_request(inputs, ctx)
         assert normalized.to is not None
@@ -850,6 +857,10 @@ class CompileService:
         )
 
     async def on_start(self, task: TaskRecord) -> str | ExternalTaskSnapshot | None:
+        if self._config.worker_local and task.stage == "submitting" and not task.auth.get("external_task_id"):
+            # 已保存“提交中”但回执未知；另一 Worker 的本地幂等表不能为原 Bot 去重。
+            return ExternalTaskSnapshot(status="failed", error_code="SUBMISSION_UNKNOWN",
+                                        error_message="Worker-local Compile submission outcome is unknown")
         if self._lifecycle is None:
             return "proceed"
         return await self._lifecycle.on_start(task)
@@ -931,6 +942,18 @@ class CompileService:
         private_payload: Mapping[str, Any] | None = None,
     ) -> ExternalTaskSnapshot:
         """Query Runtime using args from the task's persisted public and private payloads."""
+        if self._config.worker_local:
+            from openviking.service.task_tracker import get_task_tracker
+
+            # 公共取消由 API 落库；只有领取任务的 Worker 能通知本机同 ID 的 Bot。
+            if await get_task_tracker().is_cancellation_requested(
+                external_task_id,
+                account_id=connection["account_id"],
+                user_id=connection.get("task_owner_user_id") or connection["user_id"],
+            ):
+                return await self.cancel(
+                    external_task_id, connection, payload=payload, private_payload=private_payload
+                )
         return self._snapshot(
             await self._client().get(
                 external_task_id,
@@ -993,12 +1016,13 @@ class CompileService:
         if external_task_id is None and (task.stage in {None, "queued"} or rejected):
             return ExternalTaskCancellation(None, outcome)
         if external_task_id is None:
-            external_task_id = await self.submit(
-                task.task_id,
-                payload,
-                private_payload,
-                connection,
-            )
+            if self._config.worker_local:
+                # 原生 Bot 接受 OV Task ID 作会话 ID。取消可查原 ID，不能补发 create。
+                external_task_id = task.task_id
+            else:
+                external_task_id = await self.submit(
+                    task.task_id, payload, private_payload, connection
+                )
         snapshot = await self.cancel(
             external_task_id,
             connection,
