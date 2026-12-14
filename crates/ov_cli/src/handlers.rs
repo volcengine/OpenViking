@@ -1088,8 +1088,7 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
                     );
                     Ok(())
                 }
-                // Surface the missing variable via the usual CLI error, before any server checks.
-                Err(error @ Error::ConfigEnv(_)) => Err(error),
+                Err(error @ Error::Config(_)) => Err(error),
                 Err(error) => {
                     print!(
                         "{}",

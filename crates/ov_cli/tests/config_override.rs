@@ -164,7 +164,7 @@ fn invalid_override_and_env_references_are_rejected() {
             cmd.env(name, value);
         }
         let out = cmd.args(args).output().unwrap();
-        assert_eq!(out.status.code(), Some(2), "{args:?}: {out:?}");
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {out:?}");
         assert!(out.stdout.is_empty());
         let report = String::from_utf8(out.stderr).unwrap();
         assert!(

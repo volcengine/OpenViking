@@ -201,37 +201,42 @@ fn env_reference(value: &str) -> Option<&str> {
     value.strip_prefix("${")?.strip_suffix('}')
 }
 
+fn is_valid_env_name(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    bytes
+        .next()
+        .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 fn read_env_reference(field: &str, name: &str) -> Result<String> {
-    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("valid environment variable pattern")
-    });
-    if !NAME.is_match(name) {
-        return Err(Error::ConfigEnv(match Language::current() {
+    if !is_valid_env_name(name) {
+        return Err(Error::Config(match Language::current() {
             Language::En => format!("Invalid environment variable reference in {field}"),
             Language::ZhCn => format!("{field} 中的环境变量引用格式无效"),
         }));
     }
-    let resolved = std::env::var(name).map_err(|_| {
-        Error::ConfigEnv(match Language::current() {
-            Language::En => format!("Cannot read environment variable {name} for {field}"),
-            Language::ZhCn => format!("无法读取 {field} 引用的环境变量 {name}"),
-        })
-    })?;
-    if resolved.trim().is_empty() {
-        return Err(Error::ConfigEnv(match Language::current() {
-            Language::En => format!("Environment variable {name} for {field} is empty"),
-            Language::ZhCn => format!("{field} 引用的环境变量 {name} 为空"),
-        }));
+    match std::env::var(name) {
+        Ok(value) if !value.trim().is_empty() => Ok(value),
+        _ => Err(Error::Config(match Language::current() {
+            Language::En => format!("Environment variable {name} for {field} is not set or empty"),
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 未设置或为空"),
+        })),
     }
-    Ok(resolved)
 }
 
-pub(crate) fn resolve_url_reference(value: &str) -> Result<String> {
+fn invalid_env_value(field: &str, name: &str) -> Error {
+    Error::Config(match Language::current() {
+        Language::En => format!("Invalid value in environment variable {name} for {field}"),
+        Language::ZhCn => format!("{field} 引用的环境变量 {name} 格式无效"),
+    })
+}
+
+fn resolve_url_reference(value: &str) -> Result<String> {
     let Some(name) = env_reference(value) else {
         return Ok(value.to_owned());
     };
     let url = read_env_reference("url", name)?;
-    // Status output shows the server address. Reject credentials and non-URLs before display.
     if !url
         .split_once("://")
         .is_some_and(|(_, host)| !host.starts_with('/'))
@@ -245,39 +250,18 @@ pub(crate) fn resolve_url_reference(value: &str) -> Result<String> {
                 && u.fragment().is_none()
         })
     {
-        return Err(Error::ConfigEnv(match Language::current() {
-            Language::En => format!(
-                "Environment variable {name} for url must be an HTTP(S) base URL without credentials, query or fragment"
-            ),
-            Language::ZhCn => format!(
-                "url 引用的环境变量 {name} 应为 HTTP(S) 服务地址，不能含凭据、查询参数或片段"
-            ),
-        }));
+        return Err(invalid_env_value("url", name));
     }
     Ok(url)
 }
 
-pub(crate) fn resolve_key_reference(field: &str, value: &str) -> Result<String> {
+fn resolve_key_reference(field: &str, value: &str) -> Result<String> {
     let Some(name) = env_reference(value) else {
         return Ok(value.to_owned());
     };
     let key = read_env_reference(field, name)?;
-    // HTTP can strip surrounding whitespace after the CLI checks who owns the key.
-    if key.trim() != key {
-        return Err(Error::ConfigEnv(match Language::current() {
-            Language::En => format!(
-                "Environment variable {name} for {field} contains leading or trailing whitespace"
-            ),
-            Language::ZhCn => format!("{field} 引用的环境变量 {name} 首尾不能有空白字符"),
-        }));
-    }
-    if reqwest::header::HeaderValue::from_str(&key).is_err() {
-        return Err(Error::ConfigEnv(match Language::current() {
-            Language::En => {
-                format!("Environment variable {name} for {field} is not a valid HTTP header value")
-            }
-            Language::ZhCn => format!("{field} 引用的环境变量 {name} 不能用作 HTTP 请求头"),
-        }));
+    if key.trim() != key || reqwest::header::HeaderValue::from_str(&key).is_err() {
+        return Err(invalid_env_value(field, name));
     }
     Ok(key)
 }
@@ -410,6 +394,10 @@ impl Config {
         Ok(())
     }
 
+    pub(crate) fn effective_auth(&self, sudo: bool) -> EffectiveAuth {
+        self.effective_auth_with_overrides(None, None, None, sudo)
+    }
+
     pub(crate) fn effective_actor_peer_id(&self) -> Option<String> {
         self.actor_peer_id.clone().or_else(|| self.agent_id.clone())
     }
@@ -467,16 +455,27 @@ impl Config {
         Ok(())
     }
 
-    pub(crate) fn effective_auth(&self, sudo: bool) -> EffectiveAuth {
+    pub(crate) fn effective_auth_with_overrides(
+        &self,
+        api_key_override: Option<String>,
+        account_override: Option<String>,
+        user_override: Option<String>,
+        sudo: bool,
+    ) -> EffectiveAuth {
         let api_key = if sudo {
             self.root_api_key.clone()
         } else {
-            self.api_key.clone().or_else(|| self.root_api_key.clone())
+            api_key_override
+                .or_else(|| self.api_key.clone())
+                .or_else(|| self.root_api_key.clone())
         };
+        let account = account_override.or_else(|| self.account.clone());
+        let user = user_override.or_else(|| self.user.clone());
+
         EffectiveAuth {
             api_key,
-            account: self.account.clone(),
-            user: self.user.clone(),
+            account,
+            user,
         }
     }
 }

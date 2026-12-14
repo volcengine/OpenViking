@@ -419,7 +419,7 @@ async fn edit_saved_config(
             args.name
         ))
     })?;
-    let old_kind = ConfigKind::try_from_config(&existing).map_err(config_error)?;
+    let old_kind = ConfigKind::from_config(&existing);
     let existing_root_as_normal = root_as_normal(&existing);
     let api_key_touched = args.api_key_stdin || args.api_key_env.is_some() || args.clear_api_key;
     let root_key_touched =
@@ -486,7 +486,7 @@ async fn edit_saved_config(
         edited.api_key = edited.root_api_key.clone();
     }
 
-    let new_kind = ConfigKind::try_from_config(&edited).map_err(config_error)?;
+    let new_kind = ConfigKind::from_config(&edited);
     if new_kind == ConfigKind::Custom {
         finalize_custom_identity(&mut edited)?;
     }
@@ -510,10 +510,7 @@ fn build_custom_config(
     mut user: Option<String>,
     actor_peer_id: Option<String>,
 ) -> AgentResult<Config> {
-    if api_key.is_none()
-        && root_api_key.is_none()
-        && custom_requires_api_key(&url).map_err(config_error)?
-    {
+    if api_key.is_none() && root_api_key.is_none() && custom_requires_api_key(&url) {
         return Err(AgentError::bad_input(
             "Remote custom servers require --api-key-stdin, --api-key-env, --root-api-key-stdin, or --root-api-key-env.",
         ));
@@ -949,7 +946,7 @@ fn validation_error(kind: ConfigKind, error: Error) -> AgentError {
                 ConfigKind::Custom => "Could not reach the custom server.",
             }
         )),
-        Error::Config(message) | Error::ConfigEnv(message) => AgentError::bad_input(message),
+        Error::Config(message) => AgentError::bad_input(message),
         other => AgentError::validation(format!("Validation failed: {other}")),
     }
 }

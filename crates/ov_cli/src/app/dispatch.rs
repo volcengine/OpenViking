@@ -19,10 +19,9 @@ pub(super) async fn dispatch(
     ctx: CliContext,
     legacy_upload_options: UploadCliOptions,
 ) -> Result<()> {
-    // Config edits need the original references. Chat selects its own credentials.
-    // Local commands and optional requests defer resolution until they need a server.
+    // Config edits keep original references; local commands defer resolution until needed.
     let ctx = match &command {
-        Commands::Config { .. } | Commands::Chat { .. } => ctx,
+        Commands::Config { .. } => ctx,
         Commands::System {
             action: SystemCommands::Crypto { .. },
         } => ctx,
@@ -643,12 +642,9 @@ pub(super) async fn dispatch(
             no_history,
         } => {
             let session_id = session.or_else(|| config::get_or_create_machine_id().ok());
-            // Explicit references go through Config::resolved_url. Keep the legacy override intact.
             let endpoint = if let Ok(env_endpoint) = std::env::var("VIKINGBOT_ENDPOINT") {
                 Some(env_endpoint)
-            } else if ctx.config.url != "${OPENVIKING_URL}"
-                && let Ok(config_url) = std::env::var("OPENVIKING_URL")
-            {
+            } else if let Ok(config_url) = std::env::var("OPENVIKING_URL") {
                 Some(format!("{}/bot/v1", config_url))
             } else {
                 None

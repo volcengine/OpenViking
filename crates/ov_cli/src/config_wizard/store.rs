@@ -9,10 +9,7 @@ use url::Url;
 
 use crate::{
     base_client::BaseClient,
-    config::{
-        Config, DEFAULT_CUSTOM_PORT, KNOWN_CONFIG_KEYS, effective_config_path,
-        resolve_url_reference,
-    },
+    config::{Config, DEFAULT_CUSTOM_PORT, KNOWN_CONFIG_KEYS, effective_config_path},
     error::{Error, Result},
 };
 
@@ -20,11 +17,11 @@ pub const OPENVIKING_SERVICE_URL: &str = "https://api.vikingdb.cn-beijing.volces
 
 pub(super) const BYTEPLUS_SERVICE_URL: &str = "https://api.vikingdb.ap-southeast-1.bytepluses.com/openviking";
 
-pub(super) fn managed_service_url(url: &str) -> Result<Option<&'static str>> {
-    let resolved = resolve_url_reference(url)?;
-    Ok([OPENVIKING_SERVICE_URL, BYTEPLUS_SERVICE_URL]
-        .into_iter()
-        .find(|&managed| managed == resolved.trim_end_matches('/')))
+fn managed_service_url(url: &str) -> Option<&str> {
+    match url.trim_end_matches('/') {
+        url @ (OPENVIKING_SERVICE_URL | BYTEPLUS_SERVICE_URL) => Some(url),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,12 +39,7 @@ impl ConfigKind {
     }
 
     pub(crate) fn from_config(config: &Config) -> Self {
-        // Listings can include inactive profiles whose environment is unavailable.
-        Self::try_from_config(config).unwrap_or(Self::Custom)
-    }
-
-    pub(crate) fn try_from_config(config: &Config) -> Result<Self> {
-        Ok(match managed_service_url(&config.url)? {
+        match managed_service_url(&config.url) {
             // Keep existing BytePlus profiles with an explicit root key on the custom edit path.
             Some(BYTEPLUS_SERVICE_URL)
                 if config.root_api_key.as_deref().is_some_and(|key| !key.trim().is_empty()) =>
@@ -56,7 +48,7 @@ impl ConfigKind {
             }
             Some(_) => Self::OpenVikingService,
             None => Self::Custom,
-        })
+        }
     }
 }
 
@@ -595,12 +587,9 @@ pub fn build_config(draft: &ConfigDraft) -> Result<Config> {
             let api_key = non_empty_option(draft.api_key.as_deref()).ok_or_else(|| {
                 Error::Config("OpenViking managed service configs require an API key".to_string())
             })?;
-            if managed_service_url(&draft.url)?.is_none() {
-                return Err(Error::Config(
-                    "Unknown OpenViking managed service URL".to_string(),
-                ));
-            }
-            config.url = draft.url.trim_end_matches('/').to_string();
+            config.url = managed_service_url(&draft.url)
+                .ok_or_else(|| Error::Config("Unknown OpenViking managed service URL".to_string()))?
+                .to_string();
             config.api_key = Some(api_key);
             config.root_api_key = None;
             config.account = account;
@@ -616,7 +605,7 @@ pub fn build_config(draft: &ConfigDraft) -> Result<Config> {
             let root_api_key = non_empty_option(draft.root_api_key.as_deref());
             let api_key =
                 non_empty_option(draft.api_key.as_deref()).or_else(|| root_api_key.clone());
-            if api_key.is_none() && custom_requires_api_key(&url)? {
+            if api_key.is_none() && custom_requires_api_key(&url) {
                 return Err(Error::Config(
                     "Remote custom configs require an API key".to_string(),
                 ));
@@ -632,21 +621,19 @@ pub fn build_config(draft: &ConfigDraft) -> Result<Config> {
     Ok(config)
 }
 
-pub(crate) fn custom_requires_api_key(url: &str) -> Result<bool> {
-    // Classify the runtime address without replacing the reference in the saved profile.
-    let resolved = resolve_url_reference(&normalize_custom_url(url))?;
-    let Ok(parsed) = Url::parse(&resolved) else {
-        return Ok(true);
-    };
-    Ok(!matches!(
-        parsed.host_str().map(|host| host.to_ascii_lowercase()),
-        Some(host) if matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]")
-    ))
+pub(crate) fn custom_requires_api_key(url: &str) -> bool {
+    !custom_allows_empty_api_key(url)
 }
 
 pub(crate) fn custom_allows_empty_api_key(url: &str) -> bool {
-    // Only offer unauthenticated access for a confirmed local endpoint.
-    matches!(custom_requires_api_key(url), Ok(false))
+    let normalized = normalize_custom_url(url);
+    let Ok(parsed) = Url::parse(&normalized) else {
+        return false;
+    };
+    matches!(
+        parsed.host_str().map(|host| host.to_ascii_lowercase()),
+        Some(host) if matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1" | "[::1]")
+    )
 }
 
 pub(crate) fn normalize_custom_url(url: &str) -> String {
@@ -835,7 +822,7 @@ pub(crate) fn validation_error_copy(kind: ConfigKind, error: &Error) -> String {
             "API key was rejected. Check your API key.".to_string()
         }
         Error::Api { message, .. } => message.clone(),
-        Error::Config(msg) | Error::ConfigEnv(msg) => msg.clone(),
+        Error::Config(msg) => msg.clone(),
         _ => match kind {
             ConfigKind::OpenVikingService => {
                 "Validation failed. Check your API key and try again.".to_string()
@@ -863,7 +850,7 @@ pub(crate) fn validation_error_copy_zh(kind: ConfigKind, error: &Error) -> Strin
             "API Key 被拒绝。请检查 API Key。".to_string()
         }
         Error::Api { message, .. } => message.clone(),
-        Error::Config(msg) | Error::ConfigEnv(msg) => msg.clone(),
+        Error::Config(msg) => msg.clone(),
         _ => match kind {
             ConfigKind::OpenVikingService => "验证失败。请检查 API Key 后重试。".to_string(),
             ConfigKind::Custom => "验证失败。请检查服务器 URL，以及是否需要 API Key。".to_string(),

@@ -194,7 +194,7 @@ async fn run_user_management_menu(
     let mut notice: Option<String> = None;
 
     loop {
-        let client = root_admin_client(config, root_api_key)?;
+        let client = root_admin_client(config, root_api_key);
         ui.render(&status_live_lines(
             section_user_management(),
             copy(
@@ -286,7 +286,7 @@ async fn run_account_management_menu(
     let mut notice: Option<String> = None;
 
     loop {
-        let client = root_admin_client(config, root_api_key)?;
+        let client = root_admin_client(config, root_api_key);
         ui.render(&status_live_lines(
             section_user_management(),
             copy(Language::current(), "Loading users...", "正在加载用户..."),
@@ -472,7 +472,7 @@ async fn run_user_action_menu(
                 UserKeySaveAction::Selected,
             ),
             UserAction::RegenerateAndUse => {
-                let client = root_admin_client(config, root_api_key)?;
+                let client = root_admin_client(config, root_api_key);
                 ui.render(&status_live_lines(
                     section_user_management(),
                     copy(
@@ -496,7 +496,7 @@ async fn run_user_action_menu(
                 false,
             )? {
                 PromptResult::Value(true) => {
-                    let client = root_admin_client(config, root_api_key)?;
+                    let client = root_admin_client(config, root_api_key);
                     ui.render(&status_live_lines(
                         section_user_management(),
                         copy(Language::current(), "Deleting user...", "正在删除用户..."),
