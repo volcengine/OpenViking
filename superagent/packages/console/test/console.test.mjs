@@ -750,6 +750,7 @@ function fakeJobs() {
     hold: null,
     records,
     start(action, target) {
+      if (action === 'upgrade' && jobs.upgradeAvailable === false) return { refused: 'upgrade_unavailable' };
       if (jobs.refuse) return { refused: jobs.refuse };
       jobs.asked.push([action, target]);
       const job = { id: `job-${records.length + 1}`, action, target, status: 'running', ...(action === 'upgrade' ? { phase: 'publishing' } : {}),
@@ -785,7 +786,7 @@ test('console shows an instance as a process: pm2\'s state, the release it runs 
   { name: 'superagent-other', pm2_env: { status: 'stopped' } }];
   await withConsole(async ({ get }) => {
     assert.deepEqual((await get('/api/instances/alpha/service')).body, {
-      writable: false, controllable: true,
+      writable: false, controllable: true, upgradeAvailable: true,
       process: { state: 'online', since: NOW - 60_000, restarts: 3, version: '0.5.6-preview' },
       installed: { version: '0.5.7-preview' }, job: null, busy: null,
     });
@@ -828,6 +829,20 @@ test('console shows an instance as a process: pm2\'s state, the release it runs 
     assert.equal((await get('/api/instances/alpha/service')).body.process.state, 'unknown');
     assert.equal((await get('/api/instances/beta/service')).status, 404);
   }, { service: fakeService({ apps: (base) => list(base), jobs }) });
+});
+
+test('a console without automatic upgrades keeps process controls and rejects web upgrades', async () => {
+  const jobs = fakeJobs();
+  jobs.upgradeAvailable = false;
+  await withConsole(async ({ get, post }) => {
+    const { body } = await get('/api/instances/alpha/service', { authorization: `Bearer ${'k'.repeat(24)}` });
+    assert.equal(body.controllable, true);
+    assert.equal(body.upgradeAvailable, false);
+    assert.deepEqual(await post('/api/instances/alpha/service/upgrade'), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.deepEqual(await post('/api/instances/alpha/service/upgrade', { all: true }), { status: 403, body: { error: 'upgrade_unavailable' } });
+    assert.equal((await post('/api/instances/alpha/service/restart')).status, 200);
+    assert.deepEqual(jobs.asked, [['restart', 'alpha']]);
+  }, { apiKey: 'k'.repeat(24), service: fakeService({ apps: () => [], jobs }) });
 });
 
 test('start, stop, restart and upgrade need an API key and a console that runs jobs, and one runs at a time', async () => {

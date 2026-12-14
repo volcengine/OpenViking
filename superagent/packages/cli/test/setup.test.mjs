@@ -231,7 +231,7 @@ test('a first setup: Feishu + Weixin, Codex, OpenViking; scans run only after ev
     ['lark', 'primary'],
     ['weixin', dataDir],
     ['start', 'primary'],
-    ...(capabilities.upgrade ? [['start', 'console']] : []),
+    ...(capabilities.console ? [['start', 'console']] : []),
     ['greet', 'ou_owner'],
   ]);
   assert.match(h.calls.find(([kind]) => kind === 'greet')[2], /\n\n使用 \/help 了解如何使用命令。$/);
@@ -608,7 +608,7 @@ test('mixed Telegram setup describes each authorization method and keeps email a
   assert.deepEqual(h.manifest().agents[0].connectors, ['lark', 'weixin', 'telegram', 'email']);
   assert.equal(h.manifest().agents[0].channel, 'telegram');
   assert.match(h.written(), /接下来接入：飞书 2 次，微信 1 次，Telegram Bot token \+ Start 绑定/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'lark', 'weixin', 'telegram', 'start', ...(capabilities.console ? ['start'] : []), 'greet']);
 });
 
 test('a second instance keeps the shared env and the default instance', async (t) => {
@@ -642,7 +642,7 @@ test('declining before the scans writes nothing; a Weixin-only instance has no p
   // OV is required and one IM leaves no primary-channel choice.
   assert.match(weixin.written(), /OpenViking 已就绪/);
   assert.doesNotMatch(weixin.written(), /没有检测到 OpenViking|主渠道是/);
-  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
+  assert.deepEqual(weixin.calls.map(([kind]) => kind), ['weixin', 'start', ...(capabilities.console ? ['start'] : [])]);
 });
 
 test('mailboxes come with an IM, are checked before the scans and saved with the manifest', async (t) => {
@@ -665,7 +665,7 @@ test('mailboxes come with an IM, are checked before the scans and saved with the
   assert.equal(JSON.parse(fs.readFileSync(file('email-qq'), 'utf8')).address, '10001@qq.com');
   if (supportsFileModes) assert.equal(fs.statSync(file('email-gmail')).mode & 0o777, 0o600);
   assert.match(h.written(), /邮箱\s+alice\.example@gmail\.com、10001@qq\.com\n/);
-  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', ...(capabilities.upgrade ? ['start'] : [])]);
+  assert.deepEqual(h.calls.map(([kind]) => kind), ['email', 'email', 'weixin', 'start', ...(capabilities.console ? ['start'] : [])]);
 
   const declined = harness(t, ['', '', '', '1', '1,3', '', '', 'n', 'n']);
   assert.equal(await setupCommand(declined.options), 1);
@@ -1125,7 +1125,7 @@ test('setup stops early when no runtime can run, and reports a start failure aft
   assert.equal(await setupCommand(none.options), 1);
   assert.match(none.written(), /没有可用的 agent 运行时/);
 
-  if (capabilities.upgrade) {
+  if (capabilities.console) {
     const consoleDown = harness(t, ['', '', '', '1', '1', '', '', 'y']);
     consoleDown.options.control.start = async (target) => {
       consoleDown.calls.push(['start', target]);
@@ -1576,7 +1576,7 @@ test('Feishu is offered with the account it needs; a scan by one that cannot run
   // Said after the screen comes back to the confirmation, then asked again.
   assert.match(output, new RegExp(`⚠ ${notice}\\n[\\s\\S]*将添加实例 primary[\\s\\S]*开始扫码？`));
   assert.equal(h.manifest().agents[0].displayName, '小V');
-  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'greet']);
+  assert.deepEqual(h.calls.map((call) => call[0]), ['lark', 'lark', 'start', ...(capabilities.console ? ['start'] : []), 'greet']);
 });
 
 test('changing the app to one whose account cannot run bots comes back to the list, saying why, with nothing saved', async (t) => {
@@ -1754,7 +1754,7 @@ test('on a terminal, setup asks the owner to reply on Feishu and waits; s skips 
     assert.equal(await setupCommand(h.options), 0);
     await driving;
     const screen = stripAnsi(h.screen());
-    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.upgrade ? ['start'] : []), 'listen', 'greet']);
+    assert.deepEqual(h.calls.map(([kind]) => kind), ['lark', 'start', ...(capabilities.console ? ['start'] : []), 'listen', 'greet']);
     assert.deepEqual(h.calls.find(([kind]) => kind === 'listen'), ['listen', 3738]);
     assert.match(screen, /在飞书里回它一句（说什么都行），确认它收得到你的消息/);
     if (arrives) {
