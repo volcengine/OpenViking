@@ -17,11 +17,13 @@ export function docPageTitle(locale: Locale, pagePath: string): string {
 }
 
 export function sectionSidebar(locale: Locale, section: DocSection): DefaultTheme.SidebarItem[] {
+  const hint = locale === 'zh' ? '跳转到其他章节' : 'Go to another section'
+  const crossIcon = `<span class="ov-sidebar-cross-link" role="img" aria-label="${hint}" title="${hint}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3h7v7m0-7L10 14M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5"/></svg></span>`
   return section.groups.map(group => ({
     text: group[locale],
     ...(group.collapsed !== undefined ? { collapsed: group.collapsed } : {}),
     items: group.pages.map(page => ({
-      text: page[locale] ?? docPageTitle(locale, page.path),
+      text: (page[locale] ?? docPageTitle(locale, page.path)) + (page.reference ? crossIcon : ''),
       link: `/${locale}/${page.path}`
     }))
   }))

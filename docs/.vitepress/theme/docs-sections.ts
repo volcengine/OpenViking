@@ -2,13 +2,14 @@
 // This manifest owns grouping and display order; article labels come from Markdown H1.
 // Top navigation, sidebars, breadcrumbs, the homepage and llms.txt share this structure.
 export type Locale = 'en' | 'zh'
-export type DocPage = { path: string; en?: string; zh?: string }
+export type DocPage = { path: string; reference?: boolean; en?: string; zh?: string }
 export type DocGroup = { en: string; zh: string; pages: DocPage[]; collapsed?: boolean }
 export type DocSection = {
   id: string; en: string; zh: string; enNote: string; zhNote: string
   entry: string; aliases: string[]; groups: DocGroup[]
 }
 const p = (path: string): DocPage => ({ path })
+const reference = (path: string, en: string, zh: string): DocPage => ({ path, reference: true, en, zh })
 const g = (en: string, zh: string, pages: DocPage[], collapsed?: boolean): DocGroup => ({ en, zh, pages, ...(collapsed ? { collapsed } : {}) })
 
 export const sections: DocSection[] = [
@@ -85,7 +86,8 @@ export const sections: DocSection[] = [
         p('agents/gateway/overview'),
         p('agents/gateway/connect-clients'),
         p('agents/gateway/studio-management'),
-        p('agents/gateway/operations')
+        p('agents/gateway/operations'),
+        reference('reference/config/gateway', 'Gateway configuration', '网关配置参考')
       ]),
       g('VikingBot', 'VikingBot', [
         p('agents/vikingbot')
@@ -168,10 +170,20 @@ export const sections: DocSection[] = [
   },
   {
     id: 'reference', en: 'Reference', zh: '参考手册',
-    enNote: 'Look up HTTP API contracts, CLI commands and configuration fields.',
-    zhNote: '查询 HTTP API 契约、CLI 命令和配置字段。',
-    entry: 'reference/api/overview', aliases: ['api', 'cli', 'configuration'],
+    enNote: 'Look up configuration fields, CLI commands, and HTTP API contracts.',
+    zhNote: '查询配置字段、CLI 命令与 HTTP API 契约。',
+    entry: 'reference/config/server', aliases: ['api', 'cli', 'configuration'],
     groups: [
+      g('Configuration', '配置参考', [
+        p('reference/config/server'),
+        p('reference/config/client'),
+        p('reference/config/gateway')
+      ]),
+      g('CLI reference', 'CLI 参考', [
+        p('reference/cli/ov'),
+        p('reference/cli/openviking-server'),
+        p('reference/cli/cli-config')
+      ]),
       g('HTTP API and SDKs', 'HTTP API 与 SDK', [
         p('reference/api/overview'),
         p('reference/api/resources'),
@@ -191,25 +203,15 @@ export const sections: DocSection[] = [
         p('reference/api/system-and-ops'),
         p('reference/api/gateway'),
         p('reference/api/agents-and-bot')
-      ]),
-      g('CLI reference', 'CLI 参考', [
-        p('reference/cli/ov'),
-        p('reference/cli/openviking-server'),
-        p('reference/cli/cli-config')
-      ]),
-      g('Configuration', '配置参考', [
-        p('reference/config/server'),
-        p('reference/config/client'),
-        p('reference/config/gateway')
       ])
     ]
   }
 ]
 
-// Standalone pages published outside the 5 main learning sections (linked from footer / homepage).
+// Standalone pages published outside the main learning sections (linked from navbar / footer / homepage).
 export const standalonePages = ['about-us'] as const
 
 export function sectionForPage(relativePath: string): DocSection | undefined {
   const path = relativePath.replace(/^(en|zh)\//, '').replace(/\.md$/, '')
-  return sections.find(section => section.groups.some(group => group.pages.some(page => page.path === path)))
+  return sections.find(section => section.groups.some(group => group.pages.some(page => !page.reference && page.path === path)))
 }
