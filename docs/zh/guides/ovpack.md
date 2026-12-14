@@ -21,7 +21,8 @@ OVPack 导入导出要求服务端启用 API Key 认证（`server.auth_mode: "ap
 
 范围边界：
 - Session 随 `viking://user/{user_id}/sessions/{session_id}` 迁移（不支持 `viking://session/...` 别名），导入时仅恢复文件状态，不触发向量化。
-- 运行态内部文件（`temp`、`queue`、`upload`、锁文件、watch 控制文件、`.relations.json`）以及用户账号、API Key 注册表不在包内。用户文件（含可能存有外部凭据的 privacy 配置）**在包内**，请妥善保管归档。
+- 运行态内部文件（`temp`、`queue`、`upload`、锁文件、watch 控制文件、`.relations.json`）不在包内，且数据备份包不包含用户账号和服务端 API Key 注册表。用户文件（含可能存有外部凭据的 privacy 配置）**在包内**，请妥善保管归档。
+- 公开的数据备份不保存路径 ACL，数据恢复沿用目标 ACL。完整 ACL 迁移需要同时处理账号状态（用户、用户组、账号 ACL 开关）和资源路径，因此 ACL 备份/恢复控制留待 `type=full` 编排，当前不在 data 的 CLI、API 或 SDK 中开放（`full` 尚未实现）。
 - 当前仅接受 **OVPack v3**；旧版无 manifest 包和 v2 包需先在可信旧环境导入后重新导出为 v3。
 - 主备存储从 V1 升级到 V2 前需停服所有实例并执行完整备份，导入开始后不支持原地回滚（见[存储与缓存](../operate/storage/storage-and-cache.md)）。
 

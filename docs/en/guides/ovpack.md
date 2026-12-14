@@ -21,7 +21,8 @@ OVPack operations require API Key authentication (`server.auth_mode: "api_key"` 
 
 Scope boundaries:
 - Sessions migrate via `viking://user/{user_id}/sessions/{session_id}` (the `viking://session/...` alias is not an OVPack scope) and restore file state only without triggering vectorization.
-- Runtime/internal files (`temp`, `queue`, `upload`, locks, watch control files, `.relations.json`) and server accounts / API keys are excluded. User files (including privacy configs holding external credentials) **are** included — handle archives accordingly.
+- Runtime/internal files (`temp`, `queue`, `upload`, locks, watch control files, `.relations.json`) are excluded, and data backup packages do not contain user accounts or the server API-key registry. User files (including privacy configs holding external credentials) **are** included — handle archives accordingly.
+- Public data backups omit path ACL, and data restore preserves target ACL. ACL migration requires both account state (users, groups, and the account ACL switch) and resource paths; ACL capture/restore controls are reserved for future `type=full` orchestration and are not exposed in the data CLI, API, or SDKs (`full` remains unimplemented).
 - Only **OVPack v3** is accepted; legacy unmanifested or v2 packages must be imported into an older trusted environment and re-exported as v3.
 - Before upgrading Multi-Write Storage from V1 to V2, pause all instances and take a full backup because in-place rollback is unsupported (see [Storage and Cache](../operate/storage/storage-and-cache.md)).
 
