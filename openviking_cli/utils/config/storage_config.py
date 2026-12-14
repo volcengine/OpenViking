@@ -3,17 +3,25 @@
 from pathlib import Path
 from typing import Any, Dict
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from openviking_cli.utils.logger import get_logger
 
 from .agfs_config import AGFSConfig
-from .http_store_config import HTTPStoreConfig
+from .meta_store_config import MetaStoreConfig
 from .parse_output_config import ParseOutputConfig
 from .transaction_config import TransactionConfig
 from .vectordb_config import VectorDBBackendConfig
 
 logger = get_logger(__name__)
+
+_DOMAIN_STORES = ("task_store", "watch_store", "compile_store")
 
 
 class TaskStoreConfig(BaseModel):
@@ -26,9 +34,9 @@ class TaskStoreConfig(BaseModel):
     @classmethod
     def normalize_provider(cls, provider: str) -> str:
         provider = provider.strip().lower()
-        if provider not in {"file", "mysql", "postgres", "sqlite", "http"}:
+        if provider not in {"file", "mysql", "postgres", "sqlite"}:
             raise ValueError(
-                "storage.task_store.provider must be 'file', 'mysql', 'postgres', 'sqlite' or 'http', "
+                "storage.task_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
                 f"got {provider!r}"
             )
         return provider
@@ -43,9 +51,9 @@ class WatchStoreConfig(BaseModel):
     @model_validator(mode="after")
     def normalize_provider(self):
         self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite", "http"}:
+        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
             raise ValueError(
-                "storage.watch_store.provider must be 'file', 'mysql', 'postgres', 'sqlite' or 'http', "
+                "storage.watch_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite', "
                 f"got {self.provider!r}"
             )
         if self.provider == "sqlite":
@@ -81,9 +89,9 @@ class CompileStoreConfig(BaseModel):
     @model_validator(mode="after")
     def normalize_provider(self):
         self.provider = self.provider.strip().lower()
-        if self.provider not in {"file", "mysql", "postgres", "sqlite", "http"}:
+        if self.provider not in {"file", "mysql", "postgres", "sqlite"}:
             raise ValueError(
-                "storage.compile_store.provider must be 'file', 'mysql', 'postgres', 'sqlite' or 'http'"
+                "storage.compile_store.provider must be 'file', 'mysql', 'postgres' or 'sqlite'"
             )
         return self
 
@@ -134,7 +142,7 @@ class StorageConfig(BaseModel):
     )
 
     compile_store: CompileStoreConfig = Field(default_factory=CompileStoreConfig)
-    task_service: HTTPStoreConfig | None = None
+    meta_store: MetaStoreConfig | None = None
 
     params: Dict[str, Any] = Field(
         default_factory=dict, description="Additional storage-specific parameters"
@@ -143,6 +151,8 @@ class StorageConfig(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def ignore_deprecated_task_tracker(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "task_service" in data:
+            raise ValueError("Use storage.meta_store instead of storage.task_service")
         if isinstance(data, dict) and "task_tracker" in data:
             data = dict(data)
             data.pop("task_tracker", None)
@@ -155,12 +165,11 @@ class StorageConfig(BaseModel):
     @model_validator(mode="after")
     def resolve_paths(self):
         """Normalize storage paths and map legacy transaction settings into native pathlock config."""
-        for store in (self.task_store, self.watch_store, self.compile_store):
-            if store.provider == "http":
-                if store.params or self.task_service is None:
-                    raise ValueError(
-                        "HTTP store connection settings belong in storage.task_service"
-                    )
+        if self.meta_store is not None and self.model_fields_set.intersection(_DOMAIN_STORES):
+            raise ValueError(
+                "storage.meta_store cannot be combined with task_store, watch_store, "
+                "or compile_store"
+            )
         if "lock_timeout" in self.transaction.model_fields_set:
             logger.info(
                 "'transaction.lock_timeout' is deprecated and ignored. The runtime wait timeout is fixed at 0.0 seconds.",
@@ -213,16 +222,14 @@ class StorageConfig(BaseModel):
         from openviking.service.task_store import PersistentTaskStore, TaskWorkStore
         from openviking.service.task_tracker import TaskTracker
 
+        if self.meta_store is not None:
+            return TaskTracker(store=self._build_task_service(self.meta_store).tasks)
         provider = self.task_store.provider
         if "provider" not in self.task_store.model_fields_set:
             provider = "file" if PersistentTaskStore.has_task_store(agfs) else "sqlite"
 
         store: TaskWorkStore
-        if provider == "http":
-            from openviking.storage.task_service import HTTPTaskWorkStore
-
-            store = HTTPTaskWorkStore(self._build_task_service())
-        elif provider == "mysql":
+        if provider == "mysql":
             from openviking.service.task_store_mysql import MySQLTaskWorkStore
 
             store = MySQLTaskWorkStore(params=self.task_store.params, service_name=service_name)
@@ -242,10 +249,8 @@ class StorageConfig(BaseModel):
 
     def build_watch_store(self, *, service_name: str, viking_fs: Any):
         """Build the configured Watch store."""
-        if self.watch_store.provider == "http":
-            from openviking.storage.task_service import HTTPWatchStore
-
-            return HTTPWatchStore(self._build_task_service())
+        if self.meta_store is not None:
+            return self._build_task_service(self.meta_store).watches
         if self.watch_store.provider == "postgres":
             from openviking.resource.watch_store_postgres import PostgresWatchStore
 
@@ -267,13 +272,13 @@ class StorageConfig(BaseModel):
 
     def build_compile_store(self, service_name: str):
         """Build the selected Compile store; file is wired with AGFS."""
+        if self.meta_store is not None:
+            from openviking.storage.task_service.compile import HTTPCompileStore
+
+            return HTTPCompileStore(self._build_task_service(self.meta_store))
         provider = self.compile_store.provider
         if provider == "file":
             return None
-        if provider == "http":
-            from openviking.storage.task_service.compile import HTTPCompileStore
-
-            return HTTPCompileStore(self._build_task_service())
         params = dict(self.compile_store.params)
         try:
             if provider == "mysql":
@@ -293,9 +298,16 @@ class StorageConfig(BaseModel):
                 f"Compile {provider} storage requires openviking[{provider}]"
             ) from exc
 
-    def _build_task_service(self):
+    @staticmethod
+    def _build_task_service(meta: MetaStoreConfig):
         from openviking.storage.task_service import HTTPTaskService
 
-        if self.task_service is None:
-            raise ValueError("storage.task_service is required for HTTP stores")
-        return HTTPTaskService(self.task_service)
+        return HTTPTaskService.from_meta_store(meta.params)
+
+    @model_serializer(mode="wrap")
+    def _serialize_storage(self, handler):
+        data = handler(self)
+        if self.meta_store is not None:
+            for field in _DOMAIN_STORES:
+                data.pop(field, None)
+        return data

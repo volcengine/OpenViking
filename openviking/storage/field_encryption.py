@@ -40,10 +40,16 @@ class FieldCipher:
                     PREFIX + base64.b64encode(nonce + self._aead.encrypt(nonce, raw, aad)).decode()
                 )
                 return {OBJECT_KEY: sealed} if isinstance(value, dict) else sealed
-            if isinstance(value, dict) and set(value) == {OBJECT_KEY}:
+            if isinstance(value, dict) and OBJECT_KEY in value:
+                if set(value) != {OBJECT_KEY}:
+                    raise ValueError("Invalid encrypted store field")
                 value = value[OBJECT_KEY]
-            if not isinstance(value, str) or not value.startswith(PREFIX):
-                raise ValueError("Expected encrypted store field")
+                if not isinstance(value, str) or not value.startswith(PREFIX):
+                    raise ValueError("Invalid encrypted store field")
+            elif not isinstance(value, str) or not value.startswith(PREFIX):
+                # Older stores return unwrapped values. The response schema
+                # checks their types after secret fields have been decoded.
+                return value
             try:
                 raw = base64.b64decode(value[len(PREFIX) :], validate=True)
                 return json.loads(self._aead.decrypt(raw[:NONCE_SIZE], raw[NONCE_SIZE:], aad))

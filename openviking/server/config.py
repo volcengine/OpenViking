@@ -43,6 +43,7 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -715,6 +716,39 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    storage_data = data.get("storage")
+    account_store = server_data.get("account_store", {})
+    if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
+        try:
+            meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+        except ValidationError as exc:
+            raise ValueError(
+                format_validation_error(
+                    root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
+                )
+            ) from None
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account", "params"
+        }:
+            raise ValueError("storage.meta_store allows only account policy in server.account_store")
+        account_params = account_store.get("params", {})
+        if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
+            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
+        server_data["account_store"] = {
+            **account_store,
+            "provider": "http",
+            "params": {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            },
+        }
+    elif (
+        isinstance(account_store, dict)
+        and str(account_store.get("provider")).strip().lower() == "http"
+    ):
+        raise ValueError("HTTP account storage must be configured through storage.meta_store")
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])

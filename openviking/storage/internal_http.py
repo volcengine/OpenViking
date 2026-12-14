@@ -21,7 +21,7 @@ from pydantic import (
 
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.field_encryption import FieldCipher
-from openviking_cli.utils.config.http_store_config import HTTPStoreConfig
+from openviking_cli.utils.config.http_store_config import HTTPConnectionConfig
 from openviking_cli.utils.logger import get_log_request_id
 
 
@@ -67,16 +67,14 @@ class InternalServiceError(RuntimeError):
 class InternalStoreHTTP:
     def __init__(
         self,
-        endpoint: HTTPStoreConfig,
+        endpoint: HTTPConnectionConfig,
         transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        field_key: bytes | None = None,
     ):
         self._endpoint = endpoint
         self._headers = endpoint.headers()
-        self._field_cipher = (
-            FieldCipher(endpoint.decode_field_encryption_key(endpoint.field_encryption_key))
-            if endpoint.field_encryption_key is not None
-            else None
-        )
+        self._field_cipher = FieldCipher(field_key) if field_key is not None else None
         self._transport = transport
         self._loop: asyncio.AbstractEventLoop | None = None
         self._client: httpx.AsyncClient | None = None

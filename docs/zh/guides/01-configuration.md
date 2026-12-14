@@ -1687,10 +1687,9 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 | `sqlite_path` | str / null | 使用 `sqlite` 时必填：本地磁盘上共享数据库的绝对路径，不能位于 EFS/NFS | `null` |
 | `operation_timeout_ms` | int | 单次 cache 协调操作的截止时间（毫秒），仅用于 cache，必须为正数 | `5000` |
 
-`watch_leader_provider` 已 deprecated，下个版本移除。未显式指定 coordination provider 时，
-`auto`（默认）在 File WatchStore 下选择 `memory`、MySQL 下选择 `cache`；
-`local` 映射为 `memory`，`cache` 映射为 `cache`。
-迁移时显式设置 `storage.agfs.coordination.provider`，并删除旧字段。
+`watch_leader_provider: auto` 已移除。使用 MySQL、PostgreSQL 或 HTTP 存储且开启 Watch
+调度时，请显式设置 `storage.agfs.coordination.provider`：多节点用 `cache`，单进程用
+`memory`。旧字段的显式值 `local` 和 `cache` 暂时兼容，分别映射为 `memory` 和 `cache`。
 
 ##### 主备存储配置
 
@@ -2455,11 +2454,39 @@ prefix；加密模式可为同一列表工作流解密展示 key。`credential_s
 查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
 指纹，使由该指纹授权的 OAuth token 失效。
 
-HTTP AccountStore 只写 AES-GCM 加密凭证，必须配置 `credential_encryption_key`，
-不接受 `credential_storage="hash"`。新的查询索引使用由加密密钥派生的 HMAC。
+HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<部署服务令牌>",
+        "encryption_key": "<原账号凭据密钥>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+示例中的调度协调依赖名为 `default` 的共享缓存实例。HTTP 超时可选，默认 30 秒。
+`encryption_key` 为 Base64 编码的 32 字节密钥；从 SQL Account Store 切换时，
+沿用原账号凭据密钥、数据库和 `service_name`。启用 `meta_store` 后不要再分别选择
+后端；账号策略仍配置在 `server.account_store.bootstrap_default_account` 和
+`server.account_store.params.read_only`。
+
+Account 用配置的密钥读写 AES-GCM 凭据；Task/Watch 从同一个值派生独立的字段密钥。
+新写入的指定敏感字段加密；旧字段无密文标记时按旧格式读取，有标记却无法解密时
+直接报错。回切到旧版 MySQL 客户端时，后者可能无法读取新写入的密文字段。
+
+Account 查询索引使用由账号密钥派生的 HMAC。
 客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
 条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
-记录仍可读取，无需修改 KBS 代码或数据库 schema。
+记录仍可读取，HTTP 协议和数据库表结构保持不变。
 HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
 `X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
 

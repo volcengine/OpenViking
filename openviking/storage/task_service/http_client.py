@@ -3,14 +3,32 @@
 """HTTP transport for Task, Work, Watch and Compile operations."""
 
 from functools import cached_property
+from typing import Any
+
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from openviking.resource.watch_types import PermissionDeniedError
 from openviking.service.task_store import TaskAlreadyActive
 from openviking.storage.internal_http import InternalStoreHTTP, ServiceError
 from openviking_cli.exceptions import ConflictError, InvalidArgumentError, NotFoundError
+from openviking_cli.utils.config.http_store_config import decode_store_key
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams
 
 
 class HTTPTaskService(InternalStoreHTTP):
+    @classmethod
+    def from_meta_store(cls, params: dict[str, Any]) -> "HTTPTaskService":
+        endpoint = HTTPMetaStoreParams.model_validate(params)
+        key = decode_store_key(endpoint.encryption_key, "encryption_key", altchars=b"-_")
+        field_key = HKDF(
+            algorithm=hashes.SHA256(),
+            length=32,
+            salt=None,
+            info=b"openviking:meta-store:task-field-encryption:v1",
+        ).derive(key)
+        return cls(endpoint, field_key=field_key)
+
     @cached_property
     def tasks(self):
         from .adapters import HTTPTaskWorkStore

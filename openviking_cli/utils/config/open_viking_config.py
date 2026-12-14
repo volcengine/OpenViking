@@ -403,8 +403,8 @@ class OpenVikingConfig(BaseModel):
             "disable on nodes that should never run the background watch/refresh loop."
         ),
     )
-    watch_leader_provider: Literal["auto", "local", "cache"] = Field(
-        default="auto",
+    watch_leader_provider: Literal["local", "cache"] | None = Field(
+        default=None,
         description=(
             "Deprecated; will be removed in the next version. Use "
             "storage.agfs.coordination.provider instead; explicit coordination takes precedence."
@@ -476,12 +476,22 @@ class OpenVikingConfig(BaseModel):
                 "in the next version; use 'storage.agfs.coordination.provider' instead."
             )
         coordination = self.storage.agfs.coordination
-        uses_cache = self.watch_leader_provider == "cache" or (
-            self.watch_leader_provider == "auto"
-            and self.storage.watch_store.provider in {"mysql", "postgres", "http"}
-        )
-        if uses_cache and "provider" not in coordination.model_fields_set:
+        if "provider" in coordination.model_fields_set:
+            return self
+        if self.watch_leader_provider == "cache":
             self.storage.agfs.coordination = coordination.model_copy(update={"provider": "cache"})
+        elif (
+            self.watch_leader_provider is None
+            and self.enable_watch_scheduler
+            and (
+                self.storage.meta_store is not None
+                or self.storage.watch_store.provider in {"mysql", "postgres"}
+            )
+        ):
+            raise ValueError(
+                "Set storage.agfs.coordination.provider explicitly when scheduling Watch "
+                "with a shared store; use cache for multiple nodes"
+            )
         return self
 
     @model_validator(mode="after")

@@ -45,8 +45,6 @@ from openviking_cli.utils.config.http_store_config import HTTPStoreConfig
 
 
 class HTTPAccountStoreConfig(HTTPStoreConfig):
-    # Account uses the deployed SQL codec; never apply Task field encryption.
-    field_encryption_key: None = None
     credential_storage: Literal["encrypted"] = "encrypted"
     credential_encryption_key: SecretStr | None = None
     read_only: bool = False
