@@ -1143,16 +1143,24 @@ class ReindexExecutor:
             if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
         }
         for record_id, record in snapshot.vectors.records_by_id.items():
-            size = snapshot.source_sizes.get((record.uri, record.level))
             entry = snapshot.formal.entries.get(record.relative_path)
             if (
-                size is None
-                or record_id in rebuilt_ids
+                record_id in rebuilt_ids
                 or request.force
                 or entry is None
+                or record.level not in entry.level_md5s
                 or entry.level_md5s.get(record.level) != record.fields.get("md5")
-                or file_size_from_metadata(record.fields.get("description")) is not None
             ):
+                continue
+            size = snapshot.source_sizes.get((record.uri, record.level))
+            if size is None:
+                source_uri = record.uri
+                if record.level in {0, 1}:
+                    marker = ".abstract.md" if record.level == 0 else ".overview.md"
+                    source_uri = f"{record.uri.rstrip('/')}/{marker}"
+                source_stat = await _stat_source(source_uri, service.viking_fs, run.ctx)
+                size = FileInfo(size=source_stat.get("size")).size
+            if size is None or size == file_size_from_metadata(record.fields.get("description")):
                 continue
             size_patch = FieldPatch(
                 {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
@@ -1161,7 +1169,7 @@ class ReindexExecutor:
                 action = direct_actions[record_id]
                 patch = action.field_patch
                 assert patch is not None
-                # Coalesce size backfill with the planned scalar update: two
+                # Coalesce size repair with the planned scalar update: two
                 # concurrent read-modify-write messages can overwrite each other.
                 direct_actions[record_id] = replace(
                     action,
