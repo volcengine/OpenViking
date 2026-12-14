@@ -12,11 +12,9 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from openviking.core.namespace_constants import SYSTEM_RETRIEVAL_QUOTAS_URI
-from openviking.core.namespace_policy import is_system_retrieval_quotas_uri, is_system_uri
 from openviking.retrieve.context_assembler import (
     AssembleParams,
     assemble_context,
-    clear_quota_config_cache,
     user_retrieval_quotas_uri,
 )
 from openviking.retrieve.rerank_scoring import RerankScores
@@ -108,22 +106,8 @@ def _ctx(user_id: str = "alice") -> RequestContext:
     return RequestContext(user=UserIdentifier.the_default_user(user_id), role=Role.USER)
 
 
-@pytest.fixture(autouse=True)
-def _reset_cache():
-    clear_quota_config_cache()
-    yield
-    clear_quota_config_cache()
-
-
-def test_system_retrieval_quotas_uri_policy() -> None:
-    assert SYSTEM_RETRIEVAL_QUOTAS_URI == "viking://system/.retrieval_quotas.json"
-    assert is_system_uri(SYSTEM_RETRIEVAL_QUOTAS_URI)
-    assert is_system_retrieval_quotas_uri(SYSTEM_RETRIEVAL_QUOTAS_URI)
-    assert not is_system_retrieval_quotas_uri("viking://system/other.json")
-
-
 @pytest.mark.asyncio
-async def test_missing_both_files_falls_back_to_builtin_and_caches_miss() -> None:
+async def test_missing_both_files_falls_back_to_builtin_on_each_call() -> None:
     vfs = _FakeVikingFS()
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
@@ -134,7 +118,12 @@ async def test_missing_both_files_falls_back_to_builtin_and_caches_miss() -> Non
 
     assert [e.uri for e in first.entries] == ["viking://resources/a.md"]
     assert [e.uri for e in second.entries] == ["viking://resources/a.md"]
-    assert vfs.read_calls == [user_retrieval_quotas_uri(ctx), SYSTEM_RETRIEVAL_QUOTAS_URI]
+    assert vfs.read_calls == [
+        user_retrieval_quotas_uri(ctx),
+        SYSTEM_RETRIEVAL_QUOTAS_URI,
+        user_retrieval_quotas_uri(ctx),
+        SYSTEM_RETRIEVAL_QUOTAS_URI,
+    ]
 
 
 @pytest.mark.asyncio

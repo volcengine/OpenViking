@@ -16,8 +16,6 @@ SYSTEM_MEMORY_ROOT = _namespace_constants.SYSTEM_MEMORY_ROOT
 SYSTEM_MEMORY_TEMPLATES_ROOT = _namespace_constants.SYSTEM_MEMORY_TEMPLATES_ROOT
 SYSTEM_MEMORY_BUILTIN_ROOT = _namespace_constants.SYSTEM_MEMORY_BUILTIN_ROOT
 SYSTEM_MEMORY_CUSTOM_ROOT = _namespace_constants.SYSTEM_MEMORY_CUSTOM_ROOT
-RETRIEVAL_QUOTAS_FILENAME = _namespace_constants.RETRIEVAL_QUOTAS_FILENAME
-SYSTEM_RETRIEVAL_QUOTAS_URI = _namespace_constants.SYSTEM_RETRIEVAL_QUOTAS_URI
 SYSTEM_FIXED_DIRECTORIES = _namespace_constants.SYSTEM_FIXED_DIRECTORIES
 SYSTEM_OFFICIAL_ASSET_ROOTS = _namespace_constants.SYSTEM_OFFICIAL_ASSET_ROOTS
 
@@ -76,11 +74,6 @@ def is_system_custom_asset_uri(uri: str) -> bool:
     parts = uri_parts(uri)
     root_parts = uri_parts(SYSTEM_MEMORY_CUSTOM_ROOT)
     return len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts
-
-
-def is_system_retrieval_quotas_uri(uri: str) -> bool:
-    """Return whether uri is the account-level hidden retrieval quotas config file."""
-    return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_RETRIEVAL_QUOTAS_URI))
 
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
