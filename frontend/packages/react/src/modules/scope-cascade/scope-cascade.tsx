@@ -182,7 +182,7 @@ function ScopeCascadeView(props: ScopeCascadeProps) {
 
 /**
  * 依次加载库、数据空间和用户。将信号传入请求，上级变化时旧请求会被取消。
- * Load each level using the parent IDs and abort signal. Automatic selection also reports the result.
+ * Keep loader references stable. Changing any loader resets all levels. Automatic selection also reports the result.
  *
  * @example
  * ```tsx

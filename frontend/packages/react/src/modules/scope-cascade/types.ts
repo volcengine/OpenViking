@@ -7,7 +7,7 @@ import type {
 } from '../../components/scope-switcher/index.js';
 
 export interface ScopeCascadeApi {
-  /** 加载可用的库，传递 signal 以响应取消。Load libraries with the abort signal. */
+  /** 加载可用的库，传递 signal 以响应取消。三个加载函数均需保持引用稳定，身份变化时才替换。Load libraries with the abort signal. */
   loadLibraries: (
     signal: AbortSignal,
   ) => Promise<readonly ScopeSwitcherOption[]>;

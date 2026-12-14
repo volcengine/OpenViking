@@ -51,7 +51,7 @@ Select "Enterprise database" to use team onboarding instructions for agents supp
 | selectedKey       | Controlled selected item. If the active tab does not contain this ID, it shows its default item.                     | `string`                                        | `codex` in `mainstream`; `mcp` in `custom`              |
 | onActiveChange    | Called when a tab is selected by click, arrow keys, Home or End                                                      | `(tabId: 'mainstream' \| 'custom') => void`     | -                                                       |
 | onSelectionChange | Choose an agent                                                                                                      | `(key: string, item: AgentConnectItem) => void` | -                                                       |
-| onCopy            | Called after a successful copy with the copied code block or full instructions, including the original API key       | `(text: string) => void`                        | -                                                       |
+| onCopy            | Reports a successful copy without passing the copied text or credentials                                             | `() => void`                                    | -                                                       |
 | className, style  | Root style and layout with accessibility, focus and keyboard attributes                                              | HTML attributes                                 | -                                                       |
 
 ### AgentConnectItem
@@ -78,7 +78,7 @@ Current catalog item IDs:
 - The instruction header grows with its content, and the copy button wraps within the available width regardless of the import order of other component styles.
 - Instruction cards, code blocks and tables share an 8px corner radius and the theme panel background: white in light mode and theme-aware in dark mode. Tables retain a single outer border and cell separators, clipped to the rounded corners, including tables with only a header.
 - API keys in code blocks show as `********`. Click the visibility button on a block to reveal the original value; only one code block per set of instructions shows the key at a time. Even when the original key is also `********`, the button icon, tooltip and pressed state indicate whether the key is shown or hidden; blocks without a key omit this button. Copying always uses the original key, whatever is displayed.
-- The component does not persist `apiKey` or write it to DOM attributes. The text passed to `onCopy` contains the original key, so treat it as a credential and keep it out of logs.
+- The copied instructions may contain the original key. The component never passes those instructions to `onCopy`.
 - Copying uses the Clipboard API, which needs a secure context (such as HTTPS) and clipboard permission. On failure the component shows a copy error and does not call `onCopy`.
 - DeerFlow and CLI have instruction tabs: MemoryManager and MCP for DeerFlow, "Manual terminal installation" and "Install via AI Agent" for CLI. The first one is selected by default, and copying uses the selected one. Changing the language keeps a chosen guide if the same item and guide ID still exist, even when the new catalog must be fetched.
 - Switching the item, instruction tab, locale, `apiKey`, `baseUrl` or `enterprise` resets the key display and copy feedback. A copy started before the switch neither updates the UI nor calls `onCopy` when it finishes.

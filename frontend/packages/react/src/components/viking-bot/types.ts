@@ -39,8 +39,8 @@ export interface VikingBotMessageListProps {
   labels?: VikingBotLabels;
   /** 打开消息中引用的资源。Opens a resource referenced by a message. */
   onOpenUri?: (uri: string) => void;
-  /** 复制由宿主执行，列表只上报意图。The host copies; the list reports intent. */
-  onCopy?: (text: string) => void;
+  /** 写入成功后返回，异步失败应拒绝 Promise。Return the write promise and reject on failure. */
+  onCopy?: (text: string) => void | Promise<void>;
   /** 触发一条消息声明的动作，例如提交记忆。Fires a message action. */
   onMessageAction?: (messageId: string, actionKey: string) => void;
   /** 附加到根元素的类名。Class name applied to the root element. */
@@ -160,8 +160,8 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
   onCancel?: () => void;
   /** 打开消息资源或输入区引用。Opens a message resource or composer reference. */
   onOpenUri?: (uri: string) => void;
-  /** 复制由宿主执行，组件只上报意图。The host copies; the component reports intent. */
-  onCopy?: (text: string) => void;
+  /** 写入成功后返回，异步失败应拒绝 Promise。Return the write promise and reject on failure. */
+  onCopy?: (text: string) => void | Promise<void>;
   /** 触发一条消息声明的动作。Fires a message action. */
   onMessageAction?: (messageId: string, actionKey: string) => void;
   /** 输入区的命令式入口。Imperative handle of the composer. */

@@ -168,7 +168,7 @@ function SessionThread({
                   emptyState: <ThreadEmpty canChat={canChat} />,
                 },
               }),
-          onCopy: (text) => void copyTextToClipboard(text),
+          onCopy: copyTextToClipboard,
 
           labels: {
             thinking: t('chat.generating'),

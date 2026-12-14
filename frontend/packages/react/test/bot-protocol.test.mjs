@@ -13,8 +13,8 @@ const collect = async (source) => {
   return values;
 };
 async function* frames(events) {
-  for (const [event, data] of events)
-    yield { data: JSON.stringify({ event, data }) };
+  for (const [event, data, tool_call_id] of events)
+    yield { data: JSON.stringify({ event, data, tool_call_id }) };
 }
 
 test('native reasoning snapshot does not duplicate deltas; whitespace and tool order survive', async () => {
@@ -26,12 +26,15 @@ test('native reasoning snapshot does not duplicate deltas; whitespace and tool o
           ['reasoning_delta', 'check'],
           ['reasoning_delta', ' '],
           ['reasoning', 'check '],
-          ['tool_call', 'read({"uri":"demo"})'],
-          ['tool_call', 'read({"uri":"demo"})'],
-          ['tool_call', 'read({"uri":"other"})'],
-          ['tool_result', 'found'],
-          ['tool_result', 'same again'],
-          ['tool_result', 'other result'],
+          ['tool_call', 'read({"uri":"demo"})', 'a'],
+          ['tool_call', 'read({"uri":"demo"})', 'b'],
+          ['tool_call', 'read({"uri":"other"})', 'c'],
+          ['tool_result', 'same again', 'b'],
+          ['tool_result', 'unexpected', 'x'],
+          ['tool_result', 'duplicate', 'b'],
+          ['tool_result', 'unidentified'],
+          ['tool_result', 'found', 'a'],
+          ['tool_result', 'other result', 'c'],
           ['iteration', '2'],
           ['reasoning_delta', 'done'],
           ['content_delta', 'ans'],
@@ -83,4 +86,41 @@ test('native response errors reject instead of producing a completed answer', as
     collect(nativeChatEvents(frames([['response', { error: 'timeout' }]]))),
     /timeout/,
   );
+});
+
+test('tool IDs are iteration-local; missing and ambiguous results cannot complete another call', async () => {
+  const acc = createChatAccumulator('turn');
+  for await (const event of nativeChatEvents(
+    frames([
+      ['iteration', '1'],
+      ['tool_call', 'read({})', 'first'],
+      ['tool_call', 'read({})', 'missing'],
+      ['iteration', '1'],
+      ['tool_result', 'first answer', 'first'],
+      ['iteration', '2'],
+      ['tool_result', 'late answer', 'missing'],
+      ['tool_call', 'read({})', 'first'],
+      ['tool_result', 'error: second answer', 'first'],
+      ['tool_call', 'read({})'],
+      ['tool_result', 'single answer'],
+      ['tool_call', 'read({})'],
+      ['tool_call', 'read({})'],
+      ['tool_result', 'ambiguous'],
+      ['tool_result', 'ambiguous'],
+    ]),
+  ))
+    acc.apply(event);
+  const parts = acc.finish().filter((item) => item.type === 'tool');
+  assert.deepEqual(
+    parts.map((p) => [p.output, p.status]),
+    [
+      ['first answer', 'completed'],
+      [undefined, 'error'],
+      ['error: second answer', 'error'],
+      ['single answer', 'completed'],
+      [undefined, 'error'],
+      [undefined, 'error'],
+    ],
+  );
+  assert.equal(new Set(parts.map((p) => p.id)).size, parts.length);
 });

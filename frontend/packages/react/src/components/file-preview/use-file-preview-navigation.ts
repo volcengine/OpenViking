@@ -64,7 +64,9 @@ export function useFilePreviewNavigation(
     return afterLeaving(!switching || confirmLeave(), () => {
       if (!canLeaveCurrent() || !hasTarget(key)) return;
       const current = latest.current;
-      if (switching) {
+      // Controlled hosts may defer or reject the request. The committed tab
+      // identity already owns editor cleanup, the viewer handle and its mode.
+      if (switching && current.onSelect) {
         current.editing.discard(current.activeTab);
         setViewMode('preview');
         setViewModes(undefined);

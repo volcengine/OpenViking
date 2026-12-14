@@ -110,3 +110,35 @@ test('a synchronous host edit during submit belongs to the next draft', async ()
     await view.unmount();
   }
 });
+
+test('session copy feedback follows the scope and ignores old clipboard results', async () => {
+  const { VikingBotSessionActions } =
+    await import('@openviking/react/components/viking-bot');
+  const operation = Promise.withResolvers();
+  let attempts = 0;
+  const render = (scopeKey) =>
+    h(VikingBotSessionActions, {
+      sessions: { activeKey: 'same', scopeKey, onNew() {} },
+      onCopy: () => {
+        attempts++;
+        return operation.promise;
+      },
+    });
+  const v = await mount(render('first'));
+  try {
+    const button = () =>
+      v.container.querySelector('.ov-viking-bot__session-meta-action');
+    await act(async () => button().click());
+    await v.render(render('first'));
+    await act(async () => button().click());
+    assert.equal(attempts, 1);
+    await v.render(render('second'));
+    await act(async () => operation.resolve());
+    assert.equal(button().hasAttribute('data-copied'), false);
+    await act(async () => button().click());
+    assert.equal(attempts, 2);
+    assert.equal(button().getAttribute('data-copied'), 'true');
+  } finally {
+    await v.unmount();
+  }
+});

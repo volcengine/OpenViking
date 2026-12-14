@@ -1,3 +1,4 @@
+import { tabDomId } from '../../shared/primitives/tabs/tab-id.js';
 import { mediaKind } from './media-kind.js';
 import { hasPreviewSource, levelToFileTab } from './file-preview-source.js';
 import type { Locale } from '../../shared/locale.js';
@@ -83,7 +84,10 @@ export function FilePreviewDirectoryBody({
   const [internalKey, setInternalKey] = useState(
     () => tab.defaultActiveLevelKey ?? tab.levels[0].key,
   );
-  const activeKey = tab.activeLevelKey ?? internalKey;
+  const requestedKey = tab.activeLevelKey ?? internalKey;
+  const activeKey =
+    tab.levels.find((level) => level.key === requestedKey)?.key ??
+    tab.levels[0].key;
   const fileTab =
     levelToFileTab(tab, activeKey) ?? levelToFileTab(tab, tab.levels[0].key);
   const tabsId = useId();
@@ -157,7 +161,7 @@ export function FilePreviewDirectoryBody({
           {tab.levels.map((item) => (
             <Tabs.TabPane
               key={item.key}
-              title={<span id={`${tabsId}-${item.key}`}>{item.label}</span>}
+              title={<span id={tabDomId(tabsId, item.key)}>{item.label}</span>}
             />
           ))}
         </Tabs>
@@ -166,7 +170,7 @@ export function FilePreviewDirectoryBody({
         className="ov-file-preview__body"
         role={tab.levels.length > 1 ? 'tabpanel' : undefined}
         aria-labelledby={
-          tab.levels.length > 1 ? `${tabsId}-${activeKey}` : undefined
+          tab.levels.length > 1 ? tabDomId(tabsId, activeKey) : undefined
         }
       >
         <FilePreviewTransition

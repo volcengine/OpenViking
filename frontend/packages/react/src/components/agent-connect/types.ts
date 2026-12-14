@@ -31,6 +31,6 @@ export interface AgentConnectProps extends RootAttributes {
    * Defaults to Codex and Claude Code. Use always for all applicable agents or never to hide the tag.
    */
   overseasTagMode?: 'always' | 'never';
-  /** 复制成功后返回代码块或完整正文。Reports copied block or full-guide text. */
-  onCopy?: (text: string) => void;
+  /** 复制成功后通知宿主，不传递正文或凭证。Reports success without exposing the copied content. */
+  onCopy?: () => void;
 }

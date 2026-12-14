@@ -3,7 +3,8 @@ import type { Locale } from '../../shared/locale.js';
 import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { TaskNoticeStack } from './task-notice-stack.js';
 import type { TaskNotice } from './use-task-notices.js';
-import { StackedNotification } from './workbench-task-notice-stack.js';
+import { StackedNotificationView } from '../../shared/primitives/notification/stacked-notification.js';
+import { useStackNotices } from '../../shared/primitives/notice/use-stack-notices.js';
 
 interface TaskNotificationStackViewProps {
   notificationStyle?: 'native' | 'workbench';
@@ -64,16 +65,17 @@ export function TaskNotificationStackView({
     },
     [onRemove, onRemoveExtraNotice],
   );
+  const cards = useStackNotices(notices, remove);
   return notificationStyle === 'workbench' ? (
-    <StackedNotification
+    <StackedNotificationView
       onRemove={remove}
       labels={{ more: moreLabel, close: closeLabel, collapse: collapseLabel }}
       locale={locale}
-      notices={notices}
+      notices={cards}
     />
   ) : (
     <TaskNoticeStack
-      notices={notices}
+      notices={cards}
       onRemove={remove}
       {...{ moreLabel, collapseLabel, closeLabel }}
     />

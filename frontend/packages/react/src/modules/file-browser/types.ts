@@ -280,7 +280,7 @@ export interface FileBrowserProps extends RootAttributes {
    */
   defaultExpandedPathUri?: string;
   /**
-   * 初始展开目录 URI 快照。传入后优先于 defaultExpandedPathUri，空数组只展开根目录。
+   * 仅用于首次查询作用域的初始展开目录 URI 快照。传入后优先于 defaultExpandedPathUri，空数组只展开根目录。
    * Initial expanded directory URIs. Takes precedence over defaultExpandedPathUri
    * when provided. An empty array expands only the root.
    */

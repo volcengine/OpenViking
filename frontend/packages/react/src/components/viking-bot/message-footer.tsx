@@ -24,7 +24,7 @@ function MessageTime({
   debugText: () => string;
   debugSource?: string;
   labels: VikingBotLabels;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
 }) {
   useI18nRevision();
   const { status, copy } = useCopyFeedback(debugSource ?? message.id);
@@ -39,11 +39,7 @@ function MessageTime({
     <time
       dateTime={message.createdAt}
       onDoubleClick={() =>
-        void copy(async () => {
-          if (!onCopy) return copyToClipboard(debugText());
-          await Promise.resolve(onCopy(debugText()));
-          return true;
-        })
+        void copy(() => copyToClipboard(debugText(), onCopy))
       }
     >
       {time}
@@ -73,7 +69,7 @@ export function MessageFooter({
   debugSource?: string;
   labels: VikingBotLabels;
   locale?: string;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
 }) {
   const text = messageText(message);
   const date = message.createdAt ? new Date(message.createdAt) : undefined;

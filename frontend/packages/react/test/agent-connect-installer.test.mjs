@@ -40,6 +40,7 @@ test('new plugin installers use edition-specific catalog instructions and copy t
   t.mock.method(globalThis, 'fetch', async () => Response.json(catalog));
 
   let clipboard = '';
+  const events = [];
   let failNext = true;
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
@@ -59,6 +60,7 @@ test('new plugin installers use edition-specific catalog instructions and copy t
     createElement(AgentConnect, {
       baseUrl,
       apiKey,
+      onCopy: (...args) => events.push(args),
       enterprise,
     });
   const click = (target) => act(async () => target.click());
@@ -99,12 +101,15 @@ test('new plugin installers use edition-specific catalog instructions and copy t
         const complete = detail.querySelector('.ov-agent-connect__copy');
         if (failNext) {
           await click(complete);
+          assert.deepEqual(events, []);
           assert.equal(complete.textContent, 'Copy failed, please try again');
         }
         await click(complete);
         assert.equal(complete.textContent, 'Copied');
         const full = clipboard;
+        assert.deepEqual(events.splice(0), [[]]);
         await click(detail.querySelector('.ov-agent-connect__code-copy'));
+        assert.deepEqual(events.splice(0), [[]]);
         assert.match(
           clipboard,
           /^curl -fsSL --retry 2 https:\/\/openviking\.ai\/install /,

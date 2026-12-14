@@ -1,3 +1,4 @@
+import { tabDomId } from '../../shared/primitives/tabs/tab-id.js';
 import { useCallback, useId, useState } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import { TabList } from '../../shared/primitives/tabs/tab-list.js';
@@ -76,7 +77,9 @@ export function PreviewCompileConfig(
         <div
           role={choices.length > 1 ? 'tabpanel' : undefined}
           aria-labelledby={
-            choices.length > 1 ? `${tabsId}-${choice.compile_name}` : undefined
+            choices.length > 1
+              ? tabDomId(tabsId, choice.compile_name!)
+              : undefined
           }
         >
           <PreviewCompileDetails

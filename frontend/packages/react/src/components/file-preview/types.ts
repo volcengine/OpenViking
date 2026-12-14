@@ -624,8 +624,8 @@ export interface FilePreviewProps extends RootAttributes {
    */
   defaultActiveKey?: string;
   /**
-   * 当前页签变化后触发，参数为新的页签 key。
-   * Called after the active tab changes, with the new tab key.
+   * 请求切换时上报目标 key。受控时由宿主更新 activeKey 后才退出原页签。
+   * Requests the given tab. A controlled selection waits for the host to update activeKey.
    */
   onActiveChange?: (key: string) => void;
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */

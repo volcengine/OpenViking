@@ -118,6 +118,8 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ## API
 
+复制消息、会话 ID 或排查信息时，`onCopy` 负责实际写入。异步写入请返回 Promise，失败时抛错或拒绝。正常返回后显示成功，失败后可重试。
+
 ### VikingBot
 
 | 参数                    | 说明                                                                                                                           | 类型                                                 | 默认值                     |
@@ -146,7 +148,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | onAddFiles              | 用户选择或拖入文件时触发，上传由宿主完成；设置后显示添加文件按钮                                                               | `(files: readonly File[]) => void`                   | -                          |
 | onRemoveAttachment      | 点击附件的移除按钮时触发；省略时不显示移除按钮                                                                                 | `(attachment: VikingBotAttachment) => void`          | -                          |
 | onOpenUri               | 打开消息中的资源、定位当前会话或打开输入区的引用标签时触发，参数为资源 URI                                                     | `(uri: string) => void`                              | -                          |
-| onCopy                  | 接管复制，包括会话标识和日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                                       | `(text: string) => void`                             | -                          |
+| onCopy                  | 接管复制，包括会话标识和日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                                       | `(text: string) => void \| Promise<void>`            | -                          |
 | onMessageAction         | 点击消息上的动作按钮时触发                                                                                                     | `(messageId: string, actionKey: string) => void`     | -                          |
 | onQuickInputSelect      | 接管快捷输入的点击，设置后不再自动填入草稿                                                                                     | `(input: VikingBotQuickInput) => void`               | -                          |
 | slots.header            | 替换头部，内置的会话操作区不再显示；`null` 时不显示头部                                                                        | `ReactNode`                                          | -                          |
@@ -459,7 +461,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | listKey         | 列表的身份标识，值变化时重置展示状态                                                                   | `string`                                                            | `'viking-bot'`             |
 | debugContext    | 双击消息日期复制的可选排查标识                                                                         | `VikingBotDebugContext`                                             | -                          |
 | onOpenUri       | 打开消息中的资源时触发，参数为资源 URI                                                                 | `(uri: string) => void`                                             | -                          |
-| onCopy          | 接管复制，包括日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                         | `(text: string) => void`                                            | -                          |
+| onCopy          | 接管复制，包括日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                         | `(text: string) => void \| Promise<void>`                           | -                          |
 | onMessageAction | 点击消息上的动作按钮时触发                                                                             | `(messageId: string, actionKey: string) => void`                    | -                          |
 | renderItem      | 自定义单条消息的渲染，替换内置的正文、时间、复制和动作区；收到的是合并后的消息，流式内容仍使用内置渲染 | `(message: VikingBotMessage) => ReactNode`                          | -                          |
 | footer          | 显示在最后一条消息之后的内容                                                                           | `ReactNode`                                                         | -                          |
@@ -470,14 +472,14 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ### VikingBotSessionActions
 
-| 参数      | 说明                                                                   | 类型                     | 默认值                     |
-| --------- | ---------------------------------------------------------------------- | ------------------------ | -------------------------- |
-| sessions  | 会话数据和操作，规则同 `VikingBot` 的 `sessions`；省略时只显示 `extra` | `VikingBotSessions`      | -                          |
-| extra     | 额外控件，显示在会话标识之后、历史会话和新建会话按钮之前               | `ReactNode`              | -                          |
-| onOpenUri | 点击定位按钮时触发，参数为 `sessions.currentUri`                       | `(uri: string) => void`  | -                          |
-| onCopy    | 接管会话标识的复制；省略时写入剪贴板                                   | `(text: string) => void` | -                          |
-| labels    | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                | `VikingBotLabels`        | -                          |
-| locale    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`     | 继承上级，缺省跟随 i18next |
+| 参数      | 说明                                                                   | 类型                                      | 默认值                     |
+| --------- | ---------------------------------------------------------------------- | ----------------------------------------- | -------------------------- |
+| sessions  | 会话数据和操作，规则同 `VikingBot` 的 `sessions`；省略时只显示 `extra` | `VikingBotSessions`                       | -                          |
+| extra     | 额外控件，显示在会话标识之后、历史会话和新建会话按钮之前               | `ReactNode`                               | -                          |
+| onOpenUri | 点击定位按钮时触发，参数为 `sessions.currentUri`                       | `(uri: string) => void`                   | -                          |
+| onCopy    | 接管会话标识的复制；省略时写入剪贴板                                   | `(text: string) => void \| Promise<void>` | -                          |
+| labels    | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                | `VikingBotLabels`                         | -                          |
+| locale    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`                      | 继承上级，缺省跟随 i18next |
 
 ### VikingBotConfirmationProps
 

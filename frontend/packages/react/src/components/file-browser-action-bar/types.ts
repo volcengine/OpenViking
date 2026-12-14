@@ -66,6 +66,8 @@ export interface FileBrowserActionBarProps extends Omit<
    * Called when the default import button is clicked; omit both import props to hide it.
    */
   onImportResources?: () => void;
+  /** 禁用默认导入并向自定义入口传递此状态。Disable restricted imports. */
+  importDisabled?: boolean;
   /**
    * 自定义导入操作；参数是带有图标、文案和点击回调的默认原生按钮。
    * 传入后显示入口，显式传 null 时隐藏；不传时按 onImportResources 渲染默认按钮。
@@ -80,5 +82,7 @@ export interface FileBrowserActionBarProps extends Omit<
 }
 
 export interface FileBrowserImportResourcesSlotProps {
+  /** 受限时禁用导入操作。Independent management actions remain host-owned. */
+  disabled: boolean;
   trigger: ReactElement<ComponentPropsWithRef<'button'>>;
 }

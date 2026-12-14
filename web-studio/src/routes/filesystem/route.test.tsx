@@ -49,7 +49,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   dataManagement: vi.fn(),
   addResource: vi.fn(),
-  search: {} as { file?: string; panel?: 'agent' | 'terminal'; uri?: string },
+  search: {},
 }))
 
 vi.mock('@tanstack/react-router', async (importOriginal) => {
@@ -151,7 +151,12 @@ vi.mock(
           <div data-testid="preview">{props.uri}</div>
           {props.slots?.importResources && (
             <props.slots.importResources
-              trigger={<button type="button">Import data</button>}
+              disabled={Boolean(props.readOnly)}
+              trigger={
+                <button type="button" disabled={props.readOnly}>
+                  Import data
+                </button>
+              }
             />
           )}
           <FilePreview
@@ -443,8 +448,18 @@ describe('filesystem workbench', () => {
     expect(mocks.getContentDownload).not.toHaveBeenCalled()
   })
 
-  it('opens compile schedule management from the import menu', async () => {
+  it('keeps global management available from a read-only preview', async () => {
+    mocks.search = { file: 'viking://resources/readonly/view.pdf' }
+    mocks.fetchFsStat.mockImplementation(async (uri: string) => ({
+      isDir: uri.endsWith('/'),
+      access: 'read',
+    }))
     renderFilesystem()
+    await waitFor(() =>
+      expect(mocks.preview).toHaveBeenCalledWith(
+        expect.objectContaining({ readOnly: true }),
+      ),
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
     expect(
       screen.queryByRole('menuitem', { name: 'importMenu.manageSync' }),

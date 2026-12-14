@@ -15,7 +15,7 @@ export interface NoticeConfig {
   icon?: ReactNode;
   /** 控制图标是否可见。Show the status icon. */
   showIcon?: boolean;
-  /** 自动关闭前的毫秒数，0 表示保持显示。Auto-dismiss delay in ms, zero keeps the item open. */
+  /** 自动关闭毫秒数。0 表示常驻，同一 ID 更新展示时不会重计，改变 duration 会重计。Same-ID edits keep the timer unless duration changes. */
   duration?: number;
   /** 是否提供关闭按钮。Show a close control. */
   closable?: boolean;
@@ -27,7 +27,7 @@ export interface NoticeConfig {
   style?: CSSProperties;
   /** Called immediately when the close button or auto-dismiss timer removes the notice. */
   onDismiss?: () => void;
-  /** Called after the exit animation, including programmatic removal and clearing. */
+  /** Called once after actual removal, including programmatic removal and clearing. Folding is not removal. */
   onClose?: () => void;
   /** 操作区内容，与正文分开。Action area, separate from content. */
   btn?: ReactNode;

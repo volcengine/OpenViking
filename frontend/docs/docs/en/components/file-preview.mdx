@@ -93,6 +93,8 @@ Supply host content and styles through the component-level `slots.errorFallback`
 
 ## API
 
+In controlled mode, `onActiveChange` requests a switch. The editor remains active until the host updates `activeKey`. In uncontrolled mode, removing the selected tab temporarily shows the first tab. Restoring the original tab reselects it unless a different tab was selected in the meantime.
+
 ### FilePreview
 
 | Property         | Description                                                                                                | Type                                                                | Default                              |
@@ -101,7 +103,7 @@ Supply host content and styles through the component-level `slots.errorFallback`
 | activeKey        | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -                                    |
 | defaultActiveKey | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab                            |
 | toolbar          | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -                                    |
-| onActiveChange   | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                             | -                                    |
+| onActiveChange   | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -                                    |
 | slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
 | labels           | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
 | locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |

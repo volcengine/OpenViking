@@ -24,8 +24,8 @@ export interface VikingBotSessionActionsProps {
   labels?: VikingBotLabels;
   /** 打开会话对应资源。Open the session resource. */
   onOpenUri?: (uri: string) => void;
-  /** 宿主处理复制文本。Host copy handler. */
-  onCopy?: (text: string) => void;
+  /** 宿主写入剪贴板，异步时返回 Promise，失败时拒绝。Return the write promise and reject on failure. */
+  onCopy?: (text: string) => void | Promise<void>;
 }
 
 /**
@@ -64,6 +64,7 @@ export function VikingBotSessionActions({
         {sessions?.activeKey ? (
           <SessionMeta
             id={sessions.activeKey}
+            scopeKey={sessions.scopeKey}
             uri={sessions.currentUri}
             labels={labels}
             onOpenUri={onOpenUri}

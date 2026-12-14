@@ -93,6 +93,8 @@ import '@openviking/react/components/file-preview/style.css';
 
 ## API
 
+受控时，`onActiveChange` 上报切换意图。宿主更新 `activeKey` 前保留原页签的编辑状态。非受控时，如果当前页签暂时从列表中移除，会显示第一项；恢复原页签时会重新选中，除非用户已选择其他页签。
+
 ### FilePreview
 
 | 参数             | 说明                                                                              | 类型                                                                | 默认值                     |
@@ -101,7 +103,7 @@ import '@openviking/react/components/file-preview/style.css';
 | activeKey        | 受控的当前页签，找不到对应页签时显示第一个                                        | `string`                                                            | -                          |
 | defaultActiveKey | 非受控时的初始页签                                                                | `string`                                                            | 第一个页签                 |
 | toolbar          | 通过 excludedActions 排除操作，页签与组件取并集。                                 | `FilePreviewToolbarOptions`                                         | -                          |
-| onActiveChange   | 切换页签时触发，参数为新页签的 `key`，受控时由宿主更新 `activeKey`                | `(key: string) => void`                                             | -                          |
+| onActiveChange   | 上报目标页签的 key，受控时由宿主更新 activeKey                                    | `(key: string) => void`                                             | -                          |
 | slots            | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
 | labels           | 覆盖界面文案，页签的 `labels` 优先                                                | `FilePreviewLabels`                                                 | -                          |
 | locale           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                           | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |

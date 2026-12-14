@@ -14,7 +14,7 @@ interface InstructionsViewProps {
   instructions: ReturnType<typeof getAgentConnectInstructions>;
   apiKey: string;
   agreementUrl?: string;
-  onCopy?: (_text: string) => void;
+  onCopy?: () => void;
 }
 
 /** 由父视图的 key 隔离指南及凭据的复制生命周期。 */

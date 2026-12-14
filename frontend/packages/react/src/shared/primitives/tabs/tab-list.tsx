@@ -1,3 +1,4 @@
+import { tabDomId } from './tab-id.js';
 import type { ReactNode } from 'react';
 import { useTabIndicator } from './use-tab-indicator.js';
 
@@ -64,7 +65,7 @@ export function TabList({
       {items.map((item) => (
         <button
           key={item.key}
-          id={`${id}-${item.key}`}
+          id={tabDomId(id, item.key)}
           type="button"
           role="tab"
           aria-selected={item.key === activeKey}

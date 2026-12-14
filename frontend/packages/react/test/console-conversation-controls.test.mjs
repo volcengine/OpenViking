@@ -38,7 +38,9 @@ test('Console passes live availability and session controls to the VikingBot vie
       host.container.querySelector('.ov-viking-bot__unavailable');
     assert.equal(hint()?.textContent, 'Bot configuration failed');
     assert.equal(
-      host.container.querySelector('.ov-viking-bot__session-meta code').title,
+      host.container
+        .querySelector('.ov-viking-bot__session-meta code')
+        .getAttribute('aria-label'),
       id,
     );
     await host.press('Copy session ID');

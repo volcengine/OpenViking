@@ -47,6 +47,7 @@ export interface FileBrowserTreePaneProps {
     | 'onConnectAgent'
     | 'onConnectAgentIntent'
     | 'onImportResources'
+    | 'importDisabled'
     | 'importResources'
     | 'labels'
   >;

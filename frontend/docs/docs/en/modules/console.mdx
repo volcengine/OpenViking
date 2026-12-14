@@ -179,6 +179,10 @@ Pass `notices` and `onRemove` to StackedNotification. Locale and stack labels ha
 
 ## API
 
+Native tool results match by `tool_call_id` within an iteration. Concurrent calls need distinct IDs. Ambiguous results without IDs are not assigned to other calls.
+
+Notifications are tracked by ID. Content updates preserve the timer. Changing `duration` restarts it, and zero keeps a notice open. Hover or focus pauses the timer and leaving restarts it. Folding does not close a notice. `onDismiss` reports manual dismissal or expiry, and `onClose` fires once after removal from the list.
+
 ### Console
 
 | Property                         | Description                                                                                                                                                                                                                                                           | Type                                    | Default                                                             |

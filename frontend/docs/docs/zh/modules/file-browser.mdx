@@ -127,8 +127,8 @@ import '@openviking/react/modules/file-browser/style.css';
 | onConnectAgentIntent      | 鼠标悬停或键盘聚焦「连接 Agent」时调用，宿主可预取抽屉所需的数据                                                                           | `() => void`                                                 | -                          |
 | agentConnectOpen          | 传入 `agentConnect` 后可从外层控制内置抽屉                                                                                                 | `boolean`                                                    | -                          |
 | onAgentConnectOpenChange  | 用户请求打开或关闭内置抽屉时触发；宿主直接改属性时不触发                                                                                   | `(open: boolean) => void`                                    | -                          |
-| onImportResources         | 点击「导入资源」按钮时触发，传入后显示该按钮                                                                                               | `() => void`                                                 | -                          |
-| slots.importResources     | 接收 trigger，显式传 null 隐藏入口。                                                                                                       | `ComponentType<FileBrowserImportResourcesSlotProps> \| null` | -                          |
+| onImportResources         | 可写时点击默认导入按钮触发。只读时默认按钮禁用，不执行回调。                                                                               | `() => void`                                                 | -                          |
+| slots.importResources     | 接收 trigger 和 disabled。只读时禁用受限导入，宿主独立管理操作按自身权限处理。显式传 null 隐藏。                                           | `ComponentType<FileBrowserImportResourcesSlotProps> \| null` | -                          |
 | previewActions            | 显示或隐藏内置的预览操作，类型见下方 `FileBrowserPreviewActions`                                                                           | `FileBrowserPreviewActions`                                  | -                          |
 | canEditCompileSkill       | 用当前配置的 Skill URI 判断能否编辑 Skill。返回 `false` 时只读，编辑仍需资源写权限                                                         | `(skillUri: string) => boolean`                              | -                          |
 | systemFileEditing         | 单个系统文件的编辑配置，仍受只读约束。                                                                                                     | `FileBrowserProps['systemFileEditing']`                      | -                          |
@@ -489,7 +489,7 @@ import '@openviking/react/modules/file-browser/style.css';
 ### 请求与布局
 
 - FileBrowser 的高度是父容器的 100%，父容器需要有明确的高度；组件没有外框和背景，由宿主决定。
-- 切换查询作用域会中止旧请求。初始路径与结构化快照只用于首次查询作用域。挂载后使用受控 `uri` 或 `openResource` 定位。
+- 切换查询作用域会中止旧请求。初始路径、展开目录列表与结构化快照只用于首次查询作用域。挂载后使用受控 `uri` 或 `openResource` 定位。
 - 内联的 `requestOptions` 对象在每次渲染时都是新的，请在组件外定义或用 `useMemo` 保持引用稳定。
 - `acl.resolvePermission` 和 `acl.listPrincipals` 同理：引用变化会重新请求权限和成员，请在组件外定义或用 `useCallback` 保持稳定。
 - 类型从 `@openviking/react/modules/file-browser` 导出，包根入口只导出 `FileBrowser` 和 `FileBrowserProps`。

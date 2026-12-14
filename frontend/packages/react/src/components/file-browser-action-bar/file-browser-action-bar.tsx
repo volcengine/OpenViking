@@ -35,6 +35,7 @@ function FileBrowserActionBarView({
   onConnectAgent,
   onConnectAgentIntent,
   onImportResources,
+  importDisabled = false,
   importResources: ImportResources,
   labels,
   className,
@@ -64,10 +65,12 @@ function FileBrowserActionBarView({
   const showConnect = Boolean(agentConnect || onConnectAgent);
   const importButton = (
     <ImportResourcesButton
+      disabled={importDisabled}
       htmlType="button"
       type="text"
       className="ov-file-browser-action-bar__action ov-inline-button"
       onClick={() => {
+        if (importDisabled) return;
         track('file_browser_import_resources_click');
         onImportResources?.();
       }}
@@ -81,7 +84,7 @@ function FileBrowserActionBarView({
     </ImportResourcesButton>
   );
   const importEntry = ImportResources ? (
-    <ImportResources trigger={importButton} />
+    <ImportResources trigger={importButton} disabled={importDisabled} />
   ) : ImportResources === undefined && onImportResources ? (
     importButton
   ) : null;

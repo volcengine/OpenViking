@@ -68,7 +68,7 @@ export function VikingBotMessageRow({
   message: VikingBotMessage;
   labels: Labels;
   onOpenUri?: (uri: string) => void;
-  onCopy?: (text: string) => void;
+  onCopy?: (text: string) => void | Promise<void>;
   onMessageAction?: (messageId: string, actionKey: string) => void;
   renderItem?: (message: VikingBotMessage) => React.ReactNode;
   showTime?: boolean;

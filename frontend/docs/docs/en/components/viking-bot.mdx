@@ -118,6 +118,8 @@ A standalone composer needs only `onSend`. A new-session action needs only `sess
 
 ## API
 
+For messages, session IDs and diagnostics, `onCopy` performs the write. Return the write promise and throw or reject on failure. Success feedback waits for completion, and a failed write can be retried.
+
 ### VikingBot
 
 | Property                | Description                                                                                                                                                                      | Type                                                 | Default                              |
@@ -146,7 +148,7 @@ A standalone composer needs only `onSend`. A new-session action needs only `sess
 | onAddFiles              | Called when the user picks or drops files, and you upload them; the add-file button is shown when set                                                                            | `(files: readonly File[]) => void`                   | -                                    |
 | onRemoveAttachment      | Called when an attachment's remove button is clicked; the button is hidden when omitted                                                                                          | `(attachment: VikingBotAttachment) => void`          | -                                    |
 | onOpenUri               | Called with a resource URI when the user opens a resource in a message, locates the current session or opens a reference tag in the composer                                     | `(uri: string) => void`                              | -                                    |
-| onCopy                  | Takes over copying, including the session ID and date diagnostics; when omitted, user messages use the built-in copy and assistant replies show no copy button                   | `(text: string) => void`                             | -                                    |
+| onCopy                  | Takes over copying, including the session ID and date diagnostics; when omitted, user messages use the built-in copy and assistant replies show no copy button                   | `(text: string) => void \| Promise<void>`            | -                                    |
 | onMessageAction         | Called when an action button on a message is clicked                                                                                                                             | `(messageId: string, actionKey: string) => void`     | -                                    |
 | onQuickInputSelect      | Takes over clicks on quick inputs; the draft is no longer filled automatically                                                                                                   | `(input: VikingBotQuickInput) => void`               | -                                    |
 | slots.header            | Replaces the header, so the built-in session controls are hidden; `null` hides the header                                                                                        | `ReactNode`                                          | -                                    |
@@ -459,7 +461,7 @@ The remaining labels are listed in `DEFAULT_LABELS`.
 | listKey         | Identity of the list; changing it resets the display state                                                                                                                      | `string`                                                            | `'viking-bot'`                       |
 | debugContext    | Optional diagnostic identifiers copied when double-clicking message dates                                                                                                       | `VikingBotDebugContext`                                             | -                                    |
 | onOpenUri       | Called with a resource URI when the user opens a resource in a message                                                                                                          | `(uri: string) => void`                                             | -                                    |
-| onCopy          | Takes over copying, including date diagnostics; when omitted, user messages use the built-in copy and assistant replies show no copy button                                     | `(text: string) => void`                                            | -                                    |
+| onCopy          | Takes over copying, including date diagnostics; when omitted, user messages use the built-in copy and assistant replies show no copy button                                     | `(text: string) => void \| Promise<void>`                           | -                                    |
 | onMessageAction | Called when an action button on a message is clicked                                                                                                                            | `(messageId: string, actionKey: string) => void`                    | -                                    |
 | renderItem      | Renders each message yourself, replacing the built-in body, time, copy and action area; it receives the merged message, and streaming content still uses the built-in rendering | `(message: VikingBotMessage) => ReactNode`                          | -                                    |
 | footer          | Content shown after the last message                                                                                                                                            | `ReactNode`                                                         | -                                    |
@@ -470,14 +472,14 @@ The remaining labels are listed in `DEFAULT_LABELS`.
 
 ### VikingBotSessionActions
 
-| Property  | Description                                                                                           | Type                     | Default                              |
-| --------- | ----------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------ |
-| sessions  | Session data and actions, same rules as `sessions` of `VikingBot`; only `extra` is shown when omitted | `VikingBotSessions`      | -                                    |
-| extra     | Extra controls shown after the session ID and before the history and new-session buttons              | `ReactNode`              | -                                    |
-| onOpenUri | Called with `sessions.currentUri` when the locate button is clicked                                   | `(uri: string) => void`  | -                                    |
-| onCopy    | Takes over copying the session ID; the clipboard is used when omitted                                 | `(text: string) => void` | -                                    |
-| labels    | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                     | `VikingBotLabels`        | -                                    |
-| locale    | Formatting and layout only; copy follows [i18next](../guide/i18n)                                     | `'zh-CN' \| 'en-US'`     | Inherited, otherwise follows i18next |
+| Property  | Description                                                                                           | Type                                      | Default                              |
+| --------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------ |
+| sessions  | Session data and actions, same rules as `sessions` of `VikingBot`; only `extra` is shown when omitted | `VikingBotSessions`                       | -                                    |
+| extra     | Extra controls shown after the session ID and before the history and new-session buttons              | `ReactNode`                               | -                                    |
+| onOpenUri | Called with `sessions.currentUri` when the locate button is clicked                                   | `(uri: string) => void`                   | -                                    |
+| onCopy    | Takes over copying the session ID; the clipboard is used when omitted                                 | `(text: string) => void \| Promise<void>` | -                                    |
+| labels    | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                     | `VikingBotLabels`                         | -                                    |
+| locale    | Formatting and layout only; copy follows [i18next](../guide/i18n)                                     | `'zh-CN' \| 'en-US'`                      | Inherited, otherwise follows i18next |
 
 ### VikingBotConfirmationProps
 

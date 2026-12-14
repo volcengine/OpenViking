@@ -66,11 +66,11 @@ export function useDirectoryExpansion({
   useEffect(() => {
     if (session) seedSession.current ??= session;
   }, [session]);
-  const seed =
-    !seedSession.current || seedSession.current === session
-      ? structuredSnapshot
-      : undefined;
-  const savedExpansion = seed?.expandedUris ?? legacySnapshot;
+  const initialScope = !seedSession.current || seedSession.current === session;
+  const seed = initialScope ? structuredSnapshot : undefined;
+  const savedExpansion = initialScope
+    ? (seed?.expandedUris ?? legacySnapshot)
+    : undefined;
   const savedCollapses = seed?.collapsedUris;
   const savedEdits = seed?.pendingEdits;
   const initial = useMemo<ExpansionState>(() => {
@@ -186,11 +186,7 @@ export function useDirectoryExpansion({
     collapsed: state.collapsed,
     pendingEdits: state.pendingEdits,
     edited: state.edited,
-    initialPath:
-      !savedExpansion &&
-      (!seedSession.current || seedSession.current === session)
-        ? initialPath
-        : undefined,
+    initialPath: initialScope && !savedExpansion ? initialPath : undefined,
     savedExpansion: savedExpansion === undefined ? undefined : initial.expanded,
     identifyUri,
     readHome,

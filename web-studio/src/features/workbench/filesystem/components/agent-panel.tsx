@@ -88,7 +88,7 @@ export function AgentPanel({
           .filter((item): item is string => typeof item === 'string')
           .map((prompt) => ({ id: prompt, label: prompt, prompt }))
       : [],
-    onCopy: (text) => void copyTextToClipboard(text),
+    onCopy: copyTextToClipboard,
     sessions: {
       items: history.map((item) => ({
         id: item.session_id,

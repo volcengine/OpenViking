@@ -137,6 +137,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
         onAgentConnectOpenChange: props.onAgentConnectOpenChange,
         onConnectAgent: props.onConnectAgent,
         onConnectAgentIntent: props.onConnectAgentIntent,
+        importDisabled: readOnly,
         onImportResources: props.onImportResources,
         importResources: props.slots?.importResources,
         labels: labels?.actionBar,
