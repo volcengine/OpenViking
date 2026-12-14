@@ -388,6 +388,44 @@ class RuntimeConfigManager(Generic[C, A]):
         scope = ConfigScope.account(account_id)
         return await run_to_completion(lambda: self._delete_account(scope))
 
+    def _validate_restore_settings(self, settings: dict) -> A:
+        """Validate a complete maintenance snapshot, including creation-only fields."""
+        if self._validate_request is not None:
+            self._validate_request(settings, True, True)
+        # Registry replay does not provision a new model service or transition
+        # an existing embedding contract. Validate the saved model as a whole.
+        return self._build_account_candidate(settings)
+
+    async def _restore_account_settings(self, account_id: str, settings: dict) -> ConfigChangeEvent:
+        """Replace a saved scope exactly and publish through the normal consumers."""
+        import copy
+
+        scope = ConfigScope.account(account_id)
+        snapshot = copy.deepcopy(settings)
+        self._validate_restore_settings(snapshot)
+
+        async def restore():
+            candidate = None
+
+            def mutate(current):
+                nonlocal candidate
+                candidate = self._validate_restore_settings(snapshot)
+                return copy.deepcopy(snapshot)
+
+            async with self._lock_for(scope):
+                persisted = await self._source.update(scope, mutate)
+                if candidate is None:
+                    raise RuntimeError("config source update did not invoke its mutate callback")
+                with self._publication_lock:
+                    event = self._publish(
+                        scope, persisted, candidate, reason=ConfigChangeReason.UPDATE
+                    )
+                    notification = self._chain_notification(event)
+            await self._notify_in_order(notification)
+            return event
+
+        return await run_to_completion(restore)
+
     async def _delete_account(self, scope: ConfigScope) -> ConfigChangeEvent:
         assert scope.key is not None
         async with self._lock_for(scope):
