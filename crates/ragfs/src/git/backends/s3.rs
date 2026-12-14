@@ -604,7 +604,20 @@ impl ObjectStore for S3ObjectStore {
 
     async fn remove_account(&self, account: &str) -> Result<(), ObjectStoreError> {
         let prefix = build_ref_key(&self.prefix, account, "objects/");
-        delete_prefix(&self.client, &self.bucket, prefix).await
+        delete_prefix(&self.client, &self.bucket, prefix).await?;
+        // Best effort: the lease is released by overwrite, so its DELETE permission may be missing.
+        let key = build_ref_key(&self.prefix, account, "locks/sweep");
+        let removal = self
+            .client
+            .delete_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .send()
+            .await;
+        if let Err(err) = removal {
+            tracing::warn!(error=?err, "snapshot sweep lease removal failed");
+        }
+        Ok(())
     }
 }
 
@@ -1273,6 +1286,24 @@ mod tests {
             .await
             .unwrap();
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn remove_account_removes_the_sweep_lease_without_requiring_permission() {
+        let (store, server) = scripted_store(vec![
+            (
+                "GET ",
+                "list-type=2",
+                "200 OK\n\n<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>",
+            ),
+            ("DELETE ", "account/locks/sweep", "403 Forbidden"),
+        ])
+        .await;
+        store.remove_account("account").await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), server)
+            .await
+            .unwrap()
+            .unwrap();
     }
 
     #[test]
