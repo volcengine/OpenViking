@@ -788,12 +788,10 @@ int IndexManagerImpl::get_state(StateResult& state_result) {
 
 namespace {
 
-constexpr size_t kNoItemGroup = std::numeric_limits<size_t>::max();
-
 struct ItemDeclaration {
   std::string uuid;
   uint32_t offset;
-  size_t group = kNoItemGroup;
+  std::optional<double> score = std::nullopt;
 };
 // Keys refer to URI postings protected by the index read lock.
 using ItemRoots = std::unordered_map<std::string_view, ItemDeclaration>;
@@ -927,39 +925,35 @@ ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSe
   }};
 }
 
-struct ItemGroup {
-  const ItemRoots::value_type* root;
-  double score;
-};
-
 JsonValue text(std::string_view value, JsonAllocator& alloc) {
   return JsonValue(value.data(), value.size(), alloc);
 }
 
-std::string render(std::vector<ItemGroup>& groups, const ItemSearchOptions& options) {
-  std::vector<ItemGroup*> top;
-  for (auto& group : groups) {
-    if (!options.score_threshold || group.score >= *options.score_threshold) {
-      top.push_back(&group);
+std::string render(const ItemRoots& roots, const ItemSearchOptions& options) {
+  std::vector<const ItemRoots::value_type*> top;
+  for (const auto& root : roots) {
+    const auto& score = root.second.score;
+    if (score && (!options.score_threshold || *score >= *options.score_threshold)) {
+      top.push_back(&root);
     }
   }
   const auto count = std::min<size_t>(options.max_groups, top.size());
   std::partial_sort(top.begin(), top.begin() + count, top.end(),
                     [](const auto* a, const auto* b) {
-    return a->score != b->score ? a->score > b->score
-                                : a->root->second.uuid < b->root->second.uuid;
+    const auto& left = a->second;
+    const auto& right = b->second;
+    return left.score != right.score ? left.score > right.score : left.uuid < right.uuid;
   });
 
   JsonDoc result(rapidjson::kObjectType);
   auto& alloc = result.GetAllocator();
   JsonValue output(rapidjson::kArrayType);
   for (size_t i = 0; i < count; ++i) {
-    auto& group = *top[i];
-    const auto& [uri, declaration] = *group.root;
+    const auto& [uri, declaration] = *top[i];
     JsonValue item(rapidjson::kObjectType);
     item.AddMember("item_id", text(declaration.uuid, alloc), alloc);
     item.AddMember("item_uri", text(uri, alloc), alloc);
-    item.AddMember("item_score", group.score, alloc);
+    item.AddMember("item_score", *declaration.score, alloc);
     output.PushBack(std::move(item), alloc);
   }
   result.AddMember("groups", std::move(output), alloc);
@@ -974,7 +968,6 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       (options.score_threshold && !std::isfinite(*options.score_threshold))) {
     throw std::invalid_argument("Invalid Item Search options");
   }
-  std::vector<ItemGroup> groups;
 
   JsonDoc dsl;
   dsl.Parse(req.dsl.data(), req.dsl.size());
@@ -989,109 +982,72 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     throw std::invalid_argument("Invalid Item query dimension");
   }
   const auto fields = scalar_index_->get_field_sets();
-  auto candidates = fields->get_bitmap("account_id", options.scope);
-  if (!candidates || candidates->empty()) return render(groups, options);
-  BitmapPtr filtered;
-  GroupPredicate matches;
-  if (!predicate.ObjectEmpty()) {
-    if (contains_attrs(predicate)) {
-      auto plan = compile_item_filter(predicate, fields);
-      if (plan.candidates) plan.candidates->Intersect(*candidates);
-      filtered = std::move(plan.candidates);
-      matches = std::move(plan.matches);
-    } else {
-      filtered = member_bitmap(predicate, fields);
-      filtered->Intersect(*candidates);
-    }
-    if (filtered) candidates = filtered.get();
-  }
-  if (candidates->empty()) return render(groups, options);
-
-  // Join the existing scalar postings for this request only. No Item store,
-  // snapshot, move hook, or mutable per-row membership index.
+  ItemRoots roots;
   const auto* account = fields->get_bitmap("account_id", options.scope);
+  if (!account || account->empty()) return render(roots, options);
+  auto candidates = account;
+  ItemFilter plan;
+  if (!predicate.ObjectEmpty()) {
+    plan = compile_item_filter(predicate, fields);
+    if (plan.candidates) {
+      plan.candidates->Intersect(*account);
+      candidates = plan.candidates.get();
+    }
+  }
+  if (candidates->empty()) return render(roots, options);
+
   const auto* l0 = fields->get_bitmap("level", "0");
   const auto ids = fields->find_field_group("item_uuids");
   const auto uris = fields->find_field_group("uri");
-  if (!ids || !uris || !l0) return render(groups, options);
-  ItemRoots roots;
-  std::unordered_map<uint32_t, const std::string*> member_paths;
+  if (!ids || !uris || !l0) return render(roots, options);
+  // Resolve member paths and possible roots in one walk of the URI index.
+  std::unordered_map<uint32_t, const std::string*> member_paths, root_rows;
   std::vector<uint32_t> offsets;
-  const auto path_scopes = required_item_paths(predicate);
-  const auto visit_paths = [&](const auto& visit) {
-    if (path_scopes.empty()) {
-      uris->visit_postings(visit);
-      return true;
+  const auto collect = [&](const std::string& uri, const Bitmap& posting) {
+    offsets.clear();
+    posting.get_set_list(offsets);
+    for (auto n : offsets) {
+      if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+      if (l0->Isset(n) && account->Isset(n)) root_rows.emplace(n, &uri);
     }
-    const bool multiple = path_scopes.size() > 1;
-    std::unordered_set<std::string_view> targets, ancestors;
-    if (multiple) targets.insert(path_scopes.begin(), path_scopes.end());
-    for (auto scope : path_scopes) {
-      if (multiple) {
-        if (ancestors.find(scope) != ancestors.end()) continue;
-        bool covered = false;
-        for (auto parent = scope.substr(0, scope.rfind('/')); !parent.empty();
-             parent = parent.substr(0, parent.rfind('/'))) {
-          if (targets.find(parent) != targets.end()) {
-            covered = true;
-            break;
-          }
-        }
-        if (covered) continue;
-      }
-      if (!uris->visit_postings_with_prefix(std::string(scope) + '/', visit)) return false;
-      // The prefix omits the scope itself and its ancestors.
-      for (auto path = scope; !path.empty(); path = path.substr(0, path.rfind('/'))) {
-        if (multiple && !ancestors.insert(path).second) break;
-        bool keep_going = true;
-        uris->visit_posting(std::string(path), [&](const std::string& uri, const Bitmap& posting) {
-          keep_going = visit(uri, posting);
-        });
-        if (!keep_going) return false;
-      }
-    }
-    return true;
   };
-
-  // Resolve small scopes from existing L0 rows instead of scanning every UUID.
-  // Large scopes keep the in-memory join rather than reading many Store rows.
-  constexpr size_t kScopeProbeLimit = 128;
-  std::vector<std::pair<const std::string*, uint32_t>> root_rows;
-  bool point_read = false;
-  if (!path_scopes.empty() && candidates->nbit() <= kScopeProbeLimit && options.fetch_root_fields) {
-    size_t remaining_paths = kScopeProbeLimit;
-    point_read = visit_paths([&](const std::string& uri, const Bitmap& posting) {
-      if (remaining_paths == 0) return false;
-      --remaining_paths;
-      offsets.clear();
-      // Common single-row postings do not need a temporary bitmap.
-      if (posting.nbit() <= 1) {
-        posting.get_set_list(offsets);
-      } else {
-        Bitmap scoped(posting);
-        scoped.Intersect(*account);
-        scoped.get_set_list(offsets);
+  const auto paths = required_item_paths(predicate);
+  if (paths.empty()) {
+    uris->visit_postings(collect);
+  } else {
+    // A nested scope is already covered by the outer prefix. Include its
+    // ancestors too: a matching member may belong to an Item above the scope.
+    std::unordered_set<std::string_view> targets(paths.begin(), paths.end());
+    for (auto scope : targets) {
+      auto parent = scope.substr(0, scope.rfind('/'));
+      while (!parent.empty() && !targets.count(parent)) {
+        parent = parent.substr(0, parent.rfind('/'));
       }
-      for (auto n : offsets) {
-        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
-        if (account->Isset(n) && l0->Isset(n)) {
-          if (root_rows.size() == kScopeProbeLimit) return false;
-          root_rows.emplace_back(&uri, n);
-        }
+      if (!parent.empty()) continue;
+      uris->visit_postings_with_prefix(std::string(scope) + '/', collect);
+      for (auto path = scope; !path.empty(); path = path.substr(0, path.rfind('/'))) {
+        uris->visit_posting(std::string(path), collect);
       }
-      return true;
-    });
+    }
   }
-  if (point_read && !root_rows.empty()) {
+  if (root_rows.empty() || member_paths.empty()) return render(roots, options);
+
+  // Read a bounded set of L0 records for narrow scopes. For larger scopes
+  // join UUID postings in memory to avoid a large Store read.
+  constexpr size_t kScopeProbeLimit = 128;
+  if (!paths.empty() && candidates->nbit() <= kScopeProbeLimit &&
+      root_rows.size() + member_paths.size() <= kScopeProbeLimit && options.fetch_root_fields) {
     std::vector<uint64_t> labels;
-    labels.reserve(root_rows.size());
-    for (const auto& row : root_rows) labels.push_back(vector_index_->get_label_by_offset(row.second));
+    for (const auto& row : root_rows) {
+      labels.push_back(vector_index_->get_label_by_offset(row.first));
+    }
     const auto payloads = options.fetch_root_fields(labels);
-    for (size_t i = 0; i < root_rows.size(); ++i) {
-      if (payloads[i].empty()) continue;
-      const auto& [uri, offset] = root_rows[i];
+    size_t i = 0;
+    for (const auto& [offset, uri] : root_rows) {
+      const auto& payload = payloads.at(i++);
+      if (payload.empty()) continue;
       JsonDoc row;
-      row.Parse(payloads[i].data(), payloads[i].size());
+      row.Parse(payload.data(), payload.size());
       if (row.HasParseError() || member_text(row, "account_id") != options.scope ||
           member_text(row, "uri") != *uri || !row.HasMember("level") ||
           !row["level"].IsInt() || row["level"].GetInt() != 0 ||
@@ -1105,27 +1061,18 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
         roots.emplace(*uri, ItemDeclaration{std::move(uuid), offset});
       }
     }
-  } else if (!point_read) {
-    std::unordered_map<uint32_t, std::string> declared;
+  } else {
     ids->visit_postings([&](const std::string& uuid, const Bitmap& posting) {
       if (uuid.empty()) return;
       offsets.clear();
       posting.get_set_list(offsets);
-      for (auto n : offsets) if (account->Isset(n) && l0->Isset(n)) declared.emplace(n, uuid);
-    });
-    if (declared.empty()) return render(groups, options);
-    visit_paths([&](const std::string& uri, const Bitmap& posting) {
-      offsets.clear();
-      posting.get_set_list(offsets);
       for (auto n : offsets) {
-        const auto root = declared.find(n);
-        if (root != declared.end()) roots.emplace(uri, ItemDeclaration{root->second, n});
-        if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+        auto row = root_rows.find(n);
+        if (row != root_rows.end()) roots.emplace(*row->second, ItemDeclaration{uuid, n});
       }
-      return true;
     });
   }
-  if (roots.empty()) return render(groups, options);
+  if (roots.empty()) return render(roots, options);
   VectorRecallRequest request{
       .dense_vector = req.query.data(),
       .topk = 0,
@@ -1139,14 +1086,12 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     std::string_view path(*uri);
     while (!path.empty()) {
       auto root = roots.find(path);
-      if (root != roots.end() && (!matches || matches(root->second, offset))) {
-        auto& group = root->second.group;
-        if (group == kNoItemGroup) {
-          group = groups.size();
-          groups.push_back({&*root, score});
+      if (root != roots.end() && (!plan.matches || plan.matches(root->second, offset))) {
+        auto& total = root->second.score;
+        if (!total) {
+          total = score;
         } else {
-          auto& total = groups[group].score;
-          total = options.sum ? total + score : std::max<double>(total, score);
+          total = options.sum ? *total + score : std::max<double>(*total, score);
         }
       }
       const auto slash = path.rfind('/');
@@ -1154,7 +1099,7 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       path = path.substr(0, slash);
     }
   });
-  return render(groups, options);
+  return render(roots, options);
 }
 
 }  // namespace vectordb

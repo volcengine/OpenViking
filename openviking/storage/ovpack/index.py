@@ -69,6 +69,12 @@ def coerce_dense_vector(value: Any) -> list[float]:
     return dense
 
 
+async def uses_local_index(vector_store, ctx: RequestContext) -> bool:
+    return isinstance(
+        vector_store, VikingVectorIndexBackend
+    ) and await vector_store.account_uses_local_index(ctx.account_id)
+
+
 async def call_vector_filter(
     vector_store,
     uri: str,
@@ -79,8 +85,8 @@ async def call_vector_filter(
     include_acl: bool = False,
 ) -> list[dict[str, Any]]:
     if not vector_store or not hasattr(vector_store, "filter"):
-        if include_acl:
-            raise RuntimeError("ACL backup requires an index store with filter support")
+        if include_acl or include_item_fields:
+            raise RuntimeError("ACL or Item export requires an index store with filter support")
         return []
 
     output_fields = list(EXPORT_VECTOR_FIELDS if include_vectors else PORTABLE_VECTOR_SCALAR_FIELDS)
@@ -93,22 +99,15 @@ async def call_vector_filter(
         "limit": 10,
         "output_fields": output_fields,
     }
-    try:
+    # A failed read must not silently turn an Item into an ordinary directory.
+    if include_acl or include_item_fields:
         return await vector_store.filter(**kwargs, ctx=ctx)
-    except TypeError:
-        if include_acl:
-            raise
+    try:
         try:
+            return await vector_store.filter(**kwargs, ctx=ctx)
+        except TypeError:
             return await vector_store.filter(**kwargs)
-        except Exception as exc:
-            logger.info(
-                "Failed to export vector scalars for %s: %s",
-                safe_uri_for_log(str(uri)),
-                type(exc).__name__,
-            )
     except Exception as exc:
-        if include_acl:
-            raise
         logger.info(
             "Failed to export vector scalars for %s: %s",
             safe_uri_for_log(str(uri)),
@@ -145,11 +144,7 @@ async def index_records_for_uri(
 ) -> list[dict[str, Any]]:
     if is_skill_history_uri(uri):
         return []
-    include_item_fields = (
-        is_dir
-        and isinstance(vector_store, VikingVectorIndexBackend)
-        and await vector_store.account_uses_local_index(ctx.account_id)
-    )
+    include_item_fields = is_dir and await uses_local_index(vector_store, ctx)
     records = await call_vector_filter(
         vector_store,
         uri,
