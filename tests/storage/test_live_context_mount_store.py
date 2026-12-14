@@ -14,6 +14,7 @@ from pathlib import Path
 import pytest
 
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.errors import ResourceBusyError
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
@@ -189,6 +190,91 @@ async def test_same_uri_is_isolated_by_account(store):
         await store.remove(URI, first, recursive=False)
     assert await store.get(URI, first) is None
     assert await store.get(URI, second) == record
+
+
+async def test_restore_reservation_rejects_only_conflicting_scopes(store):
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    other = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
+    async with store.reserve_restore(["resources"], ctx):
+        with pytest.raises(ResourceBusyError):
+            async with store.lock(ctx, uris=(URI,)):
+                pytest.fail("A conflicting mount must not enter its mutation phase")
+        with pytest.raises(ResourceBusyError):
+            async with store.lock(ctx):
+                pytest.fail("An account-wide backup must not snapshot a partial restore")
+        with pytest.raises(ResourceBusyError):
+            async with store.reserve_restore(["resources"], ctx):
+                pytest.fail("Overlapping restores must not start")
+        async with store.lock(ctx, uris=("viking://agent/live.md",)):
+            pass
+        async with store.lock(other, uris=(URI,)):
+            pass
+        async with store.reserve_restore(["agent"], ctx):
+            pass
+        assert await store.snapshot(ctx) == []
+    async with store.lock(ctx):
+        pass
+
+
+async def test_restore_release_does_not_clear_a_new_reservation(store):
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    async with store.reserve_restore(["resources"], ctx) as release:
+        release()
+        async with store.reserve_restore(["resources"], ctx):
+            release()
+            with pytest.raises(ResourceBusyError):
+                async with store.lock(ctx, uris=(URI,)):
+                    pass
+    async with store.lock(ctx):
+        pass
+
+
+async def test_restore_reservation_is_released_on_cancellation(store):
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    entered = asyncio.Event()
+
+    async def restore():
+        async with store.reserve_restore(["resources"], ctx):
+            entered.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(restore())
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    async with store.lock(ctx):
+        pass
+
+
+async def test_waiting_mutation_rechecks_restore_reservation(store):
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    reserve_started, mutation_started, reserved, finish = [asyncio.Event() for _ in range(4)]
+
+    async def restore():
+        reserve_started.set()
+        async with store.reserve_restore(["resources"], ctx):
+            reserved.set()
+            await finish.wait()
+
+    async def mutate():
+        mutation_started.set()
+        async with store.lock(ctx, uris=(URI,)):
+            pytest.fail("The queued mount must recheck the reservation")
+
+    async with store.lock(ctx):
+        restore_task = asyncio.create_task(restore())
+        await reserve_started.wait()
+        mutation_task = asyncio.create_task(mutate())
+        await mutation_started.wait()
+        assert not reserved.is_set()
+    try:
+        await reserved.wait()
+        with pytest.raises(ResourceBusyError):
+            await asyncio.wait_for(mutation_task, timeout=1)
+    finally:
+        finish.set()
+        await restore_task
 
 
 async def test_recursive_remove_is_scoped_to_account(store):

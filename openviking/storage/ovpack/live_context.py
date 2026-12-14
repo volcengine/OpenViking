@@ -6,12 +6,98 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import fields
-from typing import Any
+import tempfile
+from contextlib import asynccontextmanager
+from dataclasses import asdict, dataclass, fields
+from pathlib import Path
+from typing import Any, AsyncIterator
 
 from openviking.core.identifiers import validate_user_id
-from openviking.storage.live_context_mount_store import LiveContextMountRecord
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking.core.namespace import relative_uri_path
+from openviking.resource.watch_storage import is_watch_task_control_uri
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountRecord,
+    LiveContextMountStore,
+)
+from openviking.storage.ovpack.policy import (
+    OVPACK_SCOPES,
+    is_excluded_rel_path,
+    validate_ovpack_user_rel_path,
+)
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+
+
+@dataclass
+class MountBackupSnapshot:
+    records: dict[str, LiveContextMountRecord]
+    files: dict[str, Path]
+
+    async def entries(self, source: AsyncIterator[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
+        """Keep captured nodes even if they are unmounted after the account lock is released."""
+        wanted = set()
+        for uri in self.files:
+            segments = relative_uri_path("viking://", uri).split("/")
+            wanted.update("/".join(segments[:depth]) for depth in range(1, len(segments) + 1))
+        seen = set()
+        async for entry in source:
+            uri = entry["uri"]
+            if uri in self.files:
+                entry = {**entry, "isDir": False, "size": self.files[uri].stat().st_size}
+            if entry["rel_path"] in wanted:
+                seen.add(entry["rel_path"])
+            yield entry
+        for uri, path in self.files.items():
+            rel = relative_uri_path("viking://", uri)
+            if rel in seen:
+                continue
+            segments = rel.split("/")
+            for depth in range(1, len(segments)):
+                parent = "/".join(segments[:depth])
+                if parent not in seen:
+                    seen.add(parent)
+                    yield {
+                        "rel_path": parent,
+                        "uri": f"viking://{parent}",
+                        "isDir": True,
+                        "size": 0,
+                    }
+            seen.add(rel)
+            yield {"rel_path": rel, "uri": uri, "isDir": False, "size": path.stat().st_size}
+
+
+@asynccontextmanager
+async def capture_mount_backup(
+    viking_fs, store: LiveContextMountStore | None, ctx
+) -> AsyncIterator[MountBackupSnapshot]:
+    """Spool only mounted node files under the account lock, then archive without it."""
+    snapshot = MountBackupSnapshot({}, {})
+    if store is None:
+        yield snapshot
+        return
+    with tempfile.TemporaryDirectory(prefix="ovpack-mounts-") as directory:
+        async with store.lock(ctx):
+            for record in await store.snapshot(ctx):
+                rel = relative_uri_path("viking://", record.node_uri)
+                if (
+                    rel.split("/", 1)[0] not in OVPACK_SCOPES
+                    or is_excluded_rel_path(rel)
+                    or is_watch_task_control_uri(record.node_uri)
+                ):
+                    continue
+                validate_ovpack_user_rel_path(rel, operation="backup")
+                validate_mount_record(asdict(record), record.node_uri)
+                try:
+                    data = await viking_fs.read_file_bytes(record.node_uri, ctx=ctx)
+                except (NotFoundError, FileNotFoundError):
+                    # A dangling record has no node file to attach to the archive.
+                    continue
+                path = Path(directory) / str(len(snapshot.files))
+                # Spool one node at a time instead of retaining all node bytes in memory.
+                path.write_bytes(data)
+                del data
+                snapshot.records[record.node_uri] = record
+                snapshot.files[record.node_uri] = path
+        yield snapshot
 
 
 def validate_mount_record(value: Any, node_uri: str) -> LiveContextMountRecord:

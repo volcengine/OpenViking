@@ -1349,7 +1349,7 @@ class MCPService:
             self._validate_tool_arguments(tool_document, arguments)
             tool_uri, _, server_name, tool_name = self._parse_tool_uri(tool_uri, ctx)
 
-            async with self._mount_store.lock(ctx):
+            async with self._mount_store.lock(ctx, uris=(node_uri,)):
                 existing = await self._mount_store.get(node_uri, ctx)
                 content = self._render_live_context_node(
                     tool_uri,
@@ -1423,7 +1423,9 @@ class MCPService:
                     continue
                 prepared.append(item)
 
-            async with self._mount_store.lock(ctx):
+            async with self._mount_store.lock(
+                ctx, uris=tuple(item["node_uri"] for item in prepared)
+            ):
                 completed: list[dict[str, Any]] = []
                 for index, item in enumerate(prepared):
                     existing = await self._mount_store.get(item["node_uri"], ctx)
@@ -1623,7 +1625,7 @@ class MCPService:
         wait: bool = False,
     ) -> dict[str, Any]:
         node_uri = self._validate_node_uri(node_uri, ctx)
-        async with self._mount_store.lock(ctx):
+        async with self._mount_store.lock(ctx, uris=(node_uri,)):
             row = await self._mount_store.get(node_uri, ctx)
             if row is None:
                 raise NotFoundError(node_uri, "live context mount")
@@ -1653,7 +1655,7 @@ class MCPService:
         for index, node_uri in enumerate(normalized_node_uris):
             try:
                 self._validate_node_uri(node_uri, ctx)
-                async with self._mount_store.lock(ctx):
+                async with self._mount_store.lock(ctx, uris=(node_uri,)):
                     row = await self._mount_store.get(node_uri, ctx)
                     if row is None:
                         raise NotFoundError(node_uri, "live context mount")

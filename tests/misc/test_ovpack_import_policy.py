@@ -24,6 +24,7 @@ from openviking.server.store_assembly import build_api_key_manager
 from openviking.service.pack_service import PackService
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.acl import AclManager, AclMode
+from openviking.storage.errors import ResourceBusyError
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
@@ -307,6 +308,8 @@ class FakeBackupVikingFS:
         raise FileNotFoundError(uri)
 
     async def read_file_bytes(self, uri: str, ctx=None):
+        if uri not in self.binary_files:
+            raise FileNotFoundError(uri)
         return self.binary_files[uri]
 
 
@@ -772,6 +775,180 @@ async def test_export_ovpack_skips_missing_abstract_overviews(
     assert "demo/files/notes.txt" in names
     assert "demo/files/.overview.md" not in names
     assert ".overview.md" not in manifest_paths
+
+
+@pytest.fixture
+def live_mount_record():
+    return LiveContextMountRecord(
+        "viking://resources/README.md",
+        "weather",
+        "current",
+        "viking://agent/tools/weather/current.json",
+        "v1",
+        "{}",
+        '{"title":"Weather","description":null,"timeout_seconds":60}',
+        "original",
+        "alice",
+    )
+
+
+@pytest.mark.parametrize("bundle", [False, True])
+async def test_backup_captures_mount_files_before_releasing_lock(
+    tmp_path, monkeypatch, live_mount_record, bundle
+):
+    ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
+    fs = FakeBackupVikingFS()
+    store = LiveContextMountStore(tmp_path / "mounts.db")
+    await store.upsert(live_mount_record, ctx)
+    tree = fs.tree
+    mutated = False
+    callbacks = []
+
+    async def concurrent_unmount(uri, **kwargs):
+        nonlocal mutated
+        entries = await tree(uri, **kwargs)
+        if not mutated:
+            # Traversal must not hold the account lock. Simulate a complete unmount.
+            async def unmount():
+                async with store.lock(ctx, uris=(live_mount_record.node_uri,)):
+                    await store.remove(live_mount_record.node_uri, ctx, recursive=False)
+                    del fs.binary_files[live_mount_record.node_uri]
+
+            await asyncio.wait_for(unmount(), timeout=1)
+            mutated = True
+        return [entry for entry in entries if entry.get("uri") != live_mount_record.node_uri]
+
+    async def part_ready(part, path):
+        async def record_part():
+            async with store.lock(ctx):
+                callbacks.append(part["part_index"])
+
+        await asyncio.wait_for(record_part(), timeout=1)
+
+    monkeypatch.setattr(fs, "tree", concurrent_unmount)
+    pack = PackService(fs, mount_store=store)
+    if bundle:
+        directory = tmp_path / "bundle"
+        manifest = await pack.backup_ovpack_bundle(
+            ctx, output_dir=str(directory), on_part_ready=part_ready, include_live_context=True
+        )
+        paths = [directory / part["filename"] for part in manifest["parts"]]
+        assert callbacks
+    else:
+        paths = [tmp_path / "backup.ovpack"]
+        await pack.backup_ovpack(str(paths[0]), ctx, include_live_context=True)
+    captured = []
+    for path in paths:
+        with zipfile.ZipFile(path) as archive:
+            manifest = json.loads(archive.read("openviking-backup/_ovpack/manifest.json"))
+            captured.extend(entry for entry in manifest["entries"] if "live_context_mount" in entry)
+            if any(entry["path"] == "resources/README.md" for entry in manifest["entries"]):
+                assert archive.read("openviking-backup/files/resources/README.md") == b"hello"
+    assert mutated
+    assert [entry["live_context_mount"] for entry in captured] == [asdict(live_mount_record)]
+    assert await store.snapshot(ctx) == []
+
+
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize("vector_action", ["restore", "recompute"])
+async def test_restore_reserves_scopes_only_during_file_and_mount_commit(
+    tmp_path, monkeypatch, live_mount_record, bundle, vector_action
+):
+    ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
+    other = RequestContext(user=UserIdentifier("other", "admin"), role=Role.ADMIN)
+    source = PackService(FakeBackupVikingFS())
+    path = tmp_path / ("bundle" if bundle else "backup.ovpack")
+    if bundle:
+        await source.backup_ovpack_bundle(ctx, output_dir=str(path))
+    else:
+        await source.backup_ovpack(str(path), ctx)
+    store = LiveContextMountStore(tmp_path / "mounts.db")
+    await store.upsert(live_mount_record, ctx)
+    phases = []
+    write_members = operations._write_restore_members
+
+    async def prepare(*args, **kwargs):
+        async with store.lock(ctx):
+            phases.append("prepare")
+        return vector_action
+
+    async def write(*args, **kwargs):
+        async def check_reservation():
+            with pytest.raises(ResourceBusyError):
+                async with store.lock(ctx, uris=(live_mount_record.node_uri,)):
+                    pass
+            async with store.lock(other, uris=(live_mount_record.node_uri,)):
+                pass
+
+        await asyncio.wait_for(check_reservation(), timeout=1)
+        assert await store.get(live_mount_record.node_uri, ctx) == live_mount_record
+        phases.append("write")
+        return await write_members(*args, **kwargs)
+
+    async def vectorize(*args, **kwargs):
+        async with store.lock(ctx):
+            assert await store.snapshot(ctx) == []
+            phases.append("vectorize")
+
+    monkeypatch.setattr(operations, "choose_vector_restore_action", prepare)
+    monkeypatch.setattr(operations, "_root_exists", AsyncMock(return_value=False))
+    monkeypatch.setattr(operations, "_write_restore_members", write)
+    monkeypatch.setattr(operations, "restore_vector_snapshot_from_zip", vectorize)
+    monkeypatch.setattr(operations, "_apply_restore_recompute", vectorize)
+    pack = PackService(FakeVikingFS(), mount_store=store)
+    method = pack.restore_ovpack_bundle if bundle else pack.restore_ovpack
+    await method(str(path), ctx, restore_live_context=True)
+    assert phases[0] == "prepare"
+    assert "write" in phases
+    assert phases[-1] == "vectorize"
+    async with store.lock(ctx):
+        pass
+
+
+@pytest.mark.parametrize("bundle", [False, True])
+@pytest.mark.parametrize("on_conflict", ["skip", "fail"])
+async def test_restore_rechecks_targets_after_reserving_mount_scopes(
+    tmp_path, monkeypatch, live_mount_record, bundle, on_conflict
+):
+    ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
+    path = tmp_path / ("bundle" if bundle else "backup.ovpack")
+    source = PackService(FakeBackupVikingFS())
+    if bundle:
+        await source.backup_ovpack_bundle(ctx, output_dir=str(path))
+    else:
+        await source.backup_ovpack(str(path), ctx)
+    store = LiveContextMountStore(tmp_path / "mounts.db")
+    await store.upsert(live_mount_record, ctx)
+    calls = 0
+
+    async def mounted_while_waiting(fs, uri, ctx):
+        nonlocal calls
+        calls += 1
+        # The target appeared between preparation and acquiring the reservation.
+        return calls > 3 and uri == "viking://resources"
+
+    write_members = AsyncMock()
+    monkeypatch.setattr(operations, "_root_exists", mounted_while_waiting)
+    monkeypatch.setattr(operations, "_write_restore_members", write_members)
+    monkeypatch.setattr(
+        operations, "choose_vector_restore_action", AsyncMock(return_value="recompute")
+    )
+    pack = PackService(FakeVikingFS(), mount_store=store)
+    method = pack.restore_ovpack_bundle if bundle else pack.restore_ovpack
+    if on_conflict == "fail":
+        from openviking_cli.exceptions import ConflictError
+
+        with pytest.raises(ConflictError):
+            await method(str(path), ctx, on_conflict=on_conflict, restore_live_context=True)
+    else:
+        assert (
+            await method(str(path), ctx, on_conflict=on_conflict, restore_live_context=True)
+            == "viking://"
+        )
+    write_members.assert_not_awaited()
+    assert await store.snapshot(ctx) == [live_mount_record]
+    async with store.lock(ctx):
+        pass
 
 
 @pytest.mark.asyncio

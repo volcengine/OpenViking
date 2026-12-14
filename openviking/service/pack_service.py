@@ -9,7 +9,6 @@ Provides ovpack export/import and backup/restore operations (single-file and mul
 from __future__ import annotations
 
 import zipfile
-from contextlib import nullcontext
 from typing import Any, AsyncContextManager, Awaitable, Callable, Optional
 
 from openviking.server.identity import RequestContext, Role
@@ -79,12 +78,11 @@ class PackService:
         self._mount_store = mount_store
 
     async def _mount_operation(self, operation, *args, use_mounts=False, **kwargs):
-        """Default-off internal preparation for future full-data orchestration."""
+        """Select mount handling; operations coordinate only their snapshot/commit phase."""
         store = self._mount_store if use_mounts else None
         if use_mounts and store is None:
             raise FailedPreconditionError("Live context handling requires a configured mount store")
-        async with store.lock(kwargs["ctx"]) if store is not None else nullcontext():
-            return await operation(*args, mount_store=store, **kwargs)
+        return await operation(*args, mount_store=store, **kwargs)
 
     def set_account_manager(self, manager) -> None:
         """Bind the configured registry; embedded/dev deployments may have none."""

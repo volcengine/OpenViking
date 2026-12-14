@@ -53,6 +53,7 @@ from openviking.server.mcp_endpoint import (
 from openviking.server.mcp_endpoint import ls as list_tool
 from openviking.server.routers import content as content_router
 from openviking.service.fs_service import ListingPage
+from openviking.storage.errors import ResourceBusyError
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     InvalidURIError,
@@ -2470,6 +2471,19 @@ async def test_write_and_live_context_read_roundtrip(service, monkeypatch):
     assert (await service.mcps.mounts("weather", None, other, target_uri=tools_root))[
         "mounts"
     ] == []
+
+    async with service._live_context_mount_store.reserve_restore(["user"], DEFAULT_CTX):
+        with pytest.raises(ResourceBusyError):
+            await service.mcps.mount(
+                tool_uri, uri, "Weather", None, 60, {"city": "Beijing"}, DEFAULT_CTX
+            )
+        with pytest.raises(ResourceBusyError):
+            await service.mcps.unmount(uri, DEFAULT_CTX)
+        assert await read(uri=uri, raw=True) == raw.result
+        assert (await service.mcps.mounts("weather", None, DEFAULT_CTX, target_uri=tools_root))[
+            "mounts"
+        ][0]["node_uri"] == uri
+        assert await service._live_context_mount_store.get(uri, DEFAULT_CTX) == mount_record
 
     tool.annotations = ToolAnnotations(read_only_hint=False, destructive_hint=True)
     await service.mcps.sync("weather", DEFAULT_CTX, target_uri=tools_root, wait=True)
