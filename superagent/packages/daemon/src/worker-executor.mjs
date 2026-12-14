@@ -571,7 +571,10 @@ export class WorkerExecutor {
         });
         child.stderr.setEncoding('utf8');
         child.stderr.on('data', (chunk) => { stderr = tail(stderr + chunk, 4_000); });
-        child.once('error', (error) => resolve({ ...reader.state, error: safeError(error), transient: false }));
+        child.once('error', (error) => resolve({
+          ...reader.state, error: safeError(error), transient: false,
+          runtimeUnavailable: !child.pid && ['ENOENT', 'EACCES'].includes(error.code),
+        }));
         // exit can precede the last stdout/stderr data. Wait for both pipes
         // to close so the final result or model error is included.
         child.once('close', (code, signal) => {

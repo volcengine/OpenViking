@@ -13,6 +13,7 @@
 // task, to another runtime, through a handover (tasks.mjs).
 
 import { classifyRuntimeFailure } from './notices.mjs';
+import { runtimeAvailability } from './runtime-availability.mjs';
 import { classifyModelError, getRuntimeDefinition, MODEL_ERROR_KINDS } from './runtime-catalog.mjs';
 import { WORKER_RUNTIMES } from './worker-executor.mjs';
 
@@ -86,9 +87,10 @@ export const MAX_WORKER_SLOTS = 64;
 
 export class WorkerSettings {
   // router(): the router's { runtime, model, effort } now.
-  constructor({ store, config = {}, router = () => ({}), now = Date.now, logger = null }) {
+  constructor({ store, config = {}, router = () => ({}), now = Date.now, logger = null,
+    available = (id) => runtimeAvailability(config)[id]?.available === true }) {
     if (!store) throw new TypeError('store is required');
-    Object.assign(this, { store, config, router, now, logger });
+    Object.assign(this, { store, config, router, now, logger, available });
   }
 
   read(key) {
@@ -236,25 +238,23 @@ export class WorkerSettings {
   }
 
   // The runtime a new task, or a round that cannot go on in its session, starts on:
-  // the preferred one, unless it is out of quota and the fallback is not.
+  // the preferred one, unless it is paused and a local alternative can serve.
   // `asked`: the runtime task_create asked for the task, which goes first;
   // while it is out, the task goes where a task leaving it would
   // (switchTarget), so a task lands in one place whether it moves before its
   // first turn or after one.
   forNewWork(asked = null) {
-    if (isWorkerRuntime(asked)) return this.unavailable(asked) ? this.switchTarget(asked) ?? asked : asked;
-    const preferred = this.preferred();
-    if (!this.unavailable(preferred)) return preferred;
-    const backup = this.fallback();
-    return backup && backup !== preferred && !this.unavailable(backup) ? backup : preferred;
+    const first = isWorkerRuntime(asked) ? asked : this.preferred();
+    return this.unavailable(first) ? this.switchTarget(first) ?? first : first;
   }
 
   // Where a task on `runtime` goes when it has to leave it: the preferred
   // runtime (the owner may already have moved workers elsewhere), else the
-  // fallback; never one that is out itself. null: nowhere to go.
+  // fallback. Skip paused runtimes and ones missing here. null: nowhere to go.
   switchTarget(runtime) {
     for (const candidate of [this.preferred(), this.fallback()]) {
-      if (candidate && candidate !== runtime && isWorkerRuntime(candidate) && !this.unavailable(candidate)) return candidate;
+      if (candidate === runtime || !isWorkerRuntime(candidate) || this.unavailable(candidate)) continue;
+      if (this.available(candidate)) return candidate;
     }
     return null;
   }

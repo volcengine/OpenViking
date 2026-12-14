@@ -406,8 +406,9 @@ export class PersonalAgentDaemon {
           preferences: (task) => this.workerPreferences(task),
         });
         // What workers run on, apart from the router.
+        const available = (id) => this.runtimesAvailableHere()[id]?.available === true;
         this.workerSettings = new WorkerSettings({
-          store: this.store, config: this.config, router, logger: this.logger.child({ component: 'worker-settings' }),
+          store: this.store, config: this.config, router, available, logger: this.logger.child({ component: 'worker-settings' }),
         });
         this.tasks = new TaskManager({
           runtimes: this.workerSettings,
@@ -430,7 +431,7 @@ export class PersonalAgentDaemon {
         this.actions.attachTasks(this.tasks, {
           runtime: () => this.workerSettings.forNewWork(),
           supports: (id) => executor.supports(id),
-          available: (id) => this.runtimesAvailableHere()[id]?.available === true,
+          available,
           modelFor: (id) => this.workerSettings.modelFor(id),
           models: (id) => workerModels(id, this.config),
         });

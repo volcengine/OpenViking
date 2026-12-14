@@ -680,6 +680,19 @@ describe('owner choice without a backup', () => {
     assert.deepEqual(ownerNotices, []);
   });
 
+  it('skips a missing backup without consuming the fallback cooldown', async () => {
+    const options = ['claude'];
+    const { policy, transitions, ownerNotices } = makePolicy({
+      config: { initialModel: 'claude:', fallbackRuntime: 'codex', fallbackReturnAfterMs: 0 }, options,
+    });
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [1], error: LIMIT }), false);
+    assert.deepEqual(transitions, []);
+    assert.equal(ownerNotices.length, 1);
+    options.push('codex');
+    assert.equal(await policy.onTurnFailed({ inboundSeqs: [2], error: LIMIT }), true);
+    assert.equal(transitions.length, 1);
+  });
+
   it('names as choices only the runtimes not known to be down', async () => {
     // The configured backup failing too: neither it nor the primary it
     // stands in for is a choice.

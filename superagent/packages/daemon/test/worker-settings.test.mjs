@@ -15,7 +15,7 @@ function memoryStore() {
 function settingsWith({ router = { runtime: 'codex', model: 'gpt-5.6-sol', effort: 'medium' }, config = {}, clock = { now: 1_000_000 } } = {}) {
   const store = memoryStore();
   const state = { router };
-  const settings = new WorkerSettings({ store, config, router: () => state.router, now: () => clock.now });
+  const settings = new WorkerSettings({ store, config, router: () => state.router, now: () => clock.now, available: () => true });
   return { settings, store, state, clock };
 }
 

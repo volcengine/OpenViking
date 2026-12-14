@@ -1485,7 +1485,7 @@ export class TaskManager {
   }
 
   afterTurn(taskId, result, reportsBefore, slot) {
-    const task = this.get(taskId);
+    let task = this.get(taskId);
     if (!task || task.status === 'stopped') return;
     const structured = this.db.prepare('SELECT * FROM task_reports WHERE task_id = ? AND id > ? ORDER BY id DESC LIMIT 1')
       .get(taskId, reportsBefore);
@@ -1536,8 +1536,20 @@ export class TaskManager {
       // No final report: the worker's last words are its answer, marked as
       // such; a failed turn reports the failure.
       const state = result.error ? 'failed' : 'done';
+      let summary = result.error ?? structured?.summary ?? '';
+      // The CLI can disappear between the availability check and spawn. Keep
+      // the untaken handover as history, but leave the task on its source.
+      const move = result.runtimeUnavailable && this.pendingHandover(task);
+      if (move) {
+        this.runtimes?.markUnavailable?.(task.runtime, result.error);
+        const { effort } = this.settingsFor(move.from_runtime, task);
+        this.db.prepare('UPDATE tasks SET runtime = ?, model = ?, effort = ?, last_session = ? WHERE id = ?')
+          .run(move.from_runtime, move.from_model, effort, move.from_session, taskId);
+        summary = `Could not start ${task.runtime}: ${result.error}. Before handover on ${move.from_runtime}: ${move.detail || move.reason}`;
+        task = this.get(taskId);
+      }
       const id = this.db.prepare(`INSERT INTO task_reports(task_id, state, summary, draft, question, structured, created_at_ms, round, worker)
-        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(result.error ?? structured?.summary ?? '', 4_000),
+        VALUES (?, ?, ?, ?, '', 0, ?, ?, ?)`).run(taskId, state, clip(summary, 4_000),
         clip(result.error ? '' : result.text, 20_000), this.now(), task.round ?? 1, this.workerLine(task)).lastInsertRowid;
       report = this.db.prepare('SELECT * FROM task_reports WHERE id = ?').get(id);
       if (!result.error && result.text) this.db.prepare('UPDATE tasks SET draft = ? WHERE id = ?').run(clip(result.text, 20_000), taskId);
