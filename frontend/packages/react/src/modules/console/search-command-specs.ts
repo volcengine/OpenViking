@@ -1,3 +1,4 @@
+import { nodeLimit } from './command-values.js';
 import { OV_PATHS } from '../../client/paths.js';
 import { ConsoleCommandError } from './command-messages.js';
 import type { Argument, ArgumentValues } from './command-parser.js';
@@ -18,16 +19,6 @@ const target: Argument = {
   kind: 'uri-or-list',
   valueKey: 'target_uri',
   descriptionKey: 'search-target-uri',
-};
-
-const nodeLimit: Argument = {
-  name: 'node-limit',
-  alias: '-n',
-  aliases: ['--node_limit'],
-  kind: 'integer',
-  min: 1,
-  placeholder: 'n',
-  valueKey: 'node_limit',
 };
 
 const threshold: Argument = {
@@ -96,7 +87,7 @@ const sessionId: Argument = {
 const retrievalLimit: Argument = {
   ...nodeLimit,
   valueKey: 'limit',
-  aliases: ['--node_limit', '--limit'],
+  defaultValue: undefined,
   helpDefault: 10,
 };
 const contextType: Argument = {

@@ -39,7 +39,7 @@ test('Console uses native requests, validates before sending and resubmits after
       'ov rm file:///tmp/test',
       'ov read',
       'ov ls --unknown',
-      'ov ls --limit 0',
+      'ov ls --limit -1',
       'ov ls --limit 2 --limit 3',
       'ov health extra',
       'ov read "unterminated',

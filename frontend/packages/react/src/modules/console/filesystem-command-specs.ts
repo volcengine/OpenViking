@@ -1,3 +1,4 @@
+import { nodeLimit } from './command-values.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { Argument, ArgumentValues } from './command-parser.js';
 import type { CommandSpec } from './command-specs.js';
@@ -28,17 +29,7 @@ const all: Argument = {
   valueKey: 'show_all_hidden',
   defaultValue: false,
 };
-const nodeLimit: Argument = {
-  name: 'node-limit',
-  descriptionKey: 'fs-node-limit',
-  kind: 'integer',
-  alias: '-n',
-  aliases: ['--node_limit', '--limit'],
-  valueKey: 'node_limit',
-  placeholder: 'n',
-  defaultValue: 256,
-  min: 1,
-};
+const fileLimit: Argument = { ...nodeLimit, descriptionKey: 'fs-node-limit' };
 const abstractLimit: Argument = {
   name: 'abs-limit',
   kind: 'integer',
@@ -51,7 +42,7 @@ const lsOptions: readonly Argument[] = [
   recursive,
   { name: 'simple', kind: 'boolean', alias: '-s', defaultValue: false },
   all,
-  nodeLimit,
+  fileLimit,
   { ...abstractLimit, defaultValue: 256 },
 ];
 const treeOptions: readonly Argument[] = [
@@ -66,7 +57,7 @@ const treeOptions: readonly Argument[] = [
     defaultValue: 3,
     min: 1,
   },
-  nodeLimit,
+  fileLimit,
   all,
   { ...abstractLimit, defaultValue: 128 },
 ];

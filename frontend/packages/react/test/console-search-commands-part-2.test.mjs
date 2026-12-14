@@ -78,6 +78,8 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
     for (const [flag, uri] of [
       ['-u=viking://resources/a=b', 'viking://resources/a=b'],
       ['-iu=viking://resources/a=b', 'viking://resources/a=b'],
+      ['-iu"=viking://resources/a=b"', 'viking://resources/a=b'],
+      ['-u"" viking://resources', 'viking://resources'],
       ['-iu"viking://resources/a b"', 'viking://resources/a b'],
       ['-u"viking://resources/a b"', 'viking://resources/a b'],
     ]) {
@@ -85,9 +87,17 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       await host.execute('ov grep ' + flag + ' needle');
       assert.equal(calls.length, before + 1, flag);
       assert.equal(calls.at(-1).body.uri, uri);
+      assert.equal(calls.at(-1).body.case_insensitive, flag.startsWith('-iu'));
+      const link = host.records
+        .at(-1)
+        .querySelector('.ov-command-console__bubble-text a');
+      assert.equal(link.textContent, uri, flag);
+      assert.equal(link.getAttribute('href'), uri, flag);
     }
     const count = calls.length;
-    await host.execute('ov grep readme --after-context -1');
+    await host.execute(
+      'ov grep readme -u viking://resources --after-context -1',
+    );
     assert.equal(host.records.at(-1).dataset.status, 'error');
     assert.equal(calls.length, count);
   } finally {

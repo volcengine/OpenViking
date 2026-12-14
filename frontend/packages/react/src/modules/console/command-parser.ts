@@ -47,7 +47,12 @@ function isOption(token: CommandToken, flags: readonly Argument[]) {
     for (let i = 1; i < token.shortPrefix; i++) {
       const item = findFlag(flags, '-' + token.value[i]);
       if (!item) return false;
-      if (item.kind !== 'boolean') return true;
+      if (
+        item.kind !== 'boolean' ||
+        i + 1 === token.value.length ||
+        token.value[i + 1] === '='
+      )
+        return true;
     }
   }
   return !token.literal && /^(?:--|-[A-Za-z])/.test(token.value);
@@ -123,12 +128,10 @@ export function parseArguments(
           end === token.length ||
           token[end] === '='
         ) {
-          offset =
-            token[end] === '=' && current.shortPrefix !== end
-              ? end + 1
-              : end < token.length || current.shortPrefix === end
-                ? end
-                : -1;
+          // Quotes and escapes have already been removed, just as in argv.
+          // A decoded trailing '=' is an explicit empty value, unlike -n"".
+          offset = end < token.length ? end : -1;
+          if (token[end] === '=') offset = end + 1;
           break;
         }
         const key = item.valueKey ?? item.name;

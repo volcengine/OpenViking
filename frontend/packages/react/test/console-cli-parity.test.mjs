@@ -17,10 +17,13 @@ test('rejects extra positionals and values on switches before sending requests',
       'rm --recursive=false viking://resources/demo',
       'rm -r=false viking://resources/demo',
       'session get --auto-create false',
+      'session get demo --auto-create',
       'find --telemetry false hello',
       'find false hello',
       'grep -i false needle -u viking://resources',
       'grep -i true',
+      'grep -i"=false" -u viking://resources',
+      'grep -i""=false -u viking://resources',
       'grep -u viking:// needle',
       'grep -u viking:/// needle',
     ]) {
@@ -133,6 +136,60 @@ test('aliases respect an explicit host restriction on the native command', async
       assert.equal(calls.length, 0, command);
       assert.equal(host.records.at(-1).dataset.status, 'error', command);
     }
+  } finally {
+    await host.dispose();
+  }
+});
+
+test('node limits accept the CLI nonnegative i32 range and reject overflow', async () => {
+  const calls = [];
+  const host = await mount(async (url, init) => {
+    const params = new URL(url).searchParams;
+    const body = init.body ? JSON.parse(init.body) : {};
+    calls.push(
+      body.limit ?? body.node_limit ?? Number(params.get('node_limit') ?? NaN),
+    );
+    return ok([]);
+  });
+  try {
+    for (const command of [
+      'ls -ra',
+      'tree viking://resources',
+      'grep word -u viking://resources',
+      'glob *.md',
+      'find notes',
+      'search notes',
+    ]) {
+      const before = calls.length;
+      for (const flag of [
+        '-n0',
+        '--node-limit=2147483647',
+        '-n-1',
+        '-n2147483648',
+      ]) {
+        await host.execute('ov ' + command + ' ' + flag);
+        assert.equal(
+          host.records.at(-1).dataset.status,
+          ['-n-1', '-n2147483648'].includes(flag) ? 'error' : 'success',
+          command + flag,
+        );
+      }
+      assert.deepEqual(calls.slice(before), [0, 2147483647], command);
+    }
+    const before = calls.length;
+    for (const flag of [
+      '-ran=0',
+      '-rn"=10"',
+      String.raw`-rn\=11`,
+      '-rn"" 12',
+      '-rn+13',
+      '-r"" -n14',
+      '-rn= 15',
+    ]) {
+      await host.execute('ov ls ' + flag);
+    }
+    assert.equal(host.records.at(-1).dataset.status, 'error');
+    assert.deepEqual(calls.slice(before), [0, 10, 11, 12, 13, 14]);
   } finally {
     await host.dispose();
   }

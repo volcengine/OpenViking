@@ -1,3 +1,4 @@
+import { nodeLimit } from './command-values.js';
 import { OV_PATHS } from '../../client/paths.js';
 import type { CommandSpec } from './command-specs.js';
 import type { Argument, ArgumentValues } from './command-parser.js';
@@ -8,17 +9,6 @@ const root: Argument = {
   kind: 'uri',
   defaultValue: 'viking://',
   descriptionKey: 'search-root-uri',
-};
-
-const fileLimit: Argument = {
-  name: 'node-limit',
-  alias: '-n',
-  aliases: ['--node_limit', '--limit'],
-  kind: 'integer',
-  min: 0,
-  placeholder: 'n',
-  valueKey: 'node_limit',
-  defaultValue: 256,
 };
 
 const tags: Argument = { name: 'tags', placeholder: 'k=v' };
@@ -60,7 +50,7 @@ export const PATTERN_SEARCH_COMMAND_SPECS: readonly CommandSpec[] = [
         defaultValue: false,
         valueKey: 'case_insensitive',
       },
-      fileLimit,
+      nodeLimit,
       tags,
       fields,
       {
@@ -102,7 +92,7 @@ export const PATTERN_SEARCH_COMMAND_SPECS: readonly CommandSpec[] = [
   {
     name: 'glob',
     positional: [{ name: 'pattern', descriptionKey: 'glob-pattern' }],
-    flags: [root, fileLimit, tags, fields],
+    flags: [root, nodeLimit, tags, fields],
     skeleton: 'search',
     request: (values) => patternSearchRequest('glob', values),
   },

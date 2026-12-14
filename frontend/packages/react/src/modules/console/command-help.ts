@@ -4,7 +4,11 @@ import type {
   CommandConsoleRecordContent,
 } from '../../components/command-console/index.js';
 import type { Locale } from '../../shared/locale.js';
-import { COMMAND_SPECS, type CommandSpec } from './command-specs.js';
+import {
+  COMMAND_SPECS,
+  hostCommandCatalog,
+  type CommandSpec,
+} from './command-specs.js';
 import type { Argument } from './command-parser.js';
 import { resolveCommandUriArguments } from './command-uri-arguments.js';
 import { resolveConsoleLocale } from './labels.js';
@@ -71,6 +75,7 @@ export function consoleCommands(
   const guides: Partial<Record<CommandSpec['name'], ConsoleCommandGuide>> =
     text.commandGuides;
   const descriptions: Record<string, string> = text.parameters;
+  const hosts = hostCommandCatalog(options);
   const catalog = new Map<string, CommandConsoleCommandDefinition>(
     COMMAND_SPECS.filter(
       (spec) =>
@@ -94,10 +99,7 @@ export function consoleCommands(
         spec.name,
         {
           name: spec.name,
-          aliases: spec.aliases?.filter(
-            (alias) =>
-              !options?.hostCommands?.some((host) => host.name === alias),
-          ),
+          aliases: spec.aliases?.filter((alias) => !hosts.reserved.has(alias)),
           inputText: `ov ${spec.name}`,
           description,
           summary: text.commands[spec.name],
@@ -156,10 +158,8 @@ export function consoleCommands(
         return command ? [{ ...command, group }] : [];
       }),
     ),
-    ...(options?.hostCommands ?? []).filter(
-      ({ name }) =>
-        !COMMAND_SPECS.some((spec) => spec.name === name) &&
-        options?.allowCommand?.(name) !== false,
+    ...hosts.commands.filter(
+      ({ name }) => options?.allowCommand?.(name) !== false,
     ),
   ];
 }

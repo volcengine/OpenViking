@@ -1,3 +1,4 @@
+import type { ConsoleCommandOptions } from './types.js';
 import type { getBuiltInLabels } from './built-in-labels.js';
 import { OV_PATH_BUILDERS, OV_PATHS } from '../../client/paths.js';
 import type { OvRequestSpec } from '../../client/types.js';
@@ -104,3 +105,40 @@ export const COMMAND_SPECS: readonly CommandSpec[] = [
     }),
   },
 ];
+
+const nativeNames = new Set<string>(COMMAND_SPECS.map((spec) => spec.name));
+const nativeAliases = new Set(
+  COMMAND_SPECS.flatMap((spec) => spec.aliases ?? []),
+);
+
+function commandKey(label: string) {
+  return label.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Reserve host names even if the host later hides a command or denies access.
+export function hostCommandCatalog(options?: ConsoleCommandOptions) {
+  const hosts = (options?.hostCommands ?? []).filter(
+    (host) => !nativeNames.has(commandKey(host.name)),
+  );
+  const reserved = new Set(hosts.map((host) => commandKey(host.name)));
+  const commands = hosts.map((host) => {
+    // A host may publish an executable prefix directly, e.g. "ov delete".
+    const input = host.inputText?.trim().replace(/^ov[ \t]+/i, '');
+    const labels = [...(host.aliases ?? [])];
+    if (input && nativeAliases.has(commandKey(input))) labels.push(input);
+    const aliases = labels.filter((alias) => {
+      const key = commandKey(alias);
+      if (!key || nativeNames.has(key) || reserved.has(key)) return false;
+      reserved.add(key);
+      return true;
+    });
+    // Keep "ov list projects" recognizable as a whole when "list" aliases ls.
+    const overlaps = [host.name, ...aliases].some((label) =>
+      nativeAliases.has(commandKey(label).split(' ')[0]),
+    );
+    const inputText =
+      host.inputText ?? (overlaps ? `ov ${host.name}` : undefined);
+    return { ...host, aliases, inputText };
+  });
+  return { commands, reserved };
+}

@@ -22,8 +22,16 @@ export function resolveCommandUriArguments(
         if (!isList && argument.kind !== 'uri' && argument.name !== 'uri')
           return;
 
+        // Decoded offsets can point at the separator in -u"=viking://...".
+        const rawOffset = text.slice(start, end).indexOf(value);
         const quote = text[start];
-        if ((quote === '"' || quote === "'") && text[end - 1] === quote) {
+        if (rawOffset >= 0) {
+          start += rawOffset;
+          end = start + value.length;
+        } else if (
+          (quote === '"' || quote === "'") &&
+          text[end - 1] === quote
+        ) {
           start++;
           end--;
         }
