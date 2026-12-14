@@ -9,12 +9,16 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from openviking.parse.accessors.http_accessor import URLTypeDetector
+from openviking.server.auth.plugins import TrustedAuthPlugin
 from openviking.server.identity import RequestContext, Role
+from openviking.server.store_assembly import build_api_key_manager
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.task_tracker import get_task_tracker
 from openviking.utils.network_guard import ensure_public_remote_target
@@ -24,8 +28,9 @@ from tests.server.ovpack_test_helpers import build_ovpack_bytes
 
 
 def _allow_admin_api_in_dev_mode(client: httpx.AsyncClient) -> None:
-    # Admin routes require the app to have an API key manager, even in dev-mode tests.
-    client._transport.app.state.api_key_manager = object()
+    client._transport.app.state.api_key_manager = SimpleNamespace(
+        get_account=AsyncMock(return_value={"user_count": 1})
+    )
 
 
 async def test_add_skill_accepts_temp_uploaded_non_skill_filename(
@@ -273,6 +278,48 @@ async def test_ovpack_http_round_trip(
     expired = await client.get(exported["result"]["download_path"])
     assert expired.status_code == 404, expired.text
     assert not await service.viking_fs.exists(archive_uri, ctx=ctx)
+
+    # Backup/restore HTTP endpoints restrict access to single-admin accounts.
+    mgr = build_api_key_manager("root-secret", viking_fs=service.viking_fs)
+    await mgr.load()
+    try:
+        await mgr.create_account("acct", "admin")
+        plugin = TrustedAuthPlugin()
+        plugin._api_key_manager = mgr
+        client._transport.app.state.config.root_api_key = "root-secret"
+        client._transport.app.state.auth_plugin = plugin
+        client._transport.app.state.api_key_manager = mgr
+        hdr = {
+            "X-API-Key": "root-secret",
+            "X-OpenViking-Account": "acct",
+            "X-OpenViking-User": "admin",
+            "X-OpenViking-Role": "admin",
+        }
+        before_materialized = len(materialized)
+        restore_body = {"temp_file_id": upload_id}
+        ok = await client.post("/api/v1/pack/backup", json={"wait": False}, headers=hdr)
+        assert ok.status_code == 200, ok.text
+        for bad in ({"X-OpenViking-User": "other"}, {"X-OpenViking-Account": "missing"}):
+            denied = await client.post(
+                "/api/v1/pack/restore", json=restore_body, headers={**hdr, **bad}
+            )
+            assert denied.status_code == 403
+            assert denied.json()["error"]["code"] == "PERMISSION_DENIED"
+        await mgr.register_user("acct", "reader", Role.USER)
+        for ep, payload in (
+            ("/api/v1/pack/backup", {"wait": False}),
+            ("/api/v1/pack/restore", restore_body),
+        ):
+            denied = await client.post(ep, json=payload, headers=hdr)
+            assert denied.status_code == 403
+            assert denied.json()["error"]["code"] == "PERMISSION_DENIED"
+        await mgr.set_role("acct", "reader", Role.ADMIN)
+        denied = await client.post("/api/v1/pack/backup", json={"wait": False}, headers=hdr)
+        assert denied.status_code == 403
+        assert denied.json()["error"]["code"] == "PERMISSION_DENIED"
+        assert len(materialized) == before_materialized
+    finally:
+        await mgr.close()
 
 
 async def test_import_ovpack_conflict_returns_structured_conflict(

@@ -15,6 +15,7 @@ from starlette.background import BackgroundTask
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.auth import (
+    get_api_key_manager_or_raise,
     get_request_context,
     require_auth_role,
     require_auth_root_or_admin,
@@ -24,6 +25,7 @@ from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
+from openviking_cli.exceptions import PermissionDeniedError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 
@@ -74,6 +76,22 @@ class RestoreRequest(BaseModel):
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
+
+
+async def _require_single_admin_account(request: Request, ctx: RequestContext) -> None:
+    """Restrict backup/restore endpoints to accounts with a single active admin."""
+    manager = get_api_key_manager_or_raise(request)
+    account = await manager.get_account(ctx.account_id)
+    if account is None or account.get("user_count") != 1:
+        raise PermissionDeniedError(
+            "OVPack backup and restore are not supported for multi-user accounts"
+        )
+    if ctx.role != Role.ROOT:
+        user = await manager.get_user_membership(ctx.account_id, ctx.user.user_id)
+        if user is None or user.get("role") != Role.ADMIN:
+            raise PermissionDeniedError(
+                "OVPack backup and restore are not supported for multi-user accounts"
+            )
 
 
 @router.post("/export")
@@ -143,6 +161,7 @@ async def backup_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Back up the current account as a restore-only .ovpack file."""
+    await _require_single_admin_account(request, ctx)
     service = get_service()
     if body is not None and not body.wait:
         result = await service.pack_tasks.submit(
@@ -224,6 +243,7 @@ async def restore_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Restore a backup .ovpack file."""
+    await _require_single_admin_account(request, ctx)
     service = get_service()
     if not body.wait:
         result = await service.pack_tasks.submit("restore", body.model_dump(exclude={"wait"}), ctx)
