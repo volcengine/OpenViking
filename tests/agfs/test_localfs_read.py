@@ -49,16 +49,13 @@ def test_read_directory(localfs_client, tmp_path):
 def test_read_fifo_range(localfs_client, tmp_path, offset, size, expected, payload_size):
     fifo = tmp_path / "fifo"
     os.mkfifo(fifo)
+    writer_script = (
+        "from pathlib import Path; import sys; "
+        "payload = b'0123456789'.ljust(int(sys.argv[2]), b'x'); "
+        "sys.exit(Path(sys.argv[1]).write_bytes(payload) != len(payload))"
+    )
     with subprocess.Popen(
-        [
-            sys.executable,
-            "-c",
-            "from pathlib import Path; import sys; "
-            "payload = b'0123456789'.ljust(int(sys.argv[2]), b'x'); "
-            "sys.exit(Path(sys.argv[1]).write_bytes(payload) != len(payload))",
-            str(fifo),
-            str(payload_size),
-        ]
+        [sys.executable, "-c", writer_script, str(fifo), str(payload_size)]
     ) as writer:
         try:
             data = localfs_client.read("/local/fifo", offset=offset, size=size)
