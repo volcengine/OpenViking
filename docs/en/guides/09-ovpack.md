@@ -50,7 +50,9 @@ The shared SQLite database is never copied. Bindings carry node/tool references,
 arguments, input revision and mount settings; future full orchestration must also
 coordinate MCP configuration. Subtree `export/import` and account-registry backups
 do not include bindings. Older archives remain readable, but cannot reconstruct
-bindings they did not contain.
+bindings they did not contain. Restoring an older archive without bindings with
+the internal `restore_live_context=True` option clears existing bindings under
+the target account's restored scopes.
 
 Public backups omit path ACL, and restore preserves target ACL; ACL capture/restore
 options are not exposed in the CLI, API, or SDKs.

@@ -220,7 +220,7 @@ class LiveContextMountStore:
         if not records and not await asyncio.to_thread(self._database_exists):
             return
         await self.initialize()
-        # Keep the caller's reservation alive until the transaction commits or rolls back.
+        # Keep the caller's mount lock held until the transaction commits or rolls back.
         await run_to_completion(
             lambda: asyncio.to_thread(self._restore_snapshot_sync, records, scopes, ctx)
         )
