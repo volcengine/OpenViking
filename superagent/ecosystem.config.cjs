@@ -10,6 +10,7 @@ const { ecosystemSearchPath, pm2Bin, pm2Options } = require('./packages/console/
 const { defaultConsoleEndpoint } = require('./packages/console/src/targets.mjs');
 const path = require('node:path');
 const {
+  consolePort,
   deploymentDaemonEnvOverrides,
   loadDeploymentManifest,
   openVikingAgentEnv,
@@ -50,8 +51,9 @@ function buildEcosystem(sourceEnv = process.env) {
   if (!homeDir || !path.isAbsolute(homeDir)) throw new Error('HOME must be an absolute path');
   const baseDir = path.join(homeDir, '.ov-superagent');
   const deployment = loadDeploymentManifest(sourceEnv);
-  if (deployment.agents.some((agent) => agent.port === 3737)) {
-    throw new Error('agent port 3737 conflicts with the console port');
+  const consolePortNumber = consolePort(sourceEnv);
+  if (consolePortNumber !== 'off' && deployment.agents.some((agent) => agent.port === consolePortNumber)) {
+    throw new Error(`agent port ${consolePortNumber} conflicts with the console port`);
   }
   const sharedDaemonEnv = resolvedDeploymentDaemonEnv(deployment, sourceEnv);
   const systemDaemonEnvOverrides = deploymentDaemonEnvOverrides(sourceEnv);

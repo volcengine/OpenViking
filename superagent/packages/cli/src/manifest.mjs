@@ -19,6 +19,7 @@ const {
   INSTANCE_ID,
   RESERVED_INSTANCE_IDS,
   ROLE_PRESETS,
+  consolePort,
   loadDeploymentManifest,
   resolveDeploymentManifestPath,
 } = require('../../../deployment-config.cjs');
@@ -40,7 +41,6 @@ export function detectionEnv(env, manifest) {
   return { ...(manifest?.env ?? {}), ...env };
 }
 
-export const WEB_PORT = 3737;
 const FIRST_INSTANCE_PORT = 3738;
 
 export function superagentHome(env = process.env) {
@@ -122,8 +122,9 @@ export function portIsFree(port) {
   });
 }
 
-export async function allocatePort(manifest, isFree = portIsFree) {
-  const taken = new Set([WEB_PORT, ...(manifest?.agents ?? []).map((agent) => agent.port)]);
+export async function allocatePort(manifest, env = process.env, isFree = portIsFree) {
+  // The console's port counts as taken even when it was moved away from 3737.
+  const taken = new Set([consolePort(env), ...(manifest?.agents ?? []).map((agent) => agent.port)]);
   for (let port = FIRST_INSTANCE_PORT; port < 65_535; port += 1) {
     if (!taken.has(port) && await isFree(port)) return port;
   }
