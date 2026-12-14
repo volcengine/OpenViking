@@ -43,13 +43,11 @@
 .ov-request-notices,
 .ov-notification,
 .ov-viking-bot__popover-content,
-.ov-directory-tour,
 .ov-team-experience-guide__video-cover,
 .ov-wiki-dashboard,
 .ov-wiki-dashboard__severity-popover,
 .ov-wiki-dashboard__repair-summary,
 .ov-experience-dashboard,
-.ov-auth,
 .ov-agent-connect,
 .ov-console,
 .ov-console-skeleton,
@@ -78,7 +76,6 @@
 .ov-viking-bot__interaction {
   --ov-ui-tour-shadow-default:
     0 15px 35px rgb(0 0 0 / 5%), 0 5px 15px rgb(0 0 0 / 5%);
-  --ov-ui-tour-highlight-default: rgb(82 82 255 / 8%);
   /* 紧凑浮层（下拉菜单、时间范围选择）的投影：比卡片浮层更收，托起一块小面板。 */
   /* The shadow of a compact surface such as a dropdown or range picker. */
   --ov-ui-overlay-shadow-default: 0 8px 24px rgb(0 0 0 / 10%);
@@ -89,8 +86,6 @@
   --ov-ui-card-hover-shadow-default:
     0 5px 15px rgb(0 0 0 / 5%), 0 15px 35px -2px rgb(0 0 0 / 5%);
 
-  --ov-ui-auth-on-primary-default: #ffffff;
-  --ov-ui-auth-backdrop-default: rgb(0 0 0 / 40%);
   /* 主色：面包屑、焦点环、选中态与主要按钮。 */
   --ov-ui-primary-default: #5252ff;
   --ov-ui-primary-hover-default: #7075ff;
@@ -238,12 +233,10 @@
   /* @generated library-swatches:end */
 }
 
-.dark .ov-directory-tour,
 html.dark .ov-wiki-dashboard,
 html.dark .ov-wiki-dashboard__severity-popover,
 html.dark .ov-wiki-dashboard__repair-summary,
 html.dark .ov-experience-dashboard,
-.dark .ov-auth,
 .dark .ov-agent-connect,
 .dark .ov-console,
 .dark .ov-console-skeleton,
@@ -648,28 +641,6 @@ html.dark .ov-file-browser {
   );
 }
 
-/* Directory guidance: six popover illustrations and floating surface. */
-.ov-directory-tour {
-  --ov-ui-tour-surface-default: #ffffff;
-  --ov-ui-tour-border-default: #c9cbd4;
-  --ov-ui-tour-muted-default: #787c91;
-  --ov-ui-tour-illustration-default: #f5f4f7;
-  --ov-ui-tour-illustration-memories-default: #f4f4f7;
-  --ov-ui-tour-illustration-shared-default: #f6f5f8;
-  --ov-ui-tour-illustration-experiences-default: #f4f4f5;
-  --ov-ui-tour-illustration-peers-default: #f7f7fd;
-}
-html.dark .ov-directory-tour {
-  --ov-ui-tour-surface-default: var(--ov-ui-bg-1-default);
-  --ov-ui-tour-border-default: var(--ov-ui-border-3-default);
-  --ov-ui-tour-muted-default: var(--ov-ui-text-3-default);
-  --ov-ui-tour-illustration-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-memories-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-shared-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-experiences-default: var(--ov-ui-bg-3-default);
-  --ov-ui-tour-illustration-peers-default: var(--ov-ui-bg-3-default);
-}
-
 /* Persistent notice surface from the console Arco theme (MIT). */
 
 /* VikingBot activation cover, shown when the host supplies no tutorial media. */
@@ -696,8 +667,6 @@ html.dark .ov-directory-tour {
     .ov-file-tree,
     .ov-compile-picker,
     .ov-context-picker,
-    .ov-directory-tour,
-    .ov-directory-selection-guide,
     .ov-agent-connect,
     .ov-wiki-dashboard,
     .ov-request-notices,

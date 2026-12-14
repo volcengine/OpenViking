@@ -1,5 +1,5 @@
 import {
-  FileBrowserActionBar,
+  FileBrowser,
   FileTree,
   OpenVikingProvider,
   act,
@@ -37,14 +37,27 @@ test('changing the shared language updates copy while preserving host overrides'
   const props = {
     onConnectAgent() {},
     onImportResources() {},
-    labels: { connectAgent: 'Host agent' },
+    labels: { actionBar: { connectAgent: 'Host agent' } },
   };
   const view = await mount(
-    h(FileBrowserActionBar, { ...props, locale: 'zh-CN' }),
+    h(
+      OpenVikingProvider,
+      {
+        fetch: async () =>
+          new Response(JSON.stringify({ status: 'ok', result: [] })),
+      },
+      h(FileBrowser, { ...props, locale: 'zh-CN' }),
+    ),
   );
-  assert.equal(view.container.textContent, 'Host agent导入资源');
+  assert.equal(
+    view.container.querySelector('.ov-file-browser-action-bar').textContent,
+    'Host agent导入资源',
+  );
   await act(() => getI18n().changeLanguage('en'));
-  assert.equal(view.container.textContent, 'Host agentImport resources');
+  assert.equal(
+    view.container.querySelector('.ov-file-browser-action-bar').textContent,
+    'Host agentImport resources',
+  );
   await view.unmount();
 });
 

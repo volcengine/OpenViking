@@ -8,7 +8,6 @@ import {
   drawer,
   entry,
   finishTransition,
-  moduleEntry,
   mount,
   test,
 } from './file-browser-action-bar-drawer-fixture.mjs';
@@ -86,7 +85,7 @@ for (const first of [0, 1]) {
         const original = body.style.cssText;
         body.style.overflow = 'scroll';
         body.style.paddingRight = '7px';
-        const hosts = [await mount(entry()), await mount(moduleEntry())];
+        const hosts = [await mount(entry()), await mount(entry())];
         const panels = [];
         const unmounted = new Set();
         const release = async (index, action) => {

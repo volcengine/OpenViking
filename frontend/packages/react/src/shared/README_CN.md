@@ -27,10 +27,6 @@
 - `toast`：顶部居中的轻量提示，见 [Toast](#toast)。
 - `notification`：右上角通知栈，展示任务状态与结果反馈，见 [Notification](#notification)。
 
-### `auth/`
-
-`components/auth/` 下六个表单共用的部分：带标题、说明、错误提示、提交按钮和协议确认的 `<form>` 外框（`form-frame.tsx`），带可选密码显隐的输入项（`fields.tsx`），协议链接与确认弹窗（`agreements.tsx`），管理取值与校验的 `useForm`，提供本地化文案的 `useAuthLabels`，以及 `auth.css`。
-
 ### `dashboard/`
 
 `DashboardState`（加载中、出错并带重试按钮、为空三种状态块），以及 `dashboard.css`，其中是 WikiDashboard 与 ExperienceDashboard 共用的状态块、页签栏和主体样式。

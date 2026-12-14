@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
+import { OpenVikingProvider } from './helpers/internal-hooks.mjs';
+import { FileBrowserActionBar } from './helpers/internal-hooks.mjs';
 import { mount } from './helpers/module-dom.mjs';
 
 test('a controlled drawer exposes once per open cycle, including retained exit DOM', async () => {

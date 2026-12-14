@@ -7,8 +7,9 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-import '@openviking/react/components/file-browser-action-bar/style.css';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import { OpenVikingProvider } from '@openviking/react/client';
+import '@openviking/react/modules/file-browser/style.css';
 
 const cases = [
   'overflow-y: hidden;',
@@ -65,13 +66,25 @@ function Regression() {
           try {
             flushSync(() =>
               root.render(
-                <FileBrowserActionBar
-                  locale="en-US"
-                  agentConnect={{ apiKey: 'demo-key' }}
-                />,
+                <OpenVikingProvider
+                  fetch={async () =>
+                    new Response(JSON.stringify({ status: 'ok', result: [] }))
+                  }
+                >
+                  <FileBrowser
+                    locale="en-US"
+                    agentConnect={{ apiKey: 'demo-key' }}
+                  />
+                </OpenVikingProvider>,
               ),
             );
-            flushSync(() => container.querySelector('button')!.click());
+            flushSync(() =>
+              container
+                .querySelector<HTMLButtonElement>(
+                  '.ov-file-browser-action-bar button',
+                )!
+                .click(),
+            );
             await until(() =>
               Boolean(document.querySelector('[role="dialog"]')),
             );

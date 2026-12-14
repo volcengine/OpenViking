@@ -57,16 +57,6 @@ const components: Group[] = [
       },
       { slug: 'file-tree', zh: 'FileTree 文件树', en: 'FileTree' },
       { slug: 'file-preview', zh: 'FilePreview 文件预览', en: 'FilePreview' },
-      {
-        slug: 'file-browser-action-bar',
-        zh: 'FileBrowserActionBar 文件浏览操作栏',
-        en: 'FileBrowserActionBar',
-      },
-      {
-        slug: 'directory-tour',
-        zh: 'DirectoryTour 目录引导',
-        en: 'DirectoryTour',
-      },
     ],
   },
   {
@@ -95,7 +85,6 @@ const components: Group[] = [
         zh: 'AgentConnect Agent 接入',
         en: 'AgentConnect',
       },
-      { slug: 'auth-forms', zh: '登录与认证表单', en: 'Auth forms' },
     ],
   },
   {

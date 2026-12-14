@@ -70,7 +70,7 @@ const analytics = {
 
 ### 曝光
 
-`*_show` 和 `directory_tour_start` 在目标进入可视区域且页面处于前台后触发，要求相交区域宽高均大于零；隐藏、加载中的正文和后台预览层不计曝光。同一目标在同一次展示周期内只报一次，重渲染、滚出后滚入、标签页切回不会重复。弹窗关闭后重新打开、引导切换步骤或切换预览目标会开始新周期。
+`*_show` 事件 在目标进入可视区域且页面处于前台后触发，要求相交区域宽高均大于零；隐藏、加载中的正文和后台预览层不计曝光。同一目标在同一次展示周期内只报一次，重渲染、滚出后滚入、标签页切回不会重复。弹窗关闭后重新打开或切换预览目标会开始新周期。
 
 曝光使用 `IntersectionObserver`，不判断目标是否被其他元素遮挡。不支持该 API 的环境跳过自动曝光。关闭配置后再次开启不会补发历史操作；尚未曝光且此时可见的目标可以首次上报。
 
@@ -241,15 +241,6 @@ const analytics = {
 | `openviking_agent_connect_code_block_copy_success`   | 代码块已写入剪贴板。               | `{}`   |
 | `openviking_agent_connect_code_block_copy_fail`      | 代码块复制失败。                   | `{}`   |
 
-### 目录引导
-
-| 事件名                                | 触发时机                               | params               |
-| ------------------------------------- | -------------------------------------- | -------------------- |
-| `openviking_directory_tour_start`     | 引导首个步骤实际展示。                 | `step_index: number` |
-| `openviking_directory_tour_step_show` | 当前引导步骤实际展示，不包含步骤正文。 | `step_index: number` |
-| `openviking_directory_tour_complete`  | 用户完成引导。                         | `step_index: number` |
-| `openviking_directory_tour_close`     | 用户提前关闭引导。                     | `step_index: number` |
-
 ### Wiki 面板
 
 | 事件名                                           | 触发时机                 | params |
@@ -271,41 +262,5 @@ const analytics = {
 | `openviking_experience_dashboard_trajectory_open_click`    | 用户请求打开轨迹。         | `{}`   |
 | `openviking_experience_dashboard_source_open_click`        | 用户请求打开来源。         | `{}`   |
 | `openviking_experience_dashboard_test_material_open_click` | 用户请求打开测试材料。     | `{}`   |
-
-### 邮箱登录
-
-| 事件名                               | 触发时机                                                       | params |
-| ------------------------------------ | -------------------------------------------------------------- | ------ |
-| `openviking_email_login_form_show`   | 邮箱登录表单实际可见。                                         | `{}`   |
-| `openviking_email_login_form_submit` | 邮箱登录表单通过本地校验后提交，不包含输入值，不代表认证成功。 | `{}`   |
-
-### API Key 登录
-
-| 事件名                                 | 触发时机                                                           | params |
-| -------------------------------------- | ------------------------------------------------------------------ | ------ |
-| `openviking_api_key_login_form_show`   | API Key 登录表单实际可见。                                         | `{}`   |
-| `openviking_api_key_login_form_submit` | API Key 登录表单通过本地校验后提交，不包含输入值，不代表认证成功。 | `{}`   |
-
-### 密码表单
-
-| 事件名                                          | 触发时机                                                           | params |
-| ----------------------------------------------- | ------------------------------------------------------------------ | ------ |
-| `openviking_password_reset_request_form_show`   | 重置密码申请表单实际可见。                                         | `{}`   |
-| `openviking_password_reset_request_form_submit` | 重置密码申请表单通过本地校验后提交，不包含输入值，不代表认证成功。 | `{}`   |
-| `openviking_password_setup_form_show`           | 设置密码表单实际可见。                                             | `{}`   |
-| `openviking_password_setup_form_submit`         | 设置密码表单通过本地校验后提交，不包含输入值，不代表认证成功。     | `{}`   |
-
-### 登录方式
-
-| 事件名                                    | 触发时机                           | params |
-| ----------------------------------------- | ---------------------------------- | ------ |
-| `openviking_login_method_selector_select` | 用户选择登录方式，不包含账号信息。 | `{}`   |
-
-### 邀请确认
-
-| 事件名                                            | 触发时机                           | params |
-| ------------------------------------------------- | ---------------------------------- | ------ |
-| `openviking_invitation_confirmation_show`         | 邀请确认界面实际可见。             | `{}`   |
-| `openviking_invitation_confirmation_accept_click` | 用户点击接受邀请，不代表接受成功。 | `{}`   |
 
 {/* analytics-events:end */}

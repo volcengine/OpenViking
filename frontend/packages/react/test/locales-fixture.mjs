@@ -14,8 +14,6 @@ import { FileTree } from '@openviking/react/components/file-tree';
 
 import { FilePreview } from '@openviking/react/components/file-preview';
 
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-
 import { ScopeSelector } from '@openviking/react/components/scope-switcher';
 
 import { CommandConsole } from '@openviking/react/components/command-console';
@@ -43,12 +41,6 @@ const previewTabs = [
 const cases = [
   [FileTree, { rows: [] }, '暂无文件', 'No files yet'],
   [FilePreview, { tabs: previewTabs }, '该文件为空', 'This file is empty'],
-  [
-    FileBrowserActionBar,
-    { onConnectAgent() {}, onImportResources() {} },
-    '导入资源',
-    'Import resources',
-  ],
   [
     ScopeSelector,
     {
@@ -89,7 +81,7 @@ const cases = [
 ];
 
 export {
-  FileBrowserActionBar,
+  FileBrowser,
   FilePreview,
   FileTree,
   OpenVikingProvider,

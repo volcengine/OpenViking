@@ -55,11 +55,6 @@
       "import": "./dist/components/file-preview.js"
     },
     "./components/file-preview/style.css": "./dist/components/file-preview/style.css",
-    "./components/file-browser-action-bar": {
-      "types": "./dist/components/file-browser-action-bar/index.d.ts",
-      "import": "./dist/components/file-browser-action-bar.js"
-    },
-    "./components/file-browser-action-bar/style.css": "./dist/components/file-browser-action-bar/style.css",
     "./components/command-console": {
       "types": "./dist/components/command-console/index.d.ts",
       "import": "./dist/components/command-console.js"
@@ -121,11 +116,6 @@
       "import": "./dist/modules/scope-cascade.js"
     },
     "./modules/scope-cascade/style.css": "./dist/modules/scope-cascade/style.css",
-    "./components/directory-tour": {
-      "types": "./dist/components/directory-tour/index.d.ts",
-      "import": "./dist/components/directory-tour.js"
-    },
-    "./components/directory-tour/style.css": "./dist/components/directory-tour/style.css",
     "./components/wiki-dashboard": {
       "types": "./dist/components/wiki-dashboard/index.d.ts",
       "import": "./dist/components/wiki-dashboard.js"
@@ -136,36 +126,6 @@
       "import": "./dist/components/experience-dashboard.js"
     },
     "./components/experience-dashboard/style.css": "./dist/components/experience-dashboard/style.css",
-    "./components/auth/email-login-form": {
-      "types": "./dist/components/auth/email-login-form/index.d.ts",
-      "import": "./dist/components/auth/email-login-form.js"
-    },
-    "./components/auth/email-login-form/style.css": "./dist/components/auth/email-login-form/style.css",
-    "./components/auth/api-key-login-form": {
-      "types": "./dist/components/auth/api-key-login-form/index.d.ts",
-      "import": "./dist/components/auth/api-key-login-form.js"
-    },
-    "./components/auth/api-key-login-form/style.css": "./dist/components/auth/api-key-login-form/style.css",
-    "./components/auth/password-reset-request-form": {
-      "types": "./dist/components/auth/password-reset-request-form/index.d.ts",
-      "import": "./dist/components/auth/password-reset-request-form.js"
-    },
-    "./components/auth/password-reset-request-form/style.css": "./dist/components/auth/password-reset-request-form/style.css",
-    "./components/auth/password-setup-form": {
-      "types": "./dist/components/auth/password-setup-form/index.d.ts",
-      "import": "./dist/components/auth/password-setup-form.js"
-    },
-    "./components/auth/password-setup-form/style.css": "./dist/components/auth/password-setup-form/style.css",
-    "./components/auth/login-method-selector": {
-      "types": "./dist/components/auth/login-method-selector/index.d.ts",
-      "import": "./dist/components/auth/login-method-selector.js"
-    },
-    "./components/auth/login-method-selector/style.css": "./dist/components/auth/login-method-selector/style.css",
-    "./components/auth/invitation-confirmation": {
-      "types": "./dist/components/auth/invitation-confirmation/index.d.ts",
-      "import": "./dist/components/auth/invitation-confirmation.js"
-    },
-    "./components/auth/invitation-confirmation/style.css": "./dist/components/auth/invitation-confirmation/style.css",
     "./components/context-picker": {
       "types": "./dist/components/context-picker/index.d.ts",
       "import": "./dist/components/context-picker.js"
@@ -179,7 +139,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "typecheck:declarations": "tsc -p tsconfig.json --noEmit false --declaration --emitDeclarationOnly --outDir dist",
     "lint:fix": "node ../../scripts/lint.mjs --format-only --fix .",
-    "test": "node ../../scripts/sync-library-swatches.mjs --check && node --test ../../scripts/package.test.mjs test/i18n-package.test.mjs && node ../../scripts/test.mjs packages/react/test/console-locales.test.mjs packages/react/test/console*activation*.test.mjs packages/react/test/console-focus-target.test.mjs packages/react/test/console-hitl*.test.mjs packages/react/test/console-compile-quick-inputs.test.mjs packages/react/test/console-retained-source-field.test.mjs packages/react/test/console-inactive-overlays.test.mjs packages/react/test/console-task-notifications.test.mjs packages/react/test/directory-tour-dom.test.mjs packages/react/test/directory-tour-position.test.mjs packages/react/test/agent-connect-catalog*.test.mjs packages/react/test/console-memory-commit*.test.mjs packages/react/test/viking-bot-interaction-steps.test.mjs packages/react/test/viking-bot-submit-transition.test.mjs"
+    "test": "node ../../scripts/sync-library-swatches.mjs --check && node --test ../../scripts/package.test.mjs test/i18n-package.test.mjs && node ../../scripts/test.mjs packages/react/test/console-locales.test.mjs packages/react/test/console*activation*.test.mjs packages/react/test/console-focus-target.test.mjs packages/react/test/console-hitl*.test.mjs packages/react/test/console-compile-quick-inputs.test.mjs packages/react/test/console-retained-source-field.test.mjs packages/react/test/console-inactive-overlays.test.mjs packages/react/test/console-task-notifications.test.mjs packages/react/test/agent-connect-catalog*.test.mjs packages/react/test/console-memory-commit*.test.mjs packages/react/test/viking-bot-interaction-steps.test.mjs packages/react/test/viking-bot-submit-transition.test.mjs"
   },
   "peerDependencies": {
     "@arco-design/web-react": "2.66.15",

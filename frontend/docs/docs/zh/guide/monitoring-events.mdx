@@ -6,29 +6,22 @@
 
 ## 渲染异常
 
-| 事件                                       | source.component           | region         | params 字段组 | 触发口径                                                                                                                         |
-| ------------------------------------------ | -------------------------- | -------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `file_browser_action_bar_render_error`     | `FileBrowserActionBar`     | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileBrowserActionBar 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。     |
-| `file_tree_render_error`                   | `FileTree`                 | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileTree 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。                 |
-| `context_picker_render_error`              | `ContextPicker`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ContextPicker 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
-| `file_preview_render_error`                | `FilePreview`              | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FilePreview 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。              |
-| `command_console_render_error`             | `CommandConsole`           | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 CommandConsole 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。           |
-| `scope_switcher_render_error`              | `ScopeSwitcher`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeSwitcher 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
-| `scope_selector_render_error`              | `ScopeSelector`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeSelector 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
-| `agent_connect_render_error`               | `AgentConnect`             | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 AgentConnect 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。             |
-| `viking_bot_render_error`                  | `VikingBot`                | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 VikingBot 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。                |
-| `directory_tour_render_error`              | `DirectoryTour`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 DirectoryTour 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
-| `wiki_dashboard_render_error`              | `WikiDashboard`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 WikiDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
-| `experience_dashboard_render_error`        | `ExperienceDashboard`      | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ExperienceDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。      |
-| `email_login_form_render_error`            | `EmailLoginForm`           | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 EmailLoginForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。           |
-| `api_key_login_form_render_error`          | `ApiKeyLoginForm`          | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ApiKeyLoginForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。          |
-| `password_reset_request_form_render_error` | `PasswordResetRequestForm` | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 PasswordResetRequestForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。 |
-| `password_setup_form_render_error`         | `PasswordSetupForm`        | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 PasswordSetupForm 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。        |
-| `login_method_selector_render_error`       | `LoginMethodSelector`      | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 LoginMethodSelector 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。      |
-| `invitation_confirmation_render_error`     | `InvitationConfirmation`   | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 InvitationConfirmation 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。   |
-| `file_browser_render_error`                | `FileBrowser`              | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileBrowser 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。              |
-| `console_render_error`                     | `Console`                  | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 Console 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。                  |
-| `scope_cascade_render_error`               | `ScopeCascade`             | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeCascade 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。             |
+| 事件                                   | source.component       | region         | params 字段组 | 触发口径                                                                                                                     |
+| -------------------------------------- | ---------------------- | -------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `file_browser_action_bar_render_error` | `FileBrowserActionBar` | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileBrowserActionBar 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。 |
+| `file_tree_render_error`               | `FileTree`             | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileTree 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。             |
+| `context_picker_render_error`          | `ContextPicker`        | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ContextPicker 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。        |
+| `file_preview_render_error`            | `FilePreview`          | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FilePreview 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。          |
+| `command_console_render_error`         | `CommandConsole`       | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 CommandConsole 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。       |
+| `scope_switcher_render_error`          | `ScopeSwitcher`        | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeSwitcher 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。        |
+| `scope_selector_render_error`          | `ScopeSelector`        | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeSelector 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。        |
+| `agent_connect_render_error`           | `AgentConnect`         | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 AgentConnect 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。         |
+| `viking_bot_render_error`              | `VikingBot`            | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 VikingBot 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。            |
+| `wiki_dashboard_render_error`          | `WikiDashboard`        | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 WikiDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。        |
+| `experience_dashboard_render_error`    | `ExperienceDashboard`  | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ExperienceDashboard 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。  |
+| `file_browser_render_error`            | `FileBrowser`          | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 FileBrowser 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。          |
+| `console_render_error`                 | `Console`              | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 Console 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。              |
+| `scope_cascade_render_error`           | `ScopeCascade`         | `所属组件区域` | `RenderFault` | 最近的库内错误边界捕获 ScopeCascade 所负责区域的渲染异常；同次捕获只报一次；不会因此捕获普通事件回调或任意异步异常。         |
 
 ## 代码与可视资源
 
@@ -347,7 +340,7 @@ Ready &
 ### StreamReadFault
 
 ```ts
-Fault<'network' | 'response-read' | 'unknown'> & RequestSummary;
+(Fault<'network' | 'response-read' | 'unknown'>) & RequestSummary;
 ```
 
 ### PollFields
@@ -364,7 +357,7 @@ Fault<'network' | 'response-read' | 'unknown'> & RequestSummary;
 ### PollRequestFault
 
 ```ts
-Fault<
+(Fault<
   | 'network'
   | 'http'
   | 'business'
@@ -372,13 +365,13 @@ Fault<
   | 'response-read'
   | 'host-service'
   | 'unknown'
-> & PollFields;
+>) & PollFields;
 ```
 
 ### PollProtocolFault
 
 ```ts
-Fault<'protocol'> & PollFields;
+(Fault<'protocol'>) & PollFields;
 ```
 
 ### PollRecovered

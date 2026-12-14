@@ -110,3 +110,31 @@ test('npm package includes all PDF runtime and font license notices', async () =
     assert.ok((await readFile(new URL(shipped, packageRoot))).length > 0);
   }
 });
+
+test('FileBrowser owns file actions and the host owns authentication and onboarding', async () => {
+  const api = await import('@openviking/react');
+  const entries = {
+    FileBrowserActionBar: 'file-browser-action-bar',
+    DirectoryTour: 'directory-tour',
+    EmailLoginForm: 'auth/email-login-form',
+    ApiKeyLoginForm: 'auth/api-key-login-form',
+    PasswordResetRequestForm: 'auth/password-reset-request-form',
+    PasswordSetupForm: 'auth/password-setup-form',
+    LoginMethodSelector: 'auth/login-method-selector',
+    InvitationConfirmation: 'auth/invitation-confirmation',
+  };
+  for (const [name, entry] of Object.entries(entries)) {
+    assert.equal(name in api, false);
+    for (const suffix of ['', '/style.css']) {
+      assert.throws(
+        () =>
+          import.meta.resolve(`@openviking/react/components/${entry}${suffix}`),
+        { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' },
+      );
+    }
+  }
+  assert.equal('ScopeCascade' in api, false);
+  assert.ok(
+    (await import('@openviking/react/modules/scope-cascade')).ScopeCascade,
+  );
+});

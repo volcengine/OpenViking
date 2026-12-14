@@ -91,7 +91,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 | 导入路径                              | 提供                                                                                                                                                                              |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@openviking/react`                   | 业务组件和区块，以及各自的主 Props 类型，例如 `FileTree` 与 `FileTreeProps`。`FilePreview` 除外，需要从它的子路径导入。                                                           |
-| `@openviking/react/components/<名称>` | 单个组件及其相关类型（行、选项、句柄、文案），例如 `components/file-tree`。同族组件放在分组目录下，例如 `components/auth/email-login-form`。                                      |
+| `@openviking/react/components/<名称>` | 单个组件及其相关类型（行、选项、句柄、文案），例如 `components/file-tree`。                                      |
 | `@openviking/react/modules/<名称>`    | 区块 `file-browser`、`console`、`scope-cascade`。                                                                                                                                 |
 | `@openviking/react/client`            | `OpenVikingProvider` 与请求客户端（`createOvClient`、`OvClientError` 等）。                                                                                                       |
 | `@openviking/react/icons`             | 图标组件与文件类型图标函数。                                                                                                                                                      |

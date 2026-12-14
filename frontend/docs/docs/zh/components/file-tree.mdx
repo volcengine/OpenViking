@@ -326,7 +326,7 @@ import '@openviking/react/components/file-tree/style.css';
 
 - 每个行元素都带有 `data-file-tree-row-id` 属性，值为行的 `id`，属性名以 `FILE_TREE_ROW_ATTRIBUTE` 导出。页面层可以据此实现一次性高亮或覆盖层。
 - `getRowAttributes(row)` 为行追加类名和属性：`className`、`style` 与组件自身的合并，条目行的 `onClick`、`onKeyDown` 由组件接管。
-- `ref` 提供 `getRowElement(id)` 和 `scrollToRow(id, options)`，例如在 [DirectoryTour](./directory-tour) 的 `locateTarget` 里返回要定位的行元素。
+- `ref` 提供 `getRowElement(id)` 和 `scrollToRow(id, options)`，可将已渲染的行交给应用自己的引导流程。
 
 ```tsx
 const treeRef = useRef<FileTreeHandle>(null);

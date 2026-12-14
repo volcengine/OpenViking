@@ -27,3 +27,4 @@ export type {
   FileBrowserAclOptions,
   FileBrowserAclLabels,
 } from './acl-types.js';
+export type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';

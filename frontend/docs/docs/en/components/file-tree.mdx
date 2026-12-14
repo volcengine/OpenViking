@@ -328,7 +328,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
 
 - Every row element carries `data-file-tree-row-id` with the row's `id`; the attribute name is exported as `FILE_TREE_ROW_ATTRIBUTE`. Use it for one-off highlights or overlays at the page level.
 - `getRowAttributes(row)` adds classes and attributes per row: `className` and `style` are merged with the component's own, and for entry rows `onClick` and `onKeyDown` stay under the component's control.
-- `ref` gives you `getRowElement(id)` and `scrollToRow(id, options)`, for example to return the target row from `locateTarget` of [DirectoryTour](./directory-tour).
+- `ref` gives you `getRowElement(id)` and `scrollToRow(id, options)`, so your app can locate a mounted row for its own onboarding flow.
 
 ```tsx
 const treeRef = useRef<FileTreeHandle>(null);

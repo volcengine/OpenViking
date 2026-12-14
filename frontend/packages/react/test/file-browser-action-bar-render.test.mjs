@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { mount, ok } from './helpers/module-dom.mjs';
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
+import { FileBrowserActionBar } from './helpers/internal-hooks.mjs';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 

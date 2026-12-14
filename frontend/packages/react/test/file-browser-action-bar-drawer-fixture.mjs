@@ -10,8 +10,6 @@ import { mount, ok, settle } from './helpers/module-dom.mjs';
 
 import { mockAgentConnectCatalog } from './helpers/agent-connect-catalog.mjs';
 
-import { FileBrowserActionBar } from '@openviking/react/components/file-browser-action-bar';
-
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -43,18 +41,12 @@ const assertScrollLocked = () => {
 };
 
 const entry = (props = {}) =>
-  createElement(FileBrowserActionBar, {
-    locale: 'en-US',
-    agentConnect: { apiKey: 'drawer-demo-key', ...props },
-  });
-
-const moduleEntry = () =>
   createElement(
     OpenVikingProvider,
     { fetch: () => ok([]) },
     createElement(FileBrowser, {
       locale: 'en-US',
-      agentConnect: { apiKey: 'drawer-demo-key' },
+      agentConnect: { apiKey: 'drawer-demo-key', ...props },
     }),
   );
 
@@ -68,7 +60,6 @@ export {
   drawer,
   entry,
   finishTransition,
-  moduleEntry,
   mount,
   settle,
   test,

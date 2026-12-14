@@ -70,7 +70,7 @@ Collection starts disabled. Enable it to inspect file-tree exposure, file select
 
 ### Exposure
 
-`*_show` and `directory_tour_start` fire when the target intersects the viewport with a positive width and height while the document is visible. Hidden elements, loading content placeholders, and background preview layers do not count. Each target reports once per display cycle. Rerenders, scrolling out and back in, or returning to the tab do not repeat an exposure. Reopening a dialog, advancing a tour step, or switching preview targets begins a new cycle.
+`*_show` events fire when the target intersects the viewport with a positive width and height while the document is visible. Hidden elements, loading content placeholders, and background preview layers do not count. Each target reports once per display cycle. Rerenders, scrolling out and back in, or returning to the tab do not repeat an exposure. Reopening a dialog or switching preview targets begins a new cycle.
 
 Exposure uses `IntersectionObserver` and does not detect occlusion by other elements. Environments without this API skip automatic exposure. Re-enabling analytics does not replay previous interactions; a currently visible target that has never reported may emit its first exposure.
 
@@ -241,15 +241,6 @@ These tables share their definitions with the event types. All listed parameters
 | `openviking_agent_connect_code_block_copy_success`   | The code block are written to the clipboard.                            | `{}`   |
 | `openviking_agent_connect_code_block_copy_fail`      | Copying the code block fails.                                           | `{}`   |
 
-### Directory tour
-
-| Event name                            | Occurrence                                                      | params               |
-| ------------------------------------- | --------------------------------------------------------------- | -------------------- |
-| `openviking_directory_tour_start`     | The first tour step becomes visible.                            | `step_index: number` |
-| `openviking_directory_tour_step_show` | The current tour step becomes visible; step content is omitted. | `step_index: number` |
-| `openviking_directory_tour_complete`  | The user completes the tour.                                    | `step_index: number` |
-| `openviking_directory_tour_close`     | The user closes the tour early.                                 | `step_index: number` |
-
 ### Wiki dashboard
 
 | Event name                                       | Occurrence                                 | params |
@@ -271,41 +262,5 @@ These tables share their definitions with the event types. All listed parameters
 | `openviking_experience_dashboard_trajectory_open_click`    | The user requests a trajectory.                 | `{}`   |
 | `openviking_experience_dashboard_source_open_click`        | The user requests a source.                     | `{}`   |
 | `openviking_experience_dashboard_test_material_open_click` | The user requests a test material.              | `{}`   |
-
-### Email login
-
-| Event name                           | Occurrence                                                                                                               | params |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ | ------ |
-| `openviking_email_login_form_show`   | Email login form becomes visible.                                                                                        | `{}`   |
-| `openviking_email_login_form_submit` | Email login form is submitted after local validation; inputs are omitted and this does not imply authentication success. | `{}`   |
-
-### API key login
-
-| Event name                             | Occurrence                                                                                                                 | params |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `openviking_api_key_login_form_show`   | API key login form becomes visible.                                                                                        | `{}`   |
-| `openviking_api_key_login_form_submit` | API key login form is submitted after local validation; inputs are omitted and this does not imply authentication success. | `{}`   |
-
-### Password forms
-
-| Event name                                      | Occurrence                                                                                                                          | params |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ------ |
-| `openviking_password_reset_request_form_show`   | Password reset request form becomes visible.                                                                                        | `{}`   |
-| `openviking_password_reset_request_form_submit` | Password reset request form is submitted after local validation; inputs are omitted and this does not imply authentication success. | `{}`   |
-| `openviking_password_setup_form_show`           | Password setup form becomes visible.                                                                                                | `{}`   |
-| `openviking_password_setup_form_submit`         | Password setup form is submitted after local validation; inputs are omitted and this does not imply authentication success.         | `{}`   |
-
-### Login method
-
-| Event name                                | Occurrence                                                    | params |
-| ----------------------------------------- | ------------------------------------------------------------- | ------ |
-| `openviking_login_method_selector_select` | The user selects a login method; account details are omitted. | `{}`   |
-
-### Invitation confirmation
-
-| Event name                                        | Occurrence                                                                   | params |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- | ------ |
-| `openviking_invitation_confirmation_show`         | The invitation confirmation becomes visible.                                 | `{}`   |
-| `openviking_invitation_confirmation_accept_click` | The user clicks accept invitation; this does not imply acceptance succeeded. | `{}`   |
 
 {/* analytics-events:end */}

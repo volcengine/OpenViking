@@ -27,10 +27,6 @@ General-purpose basic pieces. The caller supplies business content and specific 
 - `toast`: compact, top-center feedback. See [Toast](#toast).
 - `notification`: a top-right notification stack for task status and result feedback; see [Notification](#notification).
 
-### `auth/`
-
-What the six forms in `components/auth/` share: the `<form>` frame with title, description, error alert, submit button and agreement consent (`form-frame.tsx`), fields with an optional password toggle (`fields.tsx`), agreement links and the confirmation dialog (`agreements.tsx`), `useForm` for values and validation, `useAuthLabels` for localized labels, and `auth.css`.
-
 ### `dashboard/`
 
 `DashboardState`, the loading, error (with a retry button) and empty block, and `dashboard.css` for the state block, tab bar and body that WikiDashboard and ExperienceDashboard share.

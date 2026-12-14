@@ -6,29 +6,22 @@ Each event identifies one target and one outcome. See [frontend monitoring](./mo
 
 ## Render failures
 
-| Event                                      | source.component           | region         | params group  | Occurrence                                                                                                                                                                                                          |
-| ------------------------------------------ | -------------------------- | -------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `file_browser_action_bar_render_error`     | `FileBrowserActionBar`     | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileBrowserActionBar; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.     |
-| `file_tree_render_error`                   | `FileTree`                 | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileTree; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.                 |
-| `context_picker_render_error`              | `ContextPicker`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ContextPicker; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
-| `file_preview_render_error`                | `FilePreview`              | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FilePreview; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.              |
-| `command_console_render_error`             | `CommandConsole`           | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by CommandConsole; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.           |
-| `scope_switcher_render_error`              | `ScopeSwitcher`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeSwitcher; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
-| `scope_selector_render_error`              | `ScopeSelector`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeSelector; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
-| `agent_connect_render_error`               | `AgentConnect`             | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by AgentConnect; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.             |
-| `viking_bot_render_error`                  | `VikingBot`                | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by VikingBot; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.                |
-| `directory_tour_render_error`              | `DirectoryTour`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by DirectoryTour; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
-| `wiki_dashboard_render_error`              | `WikiDashboard`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by WikiDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
-| `experience_dashboard_render_error`        | `ExperienceDashboard`      | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ExperienceDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.      |
-| `email_login_form_render_error`            | `EmailLoginForm`           | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by EmailLoginForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.           |
-| `api_key_login_form_render_error`          | `ApiKeyLoginForm`          | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ApiKeyLoginForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.          |
-| `password_reset_request_form_render_error` | `PasswordResetRequestForm` | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by PasswordResetRequestForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks. |
-| `password_setup_form_render_error`         | `PasswordSetupForm`        | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by PasswordSetupForm; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.        |
-| `login_method_selector_render_error`       | `LoginMethodSelector`      | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by LoginMethodSelector; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.      |
-| `invitation_confirmation_render_error`     | `InvitationConfirmation`   | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by InvitationConfirmation; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.   |
-| `file_browser_render_error`                | `FileBrowser`              | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileBrowser; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.              |
-| `console_render_error`                     | `Console`                  | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by Console; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.                  |
-| `scope_cascade_render_error`               | `ScopeCascade`             | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeCascade; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.             |
+| Event                                  | source.component       | region         | params group  | Occurrence                                                                                                                                                                                                      |
+| -------------------------------------- | ---------------------- | -------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `file_browser_action_bar_render_error` | `FileBrowserActionBar` | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileBrowserActionBar; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks. |
+| `file_tree_render_error`               | `FileTree`             | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileTree; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.             |
+| `context_picker_render_error`          | `ContextPicker`        | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ContextPicker; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.        |
+| `file_preview_render_error`            | `FilePreview`          | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FilePreview; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.          |
+| `command_console_render_error`         | `CommandConsole`       | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by CommandConsole; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.       |
+| `scope_switcher_render_error`          | `ScopeSwitcher`        | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeSwitcher; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.        |
+| `scope_selector_render_error`          | `ScopeSelector`        | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeSelector; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.        |
+| `agent_connect_render_error`           | `AgentConnect`         | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by AgentConnect; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.         |
+| `viking_bot_render_error`              | `VikingBot`            | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by VikingBot; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.            |
+| `wiki_dashboard_render_error`          | `WikiDashboard`        | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by WikiDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.        |
+| `experience_dashboard_render_error`    | `ExperienceDashboard`  | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ExperienceDashboard; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.  |
+| `file_browser_render_error`            | `FileBrowser`          | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by FileBrowser; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.          |
+| `console_render_error`                 | `Console`              | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by Console; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.              |
+| `scope_cascade_render_error`           | `ScopeCascade`         | `Owned region` | `RenderFault` | The nearest library boundary catches a render failure in the region owned by ScopeCascade; report once per capture attempt. This does not capture ordinary event handlers or arbitrary async callbacks.         |
 
 ## Code and visual resources
 
@@ -347,7 +340,7 @@ Ready &
 ### StreamReadFault
 
 ```ts
-Fault<'network' | 'response-read' | 'unknown'> & RequestSummary;
+(Fault<'network' | 'response-read' | 'unknown'>) & RequestSummary;
 ```
 
 ### PollFields
@@ -364,7 +357,7 @@ Fault<'network' | 'response-read' | 'unknown'> & RequestSummary;
 ### PollRequestFault
 
 ```ts
-Fault<
+(Fault<
   | 'network'
   | 'http'
   | 'business'
@@ -372,13 +365,13 @@ Fault<
   | 'response-read'
   | 'host-service'
   | 'unknown'
-> & PollFields;
+>) & PollFields;
 ```
 
 ### PollProtocolFault
 
 ```ts
-Fault<'protocol'> & PollFields;
+(Fault<'protocol'>) & PollFields;
 ```
 
 ### PollRecovered

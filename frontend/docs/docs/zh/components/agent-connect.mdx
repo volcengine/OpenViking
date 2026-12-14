@@ -6,7 +6,7 @@ Agent 接入面板，列出主流 Agent 和 MCP、CLI、API、SDK 四种开发�
 
 - 需要引导用户把 OpenViking 接入 Codex、Claude Code、Cursor 等 Agent，或通过 MCP、CLI、API、SDK 自行开发时。
 - 需要自己提供 API Key 和服务地址时。组件无需 `OpenVikingProvider` 即可加载公开目录，并在本地填入这些参数。
-- 需要放在文件浏览区顶部时，使用 [FileBrowserActionBar](./file-browser-action-bar)，它通过 `agentConnect` 在右侧抽屉中展示本组件。
+- 在 [FileBrowser](../modules/file-browser) 中传入 `agentConnect`，即可从顶部操作栏打开接入抽屉。
 
 ## 引入
 

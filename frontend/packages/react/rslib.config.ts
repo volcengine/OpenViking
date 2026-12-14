@@ -22,30 +22,14 @@ export default defineConfig({
           theme: './src/theme/index.ts',
           'components/context-picker':
             './src/components/context-picker/index.ts',
-          'components/directory-tour':
-            './src/components/directory-tour/index.ts',
           icons: './src/icons/index.tsx',
           client: './src/client/index.ts',
-          'components/auth/invitation-confirmation':
-            './src/components/auth/invitation-confirmation/index.ts',
-          'components/auth/login-method-selector':
-            './src/components/auth/login-method-selector/index.ts',
-          'components/auth/password-setup-form':
-            './src/components/auth/password-setup-form/index.ts',
-          'components/auth/password-reset-request-form':
-            './src/components/auth/password-reset-request-form/index.ts',
-          'components/auth/api-key-login-form':
-            './src/components/auth/api-key-login-form/index.ts',
-          'components/auth/email-login-form':
-            './src/components/auth/email-login-form/index.ts',
           'modules/scope-cascade': './src/modules/scope-cascade/index.ts',
           'components/file-tree': './src/components/file-tree/index.ts',
           'components/middle-ellipsis-path':
             './src/components/middle-ellipsis-path/index.ts',
           'components/user-avatar': './src/components/user-avatar/index.ts',
           'components/file-preview': './src/components/file-preview/index.ts',
-          'components/file-browser-action-bar':
-            './src/components/file-browser-action-bar/index.ts',
           'components/command-console':
             './src/components/command-console/index.ts',
           'components/scope-switcher':
@@ -113,21 +97,7 @@ export default defineConfig({
       ],
       'components/context-picker/style':
         './src/components/context-picker/style.css',
-      'components/directory-tour/style':
-        './src/components/directory-tour/style.css',
 
-      'components/auth/invitation-confirmation/style':
-        './src/components/auth/invitation-confirmation/style.css',
-      'components/auth/login-method-selector/style':
-        './src/components/auth/login-method-selector/style.css',
-      'components/auth/password-setup-form/style':
-        './src/components/auth/password-setup-form/style.css',
-      'components/auth/password-reset-request-form/style':
-        './src/components/auth/password-reset-request-form/style.css',
-      'components/auth/api-key-login-form/style':
-        './src/components/auth/api-key-login-form/style.css',
-      'components/auth/email-login-form/style':
-        './src/components/auth/email-login-form/style.css',
       'modules/scope-cascade/style': './src/modules/scope-cascade/style.css',
       'components/style': [
         './src/components/file-preview/agentic-styles.less',
@@ -142,8 +112,6 @@ export default defineConfig({
         './src/components/file-preview/agentic-styles.less',
         './src/components/file-preview/style.css',
       ],
-      'components/file-browser-action-bar/style':
-        './src/components/file-browser-action-bar/style.css',
       'components/command-console/style':
         './src/components/command-console/style.css',
       'components/scope-switcher/style':

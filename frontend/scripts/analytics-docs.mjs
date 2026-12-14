@@ -12,14 +12,8 @@ const groups = [
   ['viking_bot_', '对话', 'Conversation'],
   ['scope_', '作用域选择', 'Scope selection'],
   ['agent_connect_', 'Agent 接入', 'Agent connection'],
-  ['directory_tour_', '目录引导', 'Directory tour'],
   ['wiki_dashboard_', 'Wiki 面板', 'Wiki dashboard'],
   ['experience_dashboard_', '经验面板', 'Experience dashboard'],
-  ['email_login_', '邮箱登录', 'Email login'],
-  ['api_key_login_', 'API Key 登录', 'API key login'],
-  ['password_', '密码表单', 'Password forms'],
-  ['login_method_', '登录方式', 'Login method'],
-  ['invitation_', '邀请确认', 'Invitation confirmation'],
 ];
 const start = '{/* analytics-events:start */}';
 const end = '{/* analytics-events:end */}';

@@ -99,10 +99,7 @@ React imports these SVG files directly during its build. This file records where
 
 - `svg/viking-bot/tool.svg` — unchanged `IconTool` artwork from the public MIT-licensed `@arco-design/web-react` 2.66.18.
 
-- `svg/directory-tour/` — the folder and up-right arrow artwork supplied by the
-  designer for the team experience introduction.
-  The documentation demo uses `DirectoryTourFolderIcon` and `ArrowUpRightIcon`
-  from `@openviking/react/icons`; the design's paths and colors are unchanged. They follow this repository's license.
+- `svg/dashboards/arrow-up-right.svg` supplies `ArrowUpRightIcon` for dashboard links. The original design follows the repository license.
 
 - `svg/file-preview/` — toolbar, menu and warning artwork supplied by the designer
   (the menu and the deletion dialog designs). Paths and viewBoxes are
