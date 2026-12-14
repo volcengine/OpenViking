@@ -216,11 +216,13 @@ class ModelAimd:
         ceiling: int,
         *,
         role: str = "unknown",
+        model_type: str = "unknown",
         model_name: str = "unknown",
         provider: str = "unknown",
     ):
         self.ceiling = self.limit = max(1, ceiling)
         self.role = role
+        self.model_type = model_type
         self.model_name = model_name
         self.provider = provider
         self._last_provider_code = "none"
@@ -247,6 +249,7 @@ class ModelAimd:
 
             labels = {
                 "resource": str(self.role),
+                "model_type": str(self.model_type),
                 "model_name": str(self.model_name),
                 "provider": str(self.provider),
             }
@@ -258,7 +261,7 @@ class ModelAimd:
                     MODEL_AIMD_WINDOW_METRIC,
                     float(self.limit),
                     labels=labels,
-                    label_names=("model_name", "provider", "resource"),
+                    label_names=("model_name", "model_type", "provider", "resource"),
                 )
         except Exception:
             # Metrics are optional and must never affect model scheduling.
@@ -432,10 +435,17 @@ class OfflineModelQueue:
         ceiling: int,
         *,
         resource_id: str = "vlm",
+        model_type: str = "unknown",
         model_name: str = "unknown",
         provider: str = "unknown",
     ):
-        self.window = ModelAimd(ceiling, role=resource_id, model_name=model_name, provider=provider)
+        self.window = ModelAimd(
+            ceiling,
+            role=resource_id,
+            model_type=model_type,
+            model_name=model_name,
+            provider=provider,
+        )
         self._lock = threading.RLock()
         self._waiting = deque()
         self._ready = deque()
@@ -584,6 +594,7 @@ class OfflineModelQueue:
                 job.start_window = self.window.limit
                 job.started_at = time.monotonic()
                 self.window._probe_started()
+                self.window._update_window_metric()
             audit_token = model_request_audit.set(
                 {
                     "resource": self.window.role,
