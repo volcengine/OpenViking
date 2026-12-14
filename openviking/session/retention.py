@@ -157,19 +157,19 @@ def _truncate_message_group(
     msg_tokens = [(u + 3) // 4 for u in msg_units]
     total_tokens = sum(msg_tokens)
 
-    def _add_units(msg_idx: int, delta: int) -> None:
-        nonlocal total_tokens
+    def _add_units(msg_idx: int, delta: int) -> int:
         msg_units[msg_idx] += delta
         new_tokens = (msg_units[msg_idx] + 3) // 4
-        total_tokens += new_tokens - msg_tokens[msg_idx]
+        diff = new_tokens - msg_tokens[msg_idx]
         msg_tokens[msg_idx] = new_tokens
+        return diff
 
     if total_tokens > token_budget:
         for msg_idx, message in enumerate(cloned):
             for part in message.parts:
                 if not isinstance(part, ToolPart) or not part.tool_input:
                     continue
-                _add_units(
+                total_tokens += _add_units(
                     msg_idx,
                     -estimate_text_token_units(json.dumps(part.tool_input, ensure_ascii=False)),
                 )
@@ -194,7 +194,7 @@ def _truncate_message_group(
         )
         setattr(part, attr, fitted)
         if fitted:
-            _add_units(msg_idx, estimate_text_token_units(fitted))
+            total_tokens += _add_units(msg_idx, estimate_text_token_units(fitted))
         if fitted != original:
             truncated_ids.add(message.id)
             if isinstance(part, ToolPart):
@@ -336,7 +336,7 @@ def _partial_latest_turn_plan(
     """Keep the latest user anchor and an atomic suffix of assistant steps."""
     anchor, steps = latest_turn.anchor, latest_turn.steps
     min_tail = max(1, int(min_raw_tail_steps or 0)) if steps else 0
-    first_retained_step = len(steps) - min_tail if min_tail else len(steps)
+    first_retained_step = max(0, len(steps) - min_tail) if min_tail else len(steps)
     anchor_tokens = int(anchor.estimated_tokens or 0) if anchor is not None else 0
     retained_tokens = anchor_tokens + sum(
         step.estimated_tokens for step in steps[first_retained_step:]

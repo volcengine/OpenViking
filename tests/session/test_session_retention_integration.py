@@ -25,6 +25,10 @@ from openviking.session.checkpoints import (
     CheckpointRequest as _CheckpointRequest,
 )
 from openviking.session.memory.constants import AGENT_EVOLUTION_MEMORY_TYPES
+from openviking.session.retention import (
+    fit_active_messages_to_budget as _orig_fit_active_messages_to_budget,
+)
+from openviking.session.retention import plan_retention as _orig_plan_retention
 from openviking.session.session import Session, _ArchiveSummaryResult
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.exceptions import InternalError, UnavailableError
@@ -113,8 +117,6 @@ async def test_session_context_enforces_hard_budget_without_mutating_archive_raw
     client,
     monkeypatch,
 ):
-    import openviking.session.session as session_module
-
     session = client(session_id="session_context_hard_budget_test")
     await session.ensure_exists()
     archived = _text_message("u1", "user", "A" * 4000)
@@ -124,11 +126,12 @@ async def test_session_context_enforces_hard_budget_without_mutating_archive_raw
     await session._write_to_agfs_async(messages=[live])
 
     loop_thread, fit_threads = threading.get_ident(), []
-    orig_fit = session_module.fit_active_messages_to_budget
     monkeypatch.setattr(
-        session_module,
-        "fit_active_messages_to_budget",
-        lambda *a, **kw: (fit_threads.append(threading.get_ident()), orig_fit(*a, **kw))[1],
+        "openviking.session.session.fit_active_messages_to_budget",
+        lambda *a, **kw: (
+            fit_threads.append(threading.get_ident()),
+            _orig_fit_active_messages_to_budget(*a, **kw),
+        )[1],
     )
 
     context = await session.get_session_context(token_budget=100)
@@ -1629,8 +1632,6 @@ async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_us
     client,
     monkeypatch,
 ):
-    import openviking.session.session as session_module
-
     session = client(session_id="turn_budget_phase1_boundary_test")
     await session.ensure_exists()
     session.add_message("user", [TextPart("first query")])
@@ -1639,11 +1640,12 @@ async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_us
     session.add_message("assistant", [TextPart("latest answer")])
 
     loop_thread, plan_threads = threading.get_ident(), []
-    orig_plan = session_module.plan_retention
     monkeypatch.setattr(
-        session_module,
-        "plan_retention",
-        lambda *a, **kw: (plan_threads.append(threading.get_ident()), orig_plan(*a, **kw))[1],
+        "openviking.session.session.plan_retention",
+        lambda *a, **kw: (
+            plan_threads.append(threading.get_ident()),
+            _orig_plan_retention(*a, **kw),
+        )[1],
     )
 
     result = await session.commit_async(
