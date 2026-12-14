@@ -25,8 +25,17 @@ All paths below are under `/api/v1/pack/full-dump`:
 part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
 its root. Restore rejects compressed entries, duplicate paths, symlinks and unsafe
 paths, then validates every logical bundle and checksum before changing accounts.
-The upload uses the configured temporary store and its existing size limits. Allow
-server disk space for both the dump directory and its ZIP while packaging, and for
+Before extracting, ZIP admission limits entries to 100,000 (including the manifest),
+the central directory to 64 MiB and `full-dump.json` to 32 MiB. The archive must
+contain exactly the files listed in the manifest; extra or missing files are rejected.
+ZIP64 is supported within these bounds. Backup enforces the same limits.
+Both local and shared uploads enforce `temp_upload.shared_max_size_bytes`
+(default 512 MiB); `max_part_size` does not change this outer ZIP limit.
+Restore removes extraction staging and each shared download's local temporary copy,
+including on provider failure. Uploaded sources remain subject to the temporary
+store's TTL cleanup, so the same `temp_file_id` can be retried while it still exists.
+TTL cleanup is best effort; `ttl_seconds=0` disables expiration.
+Allow server disk space for both the dump directory and its ZIP while packaging, and for
 restore staging. The directory is deleted as soon as the ZIP is complete; downloads
 retain only the ZIP. Response cleanup runs on completion, disconnect, send failure
 or cancellation. Abrupt process termination still requires operator cleanup.
