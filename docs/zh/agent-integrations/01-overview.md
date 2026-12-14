@@ -20,6 +20,7 @@ OpenViking 可以作为多种 Agent 运行时的上下文后端（记忆、资�
 | **ZCode** | [ZCode 集成](./23-zcode.md) — 合并进 ZCode 的配置文件 |
 | **Kimi Code** | [Kimi Code 集成](./24-kimicode.md) — Kimi Code 原生托管插件 |
 | **Antigravity** | [Antigravity 集成](./25-antigravity.md) — 桌面应用和 `agy` CLI 共用一个插件 |
+| **MiniMax Code** | [MiniMax Code 集成](./26-minimax-code.md) — 合并进 MiniMax Code 用户 Hooks 与 MCP |
 | **OpenCode** | [OpenCode 插件](./10-opencode.md) — 在 OpenCode 进程内运行的 npm 插件 |
 | **DeepSeek Harness（`dsh`）/ DeepSeek Harness Desktop** | [DeepSeek Harness 插件](./17-dsh.md) — 进程内 Cordis 插件 |
 | **pi** | [pi Coding Agent 扩展](./11-pi.md) — 原生扩展，带 `/viking` 命令，可选 takeover |
