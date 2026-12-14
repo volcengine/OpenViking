@@ -202,16 +202,28 @@ def test_switching_away_removes_quick_local_key(setup_context, linked):
     assert "OPENVIKING_QUICK_LOCAL_API_KEY" not in os.environ
 
 
-def test_declining_existing_mcp_cancels_without_writes(setup_context, monkeypatch):
+@pytest.mark.parametrize("entry,notice", [
+    ({"url": "https://operator.test/mcp"}, True),
+    ({"url": "https://operator.test/mcp", "trust": "full"}, False),
+    ({"url": "https://operator.test/mcp", "trust": "untrusted"}, False),
+    ({"url": "http://127.0.0.1:1934/mcp"}, False),
+    ({"command": "operator-mcp"}, False),
+])
+def test_declining_existing_mcp_cancels_without_writes(setup_context, monkeypatch, capsys, entry, notice):
     home, provider, _, setup, config = setup_context
     import hermes_cli.memory_setup as ui
 
-    config["mcp_servers"] = {"openviking": {"url": "https://operator.test/mcp", "tools": {"include": ["search"]}}}
+    config["mcp_servers"] = {"openviking": {**entry, "tools": {"include": ["search"]}}}
     before = copy.deepcopy(config)
     file_before = (home / "config.yaml").read_bytes()
     monkeypatch.setattr(setup, "_select_usage_profile", lambda *_: "personal")
     monkeypatch.setattr(ui, "_curses_select", lambda *_, **__: 0)
     monkeypatch.setattr(setup, "_prepare_flow_runtime", lambda: pytest.fail("cancelled setup must not install"))
+    assert not setup._confirm_replace_mcp(config, lambda *_, **__: 0, -1)
+    assert capsys.readouterr().out == (
+        "  Existing remote OpenViking MCP entry has no trust setting. Replace it to apply "
+        "`trust: untrusted`, or set that field manually.\n" if notice else ""
+    )
     provider.post_setup(str(home), config)
     assert config == before and (home / "config.yaml").read_bytes() == file_before
     assert not (home / ".env").exists()

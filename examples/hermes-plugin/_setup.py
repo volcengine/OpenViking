@@ -99,6 +99,11 @@ def _confirm_replace_mcp(config: dict, select, cancelled) -> bool:
         return False
     if "openviking" not in servers:
         return True
+    entry = servers["openviking"]
+    endpoint = entry.get("url") if isinstance(entry, dict) else None
+    if isinstance(endpoint, str) and endpoint and "trust" not in entry and not _ov()._is_local_openviking_url(endpoint):
+        _say("Existing remote OpenViking MCP entry has no trust setting. Replace it to apply "
+             "`trust: untrusted`, or set that field manually.")
     return select(
         "  OpenViking MCP server already exists",
         [("Keep existing configuration", "cancel setup without changing it"),

@@ -89,11 +89,14 @@ done
 hermes="$(node -e '
 const { readFileSync } = require("node:fs");
 const read = (path) => readFileSync("examples/hermes-plugin/" + path, "utf8");
+const lock = JSON.parse(read("package-lock.json"));
 const versions = {
   "plugin.yaml": read("plugin.yaml").match(/^version:\s*"?([^"\s]+)/m)?.[1],
   "pyproject.toml": read("pyproject.toml").match(/^version\s*=\s*"([^"]+)"/m)?.[1],
   "package.json dependency": JSON.parse(read("package.json")).dependencies?.["@openviking/hermes-plugin"],
   "node/package.json": JSON.parse(read("node/package.json")).version,
+  "package-lock.json dependency": lock.packages?.[""]?.dependencies?.["@openviking/hermes-plugin"],
+  "package-lock.json resolved version": lock.packages?.["node_modules/@openviking/hermes-plugin"]?.version,
 };
 if (new Set(Object.values(versions)).size !== 1) console.log(JSON.stringify(versions));
 ')"
