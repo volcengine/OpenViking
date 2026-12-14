@@ -535,7 +535,6 @@ class ResourceService:
             )
 
         normalized = dict(args)
-        normalized.pop(FEISHU_APP_SECRET_ARG, None)
         validate_feishu_auth_args(normalized)
         from openviking.parse.accessors.feishu_session import normalize_lark_file
 
@@ -553,10 +552,15 @@ class ResourceService:
         token = normalized.get(FEISHU_ACCESS_TOKEN_ARG)
         refresh_token = normalized.pop(FEISHU_REFRESH_TOKEN_ARG, None)
         app_id = normalized.pop(FEISHU_APP_ID_ARG, None)
+        app_secret = normalized.pop(FEISHU_APP_SECRET_ARG, None)
         has_app_id = app_id is not None
+        has_app_secret = app_secret is not None
+        has_app_credentials = has_app_id or has_app_secret
         if has_app_id and (not isinstance(app_id, str) or not app_id.strip()):
             raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
-        if explicit_auth.get("tenant_access_token") and (has_app_id or watch_interval > 0):
+        if has_app_secret and (not isinstance(app_secret, str) or not app_secret.strip()):
+            raise InvalidArgumentError("args.feishu_app_secret must be a non-empty string.")
+        if explicit_auth.get("tenant_access_token") and (has_app_credentials or watch_interval > 0):
             raise InvalidArgumentError(
                 "A tenant access token cannot be combined with app credentials or Watch; use an App ID for Watch."
             )
@@ -572,6 +576,10 @@ class ResourceService:
                         "args.feishu_refresh_token must be a non-empty string when "
                         "args.feishu_access_token is used with watch_interval > 0."
                     )
+                if has_app_secret and not has_app_id:
+                    raise InvalidArgumentError(
+                        "args.feishu_app_secret requires args.feishu_app_id."
+                    )
                 if self._runtime_config_manager is None:
                     raise RuntimeError("Runtime config manager is not initialized")
                 from openviking.config.feishu import get_effective_feishu_config
@@ -580,26 +588,33 @@ class ResourceService:
                     self._runtime_config_manager,
                     ctx.account_id,
                 )
-                app_credentials = self._load_feishu_credentials_for_watch(app_id, feishu_config)
+                app_credentials = self._load_feishu_credentials_for_watch(
+                    app_id, app_secret, feishu_config
+                )
                 watch_auth_state = create_feishu_auth_state(
                     token,
                     refresh_token.strip(),
                     app_credentials,
-                    persist_app_secret=False,
+                    persist_app_secret=has_app_secret,
                 )
             elif refresh_token is not None:
                 raise InvalidArgumentError(
                     "args.feishu_refresh_token is only supported with "
                     "args.feishu_access_token and watch_interval > 0."
                 )
-            elif has_app_id:
+            elif has_app_credentials:
                 raise InvalidArgumentError(
-                    "args.feishu_app_id is only supported with args.feishu_access_token "
-                    "and watch_interval > 0."
+                    "args.feishu_app_id and args.feishu_app_secret are only supported with "
+                    "args.feishu_access_token and watch_interval > 0."
                 )
         elif refresh_token is not None:
             raise InvalidArgumentError(
                 "args.feishu_refresh_token requires args.feishu_access_token."
+            )
+        elif has_app_secret:
+            raise InvalidArgumentError(
+                "args.feishu_app_secret is only supported with args.feishu_access_token "
+                "and watch_interval > 0."
             )
         elif has_app_id:
             normalized[FEISHU_APP_ID_ARG] = app_id.strip()
@@ -609,14 +624,14 @@ class ResourceService:
     def _load_feishu_credentials_for_watch(
         self,
         app_id: Any,
+        app_secret: Any,
         config,
     ) -> FeishuAppCredentials:
-        if app_id is not None and (not isinstance(app_id, str) or not app_id.strip()):
-            raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
         try:
             credentials = load_feishu_app_credentials(
                 config=config,
                 app_id=app_id.strip() if app_id is not None else None,
+                app_secret=app_secret.strip() if app_secret is not None else None,
             )
         except Exception as exc:
             raise InvalidArgumentError(
@@ -2113,7 +2128,10 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
-            if any(key in kwargs or key in (args or {}) for key in (FEISHU_APP_ID_ARG,)):
+            if any(
+                key in kwargs or key in (args or {})
+                for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+            ):
                 raise InvalidArgumentError(
                     "Native Feishu application credentials cannot be passed to a Connector; use its private auth configuration."
                 )
