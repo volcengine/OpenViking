@@ -105,13 +105,3 @@ ov chat --session feedback-skill-b -m "请先发现并读取 viking://agent/skil
 你可以把自己的工作方法整理为 `SKILL.md`，添加到 OpenViking 后供 Agent 复用。技能格式、更新方式以及其他客户端的接入方法，见[技能参考](../api/04-skills.md)。
 
 如果希望让 Agent 使用技能生成可持续维护的知识库文件，可以继续阅读[上下文编译](13-compile.md)。体验结束后，如需清理样例，可在 Studio 中确认 `feedback-brief` 是本次添加的技能后删除。
-
-## 按目录组织 Skill
-
-新增时使用 `-p` 指定分组目录，列表和详情使用 `--uri` 指定该父目录：
-
-```bash
-ov add-skill ./feedback-brief -p viking://agent/skills/team/feedback --wait
-ov skills list --uri viking://agent/skills/team/feedback
-ov skills show feedback-brief --uri viking://agent/skills/team/feedback
-```

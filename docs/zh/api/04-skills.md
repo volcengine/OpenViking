@@ -17,6 +17,8 @@ OpenViking 支持多种技能定义格式：
 
 技能支持当前用户私有根 `viking://user/{user_id}/skills/` 和账户内共享根 `viking://agent/skills/`。新增时的目标优先级为：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 当前用户私有根。所有访问仍受当前身份和权限约束。
 
+skills 根下可使用多级目录，`target_uri` 指定父目录，Skill `name` 仍为单段名称。分组目录名不能以 `.` 开头；直属存在 `SKILL.md` 的目录是 Skill 包，包内不能再安装 Skill，已有分组目录不能被覆盖为 Skill 包。
+
 家目录别名 `viking://~/skills/` 始终按认证身份展开为当前用户的私有根，不随默认新增目标改变。无 uid 的 `viking://user/skills/` 和 peer-scoped skills 均不支持。私有根的包结构如下；共享根使用相同结构：
 
 ```
@@ -33,31 +35,13 @@ viking://user/{user_id}/skills/
 +-- ...
 ```
 
-### 多级分组目录
-
-使用已有 `target_uri` 指定分组目录，`name` 仍为单段名称。例如 `name=code-review`、`target_uri=viking://user/alice/skills/team/backend`，最终安装到 `.../team/backend/code-review`。
-
-```json
-{"data":{"name":"code-review","description":"审查代码变更","content":"# Review"},"target_uri":"viking://user/alice/skills/team/backend","wait":true}
-```
-
-`list` 只返回指定目录直属的 Skill，不递归列出分组。例如：
-
-```bash
-ov skills list --uri viking://user/alice/skills/team/backend
-ov skills show code-review --uri viking://user/alice/skills/team/backend
-ov skills update code-review --parent-auto-create viking://user/alice/skills/team/backend --wait
-```
-
-get/update/delete/audit 显式传入 `target_uri` 时，只在该父目录寻址；不存在则返回 `NOT_FOUND`，不会回退到其他目录。不传时保留原有的 user 私有根、agent 共享根平铺查找顺序。search 可检索指定目录的完整子树，`root_uri` 区分同名包。
-
-分组目录的名称不能以 `.` 开头。直属存在 `SKILL.md` 的目录是 Skill 包。禁止在包内再安装 Skill，也禁止把已有分组目录覆盖成 Skill 包。包内辅助 `SKILL.md` 仍为普通附件；raw 读取按所属包的隐私标识恢复引用，不附加未引用的配置提示。
-
-公开请求、响应字段及 SDK 签名均不增加；公开 `description` 仍返回原描述文本。内部每条 Skill 向量记录复用已有 `description` 字符串字段，存储 JSON **字符串**：`{"description":"原描述","skill_root_uri":"规范化的包根 URI"}`。子记录的原 description 为空，在信封内仍为空。debug vector 接口和向量快照会看到该编码字符串。旧纯文本记录继续可读，在 update/reindex 后自然升级，无须迁移 collection。隐私配置继续按原有 Skill name 标识，因此同名 Skill 共用配置。
-
 ### 整包处理与索引
 
 新增 Skill 默认处理整个包，不需要额外开关。主目录 L0 仍来自技能元数据，L1 仍只根据 `SKILL.md` 生成；子目录沿用 resource 的方式生成 L0、L1。目录 L0、L1 和支持的文件 L2 都建立索引，包内嵌套的 `SKILL.md` 作为普通附件处理。
+
+Skill 向量记录的 `description` 仍为字符串，内部存储 JSON：`{"description":"原描述","skill_root_uri":"规范化的包根 URI"}`；子记录的原描述为空时，JSON 中仍为空。debug vector 接口和向量快照可见该编码，公开 Skill 接口的 `description` 仍返回描述文本，SDK 签名不变。旧纯文本记录继续可读，在 update/reindex 后自然升级，无须迁移 collection。
+
+包内辅助 `SKILL.md` 的 raw 读取按所属包恢复隐私引用，不附加未引用的配置提示。隐私配置仍按 Skill name 标识，同名 Skill 共用配置。
 
 辅助文件会进入已有的摘要和 embedding 处理流程，受现有隐藏文件过滤、长度上限和媒体配置约束。图片使用模型支持的图片或文字输入；音视频使用文字摘要，无法理解时沿用文件名回退。`wait=true` 等待整个包处理完成。升级不会自动重建旧 Skill；首次补齐应使用 `semantic_and_vectors` 重建，仅重建向量不会生成缺失的目录摘要。
 
@@ -235,7 +219,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
   - MCP 客户端使用 `add_skill` 工具：`data` 传 SKILL.md 文本，`path` 传 Git URL 或本地路径。传本地路径时工具返回一次性的签名 `temp_upload` URL；客户端把 SKILL.md 或 ZIP POST 上去后，服务端按 token 绑定的 `target_uri`、`skills`、`list_only` 完成安装，上传响应里就是安装结果。
 
 - **目标规则**：
-  - 新增使用 `target_uri` 指定 skills 根，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
+  - 新增使用 `target_uri` 指定 skills 父目录，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
   - 不支持 peer-scoped skill 根；actor peer 过滤只作用于 peer memories/resources，不作用于 peer skills。
   - 列出、读取、删除或搜索技能时，使用家目录别名 `viking://~/skills/...` 访问自己的技能；无 uid 的 `viking://user/skills/...` 写法会报错并提示正确写法。
 
@@ -522,7 +506,7 @@ Python HTTP SDK 和 Go SDK 都暴露专用技能管理方法。Python 方法包�
 
 ### 列出技能
 
-`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。每项包含 `owner_user_id`、`created_by/created_at`、`updated_by/updated_at` 和 `current_revision`，用于展示上传归属与最近修改。旧 Skill 没有历史记录时这些字段为 `null`。
+`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。指定目标时只列出该目录直属的 Skill，不递归列出分组。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。每项包含 `owner_user_id`、`created_by/created_at`、`updated_by/updated_at` 和 `current_revision`，用于展示上传归属与最近修改。旧 Skill 没有历史记录时这些字段为 `null`。
 
 **Python SDK**：
 
@@ -664,7 +648,7 @@ HTTP 对应查询为 `GET /api/v1/skills/search-web?include_content=true&include
 | `limit` | `10` | 最多返回的不同 Skill 数量，包含私有与共享空间的合并结果 |
 | `score_threshold` | `null` | 最低分数，未指定时使用底层检索默认行为 |
 | `level` | `null` | 参与匹配的层级列表，例如 `[0]`；未指定时不限制层级，与读取接口的单个整数不同 |
-| `target_uri` | `null` | 限定检索范围；省略时分别检索私有与共享根 |
+| `target_uri` | `null` | 限定检索子树；省略时分别检索私有与共享根 |
 | `telemetry` | `false` | 遥测配置 |
 
 包内命中按完整 Skill 根 URI 合并，使用最高最终得分排序，再截取 `limit` 个 Skill。不同空间的同名 Skill 分别保留。`total` 是本次返回数组长度，不是所有匹配项的总数。

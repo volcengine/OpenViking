@@ -17,6 +17,8 @@ OpenViking supports multiple skill definition formats:
 
 Skills support the current user's private root `viking://user/{user_id}/skills/` and the account-shared root `viking://agent/skills/`. The add target resolves in this order: request `target_uri` → user `add_targets.skill_uri` → server `user_config_defaults.add_targets.skill_uri` → current user's private root. Access remains subject to the current identity and permissions.
 
+Skills can use nested directories under either root. `target_uri` selects the parent directory, while Skill names remain single segments. Grouping directory segments cannot start with `.`. A directory with a direct `SKILL.md` is a package; installing another Skill inside it or replacing an existing grouping directory with a package is rejected.
+
 The home alias `viking://~/skills/` always resolves to the authenticated user's private root, independently of the configured add target. The uid-less `viking://user/skills/` and peer-scoped skills are unsupported. The private package layout below also applies under the shared root:
 
 ```
@@ -33,31 +35,13 @@ viking://user/{user_id}/skills/
 +-- ...
 ```
 
-### Nested grouping directories
-
-Use the existing `target_uri` to select a grouping directory. Names remain single segments: `name=code-review` with `target_uri=viking://user/alice/skills/team/backend` installs at `.../team/backend/code-review`.
-
-```json
-{"data":{"name":"code-review","description":"Review code changes","content":"# Review"},"target_uri":"viking://user/alice/skills/team/backend","wait":true}
-```
-
-`list` only returns immediate Skill packages in the selected directory; it does not recursively list groups. For example:
-
-```bash
-ov skills list --uri viking://user/alice/skills/team/backend
-ov skills show code-review --uri viking://user/alice/skills/team/backend
-ov skills update code-review --parent-auto-create viking://user/alice/skills/team/backend --wait
-```
-
-For get/update/delete/audit, an explicit `target_uri` selects that parent exclusively. A missing Skill returns `NOT_FOUND` instead of falling back to another directory. Without a target, the existing private-then-shared flat lookup remains. Search can cover the full selected subtree, and `root_uri` distinguishes same-name packages.
-
-Grouping directory segments cannot start with `.`. A directory with a direct `SKILL.md` is a package. Installing another package inside it, or replacing an existing grouping directory with a package, is rejected. Auxiliary `SKILL.md` files remain attachments. Raw reads restore their references using the owning package's privacy identity, without appending unreferenced configuration notices.
-
-Public request and response fields and SDK signatures remain unchanged. Public `description` is still plain Skill description text. Internally, every Skill vector record stores a JSON **string** in the existing `description` field: `{"description":"original text","skill_root_uri":"canonical package URI"}`. Child records retain their original empty description inside the envelope. Debug vector APIs and vector snapshots expose this encoded string. Legacy plain-text records remain readable and become JSON during update/reindex; no collection migration is required. Privacy configuration still uses the existing Skill-name identity, so same-name Skills share that configuration.
-
 ### Package Processing and Indexing
 
 New Skills process the entire package by default, without an additional flag. Root L0 still comes from Skill metadata, and root L1 still uses only `SKILL.md`. Subdirectories use resource directory summaries. Directory L0/L1 and supported L2 files are indexed; nested `SKILL.md` files remain ordinary attachments.
+
+The vector record's `description` remains a string containing JSON: `{"description":"original text","skill_root_uri":"canonical package URI"}`. Child records retain an empty description when their original description is empty. Debug vector APIs and vector snapshots expose this encoding; public Skill APIs still return description text, and SDK signatures remain unchanged. Legacy plain-text records remain readable and become JSON during update/reindex without a collection migration.
+
+Raw reads of auxiliary `SKILL.md` files restore privacy references using their owning package, without appending unreferenced configuration notices. Privacy configuration remains keyed by Skill name, so same-name Skills share it.
 
 Auxiliary files now enter the existing summary and embedding pipeline, subject to the current hidden-file filters, input limits, and media settings. Images use supported image or text inputs; audio and video use text summaries with the existing filename fallback. `wait=true` waits for the whole package. Upgrades do not automatically rebuild existing Skills: use `semantic_and_vectors` to populate missing summaries; rebuilding vectors alone does not create them.
 
@@ -234,7 +218,7 @@ Supply at least one of `data` or `temp_file_id`. The current server gives upload
   - MCP clients use the `add_skill` tool: `data` takes SKILL.md text, and `path` takes a Git URL or a local path. For a local path the tool returns a one-time signed `temp_upload` URL; after the client POSTs the SKILL.md or ZIP there, the server installs it with the token-bound `target_uri`, `skills`, and `list_only`, and the upload response carries the install result.
 
 - **Targeting**:
-  - Add requests use `target_uri` for the skills root; `to`, `parent`, and `root_uri` are not HTTP request fields. CLI `-p/--parent-auto-create` maps to `target_uri`.
+  - Add requests use `target_uri` for the skills parent directory; `to`, `parent`, and `root_uri` are not HTTP request fields. CLI `-p/--parent-auto-create` maps to `target_uri`.
   - Peer-scoped skill roots are not supported; actor peer filtering only applies to peer memories/resources, not peer skills.
   - Use the home alias `viking://~/skills/...` to address your own skills when listing, reading, deleting, or searching. The uid-less `viking://user/skills/...` spelling returns an error with a corrective hint.
 
@@ -524,7 +508,7 @@ mutations, and snapshot restores cannot bypass the Skill API to modify packages.
 
 ### List Skills
 
-`GET /api/v1/skills` accepts query parameters `node_limit=1000` and optional `target_uri`. Without a target it merges private and shared roots, retaining same-name Skills distinguished by `root_uri`. Each item includes `owner_user_id`, `created_by/created_at`, `updated_by/updated_at`, and `current_revision` for upload ownership and the latest modification. These fields are `null` for legacy Skills without history.
+`GET /api/v1/skills` accepts query parameters `node_limit=1000` and optional `target_uri`. An explicit target lists only that directory's immediate Skills without recursively listing groups. Without a target it merges private and shared roots, retaining same-name Skills distinguished by `root_uri`. Each item includes `owner_user_id`, `created_by/created_at`, `updated_by/updated_at`, and `current_revision` for upload ownership and the latest modification. These fields are `null` for legacy Skills without history.
 
 **Python SDK**
 
@@ -664,7 +648,7 @@ Search and `get_skill` return content and manifests without executing scripts or
 | `limit` | `10` | Maximum distinct Skills returned after merging private and shared scopes |
 | `score_threshold` | `null` | Minimum score; omission uses underlying retrieval defaults |
 | `level` | `null` | Levels allowed to match, such as `[0]`; omission allows all levels, unlike the single integer on get |
-| `target_uri` | `null` | Search scope; omitted searches private and shared roots separately |
+| `target_uri` | `null` | Search subtree; omitted searches private and shared roots separately |
 | `telemetry` | `false` | Telemetry configuration |
 
 Package hits are grouped by their full Skill root URI, ranked by their highest final score, then limited to `limit` Skills. Same-named Skills in different scopes remain distinct. `total` is the returned array length, not a count of all possible matches.

@@ -105,13 +105,3 @@ Model-generated wording can vary. Use the input facts and Skill requirements to 
 To reuse your own workflow, write its instructions in `SKILL.md` and add it to OpenViking. See the [Skills reference](../api/04-skills.md) for the format, update options, and integration with other clients.
 
 To have an agent use a Skill to produce maintainable knowledge-base files, continue to [Context compilation](13-compile.md). To remove the sample afterward, identify `feedback-brief` in Studio and confirm it is the Skill you added before deleting it.
-
-## Group Skills in directories
-
-Use `-p` to install into a grouping directory and `--uri` to list or read its immediate Skills:
-
-```bash
-ov add-skill ./feedback-brief -p viking://agent/skills/team/feedback --wait
-ov skills list --uri viking://agent/skills/team/feedback
-ov skills show feedback-brief --uri viking://agent/skills/team/feedback
-```
