@@ -687,11 +687,16 @@ updates for that turn are skipped. Direct chats always use the original reply ro
 
 The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
 outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Workers with cross-scope
-or unverifiable inputs, a parent task, routing note or memory leads do not produce eligible candidates. Checkpoints and
-review approvals are held in memory; the task ledger keeps the same report fields and writes. Oversize text is skipped,
-not replaced with status. New work input, a final report, stop or expiry can invalidate an outstanding review before it
-sends. An already-started connector send has its own short timeout and does not hold a worker slot after the worker
-finishes. Interim sends neither settle the final report nor change user timers.
+or unverifiable inputs, a parent task, routing note or memory leads do not produce eligible candidates.
+
+The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
+in another chat or topic, including another topic in the same group, suppresses progress updates even when every new
+input is in the new scope. The final report still follows the new round's normal reply route.
+
+Checkpoints and review approvals are held in memory; the task ledger keeps the same report fields and writes. Oversize
+text is skipped, not replaced with status. New work input, a final report, stop or expiry can invalidate an outstanding
+review before it sends. An already-started connector send has its own short timeout and does not hold a worker slot
+once the worker finishes. Interim sends neither settle the final report nor change user timers.
 Retire only manual per-task progress timers that would duplicate it; leave unrelated timers alone.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
