@@ -11,6 +11,19 @@ import {
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({ create: vi.fn() }))
+const api = vi.hoisted(() => ({ addMessage: vi.fn() }))
+// History writes go through axios rather than fetch, so hold addMessage itself
+// to control when a turn's persistence settles. Streaming stays real.
+vi.mock(
+  '#legacy/features/workbench/sessions/lib/api',
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import('#legacy/features/workbench/sessions/lib/api')
+      >()
+    return { ...actual, addMessage: api.addMessage }
+  },
+)
 vi.mock(
   '#legacy/features/workbench/sessions/lib/use-default-conversation-titles',
   () => ({ useDefaultConversationTitles: vi.fn() }),
@@ -54,6 +67,7 @@ beforeEach(() => {
   m.create.mockReset().mockImplementation(async (id: string) => ({
     session_id: id,
   }))
+  api.addMessage.mockReset().mockResolvedValue({})
 })
 afterEach(() => {
   cleanup()
@@ -153,6 +167,56 @@ it('stops streaming on an error event and clears it on a successful retry', asyn
   expect(document.body.textContent).not.toContain('must not be rendered')
 
   await send('again')
+  await waitFor(() => {
+    expect(document.body.textContent).toContain('recovered answer')
+  })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+it('opens a new stream when retrying while the failed turn is still saving history', async () => {
+  let releaseHistory!: () => void
+  const pendingHistory = new Promise<unknown>((resolve) => {
+    releaseHistory = () => resolve({})
+  })
+  // The failed turn's history write stays pending across the retry.
+  api.addMessage.mockImplementationOnce(() => pendingHistory)
+
+  let chatStreams = 0
+  renderPanel(
+    vi.fn((input: RequestInfo | URL) => {
+      if (!String(input).includes('/bot/v1/chat/stream')) {
+        return Promise.resolve(Response.json({ status: 'ok', result: {} }))
+      }
+      chatStreams += 1
+      return Promise.resolve(
+        chatStreams === 1
+          ? sseResponse([
+              { event: 'content_delta', data: 'partial answer' },
+              {
+                event: 'error',
+                data: JSON.stringify({
+                  error: 'Bot service unavailable: boom',
+                }),
+              },
+            ])
+          : sseResponse([
+              { event: 'content_delta', data: 'recovered answer' },
+              { event: 'response', data: 'recovered answer' },
+            ]),
+      )
+    }),
+  )
+
+  await send('hi')
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain('Bot service unavailable: boom')
+  expect(api.addMessage).toHaveBeenCalledTimes(1)
+
+  await send('again')
+  await waitFor(() => {
+    expect(chatStreams).toBe(2)
+  })
+  releaseHistory()
   await waitFor(() => {
     expect(document.body.textContent).toContain('recovered answer')
   })

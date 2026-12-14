@@ -935,7 +935,11 @@ export function useChat(options: UseChatOptions): UseChatReturn {
           return
         }
         if (!isCurrent()) return
-        appendInputRef.current = null
+        // The stream is finished once it fails. Release the active request
+        // before reporting the error so a retry opens a new chat stream even
+        // while this turn's history write is still pending, matching the
+        // completed and interrupted paths above.
+        finishActiveRequest()
         await timelineTail
         dropStreamingSegment()
         if (controller.signal.aborted) {
