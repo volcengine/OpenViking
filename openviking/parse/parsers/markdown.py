@@ -736,22 +736,26 @@ class MarkdownParser(BaseParser):
         """
         lines = content.splitlines()
         table_start = -1
+        table_end = -1
         for index in range(len(lines) - 1):
-            if self._is_markdown_table_row(lines[index]) and self._is_markdown_table_separator(
-                lines[index + 1]
+            if not (
+                self._is_markdown_table_row(lines[index])
+                and self._is_markdown_table_separator(lines[index + 1])
             ):
-                table_start = index
-                break
+                continue
+            candidate_end = index + 2
+            while candidate_end < len(lines) and self._is_markdown_table_row(
+                lines[candidate_end]
+            ):
+                candidate_end += 1
+            if candidate_end - index < 3:
+                continue
+            if any(line.strip() for line in lines[candidate_end:]):
+                continue
+            table_start = index
+            table_end = candidate_end
+            break
         if table_start < 0:
-            return None
-
-        table_end = table_start + 2
-        while table_end < len(lines) and self._is_markdown_table_row(lines[table_end]):
-            table_end += 1
-
-        if table_end - table_start < 3:
-            return None
-        if any(line.strip() for line in lines[table_end:]):
             return None
 
         prefix = "\n".join(lines[:table_start]).strip()

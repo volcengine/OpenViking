@@ -77,3 +77,45 @@ def test_oversized_header_and_row_stay_together_without_duplicate_header(header_
     row = "| " + "文" * 2500 + " | Y |"
     content = header + "\n" + row
     assert parser._smart_split_content(content, max_size=2000) == [content]
+
+
+def _table_data_cells(markdown: str):
+    from markdown_it import MarkdownIt
+
+    tokens = MarkdownIt("commonmark").enable("table").parse(markdown)
+    cells = []
+    in_cell = False
+    for token in tokens:
+        if token.type == "td_open":
+            in_cell = True
+        elif token.type == "td_close":
+            in_cell = False
+        elif in_cell and token.type == "inline":
+            cells.append(token.content)
+    return cells
+
+
+@pytest.mark.asyncio
+async def test_short_summary_table_does_not_disable_detail_table_row_splitting(tmp_path):
+    summary = "| Period | Unit |\n| --- | --- |\n| FY26 | USD |"
+    detail = "| Account | Amount |\n| --- | --- |\n" + "\n".join(
+        f"| account-{i:04} | {i + 30000} |" for i in range(160)
+    )
+    content = summary + "\n\n" + detail
+    expected_cells = ["FY26", "USD"]
+    for i in range(160):
+        expected_cells.extend([f"account-{i:04}", str(i + 30000)])
+    assert _table_data_cells(content) == expected_cells
+
+    store = LocalParseOutputStore(str(tmp_path / "out"))
+    result = await MarkdownParser().parse_content(
+        content, source_path="report.md", parse_output_store=store
+    )
+
+    assert result.artifact_ref is not None
+    actual_cells = []
+    for rel_path in sorted(await read_artifact_manifest(store, result.artifact_ref)):
+        if rel_path.endswith(".md"):
+            written = (await store.read_bytes(result.artifact_ref, rel_path)).decode()
+            actual_cells.extend(_table_data_cells(written))
+    assert actual_cells == expected_cells
