@@ -736,6 +736,39 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
+@pytest.mark.parametrize("previous", ["", "legacy description"])
+@pytest.mark.parametrize("incoming", [None, '{"other":{"version":2}}'])
+async def test_embedding_handler_does_not_synthesize_empty_metadata(
+    monkeypatch, action, previous, incoming
+):
+    monkeypatch.setattr(
+        "openviking_cli.utils.config.get_openviking_config",
+        lambda: _DummyConfig(_DummyEmbedder()),
+    )
+    db = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        get_strict=AsyncMock(return_value=[{"description": previous}]),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
+    msg = EmbeddingMsg(
+        message="body",
+        action=action,
+        context_data={"uri": "viking://resources/a.md", "account_id": "acct", "level": 2},
+    )
+    if incoming is not None:
+        msg.context_data["description"] = incoming
+    _apply_file_info(msg, None)
+    await TextEmbeddingHandler(db).write_embedding(msg)
+    description = db.upsert.await_args.args[0].get("description")
+    if incoming is None:
+        assert description in (None, previous)
+    else:
+        assert deserialize_index_metadata(description) == {"other": {"version": 2}}
+
+
+@pytest.mark.asyncio
 async def test_embedding_handler_skips_noop_action_without_vector_db_or_embedder(monkeypatch):
     from openviking.storage.index_action import IndexAction
 

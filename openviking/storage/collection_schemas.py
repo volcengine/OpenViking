@@ -21,6 +21,7 @@ from openviking.core.context import ContextType
 from openviking.core.index_metadata import (
     FileInfo,
     IndexMetadata,
+    deserialize_index_metadata,
     file_size_from_metadata,
     merge_index_metadata,
 )
@@ -1015,13 +1016,16 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         description = merge_index_metadata(
                             previous, inserted_data.get("description")
                         )
-                        size = file_size_from_metadata(previous)
-                        if size is not None:
-                            description = merge_index_metadata(
-                                description,
-                                IndexMetadata(file_info=FileInfo(file_size=size)).model_dump_json(),
-                            )
-                        inserted_data["description"] = description
+                        if deserialize_index_metadata(description):
+                            size = file_size_from_metadata(previous)
+                            if size is not None:
+                                description = merge_index_metadata(
+                                    description,
+                                    IndexMetadata(
+                                        file_info=FileInfo(file_size=size)
+                                    ).model_dump_json(),
+                                )
+                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )
