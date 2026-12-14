@@ -18,7 +18,7 @@ from openviking.core.context import (
     ContextType,
     Vectorize,
 )
-from openviking.core.index_metadata import file_size_from_metadata, serialize_file_info
+from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
 from openviking.core.namespace import (
     classify_uri,
     content_owner_context_for_uri,
@@ -1165,7 +1165,11 @@ class ReindexExecutor:
                         "context_type": context_type,
                     },
                     field_patch=FieldPatch(
-                        {"description": serialize_file_info(size)},
+                        {
+                            "description": IndexMetadata(
+                                file_info=FileInfo(file_size=size)
+                            ).model_dump_json()
+                        },
                         {"description": "append"},
                     ),
                 )

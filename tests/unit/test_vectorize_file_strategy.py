@@ -6,7 +6,7 @@ import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
-from openviking.core.index_metadata import file_size_from_metadata
+from openviking.core.index_metadata import FileInfo, IndexMetadata, file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -1330,7 +1330,9 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
     assert msg.field_patch == FieldPatch(
         {
             "search_tags": ["scope=new"],
-            "description": embedding_utils.serialize_file_info(len(fs.content)),
+            "description": IndexMetadata(
+                file_info=FileInfo(file_size=len(fs.content))
+            ).model_dump_json(),
         },
         {"search_tags": "append", "description": "append"},
     )

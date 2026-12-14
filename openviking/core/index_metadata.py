@@ -5,8 +5,23 @@
 import json
 from typing import Any
 
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
-def deserialize_index_metadata(description: Any) -> dict:
+
+class FileInfo(BaseModel):
+    file_size: int | None = None
+
+    @field_validator("file_size", mode="before")
+    @classmethod
+    def normalize_size(cls, value: Any) -> int | None:
+        return value if type(value) is int and value >= 0 else None
+
+
+class IndexMetadata(BaseModel):
+    file_info: FileInfo = Field(default_factory=FileInfo)
+
+
+def deserialize_index_metadata(description: str | None) -> dict[str, Any]:
     if not isinstance(description, str) or not description:
         return {}
     try:
@@ -16,27 +31,29 @@ def deserialize_index_metadata(description: Any) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def merge_index_metadata(existing: Any, incoming: Any) -> str:
-    metadata = deserialize_index_metadata(existing)
-    updates = deserialize_index_metadata(incoming)
-    file_info = updates.get("file_info")
-    if isinstance(file_info, dict):
-        previous = metadata.get("file_info")
-        updates["file_info"] = {
-            **(previous if isinstance(previous, dict) else {}),
-            **file_info,
-        }
-    return json.dumps({**metadata, **updates}, ensure_ascii=False, separators=(",", ":"))
+def _merge_dicts(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+    result = dict(existing)
+    for key, value in incoming.items():
+        previous = result.get(key)
+        if isinstance(previous, dict) and isinstance(value, dict):
+            result[key] = _merge_dicts(previous, value)
+        else:
+            result[key] = value
+    return result
 
 
-def file_size_from_metadata(description: Any) -> int | None:
-    file_info = deserialize_index_metadata(description).get("file_info")
-    size = file_info.get("file_size") if isinstance(file_info, dict) else None
-    return size if type(size) is int and size >= 0 else None
-
-
-def serialize_file_info(size: Any) -> str:
-    return json.dumps(
-        {"file_info": {"file_size": size if type(size) is int and size >= 0 else None}},
-        separators=(",", ":"),
+def merge_index_metadata(existing: str | None, incoming: str | None) -> str:
+    metadata = _merge_dicts(
+        deserialize_index_metadata(existing),
+        deserialize_index_metadata(incoming),
     )
+    return json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
+
+
+def file_size_from_metadata(description: str | None) -> int | None:
+    try:
+        return IndexMetadata.model_validate(
+            deserialize_index_metadata(description)
+        ).file_info.file_size
+    except ValidationError:
+        return None

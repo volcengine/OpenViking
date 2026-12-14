@@ -6,9 +6,11 @@ import json
 import pytest
 
 from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
     deserialize_index_metadata,
     file_size_from_metadata,
-    serialize_file_info,
+    merge_index_metadata,
 )
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
@@ -80,18 +82,22 @@ def test_field_patch_roundtrip_and_resolution():
 )
 def test_index_metadata_accepts_legacy_descriptions(description):
     assert file_size_from_metadata(description) is None
-    patch = FieldPatch({"description": serialize_file_info(0)}, {"description": "append"})
+    metadata = IndexMetadata(file_info=FileInfo(file_size=0))
+    patch = FieldPatch({"description": metadata.model_dump_json()}, {"description": "append"})
     assert file_size_from_metadata(patch.resolve({"description": description})["description"]) == 0
 
 
 @pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
 def test_index_metadata_rejects_invalid_sizes(size):
     assert file_size_from_metadata(json.dumps({"file_info": {"file_size": size}})) is None
-    assert file_size_from_metadata(serialize_file_info(size)) is None
+    metadata = IndexMetadata(file_info=FileInfo(file_size=size))
+    assert metadata.file_info.file_size is None
+    assert file_size_from_metadata(metadata.model_dump_json()) is None
 
 
 def test_description_patch_preserves_unknown_metadata_and_tags():
-    patch = FieldPatch({"description": serialize_file_info(123)}, {"description": "append"})
+    metadata = IndexMetadata(file_info=FileInfo(file_size=123))
+    patch = FieldPatch({"description": metadata.model_dump_json()}, {"description": "append"})
     existing = {
         "description": '{"other":{"a":1},"file_info":{"format":"md","file_size":5}}',
         "search_tags": ["team=search"],
@@ -102,6 +108,23 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
         "file_info": {"format": "md", "file_size": 123},
     }
     assert updated["search_tags"] == existing["search_tags"]
+
+
+def test_metadata_merge_preserves_arbitrary_nested_fields():
+    existing = {
+        "source": {"details": {"uri": "original", "version": 1}, "tags": ["old"]},
+        "file_info": {"file_size": 5, "format": "md"},
+    }
+    incoming = {
+        "source": {"details": {"version": 2}, "tags": ["new"]},
+        "file_info": {"file_size": None},
+    }
+    merged = merge_index_metadata(json.dumps(existing), json.dumps(incoming))
+    assert deserialize_index_metadata(merged) == {
+        "source": {"details": {"uri": "original", "version": 2}, "tags": ["new"]},
+        "file_info": {"file_size": None, "format": "md"},
+    }
+    assert existing["source"]["details"]["version"] == 1
 
 
 _CONTEXT = {

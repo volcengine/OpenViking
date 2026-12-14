@@ -22,7 +22,7 @@ from openviking.core.context import (
     ResourceContentType,
     Vectorize,
 )
-from openviking.core.index_metadata import merge_index_metadata, serialize_file_info
+from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -155,7 +155,7 @@ async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> 
 def _apply_file_info(embedding_msg, size: Any) -> None:
     if not embedding_msg:
         return
-    description = serialize_file_info(size)
+    description = IndexMetadata(file_info=FileInfo(file_size=size)).model_dump_json()
     if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
         patch = embedding_msg.field_patch
         embedding_msg.payload.field_patch = FieldPatch(
