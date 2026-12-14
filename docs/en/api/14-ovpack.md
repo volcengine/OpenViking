@@ -328,13 +328,20 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context mount handling is reserved for future `dump all data` / full
+orchestration. This API exposes no mount options: ordinary data backup does not
+read the mount index, and ordinary data restore preserves the target index.
+The internal capability is default-off; full orchestration remains unimplemented.
+
 Public backup does not capture path ACL or expose ACL options.
 
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
 are included through the user namespace under `user/{user_id}/sessions`. It
 excludes internal runtime data such as `temp` and `queue`, as well as user
-accounts and the keys used to authenticate to OpenViking. Files under user privacy-config directories are included and can contain external-service secrets. Only ROOT or ADMIN can call this endpoint. Set
+accounts and the keys used to authenticate to OpenViking. Files under user privacy-config directories are included and can contain external-service secrets.
+Only ROOT or ADMIN can call this endpoint for an account with a single ADMIN user;
+multi-user accounts are rejected. Set
 `include_vectors=true` to include compatible
 pure-dense vector snapshots; hybrid index types reject vector snapshot export.
 
@@ -401,8 +408,9 @@ Public data restore preserves target ACL and does not expose an ACL restoration 
 Restore a backup package created by `backup_ovpack` to the corresponding URI
 roots in the target account. Regular import rejects backup packages. Vector handling follows
 `vector_mode`; session files under the user namespace are restored without
-vectorization. Only ROOT or ADMIN can call this endpoint, and it restores all
-packaged user paths in the current account.
+vectorization. Only ROOT or ADMIN can call this endpoint for an account with a
+single ADMIN user; multi-user accounts are rejected. It restores all packaged
+user paths in the current account.
 
 `on_conflict=overwrite` replaces content in the backup's declared scopes: missing paths
 are created, matching paths are overwritten, and target-only paths in those scopes are

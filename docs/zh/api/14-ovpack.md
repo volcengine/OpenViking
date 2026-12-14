@@ -326,12 +326,16 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
+Live Context 挂载处理留待未来 `dump all data` / full 编排采用，不提供对外选项：普通 data
+备份不读取挂载索引，普通恢复保留目标索引。内部能力默认关闭，全量编排仍未实现。
+
 公开备份不采集路径 ACL，也不开放 ACL 参数。
 
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
 `user/{user_id}/sessions` 一起包含，不包含 `temp`、`queue` 等内部运行态数据，也不包含
-用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。该接口仅允许 ROOT 或 ADMIN 调用。
+用户账号或用于登录 OpenViking 的 API Key。用户 privacy 配置目录会包含在备份中，其中可能有外部服务密钥。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
 设置 `include_vectors=true` 时，会额外导出兼容的纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝导出向量快照。
 
 ZIP 包含导出文件的内容，本身不提供备份加密。含 `agent` 的备份需要支持该范围的服务端来恢复。新版服务端仍可恢复仅含 `resources` 和 `user` 的 OVPack v3 备份。
@@ -393,7 +397,8 @@ Go SDK 和 CLI 将字节流写入指定路径，并返回或输出该本地路�
 
 将 `backup_ovpack` 生成的备份包恢复到目标账号内对应的 URI 根目录。普通 import 不接受备份包。
 向量处理遵循 `vector_mode`；user 命名空间下的 session 文件只恢复文件状态，不触发向量化。
-该接口仅允许 ROOT 或 ADMIN 调用，并恢复当前账号下包内所有用户路径。
+该接口仅允许 ROOT 或 ADMIN 对只有一个管理员用户的账号调用，多用户账号会被拒绝。
+恢复范围为当前账号下包内所有用户路径。
 
 `on_conflict=overwrite` 替换备份声明的 scope：缺失路径会创建，同路径会覆盖，这些 scope 内
 包中没有的旧路径会删除；其他 scope 和被排除的运行态、控制文件保留。不自动备份或回滚旧内容，

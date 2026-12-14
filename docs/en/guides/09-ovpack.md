@@ -31,9 +31,28 @@ scope roots together (these are namespace roots, not a statement that their cont
 - all `viking://user/{user_id}` content in the current account
 - `viking://agent`
 
-Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
+Only ROOT or ADMIN can call `backup/restore` for an account with exactly one
+user, who must be an ADMIN. Multi-user accounts are rejected. These operations traverse all
 user content within the current account. Data backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
+
+Live Context mount handling is internal, default-off preparation for a future
+`dump all data` / full orchestration workflow. Public CLI, HTTP and SDK pack
+interfaces keep their existing contracts: ordinary data backups do not read the
+mount index, and ordinary data restores preserve the target index. There are no
+public mount options; full orchestration remains unimplemented.
+
+Internal opted-in single archives and multipart bundles attach structured mount
+bindings to their `.md` entries. Internal restore validates bindings before writing,
+then atomically replaces only the restored scopes in the target account after
+restoring files. Other accounts, skipped and failed restores remain unchanged.
+The shared SQLite database is never copied. Bindings carry node/tool references,
+arguments, input revision and mount settings; future full orchestration must also
+coordinate MCP configuration. Subtree `export/import` and account-registry backups
+do not include bindings. Older archives remain readable, but cannot reconstruct
+bindings they did not contain. Restoring an older archive without bindings with
+the internal `restore_live_context=True` option clears existing bindings under
+the target account's restored scopes.
 
 Public backups omit path ACL, and restore preserves target ACL; ACL capture/restore
 options are not exposed in the CLI, API, or SDKs.
@@ -195,9 +214,9 @@ and has no effect on task submissions that do not download an artifact.
 When capped, `timeout` still bounds connection, response-header, and individual
 network-read waits; intentional pacing does not count toward the read timeout.
 
-Backup reads live files and is not an atomic point-in-time snapshot. Content
-that changes during backup may represent different moments. Pause writes during
-the backup window when strict consistency is required.
+Backup reads live files and does not guarantee transactional consistency with
+concurrent writes. Files and separately read metadata may reflect different
+points in time. Pause writes during the backup window when strict consistency is required.
 
 In API key mode, a new target needs an account and an admin identity **before** restore. The root key can create that identity but cannot call tenant-scoped pack APIs. Set `OPENVIKING_ROOT_API_KEY` to the target root key, then call the target server to create the account with a restore operator whose user ID is absent from the package:
 
