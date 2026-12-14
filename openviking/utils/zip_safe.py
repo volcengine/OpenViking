@@ -105,15 +105,19 @@ def safe_extract_zip(
     (not directories) and to both declared and actually extracted bytes.
     """
     dest_dir = Path(dest_dir).resolve()
-    files = [
-        member
-        for member in zipf.infolist()
-        if not (member.is_dir() or member.filename.endswith(("/", "\\")))
-    ]
-    if max_files is not None and len(files) > max_files:
-        raise ValueError(f"ZIP file count exceeds limit of {max_files}")
-    if max_total_bytes is not None and sum(member.file_size for member in files) > max_total_bytes:
-        raise ValueError(f"ZIP total size exceeds limit of {max_total_bytes} bytes")
+    if max_files is not None or max_total_bytes is not None:
+        files = [
+            member
+            for member in zipf.infolist()
+            if not (member.is_dir() or member.filename.endswith(("/", "\\")))
+        ]
+        if max_files is not None and len(files) > max_files:
+            raise ValueError(f"ZIP file count exceeds limit of {max_files}")
+        if (
+            max_total_bytes is not None
+            and sum(member.file_size for member in files) > max_total_bytes
+        ):
+            raise ValueError(f"ZIP total size exceeds limit of {max_total_bytes} bytes")
 
     extracted_bytes = 0
     for safe_rel_path, member in iter_safe_zip_members(zipf):

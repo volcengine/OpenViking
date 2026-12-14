@@ -1591,11 +1591,7 @@ class ResourceService:
                         processor_kwargs=self._watch_processor_kwargs(
                             {
                                 **processor_kwargs,
-                                **(
-                                    {"parse_mode": mode.value}
-                                    if mode is not ParseMode.DEFAULT
-                                    else {}
-                                ),
+                                **({"parse_mode": mode.value} if mode is ParseMode.NONE else {}),
                                 **(
                                     {"source_name": plan.source_identity.source_name}
                                     if plan.source_identity.source_name
@@ -2100,11 +2096,11 @@ class ResourceService:
                 )
             if tos_signature is not None and tos_access is not None:
                 raise InvalidArgumentError("tos_signature and tos_access cannot both be provided.")
-            for auth_field, value in (("tos_signature", tos_signature), ("tos_access", tos_access)):
+            for field, value in (("tos_signature", tos_signature), ("tos_access", tos_access)):
                 if value is not None:
                     if not isinstance(value, str) or not value.strip():
-                        raise InvalidArgumentError(f"args.{auth_field} must be a non-empty string.")
-                    kwargs[auth_field] = value.strip()
+                        raise InvalidArgumentError(f"args.{field} must be a non-empty string.")
+                    kwargs[field] = value.strip()
         git_repo_source = is_git_repo_url(path)
         if git_repo_source:
             reject_git_http_userinfo(path)

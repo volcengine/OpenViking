@@ -1042,7 +1042,7 @@ class UnderstandingAPI(BaseParser):
 
                 for child in root_dir.rglob("*"):
                     rel = child.relative_to(root_dir).as_posix()
-                    if child.name.strip().casefold() == IMAGE_MAPPINGS_FILENAME:
+                    if child.name in {".", "..", IMAGE_MAPPINGS_FILENAME}:
                         continue
                     if child.is_dir():
                         await writer.mkdir(f"{resource_rel}/{rel}")
