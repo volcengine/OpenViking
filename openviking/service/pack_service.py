@@ -78,7 +78,7 @@ class PackService:
         self._mount_store = mount_store
 
     async def _mount_operation(self, operation, *args, use_mounts=False, **kwargs):
-        """Select mount handling; operations coordinate only their snapshot/commit phase."""
+        """Pass the mount store only for opt-in backup and restore operations."""
         store = self._mount_store if use_mounts else None
         if use_mounts and store is None:
             raise FailedPreconditionError("Live context handling requires a configured mount store")

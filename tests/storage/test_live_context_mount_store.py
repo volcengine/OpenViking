@@ -7,7 +7,6 @@ import json
 import sqlite3
 import subprocess
 import sys
-import threading
 from contextlib import closing
 from dataclasses import astuple, replace
 from pathlib import Path
@@ -15,7 +14,6 @@ from pathlib import Path
 import pytest
 
 from openviking.server.identity import RequestContext, Role
-from openviking.storage.errors import ResourceBusyError
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
@@ -191,143 +189,6 @@ async def test_same_uri_is_isolated_by_account(store):
         await store.remove(URI, first, recursive=False)
     assert await store.get(URI, first) is None
     assert await store.get(URI, second) == record
-
-
-async def test_restore_reservation_rejects_only_conflicting_scopes(store):
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    other = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
-    async with store.reserve_restore(["resources"], ctx):
-        for operation in (
-            store.lock(ctx, uris=(URI,)),
-            store.lock(ctx),
-            store.reserve_restore(["resources"], ctx),
-        ):
-            with pytest.raises(ResourceBusyError):
-                async with operation:
-                    pass
-        async with store.lock(ctx, uris=("viking://agent/live.md",)):
-            pass
-        async with store.lock(other, uris=(URI,)):
-            pass
-        async with store.reserve_restore(["agent"], ctx):
-            pass
-    async with store.lock(ctx):
-        pass
-
-
-async def test_restore_release_does_not_clear_a_new_reservation(store):
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    async with store.reserve_restore(["resources"], ctx) as release:
-        release()
-        async with store.reserve_restore(["resources"], ctx):
-            release()
-            with pytest.raises(ResourceBusyError):
-                async with store.lock(ctx, uris=(URI,)):
-                    pass
-    async with store.lock(ctx):
-        pass
-
-
-async def test_restore_reservation_is_released_on_cancellation(store):
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    entered = asyncio.Event()
-
-    async def restore():
-        async with store.reserve_restore(["resources"], ctx):
-            entered.set()
-            await asyncio.Event().wait()
-
-    task = asyncio.create_task(restore())
-    await entered.wait()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    async with store.lock(ctx):
-        pass
-
-
-async def test_waiting_mutation_rechecks_restore_reservation(store):
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    reserve_started, mutation_started, reserved, finish = [asyncio.Event() for _ in range(4)]
-
-    async def restore():
-        reserve_started.set()
-        async with store.reserve_restore(["resources"], ctx):
-            reserved.set()
-            await finish.wait()
-
-    async def mutate():
-        mutation_started.set()
-        async with store.lock(ctx, uris=(URI,)):
-            pytest.fail("The queued mount must recheck the reservation")
-
-    async with store.lock(ctx):
-        restore_task = asyncio.create_task(restore())
-        await reserve_started.wait()
-        mutation_task = asyncio.create_task(mutate())
-        await mutation_started.wait()
-        assert not reserved.is_set()
-    try:
-        await reserved.wait()
-        with pytest.raises(ResourceBusyError):
-            await asyncio.wait_for(mutation_task, timeout=1)
-    finally:
-        finish.set()
-        await restore_task
-
-
-@pytest.mark.parametrize("cancel", [False, True])
-async def test_restore_sqlite_wait_does_not_block_loop_or_release_reservation(
-    store, db_path, monkeypatch, cancel
-):
-    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
-    record = LiveContextMountRecord(
-        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
-    )
-    await store.upsert(record, ctx)
-    loop = asyncio.get_running_loop()
-    owner = threading.get_ident()
-    started = asyncio.Event()
-    restore_sync = store._restore_snapshot_sync
-    connect = sqlite3.connect
-
-    def worker_connect(*args, **kwargs):
-        assert threading.get_ident() != owner
-        return connect(*args, **kwargs)
-
-    def restore(*args):
-        loop.call_soon_threadsafe(started.set)
-        restore_sync(*args)
-
-    async def restore_reserved():
-        async with store.reserve_restore(["resources"], ctx):
-            await store.restore_snapshot([], ["resources"], ctx)
-
-    with closing(connect(db_path)) as blocker:
-        blocker.execute("BEGIN IMMEDIATE")
-        monkeypatch.setattr(sqlite3, "connect", worker_connect)
-        monkeypatch.setattr(store, "_restore_snapshot_sync", restore)
-        task = asyncio.create_task(restore_reserved())
-        try:
-            await asyncio.wait_for(started.wait(), timeout=1)
-            if cancel:
-                task.cancel()
-            # A WAL reader and the event loop remain usable while a writer is blocked.
-            assert await asyncio.wait_for(store.snapshot(ctx), timeout=1) == [record]
-            assert not task.done()
-            with pytest.raises(ResourceBusyError):
-                async with store.lock(ctx, uris=(URI,)):
-                    pass
-        finally:
-            blocker.rollback()
-            if cancel:
-                with pytest.raises(asyncio.CancelledError):
-                    await asyncio.wait_for(task, timeout=2)
-            else:
-                await asyncio.wait_for(task, timeout=2)
-    assert await store.snapshot(ctx) == []
-    async with store.lock(ctx):
-        pass
 
 
 async def test_recursive_remove_is_scoped_to_account(store):

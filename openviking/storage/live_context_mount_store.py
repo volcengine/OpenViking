@@ -9,11 +9,10 @@ import sqlite3
 from contextlib import asynccontextmanager, closing, contextmanager
 from dataclasses import astuple, dataclass
 from pathlib import Path
-from typing import AsyncIterator, Callable, Iterator
+from typing import AsyncIterator, Iterator
 
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker_concurrency import run_to_completion
-from openviking.storage.errors import ResourceBusyError
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError
 
 _DATABASE_RELATIVE_PATH = Path("_system") / "live_context" / "live_context_nodes.db"
@@ -80,7 +79,6 @@ class LiveContextMountStore:
         self._initialized = False
         self._initialize_lock = asyncio.Lock()
         self._locks: dict[str, asyncio.Lock] = {}
-        self._restoring: dict[str, set[str]] = {}
 
     async def initialize(self) -> None:
         if self._initialized:
@@ -100,50 +98,9 @@ class LiveContextMountStore:
             connection.executescript(_SCHEMA)
 
     @asynccontextmanager
-    async def lock(
-        self, ctx: RequestContext, *, uris: tuple[str, ...] | None = None
-    ) -> AsyncIterator[None]:
-        self._check_restore_busy(ctx, uris)
+    async def lock(self, ctx: RequestContext) -> AsyncIterator[None]:
         async with self._locks.setdefault(ctx.account_id, asyncio.Lock()):
-            # A restore may have reserved its scopes while this request waited.
-            self._check_restore_busy(ctx, uris)
             yield
-
-    def _check_restore_busy(self, ctx: RequestContext, uris: tuple[str, ...] | None) -> None:
-        scopes = self._restoring.get(ctx.account_id, set())
-        for scope in scopes:
-            root = f"viking://{scope}"
-            if uris is None or any(uri == root or uri.startswith(root + "/") for uri in uris):
-                raise ResourceBusyError("Live context scope is being restored", uri=root)
-
-    @asynccontextmanager
-    async def reserve_restore(
-        self, scopes: list[str], ctx: RequestContext
-    ) -> AsyncIterator[Callable[[], None]]:
-        """Reject overlapping mutations without holding an account mutex during file I/O.
-
-        Like lock(), this reservation coordinates callers of this store instance,
-        not ordinary filesystem writes or other processes.
-        """
-        selected = set(scopes)
-        async with self._locks.setdefault(ctx.account_id, asyncio.Lock()):
-            self._check_restore_busy(ctx, tuple(f"viking://{scope}" for scope in selected))
-            self._restoring.setdefault(ctx.account_id, set()).update(selected)
-        released = False
-
-        def release() -> None:
-            nonlocal released
-            if not released:
-                # No suspension between checking and updating this event-loop state.
-                self._restoring[ctx.account_id].difference_update(selected)
-                if not self._restoring[ctx.account_id]:
-                    del self._restoring[ctx.account_id]
-                released = True
-
-        try:
-            yield release
-        finally:
-            release()
 
     @contextmanager
     def _database(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:

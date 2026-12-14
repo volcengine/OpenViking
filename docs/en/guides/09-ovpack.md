@@ -208,9 +208,9 @@ and has no effect on task submissions that do not download an artifact.
 When capped, `timeout` still bounds connection, response-header, and individual
 network-read waits; intentional pacing does not count toward the read timeout.
 
-Backup reads live files and is not an atomic point-in-time snapshot. Content
-that changes during backup may represent different moments. Pause writes during
-the backup window when strict consistency is required.
+Backup reads live files and does not guarantee transactional consistency with
+concurrent writes. Files and separately read metadata may reflect different
+points in time. Pause writes during the backup window when strict consistency is required.
 
 In API key mode, a new target needs an account and an admin identity **before** restore. The root key can create that identity but cannot call tenant-scoped pack APIs. Set `OPENVIKING_ROOT_API_KEY` to the target root key, then call the target server to create the account with a restore operator whose user ID is absent from the package:
 
