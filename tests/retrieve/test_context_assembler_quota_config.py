@@ -11,7 +11,7 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from openviking.core.namespace_constants import RESOURCES_RETRIEVAL_QUOTAS_URI
+from openviking.core.namespace_constants import SYSTEM_RETRIEVAL_QUOTAS_URI
 from openviking.retrieve.context_assembler import (
     AssembleParams,
     assemble_context,
@@ -120,9 +120,9 @@ async def test_missing_both_files_falls_back_to_builtin_on_each_call() -> None:
     assert [e.uri for e in second.entries] == ["viking://resources/a.md"]
     assert vfs.read_calls == [
         user_retrieval_quotas_uri(ctx),
-        RESOURCES_RETRIEVAL_QUOTAS_URI,
+        SYSTEM_RETRIEVAL_QUOTAS_URI,
         user_retrieval_quotas_uri(ctx),
-        RESOURCES_RETRIEVAL_QUOTAS_URI,
+        SYSTEM_RETRIEVAL_QUOTAS_URI,
     ]
 
 
@@ -149,7 +149,7 @@ async def test_user_hidden_file_overrides_system_hidden_file() -> None:
     }
     vfs = _FakeVikingFS(
         {
-            RESOURCES_RETRIEVAL_QUOTAS_URI: json.dumps(sys_cfg),
+            SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(sys_cfg),
             user_retrieval_quotas_uri(ctx): json.dumps(user_cfg),
         }
     )
@@ -185,7 +185,7 @@ async def test_default_fallback_and_coding_override_semantics() -> None:
         },
     }
     ctx = _ctx("alice")
-    vfs = _FakeVikingFS({RESOURCES_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://user/alice/memories/events": [
@@ -238,7 +238,7 @@ async def test_no_default_in_config_falls_back_to_builtin_when_purpose_unmatched
         }
     }
     ctx = _ctx("alice")
-    vfs = _FakeVikingFS({RESOURCES_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService({"": [_FakeHit("viking://resources/flat.md", 0.8, "flat doc")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
@@ -272,7 +272,7 @@ async def test_missing_uri_directory_ignored_and_single_rerank_shared() -> None:
         },
         threshold=0.5,
     )
-    vfs = _FakeVikingFS({RESOURCES_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://resources": [_FakeHit("viking://resources/main.md", 0.6, "main doc")],
@@ -307,7 +307,7 @@ async def test_non_array_uri_is_rejected_and_fails_open() -> None:
             }
         }
     }
-    vfs = _FakeVikingFS({RESOURCES_RETRIEVAL_QUOTAS_URI: json.dumps(bad_cfg)})
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(bad_cfg)})
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
