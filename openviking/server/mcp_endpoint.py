@@ -1168,9 +1168,7 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
                 "tags": getattr(m, "search_tags", []),
                 "origin_score": getattr(m, "origin_score", None),
                 "time_score": getattr(m, "time_score", None),
-                "size": getattr(m, "size", None)
-                if uri == m.uri and item_uuid is None
-                else None,
+                "size": getattr(m, "size", None) if uri == m.uri and item_uuid is None else None,
             }
             if item_uuid is not None:
                 item.update(
@@ -1205,8 +1203,8 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
         uri = item["uri"]
         tag_suffix = _format_tags(item["tags"])
         score = f"score {item['score']:g}" if "item_uuid" in item else f"{item['score'] * 100:.0f}%"
-        size = item["size"] if item["size"] is not None else "null"
-        line = f"- [{item['type']} {score}] {uri} (size={size}){tag_suffix}\n    {abstract}"
+        size_suffix = f" (size={item['size']})" if item["size"] is not None else ""
+        line = f"- [{item['type']} {score}] {uri}{size_suffix}{tag_suffix}\n    {abstract}"
         if "item_uuid" in item:
             metadata = {
                 key: item[key]
