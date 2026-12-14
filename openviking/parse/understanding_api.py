@@ -400,7 +400,6 @@ class UnderstandingAPI(BaseParser):
             load_feishu_app_credentials(
                 config=kwargs.get("feishu_config"),
                 app_id=kwargs.get("feishu_app_id"),
-                app_secret=kwargs.get("feishu_app_secret"),
             )
             return True
         except (FileNotFoundError, ValueError):
@@ -662,10 +661,7 @@ class UnderstandingAPI(BaseParser):
                 config=kwargs.get("feishu_config"),
                 **{
                     key: kwargs[source]
-                    for source, key in (
-                        ("feishu_app_id", "app_id"),
-                        ("feishu_app_secret", "app_secret"),
-                    )
+                    for source, key in (("feishu_app_id", "app_id"),)
                     if source in kwargs
                 },
             ).get_tenant_access_token()

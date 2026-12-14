@@ -558,11 +558,8 @@ class ResourceService:
         has_app_credentials = has_app_id or has_app_secret
         if has_app_id and (not isinstance(app_id, str) or not app_id.strip()):
             raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
-        if has_app_secret:
-            if not has_app_id:
-                raise InvalidArgumentError("args.feishu_app_secret requires args.feishu_app_id.")
-            if not isinstance(app_secret, str) or not app_secret.strip():
-                raise InvalidArgumentError("args.feishu_app_secret must be a non-empty string.")
+        if has_app_secret and (not isinstance(app_secret, str) or not app_secret.strip()):
+            raise InvalidArgumentError("args.feishu_app_secret must be a non-empty string.")
         if explicit_auth.get("tenant_access_token") and (has_app_credentials or watch_interval > 0):
             raise InvalidArgumentError(
                 "A tenant access token cannot be combined with app credentials or Watch; use an App ID for Watch."
@@ -578,6 +575,10 @@ class ResourceService:
                     raise InvalidArgumentError(
                         "args.feishu_refresh_token must be a non-empty string when "
                         "args.feishu_access_token is used with watch_interval > 0."
+                    )
+                if has_app_secret and not has_app_id:
+                    raise InvalidArgumentError(
+                        "args.feishu_app_secret requires args.feishu_app_id."
                     )
                 if self._runtime_config_manager is None:
                     raise RuntimeError("Runtime config manager is not initialized")
@@ -610,10 +611,13 @@ class ResourceService:
             raise InvalidArgumentError(
                 "args.feishu_refresh_token requires args.feishu_access_token."
             )
-        elif has_app_credentials:
+        elif has_app_secret:
+            raise InvalidArgumentError(
+                "args.feishu_app_secret is only supported with args.feishu_access_token "
+                "and watch_interval > 0."
+            )
+        elif has_app_id:
             normalized[FEISHU_APP_ID_ARG] = app_id.strip()
-            if has_app_secret:
-                normalized[FEISHU_APP_SECRET_ARG] = app_secret.strip()
 
         return _NormalizedAddResourceArgs(normalized, watch_auth_state, parse_mode)
 
@@ -623,13 +627,6 @@ class ResourceService:
         app_secret: Any,
         config,
     ) -> FeishuAppCredentials:
-        if app_id is not None and (not isinstance(app_id, str) or not app_id.strip()):
-            raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
-        if app_secret is not None:
-            if app_id is None:
-                raise InvalidArgumentError("args.feishu_app_secret requires args.feishu_app_id.")
-            if not isinstance(app_secret, str) or not app_secret.strip():
-                raise InvalidArgumentError("args.feishu_app_secret must be a non-empty string.")
         try:
             credentials = load_feishu_app_credentials(
                 config=config,
@@ -1254,9 +1251,7 @@ class ResourceService:
             if not explicit_auth:
                 task_auth = (
                     application_auth_state_for_request(
-                        config=feishu_config,
-                        app_id=processor_kwargs.get(FEISHU_APP_ID_ARG),
-                        app_secret=processor_kwargs.get(FEISHU_APP_SECRET_ARG),
+                        config=feishu_config, app_id=processor_kwargs.get(FEISHU_APP_ID_ARG)
                     )
                     or task_auth
                 )
@@ -1268,7 +1263,7 @@ class ResourceService:
                 **(
                     {
                         key: processor_kwargs[key]
-                        for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+                        for key in (FEISHU_APP_ID_ARG,)
                         if key in processor_kwargs
                     }
                 ),
@@ -2283,9 +2278,7 @@ class ResourceService:
                         self._runtime_config_manager, ctx.account_id
                     )
                     watch_auth_state = application_auth_state_for_request(
-                        config=config,
-                        app_id=kwargs.get(FEISHU_APP_ID_ARG),
-                        app_secret=kwargs.get(FEISHU_APP_SECRET_ARG),
+                        config=config, app_id=kwargs.get(FEISHU_APP_ID_ARG)
                     )
             if (
                 isinstance(watch_auth_state, dict)

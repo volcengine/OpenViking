@@ -173,7 +173,7 @@ async def test_directory_executes_url_with_auth_and_preserves_output_parent(
         **(
             {"feishu_access_token": "secret"}
             if auth_kind == "user"
-            else {"feishu_app_id": "request-app", "feishu_app_secret": "request-secret"}
+            else {"feishu_app_id": "request-app"}
         ),
         _feishu_checkpoint=(
             {plan.entries[0].checkpoint_key(plan.root): "old"} if resume else {},
@@ -185,7 +185,6 @@ async def test_directory_executes_url_with_auth_and_preserves_output_parent(
         assert calls[0][1]["feishu_access_token"] == "secret"
     else:
         assert calls[0][1]["feishu_app_id"] == "request-app"
-        assert calls[0][1]["feishu_app_secret"] == "request-secret"
     assert calls[0][1]["resource_name"] == "Cloud.md"
     assert calls[0][1].get("understanding_response_id") == ("old" if resume else None)
     save.assert_awaited_once_with(plan.entries[0].checkpoint_key(plan.root), "response-1")
@@ -215,10 +214,8 @@ async def test_unified_directory_preserves_application_credentials_for_virtual_l
         resource.original_source,
         prepared_resource=resource,
         feishu_app_id="request-app",
-        feishu_app_secret="request-secret",
     )
     assert parse.await_args.kwargs["feishu_app_id"] == "request-app"
-    assert parse.await_args.kwargs["feishu_app_secret"] == "request-secret"
 
 
 @pytest.mark.asyncio
@@ -238,10 +235,8 @@ async def test_inline_wiki_preflight_receives_request_application(monkeypatch):
         "https://example.feishu.cn/wiki/root",
         feishu_config=config,
         feishu_app_id="request-app",
-        feishu_app_secret="request-secret",
     )
     assert preflight.await_args.kwargs["feishu_app_id"] == "request-app"
-    assert preflight.await_args.kwargs["feishu_app_secret"] == "request-secret"
 
 
 @pytest.mark.asyncio

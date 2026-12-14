@@ -777,11 +777,13 @@ class TestAddResourceArgs:
                     "feishu_app_id": "cli-test",
                 },
             )
-        with pytest.raises(InvalidArgumentError, match="requires args.feishu_app_id"):
+        with pytest.raises(
+            InvalidArgumentError, match="only supported with args.feishu_access_token"
+        ):
             await resource_service.add_resource(
                 path="https://example.feishu.cn/docx/doc_token",
                 ctx=request_context,
-                args={"feishu_app_secret": "secret-test"},
+                args={"feishu_app_id": "cli-test", "feishu_app_secret": "secret-test"},
             )
         with pytest.raises(InvalidArgumentError, match="OAuth references cannot be combined"):
             await resource_service.add_resource(
