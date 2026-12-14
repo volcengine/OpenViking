@@ -10,10 +10,15 @@ import pytest
 
 from openviking.message import Message, TextPart, ToolPart
 from openviking.pyagfs.exceptions import AGFSConnectionError
+from openviking.service.task_domain import WorkState
+from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
 from openviking.service.task_store import PersistentTaskStore
 from openviking.service.task_tracker import TaskStatus, TaskTracker, set_task_tracker
+from openviking.service.task_work_index import bind_task_context
 from openviking.session.memory_policy import MemoryPolicy
 from openviking.session.session import Session, SessionMeta
+from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
+from openviking.storage.queuefs.queue_middleware import EnqueueContext, ProcessContext
 from openviking.storage.queuefs.session_commit_msg import SessionCommitMsg
 from openviking.storage.queuefs.session_commit_processor import SessionCommitProcessor
 from tests.test_task_tracker import _FakeAgfs
@@ -90,6 +95,41 @@ class _MemoryVikingFS:
             path[len(prefix) :].split("/")[0] for path in self.files if path.startswith(prefix)
         }
         return [{"name": name} for name in sorted(names)]
+
+
+def _queued_commit_finalization_env():
+    session_uri = "viking://user/default/sessions/session-1"
+    archive_uri = f"{session_uri}/history/archive_001"
+    archived = Message(id="archived", role="user", parts=[TextPart("archive input")])
+    files = {
+        f"{archive_uri}/messages.jsonl": archived.to_jsonl() + "\n",
+        f"{archive_uri}/.meta.json": json.dumps({"phase1": {"status": "ready"}}),
+    }
+    session = Session(
+        viking_fs=_MemoryVikingFS(files),
+        session_id="session-1",
+        session_uri=session_uri,
+    )
+    tracker = TaskTracker(_TaskStore())
+    message = SessionCommitMsg(
+        task_id="task-finalization",
+        session_id=session.session_id,
+        session_uri=session_uri,
+        archive_uri=archive_uri,
+        user=session.user.to_dict(),
+        memory_policy=MemoryPolicy(enable_working_memory=False).to_dict(),
+    )
+    processor = SessionCommitProcessor(SimpleNamespace(session=lambda *args, **kwargs: session))
+    return archive_uri, files, session, tracker, message, processor
+
+
+def _patch_finalization_runtime(monkeypatch):
+    config = SimpleNamespace(
+        memory=SimpleNamespace(extraction_enabled=False, session_skill_extraction_enabled=False)
+    )
+    monkeypatch.setattr("openviking.session.session._enabled_memory_types", lambda: set())
+    monkeypatch.setattr("openviking.session.session.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.config.generation.get_openviking_config", lambda: config)
 
 
 @pytest.mark.asyncio
@@ -313,6 +353,171 @@ async def test_resume_queued_commit_preserves_live_state_when_statistics_are_una
     summarize.assert_awaited_once()
     assert all(call.args[0] != live_uri for call in reads.await_args_list)
     assert files[meta_uri] == original_meta
+
+
+@pytest.mark.asyncio
+async def test_done_marker_failure_keeps_delivery_retryable_through_queue_middleware(monkeypatch):
+    archive_uri, files, session, tracker, message, processor = _queued_commit_finalization_env()
+    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    _patch_finalization_runtime(monkeypatch)
+    original_done = session._write_done_file
+    calls = 0
+
+    async def flaky_done(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise OSError("disk full")
+        return await original_done(*args, **kwargs)
+
+    monkeypatch.setattr(session, "_write_done_file", flaky_done)
+
+    original_extract = session._run_memory_extraction
+    phase2_calls = 0
+
+    async def counting_extract(*args, **kwargs):
+        nonlocal phase2_calls
+        phase2_calls += 1
+        return await original_extract(*args, **kwargs)
+
+    monkeypatch.setattr(session, "_run_memory_extraction", counting_extract)
+
+    owner = {"account_id": "default", "user_id": "default"}
+    await tracker.create(
+        "session_commit",
+        resource_id=session.session_id,
+        task_id=message.task_id,
+        **owner,
+    )
+    middleware = TaskWorkQueueMiddleware()
+    enqueue_ctx = EnqueueContext(queue="SessionCommit", payload=message.to_dict())
+
+    async def enqueue_next(ctx):
+        ctx.committed = True
+        return "message-1"
+
+    with bind_task_context(message.task_id, **owner, task_type="session_commit"):
+        await middleware.enqueue(enqueue_ctx, enqueue_next)
+    work_id = enqueue_ctx.work_id
+    assert work_id is not None
+    queued_message = {"id": "message-1", "data": enqueue_ctx.payload}
+    outcomes = []
+
+    async def process_next(ctx):
+        result = await processor.on_dequeue(ctx.message)
+        outcomes.append(result.outcome)
+        return result
+
+    async def cancel_process():
+        return ProcessResult.cancelled()
+
+    async def process_delivery():
+        return await middleware.process(
+            ProcessContext(
+                queue="SessionCommit",
+                message=queued_message,
+                cancel=cancel_process,
+            ),
+            process_next,
+        )
+
+    first = await process_delivery()
+    assert first.outcome is ProcessOutcome.RETRY
+    task = await tracker.get(message.task_id, **owner)
+    assert task.status is TaskStatus.RUNNING
+    assert task.error is None
+    assert task.result["archive_uri"] == archive_uri
+    assert await tracker.get_work_state(message.task_id, work_id, **owner) is WorkState.PENDING
+    assert f"{archive_uri}/.done" not in files
+    assert f"{archive_uri}/.failed.json" not in files
+    assert outcomes == [ProcessOutcome.RETRY]
+    assert phase2_calls == 1
+    result_before = json.loads(json.dumps(task.result))
+
+    second = await process_delivery()
+    assert second.outcome is ProcessOutcome.SUCCESS
+    assert outcomes == [ProcessOutcome.RETRY, ProcessOutcome.SUCCESS]
+    task_after = await tracker.get(message.task_id, **owner)
+    assert task_after.status is TaskStatus.COMPLETED
+    assert task_after.result == result_before
+    assert await tracker.get_work_state(message.task_id, work_id, **owner) is WorkState.DONE
+    assert f"{archive_uri}/.done" in files
+    assert f"{archive_uri}/.failed.json" not in files
+    assert calls == 2
+    assert phase2_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_completed_task_without_done_skips_phase2(monkeypatch):
+    archive_uri, files, session, tracker, message, processor = _queued_commit_finalization_env()
+    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    files[f"{archive_uri}/.meta.json"] = json.dumps(
+        {
+            "phase1": {"status": "ready"},
+            "completed_memory_steps": {"long_term": ["archived"]},
+        }
+    )
+    await tracker.create(
+        "session_commit",
+        resource_id=session.session_id,
+        account_id="default",
+        user_id="default",
+        task_id=message.task_id,
+    )
+    await tracker.start(
+        message.task_id,
+        account_id="default",
+        user_id="default",
+    )
+    completed_result = {
+        "session_id": session.session_id,
+        "archive_uri": archive_uri,
+        "preserved": True,
+    }
+    await tracker.complete(
+        message.task_id,
+        completed_result,
+        account_id="default",
+        user_id="default",
+    )
+    run_phase2 = AsyncMock()
+    monkeypatch.setattr(session, "_run_memory_extraction", run_phase2)
+
+    result = await processor.on_dequeue(message.to_dict())
+
+    assert result.outcome is ProcessOutcome.SUCCESS
+    assert f"{archive_uri}/.done" in files
+    run_phase2.assert_not_awaited()
+    done = json.loads(files[f"{archive_uri}/.done"])
+    assert done["starting_message_id"] == "archived"
+    assert done["ending_message_id"] == "archived"
+    assert done["enable_working_memory"] is False
+    assert done["coverage_start_archive"] == "archive_001"
+    assert done["coverage_end_archive"] == "archive_001"
+    assert done["covered_failed_archives"] == []
+    assert done["completed_memory_steps"] == {"long_term": ["archived"]}
+    task = await tracker.get(message.task_id)
+    assert task.status is TaskStatus.COMPLETED
+    assert task.result == completed_result
+
+
+@pytest.mark.asyncio
+async def test_task_result_persistence_error_does_not_write_done(monkeypatch):
+    archive_uri, files, session, tracker, message, processor = _queued_commit_finalization_env()
+    monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
+    _patch_finalization_runtime(monkeypatch)
+
+    async def fail_complete(*_args, **_kwargs):
+        raise RuntimeError("task store down")
+
+    monkeypatch.setattr(tracker, "complete", fail_complete)
+
+    await processor.on_dequeue(message.to_dict())
+
+    assert f"{archive_uri}/.failed.json" in files
+    assert f"{archive_uri}/.done" not in files
+    task = await tracker.get(message.task_id)
+    assert task.status is TaskStatus.FAILED
 
 
 @pytest.mark.asyncio
