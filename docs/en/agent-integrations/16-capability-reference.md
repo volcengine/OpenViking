@@ -244,8 +244,7 @@ The server handles a session ID in two ways:
 Cross-turn deduplication (`dedup_turns`):
 
 - The server default in context mode is **0**, which disables it. The shared flow sends 5 (`recallDedupTurns`). A direct API caller must send `dedup_turns` itself; a session ID alone does not turn deduplication on.
-- The window counts messages, not conversation rounds. When both user and assistant messages are captured, 5 covers about two rounds.
-- With automatic capture off and recall on, the message count never moves, so a memory already injected stays suppressed for the rest of the session. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
+- The window counts recalls on the session, not messages. The shared flow recalls once per user prompt, so 5 skips a served memory for the next five prompts, however many messages each turn appends and whether or not automatic capture is on. Set `OPENVIKING_RECALL_DEDUP_TURNS=0` to turn deduplication off.
 - OpenClaw now uses the shared flow from `before_prompt_build`, with the same cross-turn deduplication. It caches the accepted block for retries of that prompt. Counterpart hosts include the current peer in recall cache and duplicate-prompt keys, so identical prompts from different senders are queried separately.
 
 <a id="_3-2-2-decision-matrix"></a>
@@ -543,9 +542,9 @@ curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,cod
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # With options:
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
 ```
 
 :::
@@ -607,7 +606,6 @@ Settings that apply only to some integrations:
 - `OPENVIKING_WRITE_PATH_ASYNC`: hosts whose writes can finish in the background, that is, those marked "yes" under "Writes may detach" in the [Host event reference](#host-events).
 - `OPENVIKING_RECALL_COMPRESS=client`: Claude Code and Codex. `server` and `auto` work for every integration listed under [Recall digest](#recall-digest).
 - `OPENVIKING_SEAL_SECRETS` (`sealSecrets`): Claude Code and pi; see [seal secrets for Claude Code](./02-claude-code.md#seal-secrets) and [for pi](./11-pi.md#seal-secrets).
-- The extra-scope recall settings (`OPENVIKING_RECALL_EXTRA_SCOPE_URI`, `OPENVIKING_RECALL_EXTRA_SCOPE_LIMIT`, `OPENVIKING_RECALL_EXTRA_SCOPE_MIN_SCORE`): every integration built on the shared plugin code, plus the Hermes external plugin; see [Tune recall latency](./19-recall-tuning.md#recall-from-an-extra-scope).
 - Workspace and `ovcli.conf` plugin layers apply to coding hosts. OpenClaw, Hermes, and magpie map their own settings to the flow; shared lifecycle behavior does not make every shared environment variable a supported host setting.
 
 <a id="_3-7-additional-ux-comparison"></a>

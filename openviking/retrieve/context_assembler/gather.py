@@ -9,7 +9,7 @@ keeps the peer-origin ranking rules that recall v1 established.
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from openviking.core.directories import preset_directory_uris
@@ -17,6 +17,7 @@ from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.retrieve.context_assembler.params import (
+    CATEGORY_KEYS,
     MEMORY_CATEGORIES,
     ORIGIN_ORDER,
     OTHER_MEMORY_CATEGORY,
@@ -24,8 +25,8 @@ from openviking.retrieve.context_assembler.params import (
     READ_CONCURRENCY,
     REPORTED_CATEGORY_KEYS,
     RERANK_CANDIDATE_MULTIPLIER,
-    ExtraScope,
 )
+from openviking.retrieve.context_assembler.quota_config import QuotaBucket
 from openviking.retrieve.rerank_scoring import Reranker, RerankScores
 from openviking.retrieve.skill_results import package_abstract, skill_root_uri
 from openviking.server.identity import RequestContext
@@ -53,8 +54,6 @@ class Candidate:
     origin: str
     is_directory: bool
     read_ctx: RequestContext
-    scope_type: str = ""
-    tags: List[str] = field(default_factory=list)
 
 
 def _get_attr(obj: Any, name: str, default: Any = None) -> Any:
@@ -238,7 +237,7 @@ async def gather_candidates(
     penalties: Optional[Mapping[str, float]] = None,
     excluded: Optional[Set[str]] = None,
     cooled: Optional[Set[str]] = None,
-    extra_scopes: Sequence[ExtraScope] = (),
+    configured_buckets: Optional[Sequence[QuotaBucket]] = None,
     reranker: Optional[Reranker] = None,
     rerank_query: str = "",
 ) -> Tuple[List[Candidate], Dict[str, Any]]:
@@ -246,8 +245,8 @@ async def gather_candidates(
 
     With a ``reranker``, the merged candidate pool is rescored against
     ``rerank_query`` in one call before quotas, backfill and the flat cut run.
-    Each ``extra_scopes`` entry is searched on its own target with its own
-    quota, so its picks neither consume nor compete with the category slots.
+    When ``configured_buckets`` is provided (loaded from ``.retrieval_quotas.json``),
+    every bucket explicitly supplies its ``uris``, ``limit`` and optional ``min_score``.
     """
     peer_scope = "actor" if peer_scope == "actor" else "all"
     user_root = canonical_user_root(ctx)
@@ -255,7 +254,6 @@ async def gather_candidates(
     penalties = penalties or {}
     excluded = excluded or set()
     cooled = cooled or set()
-    extra_scopes = tuple(extra_scopes or ())
     planned = [q for q in queries if q] or [""]
     preset_dirs = preset_directory_uris(ctx)
     # A request threshold is meant for final scores, so with a reranker it
@@ -267,9 +265,7 @@ async def gather_candidates(
     rerank_stats: Dict[str, Any] = {}
     excluded_count = 0
 
-    def _build(
-        items: Sequence[Tuple[Any, Optional[str]]], *, scope_type: str = ""
-    ) -> List[Candidate]:
+    def _build(items: Sequence[Tuple[Any, Optional[str]]]) -> List[Candidate]:
         nonlocal excluded_count
         built: List[Candidate] = []
         for item, bucket in items:
@@ -317,8 +313,6 @@ async def gather_candidates(
                     origin=origin,
                     is_directory=is_directory,
                     read_ctx=open_ctx if origin == "other_peer" else ctx,
-                    scope_type=scope_type,
-                    tags=list(_get_attr(item, "search_tags", ()) or ()),
                 )
             )
         return built
@@ -359,8 +353,25 @@ async def gather_candidates(
             events_time_decay_protection=events_time_decay_protection,
         )
 
-    async def gather_bucket(bucket: str, quota: int, width: int) -> List[Candidate]:
-        targets = category_targets(bucket, ctx)
+    async def gather_bucket(
+        bucket: str,
+        quota: int,
+        width: int,
+        *,
+        targets_override: Optional[Sequence[str]] = None,
+        threshold_override: Optional[float] = None,
+        ignore_not_found: bool = False,
+    ) -> List[Candidate]:
+        targets = (
+            list(targets_override)
+            if targets_override is not None
+            else category_targets(bucket, ctx)
+        )
+        bucket_threshold = (
+            None
+            if reranker is not None
+            else (threshold_override if threshold_override is not None else score_threshold)
+        )
         context_type = {
             "resources": ContextType.RESOURCE,
             "skills": ContextType.SKILL,
@@ -381,11 +392,12 @@ async def gather_candidates(
                             service,
                             retrieval_errors,
                             "find_skills",
+                            ignore_not_found=ignore_not_found,
                             query=query,
                             ctx=ctx,
                             target_uri=targets,
                             limit=_overfetch(width),
-                            score_threshold=recall_threshold,
+                            score_threshold=bucket_threshold,
                             filter=bucket_filter,
                             search_type=search_type,
                         )
@@ -398,6 +410,8 @@ async def gather_candidates(
                             target_uri=target,
                             find_limit=_overfetch(width),
                             find_filter=bucket_filter,
+                            find_threshold=bucket_threshold,
+                            ignore_not_found=ignore_not_found,
                         )
                         for target in targets
                     )
@@ -409,6 +423,8 @@ async def gather_candidates(
                     target_uri=target,
                     find_limit=_overfetch(width),
                     find_filter=bucket_filter,
+                    find_threshold=bucket_threshold,
+                    ignore_not_found=ignore_not_found,
                 )
                 for query in planned
                 for target in targets
@@ -422,6 +438,8 @@ async def gather_candidates(
                     target_uri=f"{user_root}/peers",
                     find_limit=_overfetch(max(quota * OTHER_PEER_OVERFETCH, width)),
                     find_filter=bucket_filter,
+                    find_threshold=bucket_threshold,
+                    ignore_not_found=ignore_not_found,
                 )
                 for query in planned
             )
@@ -446,6 +464,7 @@ async def gather_candidates(
         return candidates
 
     async def gather_flat() -> List[Candidate]:
+        nonlocal rerank_stats
         # Rerank recalls past the cut, as search() does, so it can promote hits.
         width = limit * RERANK_CANDIDATE_MULTIPLIER if reranker is not None else limit
         searches = [
@@ -499,41 +518,34 @@ async def gather_candidates(
             return candidates[: max(0, limit)]
         return candidates
 
-    async def gather_scope(scope: ExtraScope) -> List[Candidate]:
-        # A scope recalls with its own threshold: `min_score` if given, else the
-        # request threshold. With a reranker recall stays unfiltered like the
-        # other buckets, and the threshold applies to the reranked scores.
-        threshold = scope.min_score if scope.min_score is not None else score_threshold
+    async def gather_custom_bucket(bucket: QuotaBucket) -> List[Candidate]:
+        threshold = bucket.min_score if bucket.min_score is not None else score_threshold
         searches = [
             _find(
                 query=query,
                 find_ctx=ctx,
-                target_uri=scope.target_uri,
-                find_limit=_overfetch(scope.limit),
+                target_uri=target_uri,
+                find_limit=_overfetch(bucket.limit),
                 find_threshold=None if reranker is not None else threshold,
                 ignore_not_found=True,
             )
             for query in planned
+            for target_uri in bucket.uris
         ]
         results = await asyncio.gather(*searches)
         found: List[Any] = []
         for result in results:
-            for bucket in ("memories", "resources", "skills"):
-                found.extend(_extract(result, bucket))
+            for kind in ("memories", "resources", "skills"):
+                found.extend(_extract(result, kind))
         found = dedupe_keep_best(found)
-        candidates = _build([(item, None) for item in found], scope_type=scope.type)
+        searched[bucket.name] = len(found)
+        candidates = _build([(item, None) for item in found])
         skills = [c for c in candidates if c.category == "skills"]
         if skills:
             candidates = [c for c in candidates if c.category != "skills"]
             candidates.extend(_dedupe_candidates(skills))
         candidates.sort(key=_rank_key, reverse=True)
         return candidates
-
-    scope_groups: List[List[Candidate]] = []
-    scope_thresholds = [
-        scope.min_score if scope.min_score is not None else score_threshold
-        for scope in extra_scopes
-    ]
 
     def apply_quotas(
         active: Sequence[Tuple[str, int]], total: int, buckets: Sequence[List[Candidate]]
@@ -557,20 +569,59 @@ async def gather_candidates(
         return candidates
 
     active: List[Tuple[str, int]] = []
+    custom_buckets: List[QuotaBucket] = []
+    custom_groups: List[List[Candidate]] = []
+    custom_thresholds: List[Optional[float]] = []
     total = 0
     rerank_groups: List[List[Candidate]] = []
     rerank_thresholds: List[Optional[float]] = []
     capped = 0
-    if quotas is None:
-        if extra_scopes:
-            candidates, *scope_groups = await asyncio.gather(
-                gather_flat(), *(gather_scope(scope) for scope in extra_scopes)
-            )
-        else:
-            candidates = await gather_flat()
+    candidates: List[Candidate] = []
+    used_flat = False
+
+    if configured_buckets is not None:
+        cat_buckets = [b for b in configured_buckets if b.limit > 0 and b.name in CATEGORY_KEYS]
+        custom_buckets = [b for b in configured_buckets if b.limit > 0 and b.name not in CATEGORY_KEYS]
+        active = [(b.name, b.limit) for b in cat_buckets]
+        total = sum(b.limit for b in cat_buckets)
+        custom_thresholds = [
+            b.min_score if b.min_score is not None else score_threshold for b in custom_buckets
+        ]
+
+        def width(quota: int) -> int:
+            if reranker is None:
+                return total
+            return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
+
+        gathered = await asyncio.gather(
+            *(
+                gather_bucket(
+                    b.name,
+                    b.limit,
+                    width(b.limit),
+                    targets_override=b.uris,
+                    threshold_override=b.min_score,
+                    ignore_not_found=True,
+                )
+                for b in cat_buckets
+            ),
+            *(gather_custom_bucket(b) for b in custom_buckets),
+        )
+        cat_groups = list(gathered[: len(cat_buckets)])
+        custom_groups = list(gathered[len(cat_buckets) :])
         if reranker is not None:
-            # Several planned queries and the peer scan can return more than
-            # one search's worth; the vector-best `flat_width` of them are reranked.
+            if cat_buckets:
+                rerank_groups, capped = _cap_rerank_pool(active, cat_groups)
+                rerank_thresholds = [
+                    b.min_score if b.min_score is not None else score_threshold
+                    for b in cat_buckets
+                ]
+        else:
+            candidates = apply_quotas(active, total, cat_groups) if cat_buckets else []
+    elif quotas is None:
+        used_flat = True
+        candidates = await gather_flat()
+        if reranker is not None:
             flat_width = limit * RERANK_CANDIDATE_MULTIPLIER
             capped = max(0, len(candidates) - flat_width)
             rerank_groups = [candidates[:flat_width]]
@@ -586,44 +637,43 @@ async def gather_candidates(
                 return total
             return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
 
-        gathered = await asyncio.gather(
-            *(gather_bucket(b, q, width(q)) for b, q in active),
-            *(gather_scope(scope) for scope in extra_scopes),
-        )
-        buckets = list(gathered[: len(active)])
-        scope_groups = list(gathered[len(active) :])
+        buckets = await asyncio.gather(*(gather_bucket(b, q, width(q)) for b, q in active))
         if reranker is not None:
             rerank_groups, capped = _cap_rerank_pool(active, buckets)
             rerank_thresholds = [score_threshold] * len(rerank_groups)
         else:
             candidates = apply_quotas(active, total, buckets)
 
-    if reranker is not None:
+    if reranker is not None and (rerank_groups or custom_groups):
         groups, rerank_stats = await _rerank_groups(
             service,
             reranker,
             rerank_query,
-            [*rerank_groups, *scope_groups],
-            [*rerank_thresholds, *scope_thresholds],
+            [*rerank_groups, *custom_groups],
+            [*rerank_thresholds, *custom_thresholds],
         )
         rerank_stats["capped"] = capped
-        scope_groups = groups[len(rerank_groups) :]
-        if quotas is None:
+        custom_groups = groups[len(rerank_groups) :]
+        if used_flat:
             candidates = groups[0][: max(0, limit)]
-        else:
+        elif rerank_groups:
             candidates = apply_quotas(active, total, groups[: len(rerank_groups)])
+        else:
+            candidates = []
 
-    picks: List[Candidate] = []
-    if extra_scopes:
-        # A shared URI is served once: the category result wins it, and an
-        # earlier scope wins it over a later one.
+    if custom_buckets:
         taken = {c.base_uri for c in candidates}
-        for scope, group in zip(extra_scopes, scope_groups, strict=True):
-            for candidate in group[: scope.limit]:
+        picks: List[Candidate] = []
+        for bucket, group in zip(custom_buckets, custom_groups, strict=True):
+            picked = 0
+            for candidate in group:
+                if picked >= bucket.limit:
+                    break
                 if candidate.base_uri in taken:
                     continue
                 taken.add(candidate.base_uri)
                 picks.append(candidate)
+                picked += 1
         candidates.extend(picks)
         candidates.sort(key=_rank_key, reverse=True)
 
@@ -634,13 +684,19 @@ async def gather_candidates(
     for candidate in candidates:
         origins[candidate.origin] = origins.get(candidate.origin, 0) + 1
 
+    reported_quotas: Optional[Dict[str, int]] = None
+    if configured_buckets is not None:
+        reported_quotas = {b.name: b.limit for b in configured_buckets}
+    elif quotas is not None:
+        reported_quotas = dict(quotas)
+
     stats: Dict[str, Any] = {
         "searched": searched,
         "candidates": len(candidates),
         "excluded": excluded_count,
         "origins": origins,
         "peer_scope": peer_scope,
-        "quotas": dict(quotas) if quotas is not None else None,
+        "quotas": reported_quotas,
     }
     if retrieval_errors:
         stats["retrieval_errors"] = retrieval_errors[:5]
@@ -715,11 +771,8 @@ async def _rerank_groups(
     A model score replaces the candidate's score, keeping its other-peer
     penalty, and meets its own group's threshold, else ``rerank.threshold``. A
     candidate the model did not score keeps its vector score and meets only its
-    group's threshold, which recall left to this step. A URI pooled from
-    several groups is kept or dropped per group, so a scope's lower
-    ``min_score`` still admits a page the request threshold rejects. Each
-    group comes back re-sorted, so quotas and the flat cut apply to the new
-    order.
+    group's threshold, which recall left to this step. Each group comes back
+    re-sorted, so quotas and the flat cut apply to the new order.
     """
     pool: Dict[str, Candidate] = {}
     for group in groups:
@@ -753,8 +806,15 @@ async def _rerank_groups(
             if threshold is None:
                 threshold = reranker.threshold if from_model else 0.0
             if score > threshold:
-                penalty = candidate.score - candidate.ranked_score
-                kept.append(replace(candidate, score=score, ranked_score=score - penalty))
+                penalty = member.score - member.ranked_score
+                kept.append(
+                    replace(
+                        member,
+                        abstract=candidate.abstract,
+                        score=score,
+                        ranked_score=score - penalty,
+                    )
+                )
         rescored.append(sorted(kept, key=_rank_key, reverse=True))
     return rescored, {"used": result.model_used, "candidates": len(unique)}
 
