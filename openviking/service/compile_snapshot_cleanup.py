@@ -467,10 +467,8 @@ class CompileSnapshotCleanup:
             accounts = await agfs.ls("/local")
         except (AGFSNotFoundError, FileNotFoundError):
             return
-        processed = 0
+        listed: list[tuple[str, str, str]] = []
         for account_entry in accounts:
-            if processed >= limit:
-                break
             account_id = str(account_entry.get("name") or "")
             if (
                 not account_id
@@ -484,22 +482,28 @@ class CompileSnapshotCleanup:
             except (AGFSNotFoundError, FileNotFoundError):
                 continue
             for entry in entries:
-                if processed >= limit:
-                    break
                 name = str(entry.get("name") or "")
                 if not name.endswith(".json") or entry.get(
                     "isDir", entry.get("is_dir", False)
                 ):
                     continue
-                payload = await self._read_tombstone(f"{gc_dir}/{name}")
-                if not payload:
-                    continue
-                processed += 1
-                yield (
-                    account_id,
-                    str(payload.get("user_id") or account_id),
-                    payload,
-                )
+                listed.append((str(entry.get("modTime") or ""), account_id, name))
+        # Oldest first, as in SQL stores: a waiting tombstone is rewritten on each visit.
+        processed = 0
+        for _, account_id, name in sorted(listed):
+            if processed >= limit:
+                break
+            payload = await self._read_tombstone(
+                f"/local/{account_id}/_system/compile/snapshot_gc/{name}"
+            )
+            if not payload:
+                continue
+            processed += 1
+            yield (
+                account_id,
+                str(payload.get("user_id") or account_id),
+                payload,
+            )
 
     async def cleanup_tombstones(self, limit: int) -> int:
         processed = 0
