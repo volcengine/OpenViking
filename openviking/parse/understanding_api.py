@@ -213,6 +213,7 @@ class UnderstandingAPI(BaseParser):
                     doc_type=doc_type,
                     lark_file=lark_file,
                     parse_options=kwargs,
+                    instruction=instruction,
                 )
 
             if not prepared_response_id:
@@ -349,6 +350,7 @@ class UnderstandingAPI(BaseParser):
 
         is_feishu_url = self._is_feishu_url(source)
         lark_file = await self._resolve_lark_file(kwargs) if is_feishu_url else None
+        instruction = kwargs.pop("instruction", "")
 
         parsed = urlparse(source)
         doc_type = Path(parsed.path).suffix.lower().lstrip(".") or "unknown"
@@ -364,6 +366,7 @@ class UnderstandingAPI(BaseParser):
             doc_type=doc_type,
             lark_file=lark_file,
             parse_options=kwargs,
+            instruction=instruction,
         )
         response_id = response_obj.get("id")
         if not response_id:
@@ -574,6 +577,7 @@ class UnderstandingAPI(BaseParser):
         doc_type: str,
         lark_file: Optional[Dict[str, str]] = None,
         parse_options: Optional[Dict[str, Any]] = None,
+        instruction: str = "",
     ) -> Dict[str, Any]:
         if doc_type in self._video_exts:
             content: Dict[str, Any] = {"type": "input_video", "video_url": url}
@@ -585,8 +589,13 @@ class UnderstandingAPI(BaseParser):
             content = {"type": "input_file", "file_url": url}
         if lark_file:
             content["lark_file"] = dict(lark_file)
+
+        messages: List[Dict[str, Any]] = [content]
+        if isinstance(instruction, str) and instruction.strip():
+            messages.append({"type": "input_text", "text": instruction})
+
         payload: Dict[str, Any] = {
-            "input": [{"role": "user", "content": [content]}],
+            "input": [{"role": "user", "content": messages}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
