@@ -171,18 +171,11 @@ test('Console forwards only explicit terminal copy overrides to CommandConsole',
   try {
     assert.equal(title(), 'OpenViking CLI');
 
-    await host0.render({ labels: { commandTitle: 'Custom CLI' } });
-    assert.equal(title(), 'Custom CLI');
-
     await host0.render({
-      labels: {
-        commandTitle: 'Legacy',
-        commandConsole: { emptyTitle: 'CommandConsole wins' },
-      },
+      labels: { commandConsole: { emptyTitle: 'Custom CLI' } },
     });
-    assert.equal(title(), 'CommandConsole wins');
-
-    await host0.render({ labels: { commandTitle: '' } });
+    assert.equal(title(), 'Custom CLI');
+    await host0.render({ labels: { commandConsole: { emptyTitle: '' } } });
     assert.equal(title(), '');
   } finally {
     await host0.dispose();

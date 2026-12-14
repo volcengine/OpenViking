@@ -45,7 +45,6 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     previewActions,
     onEditingStateChange,
     onPreviewError,
-    treeFooter,
     previewSlots,
     labels,
     requestOptions,
@@ -148,7 +147,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
       browser={browser}
       treeLabels={text.tree}
       getTreeRowAttributes={props.getTreeRowAttributes}
-      footer={treeFooter ?? props.slots?.treeFooter}
+      footer={props.slots?.treeFooter}
       locale={locale}
       dashboardLabels={labels?.dashboard}
       searchPlaceholder={text.searchPlaceholder}

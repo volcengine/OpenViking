@@ -30,24 +30,21 @@ export default function ScopeSwitcherReadonly() {
     <div style={{ minHeight: 240 }}>
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
-          locale={componentLocale}
           kind="fixed"
-          identity={{ key: 'library', ariaLabel: 'Current library' }}
+          identity={{ ariaLabel: 'Current library' }}
           trigger={{
             label: '星河电商研发库',
             icon: <LibraryIcon name="personal" />,
           }}
         />
         <ScopeSelector
-          locale={componentLocale}
           kind="fixed"
-          identity={{ key: 'space', ariaLabel: 'Current data space' }}
+          identity={{ ariaLabel: 'Current data space' }}
           trigger={{ label: 'default', icon: <SpaceIcon /> }}
         />
         <ScopeSelector
-          locale={componentLocale}
           kind="selectable"
-          identity={{ key: 'user', ariaLabel: 'Switch user' }}
+          identity={{ ariaLabel: 'Switch user' }}
           trigger={{ label: user, icon: <UserIcon /> }}
           data={{ selectedId: user, options: users }}
           actions={{ onSelect: (option) => setUser(option.id) }}

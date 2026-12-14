@@ -9,7 +9,6 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { resolveScopeCascadeLabels } from './labels.js';
 import { useState } from 'react';
 import { useLocale } from '../../shared/locale-context.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   ScopeSelector,
   ScopeSwitcher,
@@ -51,7 +50,6 @@ function withDefaultIcons(
 }
 
 type LevelProps = Pick<ScopeCascadeProps, 'labels' | 'retryLabel'> & {
-  locale: Locale;
   index: ScopeCascadeIndex;
   level: ScopeCascadeLevel;
   name: string;
@@ -72,7 +70,6 @@ function ConnectedLevel(props: LevelProps) {
 function LevelView({
   index,
   level,
-  locale,
   state,
   name,
   labels,
@@ -83,10 +80,9 @@ function LevelView({
   const options = withDefaultIcons(state.options, index);
   return (
     <ScopeSelector
-      locale={locale}
       labels={labels}
       kind="selectable"
-      identity={{ key: name, ariaLabel: name }}
+      identity={{ ariaLabel: name }}
       trigger={{
         label: state.selected?.label ?? name,
         icon: state.selected?.icon ?? defaultIcon(index, state.selected),
@@ -157,7 +153,6 @@ function ScopeCascadeContent({
     <ScopeSwitcher {...props} locale={locale}>
       <ConnectedLevel
         index={0}
-        locale={locale}
         level={controller.levels[0]}
         name={levelNames[0]}
         labels={labels}
@@ -165,7 +160,6 @@ function ScopeCascadeContent({
       />
       <ConnectedLevel
         index={1}
-        locale={locale}
         level={controller.levels[1]}
         name={levelNames[1]}
         labels={labels}
@@ -173,7 +167,6 @@ function ScopeCascadeContent({
       />
       <ConnectedLevel
         index={2}
-        locale={locale}
         level={controller.levels[2]}
         name={levelNames[2]}
         labels={labels}

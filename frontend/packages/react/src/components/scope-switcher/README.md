@@ -6,3 +6,18 @@ A scope breadcrumb made of independent selectors: `ScopeSwitcher` lays them out,
 
 - Public entry: `@openviking/react/components/scope-switcher`, styles `@openviking/react/components/scope-switcher/style.css`
 - Docs: [Component docs](../../../../../docs/docs/en/components/scope-switcher.mdx)
+
+## Embedding a scope list
+
+Use `ScopeSelector` for a standalone switcher. For an existing popup or a panel containing multiple lists, import `ScopeOptionList` from `@openviking/react/components/scope-switcher`. The parent owns layout, styling, initial focus and the selected ID. Search results never replace that ID.
+
+```tsx
+import { ScopeOptionList } from '@openviking/react/components/scope-switcher';
+
+<ScopeOptionList
+  aria-label={label}
+  options={options}
+  value={selectedId}
+  onChange={({ id }) => setSelectedId(id)}
+/>
+```

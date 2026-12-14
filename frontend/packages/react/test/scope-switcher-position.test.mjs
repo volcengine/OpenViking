@@ -46,12 +46,11 @@ test('wrapped scope panels stay inside desktop viewport edges and preserve the m
       null,
       h(ScopeSelector, {
         kind: 'fixed',
-        identity: { key: 'library' },
         trigger: { label: 'Research library title' },
       }),
       h(ScopeSelector, {
         kind: 'selectable',
-        identity: { key: 'user', ariaLabel: 'Switch user' },
+        identity: { ariaLabel: 'Switch user' },
         data: {
           selectedId: 'alice',
           options: [{ id: 'alice', label: 'Alice' }],

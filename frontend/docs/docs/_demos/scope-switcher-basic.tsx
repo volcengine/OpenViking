@@ -49,7 +49,6 @@ function StaticSelector({
   source: ScopeSource;
   index: ScopeIndex;
 }) {
-  const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const scope = useScope(source, index);
   const name = ['Library', 'Space', 'User'][index]!;
   const options =
@@ -60,10 +59,9 @@ function StaticSelector({
         : (users[scope.ancestors[1]?.id ?? ''] ?? []);
   return (
     <ScopeSelector
-      locale={componentLocale}
       key={JSON.stringify(scope.ancestors.map((item) => item.id))}
       kind="selectable"
-      identity={{ key: name, ariaLabel: `Switch ${name.toLowerCase()}` }}
+      identity={{ ariaLabel: `Switch ${name.toLowerCase()}` }}
       trigger={{
         label: scope.selected?.label ?? `Select ${name.toLowerCase()}`,
         icon: scope.selected?.icon,

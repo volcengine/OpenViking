@@ -10,7 +10,7 @@ import type { ScopeSelectorProps } from './types.js';
 
 function ScopeSelectorView(props: ScopeSelectorProps) {
   const track = useTrack();
-  const { identity, trigger: triggerContent } = props;
+  const { identity = {}, trigger: triggerContent } = props;
   useI18nRevision();
   const labels = resolveScopeLabels(props.labels);
   const selectable = props.kind === 'selectable' ? props : undefined;

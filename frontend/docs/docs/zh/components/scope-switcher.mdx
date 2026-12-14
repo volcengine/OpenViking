@@ -58,6 +58,14 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 每级返回 12 项，超过 10 项，所以面板里出现搜索框。
 
+### 在已有面板中嵌入列表
+
+已有弹层时，用 `ScopeOptionList` 直接展示列表。宿主控制布局、初始焦点和选中值。点击选项或使用方向键和回车切换，加粗项为当前选择。
+
+```tsx file="../../_demos/scope-option-list.tsx" preview
+
+```
+
 ## API
 
 ### ScopeSwitcher
@@ -70,25 +78,40 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSelector
 
-| 参数     | 说明                                                                                    | 类型                      | 默认值                     |
-| -------- | --------------------------------------------------------------------------------------- | ------------------------- | -------------------------- |
-| kind     | 层级形态：`'fixed'` 只显示当前值，不可点击；`'selectable'` 显示可展开的触发器和下拉面板 | `'fixed' \| 'selectable'` | 必填                       |
-| identity | 层级的标识、无障碍名称和末尾标记                                                        | `ScopeSwitcherIdentity`   | 必填                       |
-| trigger  | 触发器上显示的文本和图标；`fixed` 层级没有 `data`，需要在这里提供 `label`               | `ScopeSwitcherTrigger`    | -                          |
-| data     | 选项和当前选中项，`fixed` 层级不接收                                                    | `ScopeSwitcherData`       | `selectable` 时必填        |
-| state    | 加载、错误、禁用、展开和搜索词等交互状态，仅 `selectable` 接收                          | `ScopeSwitcherState`      | -                          |
-| actions  | 选择、展开、搜索和滚动的回调，仅 `selectable` 接收                                      | `ScopeSwitcherActions`    | -                          |
-| slots    | 替换面板、选项行、空态和错误态的内容，仅 `selectable` 接收                              | `ScopeSwitcherSlots`      | -                          |
-| labels   | 覆盖界面文案                                                                            | `ScopeSwitcherLabels`     | -                          |
-| locale   | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                 | `'zh-CN' \| 'en-US'`      | 继承上级，缺省跟随 i18next |
+| 参数     | 说明                                                                                    | 类型                      | 默认值              |
+| -------- | --------------------------------------------------------------------------------------- | ------------------------- | ------------------- |
+| kind     | 层级形态：`'fixed'` 只显示当前值，不可点击；`'selectable'` 显示可展开的触发器和下拉面板 | `'fixed' \| 'selectable'` | 必填                |
+| identity | 无障碍名称和尾部标记                                                                    | `ScopeSwitcherIdentity`   | -                   |
+| trigger  | 触发器上显示的文本和图标；`fixed` 层级没有 `data`，需要在这里提供 `label`               | `ScopeSwitcherTrigger`    | -                   |
+| data     | 选项和当前选中项，`fixed` 层级不接收                                                    | `ScopeSwitcherData`       | `selectable` 时必填 |
+| state    | 加载、错误、禁用、展开和搜索词等交互状态，仅 `selectable` 接收                          | `ScopeSwitcherState`      | -                   |
+| actions  | 选择、展开、搜索和滚动的回调，仅 `selectable` 接收                                      | `ScopeSwitcherActions`    | -                   |
+| slots    | 替换面板、选项行、空态和错误态的内容，仅 `selectable` 接收                              | `ScopeSwitcherSlots`      | -                   |
+| labels   | 覆盖界面文案                                                                            | `ScopeSwitcherLabels`     | -                   |
 
 `ScopeSelectorProps` 是 `ScopeSelectorFixedProps` 与 `ScopeSelectorSelectableProps` 的联合类型，两者共有的属性定义在 `ScopeSelectorBaseProps` 中。
+
+### ScopeOptionList
+
+类型参数 `T` 继承 `ScopeSwitcherOption`。
+
+| 参数            | 说明                                   | 类型                                       | 默认值 |
+| --------------- | -------------------------------------- | ------------------------------------------ | ------ |
+| options         | 当前展示的选项，ID 在列表内唯一        | `readonly T[]`                             | 必填   |
+| value           | 宿主持有的选中 ID，过滤时保持不变      | `string`                                   | 必填   |
+| aria-label      | 列表的无障碍名称                       | `string`                                   | -      |
+| busy            | 暂时禁止选择                           | `boolean`                                  | false  |
+| keyword         | 高亮命中的标签片段，过滤由宿主负责     | `string`                                   | -      |
+| className       | 列表样式类                             | `string`                                   | -      |
+| optionClassName | 选项样式类                             | `string`                                   | -      |
+| onChange        | 选择时返回完整选项                     | `(item: T) => void`                        | -      |
+| onScroll        | 列表滚动事件，按需触发分页             | `UIEventHandler<HTMLDivElement>`           | -      |
+| renderOption    | 渲染选项内容，第二个参数为已高亮的标签 | `(item: T, label: ReactNode) => ReactNode` | -      |
 
 ### ScopeSwitcherIdentity
 
 | 参数      | 说明                                                                                              | 类型        | 默认值 |
 | --------- | ------------------------------------------------------------------------------------------------- | ----------- | ------ |
-| key       | 层级的稳定标识，例如 `'library'`、`'space'`、`'user'`，供宿主区分层级，组件不读取它               | `string`    | 必填   |
 | ariaLabel | 触发器和面板的无障碍名称，例如「切换库」；不传时触发器没有 `aria-label`，面板以触发器上的文本命名 | `string`    | -      |
 | tag       | 触发器末尾的标记，例如套餐名                                                                      | `ReactNode` | -      |
 

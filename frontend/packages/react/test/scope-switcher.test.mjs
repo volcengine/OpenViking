@@ -7,7 +7,6 @@ import {
   ScopeSelector,
 } from '@openviking/react/components/scope-switcher';
 
-const identity = { key: 'library' };
 const trigger = { label: 'Current library' };
 const data = {
   selectedId: 'one',
@@ -25,7 +24,6 @@ const render = ({ data: d, state: st, actions, slots } = {}) =>
       null,
       createElement(ScopeSelector, {
         kind: 'selectable',
-        identity,
         trigger,
         data: { ...data, ...d },
         state: { ...state, ...st },
@@ -145,7 +143,6 @@ test('busy disables all options; disabled and fixed levels have no panel', () =>
       null,
       createElement(ScopeSelector, {
         kind: 'fixed',
-        identity: { key: 'library' },
         trigger: { label: 'Fixed library' },
       }),
     ),

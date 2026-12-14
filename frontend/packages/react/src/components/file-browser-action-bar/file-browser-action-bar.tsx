@@ -17,11 +17,6 @@ import { resolveFileBrowserActionBarLabels } from './labels.js';
 import { AgentConnect } from '../agent-connect/index.js';
 import type { FileBrowserActionBarProps } from './types.js';
 
-export type {
-  FileBrowserActionBarLabels,
-  FileBrowserActionBarProps,
-} from './types.js';
-
 /**
  * 文件浏览操作栏：连接 Agent 与导入资源。
  *

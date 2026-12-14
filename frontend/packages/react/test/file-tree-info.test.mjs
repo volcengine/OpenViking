@@ -119,3 +119,32 @@ test('omits trigger copy for keys that have none', () => {
   assert.equal(typeof copy.description, 'string');
   assert.equal(copy.triggerBehavior, undefined);
 });
+
+test('directory help reads the current language and late overrides', async () => {
+  const { getI18n, initI18n } = await import('@openviking/react/i18n');
+  const key = 'file_tree_info_trigger_behavior_memories';
+  const read = () => resolveInfoCopy('memories', undefined).triggerBehavior;
+  await initI18n('zh');
+  const zh = read();
+  await initI18n('en');
+  const en = read();
+  assert.notEqual(en, zh);
+  try {
+    getI18n().addResourceBundle(
+      'en',
+      'openviking-ui',
+      { [key]: 'live help' },
+      true,
+      true,
+    );
+    assert.equal(read(), 'live help');
+  } finally {
+    getI18n().addResourceBundle(
+      'en',
+      'openviking-ui',
+      { [key]: en },
+      true,
+      true,
+    );
+  }
+});

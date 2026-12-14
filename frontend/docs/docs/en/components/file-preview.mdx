@@ -19,15 +19,6 @@ import '@openviking/react/components/file-preview/style.css';
 
 `style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
 
-Use `FilePreviewLoading` with the same stylesheet to display the file preview’s loading state in a host content area. Give its container the available height so the indicator and label are centered.
-
-```tsx
-import { FilePreviewLoading } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-
-<FilePreviewLoading label="Loading content…" />;
-```
-
 ## Examples
 
 ### Basic usage

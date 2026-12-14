@@ -19,15 +19,6 @@ import '@openviking/react/components/file-preview/style.css';
 
 `style.css` 已包含 FileViewer 的样式，不需要另外引入。正文的颜色取自 Arco 的主题变量，需要在应用入口再加载一份颜色主题，见下方的「主题变量」。
 
-宿主可使用 `FilePreviewLoading` 和同一份样式表显示文件预览的加载状态。为容器设置可用高度后，加载图标和文案会居中显示。
-
-```tsx
-import { FilePreviewLoading } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-
-<FilePreviewLoading label="正在加载内容…" />;
-```
-
 ## 代码演示
 
 ### 基础用法

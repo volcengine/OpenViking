@@ -22,7 +22,7 @@ export type {
 } from './preview-types.js';
 import type { Locale } from '../../shared/locale.js';
 import type { AgentConnectProps } from '../../components/agent-connect/index.js';
-import type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/index.js';
+import type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { FilePreviewLabels } from '../../components/file-preview/index.js';
@@ -144,8 +144,6 @@ export interface FileBrowserLabels {
   searchFilterUnsupported?: string;
   /** 检索结果数量，参数为条数。Result count; receives the number. */
   searchResultCount?: (count: number) => string;
-  /** @deprecated 模式说明随 searchModeHints 更新。Mode descriptions now follow searchModeHints. */
-  searchVia?: string;
   /** 搜索结果上方的向量检索标签。Vector retrieval label above results. */
   searchVectorMode?: string;
   /** 切换检索方式的入口。Entry that switches the retrieval mode. */
@@ -313,8 +311,6 @@ export interface FileBrowserProps extends Omit<
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   /** Supplies native tree row attributes and refs for host integrations. */
   getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
-  /** 目录树滚动区下方的内容。Content below the scrollable directory tree. */
-  treeFooter?: ReactNode;
   /**
    * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
    * Called when the user requests to open or close the built-in connection drawer.

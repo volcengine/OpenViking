@@ -45,7 +45,6 @@ const cases = [
     ScopeSelector,
     {
       kind: 'selectable',
-      identity: { key: 'test' },
       data: { selectedId: '', options: [] },
       state: { visible: true, error: true },
     },

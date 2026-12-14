@@ -3,9 +3,11 @@ import type { KeyboardEvent } from 'react';
 export function moveScopeFocus(event: KeyboardEvent<HTMLDivElement>) {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
   const target = event.target as HTMLElement;
-  const isSearch = target.matches('input.ov-scope-switcher__search');
+  const isSearch = target.matches('input[type="search"]');
   if (
     event.defaultPrevented ||
+    event.nativeEvent.isComposing ||
+    !event.currentTarget.contains(target) ||
     (!target.matches('[role="option"]') && !isSearch) ||
     (isSearch && !event.key.startsWith('Arrow'))
   )

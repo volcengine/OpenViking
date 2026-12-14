@@ -251,15 +251,14 @@ import '@openviking/react/components/file-tree/style.css';
 
 ### 其他导出
 
-| 名称                      | 说明                                                                                               | 类型                                                                                                        |
-| ------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `resolveFileTreeInfoKey`  | 按 URI 的路径结构返回目录说明键，没有匹配时返回 `null`                                             | `(uri: string) => FileTreeInfoKey \| null`                                                                  |
-| `showsInlineDescription`  | 该键的说明是否显示在名称后，长期记忆下的九个键（`profile` 到 `experiences`）和 `null` 返回 `false` | `(key: FileTreeInfoKey \| null) => boolean`                                                                 |
-| `resolveInfoCopy`         | 返回该键的说明和触发行为：先取传入的 `labels`，没有时取内置英文文案，空字符串返回 `undefined`      | `(key: FileTreeInfoKey, labels?: FileTreeInfoLabels) => { description?: string; triggerBehavior?: string }` |
-| `splitVikingUri`          | 把 URI 拆成小写的路径段，忽略 `viking://` 前缀、查询串和末尾斜杠                                   | `(uri: string) => string[]`                                                                                 |
-| `DEFAULT_INFO_LABELS`     | 内置的英文目录说明文案                                                                             | `FileTreeInfoLabels`                                                                                        |
-| `FILE_TREE_ROW_ATTRIBUTE` | 行元素上保存行 `id` 的属性名                                                                       | `'data-file-tree-row-id'`                                                                                   |
-| `FileTreeSpinner`         | 与内置转圈相同的 CSS 圆环，接收 `span` 的 HTML 属性                                                | `(props: HTMLAttributes<HTMLSpanElement>) => JSX.Element`                                                   |
+| 名称                      | 说明                                                                                                  | 类型                                                                                                        |
+| ------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `resolveFileTreeInfoKey`  | 按 URI 的路径结构返回目录说明键，没有匹配时返回 `null`                                                | `(uri: string) => FileTreeInfoKey \| null`                                                                  |
+| `showsInlineDescription`  | 该键的说明是否显示在名称后，长期记忆下的九个键（`profile` 到 `experiences`）和 `null` 返回 `false`    | `(key: FileTreeInfoKey \| null) => boolean`                                                                 |
+| `resolveInfoCopy`         | 返回该键的说明和触发行为：先取传入的 `labels`，没有时读取当前语言的内置文案，空字符串返回 `undefined` | `(key: FileTreeInfoKey, labels?: FileTreeInfoLabels) => { description?: string; triggerBehavior?: string }` |
+| `splitVikingUri`          | 把 URI 拆成小写的路径段，忽略 `viking://` 前缀、查询串和末尾斜杠                                      | `(uri: string) => string[]`                                                                                 |
+| `FILE_TREE_ROW_ATTRIBUTE` | 行元素上保存行 `id` 的属性名                                                                          | `'data-file-tree-row-id'`                                                                                   |
+| `FileTreeSpinner`         | 与内置转圈相同的 CSS 圆环，接收 `span` 的 HTML 属性                                                   | `(props: HTMLAttributes<HTMLSpanElement>) => JSX.Element`                                                   |
 
 ## 注意
 

@@ -101,12 +101,6 @@ export interface ConsoleLabels {
   clear?: string;
   history?: string;
   emptyHistory?: string;
-  /** 终端空态标题，转交 CommandConsole 的 `emptyTitle`。Terminal empty-state heading, mapped to CommandConsole `emptyTitle`. */
-  commandTitle?: string;
-  /** 终端空态说明，转交 CommandConsole 的 `emptyDescription`。Terminal empty-state description, mapped to CommandConsole `emptyDescription`. */
-  commandDescription?: string;
-  /** 快捷命令引导文案，转交 CommandConsole 的 `quickStart`。Quick-command label, mapped to CommandConsole `quickStart`. */
-  quickStart?: string;
   mode?: string;
   commandConsole?: CommandConsoleLabels;
   vikingBot?: VikingBotLabels;

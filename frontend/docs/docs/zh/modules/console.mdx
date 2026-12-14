@@ -378,22 +378,19 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 ### ConsoleLabels
 
-| 参数                  | 说明                                                                               | 类型                   | 默认值                    |
-| --------------------- | ---------------------------------------------------------------------------------- | ---------------------- | ------------------------- |
-| conversation          | 对话模式按钮的文案                                                                 | `string`               | `'VikingBot'`             |
-| command               | 命令模式按钮的文案                                                                 | `string`               | `'终端'`                  |
-| mode                  | 模式切换区域的无障碍名称                                                           | `string`               | `'面板模式'`              |
-| description           | 对话模式欢迎区的说明，也是 `vikingBot.welcomeDescription` 的默认值                 | `string`               | 内置说明                  |
-| activationTitle       | 启用页介绍标题，空字符串隐藏                                                       | `string`               | 内置本地化标题            |
-| activationDescription | 启用页介绍描述，空字符串隐藏                                                       | `string`               | 内置本地化描述            |
-| clear                 | 命令模式下「新建会话」按钮的文案                                                   | `string`               | `'新建会话'`              |
-| history               | 命令模式下「命令历史」按钮的文案                                                   | `string`               | `'命令历史'`              |
-| emptyHistory          | 命令历史为空时的提示                                                               | `string`               | `'暂无命令历史'`          |
-| commandTitle          | 命令模式空态的标题，等同于 `commandConsole.emptyTitle`                             | `string`               | CommandConsole 的默认文案 |
-| commandDescription    | 命令模式空态的说明，等同于 `commandConsole.emptyDescription`                       | `string`               | CommandConsole 的默认文案 |
-| quickStart            | 快捷入口上方的引导文案，等同于 `commandConsole.quickStart`                         | `string`               | CommandConsole 的默认文案 |
-| commandConsole        | CommandConsole 的文案，优先于 `commandTitle`、`commandDescription` 和 `quickStart` | `CommandConsoleLabels` | -                         |
-| vikingBot             | VikingBot 的文案，优先于 `description`，会被 `conversation.labels` 覆盖            | `VikingBotLabels`      | -                         |
+| 参数                  | 说明                                                                    | 类型                   | 默认值           |
+| --------------------- | ----------------------------------------------------------------------- | ---------------------- | ---------------- |
+| conversation          | 对话模式按钮的文案                                                      | `string`               | `'VikingBot'`    |
+| command               | 命令模式按钮的文案                                                      | `string`               | `'终端'`         |
+| mode                  | 模式切换区域的无障碍名称                                                | `string`               | `'面板模式'`     |
+| description           | 对话模式欢迎区的说明，也是 `vikingBot.welcomeDescription` 的默认值      | `string`               | 内置说明         |
+| activationTitle       | 启用页介绍标题，空字符串隐藏                                            | `string`               | 内置本地化标题   |
+| activationDescription | 启用页介绍描述，空字符串隐藏                                            | `string`               | 内置本地化描述   |
+| clear                 | 命令模式下「新建会话」按钮的文案                                        | `string`               | `'新建会话'`     |
+| history               | 命令模式下「命令历史」按钮的文案                                        | `string`               | `'命令历史'`     |
+| emptyHistory          | 命令历史为空时的提示                                                    | `string`               | `'暂无命令历史'` |
+| commandConsole        | 终端空态标题、说明及快捷入口文案                                        | `CommandConsoleLabels` | -                |
+| vikingBot             | VikingBot 的文案，优先于 `description`，会被 `conversation.labels` 覆盖 | `VikingBotLabels`      | -                |
 
 ## 命令
 

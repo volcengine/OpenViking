@@ -376,22 +376,19 @@ Provide both methods when supplying a custom `files` adapter.
 
 ### ConsoleLabels
 
-| Property              | Description                                                                                          | Type                   | Default                        |
-| --------------------- | ---------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------ |
-| conversation          | Label of the conversation mode button                                                                | `string`               | `'VikingBot'`                  |
-| command               | Label of the command mode button                                                                     | `string`               | `'Terminal'`                   |
-| mode                  | Accessible name of the mode switch                                                                   | `string`               | `'Panel mode'`                 |
-| description           | Description in the conversation welcome area; also the default of `vikingBot.welcomeDescription`     | `string`               | Built-in description           |
-| activationTitle       | Activation introduction title; an empty string hides it                                              | `string`               | Built-in localized title       |
-| activationDescription | Activation introduction description; an empty string hides it                                        | `string`               | Built-in localized description |
-| clear                 | Label of the New session button in command mode                                                      | `string`               | `'New session'`                |
-| history               | Label of the Command history button in command mode                                                  | `string`               | `'Command history'`            |
-| emptyHistory          | Text shown when the command history is empty                                                         | `string`               | `'No command history yet'`     |
-| commandTitle          | Heading of the command-mode empty state, same as `commandConsole.emptyTitle`                         | `string`               | CommandConsole default         |
-| commandDescription    | Description of the command-mode empty state, same as `commandConsole.emptyDescription`               | `string`               | CommandConsole default         |
-| quickStart            | Label above the quick commands, same as `commandConsole.quickStart`                                  | `string`               | CommandConsole default         |
-| commandConsole        | Text for CommandConsole; takes precedence over `commandTitle`, `commandDescription` and `quickStart` | `CommandConsoleLabels` | -                              |
-| vikingBot             | Text for VikingBot; takes precedence over `description` and is overridden by `conversation.labels`   | `VikingBotLabels`      | -                              |
+| Property              | Description                                                                                        | Type                   | Default                        |
+| --------------------- | -------------------------------------------------------------------------------------------------- | ---------------------- | ------------------------------ |
+| conversation          | Label of the conversation mode button                                                              | `string`               | `'VikingBot'`                  |
+| command               | Label of the command mode button                                                                   | `string`               | `'Terminal'`                   |
+| mode                  | Accessible name of the mode switch                                                                 | `string`               | `'Panel mode'`                 |
+| description           | Description in the conversation welcome area; also the default of `vikingBot.welcomeDescription`   | `string`               | Built-in description           |
+| activationTitle       | Activation introduction title; an empty string hides it                                            | `string`               | Built-in localized title       |
+| activationDescription | Activation introduction description; an empty string hides it                                      | `string`               | Built-in localized description |
+| clear                 | Label of the New session button in command mode                                                    | `string`               | `'New session'`                |
+| history               | Label of the Command history button in command mode                                                | `string`               | `'Command history'`            |
+| emptyHistory          | Text shown when the command history is empty                                                       | `string`               | `'No command history yet'`     |
+| commandConsole        | Terminal empty state and quick command labels                                                      | `CommandConsoleLabels` | -                              |
+| vikingBot             | Text for VikingBot; takes precedence over `description` and is overridden by `conversation.labels` | `VikingBotLabels`      | -                              |
 
 ## Commands
 

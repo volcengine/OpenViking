@@ -24,10 +24,7 @@ export {
   resolveFileTreeInfoKey,
   showsInlineDescription,
 } from './file-tree-info.js';
-export {
-  DEFAULT_INFO_LABELS,
-  resolveInfoCopy,
-} from './file-tree-info-labels.js';
+export { resolveInfoCopy } from './file-tree-info-labels.js';
 export { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 export type {
   FileTreeChildRow,

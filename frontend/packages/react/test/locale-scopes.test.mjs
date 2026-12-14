@@ -109,12 +109,10 @@ test('VikingBot custom children follow the shared language', async () => {
 
 test('ScopeSwitcher and its selectors use the shared language for errors and markup', async () => {
   await initI18n('en');
-  const selector = (key, locale) =>
+  const selector = (key) =>
     h(ScopeSelector, {
       key,
-      locale,
       kind: 'selectable',
-      identity: { key },
       data: { selectedId: '', options: [] },
       state: { visible: true, error: true },
     });
@@ -122,12 +120,7 @@ test('ScopeSwitcher and its selectors use the shared language for errors and mar
     h(
       OpenVikingProvider,
       { locale: 'en-US' },
-      h(
-        ScopeSwitcher,
-        { locale: 'zh-CN' },
-        selector('a'),
-        selector('b', 'en-US'),
-      ),
+      h(ScopeSwitcher, { locale: 'zh-CN' }, selector('a'), selector('b')),
     ),
   );
   assert.equal(html.match(/Unable to load options/g)?.length, 2);

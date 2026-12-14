@@ -12,8 +12,8 @@ import { useMemo, type ReactNode, type Ref } from 'react';
 import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
-import { FileBrowserActionBar } from '../../components/file-browser-action-bar/index.js';
-import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/index.js';
+import { FileBrowserActionBar } from '../../components/file-browser-action-bar/file-browser-action-bar.js';
+import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/types.js';
 import { FileTree } from '../../components/file-tree/index.js';
 import type {
   FileTreeEntryRow,

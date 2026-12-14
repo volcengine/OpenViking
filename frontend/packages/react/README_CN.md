@@ -110,3 +110,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 ## 许可证
 
 `@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](../../../LICENSE)）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。
+
+## 在已有面板中嵌入作用域列表
+
+独立选择使用 `ScopeSelector`。已有弹层或同一面板内有多组列表时，从 `@openviking/react/components/scope-switcher` 引入 `ScopeOptionList`。宿主负责布局、样式、初始焦点与当前选中 ID。搜索过滤不会改写当前值。

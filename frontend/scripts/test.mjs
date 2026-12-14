@@ -70,7 +70,7 @@ try {
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
-                './src/components/file-browser-action-bar/index.ts',
+                './src/components/file-browser-action-bar/file-browser-action-bar.tsx',
               'file-browser': './src/modules/file-browser/use-file-browser.ts',
               console: './src/modules/console/use-console.ts',
               'task-context': './src/shared/task-tracking/context.tsx',

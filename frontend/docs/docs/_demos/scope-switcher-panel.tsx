@@ -83,9 +83,8 @@ export default function ScopeSwitcherPanel() {
     <div style={{ minHeight: 380 }}>
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
-          locale={componentLocale}
           kind="selectable"
-          identity={{ key: 'library', ariaLabel: 'Switch library' }}
+          identity={{ ariaLabel: 'Switch library' }}
           data={{
             selectedId: library,
             options: libraries.filter(matches),
@@ -134,9 +133,8 @@ export default function ScopeSwitcherPanel() {
           }}
         />
         <ScopeSelector
-          locale={componentLocale}
           kind="selectable"
-          identity={{ key: 'space', ariaLabel: 'Switch data space' }}
+          identity={{ ariaLabel: 'Switch data space' }}
           data={{ selectedId: space, options: spaces }}
           actions={{ onSelect: (option) => setSpace(option.id) }}
           slots={{
@@ -158,9 +156,8 @@ export default function ScopeSwitcherPanel() {
           }}
         />
         <ScopeSelector
-          locale={componentLocale}
           kind="selectable"
-          identity={{ key: 'user', ariaLabel: 'Switch user' }}
+          identity={{ ariaLabel: 'Switch user' }}
           data={{ selectedId: user, options: users }}
           actions={{ onSelect: (option) => setUser(option.id) }}
           slots={{

@@ -46,17 +46,12 @@ export interface ScopeSwitcherOption {
 }
 
 /**
- * 层级的身份：稳定标识、无障碍名与末尾标记。这些值基本不随请求变化。
+ * 层级的身份：无障碍名与末尾标记。这些值基本不随请求变化。
  *
- * A level's identity: its stable key, accessible name and trailing marker. These
+ * A level's identity: its accessible name and trailing marker. These
  * values rarely change with a request.
  */
 export interface ScopeSwitcherIdentity {
-  /**
-   * 稳定标识，例如 `library`、`account` 或 `user`。
-   * Stable key, for example `library`, `account` or `user`.
-   */
-  key: string;
   /**
    * 触发器的无障碍名称，例如「切换库」。不传时不写 `aria-label`。
    * Accessible name of the trigger, for example "Switch library". No
@@ -416,12 +411,10 @@ export interface ScopeSwitcherProps extends HTMLAttributes<HTMLDivElement> {
  */
 export interface ScopeSelectorBaseProps {
   /**
-   * 层级身份：稳定标识、无障碍名与末尾标记。
-   * Level identity: stable key, accessible name and trailing marker.
+   * 层级身份：无障碍名与末尾标记。
+   * Level identity: accessible name and trailing marker.
    */
-  identity: ScopeSwitcherIdentity;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
+  identity?: ScopeSwitcherIdentity;
   /**
    * 触发器展示的当前值文本与图标。不传时从 `data.options` 里按 `data.selectedId`
    * 取对应项；固定层级没有 `data`，因此固定层级需要在这里给出 `label`。

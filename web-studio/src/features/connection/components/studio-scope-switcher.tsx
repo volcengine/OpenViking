@@ -341,7 +341,7 @@ export function StudioScopeSwitcher({
       >
         <ScopeSelector
           kind="selectable"
-          identity={{ key: 'service', ariaLabel: t('connections.switch') }}
+          identity={{ ariaLabel: t('connections.switch') }}
           trigger={{
             label: activeService?.name || host(connection.baseUrl),
             icon:
@@ -412,10 +412,7 @@ export function StudioScopeSwitcher({
             {managementMode && !canListAccounts ? (
               <ScopeSelector
                 kind="fixed"
-                identity={{
-                  key: 'account',
-                  ariaLabel: t('scope.managementAccount'),
-                }}
+                identity={{ ariaLabel: t('scope.managementAccount') }}
                 trigger={{
                   label: connection.accountId || t('unset'),
                   icon: <Building2Icon className="size-3.5" />,
@@ -424,10 +421,7 @@ export function StudioScopeSwitcher({
             ) : (
               <ScopeSelector
                 kind="selectable"
-                identity={{
-                  key: 'account',
-                  ariaLabel: t('scope.switchAccount'),
-                }}
+                identity={{ ariaLabel: t('scope.switchAccount') }}
                 trigger={{
                   label: connection.accountId || t('unset'),
                   icon: <Building2Icon className="size-3.5" />,
@@ -546,7 +540,7 @@ export function StudioScopeSwitcher({
               <>
                 <ScopeSelector
                   kind="selectable"
-                  identity={{ key: 'user', ariaLabel: t('scope.switchUser') }}
+                  identity={{ ariaLabel: t('scope.switchUser') }}
                   trigger={{
                     label:
                       hasUser && connection.userId

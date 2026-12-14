@@ -1,8 +1,9 @@
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { Input } from '@arco-design/web-react';
 
 import { useCallback } from 'react';
-import { Highlight } from './highlight.js';
+import { ScopeOptionList } from './scope-option-list.js';
 import { moveScopeFocus } from './scope-keyboard.js';
 import CheckIcon from '../../../../icons/svg/scope-switcher/check.svg?react';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
@@ -99,18 +100,21 @@ export function ScopePanel({
     );
   } else {
     list = (
-      <div
+      <ScopeOptionList
         key={keyword}
         className="ov-scope-switcher__list"
-        role="listbox"
+        optionClassName="ov-scope-switcher__option"
         aria-label={label}
-        aria-busy={state?.busy}
+        options={options}
+        value={data.selectedId}
+        busy={state?.busy}
+        keyword={keyword}
+        onChange={onSelect}
         onScroll={(event) => {
           const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
           actions?.onScroll?.({ scrollTop, scrollHeight, clientHeight });
         }}
-      >
-        {options.map((option) => {
+        renderOption={(option, text) => {
           const selected = option.id === data.selectedId;
           const content = (
             <>
@@ -119,12 +123,16 @@ export function ScopePanel({
                   {option.icon}
                 </span>
               )}
-              <span className="ov-scope-switcher__option-text">
-                <span>
-                  <Highlight text={option.label} keyword={keyword} />
+              <Tooltip
+                content={[option.label, option.description]
+                  .filter(Boolean)
+                  .join(' · ')}
+              >
+                <span className="ov-scope-switcher__option-text">
+                  <span>{text}</span>
+                  {option.description && <small>{option.description}</small>}
                 </span>
-                {option.description && <small>{option.description}</small>}
-              </span>
+              </Tooltip>
               {selected && (
                 <span className="ov-scope-switcher__check" aria-hidden="true">
                   <CheckIcon />
@@ -132,47 +140,11 @@ export function ScopePanel({
               )}
             </>
           );
-          return (
-            <div
-              key={option.id}
-              tabIndex={option.disabled || state?.busy ? -1 : 0}
-              role="option"
-              aria-selected={selected}
-              className="ov-scope-switcher__option"
-              title={option.label}
-              aria-disabled={option.disabled || state?.busy || undefined}
-              onClick={(event) => {
-                const target = event.target as HTMLElement;
-                if (
-                  option.disabled ||
-                  state?.busy ||
-                  target.closest(
-                    'button, a, input, select, textarea, [role="button"]',
-                  )
-                )
-                  return;
-                onSelect(option);
-              }}
-              onKeyDown={(event) => {
-                if (
-                  event.target !== event.currentTarget ||
-                  option.disabled ||
-                  state?.busy
-                )
-                  return;
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault();
-                  onSelect(option);
-                }
-              }}
-            >
-              {slots?.renderOption
-                ? slots?.renderOption(content, option)
-                : content}
-            </div>
-          );
-        })}
-      </div>
+          return slots?.renderOption
+            ? slots.renderOption(content, option)
+            : content;
+        }}
+      />
     );
   }
   return (
@@ -181,7 +153,10 @@ export function ScopePanel({
       tabIndex={-1}
       ref={focusPanel}
       className="ov-scope-switcher__panel-inner"
-      onKeyDownCapture={moveScopeFocus}
+      onKeyDownCapture={(event) => {
+        if ((event.target as Element).matches('input[type="search"]'))
+          moveScopeFocus(event);
+      }}
     >
       {slots?.renderPanel ? (
         slots?.renderPanel({ search, list })
