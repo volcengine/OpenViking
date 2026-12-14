@@ -185,7 +185,7 @@ export class PersonalAgentDaemon {
     try {
       this.store = new Store(this.config.databasePath, this.logger.child({ component: 'store' }));
       const ovClient = this.ovClient ?? new OVSessionClient(this.config.openVikingConfigPath);
-      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger);
+      this.ovContext = new OVSessionContext(this.store, ovClient, this.logger, { dataDir: this.config.dataDir });
       this.recordSystemActivity('system.starting', {
         summary: `本机 Personal Agent 正在启动（${this.connectorIds.join('、')}）`,
         status: 'STARTING',

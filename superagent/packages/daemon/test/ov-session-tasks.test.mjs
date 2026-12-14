@@ -10,6 +10,10 @@ import { Store } from '../src/store.mjs';
 import { OVSessionClient, OVSessionContext } from '../src/ov-session-context.mjs';
 
 const logger = { debug() {}, info() {}, warn() {}, error() {} };
+// Writes the epoch's journal to OV as the idle checkpoint does, without its commit.
+const syncNow = (service, epoch) => service.run(async () => {
+  await service.sync(await service.session(epoch), epoch, service.store.cognitionJournalHead(epoch));
+});
 const ok = (result, status = 200) => Response.json({ status: 'ok', result }, { status });
 
 // Both protocols use the same HTTP client and durable store. Accepted jobs are
@@ -142,7 +146,7 @@ for (const operation of ['create', 'append', 'commit']) {
     if (operation !== 'commit') assert.equal(before.synced_seq, 0);
     // Another checkpoint must not infer success from a pre-generated URI or
     // from absence of a queued append's source ID in the live message file.
-    await assert.rejects(current.service.prepare(epoch), /RESULT_UNKNOWN/);
+    await assert.rejects(syncNow(current.service, epoch), /RESULT_UNKNOWN/);
     assert.equal(f.posts.filter((p) => p.operation === operation).length, 1);
     current.close();
     f.remote.held.delete(operation);
@@ -158,7 +162,7 @@ for (const operation of ['create', 'append', 'commit']) {
 test('background failure is reported safely and never advances the append cursor', async (t) => {
   const f = fixture(t); f.remote.fail = 'append';
   const { store, service } = f.connect(); f.append(store);
-  await assert.rejects(service.prepare(store.getCognitionState().epoch), (error) => {
+  await assert.rejects(syncNow(service, store.getCognitionState().epoch), (error) => {
     assert.equal(error.code, 'WRITE_REJECTED');
     assert.doesNotMatch(error.message, /private|secret/);
     return true;
@@ -166,7 +170,7 @@ test('background failure is reported safely and never advances the append cursor
   assert.equal(f.state(store).synced_seq, 0);
   assert.equal(f.state(store).pending_task, null);
   f.remote.fail = null;
-  await service.prepare(store.getCognitionState().epoch);
+  await syncNow(service, store.getCognitionState().epoch);
   assert.equal([...f.sessions.values()][0].messages.length, 1);
 });
 
@@ -176,9 +180,9 @@ test('missing or malformed Task stays unresolved; neither cursor nor POST is ret
     const { store, service } = f.connect();
     await service.session(store.getCognitionState().epoch);
     f.remote.malformed = malformed; f.append(store);
-    await assert.rejects(service.prepare(store.getCognitionState().epoch), /RESULT_UNKNOWN|PROTOCOL_ERROR/);
+    await assert.rejects(syncNow(service, store.getCognitionState().epoch), /RESULT_UNKNOWN|PROTOCOL_ERROR/);
     f.jobs.clear();
-    await assert.rejects(service.prepare(store.getCognitionState().epoch), /TASK_NOT_FOUND|PROTOCOL_ERROR/);
+    await assert.rejects(syncNow(service, store.getCognitionState().epoch), /TASK_NOT_FOUND|PROTOCOL_ERROR/);
     assert.equal(f.posts.filter((p) => p.operation === 'append').length, 1);
     assert.equal(f.state(store).synced_seq, 0);
     assert.ok(f.state(store).pending_task);
@@ -215,7 +219,7 @@ test('a legacy fixed session without URI is adopted only after remote identity v
 test('retired epoch finalization waits for its original Task and advances once after restart', async (t) => {
   const f = fixture(t); let current = f.connect();
   const { epoch } = current.store.getCognitionState(); f.append(current.store);
-  await current.service.prepare(epoch);
+  await syncNow(current.service, epoch);
   f.remote.held.add('commit');
   current.store.bumpCognitionEpoch('codex', 'owner');
   await current.service.checkpoint(current.store.getCognitionState().epoch);
@@ -233,7 +237,7 @@ test('retired epoch finalization waits for its original Task and advances once a
 test('archived Core result completes finalization without waiting for memory extraction', async (t) => {
   const f = fixture(t); const { store, service } = f.connect();
   const { epoch } = store.getCognitionState(); f.append(store);
-  await service.prepare(epoch);
+  await syncNow(service, epoch);
   f.remote.archived = true; f.remote.held.add('commit');
   store.bumpCognitionEpoch('codex', 'owner');
   await service.checkpoint(store.getCognitionState().epoch);
@@ -244,10 +248,10 @@ test('archived Core result completes finalization without waiting for memory ext
 test('changing identity never resumes another identity\'s accepted Task', async (t) => {
   const f = fixture(t); f.remote.held.add('append'); let current = f.connect();
   const { epoch } = current.store.getCognitionState(); f.append(current.store);
-  await assert.rejects(current.service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(current.service, epoch), /RESULT_UNKNOWN/);
   const old = JSON.parse(f.state(current.store).pending_task).acceptance.task_id;
   current.close(); f.remote.held.delete('append'); current = f.connect('other');
-  await current.service.prepare(epoch);
+  await syncNow(current.service, epoch);
   assert.equal(f.polls.filter((p) => p.namespace === 'other' && p.id === old).length, 0);
   assert.equal(f.state(current.store).identity, 'other');
   assert.equal(f.state(current.store).pending_task, null);
@@ -275,8 +279,8 @@ test('HTTP 202 without acceptance fields is never a successful append', async (t
     return fetch(url, init);
   };
   f.append(store);
-  await assert.rejects(service.prepare(epoch), /PROTOCOL_ERROR/);
-  await assert.rejects(service.prepare(epoch), /PROTOCOL_ERROR/);
+  await assert.rejects(syncNow(service, epoch), /PROTOCOL_ERROR/);
+  await assert.rejects(syncNow(service, epoch), /PROTOCOL_ERROR/);
   assert.equal(writes, 1);
   assert.equal(f.state(store).synced_seq, 0);
 });
@@ -284,7 +288,7 @@ test('HTTP 202 without acceptance fields is never a successful append', async (t
 test('a failed finalization Task cannot mark an epoch archived', async (t) => {
   const f = fixture(t); const { store, service } = f.connect();
   const { epoch } = store.getCognitionState(); f.append(store);
-  await service.prepare(epoch); f.remote.fail = 'commit';
+  await syncNow(service, epoch); f.remote.fail = 'commit';
   store.bumpCognitionEpoch('codex', 'owner');
   await service.checkpoint(store.getCognitionState().epoch);
   assert.equal(f.state(store, epoch).finalized_seq, -1);
@@ -300,10 +304,10 @@ test('pending commit blocks a later append until the original Task completes', a
   f.remote.held.add('commit');
   await assert.rejects(service.checkpoint(epoch), /RESULT_UNKNOWN/);
   f.append(store, 'later');
-  await assert.rejects(service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(service, epoch), /RESULT_UNKNOWN/);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 1);
   f.remote.held.delete('commit');
-  await service.prepare(epoch);
+  await syncNow(service, epoch);
   assert.equal(f.posts.filter((p) => p.operation === 'commit').length, 1);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 2);
 });
@@ -349,7 +353,7 @@ test('delayed completion is polled with pinned auth and persisted before the fir
     }
     return fetch(url, init);
   };
-  await service.prepare(epoch);
+  await syncNow(service, epoch);
   assert.equal(queries, 3);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 1);
   assert.equal(f.state(store).synced_seq, store.cognitionJournalHead(epoch));
@@ -363,10 +367,10 @@ test('Task query failure retains its receipt without resubmitting the append', a
     if (url.includes('/tasks/') && fail) return Response.json({ status: 'error' }, { status: 503 });
     return fetch(url, init);
   };
-  await assert.rejects(service.prepare(epoch), /HTTP 503/);
+  await assert.rejects(syncNow(service, epoch), /HTTP 503/);
   assert.ok(f.state(store).pending_task);
   assert.equal(f.state(store).synced_seq, 0);
-  fail = false; await service.prepare(epoch);
+  fail = false; await syncNow(service, epoch);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 1);
 });
 
@@ -379,7 +383,7 @@ test('clearing a temporary reaction does not strand its accepted append, includi
       idempotencyKey: 'working', payload: {}, summary: '[reaction OnIt]', caller: 'agent' });
     current.store.settleOutbox(reaction.id, 'SENT');
     f.remote.held.add('append');
-    await assert.rejects(current.service.prepare(epoch), /RESULT_UNKNOWN/);
+    await assert.rejects(syncNow(current.service, epoch), /RESULT_UNKNOWN/);
     const pending = JSON.parse(f.state(current.store).pending_task);
     current.store.cancelOutboxJournal(reaction.id);
     if (restart) { current.close(); current = f.connect(); }
@@ -390,12 +394,12 @@ test('clearing a temporary reaction does not strand its accepted append, includi
     assert.equal(f.state(current.store).synced_seq, 0);
     assert.equal(JSON.parse(f.state(current.store).pending_task).acceptance.task_id, pending.acceptance.task_id);
     f.remote.held.delete('append');
-    await current.service.prepare(epoch);
+    await syncNow(current.service, epoch);
     assert.equal(f.state(current.store).synced_seq, pending.seq);
     assert.equal(f.state(current.store).pending_task, null);
     current.store.appendCognitionJournal({ kind: 'control', text: '/status' });
     f.append(current.store, 'next request');
-    await current.service.prepare(epoch);
+    await syncNow(current.service, epoch);
     assert.equal(f.posts.filter((p) => p.operation === 'append').length, 2);
     assert.equal(f.state(current.store).synced_seq, current.store.cognitionJournalHead(epoch));
     assert.equal([...f.sessions.values()][0].messages.filter((m) => m.source_message_ids.includes(`lark:${epoch}:${pending.seq}`)).length, 1);
@@ -408,16 +412,16 @@ test('a cancelled source still resumes its original Task before skipping ahead t
   const reaction = store.reserveOutbox({ connector: 'lark', action: 'message.react',
     idempotencyKey: 'working', payload: {}, summary: '[reaction OnIt]', caller: 'agent' });
   store.settleOutbox(reaction.id, 'SENT'); f.remote.held.add('append');
-  await assert.rejects(service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(service, epoch), /RESULT_UNKNOWN/);
   const pending = JSON.parse(f.state(store).pending_task);
   store.cancelOutboxJournal(reaction.id);
   store.appendCognitionJournal({ kind: 'control', text: '/status' });
   f.append(store, 'later request');
-  await assert.rejects(service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(service, epoch), /RESULT_UNKNOWN/);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 1);
   assert.equal(f.state(store).synced_seq, 0);
   f.remote.held.delete('append');
-  await service.prepare(epoch);
+  await syncNow(service, epoch);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 2);
   assert.ok(f.polls.filter((p) => p.id === pending.acceptance.task_id).length > 1);
   assert.equal(f.state(store).synced_seq, store.cognitionJournalHead(epoch));
@@ -429,13 +433,13 @@ test('a failed cancelled-source Task is reported once, then later messages can s
   const reaction = store.reserveOutbox({ connector: 'lark', action: 'message.react',
     idempotencyKey: 'working', payload: {}, summary: '[reaction OnIt]', caller: 'agent' });
   store.settleOutbox(reaction.id, 'SENT'); f.remote.held.add('append');
-  await assert.rejects(service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(service, epoch), /RESULT_UNKNOWN/);
   store.cancelOutboxJournal(reaction.id); f.append(store, 'later request');
   f.remote.held.delete('append'); f.remote.fail = 'append';
-  await assert.rejects(service.prepare(epoch), (e) => e.code === 'WRITE_REJECTED');
+  await assert.rejects(syncNow(service, epoch), (e) => e.code === 'WRITE_REJECTED');
   assert.equal(f.state(store).pending_task, null);
   assert.equal(f.state(store).synced_seq, 0);
-  f.remote.fail = null; await service.prepare(epoch);
+  f.remote.fail = null; await syncNow(service, epoch);
   assert.equal(f.posts.filter((p) => p.operation === 'append').length, 2);
   assert.equal([...f.sessions.values()][0].messages.length, 1);
   assert.equal(f.state(store).synced_seq, store.cognitionJournalHead(epoch));
@@ -447,7 +451,7 @@ test('an epoch containing only a cancelled accepted append is recovered and fina
   const reaction = current.store.reserveOutbox({ connector: 'lark', action: 'message.react',
     idempotencyKey: 'working', payload: {}, summary: '[reaction OnIt]', caller: 'agent' });
   current.store.settleOutbox(reaction.id, 'SENT'); f.remote.held.add('append');
-  await assert.rejects(current.service.prepare(epoch), /RESULT_UNKNOWN/);
+  await assert.rejects(syncNow(current.service, epoch), /RESULT_UNKNOWN/);
   const pending = JSON.parse(f.state(current.store).pending_task);
   current.store.cancelOutboxJournal(reaction.id);
   current.store.bumpCognitionEpoch('codex', 'owner');

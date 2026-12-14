@@ -1145,6 +1145,18 @@ export class Store {
     `).all(epoch, afterSeq, throughSeq).map(rowToCognitionJournal);
   }
 
+  // One page of the history a fresh session opens with: the newest rows of
+  // the epoch up to `throughSeq`, newest first. Control rows (slash commands
+  // and their notices) steer the runtime and are left out, as from OV.
+  recentCognitionJournal(epoch, throughSeq, limit) {
+    return this.db.prepare(`
+      SELECT * FROM cognition_journal
+      WHERE epoch = ? AND seq <= ? AND kind != 'control'
+        AND status IN ('PENDING', 'COMMITTED', 'UNCERTAIN')
+      ORDER BY seq DESC LIMIT ?
+    `).all(epoch, throughSeq, limit).map(rowToCognitionJournal);
+  }
+
   cognitionJournalHead(epoch = this.getCognitionState().epoch) {
     const row = this.db.prepare(`
       SELECT MAX(seq) AS seq FROM cognition_journal

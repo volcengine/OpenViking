@@ -179,7 +179,7 @@ describe('daemon event path (mock env)', { concurrency: false }, () => {
       env.receive(textMessage({ messageId: 'om-during-outage', text: 'new question marker' }));
       await env.waitForCodexInput(/om-during-outage/);
       const input = env.codexInput().find((entry) => entry.text.includes('om-during-outage'));
-      assert.doesNotMatch(input.text, /old context marker|daemon OpenViking context/);
+      assert.doesNotMatch(input.text, /old context marker|daemon recent history/);
       assert.equal(env.daemon.ready, true);
       assert.deepEqual(env.replies(), []);
       env.daemon.ovContext.client.context = context;

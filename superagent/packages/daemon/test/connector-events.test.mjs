@@ -110,17 +110,14 @@ it('validates the standard contract and keeps event bodies on one physical runti
   assert.throws(() => parseProtocolLine(JSON.stringify({ ...event, protocol_version: '0.1' })), /unsupported/);
 });
 
-it('preserves standard event context through the journal and OpenViking history', (t) => {
+it('preserves standard event context through the journal and its history', (t) => {
   const { store } = setup(t);
   const event = normalizeEvent(issue({ actor: { type: 'user', id: 'octocat' } }));
   store.ingest(event);
   const entry = store.cognitionJournal()[0];
   const text = formatCognitionJournalLine(entry);
   assert.equal(text, formatInboundLine(event));
-  const prefix = cognitionHistoryPrefix({ getOVContext: () => ({
-    latest_archive_overview: '', sessionId: 'ov-test',
-    messages: [{ source_message_ids: [], parts: [{ type: 'text', text }] }],
-  }) }, 1, 1).text;
+  const prefix = cognitionHistoryPrefix(store, entry.epoch, entry.seq).text;
   assert.match(prefix, /source=github kind=issue.opened/);
   assert.doesNotMatch(prefix, /chat=unknown/);
 });
