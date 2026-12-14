@@ -492,20 +492,13 @@ class _SnapshotFS:
                     "uri": f"{root}/docs/.abstract.md",
                     "rel_path": "docs/.abstract.md",
                     "isDir": False,
-                    "size": 113,
                 },
                 {
                     "uri": f"{root}/docs/.overview.md",
                     "rel_path": "docs/.overview.md",
                     "isDir": False,
-                    "size": 213,
                 },
-                {
-                    "uri": f"{root}/docs/a.md",
-                    "rel_path": "docs/a.md",
-                    "isDir": False,
-                    "size": 109,
-                },
+                {"uri": f"{root}/docs/a.md", "rel_path": "docs/a.md", "isDir": False},
             ]
         )
         self.stat_raw = AsyncMock(return_value={"isDir": True})
@@ -549,12 +542,6 @@ async def test_build_rfv_snapshot_reuses_inventory_and_reads_each_source_once():
     db.get_incremental_inventory_under_uri.assert_not_awaited()
     assert snapshot.vectors.records_by_id["old"].relative_path == "gone.md"
     assert fs.read_file_bytes.await_count == 3
-    assert snapshot.source_sizes == {
-        (f"{root}/docs", 0): 113,
-        (f"{root}/docs", 1): 213,
-        (f"{root}/docs/a.md", 2): 109,
-    }
-    assert "description" in snapshot.vectors.projected_fields
     assert snapshot.formal.entries["docs"].level_md5s == {
         0: content_md5(b"docs abstract"),
         1: content_md5(b"docs overview"),
@@ -565,57 +552,6 @@ async def test_build_rfv_snapshot_reuses_inventory_and_reads_each_source_once():
         (f"{root}/docs", 1): "docs overview",
         (f"{root}/docs/a.md", 2): b"file body",
     }
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("recursive", [False, True])
-async def test_build_rfv_snapshot_reuses_root_stat_size(recursive):
-    from openviking.storage.resource_rfv import build_rfv_snapshot
-    from openviking.utils.content_hash import content_md5
-
-    uri = "viking://resources/demo/a.md"
-    body = b"decrypted file body"
-    fs = SimpleNamespace(
-        stat_raw=AsyncMock(return_value={"isDir": False, "size": 172}),
-        read_file_bytes=AsyncMock(return_value=body),
-    )
-    ctx = object()
-    snapshot = await build_rfv_snapshot(
-        viking_fs=fs,
-        vikingdb=_SnapshotDB(),
-        target_uri=uri,
-        ctx=ctx,
-        request_intent=RequestIntent(uri, "vectors_only"),
-        recursive=recursive,
-    )
-
-    fs.stat_raw.assert_awaited_once_with(uri, ctx=ctx)
-    assert snapshot.source_sizes == {(uri, 2): 172}
-    assert snapshot.formal.entries[""].level_md5s == {2: content_md5(body)}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("size", [None, True, -1, "172", 1.5])
-async def test_build_rfv_snapshot_keeps_unknown_stat_sizes_unknown(size):
-    from openviking.storage.resource_rfv import build_rfv_snapshot
-
-    root = "viking://resources/demo"
-    fs = _SnapshotFS(root)
-    for entry in fs.tree.return_value:
-        entry["size"] = size
-
-    snapshot = await build_rfv_snapshot(
-        viking_fs=fs,
-        vikingdb=_SnapshotDB(),
-        target_uri=root,
-        ctx=object(),
-        request_intent=RequestIntent(root, "vectors_only"),
-        root_is_dir=True,
-    )
-
-    assert snapshot.source_sizes == {}
-    fs.stat_raw.assert_not_awaited()
-    assert fs.read_file_bytes.await_count == 3
 
 
 @pytest.mark.asyncio
@@ -697,7 +633,6 @@ async def test_vectors_only_force_plan_preserves_existing_file_summary():
 
     assert db.get_incremental_inventory_under_uri.await_args.kwargs["output_fields"] == [
         "abstract",
-        "description",
         "id",
         "level",
         "md5",
@@ -829,7 +764,7 @@ async def test_non_recursive_semantic_plan_reuses_direct_child_summaries_without
 
     assert db.get_incremental_inventory_under_uri.await_args.kwargs == {
         "ctx": ANY,
-        "output_fields": ["abstract", "description", "id", "level", "md5", "uri"],
+        "output_fields": ["abstract", "id", "level", "md5", "uri"],
         "recursive": False,
         "include_direct_children": True,
     }
