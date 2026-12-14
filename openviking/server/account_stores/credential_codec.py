@@ -81,9 +81,7 @@ class AccountCredentialCodec:
     def lookup_from_legacy_digest(self, digest: str) -> str:
         """Allow migration from a stored SHA256 without recovering the API key."""
         if self._lookup_key is None:
-            raise InvalidArgumentError(
-                "new account credentials require credential_lookup_key or credential_encryption_key"
-            )
+            return digest
         return hmac.new(self._lookup_key, bytes.fromhex(digest), hashlib.sha256).hexdigest()
 
     def lookup_digest(self, api_key: str) -> str:
@@ -100,7 +98,10 @@ class AccountCredentialCodec:
     def encode(self, account_id: str, user_id: str, api_key: str) -> str:
         digest = self.lookup_digest(api_key)
         if self._storage == "hash":
-            return HMAC_CREDENTIAL_PREFIX + digest
+            prefix = (
+                HMAC_CREDENTIAL_PREFIX if self._lookup_key is not None else DIGEST_CREDENTIAL_PREFIX
+            )
+            return prefix + digest
         assert self._cipher is not None
         nonce = secrets.token_bytes(12)
         ciphertext = self._cipher.encrypt(

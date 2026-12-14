@@ -2438,11 +2438,13 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
 
-MySQL 和 PostgreSQL Provider 的新凭证使用 HMAC-SHA256 查询索引，哈希模式
-的 material 也只保存带版本的 HMAC。旧 SHA256 凭证通过双候选查询和条件轮换继续兼容。
-配置 `credential_lookup_key`（base64 编码的 32 字节密钥），或使用现有
-`credential_encryption_key` 通过 HKDF 派生独立的查询密钥，所有节点必须共用这些密钥。
-未配置任一密钥时仍可读取旧哈希凭证，但新凭证写入会失败，无需修改数据库 schema。
+MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
+未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
+启动初始化、创建账号、注册用户和轮换 API Key 均可沿用现有配置。
+显式配置 `credential_lookup_key`（base64 编码的 32 字节密钥）或
+`credential_encryption_key` 后，才通过 HKDF 派生 HMAC-SHA256 查询密钥；
+此时哈希模式的 material 保存带版本的 HMAC，旧 SHA256 凭证通过双候选查询
+和条件轮换继续兼容。配置密钥后所有节点须共用这些密钥，无需修改数据库 schema。
 将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
 可逆加密；此时必须提供 `credential_encryption_key`，其值为 base64 编码的
 32 字节密钥。MySQL 不会持久化 API Key 原文。哈希模式的用户列表只展示 key
@@ -2517,8 +2519,7 @@ PostgreSQL Account Store 使用 `postgres` provider，安装 `pip install 'openv
         "connect_timeout": 10,
         "sslmode": "verify-full",
         "sslrootcert": "/etc/ssl/certs/postgres-ca.pem",
-        "credential_storage": "hash",
-        "credential_lookup_key": "base64-encoded-32-byte-key"
+        "credential_storage": "hash"
       }
     }
   }

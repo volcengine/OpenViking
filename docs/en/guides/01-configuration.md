@@ -2494,13 +2494,15 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `user_config_defaults.privacy` | object | Deployment default privacy settings used when the User has not explicitly configured `privacy`. | `mode=off`, `restore=true` |
 | `agent_evolution.enabled` | bool | Startup cluster default for Agent Evolution. Account and Cluster Admin settings may override it at runtime. When enabled, session commits may generate or update cases, trajectories, and experiences according to the session `memory_policy`. Existing memories remain readable and searchable when disabled. | `false` |
 
-The MySQL and PostgreSQL providers write an HMAC-SHA256 lookup index.
-Hash mode also stores only the versioned HMAC, while old SHA256 records remain
-readable through dual-candidate lookup and conditional key rotation. Configure
-`credential_lookup_key` (base64-encoded 32 bytes), or retain
-`credential_encryption_key` to derive a separate lookup key with HKDF. All nodes
-must share these keys. Without either key, legacy hash reads remain available,
-but new credential writes fail. No schema change is required. Set
+The MySQL and PostgreSQL providers default to `credential_storage="hash"` without
+requiring a key. With neither credential key configured, new credentials retain
+the `sha256:v1` material and SHA256 lookup index; startup, account creation, user
+registration and key rotation continue to work with existing configuration.
+Explicitly configure `credential_lookup_key` (base64-encoded 32 bytes), or
+`credential_encryption_key`, to derive an HMAC-SHA256 lookup key with HKDF. Keyed
+hash mode stores versioned HMAC material; old SHA256 records remain readable
+through dual-candidate lookup and conditional key rotation. All nodes must share
+the configured keys. No schema change is required. Set
 `credential_storage` to `"encrypted"` to retain keys in AES-GCM encrypted form
 instead; this requires `credential_encryption_key`, a base64-encoded 32-byte
 key. MySQL never persists API-key plaintext. Hash mode exposes only key prefixes
@@ -2585,8 +2587,7 @@ account on first startup.
         "connect_timeout": 10,
         "sslmode": "verify-full",
         "sslrootcert": "/etc/ssl/certs/postgres-ca.pem",
-        "credential_storage": "hash",
-        "credential_lookup_key": "base64-encoded-32-byte-key"
+        "credential_storage": "hash"
       }
     }
   }
