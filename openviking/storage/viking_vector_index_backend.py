@@ -1536,6 +1536,39 @@ class VikingVectorIndexBackend:
         self._resolved_backends[account_id] = backend
         return backend
 
+    async def validate_restore_contract(self, account_id: str, settings) -> None:
+        """Read physical collection metadata, never trust the configured dimension alone."""
+        from openviking_cli.exceptions import FailedPreconditionError
+
+        backend = await self.get_account_backend(account_id)
+        metadata = await backend.get_collection_meta(raise_on_error=True)
+        if metadata is None:
+            raise FailedPreconditionError(
+                "Full dump requires a provisioned target vector collection"
+            )
+        index = metadata.get("VectorIndex") or {}
+        dimension = index.get("Dimension") or next(
+            (
+                field.get("Dim")
+                for field in metadata.get("Fields", [])
+                if field.get("FieldType") == "vector"
+            ),
+            None,
+        )
+        distance = index.get("Distance")
+        sparse = settings.embedding.hybrid is not None or settings.embedding.sparse is not None
+        supports_sparse = index.get("EnableSparse") is True or any(
+            field.get("FieldType") == "sparse_vector" for field in metadata.get("Fields", [])
+        )
+        if (
+            dimension != settings.vectordb.dimension
+            or distance != settings.vectordb.distance_metric
+            or (sparse and not supports_sparse)
+        ):
+            raise FailedPreconditionError(
+                "Full dump target vector collection contract is incompatible or unverifiable"
+            )
+
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
 

@@ -194,6 +194,11 @@ class AccountVectorConfigResolver:
             raise ValueError("account_id is required for vector configuration")
         return await self._manager.resolve_account(account_id, vector_settings_from_view)
 
+    async def resolve_restore(self, account_id: str, settings: dict) -> VectorRuntimeSettings:
+        return await self._manager.resolve_account_restore(
+            account_id, settings, vector_settings_from_view
+        )
+
 
 def resolve_account_vector_settings(account: Any, cluster: Any) -> VectorRuntimeSettings:
     embedding = resolve_effective_embedding(cluster.embedding, account.embedding)

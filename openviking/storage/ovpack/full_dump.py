@@ -30,11 +30,7 @@ from openviking.storage.ovpack.acl import validate_acl_snapshots
 from openviking.storage.ovpack.domains import read_archive_account
 from openviking.storage.ovpack.format import OVPACK_BACKUP_NAME, OVPACK_PART_KIND, sha256_file
 from openviking.storage.ovpack.manifest import parse_bundle_manifest, read_manifest
-from openviking.storage.ovpack.operations import (
-    _local_dir_part_resolver,
-    _prepared_bundle_parts,
-    backup_ovpack_bundle,
-)
+from openviking.storage.ovpack.operations import backup_ovpack_bundle
 from openviking.storage.ovpack.policy import OVPACK_SCOPES
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -120,6 +116,10 @@ class FullDump:
     a content dump whose semantic index is rebuilt on restore.
     Restore preserves target-only accounts/users/groups and existing API keys.
     It replaces each saved account's content scopes, settings and MCP documents.
+    Restore requires explicit maintenance mode and an immutable dump. Keep all
+    other writers stopped until success, including after a failed attempt: retry
+    replays all saved accounts and can overwrite intervening writes. Target-only
+    identities survive, but their content within replaced scopes does not.
     Provider writes are retryable, but are not one cross-provider transaction.
     """
 
@@ -131,27 +131,21 @@ class FullDump:
     def _require(self, ctx):
         if ctx.role != Role.ROOT:
             raise PermissionDeniedError("Full dump requires ROOT")
-        if self.pack._account_manager is None or self.config is None or self.mcp is None:
+        if self.config is None or self.mcp is None:
             raise FailedPreconditionError("Full dump requires account, config and MCP providers")
-        self.pack._ensure_initialized()
-        if self.pack._mount_store is None:
-            raise FailedPreconditionError("Full dump requires the shared live context mount store")
-        if self.mcp._mount_store is not self.pack._mount_store:
-            raise FailedPreconditionError(
-                "Full dump requires MCP and pack to share the mount store"
-            )
+        self.pack.require_full_dump(self.mcp)
 
     @staticmethod
     def _context(account_id):
         return RequestContext(UserIdentifier(account_id, "dump"), Role.ROOT, bypass_acl=True)
 
     def _validate_settings(self, settings):
-        self.config._validate_restore_settings(settings)
+        self.config.validate_restore_settings(settings)
 
     async def _accounts(self):
         accounts, page = {}, 1
         while True:
-            batch = await self.pack._account_manager.list_accounts(limit=100, page=page)
+            batch = await self.pack.account_manager.list_accounts(limit=100, page=page)
             for account in batch:
                 account_id = account["account_id"]
                 if account_id in accounts or account["status"] != "active":
@@ -180,16 +174,12 @@ class FullDump:
             records = []
             for account_id in account_ids:
                 account_ctx = self._context(account_id)
-                snapshot = await capture_account_snapshot(self.pack._account_manager, account_ctx)
+                snapshot = await capture_account_snapshot(self.pack.account_manager, account_ctx)
                 settings = await self.config.get_settings(ConfigScope.account(account_id))
                 self._validate_settings(settings)
-                async with self.mcp._lock(account_id):
-                    mcps = {}
-                    for owner in [None, *(user["user_id"] for user in snapshot["users"])]:
-                        key = "agent" if owner is None else f"user/{owner}"
-                        mcps[key] = await self.mcp._read_document(
-                            self.mcp._registry_path(account_id, owner)
-                        )
+                mcps = await self.mcp.snapshot_registries(
+                    account_id, [user["user_id"] for user in snapshot["users"]]
+                )
                 account_dir = f"accounts/{account_id}"
                 await backup_ovpack_bundle(
                     None,
@@ -199,8 +189,7 @@ class FullDump:
                     max_part_size=max_part_size or self.pack.default_part_size_bytes,
                     output_dir=str(staging / account_dir / "account"),
                 )
-                async with self.pack._mount_store.lock(account_ctx):
-                    mounts = await self.pack._mount_store.snapshot(account_ctx)
+                mounts = await self.pack.snapshot_full_dump_mounts(account_ctx)
                 data_bundle = await self.pack.backup_ovpack_bundle(
                     account_ctx,
                     include_vectors=include_vectors,
@@ -216,7 +205,7 @@ class FullDump:
                         "Live context bindings changed or node files are missing during full dump"
                     )
                 if snapshot != await capture_account_snapshot(
-                    self.pack._account_manager, account_ctx
+                    self.pack.account_manager, account_ctx
                 ):
                     raise FailedPreconditionError("Account identities changed during full dump")
                 records.append({"account_id": account_id, "settings": settings, "mcps": mcps})
@@ -235,10 +224,20 @@ class FullDump:
             if staging.exists():
                 await _disk(shutil.rmtree, staging)
 
-    async def restore(self, source: str, ctx: RequestContext):
+    async def restore(self, source: str, ctx: RequestContext, *, maintenance: bool = False):
+        """Caller asserts all writers are stopped and will stay stopped through retry."""
+        self._require(ctx)
+        if maintenance is not True:
+            raise FailedPreconditionError(
+                "Full dump restore requires quiesced writers and maintenance=True"
+            )
+        async with self.pack.full_dump_maintenance():
+            return await self._restore(source, ctx)
+
+    async def _restore(self, source: str, ctx: RequestContext):
         """Validate every archive before creating identities or replacing any data."""
         self._require(ctx)
-        self.pack._account_manager.require_writable()
+        self.pack.account_manager.require_writable()
         root = Path(source).resolve()
         if root.is_file():
             root = root.parent
@@ -300,11 +299,7 @@ class FullDump:
                                     "Full dump part is absent from inventory"
                                 )
                         bundles[domain] = await stack.enter_async_context(
-                            _prepared_bundle_parts(
-                                bundle,
-                                "viking://",
-                                _local_dir_part_resolver(str((root / relative).parent), bundle),
-                            )
+                            self.pack.prepare_full_dump_bundle((root / relative).parent, bundle)
                         )
                         if domain == "account":
                             paths, _, archives, _ = bundles[domain]
@@ -319,18 +314,11 @@ class FullDump:
                     if snapshot["account_id"] != account_id:
                         raise InvalidArgumentError("Full dump account identity mismatch")
                     mcps = record["mcps"]
-                    owners = {"agent", *(f"user/{user['user_id']}" for user in snapshot["users"])}
-                    if (
-                        not isinstance(mcps, dict)
-                        or set(mcps) != owners
-                        or any(
-                            not isinstance(doc, dict) or not isinstance(doc.get("servers"), dict)
-                            for doc in mcps.values()
-                        )
-                    ):
-                        raise InvalidArgumentError("Invalid full dump MCP documents")
-                    state = await self.pack._account_manager.export_account_state(account_id)
-                    replay = AccountRestore(self.pack._account_manager, account_ctx, snapshot)
+                    self.mcp.validate_registry_snapshot(
+                        mcps, [user["user_id"] for user in snapshot["users"]]
+                    )
+                    state = await self.pack.account_manager.export_account_state(account_id)
+                    replay = AccountRestore(self.pack.account_manager, account_ctx, snapshot)
                     if state is not None:
                         await replay.preflight()
                     elif not any(user["role"] == Role.ADMIN for user in snapshot["users"]):
@@ -353,10 +341,7 @@ class FullDump:
                     if len(acl_flags) != 1 or not acl_flags <= {True, False}:
                         raise InvalidArgumentError("Missing or inconsistent full dump ACL metadata")
                     if acl_flags == {True}:
-                        if getattr(self.pack._vector_store, "acl_manager", None) is None:
-                            raise FailedPreconditionError(
-                                "Full dump ACL restore requires an ACL provider"
-                            )
+                        self.pack.require_full_dump_acl()
                         snapshots, _, _ = validate_acl_snapshots(
                             [part for _, part, _, _ in data_archives]
                         )
@@ -376,6 +361,9 @@ class FullDump:
                             raise InvalidArgumentError(
                                 "Full dump ACL principal does not exist in its account"
                             )
+                    settings = {**record["settings"], "acl": {"enabled": acl_flags == {True}}}
+                    await self.config.prepare_account_restore(account_id, settings)
+                    await self.pack.prepare_full_dump_settings(account_id, settings)
                     prepared.append(
                         (record, account_ctx, snapshot, replay, state is None, acl_flags == {True})
                     )
@@ -391,9 +379,9 @@ class FullDump:
                             if user["role"] == Role.ADMIN
                         )
                         # Use the provider's credential-free creation primitive.
-                        await self.pack._account_manager._store.create_account(account_id, admin)
+                        await self.pack.account_manager.create_restore_account(account_id, admin)
                     current_users = await replay.restore_identities()
-                    await self.config._restore_account_settings(
+                    await self.config.restore_account_settings(
                         account_id,
                         {
                             **record["settings"],
@@ -408,12 +396,9 @@ class FullDump:
                         restore_live_context=True,
                         acl_mode="restore" if acl_enabled else "preserve",
                     )
-                    async with self.mcp._lock(account_id):
-                        for owner, document in record["mcps"].items():
-                            user_id = None if owner == "agent" else owner[len("user/") :]
-                            await self.mcp._write_document(
-                                self.mcp._registry_path(account_id, user_id), document
-                            )
+                    await self.mcp.restore_registries(
+                        account_id, record["mcps"], [user["user_id"] for user in snapshot["users"]]
+                    )
                     await replay.restore_frozen_files(current_users)
         except zipfile.BadZipFile as exc:
             raise InvalidArgumentError("Invalid full dump OVPack ZIP") from exc
