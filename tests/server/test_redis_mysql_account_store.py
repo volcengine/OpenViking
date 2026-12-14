@@ -56,6 +56,7 @@ async def backend(tmp_path):
         pytest.skip("Set OV_TEST_MYSQL (JSON) and OV_TEST_REDIS for account-store contracts")
     redis = pytest.importorskip("redis")
     params = json.loads(raw_mysql)
+    params["credential_lookup_key"] = base64.b64encode(b"x" * 32).decode()
     service = f"test-{uuid4().hex}"
     engine = create_engine(
         URL.create(

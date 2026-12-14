@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 import inspect
-import json
 
 import httpx
 
@@ -32,8 +31,7 @@ class StoreHTTPPeer:
         (domain, name), op = next(
             (key, op) for key, op in OPERATIONS.items() if op.path == request.url.path
         )
-        params = op.request.model_validate_json(request.content)
-        values = {key: getattr(params, key) for key in type(params).model_fields}
+        values = dict(op.request.model_validate_json(request.content))
         if isinstance(values.get("task"), TaskRecordDTO):
             values["task"] = values["task"].to_record()
         method = getattr(self.stores[domain], name)
@@ -76,6 +74,5 @@ class StoreHTTPPeer:
                 result = TaskRecordDTO.from_record(result) if result is not None else None
             elif name in {"list", "list_durable"}:
                 result = [TaskRecordDTO.from_record(task) for task in result]
-        return httpx.Response(
-            200, json={"result": json.loads(op.response_adapter.dump_json(result))}
-        )
+        result = op.response_adapter.dump_python(result, mode="json")
+        return httpx.Response(200, json={"result": result})

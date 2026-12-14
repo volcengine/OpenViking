@@ -404,6 +404,7 @@ async def test_distributed_authentication_state_is_shared_and_service_scoped(tmp
         "mysql": json.loads(raw_mysql),
         "cache": {"instance": "accountstore"},
     }
+    params["mysql"]["credential_lookup_key"] = base64.b64encode(b"x" * 32).decode()
     cache_client = create_agfs_client(
         RagfsBindingConfig(
             agfs=AGFSConfig(path=str(tmp_path), backend="memory"),

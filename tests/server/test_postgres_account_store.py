@@ -155,6 +155,7 @@ def pg_database():
             )
         )
         runtime = {**values, "user": role, "password": password}
+        runtime["credential_lookup_key"] = base64.b64encode(b"x" * 32).decode()
         yield runtime, admin, schema, role
     finally:
         admin.execute("ROLLBACK")
