@@ -694,22 +694,64 @@ class TestFormatMessageForWm:
         result = wm.format_message_for_wm(m)
         assert result == "[user]: Hello world"
 
-    def test_tool_part_included(self):
+    @pytest.mark.parametrize("input_field", [{}, {"tool_input": None}, {"tool_input": {}}])
+    def test_tool_without_arguments_preserves_legacy_line(self, input_field):
+        m = Message.from_dict(
+            {
+                "id": "test-msg",
+                "role": "assistant",
+                "parts": [
+                    {
+                        "type": "tool",
+                        "tool_name": "search",
+                        "tool_status": "completed",
+                        "tool_output": "found 3 results",
+                        **input_field,
+                    }
+                ],
+            }
+        )
+        assert (
+            wm.format_message_for_wm(m) == "[assistant]: [tool:search (completed)] found 3 results"
+        )
+
+    @pytest.mark.parametrize("status, output", [("completed", ""), ("error", "permission denied")])
+    def test_tool_arguments_preserved_with_empty_or_error_output(self, status, output):
+        arguments = {
+            "path": "config/设置.toml",
+            "command": "apply --config config/设置.toml",
+            "config": {"enabled": False, "retries": 0, "label": ""},
+        }
         m = _msg(
             "assistant",
             [
                 ToolPart(
-                    tool_name="search", tool_status="completed", tool_output="found 3 results"
-                ),
+                    tool_name="apply", tool_status=status, tool_input=arguments, tool_output=output
+                )
             ],
         )
+        m.created_at = "2026-10-28T23:59:00Z"
+        original_jsonl = m.to_jsonl()
+
         result = wm.format_message_for_wm(m)
-        assert "[tool:search (completed)]" in result
-        assert "found 3 results" in result
-        assert result.startswith("[assistant]:")
+
+        header = f"[assistant]: [tool:apply ({status})]"
+        assert result.startswith(header)
+        serialized_input = result[len(header) :].strip().removeprefix("input=").lstrip()
+        assert "input=" in result
+        actual, end = json.JSONDecoder().raw_decode(serialized_input)
+        assert actual == arguments
+        assert serialized_input[end:].strip() == f"output={output}"
+        assert m.to_jsonl() == original_jsonl
 
     def test_tool_inline_image_base64_redacted(self):
         image_data = "A" * 50_000
+        input_image_data = "B" * 30_000
+        arguments = {
+            "path": "preview.png",
+            "image": {"url": f"data:image/webp;base64,{input_image_data}"},
+            "mask": {"b64_json": input_image_data},
+        }
         output = (
             'before {"image_url":{"url":"data:image/png;base64,'
             + image_data
@@ -719,8 +761,17 @@ class TestFormatMessageForWm:
         )
         m = _msg(
             "assistant",
-            [ToolPart(tool_name="view_image", tool_status="completed", tool_output=output)],
+            [
+                ToolPart(
+                    tool_name="view_image",
+                    tool_status="completed",
+                    tool_input=arguments,
+                    tool_output=output,
+                )
+            ],
         )
+        m.created_at = "2026-10-28T23:59:00Z"
+        original_jsonl = m.to_jsonl()
 
         result = wm.format_message_for_wm(m)
 
@@ -729,6 +780,19 @@ class TestFormatMessageForWm:
         assert "mime=image/png" in result
         assert result.count("base64_chars=50000") == 2
         assert image_data not in result
+        assert input_image_data not in result
+        input_json = result.split("input=", 1)[1].lstrip()
+        actual, _ = json.JSONDecoder().raw_decode(input_json)
+        assert actual == {
+            "path": "preview.png",
+            "image": {
+                "url": "[OpenViking inline image omitted: mime=image/webp, base64_chars=30000]"
+            },
+            "mask": {
+                "b64_json": "[OpenViking inline image omitted: mime=image/*, base64_chars=30000]"
+            },
+        }
+        assert m.to_jsonl() == original_jsonl
 
     def test_malformed_inline_image_data_url_is_not_redacted(self):
         malformed = "data:image/png" + ";param" * 1_024 + ";notbase64,"
