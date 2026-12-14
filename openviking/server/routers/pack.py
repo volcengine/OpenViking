@@ -3,11 +3,12 @@
 """Pack endpoints for OpenViking HTTP Server."""
 
 import os
+import shutil
 import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict
@@ -28,9 +29,107 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
-from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
+from openviking.storage.ovpack.full_dump import FullDump, _disk
+from openviking.storage.ovpack.full_dump_archive import (
+    extract_full_dump_archive,
+    write_full_dump_archive,
+)
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    PermissionDeniedError,
+)
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
+
+
+class FullDumpBackupRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    include_vectors: bool = True
+    max_part_size: Optional[int] = None
+
+
+class FullDumpRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    temp_file_id: str
+    maintenance: Literal[True]
+
+
+def _full_dump() -> FullDump:
+    service = get_service()
+    return FullDump(service.pack, service.runtime_config_manager, service.mcps)
+
+
+@router.post("/full-dump/backup")
+@require_auth_role(Role.ROOT)
+async def backup_full_dump(
+    request: Request,
+    body: FullDumpBackupRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Download all registered accounts as a stored ZIP. Quiesce writers first."""
+    limit = normalize_max_part_size(body.max_part_size)
+    directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-dump-")
+    dump_path = os.path.join(directory, "dump")
+    archive_path = os.path.join(directory, "full-dump.zip")
+    try:
+        await _full_dump().backup(
+            dump_path, ctx, include_vectors=body.include_vectors, max_part_size=limit
+        )
+        await _disk(write_full_dump_archive, dump_path, archive_path)
+        return FileResponse(
+            archive_path,
+            media_type="application/zip",
+            filename="openviking-full-dump.zip",
+            background=BackgroundTask(shutil.rmtree, directory),
+        )
+    except BaseException:
+        await _disk(shutil.rmtree, directory)
+        raise
+
+
+@router.post("/full-dump/upload")
+@require_auth_role(Role.ROOT)
+async def upload_full_dump(
+    request: Request,
+    file: UploadFile = File(...),
+    upload_mode: Optional[Literal["local", "shared"]] = Form(None),
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Upload a full dump ZIP using the configured temporary upload store."""
+    config = request.app.state.config
+    store = TempUploadStore.build(config)
+    temp_file_id = await store.save_upload(
+        file, upload_mode or config.temp_upload.default_mode, ctx
+    )
+    return Response(status="ok", result={"temp_file_id": temp_file_id})
+
+
+@router.post("/full-dump/restore")
+@require_auth_role(Role.ROOT)
+async def restore_full_dump(
+    request: Request,
+    body: FullDumpRestoreRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    """Restore every saved account. maintenance=True asserts writers are stopped."""
+    if not body.temp_file_id.strip():
+        raise InvalidArgumentError("temp_file_id must be a non-empty string")
+    store = TempUploadStore.build(request.app.state.config)
+    resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
+    directory = None
+    try:
+        directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-restore-")
+        await _disk(extract_full_dump_archive, resolved.local_path, directory)
+        await _full_dump().restore(directory, ctx, maintenance=True)
+        return Response(status="ok", result={"restored": True})
+    finally:
+        try:
+            if directory is not None:
+                await _disk(shutil.rmtree, directory)
+        finally:
+            await resolved.cleanup()
 
 
 class ExportRequest(BaseModel):

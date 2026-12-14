@@ -829,13 +829,15 @@ class AsyncHTTPClient:
     def _zip_directory(self, dir_path: str) -> str:
         return zip_directory(dir_path)
 
-    async def _upload_temp_file(self, file_path: str) -> str:
+    async def _upload_temp_file(
+        self, file_path: str, *, endpoint: str = "/api/v1/resources/temp_upload"
+    ) -> str:
         with open(file_path, "rb") as f:
             files = {"file": (Path(file_path).name, f, "application/octet-stream")}
             data = {"upload_mode": self._upload_mode} if self._upload_mode else None
             response = await self._request(
                 "POST",
-                "/api/v1/resources/temp_upload",
+                endpoint,
                 files=files,
                 data=data,
             )
@@ -2608,6 +2610,34 @@ class AsyncHTTPClient:
         )
         return str(to_path)
 
+    async def backup_full_dump(
+        self, to: str, *, include_vectors: bool = True, max_part_size: Optional[int] = None
+    ) -> str:
+        """ROOT only. Download a full dump ZIP after quiescing all writers."""
+        path = Path(to)
+        if path.is_dir():
+            path = path / "openviking-full-dump.zip"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        body: Dict[str, Any] = {"include_vectors": include_vectors}
+        if max_part_size is not None:
+            body["max_part_size"] = max_part_size
+        await self._stream_to_file("POST", "/api/v1/pack/full-dump/backup", path, json=body)
+        return str(path)
+
+    async def restore_full_dump(self, file_path: str, *, maintenance: bool) -> Dict[str, Any]:
+        """ROOT only. Keep all writers stopped through success or retry."""
+        if maintenance is not True:
+            raise ValueError("Full dump restore requires maintenance=True")
+        if not Path(file_path).is_file():
+            raise ValueError(f"Full dump ZIP is not a file: {file_path}")
+        temp_id = await self._upload_temp_file(file_path, endpoint="/api/v1/pack/full-dump/upload")
+        response = await self._request(
+            "POST",
+            "/api/v1/pack/full-dump/restore",
+            json={"temp_file_id": temp_id, "maintenance": True},
+        )
+        return self._handle_response(response)
+
     async def import_ovpack(
         self,
         file_path: str,
@@ -4114,6 +4144,20 @@ class SyncHTTPClient:
                 max_part_size=max_part_size,
             )
         )
+
+    def backup_full_dump(
+        self, to: str, *, include_vectors: bool = True, max_part_size: Optional[int] = None
+    ) -> str:
+        """ROOT only. Download all accounts as a ZIP after quiescing writers."""
+        return run_async(
+            self._async_client.backup_full_dump(
+                to, include_vectors=include_vectors, max_part_size=max_part_size
+            )
+        )
+
+    def restore_full_dump(self, file_path: str, *, maintenance: bool) -> Dict[str, Any]:
+        """ROOT only. maintenance=True asserts all writers remain stopped."""
+        return run_async(self._async_client.restore_full_dump(file_path, maintenance=maintenance))
 
     def import_ovpack(
         self,

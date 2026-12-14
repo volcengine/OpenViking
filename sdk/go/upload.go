@@ -84,6 +84,10 @@ func zipDirectory(dir string) (string, error) {
 }
 
 func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, error) {
+	return c.uploadTempFileTo(ctx, filePath, "/api/v1/resources/temp_upload")
+}
+
+func (c *Client) uploadTempFileTo(ctx context.Context, filePath, endpoint string) (string, error) {
 	file, err := os.Open(filePath)
 	if err != nil {
 		return "", err
@@ -113,7 +117,7 @@ func (c *Client) uploadTempFile(ctx context.Context, filePath string) (string, e
 		_ = pw.CloseWithError(writer.Close())
 	}()
 
-	req, err := c.newRequest(ctx, http.MethodPost, "/api/v1/resources/temp_upload", nil, pr)
+	req, err := c.newRequest(ctx, http.MethodPost, endpoint, nil, pr)
 	if err != nil {
 		_ = pr.Close()
 		return "", err

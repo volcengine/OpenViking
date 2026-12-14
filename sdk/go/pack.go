@@ -52,6 +52,45 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 	return outPath, err
 }
 
+// BackupFullDump downloads all accounts as a stored ZIP. ROOT only; quiesce writers first.
+// Nil options include vectors by default. MaxPartSize limits the inner OVPack parts.
+func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOptions) (string, error) {
+	body := map[string]any{"include_vectors": true}
+	if opts != nil {
+		body["include_vectors"] = opts.IncludeVectors
+		if opts.MaxPartSize > 0 {
+			body["max_part_size"] = opts.MaxPartSize
+		}
+	}
+	if info, err := os.Stat(to); err == nil && info.IsDir() {
+		to = filepath.Join(to, "openviking-full-dump.zip")
+	}
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-dump/backup", body, to, "")
+	return to, err
+}
+
+// RestoreFullDump requires ROOT and maintenance=true: keep writers stopped through retry.
+func (c *Client) RestoreFullDump(ctx context.Context, source string, maintenance bool) (map[string]any, error) {
+	if !maintenance {
+		return nil, fmt.Errorf("openviking: full dump restore requires maintenance=true")
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("openviking: full dump ZIP must be a file")
+	}
+	tempID, err := c.uploadTempFileTo(ctx, source, "/api/v1/pack/full-dump/upload")
+	if err != nil {
+		return nil, err
+	}
+	var result map[string]any
+	err = c.doJSON(ctx, http.MethodPost, "/api/v1/pack/full-dump/restore", nil,
+		map[string]any{"temp_file_id": tempID, "maintenance": true}, &result)
+	return result, err
+}
+
 func packOutputPath(to, uri, fallback string) string {
 	if to == "" {
 		to = "."

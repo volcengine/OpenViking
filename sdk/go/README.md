@@ -1,5 +1,10 @@
 # OpenViking Go SDK
 
+ROOT clients can transfer all accounts with `BackupFullDump(ctx, "./full-dump.zip", nil)`
+and `RestoreFullDump(ctx, "./full-dump.zip", true)`. Nil backup options include vectors.
+Stop writers before backup and keep them stopped through restore or retry.
+See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
+
 The Go SDK is an HTTP client for a running OpenViking server. It lives in the
 main OpenViking repository as an independent Go module.
 

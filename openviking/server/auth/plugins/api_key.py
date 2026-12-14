@@ -26,6 +26,7 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/observer",
     "/api/v1/console",
     "/api/v1/tasks",
+    "/api/v1/pack/full-dump/",
 )
 
 

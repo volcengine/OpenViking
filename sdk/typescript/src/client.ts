@@ -132,14 +132,18 @@ export class OpenVikingClient {
     return this.transport.request<T>(method, path, options);
   }
 
-  private async upload(file: Blob, filename = "upload"): Promise<string> {
+  private async upload(
+    file: Blob,
+    filename = "upload",
+    endpoint = "/api/v1/resources/temp_upload",
+  ): Promise<string> {
     const form = new FormData();
     form.set("file", file, filename);
     if (this.transport.uploadMode)
       form.set("upload_mode", this.transport.uploadMode);
     const result = await this.request<{ temp_file_id: string }>(
       "POST",
-      "/api/v1/resources/temp_upload",
+      endpoint,
       { form },
     );
     if (!result?.temp_file_id)
@@ -1392,6 +1396,43 @@ export class OpenVikingClient {
       options.signal,
     );
   }
+  /** ROOT only. Download all accounts as a stored ZIP after quiescing writers. */
+  async backupFullDump(
+    to: string,
+    includeVectors = true,
+    options: ExportPackOptions = {},
+  ): Promise<string> {
+    return this.downloadToFile(
+      "/api/v1/pack/full-dump/backup",
+      compact({
+        include_vectors: includeVectors,
+        max_part_size: options.maxPartSize,
+      }),
+      to,
+      options.signal,
+    );
+  }
+
+  /** ROOT only. Keep writers stopped through success or retry. Input is a local ZIP. */
+  async restoreFullDump(
+    source: string,
+    maintenance: boolean,
+  ): Promise<JsonObject> {
+    if (maintenance !== true)
+      throw new Error("Full dump restore requires maintenance=true");
+    const file = await nodePathToBlob(source, { allowDirectory: false });
+    if (!file)
+      throw new Error("Full dump ZIP must be an existing Node.js local file");
+    const tempID = await this.upload(
+      file.blob,
+      file.filename,
+      "/api/v1/pack/full-dump/upload",
+    );
+    return this.request("POST", "/api/v1/pack/full-dump/restore", {
+      body: { temp_file_id: tempID, maintenance: true },
+    });
+  }
+
   /** Import a local OVPack file or multi-part bundle under a parent URI. */
   async importOVPack(
     source: string,

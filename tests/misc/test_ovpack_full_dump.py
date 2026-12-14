@@ -188,7 +188,7 @@ def refresh_inventory(root, *files):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "phase", [None, "identity", "config", "content", "acl", "mount", "mcp", "frozen"]
+    "phase", [None, "archive", "identity", "config", "content", "acl", "mount", "mcp", "frozen"]
 )
 async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
     source, source_manager = await dumps("source", FakeBackupVikingFS())
@@ -224,6 +224,18 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, dumps, phase):
         str(tmp_path / "dump"), context(), include_vectors=False, max_part_size=2048
     )
     saved = json.loads((tmp_path / "dump/full-dump.json").read_text())
+    if phase == "archive":
+        from openviking.storage.ovpack.full_dump_archive import (
+            extract_full_dump_archive,
+            write_full_dump_archive,
+        )
+
+        write_full_dump_archive(str(tmp_path / "dump"), str(tmp_path / "dump.zip"))
+        directory = tmp_path / "extracted"
+        directory.mkdir()
+        extract_full_dump_archive(str(tmp_path / "dump.zip"), str(directory))
+        path = str(directory / "full-dump.json")
+        phase = None
     assert [record["account_id"] for record in saved["accounts"]] == ["acct", "default", "second"]
     assert "root-secret" not in json.dumps(saved)
     assert (

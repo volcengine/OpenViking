@@ -2,6 +2,11 @@
 
 Lightweight Python HTTP SDK for OpenViking.
 
+ROOT clients can transfer all accounts using `backup_full_dump("./full-dump.zip")`
+and `restore_full_dump("./full-dump.zip", maintenance=True)` (await both on the
+async client). Stop all writers before backup and keep them stopped through
+restore or retry. See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
+
 `openviking-sdk` is the small package for users who only need to call an existing OpenViking server over HTTP. It avoids the heavier local-runtime, server, and CLI dependencies from the main `openviking` package.
 
 ## Installation

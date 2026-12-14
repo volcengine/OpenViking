@@ -2,6 +2,47 @@
 
 OVPack API 用于导入、导出、备份和恢复 OpenViking 数据。
 
+## 全量备份（仅 ROOT）
+
+全量备份包含所有已注册账号的身份、用户组、账号设置、内容、ACL、冻结文件策略、
+MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件和派生关系不在包内。
+恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
+设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
+
+以下接口均同步执行，仅支持具备账号管理能力的鉴权模式，并要求 ROOT。
+`api_key` 模式使用 ROOT API Key。路径前缀为 `/api/v1/pack/full-dump`：
+
+| 方法 / 路径 | 输入 | 返回 |
+|---|---|---|
+| `POST /backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`，或 `{}` 使用默认值 | 下载 `openviking-full-dump.zip` |
+| `POST /upload` | Multipart `file`，可选 `upload_mode=local\|shared` | `result.temp_file_id` |
+| `POST /restore` | JSON `{"temp_file_id":"...","maintenance":true}` | `result.restored=true` |
+
+默认包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
+ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
+符号链接和不安全路径，并在修改账号前验证所有逻辑包及校验和。
+上传复用临时存储及其已有大小限制。服务端需为备份目录、ZIP 和恢复暂存目录预留磁盘空间，
+客户端和代理超时应覆盖整个操作。这些接口不支持 `wait=false` 或任务下载。
+
+备份前停止所有写入、后台任务及外部存储写入，以保证一致性。恢复期间一直停止写入，
+直到成功或完成重试。`maintenance=true` 只是调用者声明，不会自动暂停任务。
+恢复可能在失败前部分生效，不提供跨提供者事务回滚；保持 ZIP 不变并在停写状态下重试。
+
+```bash
+ov --sudo full-dump-backup ./full-dump.zip --max-part-size 256MB
+ov --sudo full-dump-restore ./full-dump.zip --maintenance
+```
+
+`--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。
+
+Python 异步和同步客户端提供 `backup_full_dump(path, include_vectors=True,
+max_part_size=None)`、`restore_full_dump(path, maintenance=True)`。
+Go 提供 `BackupFullDump(ctx, path, opts)`（nil opts 默认包含向量）、
+`RestoreFullDump(ctx, path, true)`；TypeScript 提供
+`backupFullDump(path, true, {maxPartSize})`、`restoreFullDump(path, true)`。
+传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
+SDK 自动使用专用 ROOT 上传接口。
+
 ## 异步执行
 
 四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回

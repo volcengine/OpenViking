@@ -1116,7 +1116,12 @@ impl<'a> FileUploader<'a> {
     }
 
     pub async fn upload_temp_file(&self, file_path: &Path) -> Result<String> {
-        let url = format!("{}/api/v1/resources/temp_upload", self.client.base_url);
+        self.upload_temp_file_to(file_path, "/api/v1/resources/temp_upload")
+            .await
+    }
+
+    pub async fn upload_temp_file_to(&self, file_path: &Path, endpoint: &str) -> Result<String> {
+        let url = format!("{}{}", self.client.base_url, endpoint);
         let file_name = file_path
             .file_name()
             .and_then(|n| n.to_str())

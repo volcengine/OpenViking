@@ -3,7 +3,7 @@
 """Internal, credential-free logical dump of every registered account.
 
 The directory contains existing account/data OVPack bundles and a final inventory.
-No HTTP, CLI or SDK contract is added. This is a maintenance operation: quiesce
+This is a maintenance operation: quiesce
 writes for a consistent snapshot, and keep the dump immutable during restore.
 Deployment configuration, authentication keys, watch control files and derived
 relations are outside the portable OVPack contract. MCP connection documents and

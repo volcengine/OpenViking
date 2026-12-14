@@ -3,6 +3,39 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
+fn full_dump_commands_require_explicit_maintenance() {
+    assert!(Cli::try_parse_from(["ov", "full-dump-restore", "dump.zip"]).is_err());
+    let cli =
+        Cli::try_parse_from(["ov", "--sudo", "full-dump-restore", "dump.zip", "--maintenance"]).unwrap();
+    assert!(cli.sudo && cli.command.supports_sudo());
+    assert!(matches!(
+        cli.command,
+        Commands::FullDumpRestore {
+            maintenance: true,
+            ..
+        }
+    ));
+    let cli = Cli::try_parse_from([
+        "ov",
+        "--sudo",
+        "full-dump-backup",
+        "dump.zip",
+        "--max-part-size",
+        "2MB",
+    ])
+    .unwrap();
+    assert!(cli.sudo && cli.command.supports_sudo());
+    assert!(matches!(
+        cli.command,
+        Commands::FullDumpBackup {
+            include_vectors: true,
+            max_part_size: Some(2_097_152),
+            ..
+        }
+    ));
+}
+
+#[test]
 fn cli_parses_global_identity_override_flags() {
     let cli = Cli::try_parse_from([
         "ov",

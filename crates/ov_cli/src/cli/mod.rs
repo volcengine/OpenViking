@@ -189,7 +189,7 @@ pub(crate) struct Cli {
     #[arg(long = "actor-peer-id", global = true, hide = true)]
     pub(crate) actor_peer_id: Option<String>,
 
-    /// Use root API key for admin, system, reindex, and task status/list commands
+    /// Use root API key for admin, system, reindex, full-dump and task status/list commands
     #[arg(long, global = true, hide = true)]
     pub(crate) sudo: bool,
 
@@ -1260,6 +1260,25 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
+    /// [Admin] Back up every account as a full dump ZIP (ROOT only; stop writers first)
+    FullDumpBackup {
+        #[arg(value_name = "output.zip")]
+        to: String,
+        /// Include compatible vector snapshots (default true)
+        #[arg(long, default_value_t = true, action = ArgAction::Set)]
+        include_vectors: bool,
+        /// Limit the inner OVPack part size (e.g. 256MB)
+        #[arg(long, value_parser = parse_byte_size)]
+        max_part_size: Option<u64>,
+    },
+    /// [Admin] Restore every saved account from a full dump ZIP (ROOT only)
+    FullDumpRestore {
+        #[arg(value_name = "input.zip")]
+        source: String,
+        /// Assert all writers are stopped and will remain stopped through success or retry
+        #[arg(long, required = true)]
+        maintenance: bool,
+    },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
     Tui {
@@ -1435,6 +1454,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
+            Self::FullDumpBackup { .. } | Self::FullDumpRestore { .. } => true,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

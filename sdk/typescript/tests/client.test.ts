@@ -27,6 +27,54 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it("transfers full dump ZIPs and requires maintenance before upload", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
+    try {
+      const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+        const path = new URL(String(input)).pathname;
+        if (path.endsWith("backup")) {
+          expect(JSON.parse(String(init?.body))).toEqual({
+            include_vectors: true,
+            max_part_size: 2048,
+          });
+          return new Response("full-dump-data");
+        }
+        if (path.endsWith("upload")) {
+          expect(path).toBe("/api/v1/pack/full-dump/upload");
+          expect(
+            await ((init?.body as FormData).get("file") as Blob).text(),
+          ).toBe("full-dump-data");
+          return ok({ temp_file_id: "dump" });
+        }
+        expect(path).toBe("/api/v1/pack/full-dump/restore");
+        expect(JSON.parse(String(init?.body))).toEqual({
+          temp_file_id: "dump",
+          maintenance: true,
+        });
+        return ok({ restored: true });
+      });
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      const path = await client.backupFullDump(
+        join(directory, "dump.zip"),
+        true,
+        { maxPartSize: 2048 },
+      );
+      expect(await readFile(path, "utf8")).toBe("full-dump-data");
+      expect(await client.restoreFullDump(path, true)).toEqual({
+        restored: true,
+      });
+      await expect(client.restoreFullDump(path, false)).rejects.toThrow(
+        "maintenance",
+      );
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()

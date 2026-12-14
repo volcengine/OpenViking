@@ -14,7 +14,7 @@ use crate::{
 };
 
 const BOX_WIDTH: usize = 74;
-const COMMAND_WIDTH: usize = 16;
+const COMMAND_WIDTH: usize = 17;
 const COMMAND_HELP_LEFT_WIDTH: usize = 34;
 
 #[derive(Debug, Clone, Copy)]
@@ -95,6 +95,8 @@ const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
     "admin",
     "system",
     "reindex",
+    "full-dump-backup",
+    "full-dump-restore",
 ];
 
 const HELP_SECTIONS: &[HelpSection] = &[
@@ -926,6 +928,30 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         ],
     },
     CommandHelpSpec {
+        path: &["full-dump-backup"],
+        purpose: "Download all accounts as a full dump ZIP. ROOT only; stop all writers first.",
+        examples: &[HelpItem {
+            label: "ov --sudo full-dump-backup ./full-dump.zip --max-part-size 256MB",
+            description: "Include vectors and limit inner OVPack part sizes.",
+        }],
+        next_steps: &[HelpItem {
+            label: "ov --sudo full-dump-restore ./full-dump.zip --maintenance",
+            description: "Restore while all writers remain stopped.",
+        }],
+    },
+    CommandHelpSpec {
+        path: &["full-dump-restore"],
+        purpose: "Restore all saved accounts. ROOT only; --maintenance asserts writers stay stopped through retry.",
+        examples: &[HelpItem {
+            label: "ov --sudo full-dump-restore ./full-dump.zip --maintenance",
+            description: "Restore an immutable full dump; failed attempts can partially apply.",
+        }],
+        next_steps: &[HelpItem {
+            label: "ov status",
+            description: "Check service health before resuming writes.",
+        }],
+    },
+    CommandHelpSpec {
         path: &["tui"],
         purpose: "Open the interactive file explorer.",
         examples: &[HelpItem {
@@ -1747,6 +1773,7 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
     let include_sudo = matches!(
         spec.path,
         ["admin"] | ["system"] | ["system", "backend"] | ["reindex"]
+            | ["full-dump-backup"] | ["full-dump-restore"]
     );
 
     let mut root = Cli::command();
@@ -2306,7 +2333,7 @@ fn localized_global_option_description<'a>(
         "compact" => "紧凑输出",
         "account" => "覆盖账户",
         "user" => "覆盖用户",
-        "sudo" => "admin、system、reindex、task status/list 使用 root API Key",
+        "sudo" => "管理、全量备份恢复和任务查询命令使用 root API Key",
         _ => description,
     }
 }
@@ -2481,6 +2508,8 @@ fn localized_command_description<'a>(
         "export" => "导出为 .ovpack",
         "backup" => "创建仅恢复备份",
         "restore" => "恢复备份",
+        "full-dump-backup" => "全量备份所有账号（仅 ROOT，先停止写入）",
+        "full-dump-restore" => "全量恢复所有账号（仅 ROOT，保持停止写入直到成功或完成重试）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
@@ -2829,7 +2858,7 @@ mod tests {
         assert!(rendered.contains("ov tui"));
         assert!(rendered.contains("-c, --compact <true|false>"));
         assert!(
-            rendered.contains("Use root API key for admin, system, reindex, and task status/list")
+            rendered.contains("Use root API key for admin, system, reindex, full-dump")
         );
     }
 

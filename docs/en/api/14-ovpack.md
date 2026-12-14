@@ -2,6 +2,55 @@
 
 The OVPack API imports, exports, backs up, and restores OpenViking data.
 
+## Full dump (ROOT only)
+
+Full dump transfers all registered accounts, including identities and groups,
+account settings, content, ACLs, frozen-file policy, MCP documents and live-context
+bindings. It excludes deployment configuration, API keys, watch control files and
+derived relations. Existing target API keys and target-only identities survive;
+saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
+contain secrets from settings and MCP connections; protect them like source storage.
+
+These endpoints run synchronously and require ROOT in every auth mode that supports
+account management. In `api_key` mode, use the ROOT API key on these dedicated paths.
+All paths below are under `/api/v1/pack/full-dump`:
+
+| Method / path | Input | Result |
+|---|---|---|
+| `POST /backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`; `{}` uses defaults | Downloadable `openviking-full-dump.zip` |
+| `POST /upload` | Multipart `file`, optional `upload_mode=local\|shared` | `result.temp_file_id` |
+| `POST /restore` | JSON `{"temp_file_id":"...","maintenance":true}` | `result.restored=true` |
+
+`include_vectors` defaults to true; `max_part_size` limits each **inner** OVPack
+part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
+its root. Restore rejects compressed entries, duplicate paths, symlinks and unsafe
+paths, then validates every logical bundle and checksum before changing accounts.
+The upload uses the configured temporary store and its existing size limits. Allow
+server disk space for both the dump directory and its ZIP, and for restore staging.
+Configure client/proxy timeouts for the entire operation. There is no `wait=false`
+or task download contract for these endpoints.
+
+Stop all writers, background jobs and external storage writers before backup for
+a consistent snapshot. Before restore, stop writers and keep them stopped through
+success or retry. `maintenance=true` is a caller assertion; it does not pause jobs.
+Restore is retryable and can partially apply before a failure; it has no rollback
+across providers. Retry the same immutable ZIP while writers remain stopped.
+
+```bash
+ov --sudo full-dump-backup ./full-dump.zip --max-part-size 256MB
+ov --sudo full-dump-restore ./full-dump.zip --maintenance
+```
+
+`--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.
+
+Python async/sync clients expose `backup_full_dump(path, include_vectors=True,
+max_part_size=None)` and `restore_full_dump(path, maintenance=True)`. Go clients
+expose `BackupFullDump(ctx, path, opts)` (nil opts include vectors) and
+`RestoreFullDump(ctx, path, true)`. TypeScript exposes
+`backupFullDump(path, true, {maxPartSize})` and `restoreFullDump(path, true)`.
+Use an explicit local ZIP file path. Backup returns its path; restore returns
+`{"restored":true}`. The SDKs use the dedicated ROOT upload endpoint automatically.
+
 ## Asynchronous operations
 
 By default, the four endpoints return the file or URI in the original response. Set

@@ -2,6 +2,11 @@
 
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
+ROOT clients can transfer all accounts with `backupFullDump("./full-dump.zip")`
+and `restoreFullDump("./full-dump.zip", true)`. These methods use Node.js local files.
+Stop writers before backup and keep them stopped through restore or retry.
+See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
+
 ```bash
 npm install @openviking/sdk
 ```
