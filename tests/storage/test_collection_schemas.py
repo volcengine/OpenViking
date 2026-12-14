@@ -15,6 +15,7 @@ import requests
 
 import openviking.storage.viking_fs as fs_module
 from openviking.core.context import Context
+from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
 from openviking.models.embedder.base import DenseEmbedderBase, EmbedResult
 from openviking.models.model_error import ModelError, ModelErrorKind, brief_for
 from openviking.observability.events import (
@@ -65,6 +66,7 @@ from openviking.storage.viking_vector_index_backend import (
     _SingleAccountBackend,
 )
 from openviking.storage.vikingdb_manager import VikingDBManager, VikingDBManagerProxy
+from openviking.utils.embedding_utils import _apply_file_info
 from openviking_cli.exceptions import InternalError
 from openviking_cli.utils.config.vectordb_config import (
     VectorDBBackendConfig,
@@ -673,6 +675,88 @@ async def test_embedding_handler_merge_not_found_creates_from_generated_vector(m
     assert captured["data"]["id"] == "generated-id"
     assert captured["data"]["vector"] == [0.1, 0.2]
     assert captured["data"]["search_tags"] == ["scope=new"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
+@pytest.mark.parametrize(
+    ("stored_size", "new_size"),
+    [
+        (0, None),
+        (123, None),
+        (123, -1),
+        (123, True),
+        (123, 0),
+        (123, 69),
+        (None, None),
+        ("missing", None),
+        ("read_failure", None),
+    ],
+)
+async def test_embedding_handler_preserves_size_when_stat_unavailable(
+    monkeypatch, action, stored_size, new_size
+):
+    config = _DummyConfig(_DummyEmbedder())
+    monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
+    captured = {"reads": 0}
+
+    class _VikingDB:
+        is_closing = False
+        uses_content_field = False
+
+        async def get_strict(self, ids, *, ctx):
+            captured["reads"] += 1
+            assert ctx.account_id == "acct"
+            if stored_size == "read_failure":
+                raise RuntimeError("read failed")
+            if stored_size == "missing":
+                return []
+            return [
+                {
+                    "id": ids[0],
+                    "description": json.dumps(
+                        {
+                            "other": {"version": 1},
+                            "file_info": {"file_size": stored_size},
+                        }
+                    ),
+                }
+            ]
+
+        async def upsert(self, data, *, ctx, options=UpsertOptions()):
+            captured["data"] = dict(data)
+            captured["options"] = options
+            return data["id"]
+
+    msg = EmbeddingMsg(
+        message="body",
+        action=action,
+        context_data={
+            "_upsert_record_id": "file-l2",
+            "uri": "viking://resources/repo/a.py",
+            "account_id": "acct",
+            "level": 2,
+            "abstract": "summary",
+            "description": '{"file_info":{"file_size":null}}',
+        },
+    )
+    _apply_file_info(msg, new_size)
+    result = await TextEmbeddingHandler(_VikingDB()).on_dequeue(_build_operation_payload(msg))
+    if stored_size == "read_failure":
+        assert result.outcome is ProcessOutcome.FAILED
+        assert "read failed" in result.error
+        assert "data" not in captured
+        return
+    assert result.outcome is ProcessOutcome.SUCCESS
+    data = captured["data"]
+    valid_size = type(new_size) is int and new_size >= 0
+    expected_size = new_size if valid_size else stored_size if stored_size != "missing" else None
+    assert file_size_from_metadata(data.get("description")) == expected_size
+    assert "_preserve_file_size" not in data
+    assert captured["options"].partial_update is False
+    assert captured["reads"] == int(action is IndexAction.MERGE or not valid_size)
+    if not valid_size and stored_size != "missing":
+        assert deserialize_index_metadata(data["description"])["other"] == {"version": 1}
 
 
 @pytest.mark.asyncio

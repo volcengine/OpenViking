@@ -1,6 +1,7 @@
 import base64
 import io
 import types
+from unittest.mock import AsyncMock
 
 import pytest
 from PIL import Image
@@ -1338,6 +1339,42 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
     )
     assert fs.stat_calls == 1
     assert file_size_from_metadata(msg.field_patch.values["description"]) == len(fs.content)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["merge", "upsert"])
+@pytest.mark.parametrize("stat_result", [None, {}, {"size": None}, {"size": -1}, {"size": True}])
+async def test_vectorize_file_skips_size_update_when_stat_unavailable(
+    monkeypatch, action, stat_result
+):
+    queue = DummyQueue()
+    fs = DummyFS("body")
+    fs.stat_raw = (
+        AsyncMock(side_effect=RuntimeError("stat unavailable"))
+        if stat_result is None
+        else AsyncMock(return_value=stat_result)
+    )
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_only", max_input_tokens=1000)
+        ),
+    )
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://resources/repo/a.py",
+        summary_dict={"name": "a.py", "summary": "summary"},
+        parent_uri="viking://resources/repo",
+        ctx=DummyReq(),
+        action=action,
+    )
+    [msg] = queue.items
+    assert msg.context_data["_preserve_file_size"] is True
+    assert "description" not in msg.context_data
+    assert msg.field_patch is None
+    fs.stat_raw.assert_awaited_once()
 
 
 def test_semantic_processor_uses_merge_for_unplanned_vectorization():
