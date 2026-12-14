@@ -41,4 +41,18 @@ function ScopeSwitcherView({
   );
 }
 
+/**
+ * 组合多个独立层级。只切换一级可直接使用 ScopeSelector。
+ * Groups adjacent selectors. Each child owns its selection.
+ *
+ * @example
+ * ```tsx
+ * import { ScopeSwitcher, ScopeSelector } from '@openviking/react/components/scope-switcher'
+ * import '@openviking/react/components/scope-switcher/style.css'
+ *
+ * function Demo() {
+ *   return <ScopeSwitcher><ScopeSelector trigger={{ label: 'Library' }} /><ScopeSelector trigger={{ label: 'Space' }} /></ScopeSwitcher>
+ * }
+ * ```
+ */
 export const ScopeSwitcher = withMonitoring(ScopeSwitcherView, 'ScopeSwitcher');

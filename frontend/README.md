@@ -86,3 +86,7 @@ The UI workspace lint command enables five Rslint rules under `ov-ui/`. They che
 ## Minimal examples
 
 The [React package guide](./packages/react/README.md#minimal-integration) covers local drafts, static trees and selection. The [component examples](./docs/docs/en/components/index.mdx) and [module examples](./docs/docs/en/modules/index.mdx) use public package entries.
+
+## TypeScript consumer checks
+
+Build the React package before running the handwritten JSX checks in [handwritten.test.mjs](./packages/react/test/handwritten.test.mjs). They compile the public examples and verify strict CSS imports, valid host integrations and rejected prop combinations. See the [quick start](./docs/docs/en/guide/getting-started.mdx) for the entry points.

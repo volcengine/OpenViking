@@ -60,7 +60,7 @@ When host content fails to render, the component shows the default fallback: an 
 | getActions       | Defines extra action buttons for each row                                                                                               | `(uri: string) => readonly WikiDashboardAction[]` (directory), `(conflict: WikiConflict) => readonly WikiDashboardAction[]` (file)          | -        |
 | slots            | Replaces expanded conflict details or rendering-error content. See [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null, conflictDetails?: ComponentType<WikiDashboardConflictDetailsSlotProps> }` | -        |
 | labels           | Overrides interface text                                                                                                                | `Partial<WikiDashboardLabels>`                                                                                                              | -        |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                             | HTML attributes                                                                                                                             | -        |
+| className, style | Root style and layout with accessibility, focus and keyboard attributes                                                                 | HTML attributes                                                                                                                             | -        |
 
 ### WikiDirectoryData
 

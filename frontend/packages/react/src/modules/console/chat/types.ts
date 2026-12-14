@@ -50,12 +50,14 @@ export interface VikingBotAttachmentUpload {
 
 /** All methods receive the operation's signal; adapters must stop when it aborts. */
 export interface VikingBotChatService {
+  /** 逐条返回对话事件，收到取消信号时停止。Yield events until completion or abort. */
   stream: (
     input: VikingBotChatInput,
     signal: AbortSignal,
     /** Report acceptance of this input before any response events are available. */
     onAccepted?: () => void,
   ) => AsyncIterable<VikingBotChatEvent>;
+  /** 创建会话并返回稳定的 id 和标题。Return a stable ID and title for the new session. */
   createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
   /** Omit for a single conversation without history. watchMessages also supplies history. */
   loadMessages?: (
@@ -94,6 +96,7 @@ export interface VikingBotChatService {
     | { status: 'accepted'; taskId: string }
     | { status: 'skipped'; reason?: string }
   >;
+  /** 请求中断指定会话，返回是否中断。Interrupt a session and report its outcome. */
   interrupt?: (
     id: string,
     signal: AbortSignal,
@@ -105,10 +108,12 @@ export interface VikingBotChatService {
   ) => Promise<{ accepted: boolean }>;
 }
 
-export interface VikingBotSessionService {
+export interface VikingBotSessionService extends Pick<
+  VikingBotChatService,
+  'createSession'
+> {
   /** Optional history list. Console also requires loadMessages or watchMessages for navigation. */
   listSessions?: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
-  createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
   /** Omit to hide deletion. */
   removeSession?: (id: string, signal: AbortSignal) => Promise<void>;
   /** Omit when the service cannot persist a session title. */
@@ -120,11 +125,13 @@ export interface VikingBotSessionService {
 }
 
 export interface VikingBotHookOptions {
+  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
   locale?: Locale;
   /** False keeps the hook inert, including initial history/list requests. */
   enabled?: boolean;
   /** Change alongside a function-valued identity when switching accounts. */
   scopeKey?: string;
+  /** 局部覆盖请求配置。Overrides for chat requests. */
   requestOptions?: OvRequestOptions;
 }
 

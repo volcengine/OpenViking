@@ -1,11 +1,11 @@
 import {
   Console,
-  type ConsoleChatOptions,
+  type ConsoleChatService,
 } from '@openviking/react/modules/console';
 import '@openviking/react/modules/console/style.css';
 
 let nextId = 0;
-const service: NonNullable<ConsoleChatOptions['service']> = {
+const service: ConsoleChatService = {
   createSession() {
     return Promise.resolve({ id: String(++nextId), title: 'Demo' });
   },

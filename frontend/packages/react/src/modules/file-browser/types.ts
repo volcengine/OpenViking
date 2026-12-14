@@ -1,3 +1,4 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
 export type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
@@ -39,7 +40,7 @@ import type {
   FileBrowserAclOptions,
 } from './acl-types.js';
 import type { SearchMode } from './search-types.js';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 /**
  * 文件浏览模块的可替换文案。入口、树与预览的文案分别透传，模块外壳只提供
@@ -229,10 +230,7 @@ export interface FileBrowserLabels {
 /** Serializable expansion state for one FileBrowser root and identity scope. */
 export type FileBrowserExpansionSnapshot = DirectoryExpansionSnapshot;
 
-export interface FileBrowserProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'onSelect' | 'children'
-> {
+export interface FileBrowserProps extends RootAttributes {
   /**
    * 目录树的根，缺省为 `viking://`。宿主据此把浏览范围收敛到某个子树。
    * Root of the tree, `viking://` by default. A host narrows the browsed scope
@@ -302,12 +300,14 @@ export interface FileBrowserProps extends Omit<
   getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
   /** Check an embedded editor before changing resources or opening another dashboard. */
   confirmResourceLeave?: () => boolean | Promise<boolean>;
+  /** 系统文件编辑配置，实际权限由宿主和服务校验。Host-provided system file editing options. */
   systemFileEditing?: {
     uri: string;
     editing: NonNullable<
       import('../../components/file-preview/index.js').FilePreviewFileTab['editing']
     >;
   };
+  /** 在切换预览前交给宿主处理，允许切换时调用 proceed。Call proceed to accept a tab change. */
   requestPreviewTabChange?: (proceed: () => void) => void;
   /**
    * 请求配置覆盖，逐字段覆盖最近的 Provider。
@@ -315,6 +315,7 @@ export interface FileBrowserProps extends Omit<
    * Provider.
    */
   requestOptions?: OvRequestOptions;
+  /** 覆盖经验看板的分区或错误展示。Overrides for the experience dashboard. */
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   /**
    * 文件与目录的预览操作区。actions 替换默认按钮（含编辑态保存、取消），null 隐藏；
@@ -324,6 +325,7 @@ export interface FileBrowserProps extends Omit<
    * Custom actions render their own extras and editing controls.
    */
   previewSlots?: FileBrowserPreviewSlots;
+  /** 自定义区块级界面。文件预览内部使用 previewSlots。Block overrides, separate from previewSlots. */
   slots?: {
     dashboard?: import('react').ComponentType<FileBrowserDashboardSlotProps>;
     importResources?:
@@ -340,6 +342,7 @@ export interface FileBrowserProps extends Omit<
   labels?: FileBrowserLabels;
   /** Opens a host-managed connection flow from the built-in action bar. */
   onConnectAgent?: () => void;
+  /** 用户表达接入意图时通知宿主。Reports connect intent. */
   onConnectAgentIntent?: () => void;
   /** Reports the active preview's editing state for host navigation guards. */
   onEditingStateChange?: (editing: boolean, dirty: boolean) => void;

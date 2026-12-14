@@ -60,7 +60,7 @@ import '@openviking/react/components/wiki-dashboard/style.css';
 | getActions       | 为每一行追加操作按钮                                                                            | `(uri: string) => readonly WikiDashboardAction[]`（目录）、`(conflict: WikiConflict) => readonly WikiDashboardAction[]`（文件）             | -       |
 | slots            | 替换冲突展开详情或渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null, conflictDetails?: ComponentType<WikiDashboardConflictDetailsSlotProps> }` | -       |
 | labels           | 覆盖界面文案                                                                                    | `Partial<WikiDashboardLabels>`                                                                                                              | -       |
-| className、style | 外观与布局，其余 HTML 属性透传到根元素                                                          | HTML 属性                                                                                                                                   | -       |
+| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                    | HTML 属性                                                                                                                                   | -       |
 
 ### WikiDirectoryData
 

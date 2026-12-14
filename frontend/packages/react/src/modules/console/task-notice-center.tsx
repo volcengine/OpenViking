@@ -38,8 +38,9 @@ export interface TaskNoticeCenterProps {
   notices?: ConsoleTaskNoticeOptions;
   /** Host-discovered tasks to poll across child routes. */
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
-  /** 宿主注入的非任务通知（如全局请求报错），与任务通知共享同一堆叠容器。 */
+  /** 非任务通知。两种样式均支持。省略 onRemoveExtraNotice 时由宿主控制生命周期。Extra notices share the task stack. */
   extraNotices?: readonly NotificationItem[];
+  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
   locale: Locale;
   /** 轮询任务的服务。 Service for polled tasks. */
   service?: TaskService;
@@ -51,11 +52,14 @@ export interface TaskNoticeCenterProps {
   onOpenUri?: (_uri: string) => void;
   /** 关闭宿主注入通知时的回调。 */
   onRemoveExtraNotice?: (_id: string) => void;
-  /** Workbench can retain its existing notification card and stack. */
+  /** 两种样式都展示任务和外部通知。Both styles display tasks and extra notices. */
   notificationStyle?: 'native' | 'workbench';
 }
 
 /**
+ * 页面级任务调度。由 trackedTasks 或 TaskNoticeHandleContext 登记任务，普通通知可用 extraNotices。
+ * Mount once per page for task tracking and extra notifications.
+ *
  * 任务通知的唯一调度中心：轮询、去重、渲染都归它。宿主在页面级挂一个，
  * 各功能通过 TaskNoticeHandleContext 获取句柄，把任务登记进来，不各自渲染通知——否则同一条通知
  * 会在多处弹出，调度也就失去意义。
@@ -63,6 +67,18 @@ export interface TaskNoticeCenterProps {
  * The single scheduler for task notices: polling, de-duplication and rendering all live
  * here. Mount one per page; features register tasks through TaskNoticeHandleContext. Per-feature rendering would make one notice
  * appear in several places and defeat the point of scheduling.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { TaskNoticeCenter } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/style.css'
+ *
+ * function Demo() {
+ *   const [show, setShow] = useState(true)
+ *   return <TaskNoticeCenter locale="zh-CN" extraNotices={show ? [{ id:'a', type:'info', content:'Done' }] : []} onRemoveExtraNotice={() => setShow(false)} />
+ * }
+ * ```
  */
 export function TaskNoticeCenter({
   locale,

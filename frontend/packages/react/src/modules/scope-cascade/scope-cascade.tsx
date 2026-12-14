@@ -180,4 +180,24 @@ function ScopeCascadeView(props: ScopeCascadeProps) {
   );
 }
 
+/**
+ * 依次加载库、数据空间和用户。将信号传入请求，上级变化时旧请求会被取消。
+ * Load each level using the parent IDs and abort signal. Automatic selection also reports the result.
+ *
+ * @example
+ * ```tsx
+ * import { useMemo } from 'react'
+ * import { ScopeCascade } from '@openviking/react/modules/scope-cascade'
+ * import '@openviking/react/modules/scope-cascade/style.css'
+ *
+ * function Demo() {
+ *   const loaders = useMemo(() => ({
+ *     async loadLibraries() { return [{id:'a',label:'A'}] },
+ *     async loadSpaces() { return [{id:'b',label:'B'}] },
+ *     async loadUsers() { return [{id:'c',label:'C'}] },
+ *   }), [])
+ *   return <ScopeCascade {...loaders} onSelectionChange={value => console.log(value)} />
+ * }
+ * ```
+ */
 export const ScopeCascade = withMonitoring(ScopeCascadeView, 'ScopeCascade');

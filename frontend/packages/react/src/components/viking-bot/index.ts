@@ -1,5 +1,8 @@
 export { VikingBot } from './viking-bot.js';
-export { VikingBotSessionActions } from './session-actions.js';
+export {
+  VikingBotSessionActions,
+  type VikingBotSessionActionsProps,
+} from './session-actions.js';
 export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
 export type {
   VikingBotQuickInput,

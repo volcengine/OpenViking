@@ -1,5 +1,6 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 /**
  * 搜索框的显示阈值。已加载条数或 `total` 超过它，或关键字非空时，面板才渲染搜索框。
@@ -247,9 +248,11 @@ export interface ScopeSwitcherLabels {
 }
 
 /** Layout and language scope: each child owns its state and data subscription. */
-export interface ScopeSwitcherProps extends HTMLAttributes<HTMLDivElement> {
+export interface ScopeSwitcherProps extends RootAttributes {
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
+  /** 按顺序排列各级选择器。Adjacent selectors in display order. */
+  children?: ReactNode;
 }
 
 /**
@@ -346,9 +349,11 @@ export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
    * omitted.
    */
   onQueryChange?: (keyword: string) => void;
+  /** 加载、切换中、禁用和失败状态。Loading, busy, disabled and error states. */
   state?: ScopeSwitcherState;
   /** Repeated option with the default row content. */
   renderItem?: (option: ScopeSwitcherOption, content: ReactNode) => ReactNode;
+  /** 自定义面板和错误回退。Panel and error overrides. */
   slots?: ScopeSwitcherSlots;
   /**
    * 选项列表滚动时触发，参数是滚动后的位置信息。是否加载下一页由宿主判断，加载

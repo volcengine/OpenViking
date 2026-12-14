@@ -22,6 +22,20 @@ function ExperienceDashboardView(props: ExperienceDashboardProps) {
   );
 }
 
+/**
+ * 展示经验目录或文件。先提供 data，跳转由 onOpenUri 处理。按需接入分页、轨迹与追加加载。
+ * Supply the data for a directory or file. The URI alone does not load it.
+ *
+ * @example
+ * ```tsx
+ * import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard'
+ * import '@openviking/react/components/experience-dashboard/style.css'
+ *
+ * function Demo() {
+ *   return <ExperienceDashboard kind="directory" uri="viking://resources" data={{ experiences: [{ uri: 'viking://resources/demo.md', name: 'Demo' }] }} onOpenUri={uri => console.log(uri)} />
+ * }
+ * ```
+ */
 export const ExperienceDashboard = withMonitoring(
   ExperienceDashboardView,
   'ExperienceDashboard',

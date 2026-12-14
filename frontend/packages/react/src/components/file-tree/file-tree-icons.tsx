@@ -21,7 +21,12 @@ export function FileTreeFolderIcon({ open }: { open: boolean }) {
 }
 
 /** 文件树和选择器共用的文件类型图标。 */
-export function FileTreeFileTypeIcon({ name }: { name: string }) {
+export function FileTreeFileTypeIcon({
+  name,
+}: {
+  /** 完整文件名。File name including extension. */
+  name: string;
+}) {
   return renderFileTypeIcon(name);
 }
 

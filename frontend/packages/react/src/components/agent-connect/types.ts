@@ -1,4 +1,4 @@
-import type { HTMLAttributes } from 'react';
+import type { RootAttributes } from '../../shared/root-attributes.js';
 
 export type AgentConnectTabId = 'mainstream' | 'custom';
 
@@ -9,10 +9,7 @@ export interface AgentConnectItem {
 }
 
 /** 从官方文档站加载接入目录。Loads the catalog from the official docs. */
-export interface AgentConnectProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children' | 'onSelect' | 'onCopy'
-> {
+export interface AgentConnectProps extends RootAttributes {
   /** 调用方提供的密钥；展示脱敏，复制保留原值。Host API key. */
   apiKey: string;
   /** 受控页签；默认 mainstream。Controlled tab; defaults to mainstream. */

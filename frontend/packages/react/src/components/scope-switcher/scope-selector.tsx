@@ -192,4 +192,20 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   );
 }
 
+/**
+ * 固定展示只传 trigger。可选层级传 options、selectedKey 与 onSelectionChange，选中值由宿主回写。
+ * Use a fixed trigger or provide options, the selected key and its change handler.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { ScopeSelector } from '@openviking/react/components/scope-switcher'
+ * import '@openviking/react/components/scope-switcher/style.css'
+ *
+ * function Demo() {
+ *   const [key, select] = useState('a')
+ *   return <ScopeSelector options={[{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }]} selectedKey={key} onSelectionChange={select} />
+ * }
+ * ```
+ */
 export const ScopeSelector = withMonitoring(ScopeSelectorView, 'ScopeSelector');

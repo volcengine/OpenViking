@@ -198,4 +198,18 @@ const FileTreeView: FileTreeComponent = forwardRef<
   );
 });
 
+/**
+ * 静态树用同一子路径的 toFileTreeRows 转换，异步分页用完整 rows。单选传 selectedKey，多选传 selectedKeys。
+ * Use URI-based rows for a static tree. Supply visible rows for lazy loading.
+ *
+ * @example
+ * ```tsx
+ * import { FileTree, toFileTreeRows } from '@openviking/react/components/file-tree'
+ * import '@openviking/react/components/file-tree/style.css'
+ *
+ * function Demo() {
+ *   return <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
+ * }
+ * ```
+ */
 export const FileTree = withMonitoring(FileTreeView, 'FileTree');

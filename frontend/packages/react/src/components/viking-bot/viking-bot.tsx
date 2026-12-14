@@ -30,4 +30,24 @@ function VikingBotView(props: VikingBotProps) {
   );
 }
 
+/**
+ * 只传 messages 可阅读。加 onSend 后本地管理草稿，消息和请求由宿主更新。切换会话时更新 listKey。
+ * Read messages or add onSend for a local draft. Pass draft and onDraftChange for controlled editing.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { VikingBot, type VikingBotMessage } from '@openviking/react/components/viking-bot'
+ * import '@openviking/react/components/viking-bot/style.css'
+ *
+ * function Demo() {
+ *   const [messages, setMessages] = useState<VikingBotMessage[]>([])
+ *   return <VikingBot messages={messages} onSend={({ text }) => {
+ *     setMessages(list => [...list, {
+ *       id: String(list.length), role: 'user', parts: [{ type: 'text', text }]
+ *     }])
+ *   }} />
+ * }
+ * ```
+ */
 export const VikingBot = withMonitoring(VikingBotView, 'VikingBot');

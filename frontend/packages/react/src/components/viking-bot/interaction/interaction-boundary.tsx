@@ -5,6 +5,20 @@ import { VikingBotInteractionView } from './viking-bot-interaction.js';
 
 import type { VikingBotInteractionProps } from './types.js';
 
+/**
+ * 按 request.kind 展示问题。提供 onSubmit 才能提交，异步拒绝时保留当前答案。
+ * Narrow the answer by kind. Submission requires onSubmit.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction'
+ * import '@openviking/react/components/viking-bot/interaction/style.css'
+ *
+ * function Demo() {
+ *   return <VikingBotInteraction request={{ kind: 'text', question: 'Name' }} onSubmit={answer => console.log(answer)} />
+ * }
+ * ```
+ */
 export function VikingBotInteraction(props: VikingBotInteractionProps) {
   const { slots, ...contentProps } = props;
   return (

@@ -276,7 +276,7 @@ export interface VikingBotInteractionProps {
   slots?: { errorFallback?: ErrorFallback };
   /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */
   labels?: VikingBotInteractionLabels;
-  /** 上报答案。Reports an answer. */
+  /** 缺少回调时不能提交最终答案。异步操作返回 Promise，失败可重试。Return a promise for async submission. */
   onSubmit?: (answer: VikingBotInteractionAnswer) => void | Promise<void>;
   /** 放弃本次交互。Abandons this interaction. */
   onCancel?: () => void;

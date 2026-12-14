@@ -47,24 +47,37 @@ export interface VikingBotSession {
 export type VikingBotSessions = SessionActions &
   (
     | {
+        /** 有列表时显示历史，空数组也保留入口。An empty list still enables history. */
         items: readonly VikingBotSession[];
+        /** 回写选择的会话 ID。Write back the selected session ID. */
         onActiveChange: (id: string) => void;
       }
-    | { items?: undefined; onActiveChange?: (id: string) => void }
+    | {
+        /** 省略后只提供新建等操作。Omit to hide the history control. */
+        items?: undefined;
+        /** 无列表时也可接收托管服务新建的 ID。Optional notification of a new session ID. */
+        onActiveChange?: (id: string) => void;
+      }
   );
 
 interface SessionActions {
   /** Change this stable key or object reference when the host's account or session service changes. */
   scopeKey?: string | object;
+  /** 当前会话 ID，切换时同步更新。Current session ID. */
   activeKey?: string;
   /** Host-provided URI for locating the current session in the file browser. */
   currentUri?: string;
+  /** 正在读取历史列表。Fetching session history. */
   loading?: boolean;
+  /** 历史列表加载失败的提示。History loading error. */
   error?: string;
+  /** 是否还有可加载的历史。More history is available. */
   hasMore?: boolean;
+  /** 打开会话列表时触发，可用于首次读取。Called when history opens. */
   onOpenHistory?: () => void;
   /** Abort pending pagination when the panel closes or the session changes. */
   onLoadMore?: (signal: AbortSignal) => unknown;
+  /** 新建会话的意图，宿主负责创建或重置。Start a new conversation. */
   onNew: () => void;
   /** Called after the user enters a title. Return false if the change fails. */
   onRename?: (
@@ -76,7 +89,9 @@ interface SessionActions {
 }
 
 export interface VikingBotInputFeatures {
+  /** 可点击的快捷输入，默认填入草稿。Shortcuts populate the draft by default. */
   quickInputs?: readonly VikingBotQuickInput[];
+  /** 受控资源引用，提交后由宿主清理。The host owns referenced resources. */
   references?: VikingBotReferences;
   /** Override the default draft filling behavior. */
   onQuickInputSelect?: (input: VikingBotQuickInput) => void;

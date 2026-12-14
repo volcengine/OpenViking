@@ -14,7 +14,20 @@ const load = async () => {
   return { default: VikingBotComposerView };
 };
 
-/** 输入区。The composer. */
+/**
+ * 只传 onSend 即可发送。异步返回 Promise，成功清空本地文本，失败可重试。附件与引用由宿主重置。
+ * Use value and onChange to control the draft. Change the React key to isolate local drafts.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotComposer } from '@openviking/react/components/viking-bot'
+ * import '@openviking/react/components/viking-bot/style.css'
+ *
+ * function Demo() {
+ *   return <VikingBotComposer onSend={({ text }) => console.log(text)} />
+ * }
+ * ```
+ */
 export const VikingBotComposer = forwardRef<
   VikingBotComposerRef,
   VikingBotComposerProps

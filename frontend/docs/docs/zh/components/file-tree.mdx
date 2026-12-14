@@ -78,7 +78,7 @@ import '@openviking/react/components/file-tree/style.css';
 | onRefresh               | 刷新目录树。提供对应异步操作时仅在成功后通知。                                            | `() => void`                                           | -                |
 | slots                   | 自定义工具栏和加载转圈                                                                    | `FileTreeSlots`                                        | -                |
 | labels                  | 覆盖界面文案                                                                              | `FileTreeLabels`                                       | -                |
-| className、style        | 外观与布局，其余 HTML 属性透传到根元素，`aria-label` 同时作为树的无障碍名称               | HTML 属性                                              | -                |
+| className、style        | 根元素外观与布局，支持无障碍、焦点与键盘属性，`aria-label` 同时作为树的无障碍名称         | HTML 属性                                              | -                |
 | ref                     | 取得 `FileTreeHandle`，用于查找行元素或滚动到某一行                                       | `Ref<FileTreeHandle>`                                  | -                |
 
 ### FileTreeOperations

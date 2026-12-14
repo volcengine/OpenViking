@@ -55,6 +55,7 @@ const OvClientContext = createContext<OvClientScope | null>(null);
  */
 type ProviderOptions = Omit<OvClientOptions, 'baseURL'>;
 export interface OpenVikingProviderProps extends ProviderOptions {
+  /** 服务根地址，子级可继承。浏览器同源访问可省略。Service base URL, optional for same-origin requests. */
   baseUrl?: string;
   /** Optional runtime monitoring receiver. Omitted at the root disables collection. */
   monitoring?: OpenVikingMonitoringOptions | false;
@@ -62,13 +63,16 @@ export interface OpenVikingProviderProps extends ProviderOptions {
   analytics?: OpenVikingAnalyticsOptions | false;
   /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
   locale?: Locale;
+  /** 复用已有查询缓存，通常无需提供。Optional shared query cache. */
   queryClient?: QueryClient | QueryClientInput;
+  /** 请求并发配置，默认沿用内置策略。Optional concurrency policy. */
   requestConcurrency?: RequestConcurrency;
   /**
    * 目录树的 user 根展示范围；省略时继承，根 Provider 默认 all。
    * Directory-tree user root mode; inherits or defaults to all at the root.
    */
   userRootMode?: 'all' | 'current';
+  /** 共享请求配置的子树。Descendants sharing the client configuration. */
   children?: import('react').ReactNode;
   /**
    * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
@@ -78,6 +82,9 @@ export interface OpenVikingProviderProps extends ProviderOptions {
 }
 
 /**
+ * 配置原生区块请求，同源服务可省略地址。
+ * Provide shared connection settings for native modules.
+ *
  * 向子树下发请求配置与默认语言。模块通过内部的 `useOvClient` 取用，宿主只需在应用根部
  * 配置一次服务地址与身份字段，不必自己组装请求头。
  *
@@ -106,6 +113,17 @@ export interface OpenVikingProviderProps extends ProviderOptions {
  *
  * Without `baseUrl` it targets the browser's own origin. Mounting it sends no
  * request and reads no credential stored in the browser.
+ *
+ * @example
+ * ```tsx
+ * import { OpenVikingProvider } from '@openviking/react/client'
+ * import { FileBrowser } from '@openviking/react'
+ * import '@openviking/react/modules/file-browser/style.css'
+ *
+ * function Demo() {
+ *   return <OpenVikingProvider fetch={fetch}><FileBrowser readOnly /></OpenVikingProvider>
+ * }
+ * ```
  */
 export function OpenVikingProvider({
   baseUrl: baseURL,

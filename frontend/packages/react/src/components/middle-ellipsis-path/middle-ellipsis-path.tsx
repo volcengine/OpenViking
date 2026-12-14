@@ -13,16 +13,26 @@ export { splitDisplayPath, type DisplayPathParts };
 const ELLIPSIS = '…';
 
 export interface MiddleEllipsisPathProps {
+  /** 传入完整路径，折叠只影响展示。Full path, shortened only for display. */
   text: string;
+  /** 折叠后的提示内容，默认显示完整路径。Full tooltip text override. */
   tooltipContent?: string;
+  /** 提示位置，默认在上方。Tooltip placement, top by default. */
   tooltipPosition?: TooltipPlacement;
+  /** 优先隐藏末段之前的目录。Collapse from the end while preserving the leaf. */
   collapseFromEnd?: boolean;
+  /** 控制是否可用键盘聚焦。Controls keyboard focus. */
   focusable?: boolean;
+  /** 由外层提供完整提示时关闭内部气泡。Disable the inner tooltip when the host provides one. */
   tooltipDisabled?: boolean;
+  /** 附加样式类。Additional CSS class. */
   className?: string;
 }
 
 /**
+ * 在宽度受限的容器内折叠路径。复制和导航继续使用完整 URI。
+ * Only the displayed path is shortened.
+ *
  * Show a path by dropping whole levels once the available width runs out. The
  * protocol and last level stay visible. With collapseFromEnd, levels are
  * removed starting before the last level, with the root removed only if needed.
@@ -30,6 +40,16 @@ export interface MiddleEllipsisPathProps {
  * A hint is only attached while something is hidden, because a fully visible
  * path needs none. The native title attribute waits about a second, so a hover
  * surface opens immediately and renders into the body where no ancestor clips it.
+ *
+ * @example
+ * ```tsx
+ * import { MiddleEllipsisPath } from '@openviking/react/components/middle-ellipsis-path'
+ * import '@openviking/react/components/middle-ellipsis-path/style.css'
+ *
+ * function Demo() {
+ *   return <div style={{ width: 180 }}><MiddleEllipsisPath text="viking://resources/notes/2026/demo.md" /></div>
+ * }
+ * ```
  */
 export function MiddleEllipsisPath({
   text: value,

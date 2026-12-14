@@ -1,3 +1,5 @@
+import type { ManagedView } from './managed-view.js';
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
   ConsoleTaskService,
   ConsoleTaskTrackingHandle,
@@ -5,7 +7,7 @@ import type {
 } from './task-tracking-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode, Ref, SetStateAction } from 'react';
+import type { ReactNode, Ref, SetStateAction } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type {
   UseVikingBotChatOptions,
@@ -106,12 +108,17 @@ export interface ConsoleLabels {
   vikingBot?: VikingBotLabels;
 }
 
-/** Request and persistence options for Console's built-in conversation. */
+/** 自定义对话服务，最少实现 createSession 和 stream。Add session history methods only when needed. */
+export interface ConsoleChatService
+  extends VikingBotChatService, VikingBotSessionService {}
+
+/** Options for managed chat. Omit service for the native client. */
 export type ConsoleChatOptions = Omit<
   UseVikingBotChatOptions,
-  'enabled' | 'sessionId' | 'initialMessages'
+  'enabled' | 'sessionId' | 'initialMessages' | 'service'
 > & {
-  service?: VikingBotChatService & VikingBotSessionService;
+  /** 自定义服务至少实现 createSession 和 stream，省略则使用原生服务。History also requires listSessions and loadMessages or watchMessages. */
+  service?: ConsoleChatService;
   /** Notify the host of a shortcut click while preserving the built-in draft filling. */
   onQuickInputSelect?: VikingBotProps['onQuickInputSelect'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
@@ -126,6 +133,7 @@ export type ConsoleChatOptions = Omit<
     ready: boolean;
     busy: boolean;
   }) => void;
+  /** 自定义人工确认交互，传 false 禁用。Override or disable interactive questions. */
   hitl?: import('./hitl/types.js').ConsoleHitlOptions | false;
   /** Set false to hide the built-in session commit action. */
   memoryCommit?: false;
@@ -196,36 +204,41 @@ export interface ConsoleOptions {
   commandHistoryKey?: string;
   /** Enabled modes, in toolbar order. Omitted enables both; an empty list renders no panels. */
   modes?: readonly ConsoleMode[];
+  /** 受控模式，配合 onModeChange 写回。Controlled panel. */
   mode?: ConsoleMode;
   /** Initial uncontrolled mode. Defaults to VikingBot ('conversation'). */
   defaultMode?: ConsoleMode;
+  /** 报告模式切换，受控时由宿主更新 mode。Write back the selected mode. */
   onModeChange?: (mode: ConsoleMode) => void;
   /** Task queries use native HTTP by default; hosts can adapt another backend. */
   taskService?: ConsoleTaskService;
+  /** 配置命令执行和文件交互。Command execution and file adapters. */
   commandOptions?: ConsoleCommandOptions;
   locale?: Locale;
+  /** 覆盖最近的 Provider 请求配置。Request overrides for this Console. */
   requestOptions?: OvRequestOptions;
 }
 
-export type ConsoleProps = ConsoleBaseProps &
-  (
-    | {
-        chatOptions?: ConsoleChatOptions;
-        conversation?: Omit<Partial<VikingBotProps>, 'messages' | 'onSend'> & {
-          messages?: never;
-          onSend?: never;
-        };
-      }
-    | {
-        chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
-        conversation?: Partial<VikingBotProps>;
-      }
-  );
+/** 托管对话。服务负责消息与发送，宿主仍可提供插槽。 */
+interface ManagedConversation {
+  /** 原生服务可省略。自定义 service 的引用应保持稳定。Keep service stable within a scope. */
+  chatOptions?: ConsoleChatOptions;
+  /** 托管时由服务控制消息、发送、流式状态与中止。Use slots and display options, omit messages, onSend and request state. */
+  conversation?: ManagedView;
+}
 
-interface ConsoleBaseProps
-  extends
-    ConsoleOptions,
-    Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'children'> {
+/** 宿主提供消息或发送行为，不再配置托管服务。 */
+interface HostConversation {
+  /** 宿主管理消息时不要传 service。Omit service for host-owned messages. */
+  chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
+  /** 即使 messages 为空数组也会退出托管。Providing messages or onSend disables managed chat. */
+  conversation?: Partial<VikingBotProps>;
+}
+
+export type ConsoleProps = ConsoleBaseProps &
+  (HostConversation | ManagedConversation);
+
+interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {
   /**
    * 终端空态及有记录时输入框上方的快捷入口，按 name 从命令目录复用说明。
    * 点击原样填入 value 并聚焦，不提交。
@@ -255,7 +268,9 @@ interface ConsoleBaseProps
   command?: ConsoleCommandProps;
   /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
   taskNotices?: ConsoleTaskNoticeOptions;
+  /** 覆盖工具栏和区块界面，聊天内部使用 conversation.slots。Block-level layout overrides. */
   slots?: ConsoleSlots;
+  /** 按需覆盖内置文案。Override individual labels. */
   labels?: ConsoleLabels;
   /** 上报导航意图，由宿主打开资源；对话和命令模式各自可用 `conversation.onOpenUri`、`command.onOpenUri` 覆盖。 */
   onOpenUri?: (uri: string) => void;

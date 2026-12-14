@@ -1,6 +1,7 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode, RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 
 import type { VikingBotInteractionProps } from './interaction/types.js';
 import type { VikingBotDebugContext } from './message-debug.js';
@@ -107,10 +108,7 @@ export interface VikingBotComposerProps extends VikingBotInputFeatures {
 }
 
 /** 完整对话区的公开接口。Public interface of the whole conversation view. */
-export interface VikingBotProps
-  extends
-    VikingBotInputFeatures,
-    Omit<HTMLAttributes<HTMLDivElement>, 'onCopy' | 'onSubmit'> {
+export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
   /** 当前身份作用域的标识；值变化时重置展示状态。Identity scope; changes reset display state. */
   listKey?: string;
   /** 当前会话的消息。Messages in the current session. */
@@ -121,7 +119,7 @@ export interface VikingBotProps
   attachments?: readonly VikingBotAttachment[];
   /** 提供后由宿主管理草稿。仅提供 onSend 时使用本地草稿。Controlled text. Omit with onSend to use local state. */
   draft?: string;
-  /** 草稿变化时触发。Invoked when the draft changes. */
+  /** 受控编辑时将新值写回 draft。Write back draft when controlling the text. */
   onDraftChange?: (value: string) => void;
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
@@ -135,6 +133,7 @@ export interface VikingBotProps
   sending?: boolean;
   /** Supplied from the service's canSteer capability. Defaults to false. */
   canSendWhileStreaming?: boolean;
+  /** 正在提交当前输入，避免重复操作。The current input is being submitted. */
   submitting?: boolean;
   /** 输入是否不可用。Whether bot input is unavailable. */
   unavailable?: boolean;

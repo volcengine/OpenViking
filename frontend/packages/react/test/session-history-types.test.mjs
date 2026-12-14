@@ -20,6 +20,7 @@ test('published VikingBot sessions support cancellable loaders and a TanStack Qu
     process.execPath,
     [
       cli,
+      '--ignoreConfig',
       '--noEmit',
       '--strict',
       '--skipLibCheck',

@@ -1,3 +1,4 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 export type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewLabels } from './label-types.js';
@@ -29,7 +30,6 @@ export type {
 import type {
   ComponentType,
   ForwardRefExoticComponent,
-  HTMLAttributes,
   PropsWithoutRef,
   ReactNode,
   RefAttributes,
@@ -604,10 +604,7 @@ export interface FilePreviewHandle {
  * content and actions per tab; file tabs also support editing options and status
  * content.
  */
-export interface FilePreviewProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'children'
-> {
+export interface FilePreviewProps extends RootAttributes {
   /**
    * 页签列表，至少一个。每个页签用 `source` 交给组件按格式渲染，或用 `content`
    * 完全自定义渲染。

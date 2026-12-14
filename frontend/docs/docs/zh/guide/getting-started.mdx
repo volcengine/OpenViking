@@ -14,6 +14,16 @@ npm install @openviking/react @arco-design/web-react@2.66.15
 
 FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
 
+## 在编辑器里选择入口
+
+输入组件名并接受 TypeScript 的自动导入。悬停在组件名上，可查看最短用法和配套样式路径。启用 `noUncheckedSideEffectImports` 时，可直接导入包公开的 CSS 路径，无需用全局通配声明跳过检查。
+
+- 宿主已有消息与发送方法时，使用 `VikingBot` 的 `messages` 和 `onSend`。需要管理草稿时再传 `draft` 和 `onDraftChange`。
+- 服务托管对话时，给 `Console` 的 `chatOptions.service` 提供 `createSession` 与 `stream`。需要自己收发时，省略服务，改用 `conversation.messages` 和 `conversation.onSend`。
+- 浏览文件时，在 `OpenVikingProvider` 配置原生服务，在有高度的容器内放置 `FileBrowser`。只渲染现有数据时，从文件树子路径导入 `toFileTreeRows`。
+
+业务组件和区块的根元素只公开与布局、标识、无障碍、焦点和键盘相关的属性。业务操作使用专用回调，例如 `onDraftChange`。需要监听其他原生事件时，用外层元素接收。
+
 ## 引入样式
 
 在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`，文档站也使用这份样式。使用 Arco 默认主题的宿主可以引入 `@arco-design/web-react/dist/css/arco.css`。
@@ -186,7 +196,7 @@ Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取�
 
 - [业务组件总览](../components/)：全部业务组件的简介和用法。
 - [区块](../modules/)：`OpenVikingProvider`、`requestOptions` 和各区块。
-- [国际化](./i18n)：用 `locale` 切换语言，用 `labels` 覆盖文案。
+- [国际化](./i18n)：用 `initI18n` 切换语言，用 `labels` 覆盖文案。
 
 操作与曝光埋点的接入方式见[埋点指南](./analytics)。
 

@@ -70,6 +70,20 @@ function VikingBotMessageListContent(props: VikingBotMessageListProps) {
   );
 }
 
+/**
+ * 只读消息时间线。需要输入和发送时使用 VikingBot。
+ * Displays messages without an editor.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotMessageList } from '@openviking/react/components/viking-bot'
+ * import '@openviking/react/components/viking-bot/style.css'
+ *
+ * function Demo() {
+ *   return <VikingBotMessageList messages={[{ id: '1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] }]} />
+ * }
+ * ```
+ */
 export function VikingBotMessageList(props: VikingBotMessageListProps) {
   const { slots, ...contentProps } = props;
   return (

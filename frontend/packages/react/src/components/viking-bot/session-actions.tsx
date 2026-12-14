@@ -13,7 +13,35 @@ import type { VikingBotSessions } from './capabilities.js';
 import { SessionHistory } from './session-history.js';
 import { SessionMeta } from './session-meta.js';
 
-/** Session controls can be used alone by a host's shared header. */
+export interface VikingBotSessionActionsProps {
+  /** 仅新建传 onNew。有 items 时必须提供 onActiveChange。History needs a selection callback. */
+  sessions?: VikingBotSessions;
+  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
+  locale?: Locale;
+  /** 追加到会话操作区的内容。Extra header actions. */
+  extra?: ReactNode;
+  /** 按需覆盖内置文案。Override individual labels. */
+  labels?: VikingBotLabels;
+  /** 打开会话对应资源。Open the session resource. */
+  onOpenUri?: (uri: string) => void;
+  /** 宿主处理复制文本。Host copy handler. */
+  onCopy?: (text: string) => void;
+}
+
+/**
+ * 仅新建时传 sessions.onNew。有历史列表时同时提供 onActiveChange。
+ * Add items and onActiveChange for history navigation.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotSessionActions } from '@openviking/react/components/viking-bot'
+ * import '@openviking/react/components/viking-bot/style.css'
+ *
+ * function Demo() {
+ *   return <VikingBotSessionActions sessions={{ onNew: () => console.log('new') }} />
+ * }
+ * ```
+ */
 export function VikingBotSessionActions({
   sessions,
   extra,
@@ -21,14 +49,7 @@ export function VikingBotSessionActions({
   onCopy,
   labels: overrides,
   locale: localeProp,
-}: {
-  sessions?: VikingBotSessions;
-  locale?: Locale;
-  extra?: ReactNode;
-  labels?: VikingBotLabels;
-  onOpenUri?: (uri: string) => void;
-  onCopy?: (text: string) => void;
-}) {
+}: VikingBotSessionActionsProps) {
   const active = useViewActive();
   const track = useTrack();
   const locale = useLocale(localeProp);

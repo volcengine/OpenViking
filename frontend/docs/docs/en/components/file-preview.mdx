@@ -106,7 +106,7 @@ Supply host content and styles through the component-level `slots.errorFallback`
 | labels           | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
 | locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
 | ref              | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -                                    |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                     | -                                    |
+| className, style | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -                                    |
 
 ### FilePreviewTabBase
 

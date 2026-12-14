@@ -204,4 +204,23 @@ function ContextPickerView(props: ContextPickerProps) {
   return props.open ? <Picker {...props} /> : null;
 }
 
+/**
+ * 宿主管理 open，确认或取消后关闭。默认暂存选择，重开回显用 defaultValue，受控编辑需配对 value 与 onChange。
+ * The host closes the picker on confirmation or cancellation. Use defaultValue to restore a previous selection.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { ContextPicker } from '@openviking/react/components/context-picker'
+ * import { toFileTreeRows } from '@openviking/react/components/file-tree'
+ * import '@openviking/react/components/context-picker/style.css'
+ *
+ * function Demo() {
+ *   const [open, setOpen] = useState(true)
+ *   const rows = toFileTreeRows([{ uri: 'viking://resources/a.txt' }])
+ *   return <ContextPicker open={open} rows={rows} onCancel={() => setOpen(false)}
+ *     onConfirm={items => { console.log(items); setOpen(false) }} />
+ * }
+ * ```
+ */
 export const ContextPicker = withMonitoring(ContextPickerView, 'ContextPicker');

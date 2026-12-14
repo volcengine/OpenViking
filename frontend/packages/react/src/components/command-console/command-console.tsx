@@ -35,6 +35,20 @@ function CommandConsoleView(props: CommandConsoleProps) {
   );
 }
 
+/**
+ * 传 records 和 onSubmit 即可输入命令。宿主执行并更新记录。异步提交返回 Promise，失败保留本地文本。
+ * Omit value to manage text locally. A supplied value is read-only without onChange.
+ *
+ * @example
+ * ```tsx
+ * import { CommandConsole } from '@openviking/react/components/command-console'
+ * import '@openviking/react/components/command-console/style.css'
+ *
+ * function Demo() {
+ *   return <CommandConsole records={[]} onSubmit={command => console.log(command)} />
+ * }
+ * ```
+ */
 export const CommandConsole = withMonitoring(
   CommandConsoleView,
   'CommandConsole',

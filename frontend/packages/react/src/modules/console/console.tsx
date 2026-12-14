@@ -47,4 +47,25 @@ function ConsoleTracking({
   );
 }
 
+/**
+ * 默认使用原生服务。对接自己的服务时实现 createSession、stream。同一作用域保持 service 引用稳定，避免重置会话。
+ * Use a service for managed chat. Passing conversation.messages or onSend switches to host-owned chat.
+ *
+ * @example
+ * ```tsx
+ * import { Console, type ConsoleChatService } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/style.css'
+ *
+ * const service: ConsoleChatService = {
+ *   async createSession() { return { id: 'demo', title: 'Demo' } },
+ *   async *stream({ text }, signal) {
+ *     signal.throwIfAborted()
+ *     yield { type: 'complete', text }
+ *   },
+ * }
+ * function Demo() {
+ *   return <Console chatOptions={{ service }} />
+ * }
+ * ```
+ */
 export const Console = withMonitoring(ConsoleMonitoredView, 'Console');

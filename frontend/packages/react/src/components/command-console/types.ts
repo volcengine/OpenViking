@@ -1,8 +1,9 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { TaskSnapshot } from '../../shared/task-tracking/types.js';
 export type CommandConsoleTask = TaskSnapshot;
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { Locale } from '../../shared/locale.js';
-import type { HTMLAttributes, ReactNode, Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import type {
   CommandConsoleCommandDefinition,
   CommandConsoleCommandGroup,
@@ -539,10 +540,7 @@ export interface CommandConsoleQuickCommand {
  * composes session controls, history panels and surrounding toolbars separately.
  * Provides command completion, parameter hints and help.
  */
-export interface CommandConsoleProps extends Omit<
-  HTMLAttributes<HTMLDivElement>,
-  'onCopy' | 'onSubmit' | 'onChange'
-> {
+export interface CommandConsoleProps extends RootAttributes {
   /**
    * 当前展示的执行记录，按提交顺序排列；会话与历史切换后由宿主更新。
    * Currently displayed execution records in submission order, updated by the

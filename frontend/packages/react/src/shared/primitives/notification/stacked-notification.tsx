@@ -11,29 +11,51 @@ import { ChevronRightIcon } from '../../../icons/index.js';
 
 export type { NotificationItem } from './types.js';
 
+export interface StackedNotificationProps {
+  /** 由宿主管理的列表，每条至少需要 id、type 和 content。Supply an ID, type and content per item. */
+  notices: NotificationItem[];
+  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
+  locale?: Locale;
+  /** 指定挂载节点，省略使用默认浮层。Optional portal target. */
+  container?: HTMLElement | null;
+  /** 按需覆盖更多、收起和关闭提示。Optional stack and close labels. */
+  labels?: {
+    more?: (_count: number) => string;
+    collapse?: string;
+    close?: string;
+  };
+  /** 关闭或超时后按 id 更新列表。Remove the dismissed ID from notices. */
+  onRemove: (_id: string) => void;
+}
+
+/**
+ * 普通通知传 notices 和 onRemove。删除时回写列表，按钮放在条目的 btn 中。
+ * Remove dismissed IDs from the host list. Labels inherit defaults.
+ *
+ * @example
+ * ```tsx
+ * import { useState } from 'react'
+ * import { StackedNotification } from '@openviking/react/modules/console/stacked-notification'
+ * import '@openviking/react/modules/console/stacked-notification/style.css'
+ *
+ * function Demo() {
+ *   const [show, setShow] = useState(true)
+ *   return <StackedNotification notices={show ? [{ id:'a', type:'info', content:'Done' }] : []} onRemove={() => setShow(false)} />
+ * }
+ * ```
+ */
 export function StackedNotification({
   locale: localeProp,
   notices,
   onRemove,
   labels,
   container,
-}: {
-  notices: NotificationItem[];
-  locale?: Locale;
-  container?: HTMLElement | null;
-  labels?: {
-    more?: (_count: number) => string;
-    collapse?: string;
-    close?: string;
-  };
-  onRemove: (_id: string) => void;
-}) {
+}: StackedNotificationProps) {
   const locale = useLocale(localeProp);
   const text = getStackLabels();
   const moreLabel =
     labels?.more ??
     ((count: number) => text.moreNotices.replace('{count}', String(count)));
-  const collapseLabel = labels?.collapse ?? text.collapseAll;
   return (
     <Notification
       locale={locale}
@@ -45,7 +67,7 @@ export function StackedNotification({
         <WorkbenchTaskNoticeList
           {...input}
           moreLabel={moreLabel}
-          collapseLabel={collapseLabel}
+          collapseLabel={labels?.collapse ?? text.collapseAll}
         />
       )}
     />

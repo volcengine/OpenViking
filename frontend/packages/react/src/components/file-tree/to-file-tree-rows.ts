@@ -2,8 +2,11 @@ import type { FileTreeEntryRow } from './types.js';
 
 /** A static tree keyed by unique URIs. An empty children array is an empty directory. */
 export interface FileTreeNode {
+  /** 唯一的完整 URI，同时作为行 ID。Unique URI used as the row ID. */
   uri: string;
+  /** 省略时取 URI 末段。Defaults to the last segment. */
   name?: string;
+  /** 文件省略，空目录传 []。Omit for a file or pass [] for an empty directory. */
   children?: readonly FileTreeNode[];
 }
 

@@ -172,4 +172,18 @@ function WikiDashboardView(props: WikiDashboardProps) {
   );
 }
 
+/**
+ * 仅展示提供的数据。目录通过 data.files 列出文件，文件视图用 onOpenFile 打开原文。
+ * Pass directory files or a single file view. The host owns navigation and repairs.
+ *
+ * @example
+ * ```tsx
+ * import { WikiDashboard } from '@openviking/react/components/wiki-dashboard'
+ * import '@openviking/react/components/wiki-dashboard/style.css'
+ *
+ * function Demo() {
+ *   return <WikiDashboard kind="directory" data={{ files: ['summary.md'] }} onOpenDashboard={uri => console.log(uri)} />
+ * }
+ * ```
+ */
 export const WikiDashboard = withMonitoring(WikiDashboardView, 'WikiDashboard');

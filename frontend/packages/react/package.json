@@ -39,54 +39,90 @@
       "types": "./dist/components/file-tree/index.d.ts",
       "import": "./dist/components/file-tree.js"
     },
-    "./components/file-tree/style.css": "./dist/components/file-tree/style.css",
+    "./components/file-tree/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/file-tree/style.css"
+    },
     "./components/middle-ellipsis-path": {
       "types": "./dist/components/middle-ellipsis-path/index.d.ts",
       "import": "./dist/components/middle-ellipsis-path.js"
     },
-    "./components/middle-ellipsis-path/style.css": "./dist/components/middle-ellipsis-path/style.css",
+    "./components/middle-ellipsis-path/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/middle-ellipsis-path/style.css"
+    },
     "./components/user-avatar": {
       "types": "./dist/components/user-avatar/index.d.ts",
       "import": "./dist/components/user-avatar.js"
     },
-    "./components/user-avatar/style.css": "./dist/components/user-avatar/style.css",
+    "./components/user-avatar/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/user-avatar/style.css"
+    },
     "./components/file-preview": {
       "types": "./dist/components/file-preview/index.d.ts",
       "import": "./dist/components/file-preview.js"
     },
-    "./components/file-preview/style.css": "./dist/components/file-preview/style.css",
+    "./components/file-preview/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/file-preview/style.css"
+    },
     "./components/command-console": {
       "types": "./dist/components/command-console/index.d.ts",
       "import": "./dist/components/command-console.js"
     },
-    "./components/command-console/style.css": "./dist/components/command-console/style.css",
+    "./components/command-console/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/command-console/style.css"
+    },
     "./components/scope-switcher": {
       "types": "./dist/components/scope-switcher/index.d.ts",
       "import": "./dist/components/scope-switcher.js"
     },
-    "./components/scope-switcher/style.css": "./dist/components/scope-switcher/style.css",
+    "./components/scope-switcher/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/scope-switcher/style.css"
+    },
     "./components/agent-connect": {
       "types": "./dist/components/agent-connect/index.d.ts",
       "import": "./dist/components/agent-connect.js"
     },
-    "./components/agent-connect/style.css": "./dist/components/agent-connect/style.css",
+    "./components/agent-connect/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/agent-connect/style.css"
+    },
     "./components/viking-bot": {
       "types": "./dist/components/viking-bot/index.d.ts",
       "import": "./dist/components/viking-bot.js"
     },
-    "./components/viking-bot/style.css": "./dist/components/viking-bot/style.css",
+    "./components/viking-bot/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/viking-bot/style.css"
+    },
     "./components/viking-bot/interaction": {
       "types": "./dist/components/viking-bot/interaction/index.d.ts",
       "import": "./dist/components/viking-bot/interaction.js"
     },
-    "./components/viking-bot/interaction/style.css": "./dist/components/viking-bot/interaction/style.css",
-    "./style.css": "./dist/style.css",
-    "./components/style.css": "./dist/components/style.css",
+    "./components/viking-bot/interaction/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/viking-bot/interaction/style.css"
+    },
+    "./style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/style.css"
+    },
+    "./components/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/style.css"
+    },
     "./modules/file-browser": {
       "types": "./dist/modules/file-browser/index.d.ts",
       "import": "./dist/modules/file-browser.js"
     },
-    "./modules/file-browser/style.css": "./dist/modules/file-browser/style.css",
+    "./modules/file-browser/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/file-browser/style.css"
+    },
     "./modules/file-browser/wiki-metadata": {
       "types": "./dist/modules/file-browser/wiki-metadata.d.ts",
       "import": "./dist/modules/file-browser/wiki-metadata.js"
@@ -95,13 +131,22 @@
       "types": "./dist/modules/console/index.d.ts",
       "import": "./dist/modules/console.js"
     },
-    "./modules/console/style.css": "./dist/modules/console/style.css",
+    "./modules/console/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/console/style.css"
+    },
     "./modules/console/stacked-notification": {
       "types": "./dist/modules/console/workbench-task-notice-stack.d.ts",
       "import": "./dist/modules/console/stacked-notification.js"
     },
-    "./modules/console/stacked-notification/style.css": "./dist/modules/console/stacked-notification/style.css",
-    "./modules/style.css": "./dist/modules/style.css",
+    "./modules/console/stacked-notification/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/console/stacked-notification/style.css"
+    },
+    "./modules/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/style.css"
+    },
     "./package.json": "./package.json",
     "./icons": {
       "types": "./dist/icons/index.d.ts",
@@ -115,22 +160,34 @@
       "types": "./dist/modules/scope-cascade/index.d.ts",
       "import": "./dist/modules/scope-cascade.js"
     },
-    "./modules/scope-cascade/style.css": "./dist/modules/scope-cascade/style.css",
+    "./modules/scope-cascade/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/scope-cascade/style.css"
+    },
     "./components/wiki-dashboard": {
       "types": "./dist/components/wiki-dashboard/index.d.ts",
       "import": "./dist/components/wiki-dashboard.js"
     },
-    "./components/wiki-dashboard/style.css": "./dist/components/wiki-dashboard/style.css",
+    "./components/wiki-dashboard/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/wiki-dashboard/style.css"
+    },
     "./components/experience-dashboard": {
       "types": "./dist/components/experience-dashboard/index.d.ts",
       "import": "./dist/components/experience-dashboard.js"
     },
-    "./components/experience-dashboard/style.css": "./dist/components/experience-dashboard/style.css",
+    "./components/experience-dashboard/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/experience-dashboard/style.css"
+    },
     "./components/context-picker": {
       "types": "./dist/components/context-picker/index.d.ts",
       "import": "./dist/components/context-picker.js"
     },
-    "./components/context-picker/style.css": "./dist/components/context-picker/style.css"
+    "./components/context-picker/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/components/context-picker/style.css"
+    }
   },
   "scripts": {
     "dev": "rslib build --watch",

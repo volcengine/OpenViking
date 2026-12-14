@@ -127,3 +127,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 - CommandConsole 传 records 和 onSubmit，独立 VikingBotComposer 传 onSend 即可托管文本。异步提交需返回 Promise。
 - 静态 FileTree 和 ContextPicker 共用 file-tree 子路径的 toFileTreeRows。FileBrowser 挂载时读取初始展开路径。
 - 权限管理由 FileBrowser 承载，独立激活使用 ConsoleActivationPanel。文件树管理加载图标。可切换作用域需传 onSelectionChange。
+
+## TypeScript 编辑器提示
+
+悬停在组件名上可查看 TSX 示例和导入路径。启用 `noUncheckedSideEffectImports` 时可以直接导入公开的 CSS，无需通配声明。托管对话服务可从 `@openviking/react/modules/console` 导入 `ConsoleChatService`，同一作用域复用同一实例。宿主自行收发时省略该服务。根元素公开布局、标识、无障碍、焦点与键盘属性。其他原生事件由外层容器处理。草稿更新用 `onDraftChange`，命令提交用 `CommandConsole.onSubmit`。

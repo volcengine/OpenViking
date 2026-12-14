@@ -127,3 +127,7 @@ Pass `options`, `selectedKey` and `onSelectionChange` to ScopeSelector. The call
 - A local CommandConsole needs records and onSubmit. A standalone VikingBotComposer needs onSend. Return a promise for asynchronous submissions.
 - Use toFileTreeRows from the file-tree entry for static trees and ContextPicker. FileBrowser reads the initial directory path once per mount.
 - Use FileBrowser for permissions and ConsoleActivationPanel for activation. The tree owns its loading indicator. A selectable scope requires onSelectionChange.
+
+## TypeScript editor support
+
+Hover over a component for a TSX example and its imports. Public CSS paths support `noUncheckedSideEffectImports` without an ambient CSS wildcard. For managed chat, type the service as `ConsoleChatService` from `@openviking/react/modules/console` and keep the same instance across renders. For host-owned chat, omit that service. Root HTML props cover layout, identity, accessibility, focus and keyboard events. Use a wrapper for other native events. Use `onDraftChange` for text edits and `CommandConsole.onSubmit` to execute commands.

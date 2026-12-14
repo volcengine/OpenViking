@@ -14,6 +14,16 @@ npm install @openviking/react @arco-design/web-react@2.66.15
 
 FilePreview and VikingBot bundle the built-in Agentic UI components and require no extra `@ark-design/ui` peer dependency.
 
+## Choose an entry in your editor
+
+Type the component name, accept the TypeScript auto-import and hover over the name for a minimal example and its stylesheet. With `noUncheckedSideEffectImports` enabled, import the exact public CSS path without a global wildcard declaration.
+
+- For your own messages and sender, start with `VikingBot` and pass `messages` and `onSend`. Add `draft` and `onDraftChange` for controlled editing.
+- For managed chat, provide `createSession` and `stream` in `Console` via `chatOptions.service`. To own the conversation, omit the service and pass `conversation.messages` and `conversation.onSend`.
+- For browsing, configure the native service with `OpenVikingProvider` and give the `FileBrowser` container a height. For existing static data, import `toFileTreeRows` from the file-tree entry.
+
+Root elements expose layout, identity, accessibility, focus and keyboard attributes. Use dedicated callbacks such as `onDraftChange` for component actions. Attach other native event handlers to a wrapper.
+
 ## Import styles
 
 Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. The docs use this AML stylesheet. Hosts using the default Arco theme can import `@arco-design/web-react/dist/css/arco.css` instead.

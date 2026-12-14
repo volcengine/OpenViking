@@ -125,7 +125,20 @@ export function confirmationInteraction({
   };
 }
 
-/** Display explicit configuration rows and report the host's edit/confirm actions. */
+/**
+ * 展示摘要。缺 onConfirm 时不能提交，编辑和取消可独立提供。
+ * Confirm a summary with optional edit and cancel actions.
+ *
+ * @example
+ * ```tsx
+ * import { VikingBotConfirmation } from '@openviking/react/components/viking-bot/interaction'
+ * import '@openviking/react/components/viking-bot/interaction/style.css'
+ *
+ * function Demo() {
+ *   return <VikingBotConfirmation rows={[{ label: 'File', value: 'a.txt' }]} onConfirm={() => console.log('confirm')} />
+ * }
+ * ```
+ */
 export function VikingBotConfirmation({
   locale: localeProp,
   ...props

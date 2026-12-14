@@ -52,7 +52,7 @@ await initI18n('zh');
 | onActiveChange    | 选择页签时触发，点击、方向键、Home、End 都会触发                   | `(tabId: 'mainstream' \| 'custom') => void`     | -                                                       |
 | onSelectionChange | 选择 Agent                                                         | `(key: string, item: AgentConnectItem) => void` | -                                                       |
 | onCopy            | 复制成功后触发，参数是实际复制的代码块或整段说明，包含原始 API Key | `(text: string) => void`                        | -                                                       |
-| className、style  | 外观与布局，其余 HTML 属性透传到根元素                             | HTML 属性                                       | -                                                       |
+| className、style  | 根元素外观与布局，支持无障碍、焦点与键盘属性                       | HTML 属性                                       | -                                                       |
 
 ### AgentConnectItem
 

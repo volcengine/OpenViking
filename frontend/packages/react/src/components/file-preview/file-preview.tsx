@@ -29,4 +29,18 @@ const FilePreviewView: FilePreviewComponent = forwardRef<
   );
 });
 
+/**
+ * 单个文件只需一个页签。提供文件名并按来源设置 content、file 或可访问的 url。
+ * Supply tabs, not a service. Use a stable key for each file.
+ *
+ * @example
+ * ```tsx
+ * import { FilePreview } from '@openviking/react/components/file-preview'
+ * import '@openviking/react/components/file-preview/style.css'
+ *
+ * function Demo() {
+ *   return <FilePreview tabs={[{ key: 'readme', kind: 'file', source: { fileName: 'notes.txt', content: 'Demo' } }]} />
+ * }
+ * ```
+ */
 export const FilePreview = withMonitoring(FilePreviewView, 'FilePreview');

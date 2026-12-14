@@ -1,3 +1,4 @@
+import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
   ForwardRefExoticComponent,
   HTMLAttributes,
@@ -549,16 +550,22 @@ export interface FileTreeOperations {
  * import and permission flows belong to the page layer and are injected
  * through the `toolbar` slot.
  */
-type RootProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSelect'>;
-
 export type FileTreeProps = FileTreeBaseProps &
   (
-    | { selectedKey?: string | null; selectedKeys?: never }
-    | { selectedKeys: readonly string[]; selectedKey?: never }
+    | {
+        /** 单选行 id。只读时可省略。Single selected row ID. */
+        selectedKey?: string | null;
+        selectedKeys?: never;
+      }
+    | {
+        /** 多选行 id 列表，不能同时传 selectedKey。Selected IDs for multiple selection. */
+        selectedKeys: readonly string[];
+        selectedKey?: never;
+      }
   );
-interface FileTreeBaseProps extends RootProps {
+interface FileTreeBaseProps extends RootAttributes {
   /**
-   * 按渲染顺序排列的可见行。
+   * 按渲染顺序排列的可见行。静态数据可从 @openviking/react/components/file-tree 导入 toFileTreeRows。
    * Visible rows in render order.
    */
   rows: readonly FileTreeRow[];
@@ -626,11 +633,17 @@ interface FileTreeBaseProps extends RootProps {
    * Each handler works on its own. With a matching operation it reports success only.
    */
   onRowSelect?: (row: FileTreeEntryRow) => void;
+  /** 展开或收起目录时通知宿主更新可见行。Update visible rows after toggling a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
+  /** 以分页行标识下一页。Load more children for this row. */
   onLoadMore?: (row: FileTreeLoadMoreRow) => void;
+  /** 针对失败行重试。Retry the failed row. */
   onRetry?: (row: FileTreeErrorRow) => void;
+  /** 使用目录 URI 打开保留设置。Open retention settings for this URI. */
   onOpenRetentionSettings?: (uri: string) => void;
+  /** 打开宿主的搜索入口。Open host search. */
   onSearch?: () => void;
+  /** 刷新目录列表。Refresh the tree. */
   onRefresh?: () => void;
 }
 

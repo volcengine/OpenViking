@@ -52,35 +52,53 @@ export interface ContextPickerProps extends Pick<
   FileTreeProps,
   'rows' | 'treeLoading' | 'rootOrder'
 > {
+  /** 弹窗标题，省略时使用内置文案。Dialog title. */
   title?: string;
+  /** 显示弹窗。确认或取消后由宿主设为 false。The host controls visibility. */
   open: boolean;
-  /** Controlled selection. Without value the dialog keeps a draft until it closes. */
+  /** 传入后由宿主回写选择。Controlled selection. Omit to stage changes locally. */
   value?: readonly ContextPickerEntry[];
   /** Initial selection read once each time the dialog opens. */
   defaultValue?: readonly ContextPickerEntry[];
+  /** 选择变化时回传当前列表。传 value 时在这里回写，否则组件暂存选择。Write back controlled selections here. */
   onChange?: (value: readonly ContextPickerEntry[]) => void;
+  /** 当前搜索文本，配合 onQueryChange 使用。Controlled search text. */
   query?: string;
+  /** 提供后显示搜索框，宿主更新 query 和 rows。Enables host-owned search. */
   onQueryChange?: (query: string) => void;
   /** 多选为独立勾选，不关联父子节点。Independent checking without cascading. */
   multiple?: boolean;
+  /** 按需加载子项、翻页和重试。Optional tree operations. */
   operations?: Pick<FileTreeOperations, 'toggleExpand' | 'loadMore' | 'retry'>;
   /** 请求状态由宿主控制；确认期间阻止重复操作和关闭。Host-owned pending state. */
   loading?: boolean;
+  /** 确认期间阻止重复操作与关闭。Locks the picker during confirmation. */
   confirming?: boolean;
+  /** 禁用操作和关闭。Disables interaction and dismissal. */
   disabled?: boolean;
+  /** 单独禁用确认，保留选择和取消。Blocks confirmation only. */
   confirmDisabled?: boolean;
+  /** 展示宿主提供的错误内容。Host-provided error content. */
   error?: ReactNode;
   /** 关闭首次自动定位。Disable automatic reveal of the opening selection. */
   autoRevealDisabled?: boolean;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
   defaultRevealUri?: string;
+  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
   locale?: Locale;
+  /** 自定义目录行、确认区或异常展示。Overrides for rows, confirmation and errors. */
   slots?: ContextPickerSlots;
+  /** 按需覆盖内置文案。Override individual labels. */
   labels?: ContextPickerLabels;
+  /** 确认时收到选中条目，宿主保存并关闭弹窗。省略时默认按钮禁用。Save the selection and close the picker. */
   onConfirm?: (value: readonly ContextPickerEntry[]) => void;
+  /** 取消或请求关闭时触发。宿主关闭弹窗并保留上次已确认值。Close without saving changes. */
   onCancel?: () => void;
+  /** 点击已选条目时打开资源，区别于确认。Open a selected resource without confirming. */
   onOpenEntry?: (entry: ContextPickerEntry) => void;
+  /** 关闭后用于恢复焦点的触发元素。Focus target after dismissal. */
   triggerRef?: RefObject<HTMLElement | null>;
+  /** 附加样式类。Additional CSS class. */
   className?: string;
 }
 

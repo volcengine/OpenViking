@@ -10,21 +10,53 @@ export type ConsoleActivationErrorPhase =
   'collection-error' | 'load-error' | 'start-error';
 
 export interface ConsoleActivationPanelProps {
+  /** 更换账号或服务时更新，隔离激活状态。Change when the account or service changes. */
   scopeKey?: string;
+  /** 提供 isEligible、getStatus、start。省略视为就绪。Omit for an already available service. */
   activation?: ConsoleBotActivation;
+  /** 激活卡标题。Card title. */
   title?: string;
+  /** 激活卡说明。Card description. */
   description?: string;
+  /** 不发起激活检查。Skip activation checks. */
   activationDisabled?: boolean;
+  /** 宿主用于取消请求的信号。Host cancellation signal. */
   signal?: AbortSignal;
+  /** 禁用启动操作。Disable the start action. */
   startDisabled?: boolean;
+  /** 自定义操作区。Custom activation actions. */
   actions?: ReactNode;
+  /** 自定义介绍媒体。Introductory media. */
   media?: ReactNode;
+  /** 自定义介绍内容。Introductory content. */
   intro?: ReactNode;
+  /** 启动前执行，返回 false 阻止启动。Return false to cancel startup. */
   onBeforeStart?: () => boolean | void;
+  /** 当前作用域可用时通知宿主。Called when this scope becomes ready. */
   onReady?: () => void;
+  /** 接收错误及其发生阶段。Receives the error and failing phase. */
   onError?: (error: unknown, phase: ConsoleActivationErrorPhase) => void;
 }
 
+/**
+ * 独立使用时传入稳定的 activation。省略时按已就绪处理，宿主负责资格与启动。
+ * Use a stable activation service. Omitting it implies readiness.
+ *
+ * @example
+ * ```tsx
+ * import { useMemo } from 'react'
+ * import { ConsoleActivationPanel } from '@openviking/react/modules/console'
+ * import '@openviking/react/modules/console/style.css'
+ *
+ * function Demo() {
+ *   const activation = useMemo(() => {
+ *     let ready = false
+ *     return { async isEligible() { return true }, async getStatus() { return ready ? 'ready' as const : 'not-started' as const }, async start() { ready = true } }
+ *   }, [])
+ *   return <ConsoleActivationPanel activation={activation} onReady={() => console.log('ready')} />
+ * }
+ * ```
+ */
 export function ConsoleActivationPanel({
   activation,
   activationDisabled = false,

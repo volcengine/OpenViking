@@ -15,6 +15,7 @@ export {
 } from './console-skeleton.js';
 export type {
   ConsoleChatOptions,
+  ConsoleChatService,
   ConsoleBotActivation,
   ConsoleBotActivationStatus,
   ConsoleCommandProps,
