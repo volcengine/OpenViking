@@ -9,11 +9,13 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
+from openviking.parse.mode import ParseMode
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_types import WatchRunResult
 from openviking.server.identity import RequestContext, Role
 from openviking.service import resource_service as resource_service_module
 from openviking.service.resource_service import ResourceService
+from openviking.storage.queuefs import QueueManager
 from openviking.storage.queuefs.add_resource_msg import AddResourceMsg
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.session.user_id import UserIdentifier
@@ -342,6 +344,89 @@ async def test_no_split_bypasses_understanding_shortcut(
     assert result["root_uri"] == "viking://resources/manual"
     direct_probe.assert_not_called()
     api_probe.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_none_mode_queues_normal_resource_job(service, ctx, monkeypatch):
+    processor = service._resource_processor
+    probe = MagicMock(side_effect=AssertionError("Understanding must not be probed"))
+    monkeypatch.setattr(processor, "should_use_understanding_api", probe, raising=False)
+    monkeypatch.setattr(processor, "should_use_understanding_directly", probe, raising=False)
+    result = await service.add_resource(
+        path="https://example.com/report.zip",
+        ctx=ctx,
+        to="viking://resources/report",
+        args={"parse_mode": "none"},
+    )
+    assert result["root_uri"] == "viking://resources/report"
+    message = service._enqueue_add_resource_job.await_args.args[0]
+    assert (
+        service._enqueue_add_resource_job.await_args.kwargs["queue_name"]
+        == QueueManager.ADD_RESOURCE
+    )
+    assert message.understanding_file_id is None
+    assert message.understanding_response_id is None
+    restored = AddResourceMsg.from_dict(message.to_dict())
+    assert restored.parse_mode == ParseMode.NONE.value
+    assert restored.args == {}
+    assert service._plan_source_job_target.await_args.kwargs["source_info"].source_format == "pdf"
+    probe.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "args,match",
+    [
+        ({"parse_mode": "unknown"}, "args.parse_mode"),
+        ({"parse_mode": None}, "args.parse_mode"),
+        ({"parse_mode": ["none"]}, "args.parse_mode"),
+    ],
+)
+async def test_none_mode_rejects_ambiguous_options(service, ctx, args, match):
+    with pytest.raises(InvalidArgumentError, match=match):
+        await service.add_resource(path="https://example.com/report.zip", ctx=ctx, args=args)
+    service._enqueue_add_resource_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "name,resource_name,expected_format,expected_name",
+    [
+        ("report.docx.zip", None, "docx", "report.docx"),
+        ("report.docx.zip", "renamed.v1", "docx", "renamed.v1.docx"),
+        ("clip.zip", "clip.mp4", "video", "clip.mp4"),
+    ],
+)
+async def test_none_mode_preserves_format_in_target_plan(
+    service, ctx, name, resource_name, expected_format, expected_name
+):
+    args = {"parse_mode": "none"}
+    if resource_name:
+        args["resource_name"] = resource_name
+    await service.add_resource(
+        path=f"https://example.com/{name}", ctx=ctx, to="viking://resources/artifact", args=args
+    )
+    info = service._plan_source_job_target.await_args.kwargs["source_info"]
+    assert info.source_format == expected_format
+    assert info.source_name == expected_name
+
+
+@pytest.mark.asyncio
+async def test_none_mode_is_saved_for_watch_refresh(service, ctx, monkeypatch):
+    manage_watch = AsyncMock(return_value=SimpleNamespace(task_id="artifact-watch"))
+    monkeypatch.setattr(service, "_manage_watch_if_needed", manage_watch)
+    result = await service.add_resource(
+        path="https://example.com/report.zip",
+        ctx=ctx,
+        to="viking://resources/artifact",
+        watch_interval=30,
+        args={"parse_mode": "none"},
+    )
+    assert result["watch_id"] == "artifact-watch"
+    saved = manage_watch.await_args.kwargs["processor_kwargs"]
+    assert saved["parse_mode"] == ParseMode.NONE.value
+    message = service._enqueue_add_resource_job.await_args.args[0]
+    assert message.parse_mode == saved["parse_mode"]
 
 
 @pytest.mark.asyncio

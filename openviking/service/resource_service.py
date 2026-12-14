@@ -1127,6 +1127,9 @@ class ResourceService:
         from openviking.resource.staged_source import stage_source
 
         source_name = processor_kwargs.get("source_name")
+        skip_parsing = mode is ParseMode.NONE
+        if skip_parsing:
+            source_name = processor_kwargs.get("resource_name") or source_name
         # A shared upload is already durable; reference it directly instead of
         # downloading + re-staging a second copy. Its identity comes from the
         # validated upload meta, so no accessor preflight is needed.
@@ -1141,6 +1144,14 @@ class ResourceService:
             source_format = (
                 Path(shared_source.original_filename).suffix.lower().lstrip(".") or "file"
             )
+            if skip_parsing:
+                from openviking.parse.understanding_api import UnderstandingAPI
+
+                doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+                    resolved_name or "resource", original_name=shared_source.original_filename
+                )
+                resolved_name = f"{doc_name}.{doc_type}"
+                source_format = content_type if content_type != "text" else doc_type
             return _SourcePlan(
                 path=path,
                 source_identity=_ResourceSourceInfo(
@@ -1174,6 +1185,7 @@ class ResourceService:
         understanding_response_id = None
         understanding_file_id = None
         defer_unnamed_target = False
+        original_document_name = Path(urlparse(path).path).name if skip_parsing else ""
 
         if git_source:
             reject_git_http_userinfo(path)
@@ -1320,6 +1332,10 @@ class ResourceService:
                         source_name,
                         use_path_name=local_source,
                     )
+                    if skip_parsing:
+                        original_document_name = (
+                            prepared.meta.get("original_filename") or prepared.path.name
+                        )
                     if resolved_extension:
                         queued_args["resolved_extension"] = resolved_extension
                     if (
@@ -1349,6 +1365,15 @@ class ResourceService:
                 finally:
                     prepared.cleanup()
 
+        if skip_parsing:
+            from openviking.parse.understanding_api import UnderstandingAPI
+
+            doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+                source_info.source_name or original_document_name,
+                original_name=original_document_name,
+            )
+            source_info.source_name = f"{doc_name}.{doc_type}"
+            source_info.source_format = content_type if content_type != "text" else doc_type
         return _SourcePlan(
             path=path,
             source_identity=source_info,
@@ -1566,6 +1591,11 @@ class ResourceService:
                         processor_kwargs=self._watch_processor_kwargs(
                             {
                                 **processor_kwargs,
+                                **(
+                                    {"parse_mode": mode.value}
+                                    if mode is not ParseMode.DEFAULT
+                                    else {}
+                                ),
                                 **(
                                     {"source_name": plan.source_identity.source_name}
                                     if plan.source_identity.source_name
@@ -2033,6 +2063,14 @@ class ResourceService:
                 "field and in args."
             )
         kwargs.update(normalized_args.processor_kwargs)
+        skip_parsing = mode is ParseMode.NONE
+        if skip_parsing:
+            from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+
+            if add_type or is_git_repo_url(path) or FeishuAccessor._is_feishu_url(path):
+                raise InvalidArgumentError(
+                    "parse_mode='none' requires an uploaded result ZIP or a result ZIP URL; Connector, Git, and Feishu sources are unsupported."
+                )
         tos_signature = kwargs.get("tos_signature")
         tos_access = kwargs.get("tos_access")
         if tos_signature is not None or tos_access is not None:
@@ -2101,6 +2139,8 @@ class ResourceService:
             connector_args=normalized_args.processor_kwargs,
             kwargs=kwargs,
         )
+        if skip_parsing and delegate_to_connector:
+            raise InvalidArgumentError("parse_mode='none' does not support Connector sources.")
         if not delegate_to_connector and connector_auth_config:
             # A managed credential reference only resolves inside Connector
             # delegation; never drop it and silently degrade to an unauthorized
@@ -2420,7 +2460,7 @@ class ResourceService:
         """Execute an already-routed resource ingestion."""
         self._ensure_initialized()
         mode = normalize_parse_mode(parse_mode)
-        if mode is ParseMode.NO_SPLIT:
+        if mode is not ParseMode.DEFAULT:
             kwargs["parse_mode"] = mode.value
         telemetry = get_current_telemetry()
         telemetry_id = telemetry.telemetry_id

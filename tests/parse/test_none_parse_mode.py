@@ -1,0 +1,136 @@
+"""Import completed Understanding ZIPs through the same artifact contract."""
+
+import json
+import zipfile
+from pathlib import Path
+from unittest.mock import AsyncMock
+
+import pytest
+
+from openviking.parse.accessors.base import LocalResource, SourceType
+from openviking.parse.image_rewrite import IMAGE_MAPPINGS_FILENAME
+from openviking.parse.mode import ParseMode
+from openviking.parse.output import LocalParseOutputStore, read_artifact_manifest
+from openviking.parse.parser_router import ParserRouter
+from openviking.parse.parsers.directory import DirectoryParser
+from openviking.parse.parsers.zip_parser import ZipParser
+from openviking.parse.understanding_api import UnderstandingAPI
+from openviking.utils.media_processor import UnifiedResourceProcessor
+from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.utils.config.open_viking_config import ParserApiConfig
+
+
+def _snapshot(ref):
+    root = Path(ref.root) / ref.resource_rel
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file()
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_none_mode_matches_normal_understanding_result(monkeypatch, tmp_path, wrapped):
+    pdf = tmp_path / "report.pdf"
+    pdf.write_bytes(b"%PDF-1.7")
+    archive = tmp_path / "report.zip"
+    markdown = "# First\n\n![chart](chart.png)\n\n# Second\n\n" + "body\n" * 2000
+    prefix = "export/" if wrapped else ""
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr(f"{prefix}chapter/section.md", markdown)
+        zipped.writestr(f"{prefix}chapter/chart.png", b"original-image-bytes")
+        zipped.writestr(f"{prefix}other.md", "another section\n")
+        zipped.writestr(f"{prefix}{IMAGE_MAPPINGS_FILENAME}", '{"untrusted":{}}')
+    downloaded_zip = tmp_path / "downloaded.zip"
+    downloaded_zip.write_bytes(archive.read_bytes())
+    api = UnderstandingAPI(ParserApiConfig(host="https://parser.test", api_key="test-key"))
+    monkeypatch.setattr(api, "_create_file", AsyncMock(return_value={"id": "file-1"}))
+    monkeypatch.setattr(api, "_create_response_for_file", AsyncMock(return_value={"id": "resp-1"}))
+    monkeypatch.setattr(
+        api, "_poll_response", AsyncMock(return_value={"result": {"zip_url": "zip"}})
+    )
+    monkeypatch.setattr(api, "_download_zip", AsyncMock(return_value=downloaded_zip))
+    normal_store = LocalParseOutputStore(str(tmp_path / "normal"))
+    normal = await api.parse(pdf, parse_output_store=normal_store)
+    api._create_file.assert_awaited_once()
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("artifact input must not create an API client or invoke a parser")
+
+    monkeypatch.setattr(UnderstandingAPI, "__init__", forbidden)
+    monkeypatch.setattr(ParserRouter, "parse", forbidden)
+    monkeypatch.setattr(ZipParser, "parse", forbidden)
+    monkeypatch.setattr(DirectoryParser, "parse", forbidden)
+    artifact_store = LocalParseOutputStore(str(tmp_path / "imported"))
+    resource = LocalResource(
+        path=archive,
+        source_type=SourceType.HTTP,
+        original_source="https://files.test/report.zip",
+        is_temporary=False,
+    )
+    imported = await UnifiedResourceProcessor().process(
+        str(archive),
+        prepared_resource=resource,
+        parse_mode=ParseMode.NONE,
+        parse_output_store=artifact_store,
+    )
+    assert imported.root == normal.root
+    assert imported.source_format == normal.source_format == "pdf"
+    assert _snapshot(imported.artifact_ref) == _snapshot(normal.artifact_ref)
+    assert _snapshot(imported.artifact_ref)["chapter/section.md"] == markdown.encode()
+    assert json.loads(_snapshot(imported.artifact_ref)[IMAGE_MAPPINGS_FILENAME]) == {
+        "chapter/section.md": {"chart.png": "chart.png"}
+    }
+    assert await read_artifact_manifest(
+        artifact_store, imported.artifact_ref
+    ) == await read_artifact_manifest(normal_store, normal.artifact_ref)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_member", [None, "../escape.md"])
+async def test_none_mode_rejects_invalid_zip_and_cleans_output(tmp_path, bad_member):
+    archive = tmp_path / "report.zip"
+    if bad_member is None:
+        archive.write_bytes(b"not a ZIP")
+    else:
+        with zipfile.ZipFile(archive, "w") as zipped:
+            zipped.writestr(bad_member, "unsafe")
+    output = tmp_path / "output"
+    with pytest.raises(InvalidArgumentError, match="Invalid parsed-result ZIP"):
+        await UnderstandingAPI.import_artifact(
+            archive, parse_output_store=LocalParseOutputStore(str(output))
+        )
+    assert not list(output.iterdir())
+    assert not (tmp_path / "escape.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_none_mode_preserves_original_office_format(tmp_path):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "document")
+    result = await UnderstandingAPI.import_artifact(
+        archive,
+        source_name="original.docx",
+        parse_output_store=LocalParseOutputStore(str(tmp_path / "output")),
+    )
+    assert result.root.title == "original"
+    assert result.root.meta["original_filename"] == "original.docx"
+    assert result.source_format == "docx"
+
+
+@pytest.mark.parametrize(
+    "name,original_name,expected",
+    [
+        ("report.zip", None, ("report", "pdf", "text")),
+        ("report.docx.zip", None, ("report", "docx", "text")),
+        ("report.DOCX", None, ("report", "docx", "text")),
+        ("2601.00014.pdf.zip", None, ("2601.00014", "pdf", "text")),
+        ("release.v1.2", "report.docx.zip", ("release.v1.2", "docx", "text")),
+        ("clip.mp4.zip", None, ("clip", "mp4", "video")),
+        ("photo.png.zip", None, ("photo", "png", "image")),
+    ],
+)
+def test_document_identity_uses_existing_names(name, original_name, expected):
+    assert UnderstandingAPI.resolve_document_identity(name, original_name=original_name) == expected

@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 import httpx
 
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log
+from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
@@ -36,7 +37,12 @@ from openviking.parse.output import (
     create_parse_artifact_writer,
 )
 from openviking.parse.parsers.base_parser import BaseParser
-from openviking.parse.parsers.constants import MPEG_TS_EXTENSION_ALIAS, TYPESCRIPT_MPEG_TS_EXTENSION
+from openviking.parse.parsers.constants import (
+    CODE_EXTENSIONS,
+    DOCUMENTATION_EXTENSIONS,
+    MPEG_TS_EXTENSION_ALIAS,
+    TYPESCRIPT_MPEG_TS_EXTENSION,
+)
 from openviking.parse.parsers.media.constants import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
@@ -302,6 +308,99 @@ class UnderstandingAPI(BaseParser):
 
         logger.debug("Understanding parse completed")
         return result
+
+    @staticmethod
+    def resolve_document_identity(
+        name: str, *, original_name: Optional[str] = None
+    ) -> tuple[str, str, str]:
+        """Infer the original format from existing names, such as report.docx.zip."""
+        extensions = (
+            {
+                extension
+                for formats in IANA_MEDIA_TYPE_TO_EXTENSION.values()
+                for extension in formats
+            }
+            | CODE_EXTENSIONS
+            | DOCUMENTATION_EXTENSIONS
+            | set(IMAGE_EXTENSIONS)
+            | set(AUDIO_EXTENSIONS)
+            | set(VIDEO_EXTENSIONS)
+        )
+
+        def split_name(value: str) -> tuple[str, Optional[str]]:
+            leaf = Path(value).name
+            if Path(leaf).suffix.lower() == ".zip":
+                leaf = Path(leaf).stem
+            suffix = Path(leaf).suffix.lower()
+            if suffix in extensions:
+                return Path(leaf).stem, suffix.lstrip(".")
+            return leaf, None
+
+        doc_name, doc_type = split_name(name)
+        if doc_type is None and original_name:
+            _, doc_type = split_name(original_name)
+        doc_type = doc_type or "pdf"
+        content_type = next(
+            (
+                kind
+                for kind, formats in (
+                    ("video", VIDEO_EXTENSIONS),
+                    ("audio", AUDIO_EXTENSIONS),
+                    ("image", IMAGE_EXTENSIONS),
+                )
+                if f".{doc_type}" in formats
+            ),
+            "text",
+        )
+        return doc_name or "resource", doc_type, content_type
+
+    @staticmethod
+    async def import_artifact(
+        source: Union[str, Path],
+        *,
+        source_name: Optional[str] = None,
+        original_source: Optional[str] = None,
+        parse_output_store: Any = None,
+    ) -> ParseResult:
+        """Import an existing result ZIP without constructing an API client."""
+        zip_path = Path(source)
+        if not zip_path.is_file():
+            raise InvalidArgumentError("parse_mode='none' requires a parsed-result ZIP file.")
+        doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+            source_name or zip_path.name, original_name=zip_path.name
+        )
+        try:
+            artifact_ref = await UnderstandingAPI._unpack_zip_to_temp_dir(
+                zip_path, doc_name, parse_output_store=parse_output_store
+            )
+        except (zipfile.BadZipFile, ValueError) as exc:
+            raise InvalidArgumentError(f"Invalid parsed-result ZIP: {exc}") from exc
+        root_node = ResourceNode(
+            type=NodeType.ROOT,
+            title=doc_name,
+            level=0,
+            detail_file=None,
+            content_path=None,
+            meta={
+                "source_title": doc_name,
+                "semantic_name": doc_name,
+                "original_filename": (
+                    f"{doc_name}.{doc_type}" if doc_type and doc_type != "unknown" else doc_name
+                ),
+            },
+            content_type=content_type,
+        )
+        return ParseResult(
+            root=root_node,
+            source_path=original_source or str(source),
+            source_format=(
+                content_type if content_type in {"image", "audio", "video"} else doc_type
+            ),
+            temp_dir_path=artifact_ref.root,
+            artifact_ref=artifact_ref,
+            parser_name="ArtifactImport",
+            meta={"parse_mode": "none"},
+        )
 
     async def upload_file(
         self,
@@ -857,8 +956,8 @@ class UnderstandingAPI(BaseParser):
             f.write(rsp.content)
             return Path(f.name)
 
+    @staticmethod
     async def _unpack_zip_to_temp_dir(
-        self,
         zip_path: Path,
         resource_name: str,
         *,
