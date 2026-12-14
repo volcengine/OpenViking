@@ -4,6 +4,7 @@
 import { OpenVikingError } from "./errors.js";
 import {
   detectNodePackBundle,
+  fullDumpOutputPath,
   nodeImagePathToDataURI,
   nodePathToBlob,
   packBundleOutputDir,
@@ -1408,19 +1409,22 @@ export class OpenVikingClient {
         include_vectors: includeVectors,
         max_part_size: options.maxPartSize,
       }),
-      to,
+      await fullDumpOutputPath(to),
       options.signal,
     );
   }
 
-  /** ROOT only. Keep writers stopped through success or retry. Input is a local ZIP. */
+  /** ROOT only. Node.js 20+ file-backed ZIP upload; keep writers stopped through retry. */
   async restoreFullDump(
     source: string,
     maintenance: boolean,
   ): Promise<JsonObject> {
     if (maintenance !== true)
       throw new Error("Full dump restore requires maintenance=true");
-    const file = await nodePathToBlob(source, { allowDirectory: false });
+    const file = await nodePathToBlob(source, {
+      allowDirectory: false,
+      requireFileBackedBlob: true,
+    });
     if (!file)
       throw new Error("Full dump ZIP must be an existing Node.js local file");
     const tempID = await this.upload(

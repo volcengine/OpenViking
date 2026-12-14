@@ -2127,6 +2127,7 @@ impl HttpClient {
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        let to = if to.is_empty() { "." } else { to };
         let mut body = json!({"include_vectors": include_vectors});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
@@ -3624,6 +3625,42 @@ mod tests {
             .unwrap();
         assert_eq!(result["restored"], true);
         server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn full_dump_output_paths_use_zip_suffix_and_create_parents() {
+        use std::time::Duration;
+        let directory = tempfile::tempdir().unwrap();
+        for (input, expected) in [
+            (
+                directory.path().to_path_buf(),
+                directory.path().join("openviking-full-dump.zip"),
+            ),
+            (directory.path().join("dump"), directory.path().join("dump.zip")),
+            (
+                directory.path().join("explicit.zip"),
+                directory.path().join("explicit.zip"),
+            ),
+            (
+                directory.path().join("other.bin"),
+                directory.path().join("other.bin.zip"),
+            ),
+            (
+                directory.path().join("nested/dump"),
+                directory.path().join("nested/dump.zip"),
+            ),
+        ] {
+            let (url, server) =
+                spawn_pack_download_server(vec![(b"dump".to_vec(), Duration::ZERO)]).await;
+            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
+            let result = client
+                .backup_full_dump(input.to_str().unwrap(), true, None, false)
+                .await
+                .unwrap();
+            assert_eq!(result["file"], expected.to_string_lossy().as_ref());
+            assert_eq!(std::fs::read(expected).unwrap(), b"dump");
+            server.await.unwrap();
+        }
     }
 
     async fn spawn_pack_download_server(

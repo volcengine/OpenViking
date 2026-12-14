@@ -42,6 +42,16 @@ or cancellation. Abrupt process termination still requires operator cleanup.
 Configure client/proxy timeouts for the entire operation. There is no `wait=false`
 or task download contract for these endpoints.
 
+CLI and Python/Go/TypeScript full-dump downloads share the destination rules:
+an empty path means the current directory; an existing directory receives
+`openviking-full-dump.zip`; a file path without the `.zip` suffix gets it appended
+(including `name.bin` → `name.bin.zip`). Missing parent directories are created.
+SDK methods return the resulting path; CLI output includes it in the `file` field.
+TypeScript `restoreFullDump` requires `fs.openAsBlob` (use Node.js 20+) for a
+file-backed upload. It fails before upload if that capability is unavailable,
+instead of reading the complete ZIP into a Buffer. Other SDK methods retain their
+existing Node.js 18 compatibility. The server upload size limit still applies.
+
 Stop all writers, background jobs and external storage writers before backup for
 a consistent snapshot. Before restore, stop writers and keep them stopped through
 success or retry. `maintenance=true` is a caller assertion; it does not pause jobs.

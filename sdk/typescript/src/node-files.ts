@@ -20,11 +20,18 @@ const nodeFsSync = () => import(NODE_FS_SYNC_SPECIFIER);
 const nodePath = () => import(NODE_PATH_SPECIFIER);
 const nodeCrypto = () => import(NODE_CRYPTO_SPECIFIER);
 
-async function fileAsStreamBlob(path: string): Promise<Blob> {
+async function fileAsStreamBlob(
+  path: string,
+  requireFileBackedBlob = false,
+): Promise<Blob> {
   const fsSync = await nodeFsSync();
   if (typeof fsSync.openAsBlob === "function") {
     return fsSync.openAsBlob(path);
   }
+  if (requireFileBackedBlob)
+    throw new TypeError(
+      "OpenViking: full dump restore requires fs.openAsBlob (Node.js 20+); refusing to buffer the ZIP in memory",
+    );
   return new Blob([await (await nodeFs()).readFile(path)]);
 }
 
@@ -78,7 +85,11 @@ export async function nodeImagePathToDataURI(
 /** Read a Node.js file or zip a directory for temporary upload. */
 export async function nodePathToBlob(
   path: string,
-  options: { allowDirectory?: boolean; allowInlineContent?: boolean } = {},
+  options: {
+    allowDirectory?: boolean;
+    allowInlineContent?: boolean;
+    requireFileBackedBlob?: boolean;
+  } = {},
 ): Promise<{ blob: Blob; filename: string; sourceName?: string } | undefined> {
   // Keep built-in specifiers dynamic so bundled ESM and CommonJS outputs share
   // this implementation without eager filesystem initialization.
@@ -95,7 +106,7 @@ export async function nodePathToBlob(
   if (!stat) return undefined;
   if (stat.isFile())
     return {
-      blob: await fileAsStreamBlob(path),
+      blob: await fileAsStreamBlob(path, options.requireFileBackedBlob),
       filename: paths.basename(path),
       sourceName: paths.basename(path),
     };
@@ -120,6 +131,17 @@ export async function nodePathToBlob(
     filename: `${paths.basename(path)}.zip`,
     sourceName: paths.basename(path),
   };
+}
+
+/** Resolve the shared CLI/SDK full-dump ZIP destination contract. */
+export async function fullDumpOutputPath(to: string): Promise<string> {
+  const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
+  let output = to || ".";
+  if ((await statOrUndefined(output))?.isDirectory())
+    output = paths.join(output, "openviking-full-dump.zip");
+  else if (!output.endsWith(".zip")) output += ".zip";
+  await fs.mkdir(paths.dirname(output), { recursive: true });
+  return output;
 }
 
 /** Resolve the Python/Go-compatible local destination for an OVPack. */

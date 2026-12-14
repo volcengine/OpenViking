@@ -2614,9 +2614,11 @@ class AsyncHTTPClient:
         self, to: str, *, include_vectors: bool = True, max_part_size: Optional[int] = None
     ) -> str:
         """ROOT only. Download a full dump ZIP after quiescing all writers."""
-        path = Path(to)
+        path = Path(to or ".")
         if path.is_dir():
             path = path / "openviking-full-dump.zip"
+        elif not str(path).endswith(".zip"):
+            path = Path(str(path) + ".zip")
         path.parent.mkdir(parents=True, exist_ok=True)
         body: Dict[str, Any] = {"include_vectors": include_vectors}
         if max_part_size is not None:

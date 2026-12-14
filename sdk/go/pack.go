@@ -62,8 +62,13 @@ func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOption
 			body["max_part_size"] = opts.MaxPartSize
 		}
 	}
+	if to == "" {
+		to = "."
+	}
 	if info, err := os.Stat(to); err == nil && info.IsDir() {
 		to = filepath.Join(to, "openviking-full-dump.zip")
+	} else if !strings.HasSuffix(to, ".zip") {
+		to += ".zip"
 	}
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-dump/backup", body, to, "")
 	return to, err

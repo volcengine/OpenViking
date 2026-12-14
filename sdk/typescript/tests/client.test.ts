@@ -8,10 +8,15 @@ import {
   readFile,
   readdir,
   rm,
+  truncate,
   writeFile,
 } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import fsSync from "node:fs";
+import fsPromises from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import { fullDumpOutputPath } from "../src/node-files.js";
 import { strFromU8, unzipSync } from "fflate";
 import {
   OpenVikingClient,
@@ -26,8 +31,102 @@ const ok = (result: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
+const supportsFileBackedBlob = typeof fsSync.openAsBlob === "function";
+
 describe("OpenVikingClient", () => {
-  it("transfers full dump ZIPs and requires maintenance before upload", async () => {
+  it("normalizes full dump directory, suffix and nested output paths", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-dump-paths-"));
+    try {
+      expect(await fullDumpOutputPath("")).toBe("openviking-full-dump.zip");
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: vi
+          .fn<typeof fetch>()
+          .mockImplementation(async () => new Response("dump")),
+      });
+      for (const [input, expected] of [
+        [directory, join(directory, "openviking-full-dump.zip")],
+        [join(directory, "dump"), join(directory, "dump.zip")],
+        [join(directory, "explicit.zip"), join(directory, "explicit.zip")],
+        [join(directory, "other.bin"), join(directory, "other.bin.zip")],
+        [
+          join(directory, "nested", "dump"),
+          join(directory, "nested", "dump.zip"),
+        ],
+      ] as const) {
+        expect(await client.backupFullDump(input)).toBe(expected);
+        expect(await readFile(expected, "utf8")).toBe("dump");
+      }
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!supportsFileBackedBlob)("prepares a ZIP larger than 2 GiB without reading it into a Buffer", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-large-dump-"));
+    const path = join(directory, "sparse.zip");
+    const size = 2 ** 31 + 1;
+    const readFileSpy = vi.spyOn(fsPromises, "readFile").mockRejectedValue(
+      new Error("Full dump upload must not call readFile"),
+    );
+    syncBuiltinESMExports();
+    try {
+      await writeFile(path, "");
+      await truncate(path, size);
+      const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+        if (new URL(String(input)).pathname.endsWith("upload")) {
+          const file = (init?.body as FormData).get("file") as Blob;
+          expect(file.size).toBe(size);
+          expect((await file.slice(0, 16).arrayBuffer()).byteLength).toBe(16);
+          return ok({ temp_file_id: "large-dump" });
+        }
+        return ok({ restored: true });
+      });
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      expect(await client.restoreFullDump(path, true)).toEqual({
+        restored: true,
+      });
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(readFileSpy).not.toHaveBeenCalled();
+    } finally {
+      readFileSpy.mockRestore();
+      syncBuiltinESMExports();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects full dump upload before requests when file-backed Blob is unavailable", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "openviking-no-stream-"));
+    const descriptor = Object.getOwnPropertyDescriptor(fsSync, "openAsBlob");
+    try {
+      const path = join(directory, "dump.zip");
+      await writeFile(path, "dump");
+      Object.defineProperty(fsSync, "openAsBlob", {
+        ...descriptor,
+        value: undefined,
+      });
+      syncBuiltinESMExports();
+      const fetcher = vi.fn<typeof fetch>();
+      const client = new OpenVikingClient({
+        baseUrl: "https://example.com",
+        fetch: fetcher,
+      });
+      await expect(client.restoreFullDump(path, true)).rejects.toThrow(
+        "fs.openAsBlob",
+      );
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally {
+      if (descriptor) Object.defineProperty(fsSync, "openAsBlob", descriptor);
+      else Reflect.deleteProperty(fsSync, "openAsBlob");
+      syncBuiltinESMExports();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(!supportsFileBackedBlob)("transfers full dump ZIPs and requires maintenance before upload", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
     try {
       const fetcher = vi.fn<typeof fetch>(async (input, init) => {
