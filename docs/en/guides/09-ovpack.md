@@ -35,10 +35,8 @@ Only ROOT or ADMIN can call `backup/restore`, and these operations traverse all
 user content within the current account. Data backup packages do not contain user
 accounts or the server API-key registry. User files, including privacy configuration containing external credentials, are still part of the content tree; treat the archive accordingly.
 
-Public data backups omit path ACL, and data restore preserves target ACL. ACL migration
-requires both account state (users, groups, and the account ACL switch) and resource paths.
-ACL capture/restore controls are reserved for future `type=full` orchestration and are not
-exposed in the data CLI, API, or SDKs. `full` remains unimplemented.
+Public backups omit path ACL, and restore preserves target ACL; ACL capture/restore
+options are not exposed in the CLI, API, or SDKs.
 
 Sessions are included through the user namespace at
 `viking://user/{user_id}/sessions/{session_id}`. The

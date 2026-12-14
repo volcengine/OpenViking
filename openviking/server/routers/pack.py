@@ -26,12 +26,7 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
-from openviking.storage.ovpack.domains import normalize_backup_type
-from openviking.storage.ovpack.format import (
-    normalize_max_part_size,
-    normalize_on_conflict,
-    normalize_vector_mode,
-)
+from openviking.storage.ovpack.format import normalize_max_part_size
 from openviking_cli.exceptions import InvalidArgumentError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
@@ -53,10 +48,9 @@ class BackupRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    include_vectors: Optional[bool] = False
+    include_vectors: bool = False
     wait: bool = True
     max_part_size: Optional[int] = None
-    type: Literal["data", "account", "full"] = "data"
 
 
 class ImportRequest(BaseModel):
@@ -88,7 +82,6 @@ class RestoreRequest(BaseModel):
     on_conflict: Optional[Literal["fail", "overwrite", "skip"]] = None
     vector_mode: Optional[Literal["auto", "recompute", "require"]] = None
     wait: bool = True
-    type: Optional[Literal["data", "account", "full"]] = None
 
 
 def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
@@ -192,15 +185,7 @@ async def backup_ovpack(
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
     service = get_service()
-    backup_type = body.type if body is not None else "data"
-    normalize_backup_type(backup_type)
-    include_vectors = (
-        body.include_vectors
-        if body is not None and "include_vectors" in body.model_fields_set
-        else None
-    )
-    if backup_type == "account" and include_vectors:
-        raise InvalidArgumentError("include_vectors is not valid for type account")
+    include_vectors = bool(body.include_vectors) if body is not None else False
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
@@ -208,7 +193,6 @@ async def backup_ovpack(
         args = {
             "include_vectors": include_vectors,
             "max_part_size": max_part_size,
-            "backup_type": backup_type,
         }
         if not wait:
             result = await service.pack_tasks.submit("backup", args, ctx)
@@ -218,7 +202,7 @@ async def backup_ovpack(
 
     if not wait:
         result = await service.pack_tasks.submit(
-            "backup", {"include_vectors": include_vectors, "backup_type": backup_type}, ctx
+            "backup", {"include_vectors": include_vectors}, ctx
         )
         return Response(status="ok", result=result)
 
@@ -230,7 +214,6 @@ async def backup_ovpack(
             temp_file,
             ctx=ctx,
             include_vectors=include_vectors,
-            backup_type=backup_type,
         )
 
         def cleanup():
@@ -318,26 +301,9 @@ async def restore_ovpack(
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
-    # Keep explicit null options non-None so inferred account packages reject them too.
-    options = {
-        name: normalize(getattr(body, name))
-        for name, normalize in (
-            ("on_conflict", normalize_on_conflict),
-            ("vector_mode", normalize_vector_mode),
-        )
-        if name in body.model_fields_set
-    }
-    if body.type is not None:
-        normalize_backup_type(body.type)
-    if body.type == "account" and options:
-        raise InvalidArgumentError(
-            "Data options are not valid for type account: " + ", ".join(sorted(options))
-        )
     if not body.wait:
-        args = body.model_dump(exclude={"wait", "type"}, exclude_none=True)
-        args.update(options)
-        if body.type is not None:
-            args["backup_type"] = body.type
+        args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
@@ -353,8 +319,9 @@ async def restore_ovpack(
                 ctx=ctx,
                 resolve_part=part_resolver,
                 expected_part_count=len(body.part_temp_file_ids),
-                backup_type=body.type,
-                **options,
+                on_conflict=body.on_conflict,
+                vector_mode=body.vector_mode,
+                backup_type="data",
             )
         finally:
             await manifest_resolved.cleanup()
@@ -366,8 +333,9 @@ async def restore_ovpack(
         result = await service.pack.restore_ovpack(
             resolved.local_path,
             ctx=ctx,
-            backup_type=body.type,
-            **options,
+            on_conflict=body.on_conflict,
+            vector_mode=body.vector_mode,
+            backup_type="data",
         )
     finally:
         await resolved.cleanup()
