@@ -16,10 +16,16 @@ export function getCommandConsoleCommandInputText(
 
 export function commandInputVariants(command: CommandConsoleCommandDefinition) {
   const text = getCommandConsoleCommandInputText(command);
+  const variants = [text, ...(command.inputAliases ?? [])];
   if (!command.aliases?.length || !text.endsWith(' ' + command.name))
-    return [text];
+    return variants;
   const prefix = text.slice(0, -command.name.length);
-  return [text, ...command.aliases.map((alias) => prefix + alias)];
+  return [
+    ...new Set([
+      ...variants,
+      ...command.aliases.map((alias) => prefix + alias),
+    ]),
+  ];
 }
 
 export function matchCommandConsoleCommandInput(

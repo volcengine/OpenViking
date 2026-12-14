@@ -41,18 +41,17 @@ export type ArgumentValue =
 
 export type ArgumentValues = Record<string, ArgumentValue>;
 
+function endsShortGroup(item: Argument, token: string, end: number) {
+  return item.kind !== 'boolean' || end === token.length || token[end] === '=';
+}
+
 function isOption(token: CommandToken, flags: readonly Argument[]) {
   if (token.literal && token.shortPrefix !== undefined) {
     // Only the value may be quoted. A quoted flag must stay positional.
     for (let i = 1; i < token.shortPrefix; i++) {
       const item = findFlag(flags, '-' + token.value[i]);
       if (!item) return false;
-      if (
-        item.kind !== 'boolean' ||
-        i + 1 === token.value.length ||
-        token.value[i + 1] === '='
-      )
-        return true;
+      if (endsShortGroup(item, token.value, i + 1)) return true;
     }
   }
   return !token.literal && /^(?:--|-[A-Za-z])/.test(token.value);
@@ -123,11 +122,7 @@ export function parseArguments(
         const item = findFlag(flags, name);
         if (!item) throw new ConsoleCommandError('unexpectedArgument', token);
         const end = i + 1;
-        if (
-          item.kind !== 'boolean' ||
-          end === token.length ||
-          token[end] === '='
-        ) {
+        if (endsShortGroup(item, token, end)) {
           // Quotes and escapes have already been removed, just as in argv.
           // A decoded trailing '=' is an explicit empty value, unlike -n"".
           offset = end < token.length ? end : -1;
@@ -159,9 +154,16 @@ export function parseArguments(
       : [token, 0];
     if (onArgument) {
       const valueToken = tokens[cursor + consumed];
-      const valueStart =
-        offset === -1 ? valueToken.start : valueToken.start + offset;
-      onArgument(argument, raw, valueStart, valueToken.end);
+      const start = Math.max(0, offset);
+      const positions = valueToken.positions;
+      onArgument(
+        argument,
+        raw,
+        positions?.[start] ?? valueToken.start + start,
+        positions?.length
+          ? positions[positions.length - 1] + 1
+          : valueToken.end,
+      );
     }
     cursor += consumed;
     result[key] = parseValue(argument, raw, result[key], name);

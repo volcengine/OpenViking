@@ -30,6 +30,8 @@ test('rejects extra positionals and values on switches before sending requests',
       await host.execute('ov ' + input);
       assert.equal(calls.length, 0, input);
       assert.equal(host.records.at(-1).dataset.status, 'error', input);
+      if (input.startsWith('grep -i"'))
+        assert.match(host.records.at(-1).textContent, /-i=false/);
     }
     await host.execute('ov grep -u viking:///resources needle');
     assert.equal(calls.pop()[1].uri, 'viking:///resources');
@@ -144,10 +146,14 @@ test('aliases respect an explicit host restriction on the native command', async
 test('node limits accept the CLI nonnegative i32 range and reject overflow', async () => {
   const calls = [];
   const host = await mount(async (url, init) => {
-    const params = new URL(url).searchParams;
-    const body = init.body ? JSON.parse(init.body) : {};
+    const { pathname, searchParams } = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
     calls.push(
-      body.limit ?? body.node_limit ?? Number(params.get('node_limit') ?? NaN),
+      body
+        ? /\/search\/(find|search)$/.test(pathname)
+          ? body.limit
+          : body.node_limit
+        : Number(searchParams.get('node_limit') ?? NaN),
     );
     return ok([]);
   });

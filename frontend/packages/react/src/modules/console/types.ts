@@ -163,7 +163,10 @@ export interface ConsoleCommandFiles {
 
 export interface ConsoleCommandOptions {
   /** Commands implemented by the host for its own service. Built-in command names take precedence. */
-  hostCommands?: readonly (CommandConsoleCommandDefinition & {
+  hostCommands?: readonly (Omit<
+    CommandConsoleCommandDefinition,
+    'inputAliases'
+  > & {
     execute: (
       argumentsText: string,
       signal?: AbortSignal,

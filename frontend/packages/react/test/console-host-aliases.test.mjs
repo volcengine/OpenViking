@@ -1,14 +1,17 @@
 import { assert, mount, ok, test } from './console-search-commands-fixture.mjs';
 import { key, type } from './helpers/command-console-dom.mjs';
 
-for (const [name, alias] of [
-  ['archive', 'delete'],
+for (const [name, alias, inputText] of [
+  ['archive', 'delete', 'ov archive'],
   ['Delete', 'Delete'],
   ['list projects', 'list projects'],
-  ['archive', 'delete draft'],
+  ['archive', 'delete draft', 'ov archive'],
   ['save', 'delete entry'],
+  ['archive', 'delete -r', 'archive'],
+  ['list projects', 'list projects', 'list projects'],
+  ['archive', 'list projects', 'ov delete draft'],
 ]) {
-  test(`host ${name} keeps ${alias} through completion, execution and recall`, async () => {
+  test(`host ${name} keeps ${alias} as ${inputText ?? name} through completion, execution and recall`, async () => {
     const calls = [];
     const host = await mount(
       async (url) => {
@@ -22,7 +25,7 @@ for (const [name, alias] of [
             {
               name,
               aliases: name === alias ? [] : [alias],
-              inputText: name === 'archive' ? 'ov archive' : undefined,
+              inputText,
               description: 'Host action',
               usage: name + ' <id>',
               group: 'custom',
@@ -39,11 +42,12 @@ for (const [name, alias] of [
       const uri = 'viking://resources/demo';
       await type(host.input, '/' + alias);
       await key(host.input, ' ');
-      assert.equal(host.input.value.trim().replace(/^ov /, ''), name);
+      const expected = inputText ?? 'ov ' + name;
+      assert.equal(host.input.value.trim(), expected);
       await host.execute(host.input.value + uri);
       await host.execute('ov ' + alias + ' ' + uri);
       await key(host.input, 'ArrowUp');
-      assert.equal(host.input.value.replace(/^ov /, ''), name + ' ' + uri);
+      assert.equal(host.input.value, expected + ' ' + uri);
       await key(host.input, 'Enter', { ctrlKey: true });
       assert.deepEqual(calls, Array(3).fill([name, uri]));
     } finally {
@@ -65,7 +69,7 @@ test('a disabled host alias cannot fall through to native deletion', async () =>
         hostCommands: [
           {
             name: 'archive',
-            aliases: ['Delete'],
+            aliases: ['Delete -r'],
             description: 'Archive',
             usage: 'archive <uri>',
             async execute(args) {
@@ -78,7 +82,10 @@ test('a disabled host alias cannot fall through to native deletion', async () =>
     },
   );
   try {
-    await host.execute('ov delete viking://resources/demo');
+    await host.execute('ov delete -r viking://resources/demo');
+    await key(host.input, 'ArrowUp');
+    assert.equal(host.input.value, 'ov delete -r viking://resources/demo');
+    await key(host.input, 'Enter', { ctrlKey: true });
     assert.equal(host.records.at(-1).dataset.status, 'error');
     assert.deepEqual(calls, []);
     await host.execute('ov rm -r viking://resources/demo');
@@ -120,6 +127,47 @@ test('a host input prefix reserves its built-in alias even without an aliases li
     assert.equal(host.input.value, 'ov delete viking://resources/demo');
     await key(host.input, 'Enter', { ctrlKey: true });
     assert.deepEqual(calls, Array(2).fill('viking://resources/demo'));
+  } finally {
+    await host.dispose();
+  }
+});
+
+test('completion cannot assign the name of another host to a command', async () => {
+  const calls = [];
+  const host = await mount(
+    async (url) => {
+      calls.push(url);
+      return ok([]);
+    },
+    {
+      commandOptions: {
+        hostCommandGroups: [{ key: 'custom', label: 'Custom' }],
+        hostCommands: ['archive', 'delete'].map((name) => ({
+          name,
+          description: name,
+          group: 'custom',
+          usage: name + ' <id>',
+          inputText: 'ov delete',
+          async execute(args) {
+            calls.push([name, args]);
+            return { variant: 'text', text: 'Done' };
+          },
+        })),
+      },
+    },
+  );
+  try {
+    await type(host.input, '/archive');
+    await key(host.input, ' ');
+    await host.execute(host.input.value + 'item');
+    await key(host.input, 'ArrowUp');
+    await key(host.input, 'Enter', { ctrlKey: true });
+    await host.execute('ov delete item');
+    assert.deepEqual(calls, [
+      ['archive', 'item'],
+      ['archive', 'item'],
+      ['delete', 'item'],
+    ]);
   } finally {
     await host.dispose();
   }

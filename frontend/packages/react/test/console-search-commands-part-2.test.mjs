@@ -75,10 +75,15 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       node_limit: 256,
       level_limit: 2,
     });
-    for (const [flag, uri] of [
+    for (const [flag, uri, display = uri] of [
       ['-u=viking://resources/a=b', 'viking://resources/a=b'],
       ['-iu=viking://resources/a=b', 'viking://resources/a=b'],
       ['-iu"=viking://resources/a=b"', 'viking://resources/a=b'],
+      [
+        '-iu"=viking://resources/"demo',
+        'viking://resources/demo',
+        'viking://resources/"demo',
+      ],
       ['-u"" viking://resources', 'viking://resources'],
       ['-iu"viking://resources/a b"', 'viking://resources/a b'],
       ['-u"viking://resources/a b"', 'viking://resources/a b'],
@@ -91,7 +96,7 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       const link = host.records
         .at(-1)
         .querySelector('.ov-command-console__bubble-text a');
-      assert.equal(link.textContent, uri, flag);
+      assert.equal(link.textContent, display, flag);
       assert.equal(link.getAttribute('href'), uri, flag);
     }
     const count = calls.length;

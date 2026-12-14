@@ -115,30 +115,55 @@ function commandKey(label: string) {
   return label.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
-// Reserve host names even if the host later hides a command or denies access.
+// Reserve host names before aliases, including commands hidden by the host.
+// A built-in command always handles its own arguments.
 export function hostCommandCatalog(options?: ConsoleCommandOptions) {
-  const hosts = (options?.hostCommands ?? []).filter(
-    (host) => !nativeNames.has(commandKey(host.name)),
+  const reserved = new Set<string>();
+  function claim(label: string) {
+    const key = commandKey(label);
+    if (!key || reserved.has(key)) return false;
+    const words = key.split(' ');
+    for (let i = 1; i <= words.length; i++) {
+      if (nativeNames.has(words.slice(0, i).join(' '))) return false;
+    }
+    reserved.add(key);
+    return true;
+  }
+
+  const hosts = (options?.hostCommands ?? []).filter((host) =>
+    claim(host.name),
   );
-  const reserved = new Set(hosts.map((host) => commandKey(host.name)));
   const commands = hosts.map((host) => {
-    // A host may publish an executable prefix directly, e.g. "ov delete".
     const input = host.inputText?.trim().replace(/^ov[ \t]+/i, '');
-    const labels = [...(host.aliases ?? [])];
-    if (input && nativeAliases.has(commandKey(input))) labels.push(input);
-    const aliases = labels.filter((alias) => {
-      const key = commandKey(alias);
-      if (!key || nativeNames.has(key) || reserved.has(key)) return false;
-      reserved.add(key);
-      return true;
-    });
-    // Keep "ov list projects" recognizable as a whole when "list" aliases ls.
-    const overlaps = [host.name, ...aliases].some((label) =>
+    const aliases = [...(host.aliases ?? []), ...(input ? [input] : [])].filter(
+      claim,
+    );
+    const labels = [host.name, ...aliases];
+    const ownsInput =
+      input && labels.some((label) => commandKey(label) === commandKey(input));
+    const overlaps = labels.some((label) =>
       nativeAliases.has(commandKey(label).split(' ')[0]),
     );
-    const inputText =
-      host.inputText ?? (overlaps ? `ov ${host.name}` : undefined);
-    return { ...host, aliases, inputText };
+    // A bare completion like "archive" still accepts "ov delete -r".
+    const inputText = ownsInput
+      ? host.inputText
+      : overlaps
+        ? `ov ${host.name}`
+        : undefined;
+    return {
+      ...host,
+      aliases,
+      inputText,
+      inputAliases: labels
+        .map((label) => `ov ${label}`)
+        .filter((label) => label !== inputText),
+    };
   });
+  // Never rewrite a multiword host label into its shorter native alias, even
+  // when the host is hidden or the user quoted one of the command words.
+  for (const label of reserved) {
+    const prefix = label.split(' ')[0];
+    if (nativeAliases.has(prefix)) reserved.add(prefix);
+  }
   return { commands, reserved };
 }
