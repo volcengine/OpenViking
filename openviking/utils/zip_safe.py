@@ -95,6 +95,7 @@ def safe_extract_zip(
     *,
     max_total_bytes: int | None = None,
     max_files: int | None = None,
+    max_entries: int | None = None,
 ) -> None:
     """Extract ZIP archive with Zip Slip protection.
 
@@ -103,8 +104,22 @@ def safe_extract_zip(
     traversal (..). Windows-style backslash separators are normalized to
     forward slash semantics before extraction. Optional limits apply to files
     (not directories) and to both declared and actually extracted bytes.
+    max_entries also bounds directory entries and implicit parent directories.
     """
     dest_dir = Path(dest_dir).resolve()
+    members = None
+    if max_entries is not None:
+        if len(zipf.infolist()) > max_entries:
+            raise ValueError(f"ZIP entry count exceeds limit of {max_entries}")
+        members = list(iter_safe_zip_members(zipf))
+        paths: set[Path] = set()
+        for rel_path, _ in members:
+            if len(rel_path.parts) > max_entries:
+                raise ValueError(f"ZIP entry count exceeds limit of {max_entries}")
+            paths.add(rel_path)
+            paths.update(parent for parent in rel_path.parents if parent != Path("."))
+            if len(paths) > max_entries:
+                raise ValueError(f"ZIP entry count exceeds limit of {max_entries}")
     if max_files is not None or max_total_bytes is not None:
         files = [
             member
@@ -120,7 +135,7 @@ def safe_extract_zip(
             raise ValueError(f"ZIP total size exceeds limit of {max_total_bytes} bytes")
 
     extracted_bytes = 0
-    for safe_rel_path, member in iter_safe_zip_members(zipf):
+    for safe_rel_path, member in members if members is not None else iter_safe_zip_members(zipf):
         member_path = (dest_dir / safe_rel_path).resolve()
         # Ensure the resolved path is inside dest_dir
         if not str(member_path).startswith(str(dest_dir) + os.sep):

@@ -51,8 +51,11 @@ from openviking.parse.parsers.media.constants import (
 )
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.server.dependencies import get_server_config
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
+from openviking.utils.content_hash import content_md5
+from openviking.utils.path_safety import sanitize_relative_viking_path
 from openviking.utils.zip_safe import (
     iter_safe_zip_members,
     normalize_zip_filenames,
@@ -69,9 +72,9 @@ PREPARED_FILE_ID_ARG = "understanding_file_id"
 
 ARTIFACT_ZIP_MAX_TOTAL_BYTES = 1024**3
 ARTIFACT_ZIP_MAX_FILES = 1024
+ARTIFACT_ZIP_MAX_ENTRIES = 1024
 _ARTIFACT_CONTROL_NAMES = WEBDAV_RESERVED_FILENAMES | {
     ARTIFACT_MANIFEST_NAME,
-    ".ov_acl.json",
     ".source.json",
 }
 
@@ -346,9 +349,18 @@ class UnderstandingAPI(BaseParser):
             if Path(leaf).suffix.lower() == ".zip":
                 leaf = Path(leaf).stem
             suffix = Path(leaf).suffix.lower()
+            doc_type = None
             if suffix in extensions:
-                return Path(leaf).stem, suffix.lstrip(".")
-            return leaf, None
+                leaf, doc_type = Path(leaf).stem, suffix.lstrip(".")
+            if not leaf.strip(". ") or leaf.lower() in extensions:
+                raise InvalidArgumentError("Parsed-result ZIP requires a valid document name.")
+            try:
+                sanitize_relative_viking_path(leaf)
+            except ValueError as exc:
+                raise InvalidArgumentError(
+                    "Parsed-result ZIP requires a valid document name."
+                ) from exc
+            return leaf, doc_type
 
         doc_name, doc_type = split_name(name)
         if doc_type is None and original_name:
@@ -971,95 +983,93 @@ class UnderstandingAPI(BaseParser):
             return Path(f.name)
 
     @staticmethod
+    def _extract_zip_artifact(
+        zip_path: Path, extract_path: Path
+    ) -> tuple[list[tuple[Path, str, bool]], str]:
+        """Validate, extract and scan a ZIP without using asynchronous storage."""
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            has_content = False
+            for rel_path, member in iter_safe_zip_members(zf):
+                for index, part in enumerate(rel_path.parts):
+                    name = part.strip().casefold()
+                    if (
+                        name in _ARTIFACT_CONTROL_NAMES
+                        or is_storage_internal_name(name)
+                        or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
+                    ):
+                        raise ValueError(f"ZIP contains an internal control file: {rel_path}")
+                if (
+                    not (member.is_dir() or member.filename.endswith(("/", "\\")))
+                    and rel_path.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
+                    and member.file_size > 0
+                ):
+                    has_content = True
+            if not has_content:
+                raise ValueError("ZIP contains no non-empty content files")
+            safe_extract_zip(
+                zf,
+                extract_path,
+                max_total_bytes=ARTIFACT_ZIP_MAX_TOTAL_BYTES,
+                max_files=ARTIFACT_ZIP_MAX_FILES,
+                max_entries=ARTIFACT_ZIP_MAX_ENTRIES,
+            )
+
+        items = list(extract_path.iterdir())
+        root_dir = items[0] if len(items) == 1 and items[0].is_dir() else extract_path
+        entries = [
+            (child, child.relative_to(root_dir).as_posix(), child.is_dir())
+            for child in root_dir.rglob("*")
+            if child.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
+        ]
+        mappings = build_artifact_image_mappings(root_dir)
+        return entries, json.dumps(mappings, ensure_ascii=False) if mappings else ""
+
+    @staticmethod
     async def _unpack_zip_to_temp_dir(
         zip_path: Path,
         resource_name: str,
         *,
         parse_output_store: Any = None,
     ) -> ParseArtifactRef:
-        return await asyncio.to_thread(
-            lambda: asyncio.run(
-                UnderstandingAPI._unpack_zip_to_temp_dir_impl(
-                    zip_path, resource_name, parse_output_store=parse_output_store
-                )
-            )
-        )
-
-    @staticmethod
-    async def _unpack_zip_to_temp_dir_impl(
-        zip_path: Path,
-        resource_name: str,
-        *,
-        parse_output_store: Any = None,
-    ) -> ParseArtifactRef:
+        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
+        if resource_rel in {".", ".."}:
+            raise InvalidArgumentError("Parsed-result ZIP requires a valid document name.")
         writer = await create_parse_artifact_writer(
             parse_output_store,
             viking_fs=get_viking_fs() if parse_output_store is None else None,
         )
-        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
         try:
-            await writer.mkdir(resource_rel)
-
-            with tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir()) as extract_dir:
-                with zipfile.ZipFile(zip_path, "r") as zf:
-                    has_content = False
-                    for rel_path, member in iter_safe_zip_members(zf):
-                        for index, part in enumerate(rel_path.parts):
-                            name = part.strip().casefold()
-                            if (
-                                name in _ARTIFACT_CONTROL_NAMES
-                                or is_storage_internal_name(name)
-                                or (
-                                    name == IMAGE_MAPPINGS_FILENAME
-                                    and index < len(rel_path.parts) - 1
-                                )
-                            ):
-                                raise ValueError(
-                                    f"ZIP contains an internal control file: {rel_path}"
-                                )
-                        if (
-                            not (member.is_dir() or member.filename.endswith(("/", "\\")))
-                            and rel_path.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
-                            and member.file_size > 0
-                        ):
-                            has_content = True
-                    if not has_content:
-                        raise ValueError("ZIP contains no non-empty content files")
-                    safe_extract_zip(
-                        zf,
-                        extract_dir,
-                        max_total_bytes=ARTIFACT_ZIP_MAX_TOTAL_BYTES,
-                        max_files=ARTIFACT_ZIP_MAX_FILES,
+            extract_dir = tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir())
+            try:
+                entries, mappings_json = await run_to_completion(
+                    lambda: asyncio.to_thread(
+                        UnderstandingAPI._extract_zip_artifact, zip_path, Path(extract_dir.name)
                     )
-                extract_path = Path(extract_dir)
-                items = [p for p in extract_path.iterdir() if p.name not in {".", ".."}]
-                if len(items) == 1 and items[0].is_dir():
-                    root_dir = items[0]
-                else:
-                    root_dir = extract_path
+                )
+                await writer.mkdir(resource_rel)
 
-                image_mappings = await asyncio.to_thread(build_artifact_image_mappings, root_dir)
+                def read_file(child: Path) -> tuple[bytes, str]:
+                    content = child.read_bytes()
+                    return content, content_md5(content)
 
-                for child in root_dir.rglob("*"):
-                    rel = child.relative_to(root_dir).as_posix()
-                    if child.name in {".", "..", IMAGE_MAPPINGS_FILENAME}:
-                        continue
-                    if child.is_dir():
+                for child, rel, is_dir in entries:
+                    if is_dir:
                         await writer.mkdir(f"{resource_rel}/{rel}")
                     else:
-                        await writer.write_bytes(
-                            f"{resource_rel}/{rel}",
-                            await asyncio.to_thread(child.read_bytes),
+                        content, md5 = await run_to_completion(
+                            lambda child=child: asyncio.to_thread(read_file, child)
                         )
-
-                if image_mappings:
+                        await writer.write_bytes(f"{resource_rel}/{rel}", content, md5=md5)
+                if mappings_json:
                     await writer.write_text(
-                        f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}",
-                        json.dumps(image_mappings, ensure_ascii=False),
+                        f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}", mappings_json
                     )
+            finally:
+                await run_to_completion(lambda: asyncio.to_thread(extract_dir.cleanup))
+            return await writer.finalize(resource_rel=resource_rel)
         except BaseException:
             try:
-                await writer.cleanup()
+                await run_to_completion(writer.cleanup)
             except Exception as cleanup_exc:
                 logger.info(
                     "Understanding artifact cleanup failed path=%s error_type=%s",
@@ -1067,5 +1077,3 @@ class UnderstandingAPI(BaseParser):
                     type(cleanup_exc).__name__,
                 )
             raise
-
-        return await writer.finalize(resource_rel=resource_rel)

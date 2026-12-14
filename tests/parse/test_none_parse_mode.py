@@ -202,14 +202,13 @@ async def test_artifact_rejects_empty_packages_and_cleans_output(tmp_path, entri
         ".abstract.md",
         ".overview.md",
         ".relations.json",
-        ".ov_acl.json",
         ".artifact_manifest.json",
         ".source.json",
         ".path.ovlock",
         ".exact.ovlock.test",
         ".redirect.json",
         ".sync_log.json",
-        ".OV_ACL.JSON",
+        ".ABSTRACT.MD",
         ".abstract.md ",
         ".overview.md/content.md",
         ".image_mappings.json/content.md",
@@ -235,13 +234,12 @@ async def test_artifact_rejects_internal_control_files_before_writing(tmp_path, 
 async def test_artifact_file_count_boundary(tmp_path, file_count):
     archive = tmp_path / "report.zip"
     with zipfile.ZipFile(archive, "w") as zipped:
-        zipped.writestr("empty/", "")
         for index in range(file_count):
             zipped.writestr(f"file-{index}.txt", "x")
     output = tmp_path / "output"
     store = LocalParseOutputStore(str(output))
     if file_count > 1024:
-        with pytest.raises(InvalidArgumentError, match="file count exceeds limit of 1024"):
+        with pytest.raises(InvalidArgumentError, match="entry count exceeds limit of 1024"):
             await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
         assert not list(output.iterdir())
     else:
@@ -274,3 +272,212 @@ async def test_artifact_one_gib_boundary_without_large_allocation(
     else:
         result = await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
         assert _snapshot(result.artifact_ref)["content.md"] == b"x"
+
+
+@pytest.mark.parametrize("name", ["..zip", "...zip", "..pdf.zip", ".pdf.zip", ".zip"])
+def test_document_identity_rejects_degenerate_stems(name):
+    with pytest.raises(InvalidArgumentError, match="valid document name"):
+        UnderstandingAPI.resolve_document_identity(name)
+    with pytest.raises(InvalidArgumentError, match="valid document name"):
+        UnderstandingAPI.resolve_document_identity("renamed", original_name=name)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("name", ["..zip", "...zip"])
+async def test_artifact_rejects_degenerate_names_without_creating_output(tmp_path, name):
+    archive = tmp_path / name
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "content")
+    output = tmp_path / "output"
+    with pytest.raises(InvalidArgumentError, match="valid document name"):
+        await UnderstandingAPI.import_artifact(
+            archive, parse_output_store=LocalParseOutputStore(str(output))
+        )
+    assert not list(output.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sidecar", [".IMAGE_MAPPINGS.JSON", " .image_mappings.json "])
+async def test_artifact_regenerates_image_mappings_with_consistent_name_matching(tmp_path, sidecar):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "![image](image.png)")
+        zipped.writestr("image.png", b"image")
+        zipped.writestr(sidecar, '{"content.md":{"image.png":"forged.png"}}')
+    result = await UnderstandingAPI.import_artifact(
+        archive, parse_output_store=LocalParseOutputStore(str(tmp_path / "output"))
+    )
+    files = _snapshot(result.artifact_ref)
+    assert sidecar not in files
+    assert json.loads(files[IMAGE_MAPPINGS_FILENAME]) == {"content.md": {"image.png": "image.png"}}
+
+
+@pytest.mark.asyncio
+async def test_artifact_rejects_directory_entry_overflow_before_writing(tmp_path):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for index in range(1500):
+            zipped.writestr(f"directory-{index}/", "")
+        zipped.writestr("content.md", "content")
+    output = tmp_path / "output"
+    store = LocalParseOutputStore(str(output))
+    store.mkdir = AsyncMock(wraps=store.mkdir)
+    store.write_bytes = AsyncMock(wraps=store.write_bytes)
+    with pytest.raises(InvalidArgumentError, match="entry count exceeds limit of 1024"):
+        await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+    store.mkdir.assert_not_awaited()
+    store.write_bytes.assert_not_awaited()
+    assert not list(output.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_async_store_operations_stay_on_callers_event_loop(tmp_path):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("chapter/content.md", "content")
+    loop = asyncio.get_running_loop()
+    calls = []
+
+    class LoopBoundStore(LocalParseOutputStore):
+        async def create_artifact(self, **kwargs):
+            assert asyncio.get_running_loop() is loop
+            calls.append("create")
+            return await super().create_artifact(**kwargs)
+
+        async def mkdir(self, *args, **kwargs):
+            assert asyncio.get_running_loop() is loop
+            calls.append("mkdir")
+            return await super().mkdir(*args, **kwargs)
+
+        async def write_bytes(self, *args, **kwargs):
+            assert asyncio.get_running_loop() is loop
+            calls.append("write")
+            return await super().write_bytes(*args, **kwargs)
+
+    result = await UnderstandingAPI.import_artifact(
+        archive, parse_output_store=LoopBoundStore(str(tmp_path / "output"))
+    )
+    assert {"create", "mkdir", "write"} <= set(calls)
+    assert _snapshot(result.artifact_ref)["content.md"] == b"content"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("entrypoint", ["artifact", "understanding"])
+async def test_cancellation_during_async_write_cleans_artifact_on_callers_loop(
+    tmp_path, monkeypatch, entrypoint
+):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "content")
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    cleaned = asyncio.Event()
+    output = tmp_path / "output"
+
+    class BlockingStore(LocalParseOutputStore):
+        async def write_bytes(self, *args, **kwargs):
+            assert asyncio.get_running_loop() is loop
+            started.set()
+            await asyncio.Event().wait()
+
+        async def cleanup(self, ref):
+            assert asyncio.get_running_loop() is loop
+            await super().cleanup(ref)
+            cleaned.set()
+
+    store = BlockingStore(str(output))
+    if entrypoint == "artifact":
+        operation = UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+    else:
+        original = tmp_path / "original.pdf"
+        original.write_bytes(b"%PDF-1.7")
+        api = UnderstandingAPI(ParserApiConfig(host="https://parser.test", api_key="test"))
+        monkeypatch.setattr(api, "_create_file", AsyncMock(return_value={"id": "file"}))
+        monkeypatch.setattr(
+            api, "_create_response_for_file", AsyncMock(return_value={"id": "resp"})
+        )
+        monkeypatch.setattr(
+            api, "_poll_response", AsyncMock(return_value={"result": {"zip_url": "zip"}})
+        )
+        monkeypatch.setattr(api, "_download_zip", AsyncMock(return_value=archive))
+        operation = api.parse(original, parse_output_store=store)
+    task = asyncio.create_task(operation)
+    await asyncio.wait_for(started.wait(), timeout=2)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cleaned.is_set()
+    assert not list(output.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_cancellation_waits_for_sync_extraction_before_cleaning(tmp_path, monkeypatch):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "content")
+    loop = asyncio.get_running_loop()
+    started = asyncio.Event()
+    release = threading.Event()
+    extracted = []
+    original_extract = understanding_api_module.safe_extract_zip
+
+    def slow_extract(zipped, directory, **kwargs):
+        extracted.append(Path(directory))
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(timeout=3):
+            raise AssertionError("worker was not released")
+        return original_extract(zipped, directory, **kwargs)
+
+    monkeypatch.setattr(understanding_api_module, "safe_extract_zip", slow_extract)
+    output = tmp_path / "output"
+    task = asyncio.create_task(
+        UnderstandingAPI.import_artifact(
+            archive, parse_output_store=LocalParseOutputStore(str(output))
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=2)
+        task.cancel()
+        await asyncio.sleep(0)
+        assert not task.done()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not list(output.iterdir())
+    assert extracted and not extracted[0].exists()
+
+
+@pytest.mark.asyncio
+async def test_repeated_cancellation_still_completes_artifact_cleanup(tmp_path):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "content")
+    writing = asyncio.Event()
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    output = tmp_path / "output"
+
+    class BlockingStore(LocalParseOutputStore):
+        async def write_bytes(self, *args, **kwargs):
+            writing.set()
+            await asyncio.Event().wait()
+
+        async def cleanup(self, ref):
+            cleaning.set()
+            await release.wait()
+            await super().cleanup(ref)
+
+    task = asyncio.create_task(
+        UnderstandingAPI.import_artifact(archive, parse_output_store=BlockingStore(str(output)))
+    )
+    await asyncio.wait_for(writing.wait(), timeout=2)
+    task.cancel()
+    await asyncio.wait_for(cleaning.wait(), timeout=2)
+    task.cancel()
+    await asyncio.sleep(0)
+    assert not task.done()
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not list(output.iterdir())

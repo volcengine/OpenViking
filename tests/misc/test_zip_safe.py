@@ -451,3 +451,25 @@ def test_zip_limits_check_actual_bytes_even_with_false_metadata(
         with pytest.raises(ValueError, match="total size"):
             safe_extract_zip(zipped, tmp_path, max_total_bytes=max_bytes)
     assert sum(path.stat().st_size for path in tmp_path.rglob("*") if path.is_file()) <= max_bytes
+
+
+@pytest.mark.parametrize(
+    "entries,limit",
+    [
+        ({**{f"directory-{index}/": "" for index in range(1500)}, "content.md": "x"}, 1024),
+        ({"a/b/content.md": "x"}, 2),
+        ({"a/" * 1024 + "content.md": "x"}, 1024),
+    ],
+)
+def test_zip_entry_limit_includes_directories_and_implicit_parents(tmp_path, entries, limit):
+    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
+        with pytest.raises(ValueError, match="entry count exceeds limit"):
+            safe_extract_zip(zipped, tmp_path, max_entries=limit)
+    assert not list(tmp_path.iterdir())
+
+
+def test_zip_entry_limit_accepts_exact_boundary(tmp_path):
+    entries = {"directory/": "", "directory/content.md": "x"}
+    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
+        safe_extract_zip(zipped, tmp_path, max_entries=2)
+    assert (tmp_path / "directory/content.md").read_text() == "x"
