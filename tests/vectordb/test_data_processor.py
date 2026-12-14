@@ -24,7 +24,7 @@ class TestDataProcessor(unittest.TestCase):
         date = "2026-02-06T20:34:56+08:00"
         lon, lat = 116.412138, 39.914912
         epoch_ms = 1770381296000
-        data = {"created_at": date, "geo": f"{lon},{lat}", "tags": ["a", "b"]}
+        data = {"created_at": date, "geo": f"{lon},{lat}", "tags": ["a;b", "c"]}
         converted = self.processor.convert_fields_dict_for_index(data)
         schema = self.processor.build_scalar_index_meta(["created_at", "geo", "uri", "tags"])
         types = {item["FieldName"]: item["FieldType"] for item in schema}
@@ -41,7 +41,7 @@ class TestDataProcessor(unittest.TestCase):
         )
         self.assertEqual(
             converted,
-            {"created_at": epoch_ms, "geo_lon": lon, "geo_lat": lat, "tags": ["a", "b"]},
+            {"created_at": epoch_ms, "geo_lon": lon, "geo_lat": lat, "tags": ["a;b", "c"]},
         )
 
         time_filter = self.processor.convert_filter_for_index(
@@ -75,6 +75,10 @@ class TestDataProcessor(unittest.TestCase):
         }
         processed_legacy = self.processor.validate_and_process(data_legacy)
         self.assertEqual(processed_legacy["tags"], ["a", "b", "c"])
+        self.assertEqual(
+            self.processor.convert_fields_dict_for_index(data_legacy)["tags"],
+            processed_legacy["tags"],
+        )
 
         # Test invalid datetime
         data_invalid_dt = {

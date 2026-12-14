@@ -557,8 +557,11 @@ class CollectionAdapter(ABC):
         query_vector: Optional[list[float]] = None,
         sparse_query_vector: Optional[Dict[str, float]] = None,
         filter: Optional[Dict[str, Any] | FilterExpr] = None,
+        root_filter: Optional[FilterExpr] = None,
         **options: Any,
     ) -> list[dict[str, Any]]:
+        if root_filter is not None:
+            options["root_filter"] = self._compile_filter(root_filter)
         groups = self.get_collection().search_item_groups(
             self._index_name,
             dense_vector=query_vector,

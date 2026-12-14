@@ -1141,7 +1141,8 @@ async def test_restore_ovpack_applies_backup_manifest_scalar_metadata(
 
 
 @pytest.mark.asyncio
-async def test_export_preserves_item_read_failure(temp_ovpack_path, request_ctx):
+async def test_item_read_failure_aborts_export(tmp_path, request_ctx):
+    output = tmp_path / "items.ovpack"
     store = Mock(spec=VikingVectorIndexBackend)
     store.account_uses_local_index.return_value = True
     store.filter.side_effect = RuntimeError("Item read failed")
@@ -1149,11 +1150,11 @@ async def test_export_preserves_item_read_failure(temp_ovpack_path, request_ctx)
         await export_ovpack(
             FakeExportVikingFS(),
             "viking://resources/demo",
-            str(temp_ovpack_path),
+            str(output),
             ctx=request_ctx,
             vector_store=store,
         )
-    assert "item_uuids" in store.filter.call_args.kwargs["output_fields"]
+    assert not output.exists()
 
 
 @pytest.mark.asyncio

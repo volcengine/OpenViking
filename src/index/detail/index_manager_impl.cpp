@@ -864,11 +864,11 @@ std::vector<std::string_view> required_item_paths(const JsonValue& filter) {
   return path.empty() ? std::vector<std::string_view>{} : std::vector<std::string_view>{path};
 }
 
-BitmapPtr member_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
+BitmapPtr filter_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
   JsonDoc doc;
   doc.CopyFrom(filter, doc.GetAllocator());
   const auto parsed = parse_filter_json_doc(doc);
-  if (!parsed) throw std::invalid_argument("Invalid Item member filter");
+  if (!parsed) throw std::invalid_argument("Invalid Item filter");
   auto bitmap = parsed->calc_bitmap(fields, nullptr, parsed->op_name());
   return bitmap ? bitmap : std::make_shared<Bitmap>();
 }
@@ -878,7 +878,7 @@ BitmapPtr member_bitmap(const JsonValue& filter, const FieldBitmapGroupSetPtr& f
 // or multiple attribute conditions on a nested candidate.
 ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSetPtr& fields) {
   if (!contains_attrs(filter)) {
-    auto bitmap = member_bitmap(filter, fields);
+    auto bitmap = filter_bitmap(filter, fields);
     return {bitmap, [bitmap](const ItemDeclaration&, uint32_t offset) {
       return bitmap->Isset(offset);
     }};
@@ -919,7 +919,7 @@ ItemFilter compile_item_filter(const JsonValue& filter, const FieldBitmapGroupSe
       !filter["conds"].IsArray()) {
     throw std::invalid_argument("item_attrs requires must or must_not and a list of strings");
   }
-  const auto match = member_bitmap(filter, fields);
+  const auto match = filter_bitmap(filter, fields);
   return {nullptr, [match](const ItemDeclaration& root, uint32_t) {
     return match->Isset(root.offset);
   }};
@@ -1000,6 +1000,10 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   const auto ids = fields->find_field_group("item_uuids");
   const auto uris = fields->find_field_group("uri");
   if (!ids || !uris || !l0) return render(roots, options);
+  // Member visibility alone does not grant access to its Item root.
+  // Restrict L0 before grouping so hidden roots cannot consume the limit.
+  const auto visible_roots = dsl.HasMember("root_filter")
+      ? filter_bitmap(dsl["root_filter"], fields) : nullptr;
   // Resolve member paths and possible roots in one walk of the URI index.
   std::unordered_map<uint32_t, const std::string*> member_paths, root_rows;
   std::vector<uint32_t> offsets;
@@ -1008,7 +1012,10 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
     posting.get_set_list(offsets);
     for (auto n : offsets) {
       if (candidates->Isset(n)) member_paths.emplace(n, &uri);
-      if (l0->Isset(n) && account->Isset(n)) root_rows.emplace(n, &uri);
+      if (l0->Isset(n) && account->Isset(n) &&
+          (!visible_roots || visible_roots->Isset(n))) {
+        root_rows.emplace(n, &uri);
+      }
     }
   };
   const auto paths = required_item_paths(predicate);

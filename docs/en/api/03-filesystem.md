@@ -612,7 +612,7 @@ Create a directory.
 | item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
 
 
-With `as_item=true`, HTTP returns `item_uuid` and `item_attrs`. Python SDK `mkdir()` returns `None`.
+With `as_item=true`, HTTP returns `item_uuid` and `item_attrs`. Python SDK `mkdir()` returns `None`. Directory indexing runs asynchronously. The Item becomes searchable once indexing completes.
 
 **Python SDK (HTTP)**
 

@@ -2264,11 +2264,16 @@ class VikingVectorIndexBackend:
             acl_enabled=acl_enabled,
         )
         backend = await self._get_item_backend(ctx)
+        # Root visibility is independent of the member's target, level and tags.
+        root_filter = None
+        if backend._mode in {"local", "cuvs"} and (acl_enabled or ctx.data_access is not None):
+            root_filter = self._tenant_filter(ctx, acl_enabled=acl_enabled)
         try:
             return await backend.search_item_groups(
                 query_vector=query_vector,
                 sparse_query_vector=sparse_query_vector,
                 filter=scope_filter,
+                root_filter=root_filter,
                 max_groups=limit,
                 aggregation=aggregation,
                 score_threshold=score_threshold,

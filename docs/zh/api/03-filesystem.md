@@ -636,7 +636,7 @@ ov attrs batch-set-tags viking://resources/docs/api.md viking://resources/docs/g
 | item_attrs | object | 否 | 省略 | Item 根的字符串键值对。要求 `as_item=true` |
 
 
-传入 `as_item=true` 时，HTTP 返回 `item_uuid` 和 `item_attrs`。Python SDK 的 `mkdir()` 返回 `None`。
+传入 `as_item=true` 时，HTTP 返回 `item_uuid` 和 `item_attrs`。Python SDK 的 `mkdir()` 返回 `None`。目录索引异步写入，索引完成后才能搜到这个 Item。
 
 **Python SDK (HTTP)**
 

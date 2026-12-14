@@ -316,26 +316,14 @@ class DataProcessor:
                 converted.pop(field_name, None)
                 converted[lon_field] = float(lon)
                 converted[lat_field] = float(lat)
-            elif field_type == "list<string>":
+            elif field_type in ("list<string>", "list<int64>"):
                 if value is None:
                     converted.pop(field_name, None)
-                    continue
-                if isinstance(value, list):
-                    converted[field_name] = value
-                elif isinstance(value, str):
-                    converted[field_name] = value
+                elif isinstance(value, (list, str)):
+                    # Only legacy string inputs use semicolons as separators.
+                    converted[field_name] = _split_str_list(value)
                 else:
-                    raise ValueError("list<string> must be list or ';' joined string")
-            elif field_type == "list<int64>":
-                if value is None:
-                    converted.pop(field_name, None)
-                    continue
-                if isinstance(value, list):
-                    converted[field_name] = value
-                elif isinstance(value, str):
-                    converted[field_name] = value
-                else:
-                    raise ValueError("list<int64> must be list or ';' joined string")
+                    raise ValueError(f"{field_type} must be list or ';' joined string")
         return converted
 
     def convert_fields_for_index(self, fields_json: str) -> str:

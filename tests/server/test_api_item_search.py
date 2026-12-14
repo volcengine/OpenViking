@@ -37,51 +37,49 @@ async def test_local_index_rejects_item_search_before_embedding(
     embed.assert_not_awaited()
 
 
+async def write_member(client, uri, **kwargs):
+    options = {"content": "evidence", "wait": True, "processing_mode": "vectors_only"}
+    await post(client, "content/write", uri=uri, **options, **kwargs)
+
+
+async def find_items(client, target, **kwargs):
+    query = {"query": "evidence", "target_uri": target, "level": [2], "search_as_item": True}
+    return (await post(client, "search/find", **query, **kwargs))["resources"]
+
+
 async def test_directory_items_group_then_move(client, service):
     parent = "viking://resources/items"
     child = parent + "/child"
     outer = await post(client, "fs/mkdir", uri=parent, as_item=True, item_attrs={"group": "outer"})
-    inner = await post(client, "fs/mkdir", uri=child, as_item=True, item_attrs={"group": "inner"})
+    inner = await post(
+        client, "fs/mkdir", uri=child, as_item=True, item_attrs={"group": "inner;cut"}
+    )
     await service.resources.wait_processed()
     for name in ("a.md", "clip;cut.md"):
-        await post(
-            client,
-            "content/write",
-            uri=f"{child}/{name}",
-            content="evidence",
-            tags=["kind=member"],
-            wait=True,
-            processing_mode="vectors_only",
-        )
-    query = {"query": "evidence", "target_uri": parent, "level": [2]}
-    normal = (await post(client, "search/find", **query))["resources"]
-    assert len(normal) == 2
-    hits = (
-        await post(client, "search/find", **query, args={"aggregation": "sum"}, search_as_item=True)
-    )["resources"]
-    assert {r["item_uuid"] for r in hits} == {outer["item_uuid"], inner["item_uuid"]}
-    for hit in hits:
-        assert hit["score"] == pytest.approx(sum(r["score"] for r in normal))
-    hits = (
-        await post(
-            client, "search/find", **query, tags=["group=inner", "kind=member"], search_as_item=True
-        )
-    )["resources"]
-    assert [r["item_uuid"] for r in hits] == [inner["item_uuid"]]
-    scoped = (
-        await post(client, "search/find", **{**query, "target_uri": child}, search_as_item=True)
-    )["resources"]
-    assert {r["item_uuid"] for r in scoped} == {outer["item_uuid"], inner["item_uuid"]}
+        await write_member(client, f"{child}/{name}", tags=["kind=member"])
+
+    normal = await post(client, "search/find", query="evidence", target_uri=parent, level=[2])
+    assert len(normal["resources"]) == 2
+    # The two identical members must contribute once each to both Items.
+    hits = await find_items(client, child)
+    expected = sorted([outer["item_uuid"], inner["item_uuid"]])
+    maxima = {hit["item_uuid"]: hit["score"] for hit in hits}
+    assert len(hits) == 2 and sorted(maxima) == expected
+    totals = await find_items(client, parent, args={"aggregation": "sum"})
+    assert sorted(hit["item_uuid"] for hit in totals) == expected
+    for hit in totals:
+        assert hit["score"] == pytest.approx(2 * maxima[hit["item_uuid"]])
+    filtered = await find_items(client, parent, tags=["group=inner;cut", "kind=member"])
+    assert [r["item_uuid"] for r in filtered] == [inner["item_uuid"]]
+    assert await find_items(client, parent, tags=["group=inner"]) == []
+
     target = "viking://resources/moved"
     await post(client, "fs/mv", from_uri=child, to_uri=target)
     service.viking_fs._get_vector_store()._shared_adapter.close()
-    result = await post(
-        client, "search/find", query="evidence", target_uri=target, level=[2], search_as_item=True
-    )
-    assert [(r["item_uuid"], r["item_attrs"]) for r in result["resources"]] == [
-        (inner["item_uuid"], {"group": "inner"})
-    ]
-    assert (await post(client, "search/find", **query, search_as_item=True))["resources"] == []
+    (moved,) = await find_items(client, target, tags=["group=inner;cut"])
+    assert moved["item_uuid"] == inner["item_uuid"]
+    assert moved["item_attrs"] == {"group": "inner;cut"}
+    assert await find_items(client, parent) == []
 
 
 async def test_readable_member_does_not_expose_restricted_item(client, service):
@@ -90,28 +88,31 @@ async def test_readable_member_does_not_expose_restricted_item(client, service):
     reader = replace(admin, role=Role.USER, user=UserIdentifier(admin.account_id, "reader"))
 
     await service.runtime_config_manager.patch_account(admin.account_id, {"acl": {"enabled": True}})
-    root = "viking://resources/restricted"
-    member = root + "/member.md"
-    item = await post(client, "fs/mkdir", uri=root, as_item=True, item_attrs={"kind": "root"})
+    parent = "viking://resources"
+    for name in ("first", "second"):
+        await post(client, "fs/mkdir", uri=f"{parent}/{name}", as_item=True)
     await service.resources.wait_processed()
-    await post(
-        client,
-        "content/write",
-        uri=member,
-        content="evidence",
-        wait=True,
-        processing_mode="vectors_only",
-    )
-    await fs.acl_manager.set_acl(root, [], admin, acl_mode=AclMode.RESTRICTED)
+    for name in ("first", "second"):
+        await write_member(client, f"{parent}/{name}/member.md")
+
+    async def items(limit):
+        result = await fs.find(
+            "evidence", target_uri=parent, level=[2], ctx=reader, search_as_item=True, limit=limit
+        )
+        return [hit.uri for hit in result.resources]
+
+    # Hide the first ranked root but keep its member readable.
+    first, second = await items(2)
+    member = first + "/member.md"
     grant = [AclEntry("user:*", AclLevel.READ)]
+    await fs.acl_manager.set_acl(first, [], admin, acl_mode=AclMode.RESTRICTED)
     await fs.acl_manager.set_acl(member, grant, admin, acl_mode=AclMode.RESTRICTED)
-    query = {"query": "evidence", "target_uri": root, "level": [2], "ctx": reader}
-    assert [hit.uri for hit in (await fs.find(**query)).resources] == [member]
-    assert (await fs.find(**query, search_as_item=True)).resources == []
-    await fs.acl_manager.set_acl(root, grant, admin, acl_mode=AclMode.RESTRICTED)
-    assert [hit.item_uuid for hit in (await fs.find(**query, search_as_item=True)).resources] == [
-        item["item_uuid"]
-    ]
+    normal = await fs.find("evidence", target_uri=first, level=[2], ctx=reader)
+    assert [hit.uri for hit in normal.resources] == [member]
+    assert await items(2) == [second]
+    assert await items(1) == [second]
+    await fs.acl_manager.set_acl(first, grant, admin, acl_mode=AclMode.RESTRICTED)
+    assert set(await items(2)) == {first, second}
 
 
 @pytest.mark.parametrize(
@@ -135,14 +136,7 @@ async def test_item_identity_round_trip(client, service, tmp_path, package, mode
         )
     await service.resources.wait_processed()
     for name in ("a.md", "b.md"):
-        await post(
-            client,
-            "content/write",
-            uri=f"{root}/nested/{name}",
-            content="evidence",
-            wait=True,
-            processing_mode="vectors_only",
-        )
+        await write_member(client, f"{root}/nested/{name}")
     await service.resources.wait_processed()
     if package == "single":
         path = await service.pack.export_ovpack(
@@ -170,12 +164,8 @@ async def test_item_identity_round_trip(client, service, tmp_path, package, mode
         assert roots[uri]["item_uuids"] == [item["item_uuid"]]
         assert roots[uri]["item_attrs"] == ["kind=root"]
     result = await fs.find(
-        "evidence",
-        target_uri=root,
-        level=[2],
-        search_as_item=True,
-        ctx=dest_ctx,
+        "evidence", target_uri=root, level=[2], search_as_item=True, ctx=dest_ctx
     )
-    assert {hit.item_uuid for hit in result.resources} == {
+    assert sorted(hit.item_uuid for hit in result.resources) == sorted(
         declarations[uri]["item_uuid"] for uri in (root, root + "/nested")
-    }
+    )

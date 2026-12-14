@@ -4,7 +4,7 @@
 
 #include "spdlog/spdlog.h"
 #include "common/json_utils.h"
-#include "common/string_utils.h"
+#include "index/detail/fields_dict.h"
 
 #include <algorithm>
 #include <vector>
@@ -149,35 +149,11 @@ class FieldBitmapGroup : public BitmapGroupBase {
   }
 
   virtual int add_field_data(const std::string& field_str, int offset) {
-    auto found = field_str.find(';');
-    if (!dir_index_ && found != std::string::npos) {
-      std::vector<std::string> keys;
-      split(keys, field_str, ";");
-      for (auto& key_i : keys) {
-        const std::string norm_key =
-            dir_index_ ? normalize_path_key(key_i) : key_i;
-        const bool is_new_bitmap = !exist_bitmap(norm_key);
-        Bitmap* temp_p = get_editable_bitmap(norm_key);
-        if (temp_p) {
-          if (dir_index_ && is_new_bitmap) {
-            dir_index_->add_key(norm_key, temp_p);
-          }
-          temp_p->Set(offset);
-        }
-      }
-
-    } else {
-      const std::string norm_key =
-          dir_index_ ? normalize_path_key(field_str) : field_str;
-      const bool is_new_bitmap = !exist_bitmap(norm_key);
-      Bitmap* temp_p = get_editable_bitmap(norm_key);
-      if (temp_p) {
-        if (dir_index_ && is_new_bitmap) {
-          dir_index_->add_key(norm_key, temp_p);
-        }
-        temp_p->Set(offset);
-      }
-    }
+    const auto& key = dir_index_ ? normalize_path_key(field_str) : field_str;
+    const bool new_path = dir_index_ && !exist_bitmap(key);
+    auto* bitmap = get_editable_bitmap(key);
+    if (new_path) dir_index_->add_key(key, bitmap);
+    bitmap->Set(offset);
     element_size_ = std::max(static_cast<size_t>(offset + 1), element_size_);
     return 0;
   }
@@ -222,26 +198,8 @@ class FieldBitmapGroup : public BitmapGroupBase {
       return -1;
     }
 
-    auto found = field_str.find(';');
-    if (!dir_index_ && found != std::string::npos) {
-      std::vector<std::string> keys;
-      split(keys, field_str, ";");
-      for (auto& key_i : keys) {
-        const std::string norm_key =
-            dir_index_ ? normalize_path_key(key_i) : key_i;
-        Bitmap* temp_p = get_editable_bitmap(norm_key);
-        if (temp_p) {
-          temp_p->Unset(offset);
-        }
-      }
-    } else {
-      const std::string norm_key =
-          dir_index_ ? normalize_path_key(field_str) : field_str;
-      Bitmap* temp_p = get_editable_bitmap(norm_key);
-      if (temp_p) {
-        temp_p->Unset(offset);
-      }
-    }
+    const auto& key = dir_index_ ? normalize_path_key(field_str) : field_str;
+    get_editable_bitmap(key)->Unset(offset);
     return 0;
   }
 
@@ -322,10 +280,9 @@ class FieldBitmapGroupSet {
   virtual int add_field_group(FieldBitmapGroupPtr field_bitmap_group);
 
   virtual int add_field_data(
-      const std::unordered_map<std::string, std::string>& str_kv_map,
-      int offset) {
+      const FieldsDict::StringFields& fields, int offset) {
     int ret = 0;
-    for (auto iter : str_kv_map) {
+    for (const auto& iter : fields) {
       if (field_names_.find(iter.first) == field_names_.end()) {
         continue;
       }
@@ -409,8 +366,7 @@ class FieldBitmapGroupSet {
   }
 
   virtual int delete_field_data(
-      const std::unordered_map<std::string, std::string>& str_kv_map,
-      int offset) {
+      const FieldsDict::StringFields& fields, int offset) {
     if (static_cast<size_t>(offset) >= element_size_) {
       SPDLOG_WARN(
           "delete_field_data failed, offset %d is invalid when element_size is %lu",
@@ -419,7 +375,7 @@ class FieldBitmapGroupSet {
     }
 
     int ret = 0;
-    for (auto iter : str_kv_map) {
+    for (const auto& iter : fields) {
       auto field_group = find_field_group(iter.first);
       if (field_group == nullptr) {
         continue;

@@ -65,8 +65,8 @@ int ScalarIndex::load(const std::filesystem::path& dir) {
 int ScalarIndex::add_row_data(int offset, const FieldsDict& fields,
                               const FieldsDict& old_fields) {
   if (!old_fields.empty()) {
-    if (!old_fields.str_kv_map_.empty()) {
-      field_sets_->delete_field_data(old_fields.str_kv_map_, offset);
+    if (!old_fields.str_fields_.empty()) {
+      field_sets_->delete_field_data(old_fields.str_fields_, offset);
     }
     if (!old_fields.dbl_kv_map_.empty()) {
       field_sets_->delete_field_data(old_fields.dbl_kv_map_, offset);
@@ -74,8 +74,8 @@ int ScalarIndex::add_row_data(int offset, const FieldsDict& fields,
   }
 
   if (!fields.empty()) {
-    if (!fields.str_kv_map_.empty()) {
-      field_sets_->add_field_data(fields.str_kv_map_, offset);
+    if (!fields.str_fields_.empty()) {
+      field_sets_->add_field_data(fields.str_fields_, offset);
     }
     if (!fields.dbl_kv_map_.empty()) {
       field_sets_->add_field_data(fields.dbl_kv_map_, offset);
@@ -87,8 +87,8 @@ int ScalarIndex::add_row_data(int offset, const FieldsDict& fields,
 
 int ScalarIndex::delete_row_data(int offset, const FieldsDict& old_fields) {
   if (!old_fields.empty()) {
-    if (!old_fields.str_kv_map_.empty()) {
-      field_sets_->delete_field_data(old_fields.str_kv_map_, offset);
+    if (!old_fields.str_fields_.empty()) {
+      field_sets_->delete_field_data(old_fields.str_fields_, offset);
     }
     if (!old_fields.dbl_kv_map_.empty()) {
       field_sets_->delete_field_data(old_fields.dbl_kv_map_, offset);
