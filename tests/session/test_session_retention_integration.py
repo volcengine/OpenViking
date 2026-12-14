@@ -1638,6 +1638,7 @@ async def test_turn_budget_commit_archives_complete_old_turn_and_keeps_latest_us
     session.add_message("assistant", [TextPart("first answer")])
     session.add_message("user", [TextPart("latest query")])
     session.add_message("assistant", [TextPart("latest answer")])
+    assert session.stats.total_tokens == sum(m.estimated_tokens for m in session.messages)
 
     loop_thread, plan_threads = threading.get_ident(), []
     monkeypatch.setattr(

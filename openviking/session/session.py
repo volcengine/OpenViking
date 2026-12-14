@@ -740,20 +740,28 @@ class Session:
         task_id = queue_message.get("task_id") if isinstance(queue_message, dict) else None
         return str(task_id or "")
 
-    async def _rebuild_pending_tokens(self) -> None:
+    async def _rebuild_pending_tokens(self, appended_count: int = 0) -> int:
         """Recompute ``pending_tokens`` from the current message list.
 
         Used on load, turn-budget appends, and recovery. Respects the current
-        retention settings from meta.
+        retention settings from meta. When ``appended_count > 0``, also returns
+        the estimated tokens of the newly appended tail in the same worker call.
         """
-        pending_tokens = await asyncio.to_thread(
+        pending_tokens, appended_tokens = await asyncio.to_thread(
             self._calculate_pending_tokens,
             list(self._messages),
+            appended_count,
         )
         self._meta.pending_tokens = max(0, pending_tokens)
+        return appended_tokens
 
-    def _calculate_pending_tokens(self, messages: List[Message]) -> int:
-        """Calculate pending tokens without mutating session state."""
+    def _calculate_pending_tokens(
+        self,
+        messages: List[Message],
+        appended_count: int = 0,
+    ) -> tuple[int, int]:
+        """Calculate pending tokens and newly appended tokens without mutating session state."""
+        split = max(0, len(messages) - appended_count) if appended_count > 0 else len(messages)
         if (
             self._meta.retention_mode == RETENTION_MODE_TURN_BUDGET
             and self._meta.retained_message_token_budget > 0
@@ -765,14 +773,23 @@ class Session:
                 min_raw_tail_steps=self._meta.min_raw_tail_steps,
             )
             retained_ids = {m.id for m in plan.retained_messages}
-            return sum(
+            pending = sum(
                 int(m.estimated_tokens or 0)
                 for m in plan.archive_messages
                 if m.id not in retained_ids
             )
+            appended = sum(int(m.estimated_tokens or 0) for m in messages[split:])
+            return pending, appended
         keep = max(0, int(self._meta.keep_recent_count or 0))
         cutoff = len(messages) if keep <= 0 else max(0, len(messages) - keep)
-        return sum(int(m.estimated_tokens or 0) for m in messages[:cutoff])
+        if split < cutoff:
+            overlap = sum(int(m.estimated_tokens or 0) for m in messages[split:cutoff])
+            pending = sum(int(m.estimated_tokens or 0) for m in messages[:split]) + overlap
+            appended = overlap + sum(int(m.estimated_tokens or 0) for m in messages[cutoff:])
+            return pending, appended
+        pending = sum(int(m.estimated_tokens or 0) for m in messages[:cutoff])
+        appended = sum(int(m.estimated_tokens or 0) for m in messages[split:])
+        return pending, appended
 
     async def exists(self) -> bool:
         """Check whether this session already exists in storage."""
@@ -984,7 +1001,7 @@ class Session:
                 self._stats.total_turns += 1
 
         # Rebuild once off the event loop from the post-append snapshot.
-        await self._rebuild_pending_tokens()
+        self._stats.total_tokens += await self._rebuild_pending_tokens(appended_count=len(messages))
 
         self._meta.message_count = len(self._messages)
         if self._meta.total_message_count is not None:
