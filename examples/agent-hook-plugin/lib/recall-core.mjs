@@ -494,25 +494,9 @@ export async function markPeerScopeDowngrade(scope, status, path = peerScopeMemo
   return markDowngradeMemo(path, scope, status, now);
 }
 
-function extraScopesMemoPath() {
-  return downgradeMemoPath("extra-scopes.json");
-}
-
 function looksLikeUnknownField(res) {
   const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
   return text.includes("extra") || text.includes("mode") || text.includes("unexpected");
-}
-
-// The kernel reports every request-validation failure with the location named
-// `body.extra_scopes...`, so the location alone cannot tell the cases apart.
-// Its marker for an unknown field — pydantic type `extra_forbidden`, message
-// "Extra inputs are not permitted" — is what says the field itself is not
-// permitted; a rejected value inside our own payload lacks the marker and is a
-// configuration error that must keep failing loudly.
-function looksLikeExtraScopesUnknownField(res) {
-  const text = JSON.stringify(res?.error ?? res?.result ?? res?.detail ?? "").toLowerCase();
-  return text.includes("extra_scopes")
-    && (text.includes("extra_forbidden") || text.includes("extra inputs are not permitted"));
 }
 
 // Recalled text is the user's own history. Without a provenance boundary a model
@@ -533,32 +517,25 @@ function wrapContext(body) {
   return RECALL_CONTEXT_TEMPLATE.replace("{context}", () => text);
 }
 
-// The rendered and digest text carries no tags, so the block lists the tags of
-// the recalled entries itself. The note is appended after every compression
-// stage, so no digest can rewrite it away.
-export const TAGGED_ENTRIES_NOTE_PREFIX = "Tags on recalled entries:";
-
-export function taggedContextEntries(result) {
-  const entries = Array.isArray(result?.entries) ? result.entries : [];
-  const tagged = [];
+// Server- or proxy-supplied notes appended after every compression stage so no
+// digest can rewrite them away.
+export function contextNotes(result) {
+  const raw = Array.isArray(result?.context_notes) ? result.context_notes : [];
+  const notes = [];
   const seen = new Set();
-  for (const entry of entries) {
-    const uri = String(entry?.uri || "").trim();
-    const tags = Array.isArray(entry?.tags)
-      ? entry.tags.filter((tag) => typeof tag === "string" && tag.trim())
-      : [];
-    if (!uri || tags.length === 0 || seen.has(uri)) continue;
-    seen.add(uri);
-    tagged.push({ uri, tags });
+  for (const item of raw) {
+    if (typeof item !== "string") continue;
+    const note = item.trim();
+    if (!note || seen.has(note)) continue;
+    seen.add(note);
+    notes.push(note);
   }
-  return tagged;
+  return notes;
 }
 
-function appendTaggedEntriesNote(text, result) {
-  const tagged = taggedContextEntries(result);
-  if (tagged.length === 0) return text;
-  const listing = tagged.map(({ uri, tags }) => `${uri} [${tags.join(", ")}]`).join("; ");
-  return `${text}\n\n${TAGGED_ENTRIES_NOTE_PREFIX} ${listing}`;
+function appendRecallNotes(text, result) {
+  const notes = contextNotes(result);
+  return notes.length > 0 ? `${text}\n\n${notes.join("\n\n")}` : text;
 }
 
 /**
@@ -586,25 +563,10 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
 
   const body = buildContextSearchBody(cfg, options);
   body.query = query;
-  const memoPath = options.extraScopesMemoPath || extraScopesMemoPath();
-  if ("extra_scopes" in body && await readDowngradeMemo(memoPath)) {
-    delete body.extra_scopes;
-  }
-  const post = () => fetchJSON("/api/v1/search/search", {
+  const res = await fetchJSON("/api/v1/search/search", {
     method: "POST",
     body: JSON.stringify(body),
   }, { actorPeerId, timeoutMs: contextRequestTimeoutMs(cfg, body) });
-
-  let res = await post();
-  if (!res.ok && "extra_scopes" in body && (res.status === 400 || res.status === 422)
-    && looksLikeExtraScopesUnknownField(res)) {
-    // Unknown field: remember the downgrade so the turns that follow skip the request.
-    const status = res.status || 0;
-    await markDowngradeMemo(memoPath, "extra_scopes", status);
-    log("recall_extra_scopes_downgrade", { status });
-    delete body.extra_scopes;
-    res = await post();
-  }
 
   if (!res.ok) {
     const status = res.status || 0;
@@ -629,6 +591,7 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
     rendered: String(result.rendered || "").trim(),
     entries: Array.isArray(result.entries) ? result.entries : [],
     digest: String(result.digest || "").trim(),
+    context_notes: contextNotes(result),
     stats,
   };
 }
@@ -696,7 +659,7 @@ async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
   const text = await finalizeRecall(assembled, cfg, query, options, log);
-  return text ? wrapContext(appendTaggedEntriesNote(text, assembled)) : "";
+  return text ? wrapContext(appendRecallNotes(text, assembled)) : "";
 }
 
 async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
@@ -714,7 +677,7 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
     return null;
   }
   const text = await finalizeRecall(res.result || {}, cfg, query, options, log);
-  return text ? wrapContext(appendTaggedEntriesNote(text, res.result)) : "";
+  return text ? wrapContext(appendRecallNotes(text, res.result)) : "";
 }
 
 export async function postRecall(fetchJSON, body, opts = {}) {

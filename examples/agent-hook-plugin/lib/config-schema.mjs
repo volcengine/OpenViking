@@ -108,10 +108,7 @@ export const KNOBS = [
   // Optional client-side override for auxiliary recall scopes, each an object
   // `{ type?, uri, quota? }` (e.g. `{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 5 }`).
   // `null` (default) omits `extra_scopes` so the server / cloud proxy applies its
-  // default policy; `[]` explicitly disables auxiliary scopes; a non-empty array
-  // replaces the server default. A server that predates `extra_scopes` rejects
-  // the field once; the client retries without it and memoises the downgrade in
-  // state/extra-scopes.json.
+  // default policy; `[]` explicitly disables auxiliary scopes; a non-empty arra// replaces the server default.
   { name: "recallExtraScopes", type: "scopes", default: null, env: "OPENVIKING_RECALL_EXTRA_SCOPES", capability: "recall" },
 
   // Digest compression, off unless asked for. Claude Code reads this as the

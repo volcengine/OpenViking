@@ -89,5 +89,4 @@ export function isRecallEnabled(cfg?: Record<string, any>): boolean;
 
 export function selectRecallContent(result?: { rendered?: string; digest?: string; stats?: Record<string, unknown> }): string;
 export const RECALL_CONTEXT_TEMPLATE: string;
-export const TAGGED_ENTRIES_NOTE_PREFIX: string;
-export function taggedContextEntries(result?: unknown): Array<{ uri: string; tags: string[] }>;
+export function contextNotes(result?: unknown): string[];

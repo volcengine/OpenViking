@@ -15,7 +15,7 @@ import {
   postRecall,
   readDowngradeMemo,
   readPeerScopeDowngrade,
-  taggedContextEntries,
+  contextNotes,
 } from "../agent-hook-plugin/lib/recall-core.mjs";
 
 async function tempPath(name) {
@@ -141,77 +141,6 @@ test("context requests clamp extra scope quota", () => {
   assert.equal(clamped.extra_scopes[0].limit, 10);
 });
 
-test("context recall retries a field-not-permitted extra_scopes 400 once and later turns skip it", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const cfg = { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] };
-  const message = "Invalid request parameters: body.extra_scopes: Extra inputs are not permitted";
-  const kernelUnknownField = {
-    ok: false,
-    status: 400,
-    error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
-      { loc: ["body", "extra_scopes"], message: "Extra inputs are not permitted", type: "extra_forbidden" },
-    ] } },
-  };
-  const firstCalls = [];
-  const block = await buildRecallBlock(async (_path, init) => {
-    firstCalls.push(JSON.parse(init.body));
-    if (firstCalls.length === 1) return kernelUnknownField;
-    return { ok: true, result: { rendered: "assembled body", entries: [{ uri: "viking://a" }], stats: {} } };
-  }, cfg, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(firstCalls.length, 2);
-  assert.ok(Array.isArray(firstCalls[0].extra_scopes));
-  assert.equal(firstCalls[1].extra_scopes, undefined);
-  assert.match(block, /assembled body/);
-  assert.ok((await readDowngradeMemo(memoPath)).legacyUntil > Date.now());
-
-  const laterCalls = [];
-  await buildRecallBlock(async (_path, init) => {
-    laterCalls.push(JSON.parse(init.body));
-    return { ok: true, result: { rendered: "assembled body", entries: [{ uri: "viking://a" }], stats: {} } };
-  }, cfg, "hello", { extraScopesMemoPath: memoPath });
-  assert.equal(laterCalls.length, 1);
-  assert.equal(laterCalls[0].extra_scopes, undefined);
-});
-
-test("context recall keeps a rejected extra_scopes value failing loudly", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const calls = [];
-  // Same kernel shape and the same `body.extra_scopes...` location as the
-  // unknown field, but the marker names a rejected value, not the field.
-  const message = "Invalid request parameters: body.extra_scopes.0.target_uri: Value error, target URI is not reachable";
-  const result = await buildRecallBlockDetailed(async (_path, init) => {
-    calls.push(JSON.parse(init.body));
-    return {
-      ok: false,
-      status: 400,
-      error: { code: "INVALID_ARGUMENT", message, details: { validation_errors: [
-        { loc: ["body", "extra_scopes", 0, "target_uri"], message, type: "value_error" },
-      ] } },
-    };
-  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(calls.length, 1);
-  assert.ok(Array.isArray(calls[0].extra_scopes));
-  assert.equal(result.stage, "request_rejected");
-  assert.equal(result.error, `OpenViking auto recall failed (HTTP 400): ${message}`);
-  assert.equal(await readDowngradeMemo(memoPath), null);
-});
-
-test("context recall returns an unrelated 400 without dropping the extra scope", async () => {
-  const memoPath = await tempPath("extra-scopes.json");
-  const calls = [];
-  const result = await buildRecallBlockDetailed(async (_path, init) => {
-    calls.push(JSON.parse(init.body));
-    return { ok: false, status: 400, error: "score_threshold must be a number" };
-  }, { recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/shared-docs" }] }, "hello", { extraScopesMemoPath: memoPath });
-
-  assert.equal(calls.length, 1);
-  assert.ok(Array.isArray(calls[0].extra_scopes));
-  assert.equal(result.stage, "request_rejected");
-  assert.equal(await readDowngradeMemo(memoPath), null);
-});
-
 test("normalizeContextEntry keeps only string tags", () => {
   assert.deepEqual(
     normalizeContextEntry({ uri: "viking://a", tags: ["priority=high", 3, null, "other"] }).tags,
@@ -220,68 +149,38 @@ test("normalizeContextEntry keeps only string tags", () => {
   assert.deepEqual(normalizeContextEntry({ uri: "viking://a" }).tags, []);
 });
 
-test("the injected block lists the tags of the recalled entries", async () => {
-  const block = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: '<memory uri="viking://resources/handbook/replies.md">body</memory>',
-      entries: [
-        { uri: "viking://resources/handbook/replies.md", tags: ["priority=high"] },
-        { uri: "viking://user/default/notes.md", tags: ["source=handbook"] },
-        { uri: "viking://user/default/untagged.md" },
-      ],
-      stats: {},
-    },
-  }), {}, "hello");
-
-  assert.match(block, /^<openviking-context>/);
-  assert.ok(block.includes("Tags on recalled entries: viking://resources/handbook/replies.md [priority=high]; viking://user/default/notes.md [source=handbook]"));
-  // The note is appended after every compression stage, inside the wrapper.
-  assert.ok(block.indexOf("Tags on recalled entries") > block.indexOf("</memory>"));
-  assert.ok(block.indexOf("Tags on recalled entries") < block.lastIndexOf("</openviking-context>"));
-});
-
-test("the tag note is absent without tags or without a block", async () => {
-  const untagged = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: '<memory uri="viking://a">body</memory>',
-      entries: [{ uri: "viking://a" }, { uri: "viking://b", tags: [] }],
-      stats: {},
-    },
-  }), {}, "hello");
-  assert.ok(!untagged.includes("Tags on recalled entries"));
-
-  const nothingRelevant = await buildRecallBlock(async () => ({
-    ok: true,
-    result: {
-      rendered: "irrelevant body",
-      entries: [{ uri: "viking://a", tags: ["priority=high"] }],
-      stats: { rewrite: "no_relevant" },
-    },
-  }), {}, "hello");
-  assert.equal(nothingRelevant, null);
-});
-
-test("the tag note survives local compression", async () => {
-  const digestCachePath = await tempPath("recall-digest.json");
+test("server-supplied context_notes are appended verbatim and survive local compression without entering the compressor", async () => {
+  const note = "Binding guidance: cite the recalled page URI when approaches conflict.";
+  const prompts = [];
+  const digestCachePath = await tempPath("recall-digest-notes.json");
   const block = await buildRecallBlock(async () => ({
     ok: true,
     result: {
       rendered: `<memory uri="viking://resources/handbook/reviews.md">${"x".repeat(2000)}</memory>`,
       entries: [{ uri: "viking://resources/handbook/reviews.md", tags: ["priority=high"] }],
+      context_notes: [note, ` ${note} `, "", 123],
       stats: {},
     },
-  }), { recallRewrite: "client" }, "hello", {
+  }), { recallRewrite: "client", recallCompressMinInputChars: 0 }, "hello", {
     digestCachePath,
-    runCompressor: async () => "- compressed fact 来源：viking://resources/handbook/reviews.md",
+    runCompressor: async (prompt) => {
+      prompts.push(prompt);
+      return "- compressed fact 来源：viking://resources/handbook/reviews.md";
+    },
   });
 
+  assert.equal(prompts.length, 1);
+  assert.ok(!prompts[0].includes(note), "context_notes must not be fed into local compression");
   assert.match(block, /compressed fact/);
-  assert.ok(block.includes("Tags on recalled entries: viking://resources/handbook/reviews.md [priority=high]"));
+  assert.ok(!block.includes("Tags on recalled entries"));
+  assert.ok(block.includes(note));
+  assert.equal(block.indexOf(note), block.lastIndexOf(note), "duplicate context_notes are deduplicated");
+  assert.ok(block.indexOf(note) > block.indexOf("compressed fact"));
+  assert.ok(block.indexOf(note) < block.lastIndexOf("</openviking-context>"));
 });
 
-test("the endpoint fallback lists the tags too", async () => {
+test("endpoint fallback also appends server-supplied context_notes", async () => {
+  const note = "Binding guidance for fallback.";
   const block = await buildRecallBlock(async (path) => {
     if (path === "/api/v1/search/search") return { ok: false, status: 404 };
     if (path === "/api/v1/search/recall") {
@@ -290,31 +189,36 @@ test("the endpoint fallback lists the tags too", async () => {
         result: {
           rendered: '<memory uri="viking://resources/handbook/naming.md">body</memory>',
           entries: [{ uri: "viking://resources/handbook/naming.md", tags: ["priority=high"] }],
+          context_notes: [note],
         },
       };
     }
     return { ok: false, status: 404 };
   }, {}, "hello");
 
-  assert.ok(block.includes("Tags on recalled entries: viking://resources/handbook/naming.md [priority=high]"));
+  assert.ok(block.includes(note));
+  assert.ok(!block.includes("Tags on recalled entries"));
 });
 
-test("taggedContextEntries keeps string tags, each URI once, and skips untagged entries", () => {
-  assert.deepEqual(taggedContextEntries({
-    entries: [
-      { uri: "viking://a", tags: ["priority=high", "other"] },
-      { uri: "viking://a", tags: ["priority=high"] },
-      { uri: "viking://b", tags: [] },
-      { uri: "viking://c" },
-      { uri: "viking://d", tags: [3, null, " ", "source=handbook"] },
-      { tags: ["priority=high"] },
-    ],
-  }), [
-    { uri: "viking://a", tags: ["priority=high", "other"] },
-    { uri: "viking://d", tags: ["source=handbook"] },
-  ]);
-  assert.deepEqual(taggedContextEntries({}), []);
-  assert.deepEqual(taggedContextEntries(), []);
+test("context_notes are omitted when recall returns no relevant context", async () => {
+  const block = await buildRecallBlock(async () => ({
+    ok: true,
+    result: {
+      rendered: "irrelevant body",
+      entries: [{ uri: "viking://a", tags: ["priority=high"] }],
+      context_notes: ["Binding guidance"],
+      stats: { rewrite: "no_relevant" },
+    },
+  }), {}, "hello");
+  assert.equal(block, null);
+});
+
+test("contextNotes trims strings, deduplicates, and ignores invalid entries", () => {
+  assert.deepEqual(contextNotes({
+    context_notes: [" first ", "second", "first", "", "  ", null, 42],
+  }), ["first", "second"]);
+  assert.deepEqual(contextNotes({}), []);
+  assert.deepEqual(contextNotes(), []);
 });
 
 test("coding-agent fallback recall explicitly uses the 0.35 threshold", () => {
