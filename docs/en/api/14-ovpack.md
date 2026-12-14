@@ -328,8 +328,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
-Public data backup does not capture path ACL or expose ACL options. Complete ACL migration
-requires account and data orchestration; `type=full` remains unimplemented.
+Public backup does not capture path ACL or expose ACL options.
 
 Back up the current account as a restore-only `.ovpack` file. The backup includes
 `viking://resources`, all `viking://user/{user_id}` content, and `viking://agent`. Sessions
