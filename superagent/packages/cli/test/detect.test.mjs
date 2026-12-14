@@ -555,14 +555,30 @@ test('Antigravity: AGY_BIN is authoritative, and a bare name is a PATH lookup', 
   assert.match(missing.note, /agy-absent/);
 });
 
-test('OpenCode: an unsupported 2.x CLI is reported and not offered', async (t) => {
+test('OpenCode: a supported 2.x CLI is offered after an ACP handshake', async (t) => {
   const bin = tempDir(t, 'superagent-opencode2-');
   fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\n', { mode: 0o755 });
   const acpProbes = [];
   const runtime = (await detectRuntimes({
     env: { PATH: bin }, piBin: '/managed/pi.js',
+    acpProbe: async () => { acpProbes.push(bin); return { compatible: true }; },
+    execFileImpl: async () => ({ stdout: 'opencode v2.5.1\n' }),
+  })).find(({ id }) => id === 'opencode');
+  assert.equal(runtime.installed, true);
+  assert.equal(runtime.available, true);
+  assert.equal(runtime.binEnv, 'OPENCODE_BIN');
+  assert.match(runtime.note, /2\.5\.1/);
+  assert.equal(acpProbes.length, 1, '2.x is offered only after its ACP handshake answers');
+});
+
+test('OpenCode: a major this release cannot drive is reported and not offered', async (t) => {
+  const bin = tempDir(t, 'superagent-opencode3-');
+  fs.writeFileSync(path.join(bin, 'opencode'), '#!/bin/sh\n', { mode: 0o755 });
+  const acpProbes = [];
+  const runtime = (await detectRuntimes({
+    env: { PATH: bin }, piBin: '/managed/pi.js',
     acpProbe: async (command) => { acpProbes.push(command); return { compatible: true }; },
-    execFileImpl: async () => ({ stdout: 'opencode v2.2.5\n' }),
+    execFileImpl: async () => ({ stdout: 'opencode v3.0.0\n' }),
   })).find(({ id }) => id === 'opencode');
   assert.equal(runtime.installed, true);
   assert.equal(runtime.available, false);

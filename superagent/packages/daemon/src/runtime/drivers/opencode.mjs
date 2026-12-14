@@ -4,7 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { agentToolServer, toolCallTimeoutMs } from '../../actions/api.mjs';
-import { parseOpencodeVersion } from '../../opencode-runtime.mjs';
+import { assertSupportedOpencodeVersion, parseOpencodeVersion } from '../../opencode-runtime.mjs';
 import { prepareOpencodeConfigHome } from '../../ov-isolation.mjs';
 import { runtimeChildEnv } from '../child-env.mjs';
 import { createAcpDriver } from './acp.mjs';
@@ -34,14 +34,24 @@ export const opencodeDialect = Object.freeze({
   steer: 'fold',
 
   // The conversation policy is an instruction file and the Core's tools are a
-  // per-instance stdio MCP server, both pinned through a daemon-owned
-  // OPENCODE_CONFIG, so the owner's opencode.json is never edited.
-  launch({ config, dir, authorityToken, systemPrompt }) {
+  // per-instance stdio MCP server, both pinned through a daemon-owned config,
+  // so the owner's opencode.json is never edited.
+  //
+  // 2.x moved that config behind a directory and refuses `--cwd`: the
+  // workspace reaches the session through session/new either way. Measured on
+  // 2.5.1: `opencode acp --cwd <dir>` prints its help and exits, while
+  // OPENCODE_CONFIG_DIR holding a merged opencode.json answers initialize and
+  // session/new and keeps the owner's providers.
+  async preflight({ config, probe, state }) {
+    const { stdout } = await probe(config.opencodeBin, ['--version'], process.env);
+    state.major = assertSupportedOpencodeVersion(stdout).major;
+  },
+
+  launch({ config, dir, authorityToken, systemPrompt, state = {} }) {
     const instructions = path.join(dir, 'instructions.md');
     fs.writeFileSync(instructions, systemPrompt, { encoding: 'utf8', mode: 0o600 });
     const tools = agentToolServer(config, authorityToken);
-    const configPath = path.join(dir, 'opencode.json');
-    fs.writeFileSync(configPath, JSON.stringify({
+    const settings = {
       instructions: [instructions],
       mcp: {
         // OpenCode's local MCP schema takes the argv as one array and applies
@@ -58,7 +68,34 @@ export const opencodeDialect = Object.freeze({
       // (acp.mjs declines): a file get_message_media saved under the data
       // folder could not be read. Other runtimes run without such prompts.
       permission: { external_directory: 'allow' },
-    }),{ encoding: 'utf8', mode: 0o600 });
+    };
+    const configHome = prepareOpencodeConfigHome(path.join(dir, 'config-home'), process.env);
+    if (state.major >= 2) {
+      // One directory, read as the whole config: the copy prepared above (the
+      // owner's, without OpenCode's OpenViking plugin) with ours merged in, so
+      // the owner's providers and other MCP servers load as they do in their
+      // terminal.
+      const configDir = path.join(configHome, 'opencode');
+      const configPath = path.join(configDir, 'opencode.json');
+      let owner = {};
+      try { owner = JSON.parse(fs.readFileSync(configPath, 'utf8')); } catch { owner = {}; }
+      fs.writeFileSync(configPath, JSON.stringify({
+        ...owner,
+        ...settings,
+        mcp: { ...(owner.mcp ?? {}), ...settings.mcp },
+      }), { encoding: 'utf8', mode: 0o600 });
+      return {
+        command: config.opencodeBin,
+        args: ['acp'],
+        env: {
+          ...runtimeChildEnv(config, authorityToken),
+          OPENCODE_CONFIG_DIR: configDir,
+          XDG_CONFIG_HOME: configHome,
+        },
+      };
+    }
+    const configPath = path.join(dir, 'opencode.json');
+    fs.writeFileSync(configPath, JSON.stringify(settings), { encoding: 'utf8', mode: 0o600 });
     return {
       command: config.opencodeBin,
       args: ['acp', '--cwd', config.workspace],
@@ -67,7 +104,7 @@ export const opencodeDialect = Object.freeze({
         OPENCODE_CONFIG: configPath,
         // OpenCode's own OpenViking plugin stays off: its global config folder
         // is a daemon-owned copy without it (ov-isolation.mjs).
-        XDG_CONFIG_HOME: prepareOpencodeConfigHome(path.join(dir, 'config-home'), process.env),
+        XDG_CONFIG_HOME: configHome,
       },
     };
   },
@@ -75,7 +112,13 @@ export const opencodeDialect = Object.freeze({
   checkAgent(initialized) {
     if (!/opencode/i.test(initialized?.agentInfo?.name ?? '')) throw new Error('unrecognised ACP agent');
     const version = initialized.agentInfo.version ?? '';
-    return { version, steer: foldsPrompts(version) };
+    // 2.x refuses a second session/prompt while a turn runs ("Session already
+    // has an active ACP prompt") and reads its steer through a private
+    // `_session/steering` request instead (measured on 2.5.1). Until that
+    // request is wired here, input written into a live turn waits for the next
+    // one (the engine's queue-next-turn) instead of being turned away.
+    const major = parseOpencodeVersion(version)?.major ?? 1;
+    return { version, steer: foldsPrompts(version) && major < 2 };
   },
 
   // MCP servers and instructions come from OPENCODE_CONFIG instead.
