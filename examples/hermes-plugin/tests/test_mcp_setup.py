@@ -21,16 +21,22 @@ def setup_context(external_provider, monkeypatch):
     reset_hermes_home_override(token)
 
 
-def test_unauthenticated_mcp_carries_trusted_identity(setup_context):
+@pytest.mark.parametrize("endpoint,trust", [
+    ("http://127.0.0.1:1934/", "full"), ("http://localhost:1934", "full"),
+    ("http://[::1]:1934", "full"), ("https://localhost:1934", "untrusted"),
+    ("http://localhost.example.test:1934", "untrusted"), ("http://192.168.1.5:1934", "untrusted"),
+    ("https://example.test/openviking", "untrusted"),
+])
+def test_unauthenticated_mcp_carries_trusted_identity(setup_context, endpoint, trust):
     home, _, module, setup, config = setup_context
     module._write_env_vars(home / ".env", {
-        "OPENVIKING_ENDPOINT": "http://127.0.0.1:1934/",
+        "OPENVIKING_ENDPOINT": endpoint,
         "OPENVIKING_ACCOUNT": "tenant", "OPENVIKING_USER": "alice",
         "OPENVIKING_AGENT": "my-hermes",
     })
     assert setup._save_mcp_config(config, config["memory"]["openviking"], home / ".env")
     assert config["mcp_servers"]["openviking"] == {
-        "url": "http://127.0.0.1:1934/mcp",
+        "url": endpoint.rstrip("/") + "/mcp", "trust": trust,
         "headers": {"X-OpenViking-Actor-Peer": "my-hermes",
                     "X-OpenViking-Account": "tenant", "X-OpenViking-User": "alice"},
     }
@@ -46,6 +52,7 @@ def test_authenticated_mcp_uses_only_profile_key(setup_context, monkeypatch):
     assert setup._save_mcp_config(config, config["memory"]["openviking"], home / ".env")
     entry = config["mcp_servers"]["openviking"]
     assert entry["url"] == "https://example.test/openviking/mcp"
+    assert entry["trust"] == "untrusted"
     assert entry["headers"] == {
         "X-OpenViking-Actor-Peer": "my-hermes", "X-API-Key": "${OPENVIKING_API_KEY}",
         "Authorization": "Bearer ${OPENVIKING_API_KEY}",
@@ -147,6 +154,7 @@ def test_root_connection_includes_tenant_headers(setup_context):
     })
     assert setup._save_mcp_config(config, settings, home / ".env")
     headers = config["mcp_servers"]["openviking"]["headers"]
+    assert config["mcp_servers"]["openviking"]["trust"] == "untrusted"
     assert headers["X-OpenViking-Account"] == "tenant"
     assert headers["X-OpenViking-User"] == "user"
     assert "api_key" not in settings and "root_api_key" not in settings
@@ -167,7 +175,7 @@ def test_quick_local_uses_dedicated_key_and_identity(setup_context, monkeypatch)
     assert setup._profile_env(home / ".env")["OPENVIKING_QUICK_LOCAL_API_KEY"] == "quick-secret"
     assert setup._save_mcp_config(config, settings, home / ".env")
     assert config["mcp_servers"]["openviking"] == {
-        "url": "http://127.0.0.1:1941/mcp", "headers": {
+        "url": "http://127.0.0.1:1941/mcp", "trust": "full", "headers": {
             "X-OpenViking-Actor-Peer": "hermes", "X-OpenViking-Account": "default",
             "X-OpenViking-User": "default", "X-API-Key": "${OPENVIKING_QUICK_LOCAL_API_KEY}",
             "Authorization": "Bearer ${OPENVIKING_QUICK_LOCAL_API_KEY}",
