@@ -162,11 +162,10 @@ The change from 3 to 1 demonstrates querying the data source at read time. Findi
 
 Use this pattern for frequent queries such as project progress, ticket counts, or service status. Queries with stable arguments fit mounted live context; queries whose arguments depend on the question can use tool discovery and invocation. For Studio arrangement, authentication, tool-definition synchronization, and Context as Code, see [Live Context Integration and Arrangement](../guides/24-live-context-arrangement.md).
 
-When finished, unmount this demo node before removing its Server registration:
+When finished, remove the demo Server and its associated live context nodes together:
 
 ```bash
-ov mcps unmount viking://resources/onboarding-live-context-v1/status.md --wait
-ov mcps remove onboarding-live-v1
+ov mcps remove onboarding-live-v1 --unmount
 ```
 
 Return to the sample server's terminal and press `Ctrl+C` to stop it.

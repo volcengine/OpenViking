@@ -370,21 +370,24 @@ ov mcps sync -p viking://agent/tools --wait weather
 
 ### Remove a server
 
-`DELETE /api/v1/mcps/{name}` removes the registry entry and catalog from the selected space. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space. It does not remove mounted live context nodes. Those nodes can no longer execute, so list and unmount them first.
+`DELETE /api/v1/mcps/{name}` removes the registry entry and catalog from the selected space. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space.
+
+`unmount` defaults to `false`: existing mounts prevent removal with `CONFLICT`. Set `unmount=true` (CLI: `--unmount`) to remove all associated live context Markdown nodes and mount records before removing the server. Same-named MCPs in other spaces are unaffected. The response includes the number of `unmounted` nodes when this option is enabled.
+
+Deletion permissions for the server and all associated nodes are checked before any deletion. Insufficient permissions prevent removal without changing data. If an individual unmount fails, other nodes are still attempted and the server is retained. The error details report `succeeded`, `failed`, and `not_attempted`; successfully removed nodes are not restored, and retrying processes the remaining mounts. If restoring a mount record fails, processing stops immediately and reports `reconciliation_required`.
 
 ```python
-result = client.remove_mcp("weather", target_uri="viking://agent/tools")
+result = client.remove_mcp("weather", target_uri="viking://agent/tools", unmount=True)
 ```
 
 ```bash
-ov mcps mounts -p viking://agent/tools --mcp weather
-ov mcps remove -p viking://agent/tools weather
+ov mcps remove -p viking://agent/tools weather --unmount
 ```
 
 ```json
 {
   "status": "ok",
-  "result": {"name": "weather", "removed": true}
+  "result": {"name": "weather", "root_uri": "viking://agent/tools", "removed": true, "unmounted": 2}
 }
 ```
 

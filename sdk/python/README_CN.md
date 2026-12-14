@@ -356,6 +356,9 @@ print(sync_result["affected_mounts"])
 `mount_mcp_tool`、`batch_mount_mcp_tools`、`unmount_mcp_tool`、
 `batch_unmount_mcp_tools` 和 `list_mcp_mounts`。
 
+`remove_mcp("weather", unmount=True)` 先删除全部关联实时上下文节点，再删除 MCP。
+未指定 `unmount=True` 时，存在挂载就拒绝删除；卸载失败时保留 MCP，错误详情返回失败节点。
+
 ### 高频参数与 Options
 
 高频字段使用显式参数。为保证可读性，推荐使用参数名，例如 `add_resource` 的

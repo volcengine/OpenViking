@@ -369,21 +369,24 @@ ov mcps sync -p viking://agent/tools --wait weather
 
 ### 删除 Server
 
-`DELETE /api/v1/mcps/{name}` 删除命中空间中的注册信息和工具目录。未指定 `target_uri` 时个人优先，个人不存在才删除公共 MCP；指定后只操作目标空间。它不删除已挂载的实时上下文节点；这些节点之后无法执行，应先查询并卸载挂载。
+`DELETE /api/v1/mcps/{name}` 删除命中空间中的注册信息和工具目录。未指定 `target_uri` 时个人优先，个人不存在才删除公共 MCP；指定后只操作目标空间。
+
+`unmount` 默认为 `false`：存在关联挂载时返回 `CONFLICT`，拒绝删除。指定 `unmount=true`（CLI：`--unmount`）后，先删除全部关联实时上下文 Markdown 节点和挂载记录，再删除 MCP；其他空间的同名 MCP 不受影响。启用此选项时，返回值包含已卸载节点数量 `unmounted`。
+
+删除前检查 MCP 和全部关联节点的删除权限；权限不足时不修改任何数据。单个节点卸载失败时继续处理其他节点，并保留 MCP。错误详情通过 `succeeded`、`failed` 和 `not_attempted` 返回成功节点、失败原因和未尝试节点；已成功卸载的节点不恢复，重试只处理剩余挂载。挂载记录恢复失败时立即停止，并返回 `reconciliation_required`。
 
 ```python
-result = client.remove_mcp("weather", target_uri="viking://agent/tools")
+result = client.remove_mcp("weather", target_uri="viking://agent/tools", unmount=True)
 ```
 
 ```bash
-ov mcps mounts -p viking://agent/tools --mcp weather
-ov mcps remove -p viking://agent/tools weather
+ov mcps remove -p viking://agent/tools weather --unmount
 ```
 
 ```json
 {
   "status": "ok",
-  "result": {"name": "weather", "removed": true}
+  "result": {"name": "weather", "root_uri": "viking://agent/tools", "removed": true, "unmounted": 2}
 }
 ```
 

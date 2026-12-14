@@ -31,7 +31,7 @@ pub(crate) enum McpCommands {
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
     },
-    /// Remove a registered MCP server
+    /// Remove a registered MCP server (existing mounts require --unmount)
     Remove {
         /// MCP server name
         #[arg(value_name = "name")]
@@ -39,6 +39,9 @@ pub(crate) enum McpCommands {
         /// Restrict to this tools root; defaults to private first, then shared
         #[arg(short = 'p', long = "uri", value_name = "uri")]
         target_uri: Option<String>,
+        /// Remove all associated live context nodes before removing the MCP server
+        #[arg(long)]
+        unmount: bool,
     },
     /// List registered MCP servers
     List {

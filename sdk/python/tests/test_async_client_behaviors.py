@@ -22,6 +22,31 @@ from openviking_sdk.errors import ConflictError, NotFoundError
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
+@pytest.mark.parametrize("unmount", [False, True])
+async def test_remove_mcp_sends_unmount_option(client_type, unmount):
+    def handle(request):
+        assert request.method == "DELETE"
+        assert request.url.path == "/api/v1/mcps/weather"
+        assert request.url.params["target_uri"] == "viking://agent/tools"
+        assert request.url.params.get("unmount") == ("true" if unmount else None)
+        return httpx.Response(200, json={"status": "ok", "result": {"removed": True}})
+
+    client = client_type(url="http://localhost:1933")
+    async_client = client if client_type is AsyncHTTPClient else client._async_client
+    async_client._http = httpx.AsyncClient(
+        base_url="http://localhost:1933", transport=httpx.MockTransport(handle)
+    )
+    try:
+        result = client.remove_mcp("weather", target_uri="agent/tools", unmount=unmount)
+        if client_type is AsyncHTTPClient:
+            result = await result
+        assert result["removed"] is True
+    finally:
+        await async_client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
 async def test_add_mcp_preserves_native_connection_payload(client_type):
     headers = {"Authorization": "Bearer native-token", "Accept": "application/json"}
 

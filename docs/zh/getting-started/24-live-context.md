@@ -162,11 +162,10 @@ Lighthouse 项目现在有多少条待处理反馈？
 
 你可以把这个方式用于项目进度、工单数量或服务状态等高频查询。固定参数的查询适合挂载为实时上下文；参数随问题变化的查询，可以通过工具发现与调用完成。Studio 编排、鉴权、工具变更同步和 Context as Code 见[实时上下文接入与编排](../guides/24-live-context-arrangement.md)。
 
-体验结束后，先卸载本次节点，再删除样例 Server 注册：
+体验结束后，一次删除样例 MCP 和关联实时上下文节点：
 
 ```bash
-ov mcps unmount viking://resources/onboarding-live-context-v1/status.md --wait
-ov mcps remove onboarding-live-v1
+ov mcps remove onboarding-live-v1 --unmount
 ```
 
 回到运行样例的终端，按 `Ctrl+C` 停止数据源。

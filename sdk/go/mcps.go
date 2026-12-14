@@ -39,11 +39,12 @@ func (c *Client) AddMCP(ctx context.Context, name string, serverURL string, head
 	return result, err
 }
 
-// RemoveMCP removes an MCP server and its tool catalog.
-func (c *Client) RemoveMCP(ctx context.Context, name string, targetURI ...string) (map[string]any, error) {
+// RemoveMCP removes an MCP server and its tool catalog, optionally unmounting its live context nodes.
+func (c *Client) RemoveMCP(ctx context.Context, name string, opts ...*RemoveMCPOptions) (map[string]any, error) {
 	query := url.Values{}
-	if len(targetURI) > 0 {
-		setQueryString(query, "target_uri", normalizeOptionalURI(targetURI[0]))
+	if len(opts) > 0 && opts[0] != nil {
+		setQueryString(query, "target_uri", normalizeOptionalURI(opts[0].TargetURI))
+		queryBool(query, "unmount", opts[0].Unmount)
 	}
 	var result map[string]any
 	err := c.doJSON(ctx, http.MethodDelete, "/api/v1/mcps/"+url.PathEscape(name), query, nil, &result)

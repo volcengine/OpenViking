@@ -997,10 +997,22 @@ class MCPService:
         ctx: RequestContext,
         *,
         target_uri: str | None = None,
+        unmount: bool = False,
     ) -> dict[str, Any]:
         async with self._lock(ctx.account_id):
             tools_root, registry = await self._resolve_server_registry(name, ctx, target_uri)
-            await self._ensure_server_write(registry["servers"][name], ctx, tools_root)
+            await self._service.fs.ensure_remove_access(f"{tools_root}/{name}", ctx)
+            async with self._mount_store.lock(ctx):
+                rows = await self._mount_store.list(
+                    ctx, tools_roots=(f"{tools_root}/{name}",), mcp_name=name
+                )
+            if rows and not unmount:
+                raise ConflictError(
+                    f"MCP server {name!r} has {len(rows)} live context mounts; "
+                    "use --unmount (API: unmount=true) to remove them first",
+                    details={"name": name, "root_uri": tools_root, "mount_count": len(rows)},
+                )
+            unmounted = await self._unmount_server_nodes(name, rows, ctx) if rows else 0
             await self._service.fs.rm(
                 f"{tools_root}/{name}",
                 ctx=ctx,
@@ -1012,7 +1024,45 @@ class MCPService:
                 self._registry_path_for_root(ctx, tools_root),
                 registry,
             )
-        return {"name": name, "root_uri": tools_root, "removed": True}
+        result = {"name": name, "root_uri": tools_root, "removed": True}
+        if unmount:
+            result["unmounted"] = unmounted
+        return result
+
+    async def _unmount_server_nodes(
+        self, name: str, rows: list[LiveContextMountRecord], ctx: RequestContext
+    ) -> int:
+        """Check all deletion permissions before reusing the batch unmount flow."""
+        for row in rows:
+            try:
+                await self._service.fs.ensure_remove_access(row.node_uri, ctx)
+            except PermissionDeniedError:
+                if await self._readable_mount_rows([row], ctx):
+                    raise
+                raise PermissionDeniedError(
+                    f"Cannot remove MCP server {name!r}: a live context node "
+                    "cannot be deleted by the caller"
+                ) from None
+        try:
+            result = await self.batch_unmount([row.node_uri for row in rows], ctx, wait=True)
+        except OpenVikingError as exc:
+            exc.details.update({"name": name, "removed": False})
+            raise
+        if result["failed"]:
+            raise OpenVikingError(
+                f"Cannot remove MCP server {name!r}: failed to unmount "
+                f"{len(result['failed'])} live context nodes",
+                code="PROCESSING_ERROR",
+                details={
+                    "name": name,
+                    "removed": False,
+                    "unmounted": result["total"],
+                    "succeeded": result["succeeded"],
+                    "failed": result["failed"],
+                    "not_attempted": result["not_attempted"],
+                },
+            )
+        return result["total"]
 
     async def list(
         self,

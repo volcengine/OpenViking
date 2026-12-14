@@ -268,13 +268,17 @@ pub async fn remove(
     client: &HttpClient,
     name: &str,
     target_uri: Option<&str>,
+    unmount: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
     validate_server_name(name)?;
-    let params = target_uri
+    let mut params = target_uri
         .map(|uri| vec![("target_uri".to_string(), uri.to_string())])
         .unwrap_or_default();
+    if unmount {
+        params.push(("unmount".to_string(), "true".to_string()));
+    }
     let response: Value = client
         .delete(&format!("/api/v1/mcps/{name}"), &params)
         .await?;

@@ -226,11 +226,16 @@ pub(super) async fn dispatch(
                     )
                     .await
                 }
-                McpCommands::Remove { name, target_uri } => {
+                McpCommands::Remove {
+                    name,
+                    target_uri,
+                    unmount,
+                } => {
                     commands::mcps::remove(
                         &client,
                         &name,
                         target_uri.as_deref(),
+                        unmount,
                         ctx.output_format,
                         ctx.compact,
                     )

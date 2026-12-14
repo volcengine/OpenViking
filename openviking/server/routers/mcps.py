@@ -188,9 +188,14 @@ async def list_mcp_mounts(
 async def remove_mcp(
     name: str,
     target_uri: str | None = Query(default=None),
+    unmount: bool = Query(
+        default=False, description="Remove all associated live context nodes before the MCP server"
+    ),
     ctx: RequestContext = Depends(get_request_context),
 ):
     kwargs = {"target_uri": target_uri} if target_uri is not None else {}
+    if unmount:
+        kwargs["unmount"] = True
     result = await get_service().mcps.remove(name, ctx, **kwargs)
     return Response(status="ok", result=result)
 
