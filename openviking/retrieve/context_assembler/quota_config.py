@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import json
 import logging
-import time
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
@@ -47,10 +46,6 @@ logger = get_logger(__name__)
 
 MAX_BUCKETS_PER_PROFILE = 20
 MAX_BUCKET_LIMIT = 50
-QUOTA_CONFIG_CACHE_TTL_S = 30.0
-
-# Cache keyed by (id(viking_fs), uri) -> (expires_at, parsed_config_or_None)
-_cache: Dict[Tuple[int, str], Tuple[float, Optional["RetrievalQuotaConfig"]]] = {}
 
 
 @dataclass(frozen=True)
@@ -115,11 +110,6 @@ class RetrievalQuotaConfig:
 def user_retrieval_quotas_uri(ctx: RequestContext) -> str:
     """Return the current user's hidden retrieval quota config URI."""
     return f"{canonical_user_root(ctx)}/{RETRIEVAL_QUOTAS_FILENAME}"
-
-
-def clear_quota_config_cache() -> None:
-    """Clear the in-memory quota config cache (used by tests)."""
-    _cache.clear()
 
 
 def _parse_bucket(name: str, raw: Any) -> Optional[QuotaBucket]:
@@ -196,19 +186,11 @@ async def _load_one_file(
     uri: str,
     ctx: RequestContext,
 ) -> Optional[RetrievalQuotaConfig]:
-    cache_key = (id(viking_fs), uri)
-    now = time.monotonic()
-    cached = _cache.get(cache_key)
-    if cached is not None and cached[0] > now:
-        return cached[1]
-
-    config: Optional[RetrievalQuotaConfig] = None
     try:
         raw = await viking_fs.read_file(uri, ctx=ctx)
-        if raw:
-            config = parse_retrieval_quota_config(raw)
+        return parse_retrieval_quota_config(raw) if raw else None
     except (FileNotFoundError, NotFoundError):
-        config = None
+        return None
     except Exception as exc:
         logger.log(
             logging.WARNING,
@@ -217,9 +199,6 @@ async def _load_one_file(
             type(exc).__name__,
         )
         return None
-
-    _cache[cache_key] = (now + QUOTA_CONFIG_CACHE_TTL_S, config)
-    return config
 
 
 async def load_retrieval_quota_config(
