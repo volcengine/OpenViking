@@ -1477,6 +1477,30 @@ async def test_cleanup_keeps_run_while_snapshot_is_ref_tip(setup):
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
 
 
+async def test_cleanup_reclaims_reused_skill_snapshot_after_its_last_run(setup):
+    """An earlier run's output kept as a later run's Skill snapshot goes with that later run."""
+    setup.lifecycle.keep_success_runs = 0
+    record = new_record(PARAMS)
+    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
+    first_task = make_task(setup, compile_name=name, record=record)
+    first = new_run(first_task)
+    first.update(status="completed", finished_at=100)
+    first["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
+    later_task = make_task(setup, compile_name=name, record=record)
+    setup.tracker.tasks[later_task.task_id].status = TaskStatus.COMPLETED
+    later = new_run(later_task)
+    later.update(status="completed", finished_at=100)
+    later["meta"].update(
+        start_snapshot="c" * 40, finish_snapshot="d" * 40, skill_snapshot_id="b" * 40
+    )
+    await setup.store.put_run("acme", "alice", name, first)
+    await setup.store.put_run("acme", "alice", name, later)
+    setup.files.files.pop(setup.store._run_path("acme", "alice", name, first_task.task_id))
+
+    await setup.lifecycle.delete_expired(now=HISTORY_RETENTION_SECONDS + 1000, limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40, "c" * 40, "d" * 40]
+
+
 async def test_cleanup_keeps_recent_successful_runs(setup):
     setup.lifecycle.keep_success_runs = 1
     record = new_record(PARAMS)
@@ -1528,6 +1552,12 @@ async def test_user_snapshot_gc_tombstone_cleans_snapshots(setup):
     assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
     setup.fs.delete_snapshots.assert_awaited_once()
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["d" * 40]
+    assert json.loads(setup.files.files[path])["oids"] == ["c" * 40]
+
+    setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki-other"))
+    setup.lifecycle._snapshot_cleanup.reset_caches()
+    await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["c" * 40]
     assert path not in setup.files.files
 
 
@@ -1547,11 +1577,16 @@ async def test_user_snapshot_gc_keeps_other_config_baseline(setup):
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
     path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
     payload = json.loads(setup.files.files[path])
-    assert payload["oids"] == ["a" * 40]
+    assert payload["oids"] == ["a" * 40, "b" * 40]
 
     await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
     bob_path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "bob")
     assert bob_path not in setup.files.files
+
+    setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki"))
+    setup.lifecycle._snapshot_cleanup.reset_caches()
+    await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
 
 
 async def test_user_snapshot_gc_queries_each_oid_once(setup, monkeypatch):
@@ -1579,7 +1614,7 @@ async def test_user_snapshot_gc_queries_each_oid_once(setup, monkeypatch):
 
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
 
-    assert sorted(shown) == ["a" * 40, "b" * 40]
+    assert sorted(shown) == ["a" * 40, "b" * 40, "c" * 40]
 
 
 async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch):
@@ -1667,6 +1702,10 @@ async def test_oneoff_snapshot_cleanup_reclaims_task_snapshots(setup):
 
     setup.fs.delete_snapshots.assert_awaited_once()
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
+    setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki"))
+    setup.lifecycle._snapshot_cleanup.reset_caches()
+    await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40]
 
 
 async def test_oneoff_snapshot_cleanup_keeps_reused_task_snapshots(setup):
