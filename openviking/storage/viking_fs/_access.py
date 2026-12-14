@@ -18,8 +18,10 @@ from openviking.core.namespace import (
     may_include_hidden_actor_peers,
 )
 from openviking.core.namespace_policy import (
+    RETRIEVAL_QUOTAS_FILENAME,
     is_system_compile_global_uri,
     is_system_custom_asset_uri,
+    is_system_retrieval_quotas_uri,
     is_system_uri,
 )
 from openviking.resource.watch_storage import is_watch_task_control_uri
@@ -93,7 +95,7 @@ class _AccessMixin:
         ".abstract.md": ContextLevel.ABSTRACT,
         ".overview.md": ContextLevel.OVERVIEW,
     }
-    _NO_VECTOR_DERIVED = frozenset({".relations.json", ".ovgitignore"})
+    _NO_VECTOR_DERIVED = frozenset({".relations.json", ".ovgitignore", RETRIEVAL_QUOTAS_FILENAME})
 
     def set_deletion_guard(self, guard: Optional[Callable[[str, str], bool]]) -> None:
         self._deletion_guard = guard
@@ -317,7 +319,7 @@ class _AccessMixin:
         return (
             ctx.role == Role.ADMIN
             and action in {AclAction.WRITE, AclAction.MANAGE}
-            and is_system_custom_asset_uri(uri)
+            and (is_system_custom_asset_uri(uri) or is_system_retrieval_quotas_uri(uri))
         )
 
     async def _can_access_many(

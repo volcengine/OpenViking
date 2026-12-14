@@ -88,31 +88,6 @@ test("the schema is internally consistent", () => {
   }
 });
 
-test("recallExtraScopes resolves through layers, supports [] and clamps quota", () => {
-  const { settings } = resolveKnobs({
-    layers: [{
-      name: "file",
-      data: {
-        recallExtraScopes: [{ type: "SHARED_DOCS", uri: "viking://resources/old/", quota: 0 }],
-      },
-    }],
-    env: {
-      OPENVIKING_RECALL_EXTRA_SCOPES: JSON.stringify([
-        { type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 3 },
-      ]),
-    },
-  });
-
-  assert.deepEqual(settings.recallExtraScopes, [
-    { type: "SHARED_DOCS", uri: "viking://resources/shared-docs/", quota: 3 },
-  ]);
-
-  const disabled = resolveKnobs({
-    layers: [{ name: "file", data: { recallExtraScopes: [] } }],
-  });
-  assert.deepEqual(disabled.settings.recallExtraScopes, []);
-});
-
 // A file may carry both spellings — a plugin that renamed a knob leaves the old
 // one behind — and which one wins has to be the newer, not whichever the loop
 // happened to reach last.

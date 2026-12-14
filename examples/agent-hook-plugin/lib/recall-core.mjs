@@ -133,28 +133,6 @@ export function buildContextSearchBody(cfg = {}, options = {}) {
   const decayProtection = String(cfg.recallEventsDecayProtection ?? "").trim();
   if (decayProtection && decayProtection !== "off") body.events_time_decay_protection = decayProtection;
 
-  // Tri-state semantics: null/undefined omits extra_scopes so the server or
-  // cloud proxy applies its default policy; an explicit array (including `[]`
-  // to disable auxiliary scopes) is sent verbatim to override the server.
-  if (Array.isArray(cfg.recallExtraScopes)) {
-    const scopes = [];
-    for (const item of cfg.recallExtraScopes) {
-      if (!item || typeof item !== "object" || Array.isArray(item)) continue;
-      const targetUri = String(item.uri ?? item.target_uri ?? "").trim();
-      if (!targetUri) continue;
-      const scope = { target_uri: targetUri };
-      const scopeType = String(item.type ?? "").trim();
-      if (scopeType) scope.type = scopeType;
-      const rawQuota = item.quota ?? item.limit;
-      if (rawQuota !== undefined && rawQuota !== null && rawQuota !== "") {
-        const quota = Math.floor(Number(rawQuota));
-        if (Number.isFinite(quota)) scope.limit = Math.max(1, Math.min(10, quota));
-      }
-      scopes.push(scope);
-    }
-    body.extra_scopes = scopes;
-  }
-
   const sessionId = String(options.sessionId || "").trim();
   if (sessionId) {
     body.session_id = sessionId;
@@ -435,7 +413,7 @@ function formatFallback(items, cfg, log = () => {}) {
   return { rendered: lines.join("\n"), contentCount, hintCount, budgetUsed };
 }
 
-const DOWNGRADE_MEMO_TTL_MS = 6 * 60 * 60 * 1000;
+const LEGACY_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
 
 function stateFile(name, cfg = {}) {
   const override = String(cfg.stateDir || process.env.OPENVIKING_STATE_DIR || "").trim();
@@ -454,44 +432,27 @@ async function writeJsonFile(path, value) {
 }
 
 /**
- * For the short while a server keeps rejecting a recall request field, remember
- * the rejection so later turns skip the doomed request. Each field has its own
- * file under the state directory.
- */
-export function downgradeMemoPath(file) {
-  return stateFile(file);
-}
-
-export async function readDowngradeMemo(path, now = Date.now()) {
-  const cached = await readJsonFile(path);
-  if (!cached?.legacyUntil || Number(cached.legacyUntil) <= now) return null;
-  return cached;
-}
-
-export async function markDowngradeMemo(path, scope, status, now = Date.now()) {
-  await writeJsonFile(path, {
-    legacyUntil: now + DOWNGRADE_MEMO_TTL_MS,
-    scope: String(scope || ""),
-    status: Number(status) || 0,
-    at: now,
-  });
-}
-
-/**
  * Remember when the server rejects `peer_scope`. Dropping the field widens
  * recall from the caller's own peer to the whole user root, so doctor reads
  * this file back and warns.
  */
 export function peerScopeMemoPath() {
-  return downgradeMemoPath("peer-scope.json");
+  return stateFile("peer-scope.json");
 }
 
 export async function readPeerScopeDowngrade(path = peerScopeMemoPath(), now = Date.now()) {
-  return readDowngradeMemo(path, now);
+  const cached = await readJsonFile(path);
+  if (!cached?.legacyUntil || Number(cached.legacyUntil) <= now) return null;
+  return cached;
 }
 
 export async function markPeerScopeDowngrade(scope, status, path = peerScopeMemoPath(), now = Date.now()) {
-  return markDowngradeMemo(path, scope, status, now);
+  await writeJsonFile(path, {
+    legacyUntil: now + LEGACY_CACHE_TTL_MS,
+    scope: String(scope || ""),
+    status: Number(status) || 0,
+    at: now,
+  });
 }
 
 function looksLikeUnknownField(res) {
@@ -515,27 +476,6 @@ function wrapContext(body) {
     .replace(/<\/?openviking-context\b[^>]*>/gi, "openviking context marker");
   // Use a replacer so recalled dollar sequences stay literal.
   return RECALL_CONTEXT_TEMPLATE.replace("{context}", () => text);
-}
-
-// Server- or proxy-supplied notes appended after every compression stage so no
-// digest can rewrite them away.
-export function contextNotes(result) {
-  const raw = Array.isArray(result?.context_notes) ? result.context_notes : [];
-  const notes = [];
-  const seen = new Set();
-  for (const item of raw) {
-    if (typeof item !== "string") continue;
-    const note = item.trim();
-    if (!note || seen.has(note)) continue;
-    seen.add(note);
-    notes.push(note);
-  }
-  return notes;
-}
-
-function appendRecallNotes(text, result) {
-  const notes = contextNotes(result);
-  return notes.length > 0 ? `${text}\n\n${notes.join("\n\n")}` : text;
 }
 
 /**
@@ -591,7 +531,6 @@ export async function fetchAssembledContext(fetchJSON, cfg, query, options = {})
     rendered: String(result.rendered || "").trim(),
     entries: Array.isArray(result.entries) ? result.entries : [],
     digest: String(result.digest || "").trim(),
-    context_notes: contextNotes(result),
     stats,
   };
 }
@@ -606,10 +545,6 @@ export function normalizeContextEntry(entry = {}) {
     category: String(entry.category || entry.type || "memory").trim() || "memory",
     detail: String(entry.detail || entry.mode || "").trim(),
     score: Number(entry.score) || 0,
-    ...(typeof entry.scope_type === "string" && entry.scope_type.trim()
-      ? { scope_type: entry.scope_type.trim() }
-      : {}),
-    tags: Array.isArray(entry.tags) ? entry.tags.filter((tag) => typeof tag === "string") : [],
     text: String(
       entry.text || entry.content || entry.summary || entry.abstract || entry.uri || "",
     ).trim(),
@@ -659,7 +594,7 @@ async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
   const assembled = await fetchAssembledContext(fetchJSON, cfg, query, { ...options, log });
   if (assembled === null || assembled.error) return assembled;
   const text = await finalizeRecall(assembled, cfg, query, options, log);
-  return text ? wrapContext(appendRecallNotes(text, assembled)) : "";
+  return text ? wrapContext(text) : "";
 }
 
 async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
@@ -677,7 +612,7 @@ async function recallViaEndpoint(fetchJSON, cfg, query, options, log) {
     return null;
   }
   const text = await finalizeRecall(res.result || {}, cfg, query, options, log);
-  return text ? wrapContext(appendRecallNotes(text, res.result)) : "";
+  return text ? wrapContext(text) : "";
 }
 
 export async function postRecall(fetchJSON, body, opts = {}) {
@@ -689,7 +624,7 @@ export async function postRecall(fetchJSON, body, opts = {}) {
 
   // A remembered downgrade is still a downgrade: recall runs wider than the
   // caller asked for, so the memo doubles as the doctor's evidence.
-  if (!strict && request.peer_scope && await readDowngradeMemo(memoPath)) {
+  if (!strict && request.peer_scope && await readPeerScopeDowngrade(memoPath)) {
     delete request.peer_scope;
   }
 
@@ -710,7 +645,7 @@ export async function postRecall(fetchJSON, body, opts = {}) {
 
   const downgraded = { ...request };
   delete downgraded.peer_scope;
-  await markDowngradeMemo(memoPath, String(request.peer_scope), res.status || 0);
+  await markPeerScopeDowngrade(String(request.peer_scope), res.status || 0, memoPath);
   log("recall_peer_scope_downgrade", { status: res.status || 0 });
   return fetchJSON("/api/v1/search/recall", {
     method: "POST",

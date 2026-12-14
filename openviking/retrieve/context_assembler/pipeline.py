@@ -29,6 +29,7 @@ from openviking.retrieve.context_assembler.params import (
     normalize_penalties,
     normalize_quotas,
 )
+from openviking.retrieve.context_assembler.quota_config import load_retrieval_quota_config
 from openviking.retrieve.context_assembler.render import render_context
 from openviking.retrieve.context_assembler.rewrite import rewrite_context, server_rewrite_enabled
 from openviking.retrieve.context_assembler.tiers import needs_content, prefetch_contents
@@ -99,7 +100,16 @@ async def assemble_context(
 
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
         await service.search.ensure_keywords_search_supported(ctx)
-    quotas = normalize_quotas(params.quotas, params.purpose)
+    configured_buckets = None
+    if params.quotas is None:
+        quota_config = await load_retrieval_quota_config(service=service, ctx=ctx)
+        if quota_config is not None:
+            configured_buckets = quota_config.select_profile(params.purpose, ctx)
+    quotas = (
+        None
+        if configured_buckets is not None
+        else normalize_quotas(params.quotas, params.purpose)
+    )
     penalties = normalize_penalties(params.other_peer_penalty)
 
     intent_checker = getattr(service.search, "is_intent_enabled", None)
@@ -171,7 +181,7 @@ async def assemble_context(
             penalties=penalties,
             excluded=excluded,
             cooled=cooled,
-            extra_scopes=params.extra_scopes,
+            configured_buckets=configured_buckets,
             reranker=reranker,
             # An anaphoric query may only name its topic through a session
             # expansion, so the one rerank call scores against every planned query.
