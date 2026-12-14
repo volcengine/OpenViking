@@ -315,6 +315,8 @@ class RequestContext:
     # the triggering user's resource ACL. Tenant and namespace checks still apply.
     bypass_acl: bool = False
     data_access: DataAccessScope | None = field(default=None, repr=False)
+    # Self-reported metadata for session creation and capture only.
+    client_harness: str | None = None
 
     def __post_init__(self) -> None:
         self.role = Role.parse(self.role)
