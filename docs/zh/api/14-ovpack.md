@@ -326,8 +326,7 @@ ov import ./exports/my-project.ovpack viking://resources/imported/ --vector-mode
 
 ### backup_ovpack
 
-HTTP API、CLI（`--type`）和 SDK 的备份与恢复默认使用 `data`。`full` 为预留类型，
-调用会报未实现。公开的数据备份不采集路径 ACL，也不开放 ACL 参数。完整 ACL 迁移需要编排账号状态与数据。
+公开备份不采集路径 ACL，也不开放 ACL 参数。
 
 将当前账号的内容备份为只能通过 restore 恢复的 `.ovpack` 文件。备份包含
 `viking://resources`、所有 `viking://user/{user_id}` 和 `viking://agent`。Session 会通过 user 命名空间下的
@@ -411,7 +410,6 @@ OVPack 不创建用户账号或恢复 API Key。新环境恢复后，需要使�
 | temp_file_id | string | 否 | - | 单文件备份 `.ovpack` 临时上传文件 ID（与多文件参数互斥） |
 | manifest_temp_file_id | string | 否 | - | 多文件备份 `manifest.json` 的临时上传文件 ID（需与 `part_temp_file_ids` 同时传入） |
 | part_temp_file_ids | string[] | 否 | - | 按 `part_index` 顺序排列的各分片 `.ovpack` 临时上传文件 ID 列表 |
-| type | string | 否 | data | 恢复类型：`data`；`full` 为预留类型，尚未实现 |
 | on_conflict | string | 否 | fail | 冲突策略：`fail`、`overwrite` 或 `skip` |
 | vector_mode | string | 否 | auto | 向量处理方式：`auto`、`recompute` 或 `require` |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 时需使用 `upload_mode=shared` 上传 |
@@ -476,7 +474,7 @@ ov restore ./backups/openviking.ovpack --on-conflict overwrite --vector-mode req
 
 ### 下载异步导出或备份文件
 
-异步导出或备份成功后，使用任务结果中的 `download_path` 下载 `.ovpack`。`task_id` 是导出或备份任务的 ID，下载时使用提交该任务的身份鉴权。下载备份还要求 `ROOT` 或 `ADMIN` 角色。文件从任务完成起保留 24 小时。
+异步导出或备份成功后，使用任务结果中的 `download_path` 下载 `.ovpack`。`task_id` 是导出或备份任务的 ID，下载时使用提交该任务的身份鉴权。下载账号备份还要求 `ROOT` 或 `ADMIN` 角色。文件从任务完成起保留 24 小时。
 
 ```http
 GET /api/v1/pack/download/{task_id}

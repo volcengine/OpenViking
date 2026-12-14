@@ -71,12 +71,6 @@ const compact = (value: JsonObject): JsonObject =>
       ([, item]) => item !== undefined && item !== null,
     ),
   );
-const validatePackType = (type: string | undefined): void => {
-  if (type === "full")
-    throw new TypeError("OpenViking: OVPack type full is not implemented");
-  if (type !== undefined && type !== "data")
-    throw new TypeError(`OpenViking: invalid OVPack type ${type}`);
-};
 const mergeExtra = (
   body: JsonObject,
   extra: JsonObject | undefined,
@@ -1358,10 +1352,6 @@ export class OpenVikingClient {
     includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
-    if (options.type !== undefined)
-      throw new TypeError(
-        "OpenViking: type is only valid for backup/restore, not export",
-      );
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/export",
@@ -1382,17 +1372,13 @@ export class OpenVikingClient {
   /** Back up public scopes to a local restore-only OVPack file or multi-part bundle directory. */
   async backupOVPack(
     to: string,
-    includeVectors?: boolean,
+    includeVectors = false,
     options: ExportPackOptions = {},
   ): Promise<string> {
-    validatePackType(options.type);
-    const body = compact({
-      include_vectors: includeVectors,
-    });
     if (options.maxPartSize !== undefined) {
       return this.downloadPackBundle(
         "/api/v1/pack/backup",
-        body,
+        { include_vectors: includeVectors },
         to,
         options.maxPartSize,
         options.signal,
@@ -1401,7 +1387,7 @@ export class OpenVikingClient {
     const output = await packOutputPath(to, undefined, "openviking-backup");
     return this.downloadToFile(
       "/api/v1/pack/backup",
-      body,
+      { include_vectors: includeVectors },
       output,
       options.signal,
     );
@@ -1412,10 +1398,6 @@ export class OpenVikingClient {
     parent: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    if (options.type !== undefined)
-      throw new TypeError(
-        "OpenViking: type is only valid for backup/restore, not import",
-      );
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {
@@ -1454,12 +1436,11 @@ export class OpenVikingClient {
     );
     return result.uri;
   }
-  /** Restore data to the current account. The full type is reserved. */
+  /** Restore a local OVPack backup file or multi-part bundle. */
   async restoreOVPack(
     source: string,
     options: ImportPackOptions = {},
   ): Promise<string> {
-    validatePackType(options.type);
     const bundle = await detectNodePackBundle(source);
     let uploadFields: JsonObject;
     if (bundle) {
@@ -1490,7 +1471,6 @@ export class OpenVikingClient {
       {
         body: compact({
           ...uploadFields,
-          type: options.type,
           on_conflict: options.onConflict,
           vector_mode: options.vectorMode,
         }),

@@ -29,9 +29,7 @@ checksum，保证包内容没有偏离 manifest；如果攻击者能同时篡改
 `backup/restore` 仅允许 ROOT 或 ADMIN 调用，并以账号为边界访问所有用户内容。数据备份包不包含
 用户账号和服务端 API Key 注册表。用户文件仍属于内容树，包括可能存放外部凭证的 privacy 配置，因此需要保护归档。
 
-公开的数据备份不保存路径 ACL，数据恢复沿用目标 ACL。完整 ACL 迁移需要同时处理账号状态
-（用户、用户组、账号 ACL 开关）和资源路径，因此 ACL 备份/恢复控制留待 `type=full` 编排，
-当前不在 data 的 CLI、API 或 SDK 中开放。`full` 尚未实现。
+公开备份不保存路径 ACL，恢复沿用目标 ACL；CLI、API 和 SDK 不开放 ACL 备份/恢复参数。
 
 Session 通过 user 命名空间一起迁移，路径为
 `viking://user/{user_id}/sessions/{session_id}`。`viking://session/...`
@@ -140,8 +138,7 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 ### 全量备份和恢复
 
-迁移账号数据时使用备份包。`ov backup` 和 `ov restore` 默认使用 `--type data`；
-`full` 为预留类型，调用会报未实现。
+全量迁移不要用 `export viking://`；使用专门的备份包：
 
 ```bash
 ov backup ./backups/openviking.ovpack

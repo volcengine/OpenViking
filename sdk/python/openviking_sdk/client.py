@@ -121,14 +121,6 @@ GATEWAY_MARKER_HEADER = "X-VikingBot-Gateway"
 GATEWAY_TOKEN_HEADER = "X-Gateway-Token"
 _SESSION_CONFIG_UNSET = object()
 _OptionsT = TypeVar("_OptionsT", bound=Mapping[str, Any])
-_PackType = Literal["data", "full"]
-
-
-def _validate_pack_type(pack_type: Optional[str]) -> None:
-    if pack_type == "full":
-        raise ValueError("OVPack type full is not implemented")
-    if pack_type not in (None, "data"):
-        raise ValueError(f"Invalid OVPack type: {pack_type}")
 
 
 def _option_keys(options_type: Type[Any]) -> set[str]:
@@ -2592,19 +2584,13 @@ class AsyncHTTPClient:
     async def backup_ovpack(
         self,
         to: str,
-        include_vectors: Optional[bool] = None,
+        include_vectors: bool = False,
         max_part_size: Optional[int] = None,
-        type: Optional[_PackType] = "data",
     ) -> str:
-        """Back up data to an OVPack file or bundle. The full type is reserved."""
-        _validate_pack_type(type)
-        request_data: Dict[str, Any] = {}
-        if include_vectors is not None:
-            request_data["include_vectors"] = include_vectors
         if max_part_size is not None:
             return await self._export_pack_bundle(
                 "/api/v1/pack/backup",
-                request_data,
+                {"include_vectors": include_vectors},
                 to,
                 max_part_size,
             )
@@ -2618,7 +2604,7 @@ class AsyncHTTPClient:
             "POST",
             "/api/v1/pack/backup",
             to_path,
-            json=request_data,
+            json={"include_vectors": include_vectors},
         )
         return str(to_path)
 
@@ -2655,13 +2641,8 @@ class AsyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
-        type: Optional[_PackType] = None,
     ) -> str:
-        """Restore data to the current account. The full type is reserved."""
-        _validate_pack_type(type)
         request_data: Dict[str, Any] = {}
-        if type is not None:
-            request_data["type"] = type
         if on_conflict is not None:
             request_data["on_conflict"] = on_conflict
         if vector_mode is not None:
@@ -4123,16 +4104,14 @@ class SyncHTTPClient:
     def backup_ovpack(
         self,
         to: str,
-        include_vectors: Optional[bool] = None,
+        include_vectors: bool = False,
         max_part_size: Optional[int] = None,
-        type: Optional[_PackType] = "data",
     ) -> str:
         return run_async(
             self._async_client.backup_ovpack(
                 to,
                 include_vectors=include_vectors,
                 max_part_size=max_part_size,
-                type=type,
             )
         )
 
@@ -4157,14 +4136,12 @@ class SyncHTTPClient:
         file_path: str,
         on_conflict: Optional[str] = None,
         vector_mode: Optional[str] = None,
-        type: Optional[_PackType] = None,
     ) -> str:
         return run_async(
             self._async_client.restore_ovpack(
                 file_path,
                 on_conflict=on_conflict,
                 vector_mode=vector_mode,
-                type=type,
             )
         )
 

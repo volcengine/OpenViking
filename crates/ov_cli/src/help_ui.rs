@@ -879,7 +879,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Back up data in a restore-only .ovpack.",
+        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
         examples: &[HelpItem {
             label: "ov backup ./openviking-backup.ovpack --include-vectors",
             description: "Create a backup with vectors when compatible.",
@@ -909,7 +909,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack using the default data type.",
+        purpose: "Restore a backup .ovpack to its original public scope roots.",
         examples: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
             description: "Restore only if there are no conflicts.",
