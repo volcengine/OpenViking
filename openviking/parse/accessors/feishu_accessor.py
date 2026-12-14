@@ -21,10 +21,8 @@ import zipfile
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Dict, List, NoReturn, Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Dict, List, NoReturn, Optional, Tuple, Union
 from urllib.parse import parse_qs, quote, unquote, urlparse, urlunparse
-
-from lark_oapi.core.cache import ICache
 
 from openviking.observability.log_safety import safe_log_fields, safe_path_for_log, safe_uri_for_log
 from openviking.parse.base import format_table_to_markdown
@@ -38,6 +36,9 @@ from openviking_cli.utils.logger import get_logger
 from .base import DataAccessor, LocalResource, SourceType
 from .feishu_session import FeishuAccessContext, FeishuApiSession, normalize_lark_file
 from .mime_types import get_preferred_extension
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
 
 logger = get_logger(__name__)
 
@@ -441,7 +442,7 @@ class FeishuAccessor(DataAccessor):
         self,
         session: Optional[FeishuApiSession] = None,
         *,
-        tenant_token_cache: Optional[ICache] = None,
+        tenant_token_cache: Optional["ICache"] = None,
     ):
         """Initialize a shared selector or a request-scoped worker."""
         self._session = session
