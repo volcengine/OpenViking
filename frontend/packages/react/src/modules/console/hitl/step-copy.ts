@@ -14,7 +14,7 @@ export const stepCopy = () => ({
       ? i18next.t('console_hitl_skill_title_wiki', '选择编译 Wiki 的 Skill')
       : i18next.t('console_hitl_skill_title', '选择编译日报的 Skill'),
   viewAllSources: (count: number) =>
-    i18next.t('console_hitl_view_all_sources', '查看全部 {{count}} 个源目录', {
+    i18next.t('console_hitl_view_all_sources', '查看全部 {count} 个源目录', {
       count,
     }),
   confirmationTitles: {

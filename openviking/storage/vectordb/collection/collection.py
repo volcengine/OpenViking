@@ -22,14 +22,7 @@ class ICollection(ABC):
     def __init__(self):
         pass
 
-    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute Catalog operations; declarations are scoped to an account.
-
-        Inheritance mode configuration applies to the field in the collection.
-        """
-        raise NotImplementedError("Catalog is not supported by this collection")
-
-    def search_item_groups(self, index_name: str, **options: Any) -> Dict[str, Any]:
+    def search_item_groups(self, index_name: str, **options: Any) -> Any:
         raise NotImplementedError("This collection does not support Item search")
 
     @abstractmethod
@@ -245,12 +238,7 @@ class Collection:
         )
         self.__collection: Optional[ICollection] = collection
 
-    def catalog_execute(self, request: Dict[str, Any]) -> Dict[str, Any]:
-        if self.__collection is None:
-            raise RuntimeError("Collection is closed")
-        return self.__collection.catalog_execute(request)
-
-    def search_item_groups(self, index_name: str, **kwargs: Any) -> Dict[str, Any]:
+    def search_item_groups(self, index_name: str, **kwargs: Any) -> Any:
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
         return self.__collection.search_item_groups(index_name, **kwargs)
@@ -687,7 +675,7 @@ class Collection:
             raise RuntimeError("Collection is closed")
         return self.__collection.upsert_data(data_list, ttl)
 
-    def update_data(self, data_list: List[Dict[str, Any]], **kwargs: Any) -> Any:
+    def update_data(self, data_list: List[Dict[str, Any]]) -> Any:
         """
         Update existing data in the collection using only explicitly provided fields.
 
@@ -700,14 +688,17 @@ class Collection:
         """
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
-        return self.__collection.update_data(data_list, **kwargs)
+        return self.__collection.update_data(data_list)
 
-    def fetch_data(self, primary_keys: List[Any], **kwargs: Any) -> List[Dict[str, Any]]:
+    def fetch_data(
+        self, primary_keys: List[Any], output_fields: Optional[List[str]] = None
+    ) -> List[Dict[str, Any]]:
         """
         Retrieve data documents from the collection using their primary keys.
 
         Args:
             primary_keys (List[Any]): List of primary key values corresponding to the documents to fetch.
+            output_fields (Optional[List[str]]): Optional subset of fields to return when supported.
 
         Returns:
             List[Dict[str, Any]]: List of retrieved documents (in the same order as input primary keys).
@@ -715,9 +706,11 @@ class Collection:
         """
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
-        return self.__collection.fetch_data(primary_keys, **kwargs)
+        if output_fields is not None:
+            return self.__collection.fetch_data(primary_keys, output_fields=output_fields)
+        return self.__collection.fetch_data(primary_keys)
 
-    def delete_data(self, primary_keys: List[Any], **kwargs: Any):
+    def delete_data(self, primary_keys: List[Any]):
         """
         Delete specific data documents from the collection using their primary keys.
 
@@ -726,7 +719,7 @@ class Collection:
         """
         if self.__collection is None:
             raise RuntimeError("Collection is closed")
-        return self.__collection.delete_data(primary_keys, **kwargs)
+        return self.__collection.delete_data(primary_keys)
 
     def delete_all_data(self):
         """

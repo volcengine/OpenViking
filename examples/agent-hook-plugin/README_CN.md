@@ -9,7 +9,7 @@ curl -fsSL https://openviking.ai/install | bash
 Windows 上（Beta）在 PowerShell 中运行：
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 安装脚本会询问要安装哪些宿主以及 OpenViking 连接信息。要从仓库 checkout 安装，在仓库根目录运行 `bash examples/memory-plugin-shared/install.sh --harness <cursor|trae|trae-cn|zcode|kimicode|codebuddy|qoder|copilot|antigravity>`；Windows 上运行 `node examples\memory-plugin-shared\installer\install.mjs`，选项相同。

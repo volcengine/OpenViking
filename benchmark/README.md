@@ -15,6 +15,7 @@ English | [简体中文](README_zh.md)
 | Reproduce the published LoCoMo results for different Agent frameworks | [2. Agent integration evaluation](#2-reproduce-published-locomo-results-for-hermesopenclaw-and-other-frameworks) |
 | Single-turn memory QA with mem0 QA and LLM-judge prompts (non-agentic) | [3. mem0 single-turn comparison](#3-mem0-single-turn-qa-comparison) |
 | Evaluate knowledge-base retrieval and answering | [4. RAG evaluation](#4-rag-evaluation) |
+| Evaluate document-to-Markdown conversion on OmniDocBench / PureDocBench | [5. Document understanding](#5-document-understanding) |
 
 ## Before You Start
 
@@ -115,3 +116,20 @@ python run.py --config "$RUN/rag.yaml" --step eval
 - **Do not use results from `RAG/config/locomo_config.yaml` as memory-quality results**: that path treats conversations as resources and does not run session memory extraction.
 
 For every path, report data/code/prompt versions, models and budgets, actual graded counts, per-question results, and cost definitions. A successful smoke test proves the flow works, not that the published results have been reproduced.
+
+## 5. Document Understanding
+
+Use [document_understanding/README.md](document_understanding/README.md) to evaluate **document-to-Markdown conversion** (layout, tables, formulas, reading order) on the OmniDocBench and PureDocBench public datasets. The pipeline submits document images/PDFs to the Understanding API, downloads Markdown, and runs pinned versions of the official evaluators inside Docker.
+
+```bash
+cd "$ROOT/benchmark/document_understanding"
+python run.py parse examples/pages.jsonl predictions/smoke    # single-page smoke
+python run.py parse examples/omnidocbench.jsonl predictions/omni --concurrency 2
+python run.py score omni predictions/omni
+```
+
+- Provide an Understanding API key from the [Volcengine console](https://console.volcengine.com/vikingdb/openviking/region:openviking+cn-beijing/content-understanding/preview?screen=console&tab=activation&projectName=default), or set `UNDERSTANDING_API_KEY` for non-interactive runs.
+- Override the service endpoint with `UNDERSTANDING_BASE` (defaults to the public Volcengine endpoint).
+- Scoring requires Docker and pulls a pinned image from `ghcr.io` on first run.
+- OmniDocBench reports text/table/formula/reading-order; PureDocBench reports three tracks (Clean/Digital/Real) and their Avg₃. See the subdirectory README for pinned evaluator commits, dataset SHAs, and reproducibility notes.
+- See [document_understanding/docs/showcase_en.md](document_understanding/docs/showcase_en.md) for curated showcase pages illustrating hard parsing details (fine-grained math symbols, 2-D formula structure, table alignment).

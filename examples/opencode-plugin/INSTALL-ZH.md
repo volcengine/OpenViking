@@ -41,7 +41,7 @@ curl -fsSL https://openviking.ai/install | bash
 Windows 上（Beta）在 PowerShell 中运行：
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 安装器会把插件作为本地文件插件复制到 `~/.config/opencode/plugins/`，把 `openviking` MCP server 条目写进 `~/.config/opencode/opencode.json`，并配置 `~/.openviking/ovcli.conf`。

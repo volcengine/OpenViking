@@ -23,13 +23,13 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
 :::
 
-安装器会把插件装到 `web` profile。要装到其他 profile，在安装命令后加上 `--dsh-profile <name>`，例如 `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`；Windows 上为 `& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
+安装器会把插件装到 `web` profile。要装到其他 profile，在安装命令后加上 `--dsh-profile <name>`，例如 `curl -fsSL https://openviking.ai/install | bash -s -- --dsh-profile <name>`；Windows 上为 `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --dsh-profile <name>`。使用桌面应用？见 [DeepSeek Harness Desktop](#deepseek-harness-desktop)。
 
 <details>
 <summary><b>手动安装</b></summary>

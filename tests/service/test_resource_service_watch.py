@@ -461,8 +461,6 @@ class TestAddResourceArgs:
             args={
                 "feishu_access_token": " u-test ",
                 "feishu_refresh_token": " r-test ",
-                "feishu_app_id": " cli-test ",
-                "feishu_app_secret": " secret-test ",
             },
         )
 
@@ -475,10 +473,9 @@ class TestAddResourceArgs:
             "access_token": "u-test",
             "refresh_token": "r-test",
             "expires_at": None,
-            "app_id": "cli-test",
-            "app_secret": "secret-test",
+            "app_id": "configured-app",
         }
-        assert "secret-test" not in str(message.to_dict())
+        assert "configured-secret" not in str(message.to_dict())
         await resource_service.execute_add_resource_job(
             message,
             ctx=request_context,
@@ -502,8 +499,7 @@ class TestAddResourceArgs:
             "access_token": "u-test",
             "refresh_token": "r-test",
             "expires_at": None,
-            "app_id": "cli-test",
-            "app_secret": "secret-test",
+            "app_id": "configured-app",
         }
         assert "auth_state" not in task.to_dict()
 

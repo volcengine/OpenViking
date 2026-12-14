@@ -48,7 +48,7 @@ class _FakeVikingFS:
     async def ls(self, uri, node_limit=None, ctx=None):
         return self._tree.get(self._norm(uri), [])
 
-    async def stat(self, uri, ctx=None, skip_count=False):
+    async def stat_raw(self, uri, ctx=None):
         content = self._file_contents.get(self._norm(uri), "")
         return {"size": len(content)}
 

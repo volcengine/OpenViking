@@ -3,6 +3,7 @@ export {
   TeamExperienceGuideIntro,
 } from './directory-tour-intro.js';
 export { DirectoryTour } from './directory-tour.js';
+export { tourIllustrations } from './illustrations.js';
 export {
   DirectorySelectionGuide,
   DirectorySelectionGuideContent,

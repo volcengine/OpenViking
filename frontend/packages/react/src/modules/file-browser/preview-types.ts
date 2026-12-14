@@ -2,6 +2,7 @@ import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { ReadDashboardHint } from './dashboard-resource.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { ReactNode } from 'react';
+import type { FilePreviewAnnotationLocator } from '../../components/file-preview/file-preview-edit-context.js';
 import type {
   FilePreviewActions,
   FilePreviewFileTab,
@@ -21,6 +22,8 @@ export interface FileBrowserPreviewActions {
   exportPack?: boolean;
   delete?: boolean;
   configure?: boolean;
+  /** Optional cursor offset computed from the latest body for directory repair. */
+  locateDirectoryRepair?: FilePreviewAnnotationLocator;
 }
 
 export interface FileBrowserPreviewActionContext extends FilePreviewActions {
@@ -41,6 +44,12 @@ export interface FileBrowserPreviewSlots {
   requestPreviewTabChange?: (proceed: () => void) => void;
   /** Replaces the read-only directory body under viking://system. */
   systemDirectoryBody?: ReactNode;
+  /** Adds host metadata beside the built-in character count and update time. */
+  renderFooterMeta?: (resource: {
+    uri: string;
+    kind: 'directory' | 'file';
+    expiresAt?: string | null;
+  }) => ReactNode;
   actions?:
     ReactNode | ((context: FileBrowserPreviewActionContext) => ReactNode);
   extraActions?: ReactNode;
@@ -72,6 +81,7 @@ export interface UseFsPreviewOptions {
   resourceType?: 'directory' | 'file' | 'unknown';
   readDashboardHint?: ReadDashboardHint;
   listedUpdatedAt?: string;
+  listedExpiresAt?: string | null;
   activeLevelKey?: string;
   onActiveLevelChange?: (key: string) => void;
   /** 目录两级摘要的标题。Titles of the two summary levels. */

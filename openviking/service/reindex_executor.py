@@ -268,7 +268,7 @@ class ReindexExecutor:
         try:
             service = get_service()
             path = service.viking_fs._uri_to_path(uri, ctx=ctx)
-            stat = await service.viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            stat = await service.viking_fs.stat(uri, ctx=ctx)
             acquire = (
                 service.viking_fs._async_agfs.pathlock_acquire_tree
                 if stat.get("isDir", stat.get("is_dir"))
@@ -551,7 +551,7 @@ class ReindexExecutor:
         show_all_hidden: bool = False,
     ) -> tuple[bool, bool, list[dict[str, Any]]]:
         try:
-            stat = await get_viking_fs().stat(uri, ctx=ctx, skip_count=True)
+            stat = await get_viking_fs().stat(uri, ctx=ctx)
         except NotFoundError:
             return False, True, []
         if stat.get("access") == "denied":
@@ -949,7 +949,7 @@ class ReindexExecutor:
             counters = _ReindexCounters()
             telemetry_id = get_current_telemetry().telemetry_id
             acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_tree
-            stat = await service.viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            stat = await service.viking_fs.stat_raw(uri, ctx=ctx)
             root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
             if not root_is_dir:
                 acquire_lock = service.viking_fs._async_agfs.pathlock_acquire_exact
@@ -1091,7 +1091,7 @@ class ReindexExecutor:
         )
         resolved_root_is_dir = run.root_is_dir if root_is_dir is None else root_is_dir
         if not recursive and resolved_root_is_dir is None:
-            stat = await service.viking_fs.stat(uri, ctx=run.ctx, skip_count=True)
+            stat = await service.viking_fs.stat_raw(uri, ctx=run.ctx)
             resolved_root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
         if vector_inventory is None:
             vector_inventory = await self._read_reindex_inventory(
@@ -1293,7 +1293,7 @@ class ReindexExecutor:
     ) -> None:
         self._ensure_reconciliation_scope_visible(uri, run.ctx)
         if root_exists and root_is_dir is None:
-            stat = await get_viking_fs().stat(uri, ctx=run.ctx, skip_count=True)
+            stat = await get_viking_fs().stat_raw(uri, ctx=run.ctx)
             root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
         if vector_inventory is None:
             vector_inventory = await self._read_reindex_inventory(
@@ -1668,7 +1668,7 @@ class ReindexExecutor:
             root_is_dir = True if root_is_dir is None else root_is_dir
             entries = formal_entries
         elif await viking_fs.exists(uri, ctx=ctx):
-            stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(uri, ctx=ctx)
             root_is_dir = bool(stat.get("isDir", stat.get("is_dir")))
             entries = (
                 await self._tree_all(viking_fs, uri, show_all_hidden=True, ctx=ctx)
@@ -1714,7 +1714,7 @@ class ReindexExecutor:
                 if not re.fullmatch(re.escape(uri) + r"#chunk_[0-9]{4,}", chunk_uri):
                     continue
                 try:
-                    chunk_stat = await viking_fs.stat(chunk_uri, ctx=ctx, skip_count=True)
+                    chunk_stat = await viking_fs.stat(chunk_uri, ctx=ctx)
                 except NotFoundError:
                     continue
                 if chunk_stat.get("access") == "denied":
@@ -1907,7 +1907,7 @@ class ReindexExecutor:
                 real_files = set()
                 for uri in sorted(chunk_uris):
                     try:
-                        stat = await fs.stat(uri, ctx=owner_ctx, skip_count=True)
+                        stat = await fs.stat(uri, ctx=owner_ctx)
                     except NotFoundError:
                         continue
                     if stat.get("access") == "denied":

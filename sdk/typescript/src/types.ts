@@ -182,6 +182,7 @@ export interface AddResourceOptions extends WaitOptions {
 }
 /** Content write options. */
 export interface WriteOptions extends WaitOptions {
+  expectedTimestampVersion?: number | null;
   useSnapshot?: boolean;
   acl?: AclSpec;
   mode?: string;
@@ -199,6 +200,7 @@ export interface BatchWriteOperation {
   contentBase64?: string;
   mode?: "replace" | "append" | "create" | "upsert";
   expectedSha256?: string;
+  expectedTimestampVersion?: number | null;
   ifAbsent?: boolean;
   resolveConflicts?: boolean;
   tags?: string[];
@@ -525,9 +527,26 @@ export interface APIErrorInfo {
 export interface ResponseEnvelope<T> {
   status?: string;
   result?: T;
+  meta?: { timestamp_version: number | null } | null;
   has_more?: boolean;
   error?: APIErrorInfo;
   telemetry?: unknown;
   profile?: string[];
   detail?: unknown;
+}
+
+/** Options for reading stored metadata with file content. */
+export interface ReadOptions {
+  withMeta?: boolean;
+}
+
+/** Stored metadata, including its timestamp version or null when unavailable. */
+export interface ReadMeta {
+  timestampVersion: number | null;
+}
+
+/** Text content and its stored metadata. */
+export interface ReadResult {
+  content: string;
+  meta: ReadMeta;
 }

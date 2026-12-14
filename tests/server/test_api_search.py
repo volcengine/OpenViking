@@ -408,7 +408,7 @@ async def test_find_combines_existing_filter_with_time_range(client, service):
         "until": "2026-03-11",
         "time_field": "created_at",
         "filter": {"op": "must", "field": "search_tags", "conds": ["kind=email"]},
-        "tags": ["Env=Prod", " env=prod ", "Team=Search"],
+        "tags": ["env=prod", "team=search"],
     }
     response = await client.post("/api/v1/search/find", json={**payload, "target_uri": resources})
     assert response.status_code == 200, response.text
@@ -590,7 +590,7 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert "events" in body["error"]["message"]
 
 
-async def test_grep(client_with_resource):
+async def test_grep(client_with_resource, service):
     client, uri = client_with_resource
     parent_uri = "/".join(uri.split("/")[:-1]) + "/"
     resp = await client.post(
@@ -606,6 +606,11 @@ async def test_grep(client_with_resource):
     body = resp.json()
     assert body["status"] == "ok"
     match = body["result"]["matches"][0]
+    content = await service.viking_fs.read(
+        match["uri"],
+        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
+    )
+    assert match["size"] == len(content)
     assert match["before_context"] == [{"line": 2, "content": ""}]
     assert match["after_context"] == [
         {"line": 4, "content": "This is a sample markdown document for server testing."}

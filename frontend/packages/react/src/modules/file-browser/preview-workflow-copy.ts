@@ -76,7 +76,7 @@ export const getPreviewWorkflowCopy = localizedCopy(() => ({
     '请填写技能 URI',
   ),
   failureTitle: (action: string) =>
-    i18next.t('file_browser_preview_workflow_failure_title', '{{action}}失败', {
+    i18next.t('file_browser_preview_workflow_failure_title', '{action}失败', {
       action,
     }),
   failed: i18next.t('file_browser_preview_workflow_failed', '操作失败。'),
@@ -104,15 +104,11 @@ export const getPreviewWorkflowCopy = localizedCopy(() => ({
   daily: i18next.t('file_browser_preview_workflow_daily', '每日'),
   weekly: i18next.t('file_browser_preview_workflow_weekly', '每周'),
   weeklySchedule: (weekday: string) =>
-    i18next.t(
-      'file_browser_preview_workflow_weekly_schedule',
-      '每{{weekday}}',
-      {
-        weekday: i18next.language?.startsWith('zh')
-          ? weekday.replace(/^星期/, i18next.t('week', '周'))
-          : weekday,
-      },
-    ),
+    i18next.t('file_browser_preview_workflow_weekly_schedule', '每{weekday}', {
+      weekday: i18next.language?.startsWith('zh')
+        ? weekday.replace(/^星期/, i18next.t('week', '周'))
+        : weekday,
+    }),
   time: i18next.t('file_browser_preview_workflow_time', '更新时间'),
   weekday: i18next.t('file_browser_preview_workflow_weekday', '更新日期'),
 }));

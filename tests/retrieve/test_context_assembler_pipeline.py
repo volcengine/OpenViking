@@ -74,6 +74,26 @@ class _FakeVLMResolver:
 _DEFAULT_VLM_RESOLVER = _FakeVLMResolver()
 
 
+def _fake_fs(read_visible=None, abstract=None):
+    async def read_visible_many(uris, *, ctx, concurrency=10, bypass_acl=False):
+        del concurrency, bypass_acl
+        if read_visible is None:
+            return {}
+        out = {}
+        for uri in dict.fromkeys(uris):
+            try:
+                out[uri] = await read_visible(uri, ctx=ctx)
+            except Exception:
+                pass
+        return out
+
+    return SimpleNamespace(
+        read_visible=read_visible,
+        read_visible_many=read_visible_many,
+        abstract=abstract,
+    )
+
+
 def _service(
     *,
     hits,
@@ -105,7 +125,7 @@ def _service(
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(get=fake_get),
         viking_fs=None,
         vlm_resolver=vlm_resolver,
@@ -189,7 +209,7 @@ async def test_disabled_intent_does_not_load_session_or_expand_query():
     get_planner = AsyncMock()
     service = SimpleNamespace(
         search=SimpleNamespace(find=find, is_intent_enabled=lambda: False),
-        fs=SimpleNamespace(read_visible=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         vlm_resolver=SimpleNamespace(get_query_planner=get_planner),
     )
@@ -231,7 +251,7 @@ async def test_resource_bucket_uses_actor_scope_without_other_peer_scan():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -318,7 +338,7 @@ async def test_purpose_quotas_are_not_truncated_by_global_limit():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -517,7 +537,7 @@ async def test_only_candidates_that_can_deepen_are_read():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -740,7 +760,7 @@ def _skill_service(hits, abstracts=None, *, finds=None, reads=None, bodies=None)
 
     return SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -946,7 +966,7 @@ async def test_a_filter_only_query_stays_on_the_generic_path():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read_visible=None, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=None, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -969,7 +989,7 @@ async def test_a_failed_skills_search_leaves_the_request_standing():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find_skills=fake_find_skills),
-        fs=SimpleNamespace(read_visible=None, abstract=None),
+        fs=_fake_fs(read_visible=None, abstract=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1050,7 +1070,7 @@ async def test_flat_retrieval_collapses_skills_and_leaves_other_hits_alone():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=fake_read, abstract=fake_abstract),
+        fs=_fake_fs(read_visible=fake_read, abstract=fake_abstract),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1090,7 +1110,7 @@ def _bucket_service(hits_by_target, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find, find_skills=fake_find_skills),
-        fs=SimpleNamespace(read_visible=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1118,7 +1138,7 @@ async def test_preset_scope_directories_are_not_served():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=fake_read),
+        fs=_fake_fs(read_visible=fake_read),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1256,7 +1276,7 @@ def _flat_service(hits, finds=None):
 
     return SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )
@@ -1340,7 +1360,7 @@ async def test_context_rerank_scores_against_the_expanded_queries_once(monkeypat
     get_session = AsyncMock(return_value=session)
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(get=get_session),
         viking_fs=None,
         vlm_resolver=SimpleNamespace(get_query_planner=AsyncMock(return_value=planner)),
@@ -1613,7 +1633,7 @@ async def test_context_rerank_keeps_the_other_peer_penalty():
 
     service = SimpleNamespace(
         search=SimpleNamespace(find=fake_find),
-        fs=SimpleNamespace(read_visible=None),
+        fs=_fake_fs(read_visible=None),
         sessions=SimpleNamespace(),
         viking_fs=None,
     )

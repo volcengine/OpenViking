@@ -545,10 +545,13 @@ def _generate_plugin_config(
     # Build primary backend plugin config
     primary_plugin_config: Dict[str, Any] = {}
 
-    if backend == "local":
+    if backend in ("local", "local_to_nas"):
         primary_plugin_config = {
             "local_dir": str(vikingfs_path),
         }
+        if backend == "local_to_nas":
+            # NAS-backed mount: enable the parallel directory grep walk.
+            primary_plugin_config["parallel_grep"] = True
     elif backend == "s3" and s3_config:
         primary_plugin_config = _serialize_s3_plugin_params(s3_config)
 
@@ -563,14 +566,7 @@ def _generate_plugin_config(
         mount_config["primary_encryption_enabled"] = server_encryption_enabled
 
     # Determine the plugin type name for the primary backend
-    if backend == "local":
-        plugin_name = "localfs"
-    elif backend == "s3":
-        plugin_name = "s3fs"
-    elif backend == "memory":
-        plugin_name = "memfs"
-    else:
-        plugin_name = backend
+    plugin_name = _map_backend_to_plugin_name(backend)
 
     config[plugin_name] = {
         "enabled": True,
@@ -585,6 +581,7 @@ def _map_backend_to_plugin_name(backend: str) -> str:
     """Map user-facing backend name to Rust plugin name."""
     mapping = {
         "local": "localfs",
+        "local_to_nas": "localfs",
         "s3": "s3fs",
         "memory": "memfs",
     }
@@ -686,6 +683,9 @@ def _backup_param_serializers() -> Dict[str, Callable[[Any, Any, Path], Dict[str
     return {
         "s3": _serialize_s3_backup_params,
         "local": _serialize_local_backup_params,
+        # local_to_nas shares the localfs param shape; only the primary
+        # backend benefits from the parallel grep hint.
+        "local_to_nas": _serialize_local_backup_params,
     }
 
 

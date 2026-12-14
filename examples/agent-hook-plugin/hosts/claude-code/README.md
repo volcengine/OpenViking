@@ -20,7 +20,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness claude
 On Windows (Beta), in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --harness claude
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness claude
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 

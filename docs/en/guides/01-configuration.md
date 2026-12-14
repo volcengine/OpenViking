@@ -1698,7 +1698,7 @@ wait up to 10 seconds and then fail with a retryable busy error.
 
 | Parameter | Type | Description | Default |
 |-----------|------|-------------|---------|
-| `backend` | str | `"local"`, `"s3"`, or `"memory"` | `"local"` |
+| `backend` | str | `"local"`, `"local_to_nas"`, `"s3"`, or `"memory"`. `"local_to_nas"` mounts the same local directory as `"local"` and additionally enables a parallel directory walk for grep — intended for locally-mounted NAS volumes where per-file I/O latency dominates | `"local"` |
 | `timeout` | float | Request timeout in seconds | `10.0` |
 | `backups` | object | Multi-write storage configuration. When set, the top-level `backend` acts as the primary backend and `backups.items[]` defines backup backends | `null` |
 | `coordination` | object | Watch leadership and semantic task revisions | `{"provider":"memory"}` |
@@ -1917,7 +1917,7 @@ Move Provider settings to `cache.instances.<name>`, set top-level `service_name`
 
 Notes:
 
-- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `s3`, or `memory`.
+- QueueFS defaults to `sqlite` even if the main AGFS storage backend is `local`, `local_to_nas`, `s3`, or `memory`.
 - `mode=shared` keeps the historical global queue namespace at `/queue`; `mode=worker` isolates each worker under `/queue/worker-<index|pid>`.
 - `db_path` is only used when QueueFS backend is `sqlite` or `sqlite3`.
 - `backend=cache` selects `queuefs.instance` from `cache.instances` and uses top-level `service_name` as the key prefix.
@@ -2963,7 +2963,7 @@ This illustrates the main sections, not a complete runnable configuration or JSO
   "storage": {
     "workspace": "string",
     "agfs": {
-      "backend": "local|s3|memory",
+      "backend": "local|local_to_nas|s3|memory",
       "timeout": 10,
       "pathlock": {
         "provider": "filesystem",

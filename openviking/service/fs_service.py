@@ -17,6 +17,11 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Dict, List, Literal, Optional, Sequence
 
 from openviking.core.context import ContextLevel
+from openviking.core.item_search import (
+    ITEM_ATTRS_OMITTED,
+    declare_item,
+    validate_item_declaration,
+)
 from openviking.core.namespace import (
     canonical_session_root,
     classify_uri,
@@ -54,7 +59,6 @@ from openviking.service.task_domain import (
 from openviking.service.task_tracker import (
     get_task_tracker,
     run_tracked_operation,
-    wait_for_enqueued_work,
 )
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
@@ -74,11 +78,6 @@ from openviking.storage.abstract_overview import (
     render_abstract_overview,
 )
 from openviking.storage.acl import AclAction, AclMode, AclSpec
-from openviking.storage.catalog import (
-    ITEM_ATTRS_OMITTED,
-    declare_item,
-    validate_item_declaration,
-)
 from openviking.storage.content_write import ContentWriteCoordinator
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.expr import And, Eq, In, Or, PathScope, RawDSL
@@ -91,6 +90,7 @@ from openviking.storage.queuefs.content_write_msg import ContentWriteMsg
 from openviking.storage.queuefs.semantic_msg import build_semantic_coalesce_key
 from openviking.storage.queuefs.semantic_ops.directory_refresh import enqueue_directory_refresh
 from openviking.storage.queuefs.semantic_ops.freshness_policy import FreshnessAction
+from openviking.storage.read_result import ReadMeta, ReadResult
 from openviking.storage.vector_ids import is_vector_record_id, vector_record_id
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs._ops import extract_entry_tags
@@ -108,7 +108,6 @@ from openviking_cli.exceptions import (
     NotInitializedError,
     OpenVikingError,
     PermissionDeniedError,
-    ProcessingError,
     ResourceExhaustedError,
 )
 from openviking_cli.utils import VikingURI, get_logger
@@ -255,8 +254,9 @@ class FSService:
     ):
         """Hold *requests* while no Watch run occupies *uris*, waiting a bounded time.
 
-        Watch runs start occupying their target only under its Tree lock, so a
+        Native Watch runs occupy their target only under its Tree lock, so a
         clear occupancy check under this lease stays valid until it is released.
+        Connector runs do not occupy their shared import destination.
         """
         viking_fs = self._ensure_initialized()
         agfs = viking_fs._async_agfs
@@ -390,9 +390,7 @@ class FSService:
         # empty public results so internal directory operations add no stat.
         viking_fs = self._ensure_initialized()
         try:
-            entry = dict(
-                await viking_fs.stat(uri, ctx=ctx, skip_count=True, include_vector_fields=False)
-            )
+            entry = dict(await viking_fs.stat(uri, ctx=ctx))
         except NotFoundError:
             if retry_directory:
                 raise
@@ -567,8 +565,6 @@ class FSService:
         self._reject_storage_internal_target(uri)
         directory_uri, abstract_uri = self._resolve_directory_uris(uri)
         namespace_policy = namespace_policy_for_uri(directory_uri)
-        # Authorize both namespace modes before the occupied-target shortcut.
-        # VikingFS.mkdir rechecks permission after the Tree lock is acquired.
         await viking_fs._ensure_access(directory_uri, ctx, action=AclAction.WRITE)
         file_only = namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY
         if file_only:
@@ -582,22 +578,37 @@ class FSService:
                 raise InvalidArgumentError(
                     "Item declarations are not supported for the system namespace"
                 )
-
         if as_item:
             await viking_fs._get_vector_store().require_item_support(ctx)
 
-        # Ordinary mkdir rejects occupied targets before the Tree lock can scan
-        # their subtree. Item replay must validate its declaration under the lock.
         path = viking_fs._uri_to_path(directory_uri, ctx=ctx)
-        if not as_item:
-            try:
-                await viking_fs._async_agfs.stat(path, bypass_cache=True)
-            except AGFSNotFoundError:
-                pass
-            else:
-                raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
+        try:
+            await viking_fs._async_agfs.stat(path, bypass_cache=True)
+        except AGFSNotFoundError:
+            pass
+        else:
+            raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
 
-        async def write_abstract(abstract, lease):
+        async with self._hold_watch_scope(
+            [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
+        ) as lease:
+            acl_update = (
+                await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
+                if acl is not None and not file_only
+                else None
+            )
+            declaration, item_root = (
+                await declare_item(viking_fs, directory_uri, ctx, item_attrs=item_attrs)
+                if as_item
+                else (None, None)
+            )
+            await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
+            if file_only:
+                return None
+
+            abstract = self._normalize_directory_description(description) or (
+                f"# {uri_leaf_name(directory_uri)}"
+            )
             await viking_fs.write_file(
                 abstract_uri,
                 render_abstract_overview(
@@ -605,10 +616,7 @@ class FSService:
                     directory_uri,
                     abstract,
                     {
-                        "generated_by": {
-                            "component": "FSService",
-                            "trigger": "mkdir",
-                        },
+                        "generated_by": {"component": "FSService", "trigger": "mkdir"},
                         "freshness": {
                             "total_entries": 0,
                             "sampled_entries": 0,
@@ -620,126 +628,16 @@ class FSService:
                 ctx=ctx,
                 lease_ref=lease,
             )
-
-        async def initialize(ingest_options, lease, *, preserve_existing=False):
-            abstract = self._normalize_directory_description(description)
-            if not abstract:
-                abstract = f"# {uri_leaf_name(directory_uri)}"
-
-            existing = None
-            if preserve_existing:
-                try:
-                    existing = await viking_fs.read_file(abstract_uri, ctx=ctx)
-                except Exception as exc:
-                    if not is_not_found_error(exc):
-                        raise
-            if existing is not None:
-                abstract = body_for_preview(existing)
-            else:
-                await write_abstract(abstract, lease)
-            # A prior attempt may have written the summary but failed to enqueue it.
-            return await vectorize_directory_meta(
+            await vectorize_directory_meta(
                 uri=directory_uri,
                 abstract=abstract,
                 overview="",
                 context_type=context_type_for_uri(directory_uri),
                 ctx=ctx,
-                ingest_options=ingest_options,
+                ingest_options=IngestOptions(acl_update=acl_update, item_root=item_root),
                 include_overview=False,
             )
-
-        async def initialize_item_directory(ingest_options, lease, item_uuid):
-            initialization_error = None
-            try:
-                levels = await initialize(ingest_options, lease)
-                if ContextLevel.ABSTRACT.value not in levels:
-                    raise ProcessingError("Item root indexing was not enqueued")
-            except Exception as exc:
-                initialization_error = exc
-            try:
-                await wait_for_enqueued_work("Embedding")
-                root = await viking_fs._get_vector_store().catalog_execute(
-                    {"op": "declare_item", "uri": directory_uri}, ctx=ctx
-                )
-                if not root["has_root_record"]:
-                    await viking_fs.remove_files(
-                        directory_uri, recursive=True, ctx=ctx, lease_ref=lease
-                    )
-            except Exception as exc:
-                if initialization_error is not None:
-                    raise initialization_error from exc
-                raise
-            if initialization_error is not None:
-                raise initialization_error
-            if not root["has_root_record"] or root.get("item_uuid") != item_uuid:
-                raise ProcessingError("Item root indexing did not persist the declaration")
-
-        async with self._hold_watch_scope(
-            [self._tree_lock_request(directory_uri, ctx)], [directory_uri], ctx
-        ) as lease:
-            item_replay = False
-            if as_item:
-                try:
-                    target = await viking_fs._async_agfs.stat(path, bypass_cache=True)
-                except AGFSNotFoundError:
-                    pass
-                else:
-                    if not target.get("isDir", False):
-                        raise AGFSAlreadyExistsError(f"path already exists: {directory_uri}")
-                    item_replay = True
-            acl_update = (
-                await viking_fs.prepare_acl_update(directory_uri, acl, ctx)
-                if acl is not None and not file_only
-                else None
-            )
-            if not as_item:
-                await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
-                if not file_only:
-                    await initialize(IngestOptions(acl_update=acl_update), lease)
-                return None
-
-            async def create_item():
-                try:
-                    if not item_replay:
-                        await viking_fs.mkdir(uri, ctx=ctx, lease_ref=lease)
-                    declaration = await declare_item(
-                        viking_fs,
-                        directory_uri,
-                        ctx,
-                        item_attrs=item_attrs,
-                        existing_only=item_replay,
-                    )
-                except Exception as exc:
-                    # A remote mkdir can create the directory before reporting an error.
-                    if not item_replay and not isinstance(exc, AGFSAlreadyExistsError):
-                        try:
-                            await viking_fs.remove_files(directory_uri, ctx=ctx, lease_ref=lease)
-                        except Exception as cleanup_error:
-                            raise exc from cleanup_error
-                    raise
-
-                item_root = declaration.pop("_item_root", None)
-                ingest_options = IngestOptions(acl_update=acl_update, item_root=item_root)
-                if item_root:
-                    await run_tracked_operation(
-                        "mkdir",
-                        account_id=ctx.account_id,
-                        user_id=ctx.user.user_id,
-                        operation=partial(
-                            initialize_item_directory,
-                            ingest_options,
-                            lease,
-                            item_root["item_uuids"][0],
-                        ),
-                        wait=True,
-                        resource_id=directory_uri,
-                    )
-                else:
-                    await initialize(ingest_options, lease, preserve_existing=item_replay)
-                return declaration
-
-            # Hold the lease through Item creation and cleanup on client cancellation.
-            return await run_to_completion(create_item)
+            return declaration
 
     def _tree_lock_request(self, uri: str, ctx: RequestContext) -> Dict[str, str]:
         """Lock the target subtree, including when the target does not exist."""
@@ -982,7 +880,7 @@ class FSService:
         result.setdefault("recursive", recursive)
         context_type = context_type_for_uri(to_uri)
         if not source_indexed and target_indexed:
-            target_stat = await viking_fs.stat(to_uri, ctx=ctx, skip_count=True)
+            target_stat = await viking_fs.stat_raw(to_uri, ctx=ctx)
             target_is_dir = bool(target_stat.get("isDir"))
             rebuild_root_uri = (
                 to_uri if target_is_dir else self._semantic_refresh_parent_uri(to_uri, context_type)
@@ -1140,7 +1038,7 @@ class FSService:
                 ctx=ctx,
                 refresh_target=False,
             )
-            target_stat = await viking_fs.stat(to_uri, ctx=ctx, skip_count=True)
+            target_stat = await viking_fs.stat_raw(to_uri, ctx=ctx)
             target_is_dir = bool(target_stat.get("isDir"))
             context_type = context_type_for_uri(to_uri)
             rebuild_root_uri = (
@@ -1186,7 +1084,7 @@ class FSService:
         source_path = viking_fs._uri_to_path(from_uri, ctx=ctx)
         target_path = viking_fs._uri_to_path(to_uri, ctx=ctx)
         viking_fs._validate_transfer_paths(source_path, target_path)
-        is_dir = (await viking_fs.stat(from_uri, ctx=ctx, skip_count=True)).get("isDir", False)
+        is_dir = (await viking_fs.stat(from_uri, ctx=ctx)).get("isDir", False)
         operation = "mv" if move else "cp"
         if is_dir and not recursive:
             raise InvalidArgumentError(f"Cannot copy directory without --recursive: {from_uri}")
@@ -1323,22 +1221,12 @@ class FSService:
         self,
         uri: str,
         ctx: RequestContext,
-        skip_count: bool = False,
-        include_lock_status: bool = False,
+        *,
+        extra_fields: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """Get resource status."""
         viking_fs = self._ensure_initialized()
-        uri = await self._resolve_uri(uri, ctx)
-        namespace_policy = namespace_policy_for_uri(uri)
-        kwargs = {
-            "ctx": ctx,
-            "skip_count": skip_count,
-            "include_lock_status": include_lock_status,
-        }
-        if namespace_policy.processing_mode is NamespaceProcessingMode.FILE_ONLY:
-            kwargs["skip_count"] = True
-            kwargs["include_vector_fields"] = False
-        return await viking_fs.stat(uri, **kwargs)
+        return await viking_fs.stat(uri, ctx=ctx, extra_fields=extra_fields)
 
     async def ensure_write_access(self, uri: str, ctx: RequestContext) -> None:
         """Validate write access without mutating the target."""
@@ -1383,38 +1271,49 @@ class FSService:
         ctx: RequestContext,
         *,
         max_bytes: int | None = None,
-        authorized: bool = False,
-    ) -> tuple[str, str]:
+        bypass_acl: bool = False,
+        with_meta: bool = False,
+    ) -> tuple[str, str, ReadMeta | None]:
         """Resolve the URI and read stored content without Privacy restoration."""
         viking_fs = self._ensure_initialized()
-        resolved_uri = uri if authorized else await self._resolve_uri(uri, ctx)
+        resolved_uri = uri if bypass_acl else await self._resolve_uri(uri, ctx)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
-        reader = (
-            viking_fs.read_file
-            if max_bytes is None
-            else partial(viking_fs.read_file_bytes, max_bytes=max_bytes)
-        )
-        try:
-            if authorized:
-                raw = await viking_fs._read_bytes(resolved_uri, ctx, max_bytes=max_bytes)
-                return resolved_uri, viking_fs._decode_bytes(raw)
-            content = await reader(resolved_uri, ctx=ctx)
-        except NotFoundError:
-            if "%20" not in resolved_uri:
-                raise
-            legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
-            content = await reader(legacy_uri, ctx=ctx)
-            resolved_uri = legacy_uri
+        read_options = {}
+        if with_meta:
+            read_options["with_meta"] = True
         if max_bytes is not None:
-            content = viking_fs._decode_bytes(content)
-        return resolved_uri, content
+            read_options["max_bytes"] = max_bytes
+        if bypass_acl:
+            read_options["bypass_acl"] = True
+        try:
+            content = await viking_fs.read_file(resolved_uri, ctx=ctx, **read_options)
+        except Exception as exc:
+            if not is_not_found_error(exc):
+                raise
+            if "%20" not in resolved_uri:
+                raise NotFoundError(resolved_uri, "file") from exc
+            legacy_uri = validate_safe_viking_uri_path(resolved_uri.replace("%20", " "))
+            return await self._read_content(
+                legacy_uri, ctx, max_bytes=max_bytes, with_meta=with_meta
+            )
+        if isinstance(content, ReadResult):
+            return resolved_uri, content.content, content.meta
+        return resolved_uri, content, None
 
-    async def read(self, uri: str, ctx: RequestContext, offset: int = 0, limit: int = -1) -> str:
-        """Read file content, restoring the owner's Privacy references when enabled."""
+    async def read(
+        self,
+        uri: str,
+        ctx: RequestContext,
+        offset: int = 0,
+        limit: int = -1,
+        *,
+        with_meta: bool = False,
+    ) -> str | ReadResult:
+        """Read content with opt-in stored metadata and optional Privacy restoration."""
         uri = await self._resolve_uri(uri, ctx)
         ctx = self._ensure_initialized().authorize_read(ctx, [uri])
-        resolved_uri, content = await self._read_content(uri, ctx)
+        resolved_uri, content, meta = await self._read_content(uri, ctx, with_meta=with_meta)
         scope = PrivacySanitizer.scope_from_uri(resolved_uri, ctx)
         if (
             self._privacy_config_service is not None
@@ -1446,10 +1345,11 @@ class FSService:
                 content = await restorer.restore_content(content, uri=resolved_uri)
 
         if offset == 0 and limit == -1:
-            return content
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible(
         self,
@@ -1458,10 +1358,11 @@ class FSService:
         offset: int = 0,
         limit: int = -1,
         *,
+        with_meta: bool = False,
         user_settings: ResolvedPrivacyConfig | None = None,
-        acl_checked: bool = False,
-    ) -> str:
-        """Read public content, hiding reserved metadata from memory files.
+        bypass_acl: bool = False,
+    ) -> str | ReadResult:
+        """Read public content with opt-in metadata, hiding reserved memory metadata.
         Accepts a Viking URI or a 32-char hex vector record id.
         """
         # Resolve id to URI before classify_uri / visible_content which expect
@@ -1469,7 +1370,7 @@ class FSService:
         viking_fs = self._ensure_initialized()
         resolved_uri = await self._resolve_uri(uri, ctx)
         ctx = viking_fs.authorize_read(ctx, [resolved_uri])
-        if acl_checked and not viking_fs._is_accessible(resolved_uri, ctx):
+        if bypass_acl and not viking_fs._is_accessible(resolved_uri, ctx):
             raise PermissionDeniedError(f"Access denied for {resolved_uri}", resource=resolved_uri)
         if _uri_suffix(resolved_uri) in _KNOWN_BINARY_EXTENSIONS:
             raise binary_file_read_error(resolved_uri)
@@ -1480,8 +1381,12 @@ class FSService:
             else None
         )
         try:
-            resolved_uri, content = await self._read_content(
-                resolved_uri, ctx, max_bytes=max_bytes, authorized=acl_checked
+            resolved_uri, content, meta = await self._read_content(
+                resolved_uri,
+                ctx,
+                max_bytes=max_bytes,
+                bypass_acl=bypass_acl,
+                with_meta=with_meta,
             )
         except ResourceExhaustedError as exc:
             if not exc.details or exc.details.get("reason") != "read_limit_exceeded":
@@ -1492,10 +1397,11 @@ class FSService:
             ) from exc
         content = await self._make_content_visible(resolved_uri, content, ctx, settings=settings)
         if offset == 0 and limit == -1:
-            return content
+            return ReadResult(content, meta) if with_meta else content
         lines = content.splitlines(keepends=True)
         sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
-        return "".join(sliced)
+        content = "".join(sliced)
+        return ReadResult(content, meta) if with_meta else content
 
     async def read_visible_many(
         self,
@@ -1503,7 +1409,7 @@ class FSService:
         ctx: RequestContext,
         *,
         concurrency: int = 10,
-        acl_checked: bool = False,
+        bypass_acl: bool = False,
     ) -> Dict[str, str]:
         """Read public content for multiple URIs, loading privacy settings once."""
         unique_uris = [
@@ -1531,7 +1437,7 @@ class FSService:
             async with semaphore:
                 try:
                     contents[uri] = await self.read_visible(
-                        uri, ctx, user_settings=user_settings, acl_checked=acl_checked
+                        uri, ctx=ctx, user_settings=user_settings, bypass_acl=bypass_acl
                     )
                 except Exception:
                     pass
@@ -1583,7 +1489,7 @@ class FSService:
         return content
 
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
-        """Read L0 abstract (.abstract.md)."""
+        """Read a directory's L0 summary or a file's stored index abstract."""
         viking_fs = self._ensure_initialized()
         if namespace_policy_for_uri(uri).processing_mode is NamespaceProcessingMode.FILE_ONLY:
             await viking_fs._ensure_access(uri, ctx)
@@ -1859,6 +1765,7 @@ class FSService:
         resolve_conflicts: bool = False,
         use_snapshot: bool = False,
         defer_processing: bool = False,
+        expected_timestamp_version: int | None = None,
     ) -> Dict[str, Any]:
         """Write content with optional snapshots; restores supply their own commit callback."""
         viking_fs = self._ensure_initialized()
@@ -1884,6 +1791,7 @@ class FSService:
             acl=acl,
             resolve_conflicts=resolve_conflicts,
             defer_processing=defer_processing,
+            expected_timestamp_version=expected_timestamp_version,
         )
         return await write()
 
@@ -2014,7 +1922,7 @@ class FSService:
 
     async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
         """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
-        stat_result = await self.stat(uri, ctx=ctx, skip_count=True)
+        stat_result = await self.stat(uri, ctx=ctx)
         namespace_policy = namespace_policy_for_uri(uri)
         tags = (
             await self._tags_attr(uri, ctx, is_dir=stat_result.get("isDir", False))
@@ -2132,7 +2040,7 @@ class FSService:
         if not isinstance(fallback_abstract, str) or not fallback_abstract.strip():
             raise InvalidArgumentError("fallback_abstract must not be empty")
         await viking_fs._ensure_access(uri, ctx, action=AclAction.WRITE)
-        if not (await viking_fs.stat(uri, ctx=ctx, skip_count=True)).get("isDir"):
+        if not (await viking_fs.stat_raw(uri, ctx=ctx)).get("isDir"):
             raise InvalidArgumentError(f"directory index target must be a directory: {uri}")
 
         async def read_summaries() -> Dict[int, str]:
@@ -2189,7 +2097,7 @@ class FSService:
                         raise ResourceBusyError(
                             f"Directory is being processed: {uri}", uri=uri
                         ) from exc
-                    stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                    stat = await viking_fs.stat_raw(uri, ctx=ctx)
                     if not stat.get("isDir"):
                         raise InvalidArgumentError(
                             f"directory index target must be a directory: {uri}"
@@ -2392,7 +2300,7 @@ class FSService:
                 ) from exc
             await self._validate_compile_target_nesting(uri, ctx)
             try:
-                stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
                 if not is_not_found_error(exc):
                     raise
@@ -2400,7 +2308,7 @@ class FSService:
                     [self._tree_lock_request(uri, ctx)], [uri], ctx
                 ) as lease:
                     try:
-                        stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                        stat = await viking_fs.stat_raw(uri, ctx=ctx)
                     except Exception as exc:
                         if not is_not_found_error(exc):
                             raise
@@ -2463,7 +2371,7 @@ class FSService:
         uri = validate_safe_viking_uri_path(uri)
         self._reject_storage_internal_target(uri)
         try:
-            stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+            stat = await viking_fs.stat_raw(uri, ctx=ctx)
         except Exception as exc:
             if is_not_found_error(exc):
                 return True
@@ -2478,7 +2386,7 @@ class FSService:
         summaries = {}
         try:
             try:
-                stat = await viking_fs.stat(uri, ctx=ctx, skip_count=True)
+                stat = await viking_fs.stat_raw(uri, ctx=ctx)
             except Exception as exc:
                 if is_not_found_error(exc):
                     return True
@@ -2498,7 +2406,13 @@ class FSService:
                     )
                     await viking_fs.write_file(f"{uri}/{name}", raw, ctx=ctx, lease_ref=lease)
                 if not body_for_preview(raw).strip():
-                    raise InvalidArgumentError(f"Directory summary is empty: {uri}/{name}")
+                    # An empty L0 cannot be tagged; an empty L1 is optional.
+                    if level == 1:
+                        continue
+                    raw = render_abstract_overview(
+                        ContextLevel.ABSTRACT, uri, "This is the compile generated folder"
+                    )
+                    await viking_fs.write_file(f"{uri}/{name}", raw, ctx=ctx, lease_ref=lease)
                 summaries[level] = raw
         finally:
             await run_to_completion(lambda: agfs.pathlock_release(lease))

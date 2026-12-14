@@ -672,13 +672,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if not changed_fields:
                 return {"id": record_id, "status": "skipped"}
             changed_fields["updated_at"] = get_current_timestamp()
-            updated_record = {"id": record_id, **changed_fields}
-            result = await self._vikingdb.update(updated_record, ctx=ctx)
-            if not result.ok:
-                raise RuntimeError(
-                    result.error_message or f"failed to update vector record: {record_id}"
-                )
-            return updated_record
+            updated_record = {**existing, **changed_fields, "id": record_id}
+            written_id = await self._vikingdb.upsert(updated_record, ctx=ctx)
+            if not written_id:
+                raise RuntimeError(f"failed to update vector record: {record_id}")
+            return {"id": record_id, **changed_fields}
 
         initial_record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
         missing_fields = missing_initial_record_fields(initial_record)
@@ -818,7 +816,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
 
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
+                        if delivery is not None:
+                            from openviking.utils.model_aimd import offline_model_scope
+
+                            model_scope = offline_model_scope()
+                        else:
+                            model_scope = nullcontext()
                         with (
+                            model_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
@@ -968,12 +973,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if field_patch is not None
                             else {}
                         )
-                        if (
-                            inserted_data.get("item_uuids")
-                            and inserted_data.get("context_type") == "skill"
-                            and base.get("item_uuids")
-                        ):
-                            # A first Skill install can already have a declared L0.
+                        if inserted_data.get("item_uuids") and base.get("item_uuids"):
+                            # Preserve an already-persisted Item declaration during L0 merges.
                             inserted_data.pop("item_uuids")
                             inserted_data.pop("item_attrs", None)
                         # Fresh content/model outputs win over the stored record;

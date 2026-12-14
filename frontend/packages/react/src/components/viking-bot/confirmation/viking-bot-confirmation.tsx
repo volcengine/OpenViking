@@ -4,6 +4,9 @@ import { useId } from 'react';
 import { useLocale } from '../../../shared/locale-context.js';
 import { type Locale, mergeLabels } from '../../../shared/locale.js';
 import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
+import { InteractionHeader } from '../interaction/interaction-header.js';
+import { resolveInteractionLabels } from '../interaction/labels.js';
+import { ConfirmationValue } from './confirmation-value.js';
 import type {
   VikingBotInteractionProps,
   VikingBotInteractionRenderContext,
@@ -12,11 +15,10 @@ import type {
   VikingBotConfirmationLabels,
   VikingBotConfirmationProps,
 } from './types.js';
-import { ConfirmationValue } from './confirmation-value.js';
 
 type ConfirmationFormProps = Pick<
   VikingBotConfirmationProps,
-  'title' | 'rows' | 'onEdit' | 'onConfirm'
+  'title' | 'rows' | 'onEdit' | 'onConfirm' | 'onCancel'
 >;
 
 function ConfirmationForm({
@@ -26,6 +28,7 @@ function ConfirmationForm({
   labels,
   onEdit,
   onConfirm,
+  onCancel,
 }: ConfirmationFormProps & {
   context: VikingBotInteractionRenderContext;
   labels: VikingBotConfirmationLabels;
@@ -41,9 +44,13 @@ function ConfirmationForm({
         void context.submit(undefined);
       }}
     >
-      <h3 id={titleId} className="ov-viking-bot__interaction-title">
-        {title ?? labels.title}
-      </h3>
+      <InteractionHeader
+        id={titleId}
+        title={title ?? labels.title}
+        labels={resolveInteractionLabels()}
+        disabled={Boolean(context.disabled)}
+        onCancel={onCancel ? context.cancel : undefined}
+      />
       <dl className="ov-viking-bot__confirmation-values">
         {rows.map((row, index) => (
           <div key={index}>
@@ -87,6 +94,7 @@ export function confirmationInteraction({
   labels: overrides,
   onEdit,
   onConfirm,
+  onCancel,
   ...props
 }: VikingBotConfirmationProps & { locale: Locale }): VikingBotInteractionProps {
   const labels = mergeLabels(getBuiltInLabels(), overrides);
@@ -95,11 +103,12 @@ export function confirmationInteraction({
     locale,
     labels: { title: labels.title, submitFailed: labels.submitFailed },
     onSubmit: onConfirm,
+    onCancel,
     request: {
       kind: 'custom',
       render: (context) => (
         <ConfirmationForm
-          {...{ context, title, rows, labels, onEdit, onConfirm }}
+          {...{ context, title, rows, labels, onEdit, onConfirm, onCancel }}
         />
       ),
     },

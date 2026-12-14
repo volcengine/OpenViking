@@ -307,6 +307,12 @@ class VolcengineCollection(ICollection):
         if is_search_or_agg(path):
             if is_account_sharded(self.meta_data):
                 safe_data = with_account_partition(safe_data)
+        elif path.endswith("/update"):
+            rows = safe_data.get("data", [])
+            safe_data = {
+                **safe_data,
+                "data": [{k: v for k, v in row.items() if k != "account_id"} for row in rows],
+            }
         response = self.data_client.do_req("POST", path, req_body=safe_data)
         if response.status_code != 200:
             error = self._build_response_error(response, path)

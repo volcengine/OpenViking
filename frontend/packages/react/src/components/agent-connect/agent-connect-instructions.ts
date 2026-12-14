@@ -7,6 +7,9 @@ import {
 } from './catalog.js';
 import { getInstallerCommand } from './agent-connect-installer.js';
 
+export const PRELAUNCH_BASE_URL =
+  'https://shms8eb05es6du8q1aoq5.apigateway-cn-beijing.volceapi.com/openviking';
+
 export const DEFAULT_BASE_URL =
   'https://api.vikingdb.cn-beijing.volces.com/openviking';
 
@@ -71,7 +74,8 @@ export function getAgentConnectInstructions(
       /^3\. (?:选择|Choose) \*\*(?:OpenViking Service \(VolcEngine Cloud\)|OpenViking Managed Service)\*\*.*$/m,
       i18next.t(
         '3_select_**_custom_**_and_fill_in_{{openviking_base_url}}_for_the_service_addres',
-        '3. 选择 **Custom**，服务地址填写 {{OPENVIKING_BASE_URL}}。',
+        '3. 选择 **Custom**，服务地址填写 {OPENVIKING_BASE_URL}。',
+        { OPENVIKING_BASE_URL: '{{OPENVIKING_BASE_URL}}' },
       ),
     );
     template = template.replace(

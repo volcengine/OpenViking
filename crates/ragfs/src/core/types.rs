@@ -45,6 +45,9 @@ pub struct GrepOptions<'a> {
     pub before_context: usize,
     /// Number of lines to include after each match.
     pub after_context: usize,
+    /// Optional upper bound on parallel directory walk threads, estimated by
+    /// the caller from the amount of work under the query root.
+    pub max_threads: Option<usize>,
 }
 
 impl Default for GrepOptions<'_> {
@@ -57,6 +60,7 @@ impl Default for GrepOptions<'_> {
             level_limit: None,
             before_context: 0,
             after_context: 0,
+            max_threads: None,
         }
     }
 }
@@ -68,6 +72,9 @@ impl Default for GrepOptions<'_> {
 pub struct GrepMatch {
     /// File path where the match was found
     pub file: String,
+
+    /// Complete file content size in bytes (after decryption).
+    pub size: u64,
 
     /// Line number (1-based)
     pub line: u64,
@@ -98,6 +105,7 @@ impl GrepMatch {
     /// Build a grep match and slice optional context from already-read lines.
     pub fn from_lines(
         file: String,
+        size: u64,
         lines: &[&str],
         line_index: usize,
         before_context: usize,
@@ -124,6 +132,7 @@ impl GrepMatch {
 
         Self {
             file,
+            size,
             line: (line_index + 1) as u64,
             content: lines[line_index].to_string(),
             before_context: before,
@@ -214,9 +223,10 @@ impl GrepResult {
     }
 
     /// Add a match to the result
-    pub fn add_match(&mut self, file: String, line: u64, content: String) {
+    pub fn add_match(&mut self, file: String, size: u64, line: u64, content: String) {
         self.matches.push(GrepMatch {
             file,
+            size,
             line,
             content,
             before_context: None,
@@ -632,7 +642,7 @@ pub enum BackendRole {
     Backup,
 }
 
-/// Custom serde module for SystemTime
+/// Serialize file modification times as Unix milliseconds.
 mod systemtime_serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer};
     use std::time::{SystemTime, UNIX_EPOCH};
@@ -644,15 +654,16 @@ mod systemtime_serde {
         let duration = time
             .duration_since(UNIX_EPOCH)
             .map_err(serde::ser::Error::custom)?;
-        duration.as_secs().serialize(serializer)
+        let millis = u64::try_from(duration.as_millis()).map_err(serde::ser::Error::custom)?;
+        millis.serialize(serializer)
     }
 
     pub fn deserialize<'de, D>(deserializer: D) -> Result<SystemTime, D::Error>
     where
         D: Deserializer<'de>,
     {
-        let secs = u64::deserialize(deserializer)?;
-        Ok(UNIX_EPOCH + std::time::Duration::from_secs(secs))
+        let millis = u64::deserialize(deserializer)?;
+        Ok(UNIX_EPOCH + std::time::Duration::from_millis(millis))
     }
 }
 

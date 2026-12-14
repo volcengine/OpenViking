@@ -37,7 +37,7 @@ curl -fsSL https://openviking.ai/install | bash
 On Windows (Beta), in PowerShell:
 
 ```powershell
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 From a repository checkout, `bash examples/memory-plugin-shared/install.sh --harness pi` installs the checkout's extension instead; on Windows, run `node examples\memory-plugin-shared\installer\install.mjs --harness pi`.

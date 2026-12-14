@@ -397,7 +397,10 @@ class UnderstandingAPI(BaseParser):
         try:
             from openviking.resource.feishu_watch_auth import load_feishu_app_credentials
 
-            load_feishu_app_credentials(config=kwargs.get("feishu_config"))
+            load_feishu_app_credentials(
+                config=kwargs.get("feishu_config"),
+                app_id=kwargs.get("feishu_app_id"),
+            )
             return True
         except (FileNotFoundError, ValueError):
             return False
@@ -655,7 +658,12 @@ class UnderstandingAPI(BaseParser):
             from openviking.resource.feishu_watch_auth import FeishuOAuthClient
 
             token = await FeishuOAuthClient.from_config(
-                config=kwargs.get("feishu_config")
+                config=kwargs.get("feishu_config"),
+                **{
+                    key: kwargs[source]
+                    for source, key in (("feishu_app_id", "app_id"),)
+                    if source in kwargs
+                },
             ).get_tenant_access_token()
         except (FileNotFoundError, ValueError) as exc:
             raise ValueError(

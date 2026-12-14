@@ -252,9 +252,24 @@
 .ov-viking-bot__compile-card .ov-viking-bot__interaction-fields {
   margin-top: var(--ov-ui-compile-step-gap);
 }
+:is(
+    .ov-viking-bot__compile-card--compile_name,
+    .ov-viking-bot__compile-card--compile_source,
+    .ov-viking-bot__compile-card--compile_target,
+    .ov-viking-bot__compile-card--compile_instruction,
+    .ov-viking-bot__compile-card--compile_schedule
+  )
+  .ov-viking-bot__interaction-fields
+  > .ov-interaction-field:last-child {
+  margin-bottom: 0;
+}
 .ov-viking-bot__compile-card .ov-viking-bot__interaction-footer {
   margin-top: var(--ov-ui-compile-step-gap);
   padding-block: 0;
+}
+.ov-viking-bot__compile-card--compile_schedule
+  .ov-viking-bot__interaction-footer {
+  margin-top: 24px;
 }
 .ov-viking-bot__compile-card .ov-viking-bot__interaction-footer > .arco-btn {
   height: auto;
@@ -486,6 +501,11 @@
 .ov-viking-bot__compile-card--compile_schedule .ov-viking-bot__schedule {
   gap: 0;
 }
+.ov-viking-bot__compile-card--compile_schedule
+  .ov-viking-bot__schedule
+  .ov-interaction-field {
+  margin-bottom: 0;
+}
 .ov-viking-bot__compile-card--compile_schedule .arco-form-label-item {
   line-height: 22px;
 }
@@ -628,8 +648,8 @@
 .ov-viking-bot__compile-source-selection .ov-viking-bot__compile-selector {
   position: absolute;
   inset: 0;
-  height: 100%;
-  /* Fit inside the bordered wrapper; a 36px minimum would cover its bottom border. */
+  height: auto;
+  /* Honor both vertical insets so the button stays inside the wrapper's border. */
   min-height: 0;
   padding-inline: 14px;
   border: 0;
@@ -691,12 +711,14 @@
   border: 0;
   background: transparent;
   padding: 0;
-  color: inherit;
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font: inherit;
   cursor: pointer;
   pointer-events: auto;
 }
 .ov-viking-bot__compile-source-uri:disabled {
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
   cursor: default;
   pointer-events: none;
 }
@@ -730,62 +752,4 @@
   padding: 0;
   list-style: none;
   overflow-wrap: anywhere;
-}
-.ov-viking-bot__compile-card--compile_target .ov-interaction-field {
-  margin-bottom: 0;
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-choices {
-  margin-inline: -8px;
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-option-content
-  > .ov-viking-bot__interaction-description {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ov-viking-bot__compile-card--compile_target
-  :is(
-    .ov-viking-bot__interaction-option,
-    .ov-viking-bot__interaction-custom
-  ):focus-within,
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-picker-trigger.arco-btn:focus-visible {
-  box-shadow: none;
-}
-.ov-viking-bot__compile-card--compile_target
-  :is(
-    .ov-viking-bot__interaction-picker-trigger.arco-btn,
-    .ov-viking-bot__interaction-custom-choice.arco-radio
-  ) {
-  color: var(--ov-ui-compile-progress-text-default);
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-option--selected,
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-picker-trigger.arco-btn[aria-pressed='true'] {
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-picker-value {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ov-viking-bot__compile-card--compile_target
-  :is(
-    .ov-viking-bot__interaction-path,
-    .ov-viking-bot__interaction-picker-value
-  ) {
-  text-decoration: none;
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-custom
-  .ov-viking-bot__interaction-index {
-  color: inherit;
-}
-.ov-viking-bot__compile-card--compile_target
-  .ov-viking-bot__interaction-custom-input.arco-input-inner-wrapper {
-  --ov-ui-input-muted: var(--ov-ui-compile-progress-text-default);
 }

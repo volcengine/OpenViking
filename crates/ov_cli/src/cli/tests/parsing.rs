@@ -710,13 +710,26 @@ fn cli_import_rejects_removed_force_flag() {
         Commands::Backup {
             max_part_size,
             max_download_mbps,
+            include_vectors,
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
+            assert!(!include_vectors);
         }
         _ => panic!("expected backup command"),
     }
+    assert!(Cli::try_parse_from(["ov", "backup", "./out", "--type", "account"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "restore", "./out", "--type", "account"]).is_err());
+    let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
+    assert!(matches!(
+        restore.command,
+        Commands::Restore {
+            on_conflict: None,
+            vector_mode: None,
+            ..
+        }
+    ));
 
     let custom_part = Cli::try_parse_from([
         "ov",
@@ -911,6 +924,38 @@ fn compile_creation_and_named_execution_are_distinct() {
                 ..
             } if compile_name == name
         ));
+    }
+}
+
+#[test]
+fn compile_name_normalizes_spaces() {
+    let parsed = Cli::try_parse_from([
+        "ov",
+        "compile",
+        "create",
+        "--compile-name",
+        "  research summary  ",
+        "--from",
+        "viking://resources/a",
+        "--to",
+        "viking://resources/b",
+        "--skill",
+        "viking://agent/skills/wiki",
+    ])
+    .unwrap();
+    assert!(matches!(
+        parsed.command,
+        Commands::Compile {
+            command: Some(CompileCommands::Create { compile_name, .. }),
+            ..
+        } if compile_name == "research_summary"
+    ));
+    let parsed = Cli::try_parse_from(["ov", "compile", "--compile-name", "研发 周报"]).unwrap();
+    assert!(
+        matches!(parsed.command, Commands::Compile { compile_name: Some(value), .. } if value == "研发_周报")
+    );
+    for name in ["日报\n", "日报\t"] {
+        assert!(Cli::try_parse_from(["ov", "compile", "--compile-name", name]).is_err());
     }
 }
 

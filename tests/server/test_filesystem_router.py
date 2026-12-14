@@ -219,7 +219,8 @@ async def test_attrs_returns_memory_fields_and_tags(monkeypatch):
         "-->"
     )
 
-    async def fake_stat(uri, ctx=None, skip_count=False):
+    async def fake_stat(uri, ctx=None, *, extra_fields=None):
+        del extra_fields
         return {"isDir": False}
 
     async def fake_read(uri, ctx=None):
@@ -281,7 +282,7 @@ async def test_system_attrs_returns_empty_tags_without_querying_vector_store(mon
         "context_type": "resource",
         "attrs": {"tags": []},
     }
-    stat.assert_awaited_once_with(uri, ctx=ctx, skip_count=True)
+    stat.assert_awaited_once_with(uri, ctx=ctx)
     vector_filter.assert_not_awaited()
 
 
@@ -449,7 +450,6 @@ async def test_service_startup_syncs_builtin_assets_and_custom_directory(service
         await service.viking_fs.stat(
             SYSTEM_MEMORY_CUSTOM_ROOT,
             ctx=ctx,
-            skip_count=True,
         )
     )["isDir"]
 

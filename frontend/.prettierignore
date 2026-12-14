@@ -4,3 +4,4 @@ doc_build/
 .rspress/
 .rspress-cache/
 package-lock.json
+packages/agentic-ui/

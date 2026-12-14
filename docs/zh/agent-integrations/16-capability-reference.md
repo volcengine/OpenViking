@@ -244,8 +244,7 @@ Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.op
 跨轮去重（`dedup_turns`）：
 
 - 服务端在 context 模式下的默认值是 **0**，即关闭。共享流程发送 5（`recallDedupTurns`）。直接调用 API 时必须自己发送 `dedup_turns`，只带会话 ID 不会开启去重。
-- 窗口按消息条数计算，不按对话轮。同时捕获用户和助手消息时，5 大约覆盖两轮。
-- 关闭自动捕获但开启召回时，消息数不会增长，已注入过的记忆会在整个会话里一直被抑制。设置 `OPENVIKING_RECALL_DEDUP_TURNS=0` 可以关闭去重。
+- 窗口按该会话的召回次数计算，不按消息条数。共享流程每次用户提问召回一次，所以 5 表示已注入的记忆在接下来五次提问中跳过，与每轮追加多少条消息、是否开启自动捕获都无关。设置 `OPENVIKING_RECALL_DEDUP_TURNS=0` 可以关闭去重。
 - OpenClaw 现在从 `before_prompt_build` 调用共享流程，使用相同的跨轮去重，并为本轮重试缓存已接纳的上下文块。聊天对象类型的宿主将当前 peer 纳入召回缓存和重复提问判定，不同发送者的相同提问会分别查询。
 
 <a id="_3-2-2-decision-matrix"></a>
@@ -543,9 +542,9 @@ curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness claude,cod
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # 带选项：
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness claude,codex --url <server-url> --api-key <api-key>
 ```
 
 :::

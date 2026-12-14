@@ -23,7 +23,7 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
@@ -73,7 +73,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness qoder
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness qoder
 ```
 
 :::

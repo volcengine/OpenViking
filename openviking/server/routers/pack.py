@@ -16,6 +16,7 @@ from starlette.background import BackgroundTask
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.auth import (
+    get_api_key_manager_or_raise,
     get_request_context,
     require_auth_role,
     require_auth_root_or_admin,
@@ -27,7 +28,7 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, PermissionDeniedError
 
 router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 
@@ -111,6 +112,22 @@ def _validate_pack_upload_input(body: ImportRequest | RestoreRequest) -> bool:
     )
 
 
+async def _require_single_admin_account(request: Request, ctx: RequestContext) -> None:
+    """Restrict backup/restore endpoints to accounts with a single active admin."""
+    manager = get_api_key_manager_or_raise(request)
+    account = await manager.get_account(ctx.account_id)
+    if account is None or account.get("user_count") != 1:
+        raise PermissionDeniedError(
+            "OVPack backup and restore are not supported for multi-user accounts"
+        )
+    if ctx.role != Role.ROOT:
+        user = await manager.get_user_membership(ctx.account_id, ctx.user.user_id)
+        if user is None or user.get("role") != Role.ADMIN:
+            raise PermissionDeniedError(
+                "OVPack backup and restore are not supported for multi-user accounts"
+            )
+
+
 @router.post("/export")
 @require_auth_role(Role.ROOT, Role.ADMIN, Role.USER)
 async def export_ovpack(
@@ -184,13 +201,17 @@ async def backup_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Back up the current account as a single .ovpack stream or multi-part OVPack bundle."""
+    await _require_single_admin_account(request, ctx)
     service = get_service()
     include_vectors = bool(body.include_vectors) if body is not None else False
     wait = body.wait if body is not None else True
     max_part_size = normalize_max_part_size(body.max_part_size) if body is not None else None
 
     if max_part_size is not None:
-        args = {"include_vectors": include_vectors, "max_part_size": max_part_size}
+        args = {
+            "include_vectors": include_vectors,
+            "max_part_size": max_part_size,
+        }
         if not wait:
             result = await service.pack_tasks.submit("backup", args, ctx)
             return Response(status="ok", result=result)
@@ -296,10 +317,12 @@ async def restore_ovpack(
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Restore single backup .ovpack file or multi-part backup OVPack bundle."""
+    await _require_single_admin_account(request, ctx)
     service = get_service()
     is_bundle = _validate_pack_upload_input(body)
     if not body.wait:
         args = body.model_dump(exclude={"wait"}, exclude_none=True)
+        args["backup_type"] = "data"
         result = await service.pack_tasks.submit("restore", args, ctx)
         return Response(status="ok", result=result)
 
@@ -317,6 +340,7 @@ async def restore_ovpack(
                 expected_part_count=len(body.part_temp_file_ids),
                 on_conflict=body.on_conflict,
                 vector_mode=body.vector_mode,
+                backup_type="data",
             )
         finally:
             await manifest_resolved.cleanup()
@@ -330,6 +354,7 @@ async def restore_ovpack(
             ctx=ctx,
             on_conflict=body.on_conflict,
             vector_mode=body.vector_mode,
+            backup_type="data",
         )
     finally:
         await resolved.cleanup()
