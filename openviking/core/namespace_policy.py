@@ -83,8 +83,14 @@ def is_system_retrieval_quotas_uri(uri: str) -> bool:
     return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_RETRIEVAL_QUOTAS_URI))
 
 
+def is_user_retrieval_quotas_uri(uri: str) -> bool:
+    """Return whether uri is a user-level hidden retrieval quotas config file."""
+    parts = uri_parts(uri)
+    return len(parts) == 3 and parts[0] == "user" and parts[2] == RETRIEVAL_QUOTAS_FILENAME
+
+
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     """Return processing and capability policy for uri's namespace."""
-    if is_system_uri(uri):
+    if is_system_uri(uri) or is_user_retrieval_quotas_uri(uri):
         return _SYSTEM_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY

@@ -520,12 +520,15 @@ async def gather_candidates(
 
     async def gather_custom_bucket(bucket: QuotaBucket) -> List[Candidate]:
         threshold = bucket.min_score if bucket.min_score is not None else score_threshold
+        custom_width = (
+            bucket.limit * RERANK_CANDIDATE_MULTIPLIER if reranker is not None else bucket.limit
+        )
         searches = [
             _find(
                 query=query,
                 find_ctx=ctx,
                 target_uri=target_uri,
-                find_limit=_overfetch(bucket.limit),
+                find_limit=_overfetch(custom_width),
                 find_threshold=None if reranker is not None else threshold,
                 ignore_not_found=True,
             )
@@ -533,13 +536,16 @@ async def gather_candidates(
             for target_uri in bucket.uris
         ]
         results = await asyncio.gather(*searches)
+        buckets: Dict[str, Optional[str]] = {}
         found: List[Any] = []
         for result in results:
             for kind in ("memories", "resources", "skills"):
-                found.extend(_extract(result, kind))
+                for item in _extract(result, kind):
+                    buckets.setdefault(_uri(item), None if kind == "memories" else kind)
+                    found.append(item)
         found = dedupe_keep_best(found)
         searched[bucket.name] = len(found)
-        candidates = _build([(item, None) for item in found])
+        candidates = _build([(item, buckets.get(_uri(item))) for item in found])
         skills = [c for c in candidates if c.category == "skills"]
         if skills:
             candidates = [c for c in candidates if c.category != "skills"]
@@ -579,26 +585,30 @@ async def gather_candidates(
     candidates: List[Candidate] = []
     used_flat = False
 
+    def bucket_width(quota: int, total_quota: int) -> int:
+        # The quota total is already the over-fetch; a dominant bucket still
+        # needs room past its own quota for rerank to promote hits.
+        if reranker is None:
+            return total_quota
+        return max(total_quota, quota * RERANK_CANDIDATE_MULTIPLIER)
+
     if configured_buckets is not None:
         cat_buckets = [b for b in configured_buckets if b.limit > 0 and b.name in CATEGORY_KEYS]
-        custom_buckets = [b for b in configured_buckets if b.limit > 0 and b.name not in CATEGORY_KEYS]
+        custom_buckets = [
+            b for b in configured_buckets if b.limit > 0 and b.name not in CATEGORY_KEYS
+        ]
         active = [(b.name, b.limit) for b in cat_buckets]
         total = sum(b.limit for b in cat_buckets)
         custom_thresholds = [
             b.min_score if b.min_score is not None else score_threshold for b in custom_buckets
         ]
 
-        def width(quota: int) -> int:
-            if reranker is None:
-                return total
-            return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
-
         gathered = await asyncio.gather(
             *(
                 gather_bucket(
                     b.name,
                     b.limit,
-                    width(b.limit),
+                    bucket_width(b.limit, total),
                     targets_override=b.uris,
                     threshold_override=b.min_score,
                     ignore_not_found=True,
@@ -613,9 +623,15 @@ async def gather_candidates(
             if cat_buckets:
                 rerank_groups, capped = _cap_rerank_pool(active, cat_groups)
                 rerank_thresholds = [
-                    b.min_score if b.min_score is not None else score_threshold
-                    for b in cat_buckets
+                    b.min_score if b.min_score is not None else score_threshold for b in cat_buckets
                 ]
+            if custom_buckets:
+                capped_custom_groups: List[List[Candidate]] = []
+                for bucket, group in zip(custom_buckets, custom_groups, strict=True):
+                    cap = bucket.limit * RERANK_CANDIDATE_MULTIPLIER
+                    capped += max(0, len(group) - cap)
+                    capped_custom_groups.append(group[:cap])
+                custom_groups = capped_custom_groups
         else:
             candidates = apply_quotas(active, total, cat_groups) if cat_buckets else []
     elif quotas is None:
@@ -630,14 +646,9 @@ async def gather_candidates(
         active = [(bucket, quota) for bucket, quota in quotas.items() if quota > 0]
         total = sum(quota for _, quota in active)
 
-        def width(quota: int) -> int:
-            # The quota total is already the over-fetch; a dominant bucket still
-            # needs room past its own quota for rerank to promote hits.
-            if reranker is None:
-                return total
-            return max(total, quota * RERANK_CANDIDATE_MULTIPLIER)
-
-        buckets = await asyncio.gather(*(gather_bucket(b, q, width(q)) for b, q in active))
+        buckets = await asyncio.gather(
+            *(gather_bucket(b, q, bucket_width(q, total)) for b, q in active)
+        )
         if reranker is not None:
             rerank_groups, capped = _cap_rerank_pool(active, buckets)
             rerank_thresholds = [score_threshold] * len(rerank_groups)

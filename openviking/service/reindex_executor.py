@@ -28,6 +28,7 @@ from openviking.core.namespace import (
     owner_space_for_uri,
     uri_parts,
 )
+from openviking.core.namespace_constants import RETRIEVAL_QUOTAS_FILENAME
 from openviking.core.namespace_policy import namespace_policy_for_uri
 from openviking.metrics.datasources.vikingdb import VikingDBEventDataSource
 from openviking.server.dependencies import get_service
@@ -72,6 +73,7 @@ _USER_REINDEX_EXCLUDED_ROOTS = frozenset({"sessions", "privacy", "settings"})
 _MEMORY_NON_SOURCE_FILENAMES = ABSTRACT_OVERVIEW_FILENAMES | {
     ".relations.json",
     ".ovgitignore",
+    RETRIEVAL_QUOTAS_FILENAME,
 }
 
 
