@@ -36,7 +36,7 @@ test('multiple selection is independent and survives filtering and replacement r
     return h(ContextPicker, {
       open: true,
       multiple: true,
-      autoReveal: false,
+      autoRevealDisabled: true,
       rows,
       value,
       onChange: setValue,
@@ -80,10 +80,10 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
   const render = (extra = {}) =>
     h(ContextPicker, {
       open: true,
-      autoReveal: false,
+      autoRevealDisabled: true,
       rows: [],
       value: [selected],
-      isReady: false,
+      treeLoading: true,
       onConfirm: () => {
         calls++;
       },
@@ -94,14 +94,14 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
   try {
     assert.equal(button('Confirm').disabled, true);
     await view.render(
-      render({ rows: [{ ...selected, id: 'loaded' }], isReady: true }),
+      render({ rows: [{ ...selected, id: 'loaded' }], treeLoading: false }),
     );
     assert.equal(item('loaded').getAttribute('aria-selected'), 'true');
     await click(button('Confirm'));
     assert.equal(calls, 1);
     assert.ok(dialog());
     await view.render(
-      render({ rows: [selected], isReady: true, error: 'Saving failed' }),
+      render({ rows: [selected], treeLoading: false, error: 'Saving failed' }),
     );
     assert.equal(
       dialog().querySelector('[role=alert]').textContent,
@@ -110,7 +110,7 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
     assert.equal(item('wiki').getAttribute('aria-selected'), 'true');
     assert.equal(button('Confirm').disabled, false);
     await view.render(
-      render({ rows: [selected], isReady: true, confirming: true }),
+      render({ rows: [selected], treeLoading: false, confirming: true }),
     );
     assert.equal(button('Confirm').disabled, true);
     assert.equal(button('Cancel').disabled, true);
@@ -132,7 +132,7 @@ test('search, footer actions, disabled rows and keyboard selection use host call
     const [value, setValue] = useState([]);
     return h(ContextPicker, {
       open: true,
-      autoReveal: false,
+      autoRevealDisabled: true,
       rows,
       value,
       disabled,

@@ -37,8 +37,12 @@ export interface VikingBotInteractionDirectoryOperations extends Pick<
 /** 目录数据和请求由宿主提供；弹窗、草稿、自动定位及状态由组件处理。 */
 export type VikingBotInteractionDirectoryPicker = Pick<
   FileTreeProps,
-  'rows' | 'isReady' | 'loadingFallback' | 'errorFallback' | 'emptyFallback'
+  'rows' | 'treeLoading'
 > & {
+  slots?: Pick<
+    NonNullable<FileTreeProps['slots']>,
+    'loadingFallback' | 'errorFallback' | 'emptyFallback'
+  >;
   operations?: VikingBotInteractionDirectoryOperations;
   /** 宿主提供当前草稿的权限状态。Host-owned permission state. */
   permission?: VikingBotInteractionDirectoryPermission;
@@ -56,7 +60,7 @@ export type VikingBotInteractionDirectoryPicker = Pick<
 export interface VikingBotInteractionTargetRequest {
   kind: 'target';
   question?: ReactNode;
-  initialUri?: string;
+  defaultUri?: string;
   directoryPicker: VikingBotInteractionDirectoryPicker;
 }
 

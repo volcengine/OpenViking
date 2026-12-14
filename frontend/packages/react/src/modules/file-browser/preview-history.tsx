@@ -79,7 +79,7 @@ export function PreviewHistory(props: PreviewHistoryProps) {
                     const currentUri =
                       typeof option?.value === 'string' ? option.value : file;
                     return currentUri ? (
-                      <MiddleEllipsisPath value={currentUri} focusable />
+                      <MiddleEllipsisPath text={currentUri} focusable />
                     ) : (
                       option?.children
                     );
@@ -87,7 +87,7 @@ export function PreviewHistory(props: PreviewHistoryProps) {
                 >
                   {files.data?.map((uri) => (
                     <Select.Option key={uri} value={uri}>
-                      <MiddleEllipsisPath value={uri} tooltipPosition="right" />
+                      <MiddleEllipsisPath text={uri} tooltipPosition="right" />
                     </Select.Option>
                   ))}
                 </Select>

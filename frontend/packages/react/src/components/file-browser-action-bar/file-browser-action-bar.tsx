@@ -35,7 +35,7 @@ function FileBrowserActionBarView({
   onConnectAgent,
   onConnectAgentIntent,
   onImportResources,
-  renderImportResources,
+  importResources: ImportResources,
   labels,
   className,
   ...rest
@@ -80,11 +80,11 @@ function FileBrowserActionBarView({
       </span>
     </ImportResourcesButton>
   );
-  const importEntry = renderImportResources
-    ? renderImportResources(importButton)
-    : onImportResources
-      ? importButton
-      : null;
+  const importEntry = ImportResources ? (
+    <ImportResources trigger={importButton} />
+  ) : ImportResources === undefined && onImportResources ? (
+    importButton
+  ) : null;
   const showImport =
     importEntry !== null &&
     importEntry !== undefined &&

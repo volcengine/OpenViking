@@ -36,8 +36,8 @@ export function builtinRequest(
       kind: 'choice',
       question,
       options: values,
-      allowCustomInput: skill,
-      ...(suggestion === undefined ? {} : { initialValue: suggestion }),
+      customOption: skill || undefined,
+      ...(suggestion === undefined ? {} : { defaultValue: suggestion }),
     };
   }
   if (
@@ -66,7 +66,7 @@ export function builtinRequest(
       kind: 'text',
       question,
       required: cardType !== 'compile_instruction',
-      initialValue:
+      defaultValue:
         cardType === 'compile_instruction'
           ? p.current_value
           : cardType === 'compile_source'
@@ -82,7 +82,7 @@ export function builtinRequest(
     return {
       kind: 'schedule',
       question,
-      initialValue: { mode: 'none' },
+      defaultValue: { mode: 'none' },
       timezone: 'Asia/Shanghai',
     };
   const initial = object(p.initial_value);
@@ -107,7 +107,7 @@ export function builtinRequest(
   const weekday =
     weekdays.indexOf(initial.weekday as (typeof weekdays)[number]) + 1;
   if (initial.frequency === 'weekly' && !weekday) return;
-  const initialValue: VikingBotScheduleValue =
+  const defaultValue: VikingBotScheduleValue =
     initial.frequency === 'disabled'
       ? { mode: 'none' }
       : initial.frequency === 'daily'
@@ -117,5 +117,5 @@ export function builtinRequest(
             time: initial.time as string,
             weekday: weekday as 1 | 2 | 3 | 4 | 5 | 6 | 7,
           };
-  return { kind: 'schedule', question, initialValue, timezone };
+  return { kind: 'schedule', question, defaultValue, timezone };
 }

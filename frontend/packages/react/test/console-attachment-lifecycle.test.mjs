@@ -67,7 +67,7 @@ async function mount(initial = {}) {
     },
     add: () =>
       act(async () => {
-        view.onFilesAdded([file]);
+        view.onAddFiles([file]);
         await tick();
       }),
     finish: (index, id) =>
@@ -102,8 +102,8 @@ for (const [name, first, second] of [
   ],
   [
     'host session',
-    { conversation: { sessions: { currentId: 'a' } } },
-    { conversation: { sessions: { currentId: 'b' } } },
+    { conversation: { sessions: { activeKey: 'a' } } },
+    { conversation: { sessions: { activeKey: 'b' } } },
   ],
   ['scope', { scopeKey: 'a' }, { scopeKey: 'b' }],
 ])
@@ -168,8 +168,8 @@ test('newly created session ID echoed by the host retains its follow-up upload',
     });
   const sessions = {
     items: [],
-    currentId: undefined,
-    onSelect() {},
+    activeKey: undefined,
+    onActiveChange() {},
     onNew() {},
   };
   try {
@@ -183,9 +183,9 @@ test('newly created session ID echoed by the host retains its follow-up upload',
       finishCreation({ id: 'created', title: 'Created' });
       await tick();
     });
-    assert.equal(host.view.sessions.currentId, 'created');
+    assert.equal(host.view.sessions.activeKey, 'created');
     await host.render({
-      conversation: { sessions: { ...sessions, currentId: 'created' } },
+      conversation: { sessions: { ...sessions, activeKey: 'created' } },
     });
     assert.equal(host.requests[0].signal.aborted, false);
     await host.finish(0, 'follow-up-upload');

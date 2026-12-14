@@ -115,7 +115,6 @@ export function CompilePicker({
             ? 'ov-viking-bot__skill-picker'
             : 'ov-viking-bot__target-picker'
       }
-      renderRowTooltip={() => null}
       title={
         question ??
         (mode === 'target'
@@ -128,7 +127,9 @@ export function CompilePicker({
       rows={rows}
       value={value}
       multiple={source}
-      revealUri={skill && !value.length ? COMPILE_EXAMPLE_SKILLS : undefined}
+      defaultRevealUri={
+        skill && !value.length ? COMPILE_EXAMPLE_SKILLS : undefined
+      }
       labels={
         skill
           ? { search: labels.searchSkills, selected: labels.selectedSkill }
@@ -139,7 +140,7 @@ export function CompilePicker({
               }
             : undefined
       }
-      loading={references?.isLoading}
+      loading={references?.loading}
       error={references?.error}
       query={query}
       onQueryChange={(text) => {
@@ -159,18 +160,22 @@ export function CompilePicker({
       onOpenEntry={
         !skill && onOpenUri ? (entry) => onOpenUri(entry.uri) : undefined
       }
-      slots={compilePickerSlots({
-        mode,
-        slots: source || !value.length ? { ...slots, selection: null } : slots,
-        editSkill: uploadClient ? () => setUploading(true) : undefined,
-        addSkillLabel: labels.addSkill,
-        createLabel: directoryLabels.directoryCreate,
-        canCreate,
-        create: () => setCreating(parentUri),
-        disableConfirm:
-          source && filterSelection(initial).length > 0 && !value.length,
-        loading: references?.isLoading,
-      })}
+      slots={{
+        rowTooltip: null,
+        ...compilePickerSlots({
+          mode,
+          slots:
+            source || !value.length ? { ...slots, selection: null } : slots,
+          editSkill: uploadClient ? () => setUploading(true) : undefined,
+          addSkillLabel: labels.addSkill,
+          createLabel: directoryLabels.directoryCreate,
+          canCreate,
+          create: () => setCreating(parentUri),
+          disableConfirm:
+            source && filterSelection(initial).length > 0 && !value.length,
+          loading: references?.loading,
+        }),
+      }}
     />
   );
   if (!skill) return picker;

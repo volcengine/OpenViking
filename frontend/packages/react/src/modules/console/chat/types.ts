@@ -108,7 +108,7 @@ export interface VikingBotSessionService {
   listSessions: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
   createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
   removeSession: (id: string, signal: AbortSignal) => Promise<void>;
-  /** Omit when the service cannot persist a session title. */
+  /** Omit when the service cannot persistenceDisabled a session title. */
   renameSession?: (
     id: string,
     title: string,
@@ -131,7 +131,7 @@ export interface UseVikingBotChatOptions extends VikingBotHookOptions {
   sessionId?: string;
   initialMessages?: readonly VikingBotMessage[];
   /** Defaults to true. Native session persistence does not store reasoning. */
-  persist?: boolean;
+  persistenceDisabled?: boolean;
   service?: VikingBotChatService;
   /** Opt in to session lifecycle commits with a stable, credential-free scope for page-exit recovery. */
   autoMemoryCommit?: { recoveryKey: string };

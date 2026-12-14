@@ -22,7 +22,7 @@ export function useFileBrowserHandle(
   browser: FileBrowserApi,
   ref: ForwardedRef<FileBrowserHandle>,
   rootUri: string,
-  controlledUri: string | undefined,
+  controlledUri: string | null | undefined,
   reportedUri: RefObject<string | undefined>,
   choosePackFile: NonNullable<FileBrowserHandle['choosePackFile']>,
   confirmLeave: NonNullable<FileBrowserHandle['confirmLeave']>,

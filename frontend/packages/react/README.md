@@ -54,8 +54,8 @@ export function Tree() {
     <div style={{ height: 320 }}>
       <FileTree
         rows={rows}
-        selectedId={selectedId}
-        onSelect={(row) => setSelectedId(row.id)}
+        selectedKey={selectedId}
+        onRowSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
@@ -73,7 +73,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 export function Browser({ apiKey }: { apiKey: string }) {
   return (
-    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
       <div style={{ height: 600 }}>
         <FileBrowser />
       </div>
@@ -82,7 +82,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-`baseURL` is the server address without `/api/v1`. The other identity fields, the per-block `requestOptions` override and the rest of the Provider rules are in the [blocks overview](../../docs/docs/en/modules/index.mdx).
+`baseUrl` is the server address without `/api/v1`. The other identity fields, the per-block `requestOptions` override and the rest of the Provider rules are in the [blocks overview](../../docs/docs/en/modules/index.mdx).
 
 ## Entries
 
@@ -114,3 +114,7 @@ Every stylesheet entry works on its own and includes the styles of the component
 ## Embedding a scope list
 
 Use `ScopeSelector` for a standalone switcher. For an existing popup or a panel containing multiple lists, import `ScopeOptionList` from `@openviking/react/components/scope-switcher`. The parent owns layout, styling, initial focus and the selected ID. Search results never replace that ID.
+
+## Selection and slots
+
+Pass `options`, `selectedKey` and `onSelectionChange` to ScopeSelector. The callback receives the ID first and the option second. Use `activeKey/onActiveChange` for navigation and `value/onChange` for inputs. Pass stable component references for contextual slots. The Provider accepts `baseUrl` and request overrides use `requestOptions.baseURL`.

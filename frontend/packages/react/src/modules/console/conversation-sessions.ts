@@ -41,7 +41,7 @@ export function useSessionSelection({
     }),
     [selectSession],
   );
-  const selectedId = host?.currentId;
+  const selectedId = host?.activeKey;
   // Follow the host's URL-selected remote session, including Back/Forward.
   // A key would also tear down the stream when the URL echoes a newly created ID.
   // The controller cancels old requests on selection changes and unmount.
@@ -61,7 +61,7 @@ export function useSessionSelection({
       reset();
     }
   }, [enabled, selection, selectedId, sessionId, reset, resetInput]);
-  const onSelect = host?.onSelect;
+  const onSelect = host?.onActiveChange;
   // Report asynchronously created remote IDs to the host router while streaming,
   // before send() settles. No event handler receives that intermediate ID.
   // This starts no resources; notified suppresses duplicate router callbacks.
@@ -118,18 +118,18 @@ export function conversationSessions({
     ...host,
     scopeKey,
     items: host?.items ?? sessions.sessions,
-    currentId: activeId.current,
-    isLoading: host?.isLoading ?? sessions.isLoading,
+    activeKey: activeId.current,
+    loading: host?.loading ?? sessions.isLoading,
     error: host?.error ?? sessions.error?.message,
     onOpenHistory: () => {
       host?.onOpenHistory?.();
       void sessions.refresh();
     },
-    onSelect: (id) => {
+    onActiveChange: (id) => {
       activeId.current = id;
       resetInput();
       select(id);
-      host?.onSelect(id);
+      host?.onActiveChange(id);
     },
     onNew: () => resetConversation(),
     onRename: host ? host.onRename : sessions.rename,

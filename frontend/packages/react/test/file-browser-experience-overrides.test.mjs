@@ -57,7 +57,7 @@ test('experience metrics and section rendering can be overridden independently',
     },
   };
   const sections = {
-    effect: ({ data }, content) =>
+    effect: ({ context: { data }, children: content }) =>
       data.effect
         ? h('div', null, `Custom recalls: ${data.effect.recallCount}`)
         : content,

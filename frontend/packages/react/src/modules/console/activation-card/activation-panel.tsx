@@ -10,27 +10,27 @@ export type ConsoleActivationErrorPhase =
   'collection-error' | 'load-error' | 'start-error';
 
 export interface ConsoleActivationPanelProps {
-  activation?: ConsoleBotActivation;
-  enabled?: boolean;
   scopeKey?: string;
+  activation?: ConsoleBotActivation;
+  title?: string;
+  description?: string;
+  activationDisabled?: boolean;
   signal?: AbortSignal;
-  actionDisabled?: boolean;
-  onBeforeStart?: () => boolean | void;
-  onReady?: () => void;
-  onError?: (error: unknown, phase: ConsoleActivationErrorPhase) => void;
+  startDisabled?: boolean;
   actions?: ReactNode;
   media?: ReactNode;
   intro?: ReactNode;
-  title?: string;
-  description?: string;
+  onBeforeStart?: () => boolean | void;
+  onReady?: () => void;
+  onError?: (error: unknown, phase: ConsoleActivationErrorPhase) => void;
 }
 
 export function ConsoleActivationPanel({
   activation,
-  enabled = true,
+  activationDisabled = false,
   scopeKey,
   signal,
-  actionDisabled,
+  startDisabled,
   onBeforeStart,
   onReady,
   onError,
@@ -42,7 +42,7 @@ export function ConsoleActivationPanel({
 }: ConsoleActivationPanelProps) {
   const { state, start, retry } = useBotActivation({
     activation,
-    enabled,
+    enabled: !activationDisabled,
     scopeKey,
     signal,
   });
@@ -92,7 +92,7 @@ export function ConsoleActivationPanel({
       <ConsoleActivationStatus
         status={state.status}
         identity={state}
-        active={enabled}
+        active={!activationDisabled}
       />
       {state.status !== 'ready' && state.status !== 'disabled' ? (
         <ConsoleActivationCard
@@ -103,7 +103,7 @@ export function ConsoleActivationPanel({
           description={description}
           actions={actions}
           actionDisabled={
-            actionDisabled &&
+            startDisabled &&
             (state.status === 'not-started' || state.status === 'start-error')
           }
           onAction={() => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 import type {
   ExperienceDashboardProps,
   ExperienceDashboardSection,
@@ -25,14 +25,14 @@ export function createSectionRenderer(
   return (section: ExperienceDashboardSection, content: ReactNode) => {
     const render = sections?.[section];
     return render
-      ? render(
-          {
+      ? createElement(render, {
+          context: {
             ...context,
             state: states[section],
             onOpenUri: navigation[section] ?? context.onOpenUri,
           },
-          content,
-        )
+          children: content,
+        })
       : content;
   };
 }

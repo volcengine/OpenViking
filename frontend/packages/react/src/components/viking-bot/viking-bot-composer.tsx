@@ -42,20 +42,20 @@ export const VikingBotComposerView = forwardRef<
     attachments = [],
     disabled,
     disabledReason,
-    isSending,
+    sending,
     canSendWhileStreaming = false,
-    isSubmitting,
+    submitting,
     variant = 'default',
     accept,
     maxAttachments = 10,
     actions,
     quickInputs,
     onQuickInputSelect,
-    renderQuickInputTooltip,
+    slots,
     references,
-    onValueChange,
-    onFilesAdded,
-    onAttachmentRemove,
+    onChange: onValueChange,
+    onAddFiles,
+    onRemoveAttachment,
     onOpenUri,
     onSend,
     onCancel,
@@ -72,13 +72,12 @@ export const VikingBotComposerView = forwardRef<
   const locked = Boolean(
     disabled ||
     !onValueChange ||
-    isSubmitting ||
-    (isSending && !canSendWhileStreaming),
+    submitting ||
+    (sending && !canSendWhileStreaming),
   );
   const canSubmit =
-    Boolean(
-      value.trim() || attachments.length || references?.selected.length,
-    ) && attachmentsAreReady(attachments);
+    Boolean(value.trim() || attachments.length || references?.value.length) &&
+    attachmentsAreReady(attachments);
   const remaining = Math.max(0, maxAttachments - attachments.length);
 
   const setText = useCallback(
@@ -92,7 +91,7 @@ export const VikingBotComposerView = forwardRef<
 
   useSyncComposerValue(senderRef, value, writing);
 
-  const reportFiles = useComposerFileLimit(locked, onFilesAdded, remaining);
+  const reportFiles = useComposerFileLimit(locked, onAddFiles, remaining);
   useComposerHandle(ref, senderRef, value, setText, reportFiles, remaining);
 
   const submit = () =>
@@ -116,7 +115,7 @@ export const VikingBotComposerView = forwardRef<
         .filter(Boolean)
         .join(' ')}
       {...composerEvents(
-        Boolean(onFilesAdded),
+        Boolean(onAddFiles),
         !locked && remaining > 0,
         reportFiles,
         senderRef,
@@ -128,7 +127,7 @@ export const VikingBotComposerView = forwardRef<
       />
       <QuickInputs
         items={quickInputs}
-        renderQuickInputTooltip={renderQuickInputTooltip}
+        renderQuickInputTooltip={slots?.quickInputTooltip}
         disabled={locked}
         onSelect={(item) => {
           shortcuts.select(item);
@@ -143,9 +142,9 @@ export const VikingBotComposerView = forwardRef<
             ref={senderRef}
             className="ov-viking-bot__sender"
             defaultContent={toRichText(value)}
-            sending={isSending && !canSendWhileStreaming}
+            sending={sending && !canSendWhileStreaming}
             sendDisabled={
-              (!isSending || canSendWhileStreaming) &&
+              (!sending || canSendWhileStreaming) &&
               (locked || !canSubmit || !onSend)
             }
             sendTip={attachmentSendTip(attachments, labels)}
@@ -166,7 +165,7 @@ export const VikingBotComposerView = forwardRef<
                 labels={labels}
                 onOpenUri={onOpenUri}
                 attachments={attachments}
-                onAttachmentRemove={onAttachmentRemove}
+                onRemoveAttachment={onRemoveAttachment}
                 disabled={locked}
                 referenceRemovalDisabled={disabled}
               />
@@ -174,7 +173,7 @@ export const VikingBotComposerView = forwardRef<
             renderSubmit={(props) => (
               <VikingBotSubmitActions
                 props={props}
-                streaming={isSending}
+                streaming={sending}
                 canSteer={canSendWhileStreaming}
                 onCancel={onCancel}
                 labels={labels}
@@ -195,7 +194,7 @@ export const VikingBotComposerView = forwardRef<
                 filesDisabled={Boolean(locked || remaining === 0)}
                 attachmentLimit={remaining === 0 ? maxAttachments : undefined}
                 accept={accept}
-                onFiles={onFilesAdded ? reportFiles : undefined}
+                onFiles={onAddFiles ? reportFiles : undefined}
                 actions={actions}
                 submit={components.sendBtnComponent}
               />

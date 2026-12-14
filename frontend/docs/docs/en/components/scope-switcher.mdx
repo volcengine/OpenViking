@@ -32,7 +32,7 @@ Each level in the example is a host component that returns a `ScopeSelector`. Th
 
 ### Custom panel
 
-`renderPanel` hands you the rendered `search` and `list`, and the example adds a heading, a Create button and footer entries around them.
+`panel` hands you the rendered `search` and `list`, and the example adds a heading, a Create button and footer entries around them.
 
 ```tsx file="../../_demos/scope-switcher-panel.tsx" preview
 
@@ -83,43 +83,46 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 ```tsx
 <ScopeSelector
   options={spaces}
-  value={spaceId}
-  onChange={(space) => setSpaceId(space.id)}
+  selectedKey={spaceId}
+  onSelectionChange={setSpaceId}
 />
 ```
 
-| Property              | Description                                                                                                                                                  | Type                                            | Default                |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------------------- |
-| options               | The level's complete option set, rendered in the order given; it decides whether the selection is still valid, so do not pass only the current search result | `readonly ScopeSwitcherOption[]`                | Required for selection |
-| visibleOptions        | Options actually rendered in the panel; search filtering and appended pages go here and never affect whether the selection is valid                          | `readonly ScopeSwitcherOption[]`                | `options`              |
-| value                 | `id` of the selected option; pass `''` before anything is selected                                                                                           | `string`                                        | Required for selection |
-| total                 | Total number of entries at this level, used to decide whether to show the search box                                                                         | `number`                                        | Count of `options`     |
-| onChange              | Called when an option is chosen; the panel closes first, and your app updates the selection                                                                  | `(option: ScopeSwitcherOption) => void`         | -                      |
-| onVisibleChange       | Called when the panel opens or closes, with the new state                                                                                                    | `(visible: boolean) => void`                    | -                      |
-| onSearchKeywordChange | Called when the search keyword changes; the search box only appears when it is provided                                                                      | `(keyword: string) => void`                     | -                      |
-| onScroll              | Called when the option list scrolls; load the next page from it                                                                                              | `(metrics: ScopeSwitcherScrollMetrics) => void` | -                      |
-| identity              | Accessible name and trailing marker                                                                                                                          | `ScopeSwitcherIdentity`                         | -                      |
-| trigger               | Provide a label for fixed display. The selected option supplies the default text and icon for selection.                                                     | `ScopeSwitcherTrigger`                          | -                      |
-| state                 | Interaction state such as loading, error, disabled, visibility and keyword; selectable levels only                                                           | `ScopeSwitcherState`                            | -                      |
-| slots                 | Replaces the panel, option rows, and the empty and error content; selectable levels only                                                                     | `ScopeSwitcherSlots`                            | -                      |
-| labels                | Overrides interface text                                                                                                                                     | `ScopeSwitcherLabels`                           | -                      |
+| Property          | Description                                                                                                                                                  | Type                                                             | Default                |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------- |
+| options           | The level's complete option set, rendered in the order given; it decides whether the selection is still valid, so do not pass only the current search result | `readonly ScopeSwitcherOption[]`                                 | Required for selection |
+| visibleOptions    | Options actually rendered in the panel; search filtering and appended pages go here and never affect whether the selection is valid                          | `readonly ScopeSwitcherOption[]`                                 | `options`              |
+| selectedKey       | `id` of the selected option; pass `''` before anything is selected                                                                                           | `string`                                                         | Required for selection |
+| total             | Total number of entries at this level, used to decide whether to show the search box                                                                         | `number`                                                         | Count of `options`     |
+| onSelectionChange | Receives the selected ID and the full option, including reselection.                                                                                         | `(key: string, option: ScopeSwitcherOption) => void`             | -                      |
+| open              | Controlled panel visibility                                                                                                                                  | `boolean`                                                        | -                      |
+| query             | Host-controlled search text                                                                                                                                  | `string`                                                         | -                      |
+| renderItem        | Receives the option and the default row                                                                                                                      | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                      |
+| onOpenChange      | Called when the panel opens or closes, with the new state                                                                                                    | `(visible: boolean) => void`                                     | -                      |
+| onQueryChange     | Called when the search keyword changes; the search box only appears when it is provided                                                                      | `(keyword: string) => void`                                      | -                      |
+| onListScroll      | Called when the option list scrolls; load the next page from it                                                                                              | `(metrics: ScopeSwitcherScrollMetrics) => void`                  | -                      |
+| identity          | Accessible name and trailing marker                                                                                                                          | `ScopeSwitcherIdentity`                                          | -                      |
+| trigger           | Provide a label for fixed display. The selected option supplies the default text and icon for selection.                                                     | `ScopeSwitcherTrigger`                                           | -                      |
+| state             | Interaction state such as loading, error, disabled, visibility and keyword; selectable levels only                                                           | `ScopeSwitcherState`                                             | -                      |
+| slots             | Replaces the panel, option rows, and the empty and error content; selectable levels only                                                                     | `ScopeSwitcherSlots`                                             | -                      |
+| labels            | Overrides interface text                                                                                                                                     | `ScopeSwitcherLabels`                                            | -                      |
 
 ### ScopeOptionList
 
 `T` extends `ScopeSwitcherOption`.
 
-| Property        | Description                                              | Type                                       | Default  |
-| --------------- | -------------------------------------------------------- | ------------------------------------------ | -------- |
-| options         | Visible options with distinct IDs                        | `readonly T[]`                             | required |
-| value           | Selected ID, retained across filtering                   | `string`                                   | required |
-| aria-label      | Accessible list name                                     | `string`                                   | -        |
-| busy            | Temporarily block selection                              | `boolean`                                  | false    |
-| keyword         | Highlight matches in labels. The parent filters the list | `string`                                   | -        |
-| className       | List class                                               | `string`                                   | -        |
-| optionClassName | Option class                                             | `string`                                   | -        |
-| onChange        | Receive the selected option                              | `(item: T) => void`                        | -        |
-| onScroll        | Handle list scrolling, for example to fetch another page | `UIEventHandler<HTMLDivElement>`           | -        |
-| renderOption    | Render option content with its highlighted label         | `(item: T, label: ReactNode) => ReactNode` | -        |
+| Property          | Description                                                          | Type                                       | Default  |
+| ----------------- | -------------------------------------------------------------------- | ------------------------------------------ | -------- |
+| options           | Visible options with distinct IDs                                    | `readonly T[]`                             | required |
+| selectedKey       | Selected ID, retained across filtering                               | `string`                                   | required |
+| aria-label        | Accessible list name                                                 | `string`                                   | -        |
+| busy              | Temporarily block selection                                          | `boolean`                                  | false    |
+| query             | Highlight matches in labels. The parent filters the list             | `string`                                   | -        |
+| className         | List class                                                           | `string`                                   | -        |
+| optionClassName   | Option class                                                         | `string`                                   | -        |
+| onSelectionChange | Receives the selected ID and the full option, including reselection. | `(key: string, option: T) => void`         | -        |
+| onScroll          | Handle list scrolling, for example to fetch another page             | `UIEventHandler<HTMLDivElement>`           | -        |
+| renderItem        | Render option content with its highlighted label                     | `(item: T, label: ReactNode) => ReactNode` | -        |
 
 ### ScopeSwitcherIdentity
 
@@ -130,10 +133,10 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 
 ### ScopeSwitcherTrigger
 
-| Property | Description                                                                                                                                                                                     | Type        | Default |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------- |
-| label    | Text of the current value on the trigger; read from the `options` entry matching `value` when omitted, and empty when neither exists. Provide it when the value is not among the loaded options | `string`    | -       |
-| icon     | Icon or avatar on the trigger; the selected option's `icon` when omitted                                                                                                                        | `ReactNode` | -       |
+| Property | Description                                                                                                                                                                                           | Type        | Default |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------- |
+| label    | Text of the current value on the trigger; read from the `options` entry matching `selectedKey` when omitted, and empty when neither exists. Provide it when the value is not among the loaded options | `string`    | -       |
+| icon     | Icon or avatar on the trigger; the selected option's `icon` when omitted                                                                                                                              | `ReactNode` | -       |
 
 ### ScopeSwitcherOption
 
@@ -147,27 +150,24 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 
 ### ScopeSwitcherState
 
-| Property      | Description                                                                                                                                                       | Type      | Default |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------- |
-| loading       | The options are loading for the first time: the panel shows the loading text instead of the list                                                                  | `boolean` | `false` |
-| error         | Loading failed: the panel shows `slots.errorFallback`, or `labels.error` without it                                                                               | `boolean` | `false` |
-| busy          | A change is in progress at this level, such as switching the data space: disables the whole list so no second switch starts                                       | `boolean` | `false` |
-| disabled      | The level cannot be switched for now: the trigger ignores clicks and the panel does not open                                                                      | `boolean` | `false` |
-| visible       | Whether the panel is open; setting it makes the panel controlled, so write changes back in `onVisibleChange`. Omitted, the selector keeps its own state           | `boolean` | -       |
-| searchKeyword | Current search keyword, owned by your app; matches in option labels are highlighted, and a non-empty value shows the search box even with no more than 10 options | `string`  | `''`    |
+| Property | Description                                                                                                                 | Type      | Default |
+| -------- | --------------------------------------------------------------------------------------------------------------------------- | --------- | ------- |
+| loading  | The options are loading for the first time: the panel shows the loading text instead of the list                            | `boolean` | `false` |
+| error    | Loading failed: the panel shows `slots.errorFallback`, or `labels.error` without it                                         | `boolean` | `false` |
+| busy     | A change is in progress at this level, such as switching the data space: disables the whole list so no second switch starts | `boolean` | `false` |
+| disabled | The level cannot be switched for now: the trigger ignores clicks and the panel does not open                                | `boolean` | `false` |
 
 ### ScopeSwitcherSlots
 
-| Property      | Description                                                                                                                                                  | Type                                                             | Default                                             |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | --------------------------------------------------- |
-| renderPanel   | Takes over the panel content: `search` and `list` are the rendered search box and list, and you arrange the heading, actions and footer entries around them  | `(panel: ScopeSwitcherPanelContent) => ReactNode`                | Renders `search` and `list` only                    |
-| renderOption  | Adds to or replaces the default row content, such as a "more" menu at the row end; click, selection and keyboard handling of the row stay with the component | `(content: ReactNode, option: ScopeSwitcherOption) => ReactNode` | Default row content                                 |
-| emptyFallback | Shown instead of the list when there are no options                                                                                                          | `ReactNode`                                                      | `labels.empty`, or `labels.noMatch` while searching |
-| errorFallback | Shown instead of the list when loading failed, for example with a retry action                                                                               | `ReactNode`                                                      | `labels.error`                                      |
+| Property      | Description                                                                    | Type                                         | Default                                             |
+| ------------- | ------------------------------------------------------------------------------ | -------------------------------------------- | --------------------------------------------------- |
+| panel         | Pass a stable panel component to keep focus. It receives search and list.      | `ComponentType<ScopeSelectorPanelSlotProps>` | -                                                   |
+| emptyFallback | Shown instead of the list when there are no options                            | `ReactNode`                                  | `labels.empty`, or `labels.noMatch` while searching |
+| errorFallback | Shown instead of the list when loading failed, for example with a retry action | `ReactNode`                                  | `labels.error`                                      |
 
-### ScopeSwitcherPanelContent
+### ScopeSelectorPanelSlotProps
 
-The argument of `renderPanel`.
+The argument of `panel`.
 
 | Property | Description                                              | Type        | Default |
 | -------- | -------------------------------------------------------- | ----------- | ------- |
@@ -201,15 +201,15 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 - `ScopeSwitcher` only handles layout and language and holds no selection. Your app passes each level's options, selection, search keyword and requests to its `ScopeSelector`.
 - The `/` between levels is drawn by CSS, so render each `ScopeSelector` directly inside `ScopeSwitcher`. A custom level component returns the `ScopeSelector` itself, without an extra wrapper element.
 - Fixed and selectable levels can be mixed; omit any level you do not need.
-- Your app normalizes the selection: `ScopeSelector` renders `value` exactly as given. When it is empty or missing from `options`, no row is marked as selected, and when it matches a disabled option, that row is still shown as selected. The component never changes the value or calls `onChange` for you.
-- After data arrives, check that `value` is still in `options` (a value that a search merely filters out of `visibleOptions` is still valid). If it is not, pick the first selectable option and write the result back to the URL and request parameters. [ScopeCascade](../modules/scope-cascade) already does this.
+- Your app normalizes the selection: `ScopeSelector` renders `selectedKey` exactly as given. When it is empty or missing from `options`, no row is marked as selected, and when it matches a disabled option, that row is still shown as selected. The component never changes the value or calls `onSelectionChange` for you.
+- After data arrives, check that `selectedKey` is still in `options` (a value that a search merely filters out of `visibleOptions` is still valid). If it is not, pick the first selectable option and write the result back to the URL and request parameters. [ScopeCascade](../modules/scope-cascade) already does this.
 - When an upstream selection changes, give the downstream level component a `key` that includes the upstream ids. It remounts and clears its old options, search keyword, error and open state.
-- Each level keeps its own open state by default, and a selection closes the panel. With `state.visible` the panel is controlled, so write the value back in `onVisibleChange`. A selection requests the close before calling `onChange`, so you can keep the panel open until async work finishes.
-- The search box appears only when you provide `onSearchKeywordChange` and either the largest of the `options`, `visibleOptions` and `total` counts exceeds 10 or the keyword is not empty. Your app filters the options, and the component highlights the matches, ignoring case.
+- Each level keeps its own open state by default, and a selection closes the panel. With `open` the panel is controlled, so write the value back in `onOpenChange`. A selection requests the close before calling `onSelectionChange`, so you can keep the panel open until async work finishes.
+- The search box appears only when you provide `onQueryChange` and either the largest of the `options`, `visibleOptions` and `total` counts exceeds 10 or the keyword is not empty. Your app filters the options, and the component highlights the matches, ignoring case.
 - The search threshold of 10 is exported as the constant `SCOPE_SWITCHER_SEARCH_THRESHOLD` and cannot be changed through a prop.
 - Keyboard: ArrowDown or ArrowUp on the trigger opens the panel. On option rows, arrow keys move focus in a loop, Home and End jump to the first and last option, Enter or Space selects, and Escape closes the panel and returns focus to the trigger. Clicking outside or moving focus out of the selector also closes it.
 - When the panel opens, focus goes to the search box, then to the selected option, then to the first selectable option. After a selection focus returns to the trigger, unless it has already moved elsewhere.
-- Disabled options, and every option while `busy`, cannot be selected and are skipped by the arrow keys. Buttons, links and inputs you render with `renderOption` do not select the row.
+- Disabled options, and every option while `busy`, cannot be selected and are skipped by the arrow keys. Buttons, links and inputs you render with `renderItem` do not select the row.
 - The trigger has `aria-haspopup="dialog"` and `aria-expanded`; the panel is a `dialog`, the list is a `listbox`, and each row is an `option` with `aria-selected`.
 - Icons come from your app through `trigger.icon` and `option.icon`; the component ships none. Take `LibraryIcon`, `SpaceIcon` and `UserIcon` from `@openviking/react/icons`; ScopeCascade adds them to options whose adapter returned no `icon`.
 - Each row is at least 32px high, and levels wrap when space is limited. A level's trigger is at most 260px wide, with longer text truncated.
@@ -220,20 +220,20 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 
 The variables are declared on `.ov-scope-switcher`. Override any of them through the `style` of `ScopeSwitcher` or your own CSS; setting them on an ancestor has no effect. Shared colors come from `--ov-ui-color-*`, see [Getting started](../guide/getting-started), and you can override them on any ancestor.
 
-| Variable                                    | Description                                                                             | Default                         |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------- |
-| `--ov-ui-scope-switcher-icon`               | Color of the trigger icon and the expand arrow                                          | `--ov-ui-color-text-2`          |
-| `--ov-ui-scope-switcher-option-icon`        | Color of the leading icon of an option row                                              | `--ov-ui-scope-switcher-icon`   |
-| `--ov-ui-scope-switcher-option-icon-size`   | Size of the well holding an option's leading icon                                       | `24px`                          |
-| `--ov-ui-scope-switcher-option-icon-radius` | Corner radius of that well; set `50%` to render round avatars                           | `12px`                          |
-| `--ov-ui-scope-switcher-row-hover`          | Background of a hovered option row                                                      | `--ov-ui-color-fill-hover`      |
-| `--ov-ui-scope-switcher-tag-background`     | Background of `identity.tag`                                                            | `--ov-ui-color-bg-5`            |
-| `--ov-ui-scope-switcher-tag-text`           | Text color of `identity.tag`                                                            | `--ov-ui-color-text-2`          |
-| `--ov-ui-scope-switcher-panel-width`        | Width of the dropdown panel                                                             | `272px`                         |
-| `--ov-ui-scope-switcher-option-height`      | Minimum height of an option row                                                         | `44px`                          |
-| `--ov-ui-scope-switcher-option-gap`         | Gap between adjacent option rows                                                        | `2px`                           |
-| `--ov-ui-scope-switcher-list-max-height`    | Maximum height of the option list; it scrolls beyond this                               | `288px`                         |
-| `--ov-ui-scope-switcher-panel-max-height`   | Maximum height of the panel, also limited by the viewport; applies to `renderPanel` too | List maximum height plus `54px` |
+| Variable                                    | Description                                                                       | Default                         |
+| ------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------- |
+| `--ov-ui-scope-switcher-icon`               | Color of the trigger icon and the expand arrow                                    | `--ov-ui-color-text-2`          |
+| `--ov-ui-scope-switcher-option-icon`        | Color of the leading icon of an option row                                        | `--ov-ui-scope-switcher-icon`   |
+| `--ov-ui-scope-switcher-option-icon-size`   | Size of the well holding an option's leading icon                                 | `24px`                          |
+| `--ov-ui-scope-switcher-option-icon-radius` | Corner radius of that well; set `50%` to render round avatars                     | `12px`                          |
+| `--ov-ui-scope-switcher-row-hover`          | Background of a hovered option row                                                | `--ov-ui-color-fill-hover`      |
+| `--ov-ui-scope-switcher-tag-background`     | Background of `identity.tag`                                                      | `--ov-ui-color-bg-5`            |
+| `--ov-ui-scope-switcher-tag-text`           | Text color of `identity.tag`                                                      | `--ov-ui-color-text-2`          |
+| `--ov-ui-scope-switcher-panel-width`        | Width of the dropdown panel                                                       | `272px`                         |
+| `--ov-ui-scope-switcher-option-height`      | Minimum height of an option row                                                   | `44px`                          |
+| `--ov-ui-scope-switcher-option-gap`         | Gap between adjacent option rows                                                  | `2px`                           |
+| `--ov-ui-scope-switcher-list-max-height`    | Maximum height of the option list; it scrolls beyond this                         | `288px`                         |
+| `--ov-ui-scope-switcher-panel-max-height`   | Maximum height of the panel, also limited by the viewport; applies to `panel` too | List maximum height plus `54px` |
 
 ## Analytics
 

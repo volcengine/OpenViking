@@ -112,7 +112,7 @@ function SessionThread({
   )
 
   return (
-    <OpenVikingProvider baseURL="" fetch={request}>
+    <OpenVikingProvider baseUrl="" fetch={request}>
       <Console
         className={styles.thread}
         modes={['conversation']}
@@ -133,10 +133,11 @@ function SessionThread({
         conversation={{
           ...(canChat
             ? {
+                slots: { emptyState: <ThreadEmpty canChat={canChat} /> },
                 sessions: {
                   items: [],
-                  currentId: persistedId,
-                  onSelect: (id) => {
+                  activeKey: persistedId,
+                  onActiveChange: (id) => {
                     if (draft && id === sessionId) onPersisted?.()
                   },
                   onNew: () => {},
@@ -144,28 +145,31 @@ function SessionThread({
               }
             : {
                 messages: sharedMessages(hostedHistory.data ?? []),
-                composer: false,
-                messageList:
-                  hostedHistoryId && hostedHistory.isPending ? (
-                    <div
-                      role="status"
-                      className="py-6 text-center text-sm text-muted-foreground"
-                    >
-                      {t('threadList.loading')}
-                    </div>
-                  ) : hostedHistory.error ? (
-                    <div
-                      role="alert"
-                      className="py-6 text-center text-sm text-destructive"
-                    >
-                      {t('chat.historyLoadFailed', {
-                        error: hostedHistory.error.message,
-                      })}
-                    </div>
-                  ) : undefined,
+                slots: {
+                  composer: false,
+                  messageList:
+                    hostedHistoryId && hostedHistory.isPending ? (
+                      <div
+                        role="status"
+                        className="py-6 text-center text-sm text-muted-foreground"
+                      >
+                        {t('threadList.loading')}
+                      </div>
+                    ) : hostedHistory.error ? (
+                      <div
+                        role="alert"
+                        className="py-6 text-center text-sm text-destructive"
+                      >
+                        {t('chat.historyLoadFailed', {
+                          error: hostedHistory.error.message,
+                        })}
+                      </div>
+                    ) : undefined,
+                  emptyState: <ThreadEmpty canChat={canChat} />,
+                },
               }),
           onCopy: (text) => void copyTextToClipboard(text),
-          emptyState: <ThreadEmpty canChat={canChat} />,
+
           labels: {
             thinking: t('chat.generating'),
             reasoning: t('chat.reasoning'),

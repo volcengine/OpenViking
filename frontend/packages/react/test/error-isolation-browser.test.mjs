@@ -50,11 +50,12 @@ test('FileBrowser keeps tree, current selection and request state when a preview
 test('FileBrowser passes its error slot to a failed preview while preserving the tree and requests', async (t) => {
   t.mock.method(console, 'error', () => {});
   const fetch = fixture(target, false);
-  const errorFallback = h(
-    'aside',
-    { className: 'browser-host-error', style: { padding: 17 } },
-    'Host preview failure',
-  );
+  const errorFallback = () =>
+    h(
+      'aside',
+      { className: 'browser-host-error', style: { padding: 17 } },
+      'Host preview failure',
+    );
   const view = (fallback, broken = true) =>
     tree(fetch, target, {
       slots: { errorFallback: fallback },

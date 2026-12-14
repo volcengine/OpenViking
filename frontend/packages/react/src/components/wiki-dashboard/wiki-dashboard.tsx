@@ -17,11 +17,11 @@ function WikiDashboardContent(props: WikiDashboardProps) {
   const {
     kind,
     data,
-    onOpenUri,
+    onOpenFile,
     onOpenDashboard,
     onRepairFile,
     onEditConflict,
-    defineActions,
+    getActions: defineActions,
     labels,
     loading,
     error,
@@ -111,18 +111,18 @@ function WikiDashboardContent(props: WikiDashboardProps) {
                 showConflictType={showConflictType}
                 onEditConflict={onEditConflict}
                 onOpenUri={
-                  onOpenUri
+                  onOpenFile
                     ? () => {
                         track('wiki_dashboard_resource_open_click');
-                        onOpenUri();
+                        onOpenFile();
                       }
                     : undefined
                 }
                 actions={defineActions?.(conflict)}
                 details={
-                  conflict.state === 'unfixed'
-                    ? slots?.conflictDetails?.(conflict)
-                    : undefined
+                  conflict.state === 'unfixed' && slots?.conflictDetails ? (
+                    <slots.conflictDetails conflict={conflict} />
+                  ) : undefined
                 }
               />
             ))}
@@ -132,10 +132,10 @@ function WikiDashboardContent(props: WikiDashboardProps) {
             data={data}
             labels={t}
             onOpen={
-              (onOpenDashboard ?? onOpenUri)
+              onOpenDashboard
                 ? (file) => {
                     track('wiki_dashboard_dashboard_open_click');
-                    (onOpenDashboard ?? onOpenUri)?.(file);
+                    onOpenDashboard?.(file);
                   }
                 : undefined
             }

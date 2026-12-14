@@ -7,7 +7,7 @@ A scope breadcrumb made of independent selectors: `ScopeSwitcher` lays them out,
 - Public entry: `@openviking/react/components/scope-switcher`, styles `@openviking/react/components/scope-switcher/style.css`
 - Docs: [Component docs](../../../../../docs/docs/en/components/scope-switcher.mdx)
 
-Pass `options`, `value` and `onChange` for selection. Pass only `trigger={{ label }}` for a fixed level.
+Pass `options`, `selectedKey` and `onSelectionChange` for selection. Pass only `trigger={{ label }}` for a fixed level.
 
 ## Embedding a scope list
 
@@ -19,7 +19,7 @@ import { ScopeOptionList } from '@openviking/react/components/scope-switcher';
 <ScopeOptionList
   aria-label={label}
   options={options}
-  value={selectedId}
-  onChange={({ id }) => setSelectedId(id)}
+  selectedKey={selectedId}
+  onSelectionChange={setSelectedId}
 />
 ```

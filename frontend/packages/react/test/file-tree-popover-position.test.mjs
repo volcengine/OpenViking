@@ -20,9 +20,11 @@ test('only rows without a popover use native titles', async () => {
         uri: `viking://resources/${type}`,
         name: `${type} name`,
       })),
-      renderRowTooltip: (row) =>
-        row.type === 'directory' ? `Information: ${row.name}` : null,
-      renderRowTrailing: () => createElement('button', null, 'Dashboard'),
+      slots: {
+        rowTooltip: ({ row }) =>
+          row.type === 'directory' ? `Information: ${row.name}` : null,
+        rowTrailing: () => createElement('button', null, 'Dashboard'),
+      },
     }),
   );
   const hover = async (from, to) => {

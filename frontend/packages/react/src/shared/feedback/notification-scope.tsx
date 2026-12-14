@@ -184,9 +184,11 @@ function ScopeOwner({
             container={container}
             notices={stackedNotices}
             onRemove={handleRemoveNotice}
-            moreLabel={text.moreNotices}
-            collapseLabel={text.collapseNotices}
-            closeLabel={text.closeNotification}
+            labels={{
+              more: text.moreNotices,
+              collapse: text.collapseNotices,
+              close: text.closeNotification,
+            }}
           />
         )}
       </NotificationScopeContext.Provider>

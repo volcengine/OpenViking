@@ -31,11 +31,15 @@ test('hiding denied entries is opt-in and keeps traversal-only directories usabl
         : '',
     ),
   );
-  const element = (hideDeniedEntries) =>
+  const element = (filterDeniedEntries) =>
     h(
       OpenVikingProvider,
       { fetch, accountId: 'demo' },
-      h(FileBrowser, { rootUri: ROOT, hideDeniedEntries, dashboardKinds: [] }),
+      h(FileBrowser, {
+        rootUri: ROOT,
+        filterDeniedEntries,
+        dashboardKinds: [],
+      }),
     );
   const view = await mount(element(undefined));
   try {
@@ -82,7 +86,7 @@ test('a page containing only denied entries retains pagination and permission me
   let state;
   function Probe() {
     const client = useOvClient();
-    state = useFsTree({ client, rootUri: ROOT, hideDeniedEntries: true });
+    state = useFsTree({ client, rootUri: ROOT, filterDeniedEntries: true });
     return null;
   }
   const view = await mount(h(HookProvider, { fetch, queryClient }, h(Probe)));

@@ -14,18 +14,14 @@ export function StackedNotification({
   locale,
   notices,
   onRemove,
-  moreLabel,
-  collapseLabel,
-  closeLabel,
+  labels: { more: moreLabel, collapse: collapseLabel, close: closeLabel },
   container,
 }: {
-  locale: Locale;
   notices: NotificationItem[];
-  onRemove: (_id: string) => void;
-  moreLabel: (_count: number) => string;
-  collapseLabel: string;
-  closeLabel: string;
+  locale: Locale;
   container?: HTMLElement | null;
+  labels: { more: (_count: number) => string; collapse: string; close: string };
+  onRemove: (_id: string) => void;
 }) {
   return (
     <Notification

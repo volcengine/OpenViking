@@ -23,7 +23,18 @@ export interface ContextPickerLabels {
   empty?: string;
 }
 
-export interface ContextPickerSlots {
+export interface ContextPickerConfirmSlotProps {
+  button: ReactElement;
+}
+export interface ContextPickerSlots extends Pick<
+  NonNullable<FileTreeProps['slots']>,
+  | 'loadingFallback'
+  | 'errorFallback'
+  | 'emptyFallback'
+  | 'fileIcon'
+  | 'rowTooltip'
+  | 'rowTrailing'
+> {
   /** 左下角操作；省略时多选展示已选数量。Lower-left actions or the default count. */
   footerStart?: ReactNode;
   /** 目录框内固定的底部说明，独立于滚动列表。Fixed content below the scrolling results. */
@@ -33,27 +44,22 @@ export interface ContextPickerSlots {
   /** 自定义已选区，传 null 隐藏。Overrides the selection strip, including in multi-select. Pass null to hide it. */
   selection?: ReactNode;
   /** 包装确认按钮，例如增加说明浮层。Wraps the confirm button. */
-  confirm?: (button: ReactElement) => ReactNode;
+  confirm?: import('react').ComponentType<ContextPickerConfirmSlotProps>;
 }
 
 /** 受控的文件与目录选择弹窗；宿主提供数据并处理请求。Controlled presentation only. */
 export interface ContextPickerProps extends Pick<
   FileTreeProps,
-  | 'rows'
-  | 'isReady'
-  | 'loadingFallback'
-  | 'errorFallback'
-  | 'emptyFallback'
-  | 'rootOrder'
-  | 'renderRowIcon'
-  | 'renderRowTooltip'
-  | 'renderRowTrailing'
+  'rows' | 'treeLoading' | 'rootOrder'
 > {
+  title?: string;
   open: boolean;
   value: readonly ContextPickerEntry[];
+  onChange?: (value: readonly ContextPickerEntry[]) => void;
+  query?: string;
+  onQueryChange?: (query: string) => void;
   /** 多选为独立勾选，不关联父子节点。Independent checking without cascading. */
   multiple?: boolean;
-  query?: string;
   operations?: Pick<FileTreeOperations, 'toggleExpand' | 'loadMore' | 'retry'>;
   /** 请求状态由宿主控制；确认期间阻止重复操作和关闭。Host-owned pending state. */
   loading?: boolean;
@@ -61,19 +67,16 @@ export interface ContextPickerProps extends Pick<
   disabled?: boolean;
   confirmDisabled?: boolean;
   error?: ReactNode;
-  /** 首次打开时自动展开、翻页并定位已选条目。Reveals the opening selection. */
-  autoReveal?: boolean;
+  /** 关闭首次自动定位。Disable automatic reveal of the opening selection. */
+  autoRevealDisabled?: boolean;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
-  revealUri?: string;
-  title?: string;
-  triggerRef?: RefObject<HTMLElement | null>;
+  defaultRevealUri?: string;
   locale?: Locale;
-  className?: string;
-  onChange?: (value: ContextPickerEntry[]) => void;
-  onQueryChange?: (query: string) => void;
+  slots?: ContextPickerSlots;
+  labels?: ContextPickerLabels;
   onConfirm?: (value: readonly ContextPickerEntry[]) => void;
   onCancel?: () => void;
   onOpenEntry?: (entry: ContextPickerEntry) => void;
-  slots?: ContextPickerSlots;
-  labels?: ContextPickerLabels;
+  triggerRef?: RefObject<HTMLElement | null>;
+  className?: string;
 }

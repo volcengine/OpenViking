@@ -114,7 +114,7 @@ function Preview() {
         onUriChange={(next) => {
           if (next) setUri(next);
         }}
-        defaultExpandedUri="viking://user/default/sessions"
+        defaultExpandedPathUri="viking://user/default/sessions"
       />
       <VikingBot
         locale="zh-CN"
@@ -127,20 +127,22 @@ function Preview() {
         }}
         onCopy={(text) => copied.push(text)}
         onOpenUri={openUri}
-        messageList={
-          <div className="ov-viking-bot__list">
-            {chat.messages.map((message) => (
-              <VikingBotMessageRow
-                key={message.id}
-                message={message}
-                labels={labels}
-                locale="zh-CN"
-                onCopy={(text) => copied.push(text)}
-                onOpenUri={openUri}
-              />
-            ))}
-          </div>
-        }
+        slots={{
+          messageList: (
+            <div className="ov-viking-bot__list">
+              {chat.messages.map((message) => (
+                <VikingBotMessageRow
+                  key={message.id}
+                  message={message}
+                  labels={labels}
+                  locale="zh-CN"
+                  onCopy={(text) => copied.push(text)}
+                  onOpenUri={openUri}
+                />
+              ))}
+            </div>
+          ),
+        }}
         style={{ width: 480, height: 660 }}
       />
     </div>

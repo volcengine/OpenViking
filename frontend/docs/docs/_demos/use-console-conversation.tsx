@@ -26,7 +26,7 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
       updatedAt: '2026-11-08T09:16:00Z',
     },
   ]);
-  const [currentId, setCurrentId] = useState<string>();
+  const [activeKey, setCurrentId] = useState<string>();
   const [expanded, setExpanded] = useState(true);
   const reset = (id?: string) => {
     setCurrentId(id);
@@ -45,7 +45,7 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
       ];
   return {
     messages:
-      currentId === 'session_20261109030400_6c4ebf'
+      activeKey === 'session_20261109030400_6c4ebf'
         ? [
             {
               id: 'demo-user',
@@ -89,7 +89,7 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
     draft,
     onDraftChange: setDraft,
     attachments,
-    onFilesAdded: (files) =>
+    onAddFiles: (files) =>
       setAttachments((items) => [
         ...items,
         ...files.map((file, index) => ({
@@ -100,7 +100,7 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
           status: 'pending' as const,
         })),
       ]),
-    onAttachmentRemove: (item) =>
+    onRemoveAttachment: (item) =>
       setAttachments((items) =>
         items.filter((entry) => entry.key !== item.key),
       ),
@@ -128,16 +128,16 @@ export function useConsoleConversation(zh: boolean): Partial<VikingBotProps> {
     ],
     sessions: {
       items: sessions,
-      currentId,
-      currentUri: currentId ? `viking://session/${currentId}` : undefined,
+      activeKey,
+      currentUri: activeKey ? `viking://session/${activeKey}` : undefined,
       // 与内置对话一致：新建只清空当前会话，真正的会话在首次发送时才创建。
       // Like the built-in conversation, starting anew only clears the current
       // session; a real session is created on the first send.
       onNew: () => reset(),
-      onSelect: reset,
+      onActiveChange: reset,
     },
     references: {
-      selected,
+      value: selected,
       onChange: setSelected,
       onExpand: () => setExpanded((value) => !value),
       rows: [

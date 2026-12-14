@@ -7,7 +7,7 @@
 - 正式向客户公布前允许破坏性更新。核对真实场景并迁移调用方，同步清理旧入口、字段、类型、样式与双语文档，无需保留兼容别名。
 
 - `frontend/` 是独立 npm workspace，维护自己的锁文件。Studio、产品文档和 SDK 在各自目录构建，通过公开入口消费共享资产。
-- 作用域选择复用 `components/scope-switcher`。可切换层级传 `options`、`value`、`onChange`，固定展示只传 `trigger`。已有弹层用子路径的 `ScopeOptionList` 共享选项交互，弹层初始焦点及选中值归调用方。
+- 作用域选择复用 `components/scope-switcher`。可切换层级传 `options`、`selectedKey`、`onSelectionChange`，固定展示只传 `trigger`。已有弹层用子路径的 `ScopeOptionList` 共享选项交互，弹层初始焦点及选中值归调用方。
 - 区块以 `modules/` 组织，通过 Hook 调用共享 Client、处理数据与状态，再组合 `components/` 视图。Client 默认遵循 OpenViking 原生 API 契约；Provider 通过 Context 下发通用请求配置，区块可局部覆盖，非标准网关在宿主接入层适配。宿主通过区块接入业务能力，数据与状态 Hook 内置，不提供无头公开接口。区块和组件均可复用框架无关的函数、类型和设计资产；禁止反向依赖 Studio 路由、业务代码和全局状态。
 - 按共同完成的交互流程划分区块，共享状态与跨组件联动在区块内维护，不按单个视图组件拆区块。区块 Hook 或宿主负责数据加载、分页与会话；宿主协调不同区块之间的联动。视图组件通过 props 接收数据和状态，通过事件回调表达操作意图。完整页面由宿主组装；认证、账号作用域、路由、权限执行及产品专属流程由宿主提供。
 - 新增依赖、图标和资源必须能在公开环境安装与使用。内部 SDK、Starling、私有 IconBox、内部 CDN 和内部路径不进入公共库或示例。迁入已有代码时检查其授权及第三方许可证，沿用仓库既定许可证，变更许可证属于独立决策。
@@ -139,3 +139,11 @@
 - 修改包导出、peer dependencies、资源或打包策略时，从真实打包产物验证消费者，包括声明支持的 React 版本，并检查声明、CSS 与 SVG 能在 workspace 外解析；文档开发模式不能代替独立消费验证。
 - 修改部署时，验证合并后主站页面仍存在，并检查 UI 深链及静态资源。线上尚未发布或外部检查尚未结束时，报告实际状态。
 - 交付前检查最终 diff、`git diff --check` 和工作区状态。`frontend/AGENTS.md` 应由 Git 跟踪；构建产物和临时验证文件保持忽略。
+
+## Props 契约检查
+
+Rslint 插件位于 `rslint-plugins/props-contracts.mjs`。公开声明按身份、数据、受控组、配置、插槽、文案、语义事件、无障碍与 DOM、样式排序。以现有功能为据，表单值使用 `value/onChange`，选择使用 `selectedKey/onSelectionChange`，导航使用 `activeKey/onActiveChange`。同组字段相邻。
+- `ov-ui/props-order` 检查分组顺序，`ov-ui/props-controlled` 检查受控字段的词根和相邻关系。
+- `ov-ui/props-boolean` 检查布尔构词，`ov-ui/props-naming` 检查词形、缩写和事件，`ov-ui/props-slots` 检查渲染入口。
+- 新组件按约定在 `types.ts` 声明 Props，新增独立声明文件同时更新 `rslint.config.mjs` 的匹配范围。检查本文件中可解析的继承与联合分支。跨文件类型、布尔默认值、是否属于派生通知和业务必要性由类型用例与评审确认。
+- 接收上下文的区域使用稳定组件并导出对应 SlotProps，列表重复项使用 `renderItem`。树的 `slots.rowTooltip` 是同步内容解析函数，返回 null 表示不创建浮层及触发器。

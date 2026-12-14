@@ -16,10 +16,9 @@ import {
   defaultConcurrency,
   mergeConcurrency,
   schedulerFor,
+  type RequestConcurrency,
 } from './request-scheduler.js';
-import type { RequestConcurrency } from './request-scheduler.js';
 import { createManagedClient } from './managed-client.js';
-import type { ReactNode } from 'react';
 import { LocaleProvider } from '../shared/locale-context.js';
 import { UserRootModeProvider } from '../shared/directory-tree/user-root-context.js';
 import type { Locale } from '../shared/locale.js';
@@ -33,9 +32,8 @@ import { NotificationScopeContext } from '../shared/feedback/notification-contex
 import { mergeProviderConfig, type OvProviderBase } from './options.js';
 import type { OvClient, OvClientOptions, OvRequestOptions } from './types.js';
 
-export type OvRequestErrorHandler = (
-  failure: Omit<RequestFailure, 'id'>,
-) => void;
+type Failure = Omit<RequestFailure, 'id'>;
+export type OvRequestErrorHandler = (failure: Failure) => void;
 
 /** Provider 已解析的配置，供嵌套 Provider 继续继承。 */
 interface OvClientScope {
@@ -55,16 +53,13 @@ const OvClientContext = createContext<OvClientScope | null>(null);
  * The service address, identity and scope, and the cookie policy are all passed
  * as fields.
  */
-export interface OpenVikingProviderProps extends OvClientOptions {
+type ProviderOptions = Omit<OvClientOptions, 'baseURL'>;
+export interface OpenVikingProviderProps extends ProviderOptions {
+  baseUrl?: string;
   /** Optional runtime monitoring receiver. Omitted at the root disables collection. */
   monitoring?: OpenVikingMonitoringOptions | false;
   /** Optional product analytics receiver. Omitted at the root disables collection. */
   analytics?: OpenVikingAnalyticsOptions | false;
-  /**
-   * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
-   * 请求失败统一并入自身通知堆叠；未传时保持默认内置通知行为。
-   */
-  onRequestError?: OvRequestErrorHandler;
   /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
   locale?: Locale;
   queryClient?: QueryClient | QueryClientInput;
@@ -74,7 +69,12 @@ export interface OpenVikingProviderProps extends OvClientOptions {
    * Directory-tree user root mode; inherits or defaults to all at the root.
    */
   userRootMode?: 'all' | 'current';
-  children?: ReactNode;
+  children?: import('react').ReactNode;
+  /**
+   * 外部统一请求错误回调。传入后替代内置 RequestErrorFeedback，使宿主可将 SDK
+   * 请求失败统一并入自身通知堆叠；未传时保持默认内置通知行为。
+   */
+  onRequestError?: OvRequestErrorHandler;
 }
 
 /**
@@ -87,7 +87,7 @@ export interface OpenVikingProviderProps extends OvClientOptions {
  * 嵌套时内层只覆盖自己声明的字段，其余继承外层：外层配好服务地址与凭证后，
  * 内层可以只改 `userId`。显式传空字符串表示清除继承到的值。
  *
- * 不传 `baseURL` 时按浏览器同源请求。挂载本身不发请求，也不读取浏览器里保存
+ * 不传 `baseUrl` 时按浏览器同源请求。挂载本身不发请求，也不读取浏览器里保存
  * 的凭证。
  *
  * Provides request configuration and a default language to a subtree. Modules read it through the
@@ -104,11 +104,11 @@ export interface OpenVikingProviderProps extends OvClientOptions {
  * inner one changes only `userId`. An explicit empty string clears an inherited
  * value.
  *
- * Without `baseURL` it targets the browser's own origin. Mounting it sends no
+ * Without `baseUrl` it targets the browser's own origin. Mounting it sends no
  * request and reads no credential stored in the browser.
  */
 export function OpenVikingProvider({
-  baseURL,
+  baseUrl: baseURL,
   apiKey,
   accountId,
   userId,
@@ -229,7 +229,7 @@ export function useOvClient(
   const stableExternalPublish = useMemo(
     () =>
       hasExternalPublish
-        ? (failure: Omit<RequestFailure, 'id'>) => {
+        ? (failure: Failure) => {
             if (failure.error && typeof failure.error === 'object') {
               ownerRef.current?.errors.reported.add(failure.error);
             }
@@ -260,7 +260,7 @@ export function useExternalRequestErrorHandler() {
 
 /** Internal: whether the nearest OpenVikingProvider delegates request error notifications to the host. */
 export function useHasExternalRequestErrorHandler(): boolean {
-  return Boolean(useContext(OvClientContext)?.onRequestError);
+  return Boolean(useExternalRequestErrorHandler());
 }
 
 /** Internal: modules compose their request lifetime with the inherited signal. */

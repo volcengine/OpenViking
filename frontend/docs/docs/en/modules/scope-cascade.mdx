@@ -1,6 +1,6 @@
 # ScopeCascade
 
-A three-level selector for library, space and user: when a parent changes, its descendants are cleared and reloaded, and `onChange` reports the complete identity once all three levels are selected.
+A three-level selector for library, space and user: when a parent changes, its descendants are cleared and reloaded, and `onSelectionChange` reports the complete identity once all three levels are selected.
 
 ## When to use
 
@@ -27,7 +27,7 @@ Switch the library to see the space and user levels clear and reload. The exampl
 
 ### Selection result
 
-`onChange` returns the complete identity when all three levels are selected and `null` while it is incomplete; the example prints what it receives, and your app loads business data once the value is non-null.
+`onSelectionChange` returns the complete identity when all three levels are selected and `null` while it is incomplete; the example prints what it receives, and your app loads business data once the value is non-null.
 
 ```tsx file="../../_demos/scope-cascade-selection.tsx" preview
 
@@ -45,30 +45,30 @@ When host content fails to render, the block shows the default fallback: an illu
 
 ### ScopeCascade
 
-| Property         | Description                                                                                                                                                                    | Type                                                                                                   | Default                                                                            |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| loadLibraries    | Loads the library list, called on mount; `signal` aborts when the request becomes stale                                                                                        | `(signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>`                                     | Required                                                                           |
-| loadSpaces       | Loads the spaces of a library, called after a library is selected                                                                                                              | `(libraryId: string, signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>`                  | Required                                                                           |
-| loadUsers        | Loads the users of a space, called after a space is selected                                                                                                                   | `(libraryId: string, spaceId: string, signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>` | Required                                                                           |
-| levelNames       | Names of the three levels: library, space, user. Shown on a trigger that has no selection, and used as the trigger's accessible name                                           | `readonly [string, string, string]`                                                                    | `en-US`: `['Library', 'Space', 'User']`; `zh-CN`: `['知识库', '数据空间', '用户']` |
-| onChange         | Called when the selection changes: a `ScopeCascadeSelection` when all three levels are selected, `null` while the identity is incomplete; never repeated for the same identity | `(selection: ScopeCascadeSelection \| null) => void`                                                   | -                                                                                  |
-| retryLabel       | Text of the retry button shown after a load failure                                                                                                                            | `string`                                                                                               | `en-US`: `'Retry'`; `zh-CN`: `'重试'`                                              |
-| slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                     | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }`                                  | -                                                                                  |
-| labels           | Overrides interface text: `loading`, `searchPlaceholder`, `empty`, `noMatch` (no search results) and `error` (load failure)                                                    | `ScopeSwitcherLabels`                                                                                  | -                                                                                  |
-| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                              | `'zh-CN' \| 'en-US'`                                                                                   | Inherited, otherwise follows i18next                                               |
-| className, style | Appearance and layout; other HTML attributes are passed to the root element                                                                                                    | HTML attributes                                                                                        | -                                                                                  |
+| Property          | Description                                                                                                                                                                    | Type                                                                                                   | Default                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| loadLibraries     | Loads the library list, called on mount; `signal` aborts when the request becomes stale                                                                                        | `(signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>`                                     | Required                                                                           |
+| loadSpaces        | Loads the spaces of a library, called after a library is selected                                                                                                              | `(libraryId: string, signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>`                  | Required                                                                           |
+| loadUsers         | Loads the users of a space, called after a space is selected                                                                                                                   | `(libraryId: string, spaceId: string, signal: AbortSignal) => Promise<readonly ScopeSwitcherOption[]>` | Required                                                                           |
+| levelNames        | Names of the three levels: library, space, user. Shown on a trigger that has no selection, and used as the trigger's accessible name                                           | `readonly [string, string, string]`                                                                    | `en-US`: `['Library', 'Space', 'User']`; `zh-CN`: `['知识库', '数据空间', '用户']` |
+| onSelectionChange | Called when the selection changes: a `ScopeCascadeSelection` when all three levels are selected, `null` while the identity is incomplete; never repeated for the same identity | `(selection: ScopeCascadeSelection \| null) => void`                                                   | -                                                                                  |
+| retryLabel        | Text of the retry button shown after a load failure                                                                                                                            | `string`                                                                                               | `en-US`: `'Retry'`; `zh-CN`: `'重试'`                                              |
+| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                     | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }`                                    | -                                                                                  |
+| labels            | Overrides interface text: `loading`, `searchPlaceholder`, `empty`, `noMatch` (no search results) and `error` (load failure)                                                    | `ScopeSwitcherLabels`                                                                                  | -                                                                                  |
+| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                              | `'zh-CN' \| 'en-US'`                                                                                   | Inherited, otherwise follows i18next                                               |
+| className, style  | Appearance and layout; other HTML attributes are passed to the root element                                                                                                    | HTML attributes                                                                                        | -                                                                                  |
 
 ### ScopeSwitcherOption
 
 An option returned by the load functions.
 
-| Property    | Description                                                                                                                                         | Type        | Default  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- | -------- |
-| id          | Unique identifier of the option; a parent's `id` is passed to the next level's loader, and the three `id`s form the identity returned by `onChange` | `string`    | Required |
-| label       | Display text; search filters by it and highlights the matching part                                                                                 | `string`    | Required |
-| icon        | Icon at the start of the option row; the level's default icon is used when omitted                                                                  | `ReactNode` | -        |
-| description | Secondary text below the label                                                                                                                      | `string`    | -        |
-| disabled    | Disables the option: it is dimmed, cannot be clicked and is never selected automatically                                                            | `boolean`   | `false`  |
+| Property    | Description                                                                                                                                                  | Type        | Default  |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------- | -------- |
+| id          | Unique identifier of the option; a parent's `id` is passed to the next level's loader, and the three `id`s form the identity returned by `onSelectionChange` | `string`    | Required |
+| label       | Display text; search filters by it and highlights the matching part                                                                                          | `string`    | Required |
+| icon        | Icon at the start of the option row; the level's default icon is used when omitted                                                                           | `ReactNode` | -        |
+| description | Secondary text below the label                                                                                                                               | `string`    | -        |
+| disabled    | Disables the option: it is dimmed, cannot be clicked and is never selected automatically                                                                     | `boolean`   | `false`  |
 
 ### ScopeCascadeSelection
 
@@ -82,7 +82,7 @@ An option returned by the load functions.
 
 - Keep the load functions referentially stable, for example by defining them outside the component or wrapping them in `useCallback`. A new reference for any of them cancels in-flight requests, clears every selection and reloads from the library level.
 - When the account changes, set `key={accountId}` on the component so the selection state resets with it.
-- After mounting, libraries load first; each level selects its first enabled option and then loads the next level. A level stays disabled until its parent has a selection, and when a level has no options the levels below stay disabled and `onChange` receives `null`.
+- After mounting, libraries load first; each level selects its first enabled option and then loads the next level. A level stays disabled until its parent has a selection, and when a level has no options the levels below stay disabled and `onSelectionChange` receives `null`.
 - When a parent changes, its descendants are cleared before they reload. A late response is discarded even if your load function ignores `signal`.
 - When a level fails to load, only that level shows the error and a retry button, the levels below stay disabled, and retrying reloads just that level.
 - Each level loads its complete list in one call; server-side search and pagination are not supported. With more than 10 options, a search box filters them locally by label.

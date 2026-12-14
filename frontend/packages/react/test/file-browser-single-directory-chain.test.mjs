@@ -35,7 +35,7 @@ function fixture(children, extra = () => undefined) {
 const element = (fetch, accountId = 'A') =>
   h(
     OpenVikingProvider,
-    { fetch, accountId, baseURL: 'https://ov.test' },
+    { fetch, accountId, baseUrl: 'https://ov.test' },
     h(FileBrowser, { rootUri: root, dashboardKinds: [] }),
   );
 

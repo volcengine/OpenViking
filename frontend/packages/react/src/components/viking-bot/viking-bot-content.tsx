@@ -27,38 +27,31 @@ import { withSessionDebugContext } from './message-debug.js';
  */
 export function VikingBotContent(props: VikingBotProps) {
   const {
+    slots,
     messages,
     className,
     streaming,
     draft,
     attachments,
     accept,
-    isSending,
+    sending,
     canSendWhileStreaming,
-    isSubmitting,
-    isAvailable = true,
+    submitting,
+    unavailable = false,
     unavailableMessage,
-    emptyState,
-    header: _header,
     sessions,
     debugContext,
-    headerActions: _headerActions,
     locale: localeProp,
     quickInputs,
     onQuickInputSelect,
-    renderQuickInputTooltip,
     references,
-    footer,
     children,
-    messageList,
-    composer,
     interaction,
-    interactionSlot,
     listKey,
     composerRef,
     onDraftChange,
-    onFilesAdded,
-    onAttachmentRemove,
+    onAddFiles,
+    onRemoveAttachment,
     onSend,
     onCancel,
     onOpenUri,
@@ -67,6 +60,15 @@ export function VikingBotContent(props: VikingBotProps) {
     labels: overrides,
     ...rest
   } = props;
+  const {
+    emptyState,
+    footer,
+    messageList,
+    composer,
+    interaction: interactionSlot,
+    quickInputTooltip: renderQuickInputTooltip,
+  } = slots ?? {};
+  const isAvailable = !unavailable;
   const active = useViewActive();
   const analytics = useBotAnalytics(onSend);
   const locale = useLocale(localeProp);
@@ -135,7 +137,7 @@ export function VikingBotContent(props: VikingBotProps) {
                 renderQuickInputTooltip={renderQuickInputTooltip}
                 onSelect={selectQuickInput}
                 disabled={
-                  isSending ||
+                  sending ||
                   !isAvailable ||
                   (!onDraftChange && !onQuickInputSelect)
                 }
@@ -144,7 +146,7 @@ export function VikingBotContent(props: VikingBotProps) {
               <VikingBotMessageList
                 debugContext={withSessionDebugContext(
                   debugContext,
-                  sessions?.currentId,
+                  sessions?.activeKey,
                 )}
                 locale={locale}
                 messages={messages}
@@ -187,16 +189,16 @@ export function VikingBotContent(props: VikingBotProps) {
                           !isAvailable || !active || Boolean(interaction)
                         }
                         disabledReason={disabledReason}
-                        isSending={isSending}
+                        sending={sending}
                         canSendWhileStreaming={canSendWhileStreaming}
-                        isSubmitting={isSubmitting}
+                        submitting={submitting}
                         references={references}
                         quickInputs={quickInputs}
-                        renderQuickInputTooltip={renderQuickInputTooltip}
+                        slots={{ quickInputTooltip: renderQuickInputTooltip }}
                         onQuickInputSelect={selectQuickInput}
-                        onValueChange={onDraftChange && updateDraft}
-                        onFilesAdded={onFilesAdded}
-                        onAttachmentRemove={onAttachmentRemove}
+                        onChange={onDraftChange && updateDraft}
+                        onAddFiles={onAddFiles}
+                        onRemoveAttachment={onRemoveAttachment}
                         onOpenUri={onOpenUri}
                         onSend={analytics.send}
                         onCancel={onCancel}

@@ -13,7 +13,7 @@ test('asynchronous test materials preserve valid experience selections and date 
       uri: 'same-resource',
       kind: 'file',
       data,
-      onTabChange: (value) => events.push(value),
+      onActiveChange: (value) => events.push(value),
     });
   const view = await mount(render());
   const selectTab = (name) =>

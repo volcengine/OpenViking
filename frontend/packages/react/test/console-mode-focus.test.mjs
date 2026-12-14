@@ -15,7 +15,7 @@ function deferred() {
 const propsFor = (eligible, extra = {}) => ({
   locale: 'en-US',
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: () => eligible.promise,
@@ -129,7 +129,7 @@ for (const source of ['Bot body', 'outside']) {
       defaultMode: 'conversation',
       conversation: {
         messages: [],
-        composer: false,
+        slots: { composer: false },
         children: createElement(
           'button',
           { type: 'button' },

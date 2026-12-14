@@ -74,8 +74,10 @@ export function FilePreviewToolbar({
   const groups = normalizeFilePreviewActions(entries ?? []);
   const pinned = groups.flat().filter((action) => action.pinned);
   const items = groups.map((group) => group.filter((action) => !action.pinned));
-  const switchVisible = actions.canSwitchView && options?.viewSwitch !== false;
-  const editVisible = actions.canEdit && options?.edit !== false;
+  const switchVisible =
+    actions.canSwitchView && !options?.excludedActions?.includes('viewSwitch');
+  const editVisible =
+    actions.canEdit && !options?.excludedActions?.includes('edit');
   const hasItems = items.some((group) => group.length > 0);
   if (
     !switchVisible &&

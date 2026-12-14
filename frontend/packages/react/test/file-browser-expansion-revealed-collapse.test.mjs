@@ -22,7 +22,7 @@ function browser(fetch, rootUri, defaultExpandedUris, persist, client) {
   return (uri) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient: client },
+      { fetch, baseUrl: 'https://ov.test', queryClient: client },
       h(FileBrowser, {
         rootUri,
         uri,

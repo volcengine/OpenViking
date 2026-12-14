@@ -31,12 +31,12 @@ test('provides the selected resource expiry and refreshes it without reusing ano
   const page = (uri) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
         ref: browser,
         uri,
         previewSlots: {
-          renderFooterMeta: (resource) => {
+          footerMeta: (resource) => {
             footerResources.push(resource);
             return h('span', null, resource.kind);
           },
@@ -99,7 +99,7 @@ test('preview footer shows metadata and hides the optional model notice by defau
   const page = (uri, labels) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, { uri, locale: 'zh-CN', labels }),
     );
   const view = await mount(page(null));

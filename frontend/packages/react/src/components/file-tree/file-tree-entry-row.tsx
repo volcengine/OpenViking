@@ -30,7 +30,7 @@ export function FileTreeRowView({
   const [trailingHovered, setTrailingHovered] = useState(false);
   const {
     text,
-    selectedId,
+    selectedKey,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,
@@ -43,7 +43,8 @@ export function FileTreeRowView({
   const isDirectory = row.type === 'directory';
   const canExpand = isDirectory && row.hasChildren !== false;
   const isExpanded = Boolean(row.expanded);
-  const isSelected = ctx.selectedIds?.includes(row.id) ?? selectedId === row.id;
+  const isSelected =
+    ctx.selectedKeys?.includes(row.id) ?? selectedKey === row.id;
   const pinTrailing =
     ctx.rowTrailingPosition === 'viewport-end' ||
     ctx.rowTrailingPosition === 'viewport-end-scroll';

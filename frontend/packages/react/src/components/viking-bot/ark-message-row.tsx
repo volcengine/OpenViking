@@ -59,7 +59,7 @@ export function VikingBotMessageRow({
   onOpenUri,
   onCopy,
   onMessageAction,
-  renderMessage,
+  renderItem,
   showTime,
   debugText,
   debugSource,
@@ -70,16 +70,14 @@ export function VikingBotMessageRow({
   onOpenUri?: (uri: string) => void;
   onCopy?: (text: string) => void;
   onMessageAction?: (messageId: string, actionKey: string) => void;
-  renderMessage?: (message: VikingBotMessage) => React.ReactNode;
+  renderItem?: (message: VikingBotMessage) => React.ReactNode;
   showTime?: boolean;
   debugText?: () => string;
   debugSource?: string;
   locale?: string;
 }) {
-  if (renderMessage) {
-    return (
-      <div className="ov-viking-bot__message">{renderMessage(message)}</div>
-    );
+  if (renderItem) {
+    return <div className="ov-viking-bot__message">{renderItem(message)}</div>;
   }
 
   if (message.role === 'system') {

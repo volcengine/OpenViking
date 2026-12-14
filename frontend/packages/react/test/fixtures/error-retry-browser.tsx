@@ -70,7 +70,7 @@ function Audit() {
         ref={composer}
         slots={slots}
         value={draft}
-        onValueChange={setDraft}
+        onChange={setDraft}
         actions={<Fault />}
       />
     ) : name === 'Interaction' ? (
@@ -88,7 +88,7 @@ function Audit() {
       <VikingBotMessageList
         slots={slots}
         messages={[message, healthy]}
-        renderMessage={(item) =>
+        renderItem={(item) =>
           item.id === 'bad' ? <Fault /> : <span>Healthy sibling message</span>
         }
       />

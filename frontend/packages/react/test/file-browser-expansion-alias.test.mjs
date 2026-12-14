@@ -27,7 +27,7 @@ function fixture(folderUri = folder) {
 const browser = (fetch, props) =>
   h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
+    { fetch, baseUrl: 'https://ov.test' },
     h(FileBrowser, { rootUri: root, dashboardKinds: [], ...props }),
   );
 const row = (view, uri) =>

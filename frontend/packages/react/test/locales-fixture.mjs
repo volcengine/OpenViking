@@ -44,9 +44,10 @@ const cases = [
   [
     ScopeSelector,
     {
-      value: '',
+      selectedKey: '',
       options: [],
-      state: { visible: true, error: true },
+      open: true,
+      state: { error: true },
     },
     '选项加载失败',
     'Unable to load options',
@@ -66,7 +67,7 @@ const cases = [
   [VikingBotMessageList, { messages: [] }, '开始对话', 'Start a conversation'],
   [
     VikingBotSessionActions,
-    { sessions: { items: [], onNew() {}, onSelect() {} } },
+    { sessions: { items: [], onNew() {}, onActiveChange() {} } },
     '新建会话',
     'New session',
   ],

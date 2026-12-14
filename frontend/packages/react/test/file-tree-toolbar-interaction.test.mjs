@@ -121,7 +121,7 @@ test('standalone actions work without operation stubs and an empty folder cannot
       rows: [row, { id: 'more', kind: 'load-more', depth: 0 }],
       onSearch: (...args) => clicks.push('search', args.length),
       onRefresh: (...args) => clicks.push('refresh', args.length),
-      onSelect: (item) => clicks.push(item.id),
+      onRowSelect: (item) => clicks.push(item.id),
       onToggleExpand: () => clicks.push('expand'),
       onLoadMore: (item) => clicks.push(item.id),
     }),

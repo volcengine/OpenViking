@@ -11,8 +11,8 @@ export function useContextReveal(
 ) {
   // A directory to open when nothing is selected yet. Captured once, like the selection.
   const fallback = useRef(
-    props.revealUri && !props.value.length
-      ? normalizeUri(props.revealUri)
+    props.defaultRevealUri && !props.value.length
+      ? normalizeUri(props.defaultRevealUri)
       : undefined,
   ).current;
   const initial = useRef(
@@ -25,13 +25,13 @@ export function useContextReveal(
   // 清理滚动计时器；不发请求、不保存服务端数据；手动导航会停止自动定位。
   useEffect(() => {
     if (
-      props.autoReveal === false ||
+      props.autoRevealDisabled ||
       stopped.current ||
       done.current ||
       !initial.current.length ||
       props.query?.trim() ||
       props.loading ||
-      props.isReady === false ||
+      props.treeLoading ||
       props.disabled ||
       props.confirming
     )

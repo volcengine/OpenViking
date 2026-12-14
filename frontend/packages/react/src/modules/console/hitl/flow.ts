@@ -95,12 +95,12 @@ export function outputDirectories(
   const personal = userId
     ? `viking://user/${userId}/resources`
     : 'viking://~/resources';
-  const suggested = parseCompileUri(card.request.initialValue ?? '');
+  const suggested = parseCompileUri(card.request.defaultValue ?? '');
   const type = group.cards.find(
     ({ cardType }) => cardType === 'compile_output_type',
   );
   const suggestedType =
-    type?.request.kind === 'choice' ? type.request.initialValue : undefined;
+    type?.request.kind === 'choice' ? type.request.defaultValue : undefined;
   const chosenType = type && answers[type.id];
   const chosenSuffix =
     chosenType?.kind === 'choice' ? outputSuffix(chosenType.value) : '';

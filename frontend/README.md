@@ -78,3 +78,7 @@ Do not deploy this site as a second independent GitHub Pages site in this reposi
 ## License
 
 The workspace inherits the repository's AGPL-3.0-only license. See [LICENSE](../LICENSE).
+
+## Public Props checks
+
+The UI workspace lint command enables five Rslint rules under `ov-ui/`. They check field order, boolean names, controlled groups, slots and naming. See [the contributor guide](./AGENTS.md) for scope and the checks that require review. Run the React package tests after building to verify the public contracts.

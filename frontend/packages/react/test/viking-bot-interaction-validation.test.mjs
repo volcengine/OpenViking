@@ -48,7 +48,7 @@ test('invalid schedules and absent targets disable submission; valid schedules c
     h(VikingBotInteraction, {
       request: {
         kind: 'schedule',
-        initialValue: { mode: 'daily', time: '25:00' },
+        defaultValue: { mode: 'daily', time: '25:00' },
       },
     }),
   );
@@ -73,7 +73,7 @@ test('blank targets cannot submit programmatically or advance a sequence', async
     const answers = [];
     const target = {
       kind: 'target',
-      initialUri: '   ',
+      defaultUri: '   ',
       directoryPicker: { rows: [] },
     };
     const view = await mount(

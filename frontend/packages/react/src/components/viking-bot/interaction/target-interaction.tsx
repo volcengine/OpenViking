@@ -45,7 +45,7 @@ export function TargetInteraction({
   const formRef = useRef<HTMLFormElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const busy = useRef(false);
-  const [uri, setUri] = useState(request.initialUri ?? '');
+  const [uri, setUri] = useState(request.defaultUri ?? '');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<{
     code: 'submitFailed';
@@ -128,7 +128,7 @@ export function TargetInteraction({
           onCancel={
             onCancel
               ? () => {
-                  change(request.initialUri ?? '');
+                  change(request.defaultUri ?? '');
                   onCancel();
                 }
               : undefined

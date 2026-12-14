@@ -62,7 +62,7 @@ for (const [foldWhilePending, holdSibling] of [
         OpenVikingProvider,
         {
           fetch,
-          baseURL: 'https://ov.test',
+          baseUrl: 'https://ov.test',
           queryClient: new QueryClient({
             defaultOptions: { queries: { retry: false } },
           }),

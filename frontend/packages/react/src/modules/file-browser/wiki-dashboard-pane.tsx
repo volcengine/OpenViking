@@ -56,7 +56,7 @@ export function WikiDashboardView({
         key={uri}
         kind="file"
         data={query.data?.kind === 'file' ? query.data.data : undefined}
-        onOpenUri={onOpenUri && (() => onOpenUri(uri))}
+        onOpenFile={onOpenUri && (() => onOpenUri(uri))}
         onEditConflict={
           editConflict &&
           ((record) =>
@@ -76,8 +76,7 @@ export function WikiDashboardView({
       key={uri}
       kind="directory"
       data={query.data?.kind === 'directory' ? query.data.data : undefined}
-      onOpenUri={onOpenUri}
-      onOpenDashboard={onOpenDashboard}
+      onOpenDashboard={onOpenDashboard ?? onOpenUri}
       onRepairFile={repairFile}
     />
   );

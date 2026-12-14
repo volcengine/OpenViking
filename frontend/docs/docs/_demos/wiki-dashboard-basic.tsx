@@ -60,7 +60,6 @@ export default function WikiDashboardBasic() {
             conflictFileCount: empty ? 0 : 1,
           },
           onOpenDashboard: setUri,
-          onOpenUri: setUri,
         }
       : {
           kind: 'file',
@@ -70,7 +69,7 @@ export default function WikiDashboardBasic() {
                 ...wikiViewData,
                 path: showOpenFile ? wikiViewData.path : undefined,
               },
-          defineActions: showActions
+          getActions: showActions
             ? (conflict) => [
                 {
                   key: 'inspect',
@@ -85,7 +84,7 @@ export default function WikiDashboardBasic() {
                 },
               ]
             : undefined,
-          onOpenUri: () => setOpenedPath(DEMO_WIKI_FILE),
+          onOpenFile: () => setOpenedPath(DEMO_WIKI_FILE),
         };
   return (
     <div lang={locale}>

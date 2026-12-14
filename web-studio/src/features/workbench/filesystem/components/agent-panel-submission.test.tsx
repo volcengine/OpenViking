@@ -63,7 +63,7 @@ vi.mock('@openviking/react/components/viking-bot', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   VikingBotComposer: ({
     value,
-    onValueChange,
+    onChange,
     onSend,
     disabled,
     labels,
@@ -71,7 +71,7 @@ vi.mock('@openviking/react/components/viking-bot', async (importOriginal) => ({
     <div>
       <input
         value={value}
-        onChange={(event) => onValueChange?.(event.target.value)}
+        onChange={(event) => onChange?.(event.target.value)}
       />
       <button
         disabled={disabled}

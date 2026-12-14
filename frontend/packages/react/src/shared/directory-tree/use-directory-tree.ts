@@ -29,9 +29,9 @@ const DIRECTORY_LOAD = 'file_browser_directory_load';
 export function useDirectoryTree({
   client,
   rootUri,
-  hideDeniedEntries,
+  filterDeniedEntries,
   cacheScopeKey,
-  defaultExpandedUri,
+  defaultExpandedPathUri,
   defaultExpandedUris,
   defaultExpansionSnapshot,
   onExpandedUrisChange,
@@ -80,7 +80,7 @@ export function useDirectoryTree({
   } = useInitializeDirectoryTree({
     session,
     rootUri,
-    initialPath: expansion.savedExpansion ? undefined : defaultExpandedUri,
+    initialPath: expansion.savedExpansion ? undefined : defaultExpandedPathUri,
     expansion,
   });
   const scope = useRequestScope(
@@ -151,7 +151,7 @@ export function useDirectoryTree({
     session,
     rootUri,
     dirs,
-    hideDeniedEntries,
+    filterDeniedEntries,
     expanded,
     collapsed: expansion.collapsed,
     pendingEdits: expansion.pendingEdits,

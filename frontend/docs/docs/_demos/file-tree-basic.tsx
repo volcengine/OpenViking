@@ -105,7 +105,7 @@ export default function FileTreeBasic() {
       <div style={{ height: 420 }}>
         <FileTree
           rows={rows}
-          selectedId={selected}
+          selectedKey={selected}
           refresh={{ loading: externalLoading }}
           onSearch={() => setNotice('searched')}
           onRefresh={() => setNotice('refreshed')}
@@ -134,11 +134,13 @@ export default function FileTreeBasic() {
               return Promise.resolve();
             },
           }}
-          renderRowTrailing={(row) => {
-            const indicator = INDICATORS[row.uri];
-            return indicator ? (
-              <Indicator indicator={indicator} text={t} />
-            ) : null;
+          slots={{
+            rowTrailing: ({ row }) => {
+              const indicator = INDICATORS[row.uri];
+              return indicator ? (
+                <Indicator indicator={indicator} text={t} />
+              ) : null;
+            },
           }}
         />
       </div>

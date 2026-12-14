@@ -86,7 +86,7 @@ function LevelView({
         label: state.selected?.label ?? name,
         icon: state.selected?.icon ?? defaultIcon(index, state.selected),
       }}
-      value={state.selected?.id ?? ''}
+      selectedKey={state.selected?.id ?? ''}
       total={options.length}
       options={options}
       visibleOptions={options.filter((option) =>
@@ -96,10 +96,10 @@ function LevelView({
         disabled: !state.enabled,
         loading: state.loading,
         error: state.error !== null,
-        searchKeyword: keyword,
       }}
-      onSearchKeywordChange={setKeyword}
-      onChange={(option) => {
+      query={keyword}
+      onQueryChange={setKeyword}
+      onSelectionChange={(_, option) => {
         level.select(option);
         setKeyword('');
       }}
@@ -128,7 +128,7 @@ function ScopeCascadeContent({
   loadLibraries,
   loadSpaces,
   loadUsers,
-  onChange,
+  onSelectionChange,
   labels,
   levelNames: names,
   retryLabel,
@@ -138,7 +138,7 @@ function ScopeCascadeContent({
   const levelNames = names ?? resolveScopeCascadeLabels().levelNames;
   const controller = useScopeCascade(
     { loadLibraries, loadSpaces, loadUsers },
-    onChange,
+    onSelectionChange,
   );
   return (
     <ScopeSwitcher {...props} locale={locale}>

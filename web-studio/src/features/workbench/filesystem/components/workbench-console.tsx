@@ -216,7 +216,7 @@ export function WorkbenchConsole({
   const commandOptions = { onOpenLocalResourceImport }
 
   return (
-    <OpenVikingProvider baseURL="" fetch={request}>
+    <OpenVikingProvider baseUrl="" fetch={request}>
       <Console
         className={styles.console}
         modes={conversation ? undefined : ['command']}

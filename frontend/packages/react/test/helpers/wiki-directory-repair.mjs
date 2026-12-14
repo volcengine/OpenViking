@@ -54,7 +54,7 @@ export async function mountDirectory(
       acl: true,
       previewSlots,
       ref: browserRef,
-      defaultExpandedUri: target,
+      defaultExpandedPathUri: target,
       onUriChange: setUri,
     });
   }

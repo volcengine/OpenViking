@@ -73,8 +73,8 @@ export function Tree() {
     <div style={{ height: 320 }}>
       <FileTree
         rows={rows}
-        selectedId={selectedId}
-        onSelect={(row) => setSelectedId(row.id)}
+        selectedKey={selectedId}
+        onRowSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
@@ -100,7 +100,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 export function Browser({ apiKey }: { apiKey: string }) {
   return (
-    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
       <div style={{ height: 600 }}>
         <FileBrowser />
       </div>
@@ -109,7 +109,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-- `baseURL` 是服务地址，不含 `/api/v1`。
+- `baseUrl` 是服务地址，不含 `/api/v1`。
 - FileBrowser 的高度是父容器的 100%，外层要设置高度。
 - FileBrowser 通过内置的 [FilePreview](../components/file-preview) 预览文件内容，无需额外安装 peer 依赖。
 - 登录、账号作用域和路由由宿主负责。
@@ -117,12 +117,12 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ## 自定义错误展示
 
-FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单、两个看板，以及 FileBrowser、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ReactNode | ((reset: () => void) => ReactNode)`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
+FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单、两个看板，以及 FileBrowser、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
 
 ```tsx
 <FileBrowser
   slots={{
-    errorFallback: (reset) => (
+    errorFallback: ({ reset }) => (
       <div className="my-error" role="alert">
         文件区域暂不可用
         <Button onClick={reset}>重新显示</Button>

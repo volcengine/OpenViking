@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 
-test('published VikingBot sessions accept TanStack Query fetchNextPage directly', () => {
+test('published VikingBot sessions support cancellable loaders and a TanStack Query adapter', () => {
   const cli = join(
     dirname(require.resolve('typescript/package.json')),
     'bin',

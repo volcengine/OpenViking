@@ -126,7 +126,7 @@ export function AclAddPrincipal({
           canAdd={selected.length > 0}
           text={text}
           onTypeChange={setType}
-          onLevelChange={(principal, level) =>
+          onActiveLevelChange={(principal, level) =>
             setPending((previous) => {
               const next = { ...previous };
               if (level) {

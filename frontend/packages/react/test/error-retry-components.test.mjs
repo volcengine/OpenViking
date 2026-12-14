@@ -90,24 +90,26 @@ const cases = [
     'VikingBot outer boundary',
     (f, slots) => h(VikingBot, { slots, messages: [], children: h(f.Content) }),
   ],
-  ...['header', 'messageList', 'footer', 'composer', 'interactionSlot'].map(
+  ...['header', 'messageList', 'footer', 'composer', 'interaction'].map(
     (region) => [
       `VikingBot ${region}`,
       (f, slots) =>
         h(VikingBot, {
-          slots,
+          slots: {
+            ...slots,
+            composer: h('input', { 'data-healthy-composer': true }),
+            [region]: h(f.Content),
+          },
           messages: [],
-          composer: h('input', { 'data-healthy-composer': true }),
-          ...(region === 'interactionSlot'
+          ...(region === 'interaction'
             ? {
                 interaction: {
-                  request: { kind: 'custom', render: () => null },
+                  request: { kind: 'custom', slots: { content: () => null } },
                 },
               }
             : {}),
-          [region]: h(f.Content),
         }),
-      region === 'composer' || region === 'interactionSlot'
+      region === 'composer' || region === 'interaction'
         ? '.ov-viking-bot__empty'
         : '[data-healthy-composer]',
     ],
@@ -132,7 +134,7 @@ const cases = [
         slots,
         kind: 'directory',
         data: { files: ['viking://resources/a'] },
-        defineActions: () => [
+        getActions: () => [
           { key: 'action', tooltip: 'Action', icon: h(f.Content) },
         ],
       }),

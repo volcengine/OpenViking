@@ -18,16 +18,16 @@ import { act, click } from './helpers/command-console-dom.mjs';
 import './helpers/console-dom.mjs';
 
 test('explicit null empty state suppresses welcome and custom message lists always replace the body', () => {
-  for (const props of [
+  const messageList = createElement('p', null, 'Host list');
+  for (const slots of [
     { emptyState: null },
     { messageList: null },
-    { emptyState: null, messageList: createElement('p', null, 'Host list') },
+    { emptyState: null, messageList },
   ]) {
-    const html = renderMarkup(
-      createElement(VikingBot, { messages: [], ...props }),
-    );
+    const bot = createElement(VikingBot, { messages: [], slots });
+    const html = renderMarkup(bot);
     assert.doesNotMatch(html, /Welcome to VikingBot/);
-    if (props.messageList) assert.match(html, /Host list/);
+    if (slots.messageList) assert.match(html, /Host list/);
   }
 });
 
@@ -65,7 +65,7 @@ test('fallback session history notifies directly from opening events, not callba
             onOpenHistory: () => {
               calls++;
             },
-            onSelect() {},
+            onActiveChange() {},
             onNew() {},
           },
         }),
@@ -135,7 +135,7 @@ for (const [name, edited, expected, initial = ''] of [
         draft,
         onDraftChange: setDraft,
         quickInputs,
-        composer: createElement('div'),
+        slots: { composer: createElement('div') },
       });
     }
     try {
@@ -184,7 +184,7 @@ test('an abandoned controlled clear does not release the committed shortcut', as
         draft,
         onDraftChange: setDraft,
         quickInputs,
-        composer: createElement(Composer, { value: draft }),
+        slots: { composer: createElement(Composer, { value: draft }) },
       }),
     );
   }

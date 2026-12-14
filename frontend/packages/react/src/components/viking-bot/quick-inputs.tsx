@@ -1,21 +1,20 @@
 import { Fragment, useId, type ReactNode } from 'react';
 import { Tooltip } from '@arco-design/web-react';
 import { useViewActive } from '../../shared/view-activity.js';
-import type {
-  VikingBotInputFeatures,
-  VikingBotQuickInput,
-} from './capabilities.js';
+import type { VikingBotQuickInput } from './capabilities.js';
 
 export function QuickInputs({
   items,
   onSelect,
   disabled,
-  renderQuickInputTooltip,
+  renderQuickInputTooltip: HostTooltip,
 }: {
   items?: readonly VikingBotQuickInput[];
   onSelect: (item: VikingBotQuickInput) => void;
   disabled?: boolean;
-} & Pick<VikingBotInputFeatures, 'renderQuickInputTooltip'>) {
+} & {
+  renderQuickInputTooltip?: import('./types.js').VikingBotComposerSlots['quickInputTooltip'];
+}) {
   const active = useViewActive();
   const descriptionPrefix = useId();
   if (!items?.length) return null;
@@ -29,9 +28,7 @@ export function QuickInputs({
         const trigger = (
           <button
             type="button"
-            aria-describedby={
-              renderQuickInputTooltip ? undefined : descriptionId
-            }
+            aria-describedby={HostTooltip ? undefined : descriptionId}
             disabled={disabled}
             onClick={() => onSelect(item)}
           >
@@ -47,8 +44,8 @@ export function QuickInputs({
         );
         let shortcut: ReactNode = trigger;
         if (description) {
-          shortcut = renderQuickInputTooltip ? (
-            renderQuickInputTooltip(description, trigger)
+          shortcut = HostTooltip ? (
+            <HostTooltip description={description} button={trigger} />
           ) : (
             <>
               <span id={descriptionId} hidden>

@@ -28,7 +28,7 @@ export default function ConsoleTasks() {
         </Button>
       </div>
       <div style={{ height: 640 }}>
-        <OpenVikingProvider baseURL="https://demo.invalid" fetch={demo.fetch}>
+        <OpenVikingProvider baseUrl="https://demo.invalid" fetch={demo.fetch}>
           <Console
             locale={zh ? 'zh-CN' : 'en-US'}
             defaultMode="command"

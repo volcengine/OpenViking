@@ -33,7 +33,7 @@ function browser(fetch, defaults, onExpansionSnapshotChange) {
   return (uri) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient },
+      { fetch, baseUrl: 'https://ov.test', queryClient },
       h(FileBrowser, {
         rootUri: root,
         uri,

@@ -34,10 +34,10 @@ for (const searchPlaceholder of ['选择范围', 'Find a scope']) {
         h(ScopeSelector, {
           labels: { searchPlaceholder },
           options,
-          value: 'two',
+          selectedKey: 'two',
           total: 40,
-          onSearchKeywordChange() {},
-          onChange: (option) => changes.push(option.id),
+          onQueryChange() {},
+          onSelectionChange: (_, option) => changes.push(option.id),
         }),
       );
       try {
@@ -72,10 +72,13 @@ test('embedded lists keep focus local and ignore nested actions, disabled items 
   const render = (busy) =>
     h(ScopeOptionList, {
       options,
-      value: 'one',
+      selectedKey: 'one',
       busy,
-      onChange: (item) => changes.push(item.id),
-      renderOption: (option, label) =>
+      onSelectionChange: (key, item) => {
+        assert.equal(key, item.id);
+        changes.push(key);
+      },
+      renderItem: (option, label) =>
         h('span', null, label, h('button', null, option.id)),
     });
   const view = await mount(h('section', null, render(false), render(true)));
@@ -116,8 +119,8 @@ test('options distinguish a selectable empty list from a fixed label and changes
   const render = (items) =>
     h(ScopeSelector, {
       options: items,
-      value: 'one',
-      onChange: (option) => events.push(option.id),
+      selectedKey: 'one',
+      onSelectionChange: (_, option) => events.push(option.id),
     });
   const view = await mount(render(options));
   try {

@@ -27,7 +27,7 @@ function terminal(tasks, service, key) {
     mode: 'command',
     trackedTasks: tasks,
     taskService: service,
-    conversation: { messages: [], composer: false },
+    conversation: { messages: [], slots: { composer: false } },
   });
 }
 

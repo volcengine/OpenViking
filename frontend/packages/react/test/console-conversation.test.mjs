@@ -60,7 +60,7 @@ for (const failure of ['session', 'stream']) {
         await tick();
       });
       assert.equal(draft, '');
-      assert.equal(view.isSending, false);
+      assert.equal(view.sending, false);
       assert.deepEqual(
         view.messages.map((message) => message.role),
         ['user', 'system'],
@@ -103,14 +103,8 @@ for (const reselected of [false, true]) {
   test(`native Console preserves draft and reference changes across follow-up acceptance (reselected: ${reselected})`, async () => {
     let view;
     let draft = 'question';
-    let advance;
-    let accept;
-    const streamGate = new Promise((resolve) => {
-      advance = resolve;
-    });
-    const ackGate = new Promise((resolve) => {
-      accept = resolve;
-    });
+    const { promise: streamGate, resolve: advance } = Promise.withResolvers();
+    const { promise: ackGate, resolve: accept } = Promise.withResolvers();
     let reject = true;
     let selectReferences;
     const original = { uri: 'viking://resources/original.md', type: 'file' };
@@ -133,7 +127,10 @@ for (const reselected of [false, true]) {
       selectReferences = onChange;
       view = useConversation(
         {
-          chatOptions: { service, referenceSelection: { selected, onChange } },
+          chatOptions: {
+            service,
+            referenceSelection: { value: selected, onChange },
+          },
         },
         (next) => {
           draft = typeof next === 'function' ? next(draft) : next;
@@ -155,7 +152,7 @@ for (const reselected of [false, true]) {
         view.onSend({
           text: 'follow',
           attachments: [],
-          references: view.references.selected,
+          references: view.references.value,
         });
       draft = 'follow';
       await act(async () => {
@@ -163,14 +160,14 @@ for (const reselected of [false, true]) {
         await tick();
       });
       assert.equal(draft, 'follow');
-      assert.deepEqual(view.references.selected, [original]);
+      assert.deepEqual(view.references.value, [original]);
       assert.equal(
         view.messages.filter((item) => item.role === 'user').length,
         1,
       );
       reject = false;
       await act(sendFollowUp);
-      assert.equal(view.isSubmitting, true);
+      assert.equal(view.submitting, true);
       if (reselected) await act(() => selectReferences([added]));
       await act(() => selectReferences([{ ...original }, added]));
       draft = 'new draft';
@@ -178,9 +175,9 @@ for (const reselected of [false, true]) {
         accept({ accepted: true });
         await tick();
       });
-      assert.equal(view.isSubmitting, false);
+      assert.equal(view.submitting, false);
       assert.deepEqual(
-        view.references.selected,
+        view.references.value,
         reselected ? [original, added] : [added],
       );
       assert.equal(draft, 'new draft');
@@ -188,7 +185,7 @@ for (const reselected of [false, true]) {
         advance();
         await tick();
       });
-      assert.equal(view.isSending, false);
+      assert.equal(view.sending, false);
       assert.equal(draft, 'new draft');
       assert.deepEqual(
         view.messages.map((item) => item.role),

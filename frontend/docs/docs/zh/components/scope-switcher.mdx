@@ -32,7 +32,7 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### 自定义面板
 
-`renderPanel` 把组件渲染好的 `search` 和 `list` 交给宿主，示例在其中加上标题、「创建」按钮和底部入口。
+`panel` 把组件渲染好的 `search` 和 `list` 交给宿主，示例在其中加上标题、「创建」按钮和底部入口。
 
 ```tsx file="../../_demos/scope-switcher-panel.tsx" preview
 
@@ -83,43 +83,46 @@ import '@openviking/react/components/scope-switcher/style.css';
 ```tsx
 <ScopeSelector
   options={spaces}
-  value={spaceId}
-  onChange={(space) => setSpaceId(space.id)}
+  selectedKey={spaceId}
+  onSelectionChange={setSpaceId}
 />
 ```
 
-| 参数                  | 说明                                                                                       | 类型                                            | 默认值           |
-| --------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------------- |
-| options               | 该层级的完整选项，按给定顺序渲染；用来判断当前选中值是否仍然有效，因此不要只放当前搜索结果 | `readonly ScopeSwitcherOption[]`                | 可切换时必填     |
-| visibleOptions        | 面板里实际显示的选项；搜索过滤和分页追加走这里，不影响选中值的有效性判断                   | `readonly ScopeSwitcherOption[]`                | `options`        |
-| value                 | 当前选中项的 `id`，未选择时传 `''`                                                         | `string`                                        | 可切换时必填     |
-| total                 | 该层级的总条数，用于判断是否显示搜索框                                                     | `number`                                        | `options` 的条数 |
-| onChange              | 选中某一项时触发；组件先关闭面板，选中值由宿主更新                                         | `(option: ScopeSwitcherOption) => void`         | -                |
-| onVisibleChange       | 面板展开或关闭时触发，参数为变化后的状态                                                   | `(visible: boolean) => void`                    | -                |
-| onSearchKeywordChange | 搜索词变化时触发；提供后才会显示搜索框                                                     | `(keyword: string) => void`                     | -                |
-| onScroll              | 选项列表滚动时触发，宿主据此加载下一页                                                     | `(metrics: ScopeSwitcherScrollMetrics) => void` | -                |
-| identity              | 无障碍名称和尾部标记                                                                       | `ScopeSwitcherIdentity`                         | -                |
-| trigger               | 固定展示时需传 label。可切换时默认从选中项读取文本和图标。                                 | `ScopeSwitcherTrigger`                          | -                |
-| state                 | 加载、错误、禁用、展开和搜索词等交互状态，仅可切换时生效                                   | `ScopeSwitcherState`                            | -                |
-| slots                 | 替换面板、选项行、空态和错误态的内容，仅可切换时生效                                       | `ScopeSwitcherSlots`                            | -                |
-| labels                | 覆盖界面文案                                                                               | `ScopeSwitcherLabels`                           | -                |
+| 参数              | 说明                                                                                       | 类型                                                             | 默认值           |
+| ----------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------- |
+| options           | 该层级的完整选项，按给定顺序渲染；用来判断当前选中值是否仍然有效，因此不要只放当前搜索结果 | `readonly ScopeSwitcherOption[]`                                 | 可切换时必填     |
+| visibleOptions    | 面板里实际显示的选项；搜索过滤和分页追加走这里，不影响选中值的有效性判断                   | `readonly ScopeSwitcherOption[]`                                 | `options`        |
+| selectedKey       | 当前选中项的 `id`，未选择时传 `''`                                                         | `string`                                                         | 可切换时必填     |
+| total             | 该层级的总条数，用于判断是否显示搜索框                                                     | `number`                                                         | `options` 的条数 |
+| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。                                            | `(key: string, option: ScopeSwitcherOption) => void`             | -                |
+| open              | 受控展开状态                                                                               | `boolean`                                                        | -                |
+| query             | 宿主提供的搜索词                                                                           | `string`                                                         | -                |
+| renderItem        | 接收选项及默认行内容                                                                       | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                |
+| onOpenChange      | 面板展开或关闭时触发，参数为变化后的状态                                                   | `(visible: boolean) => void`                                     | -                |
+| onQueryChange     | 搜索词变化时触发；提供后才会显示搜索框                                                     | `(keyword: string) => void`                                      | -                |
+| onListScroll      | 选项列表滚动时触发，宿主据此加载下一页                                                     | `(metrics: ScopeSwitcherScrollMetrics) => void`                  | -                |
+| identity          | 无障碍名称和尾部标记                                                                       | `ScopeSwitcherIdentity`                                          | -                |
+| trigger           | 固定展示时需传 label。可切换时默认从选中项读取文本和图标。                                 | `ScopeSwitcherTrigger`                                           | -                |
+| state             | 加载、错误、禁用、展开和搜索词等交互状态，仅可切换时生效                                   | `ScopeSwitcherState`                                             | -                |
+| slots             | 替换面板、选项行、空态和错误态的内容，仅可切换时生效                                       | `ScopeSwitcherSlots`                                             | -                |
+| labels            | 覆盖界面文案                                                                               | `ScopeSwitcherLabels`                                            | -                |
 
 ### ScopeOptionList
 
 类型参数 `T` 继承 `ScopeSwitcherOption`。
 
-| 参数            | 说明                                   | 类型                                       | 默认值 |
-| --------------- | -------------------------------------- | ------------------------------------------ | ------ |
-| options         | 当前展示的选项，ID 在列表内唯一        | `readonly T[]`                             | 必填   |
-| value           | 宿主持有的选中 ID，过滤时保持不变      | `string`                                   | 必填   |
-| aria-label      | 列表的无障碍名称                       | `string`                                   | -      |
-| busy            | 暂时禁止选择                           | `boolean`                                  | false  |
-| keyword         | 高亮命中的标签片段，过滤由宿主负责     | `string`                                   | -      |
-| className       | 列表样式类                             | `string`                                   | -      |
-| optionClassName | 选项样式类                             | `string`                                   | -      |
-| onChange        | 选择时返回完整选项                     | `(item: T) => void`                        | -      |
-| onScroll        | 列表滚动事件，按需触发分页             | `UIEventHandler<HTMLDivElement>`           | -      |
-| renderOption    | 渲染选项内容，第二个参数为已高亮的标签 | `(item: T, label: ReactNode) => ReactNode` | -      |
+| 参数              | 说明                                            | 类型                                       | 默认值 |
+| ----------------- | ----------------------------------------------- | ------------------------------------------ | ------ |
+| options           | 当前展示的选项，ID 在列表内唯一                 | `readonly T[]`                             | 必填   |
+| selectedKey       | 宿主持有的选中 ID，过滤时保持不变               | `string`                                   | 必填   |
+| aria-label        | 列表的无障碍名称                                | `string`                                   | -      |
+| busy              | 暂时禁止选择                                    | `boolean`                                  | false  |
+| query             | 高亮命中的标签片段，过滤由宿主负责              | `string`                                   | -      |
+| className         | 列表样式类                                      | `string`                                   | -      |
+| optionClassName   | 选项样式类                                      | `string`                                   | -      |
+| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。 | `(key: string, option: T) => void`         | -      |
+| onScroll          | 列表滚动事件，按需触发分页                      | `UIEventHandler<HTMLDivElement>`           | -      |
+| renderItem        | 渲染选项内容，第二个参数为已高亮的标签          | `(item: T, label: ReactNode) => ReactNode` | -      |
 
 ### ScopeSwitcherIdentity
 
@@ -130,10 +133,10 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSwitcherTrigger
 
-| 参数  | 说明                                                                                                                       | 类型        | 默认值 |
-| ----- | -------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
-| label | 触发器上显示的当前值；不传时取 `options` 里 `value` 对应项的 `label`，都没有时为空。当前值不在已加载的选项里时，由宿主提供 | `string`    | -      |
-| icon  | 触发器上的图标或头像；不传时使用选中项的 `icon`                                                                            | `ReactNode` | -      |
+| 参数  | 说明                                                                                                                             | 类型        | 默认值 |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
+| label | 触发器上显示的当前值；不传时取 `options` 里 `selectedKey` 对应项的 `label`，都没有时为空。当前值不在已加载的选项里时，由宿主提供 | `string`    | -      |
+| icon  | 触发器上的图标或头像；不传时使用选中项的 `icon`                                                                                  | `ReactNode` | -      |
 
 ### ScopeSwitcherOption
 
@@ -147,27 +150,24 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSwitcherState
 
-| 参数          | 说明                                                                                       | 类型      | 默认值  |
-| ------------- | ------------------------------------------------------------------------------------------ | --------- | ------- |
-| loading       | 选项正在首次加载：面板显示加载文案，不显示列表                                             | `boolean` | `false` |
-| error         | 选项加载失败：面板显示 `slots.errorFallback`，没有时显示 `labels.error`                    | `boolean` | `false` |
-| busy          | 该层级有变更正在进行，例如正在切换数据空间：禁用整个列表，避免并发选择                     | `boolean` | `false` |
-| disabled      | 该层级暂时不可切换：触发器不响应点击，面板不展开                                           | `boolean` | `false` |
-| visible       | 面板是否展开；提供后为受控模式，需要在 `onVisibleChange` 里写回，不传时由本级自行维护      | `boolean` | -       |
-| searchKeyword | 当前搜索词，由宿主保存；选项文本中命中的片段高亮，非空时即使选项不超过 10 条也会显示搜索框 | `string`  | `''`    |
+| 参数     | 说明                                                                    | 类型      | 默认值  |
+| -------- | ----------------------------------------------------------------------- | --------- | ------- |
+| loading  | 选项正在首次加载：面板显示加载文案，不显示列表                          | `boolean` | `false` |
+| error    | 选项加载失败：面板显示 `slots.errorFallback`，没有时显示 `labels.error` | `boolean` | `false` |
+| busy     | 该层级有变更正在进行，例如正在切换数据空间：禁用整个列表，避免并发选择  | `boolean` | `false` |
+| disabled | 该层级暂时不可切换：触发器不响应点击，面板不展开                        | `boolean` | `false` |
 
 ### ScopeSwitcherSlots
 
-| 参数          | 说明                                                                                         | 类型                                                             | 默认值                                        |
-| ------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------- |
-| renderPanel   | 接管面板内容：`search` 和 `list` 是组件渲染好的搜索框和列表，标题、操作和底部入口由宿主排布  | `(panel: ScopeSwitcherPanelContent) => ReactNode`                | 只渲染 `search` 和 `list`                     |
-| renderOption  | 在默认行内容的基础上追加或替换，例如行尾的「更多」菜单；行的点击、选中和键盘交互仍由组件处理 | `(content: ReactNode, option: ScopeSwitcherOption) => ReactNode` | 默认行内容                                    |
-| emptyFallback | 没有选项时替代列表显示的内容                                                                 | `ReactNode`                                                      | `labels.empty`，有搜索词时为 `labels.noMatch` |
-| errorFallback | 加载失败时替代列表显示的内容，例如带重试入口                                                 | `ReactNode`                                                      | `labels.error`                                |
+| 参数          | 说明                                              | 类型                                         | 默认值                                        |
+| ------------- | ------------------------------------------------- | -------------------------------------------- | --------------------------------------------- |
+| panel         | 面板组件接收 search、list。传稳定组件以保留焦点。 | `ComponentType<ScopeSelectorPanelSlotProps>` | -                                             |
+| emptyFallback | 没有选项时替代列表显示的内容                      | `ReactNode`                                  | `labels.empty`，有搜索词时为 `labels.noMatch` |
+| errorFallback | 加载失败时替代列表显示的内容，例如带重试入口      | `ReactNode`                                  | `labels.error`                                |
 
-### ScopeSwitcherPanelContent
+### ScopeSelectorPanelSlotProps
 
-`renderPanel` 的参数。
+`panel` 的参数。
 
 | 参数   | 说明                                 | 类型        | 默认值 |
 | ------ | ------------------------------------ | ----------- | ------ |
@@ -201,15 +201,15 @@ import '@openviking/react/components/scope-switcher/style.css';
 - `ScopeSwitcher` 只负责布局和语言，不保存选中值。每一级的选项、选中值、搜索词和请求由宿主传给对应的 `ScopeSelector`。
 - 相邻层级之间的分隔符 `/` 由样式绘制，因此 `ScopeSelector` 要直接作为 `ScopeSwitcher` 的子节点；自定义的层级组件直接返回 `ScopeSelector`，不要再包一层 DOM。
 - 固定层级和可切换层级可以混用，不需要的层级直接省略。
-- 选中值由宿主归一化：`ScopeSelector` 严格按 `value` 渲染。`value` 为空或不在 `options` 里时没有任何一行显示为选中，命中禁用项时仍显示为选中；组件不会改写选中值，也不会调用 `onChange`。
-- 数据到达后，宿主检查 `value` 是否仍在 `options` 里（只被搜索过滤出 `visibleOptions` 不算失效），无效则改选第一个可选项，并把结果写回 URL 和请求参数。[ScopeCascade](../modules/scope-cascade) 已内置这一步。
+- 选中值由宿主归一化：`ScopeSelector` 严格按 `selectedKey` 渲染。`selectedKey` 为空或不在 `options` 里时没有任何一行显示为选中，命中禁用项时仍显示为选中；组件不会改写选中值，也不会调用 `onSelectionChange`。
+- 数据到达后，宿主检查 `selectedKey` 是否仍在 `options` 里（只被搜索过滤出 `visibleOptions` 不算失效），无效则改选第一个可选项，并把结果写回 URL 和请求参数。[ScopeCascade](../modules/scope-cascade) 已内置这一步。
 - 上级的选中项变化后，给下级层级的宿主组件设置包含上级 id 的 `key`，下级重新挂载，旧的选项、搜索词、错误和展开状态随之清空。
-- 展开状态默认由各级自己维护，选择后面板关闭。提供 `state.visible` 后改为受控，宿主在 `onVisibleChange` 里写回；选择时组件先请求关闭再调用 `onChange`，宿主可以等异步操作完成后再关闭面板。
-- 搜索框在两个条件同时满足时显示：提供了 `onSearchKeywordChange`，并且 `options`、`visibleOptions`、`total` 中最大的条数超过 10，或搜索词非空。选项的过滤由宿主完成，组件高亮命中的片段，不区分大小写。
+- 展开状态默认由各级自己维护，选择后面板关闭。提供 `open` 后改为受控，宿主在 `onOpenChange` 里写回；选择时组件先请求关闭再调用 `onSelectionChange`，宿主可以等异步操作完成后再关闭面板。
+- 搜索框在两个条件同时满足时显示：提供了 `onQueryChange`，并且 `options`、`visibleOptions`、`total` 中最大的条数超过 10，或搜索词非空。选项的过滤由宿主完成，组件高亮命中的片段，不区分大小写。
 - 搜索框的显示阈值 10 以常量 `SCOPE_SWITCHER_SEARCH_THRESHOLD` 导出，不能通过属性修改。
 - 键盘：在触发器上按 ArrowDown 或 ArrowUp 展开面板；在选项行上，方向键循环移动焦点，Home、End 跳到首尾，Enter 或空格选择，Escape 关闭面板并把焦点还给触发器。点击面板外部或焦点离开选择器时，面板同样关闭。
 - 面板展开后，焦点先落在搜索框，没有搜索框时落在选中项，没有选中项时落在第一个可选项。选择后焦点回到触发器，焦点已移到别处时不抢回。
-- 禁用选项，以及 `busy` 时的全部选项，不能选择，方向键也会跳过它们。`renderOption` 里内嵌的按钮、链接和输入框不会触发行选择。
+- 禁用选项，以及 `busy` 时的全部选项，不能选择，方向键也会跳过它们。`renderItem` 里内嵌的按钮、链接和输入框不会触发行选择。
 - 触发器带有 `aria-haspopup="dialog"` 和 `aria-expanded`，面板是 `dialog`，列表是 `listbox`，选项行是带 `aria-selected` 的 `option`。
 - 图标由宿主通过 `trigger.icon` 和 `option.icon` 传入，组件不内置层级图标。默认图标可以从 `@openviking/react/icons` 取 `LibraryIcon`、`SpaceIcon`、`UserIcon`；ScopeCascade 会给适配函数没有返回 `icon` 的选项自动补上这三个。
 - 每行至少 32px 高，空间不足时各层级换行；单级触发器最宽 260px，超出后文本省略。
@@ -220,20 +220,20 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 变量声明在 `.ov-scope-switcher` 上，通过 `ScopeSwitcher` 的 `style` 或自己的 CSS 覆盖其中任意一条，设置在祖先节点上不会生效。共用的颜色取自 `--ov-ui-color-*`，规则见[快速开始](../guide/getting-started)，在祖先节点上设置即可覆盖。
 
-| 变量                                        | 说明                                                               | 默认值                        |
-| ------------------------------------------- | ------------------------------------------------------------------ | ----------------------------- |
-| `--ov-ui-scope-switcher-icon`               | 触发器图标和展开箭头的颜色                                         | `--ov-ui-color-text-2`        |
-| `--ov-ui-scope-switcher-option-icon`        | 选项行首图标的颜色                                                 | `--ov-ui-scope-switcher-icon` |
-| `--ov-ui-scope-switcher-option-icon-size`   | 选项行首图标底槽的尺寸                                             | `24px`                        |
-| `--ov-ui-scope-switcher-option-icon-radius` | 选项行首图标底槽的圆角，渲染圆形头像时设为 `50%`                   | `12px`                        |
-| `--ov-ui-scope-switcher-row-hover`          | 选项行悬停时的底色                                                 | `--ov-ui-color-fill-hover`    |
-| `--ov-ui-scope-switcher-tag-background`     | `identity.tag` 的底色                                              | `--ov-ui-color-bg-5`          |
-| `--ov-ui-scope-switcher-tag-text`           | `identity.tag` 的文字色                                            | `--ov-ui-color-text-2`        |
-| `--ov-ui-scope-switcher-panel-width`        | 下拉面板的宽度                                                     | `272px`                       |
-| `--ov-ui-scope-switcher-option-height`      | 选项行的最小高度                                                   | `44px`                        |
-| `--ov-ui-scope-switcher-option-gap`         | 相邻选项行的间距                                                   | `2px`                         |
-| `--ov-ui-scope-switcher-list-max-height`    | 选项列表的最大高度，超出后在列表内滚动                             | `288px`                       |
-| `--ov-ui-scope-switcher-panel-max-height`   | 面板的最大高度，另受视口高度限制；`renderPanel` 接管内容时同样适用 | 列表最大高度加 `54px`         |
+| 变量                                        | 说明                                                         | 默认值                        |
+| ------------------------------------------- | ------------------------------------------------------------ | ----------------------------- |
+| `--ov-ui-scope-switcher-icon`               | 触发器图标和展开箭头的颜色                                   | `--ov-ui-color-text-2`        |
+| `--ov-ui-scope-switcher-option-icon`        | 选项行首图标的颜色                                           | `--ov-ui-scope-switcher-icon` |
+| `--ov-ui-scope-switcher-option-icon-size`   | 选项行首图标底槽的尺寸                                       | `24px`                        |
+| `--ov-ui-scope-switcher-option-icon-radius` | 选项行首图标底槽的圆角，渲染圆形头像时设为 `50%`             | `12px`                        |
+| `--ov-ui-scope-switcher-row-hover`          | 选项行悬停时的底色                                           | `--ov-ui-color-fill-hover`    |
+| `--ov-ui-scope-switcher-tag-background`     | `identity.tag` 的底色                                        | `--ov-ui-color-bg-5`          |
+| `--ov-ui-scope-switcher-tag-text`           | `identity.tag` 的文字色                                      | `--ov-ui-color-text-2`        |
+| `--ov-ui-scope-switcher-panel-width`        | 下拉面板的宽度                                               | `272px`                       |
+| `--ov-ui-scope-switcher-option-height`      | 选项行的最小高度                                             | `44px`                        |
+| `--ov-ui-scope-switcher-option-gap`         | 相邻选项行的间距                                             | `2px`                         |
+| `--ov-ui-scope-switcher-list-max-height`    | 选项列表的最大高度，超出后在列表内滚动                       | `288px`                       |
+| `--ov-ui-scope-switcher-panel-max-height`   | 面板的最大高度，另受视口高度限制；`panel` 接管内容时同样适用 | 列表最大高度加 `54px`         |
 
 ## 埋点
 

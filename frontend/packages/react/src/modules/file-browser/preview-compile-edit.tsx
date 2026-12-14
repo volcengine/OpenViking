@@ -50,7 +50,7 @@ export function PreviewCompileEdit({
   });
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
-  const [selection, setSelection] = useState<ContextPickerEntry[]>(
+  const [selection, setSelection] = useState<readonly ContextPickerEntry[]>(
     (field === 'from' ? initial.from : [initial.skill]).map((uri) => ({
       uri,
       name: displayNameFromUri(uri),
@@ -101,6 +101,7 @@ export function PreviewCompileEdit({
       locale={props.locale}
     />
   );
+  const loadingFallback = <PreviewLoading label={props.loadingText} />;
   return (
     <>
       {' '}
@@ -179,7 +180,7 @@ export function PreviewCompileEdit({
       ) : (
         <PreviewCompilePicker
           open
-          loadingFallback={<PreviewLoading label={props.loadingText} />}
+          slots={{ loadingFallback }}
           title={title}
           locale={props.locale}
           value={selection}
@@ -189,13 +190,13 @@ export function PreviewCompileEdit({
           error={error}
           confirming={mutation.pending}
           onChange={(items) => {
-            setSelection(items);
+            setSelection([...items]);
             mutation.reset();
           }}
           onCancel={onCancel}
           onConfirm={(items) => save([...items])}
         />
-      )}{' '}
+      )}
     </>
   );
 }

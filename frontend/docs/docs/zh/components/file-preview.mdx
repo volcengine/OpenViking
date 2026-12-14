@@ -87,18 +87,18 @@ import '@openviking/react/components/file-preview/style.css';
 
 ### FilePreview
 
-| 参数              | 说明                                                                              | 类型                                                                  | 默认值                     |
-| ----------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------- | -------------------------- |
-| tabs              | 页签列表，至少一个，用 `kind` 区分文件、目录和内容页签                            | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                      | 必填                       |
-| activeKey         | 受控的当前页签，找不到对应页签时显示第一个                                        | `string`                                                              | -                          |
-| defaultActiveKey  | 非受控时的初始页签                                                                | `string`                                                              | 第一个页签                 |
-| toolbar           | 统一设置所有页签的内置入口，顶层设为 `false` 的入口，页签无法重新打开             | `FilePreviewToolbarOptions`                                           | -                          |
-| onActiveKeyChange | 切换页签时触发，参数为新页签的 `key`，受控时由宿主更新 `activeKey`                | `(key: string) => void`                                               | -                          |
-| slots             | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                          |
-| labels            | 覆盖界面文案，页签的 `labels` 优先                                                | `FilePreviewLabels`                                                   | -                          |
-| locale            | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                           | `'zh-CN' \| 'en-US'`                                                  | 继承上级，缺省跟随 i18next |
-| ref               | 取得命令式句柄，切换页签或访问 FileViewer                                         | `Ref<FilePreviewHandle>`                                              | -                          |
-| className、style  | 外观与布局，其余 HTML 属性透传到根元素                                            | HTML 属性                                                             | -                          |
+| 参数             | 说明                                                                              | 类型                                                                | 默认值                     |
+| ---------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- |
+| tabs             | 页签列表，至少一个，用 `kind` 区分文件、目录和内容页签                            | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | 必填                       |
+| activeKey        | 受控的当前页签，找不到对应页签时显示第一个                                        | `string`                                                            | -                          |
+| defaultActiveKey | 非受控时的初始页签                                                                | `string`                                                            | 第一个页签                 |
+| toolbar          | 通过 excludedActions 排除操作，页签与组件取并集。                                 | `FilePreviewToolbarOptions`                                         | -                          |
+| onActiveChange   | 切换页签时触发，参数为新页签的 `key`，受控时由宿主更新 `activeKey`                | `(key: string) => void`                                             | -                          |
+| slots            | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
+| labels           | 覆盖界面文案，页签的 `labels` 优先                                                | `FilePreviewLabels`                                                 | -                          |
+| locale           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                           | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
+| ref              | 取得命令式句柄，切换页签或访问 FileViewer                                         | `Ref<FilePreviewHandle>`                                            | -                          |
+| className、style | 外观与布局，其余 HTML 属性透传到根元素                                            | HTML 属性                                                           | -                          |
 
 ### FilePreviewTabBase
 
@@ -111,7 +111,7 @@ import '@openviking/react/components/file-preview/style.css';
 | badge        | 标题旁的正数角标，超过 99 显示 `99+`；`label` 提供悬浮提示和无障碍说明                        | `{ count: number; label: string }` | -                                              |
 | icon         | 页签图标，省略时不占图标位，按文件名取图标可用 `@openviking/react/icons` 的 `getFileTypeIcon` | `ReactNode`                        | -                                              |
 | disabled     | 禁用该页签，禁用后不能选中                                                                    | `boolean`                          | `false`                                        |
-| toolbar      | 隐藏该页签的内置入口，不能重新打开顶层已关闭的入口                                            | `FilePreviewToolbarOptions`        | -                                              |
+| toolbar      | 通过 excludedActions 排除操作，页签与组件取并集。                                             | `FilePreviewToolbarOptions`        | -                                              |
 | onOpenParent | 文件页签的 `operations.openParent` 完成后触发，参数为被点击层级的完整 URI，目录页签不触发     | `(uri: string) => void`            | -                                              |
 | onCopyPath   | 路径复制成功后触发，参数与写入剪贴板的格式化路径一致                                          | `(path: string) => void`           | -                                              |
 | labels       | 覆盖该页签的文案，优先于顶层 `labels`                                                         | `Partial<FilePreviewLabels>`       | -                                              |
@@ -120,23 +120,23 @@ import '@openviking/react/components/file-preview/style.css';
 
 按格式渲染 `source` 的页签，包含 `FilePreviewTabBase` 的全部字段。
 
-| 参数           | 说明                                                                                 | 类型                                                          | 默认值  |
-| -------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------- |
-| kind           | 页签类型，固定为 `'file'`                                                            | `'file'`                                                      | 必填    |
-| source         | 要预览的内容与文件信息，有可用的 `levels` 时渲染当前层级的 `source`                  | `FilePreviewSource`                                           | 必填    |
-| emptyLabel     | 覆盖正文为空时的默认提示。                                                           | `string`                                                      | -       |
-| loading        | 正文还在读取：正文区显示加载态，页签行和路径行照常显示，此时 `source` 可以没有内容   | `boolean`                                                     | `false` |
-| operations     | 异步执行能力，省略的方法对应的入口不可用                                             | `FilePreviewOperations`                                       | -       |
-| resources      | 伴随资源，按 `key` 匹配 Markdown 里的图片地址，可以是相对路径或 `viking://` URI      | `readonly FileViewerResource[]`                               | -       |
-| levels         | 分级内容，每级有自己的 `source`、`resources` 和 `editing`                            | `readonly FilePreviewLevel[]`                                 | -       |
-| activeLevelKey | 受控的当前层级，省略时使用第一个未禁用的层级                                         | `string`                                                      | -       |
-| videoDetails   | 视频转录文稿与抽帧图片                                                               | `FilePreviewFileTab['videoDetails']`                          | -       |
-| resolveImage   | 解析 Markdown 里的图片地址并返回可访问的 URL，请求、取消和 Blob URL 的回收由宿主负责 | `(src: string, source: FilePreviewSource) => Promise<string>` | -       |
-| editing        | 编辑能力，省略时只读，是否可编辑只取决于它；启用 `levels` 后只取当前层级的 `editing` | `FilePreviewEditing`                                          | -       |
-| actions        | 标题行里的宿主操作，数组或接收上下文的函数，规则见「注意」                           | `FilePreviewActionSource`                                     | -       |
-| onLevelChange  | 切换层级时触发，参数为新层级的 `key`，受控时由宿主更新 `activeLevelKey`              | `(key: string) => void`                                       | -       |
-| onOpenUri      | Markdown 里的链接通过 `operations.openUri` 打开后触发，参数为被点击的链接地址        | `(uri: string) => void`                                       | -       |
-| slots          | 标题行、页脚与状态插槽                                                               | `FilePreviewFileTabSlots`                                     | -       |
+| 参数                | 说明                                                                                 | 类型                                                          | 默认值  |
+| ------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------- | ------- |
+| kind                | 页签类型，固定为 `'file'`                                                            | `'file'`                                                      | 必填    |
+| source              | 要预览的内容与文件信息，有可用的 `levels` 时渲染当前层级的 `source`                  | `FilePreviewSource`                                           | 必填    |
+| emptyLabel          | 覆盖正文为空时的默认提示。                                                           | `string`                                                      | -       |
+| loading             | 正文还在读取：正文区显示加载态，页签行和路径行照常显示，此时 `source` 可以没有内容   | `boolean`                                                     | `false` |
+| operations          | 异步执行能力，省略的方法对应的入口不可用                                             | `FilePreviewOperations`                                       | -       |
+| resources           | 伴随资源，按 `key` 匹配 Markdown 里的图片地址，可以是相对路径或 `viking://` URI      | `readonly FileViewerResource[]`                               | -       |
+| levels              | 分级内容，每级有自己的 `source`、`resources` 和 `editing`                            | `readonly FilePreviewLevel[]`                                 | -       |
+| activeLevelKey      | 受控的当前层级，省略时使用第一个未禁用的层级                                         | `string`                                                      | -       |
+| videoDetails        | 视频转录文稿与抽帧图片                                                               | `FilePreviewFileTab['videoDetails']`                          | -       |
+| resolveImage        | 解析 Markdown 里的图片地址并返回可访问的 URL，请求、取消和 Blob URL 的回收由宿主负责 | `(src: string, source: FilePreviewSource) => Promise<string>` | -       |
+| editing             | 编辑能力，省略时只读，是否可编辑只取决于它；启用 `levels` 后只取当前层级的 `editing` | `FilePreviewEditing`                                          | -       |
+| actions             | 标题行里的宿主操作，数组或接收上下文的函数，规则见「注意」                           | `FilePreviewActionSource`                                     | -       |
+| onActiveLevelChange | 切换层级时触发，参数为新层级的 `key`，受控时由宿主更新 `activeLevelKey`              | `(key: string) => void`                                       | -       |
+| onOpenUri           | Markdown 里的链接通过 `operations.openUri` 打开后触发，参数为被点击的链接地址        | `(uri: string) => void`                                       | -       |
+| slots               | 标题行、页脚与状态插槽                                                               | `FilePreviewFileTabSlots`                                     | -       |
 
 #### videoDetails
 
@@ -174,19 +174,19 @@ import '@openviking/react/components/file-preview/style.css';
 
 目录的多级摘要，例如 L0 摘要与 L1 概览，包含 `FilePreviewTabBase` 的全部字段。摘要只读，没有 `editing`。
 
-| 参数                | 说明                                                           | 类型                                                                   | 默认值  |
-| ------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- | ------- |
-| kind                | 页签类型，固定为 `'directory'`                                 | `'directory'`                                                          | 必填    |
-| levels              | 摘要层级，至少一级，多于一级时在标题行下显示切换页签           | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | 必填    |
-| loading             | 摘要还在读取：正文区显示内置加载态，层级切换等数据到达后再显示 | `boolean`                                                              | `false` |
-| activeLevelKey      | 受控的当前层级                                                 | `string`                                                               | -       |
-| defaultLevelKey     | 非受控时的初始层级                                             | `string`                                                               | 第一级  |
-| resources           | 各层级共用的伴随资源，层级自己的 `resources` 优先              | `readonly FileViewerResource[]`                                        | -       |
-| resolveImage        | 解析当前层级 Markdown 里的图片地址，规则同文件页签             | `(src: string, source: FilePreviewSource) => Promise<string>`          | -       |
-| operations          | 异步执行能力，目录页签支持 `openParent` 和 `openUri`           | `FilePreviewOperations`                                                | -       |
-| actions             | 标题行里的宿主操作，上下文里的 `source` 和 `path` 指向当前层级 | `FilePreviewActionSource`                                              | -       |
-| onActiveLevelChange | 层级变化时触发，参数为新层级的 `key`                           | `(key: string) => void`                                                | -       |
-| slots               | 标题行、页脚与状态插槽，与文件页签相同                         | `FilePreviewFileTabSlots`                                              | -       |
+| 参数                  | 说明                                                           | 类型                                                                   | 默认值  |
+| --------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------------- | ------- |
+| kind                  | 页签类型，固定为 `'directory'`                                 | `'directory'`                                                          | 必填    |
+| levels                | 摘要层级，至少一级，多于一级时在标题行下显示切换页签           | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | 必填    |
+| loading               | 摘要还在读取：正文区显示内置加载态，层级切换等数据到达后再显示 | `boolean`                                                              | `false` |
+| activeLevelKey        | 受控的当前层级                                                 | `string`                                                               | -       |
+| defaultActiveLevelKey | 非受控时的初始层级                                             | `string`                                                               | 第一级  |
+| resources             | 各层级共用的伴随资源，层级自己的 `resources` 优先              | `readonly FileViewerResource[]`                                        | -       |
+| resolveImage          | 解析当前层级 Markdown 里的图片地址，规则同文件页签             | `(src: string, source: FilePreviewSource) => Promise<string>`          | -       |
+| operations            | 异步执行能力，目录页签支持 `openParent` 和 `openUri`           | `FilePreviewOperations`                                                | -       |
+| actions               | 标题行里的宿主操作，上下文里的 `source` 和 `path` 指向当前层级 | `FilePreviewActionSource`                                              | -       |
+| onActiveLevelChange   | 层级变化时触发，参数为新层级的 `key`                           | `(key: string) => void`                                                | -       |
+| slots                 | 标题行、页脚与状态插槽，与文件页签相同                         | `FilePreviewFileTabSlots`                                              | -       |
 
 ### FilePreviewContentTab
 
@@ -273,36 +273,34 @@ import '@openviking/react/components/file-preview/style.css';
 
 ### FilePreviewToolbarOptions
 
-为 `false` 的入口始终隐藏，即使页签提供了对应能力；页签的 `toolbar` 只能进一步隐藏顶层允许显示的入口。
+组件和页签排除的操作取并集。
 
-| 参数       | 说明                                                   | 类型      | 默认值 |
-| ---------- | ------------------------------------------------------ | --------- | ------ |
-| copyPath   | 路径旁的复制按钮，有路径时显示                         | `boolean` | `true` |
-| viewSwitch | 预览与源码切换，在非编辑态且格式同时支持两种视图时显示 | `boolean` | `true` |
-| edit       | 编辑按钮，当前文件或层级提供了 `editing` 时显示        | `boolean` | `true` |
+| 参数            | 说明                       | 类型                                                | 默认值 |
+| --------------- | -------------------------- | --------------------------------------------------- | ------ |
+| excludedActions | 隐藏下列操作，不改变权限。 | `readonly ('copyPath' \| 'viewSwitch' \| 'edit')[]` | []     |
 
 ### FilePreviewHeaderSlots
 
 标题行与页脚的插槽。
 
-| 参数         | 说明                                                                                 | 类型                                                        | 默认值 |
-| ------------ | ------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ------ |
-| actions      | 替换默认工具栏，包含编辑时的保存与取消，传 `null` 隐藏整个操作区，函数形式接收上下文 | `ReactNode \| ((actions: FilePreviewActions) => ReactNode)` | -      |
-| extraActions | 追加到默认工具栏末尾的节点，编辑时隐藏，设置了 `actions` 时不渲染                    | `ReactNode`                                                 | -      |
-| titleExtra   | 路径旁的附加内容，例如权限标记、状态徽标或版本号，组件不解释它                       | `ReactNode`                                                 | -      |
-| footer       | 正文下方的补充信息，例如更新时间和内容来源说明，位于滚动区之外，多个子节点左右对齐   | `ReactNode`                                                 | -      |
+| 参数         | 说明                                                                               | 类型                                                 | 默认值 |
+| ------------ | ---------------------------------------------------------------------------------- | ---------------------------------------------------- | ------ |
+| actions      | 替换默认操作组件，null 隐藏。                                                      | `ComponentType<FilePreviewActionsSlotProps> \| null` | -      |
+| extraActions | 追加到默认工具栏末尾的节点，编辑时隐藏，设置了 `actions` 时不渲染                  | `ReactNode`                                          | -      |
+| titleExtra   | 路径旁的附加内容，例如权限标记、状态徽标或版本号，组件不解释它                     | `ReactNode`                                          | -      |
+| footer       | 正文下方的补充信息，例如更新时间和内容来源说明，位于滚动区之外，多个子节点左右对齐 | `ReactNode`                                          | -      |
 
 ### FilePreviewFileTabSlots
 
 包含 `FilePreviewHeaderSlots` 的全部字段，另有加载、失败和格式不支持时的替代内容，不传时使用内置状态。 函数接收当前正文的重试方法，读取失败时重试读取，渲染异常时重试渲染。
 
-| 参数                | 说明                                                                                | 类型                                              | 默认值 |
-| ------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------- | ------ |
-| loadingFallback     | 读取中的替代内容，`loading` 为 `true` 时也使用                                      | `ReactNode`                                       | -      |
-| errorFallback       | 读取或渲染失败时的替代内容，覆盖组件级错误插槽                                      | `ReactNode \| ((reset: () => void) => ReactNode)` | -      |
-| unsupportedFallback | 格式无法预览时的替代内容，传入后接管整个不支持态，FileViewer 的下载入口随之不再显示 | `ReactNode`                                       | -      |
-| confirmFallback     | 大文件确认态的替代组件，收到 `onConfirm`、`onCancel` 等属性                         | `ComponentType<ConfirmSlotProps>`                 | -      |
-| downloadFallback    | 无法内联预览时的替代组件，收到 `onDownload`、`onRetry` 等属性                       | `ComponentType<DownloadSlotProps>`                | -      |
+| 参数                | 说明                                                                                | 类型                                                  | 默认值 |
+| ------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------- | ------ |
+| loadingFallback     | 读取中的替代内容，`loading` 为 `true` 时也使用                                      | `ReactNode`                                           | -      |
+| errorFallback       | 读取或渲染失败时的替代内容，覆盖组件级错误插槽                                      | `ComponentType<ErrorFallbackSlotProps> \| null`       | -      |
+| unsupportedFallback | 格式无法预览时的替代内容，传入后接管整个不支持态，FileViewer 的下载入口随之不再显示 | `ReactNode`                                           | -      |
+| confirmFallback     | 大文件确认态的替代组件，收到 `onConfirm`、`onCancel` 等属性                         | `ComponentType<FilePreviewConfirmFallbackSlotProps>`  | -      |
+| downloadFallback    | 无法内联预览时的替代组件，收到 `onDownload`、`onRetry` 等属性                       | `ComponentType<FilePreviewDownloadFallbackSlotProps>` | -      |
 
 ### FilePreviewActions
 
@@ -409,9 +407,9 @@ import '@openviking/react/components/file-preview/style.css';
 - 按需加载：FileViewer 在首次渲染文件正文时才加载，导入组件时不加载它，也不访问 `window`、`document`。
 - 内容页签：没有标题行，也没有 `slots`，组件不在 `content` 外套容器，也不提供滚动，工具栏、标题和滚动容器写在 `content` 里。
 - 目录页签：摘要只读，没有 `editing`；只有一个层级时不显示层级切换。
-- 两种 `levels`：文件页签的 `levels` 显示为路径行下的按钮组，每级可以单独提供 `editing`，回调是 `onLevelChange`；目录页签的 `levels` 显示为标题行下的下划线页签，回调是 `onActiveLevelChange`。
+- 两种 `levels`：文件页签的 `levels` 显示为路径行下的按钮组，每级可以单独提供 `editing`，回调是 `onActiveLevelChange`；目录页签的 `levels` 显示为标题行下的下划线页签，回调是 `onActiveLevelChange`。
 - 键盘：页签行和目录页签的层级切换支持方向键、Home 和 End；保存期间所有页签禁用。
-- 导出：组件和类型（含 `FileViewerResource`、`ViewerHandle`、`ConfirmSlotProps` 和 `DownloadSlotProps`）均从 `@openviking/react/components/file-preview` 导出，包根入口不导出 `FilePreview`。
+- 导出：组件和类型（含 `FileViewerResource`、`ViewerHandle`、`FilePreviewConfirmFallbackSlotProps` 和 `FilePreviewDownloadFallbackSlotProps`）均从 `@openviking/react/components/file-preview` 导出，包根入口不导出 `FilePreview`。
 
 ### 内容与格式
 

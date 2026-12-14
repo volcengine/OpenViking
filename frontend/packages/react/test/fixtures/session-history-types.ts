@@ -6,11 +6,11 @@ declare const fetchNextPage: UseInfiniteQueryResult['fetchNextPage'];
 export const history: VikingBotSessions = {
   items: [],
   onNew() {},
-  onSelect() {},
-  onLoadMore: fetchNextPage,
+  onActiveChange() {},
+  onLoadMore: () => fetchNextPage(),
 };
 
 export const cancellableHistory: VikingBotSessions = {
   ...history,
-  onLoadMoreWithSignal: (signal) => signal.throwIfAborted(),
+  onLoadMore: (signal) => signal.throwIfAborted(),
 };

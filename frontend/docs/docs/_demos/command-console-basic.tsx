@@ -24,7 +24,7 @@ function CommandConsoleDemo({ locale }: { locale: 'en-US' | 'zh-CN' }) {
         busy={records.some((record) => record.status === 'pending')}
         commands={createCommandConsoleCommands(locale)}
         commandGroups={createCommandConsoleCommandGroups(locale)}
-        onValueChange={setValue}
+        onChange={setValue}
         onSubmit={(command) => {
           const createdAtMs = Date.now();
           const pendingId = `pending-${records.length}`;

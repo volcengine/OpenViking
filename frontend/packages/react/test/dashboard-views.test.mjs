@@ -59,7 +59,7 @@ test('dashboard labels inherit undefined defaults and preserve explicit empty st
     h(ExperienceDashboard, {
       uri: 'id',
       kind: 'file',
-      tab: 'source',
+      activeKey: 'source',
       data: { sources: [{ uri: 'source', name: 'source' }] },
       labels: { sourceCount: undefined, latest: '' },
     }),

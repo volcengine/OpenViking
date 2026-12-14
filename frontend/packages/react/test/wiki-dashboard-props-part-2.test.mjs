@@ -38,7 +38,7 @@ test('Wiki directory callbacks identify the selected file without a current dire
       kind: 'directory',
       data: { files: [file], conflictFileCount: 1 },
       onOpenDashboard: (value) => events.push(['open', value]),
-      defineActions: (value) => [
+      getActions: (value) => [
         {
           key: 'edit',
           icon: h('svg'),

@@ -58,7 +58,7 @@ for (const strict of [false, true]) {
     }
     const app = h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient },
+      { fetch, baseUrl: 'https://ov.test', queryClient },
       h(Host),
     );
     const view = await mount(strict ? h(StrictMode, {}, app) : app);

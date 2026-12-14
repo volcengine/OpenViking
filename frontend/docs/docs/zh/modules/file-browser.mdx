@@ -15,7 +15,7 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
-<OpenVikingProvider baseURL={endpoint} apiKey={apiKey}>
+<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
   <FileBrowser />
 </OpenVikingProvider>;
 ```
@@ -63,13 +63,8 @@ import '@openviking/react/modules/file-browser/style.css';
 ```tsx
 <FileBrowser
   previewActions={{
-    edit: false,
-    delete: false,
-    importPack: false,
-    configure: false,
-  }}
-  previewSlots={{
-    actionItems: (context) => [
+    excludedActions: ['edit', 'delete', 'importPack', 'configure'],
+    items: (context) => [
       ...context.defaultActions,
       [
         {
@@ -102,42 +97,44 @@ import '@openviking/react/modules/file-browser/style.css';
 
 ### FileBrowser
 
-| 参数                      | 说明                                                                                                                                       | 类型                                                                    | 默认值                     |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | -------------------------- |
-| uri                       | 受控的当前资源 URI：传入（包括空字符串）后由宿主决定，空字符串表示不选中资源                                                               | `string`                                                                | -                          |
-| defaultUri                | 非受控时的初始资源 URI，省略时不选中资源                                                                                                   | `string`                                                                | -                          |
-| onUriChange               | 浏览器内部选中资源时触发，参数是新的 URI                                                                                                   | `(uri: string \| null) => void`                                         | -                          |
-| onPreviewError            | 当前预览加载失败时触发，参数为 URI 和错误                                                                                                  | `(uri: string, error: Error) => void`                                   | -                          |
-| onSelect                  | 点击或键盘选中目录树条目时上报完整条目，重复选中仍触发。可根据 `row.type` 向 VikingBot 提供目录引用                                        | `(row: FileTreeEntryRow) => void`                                       | -                          |
-| onExpandedUrisChange      | 初始化完成后上报目录展开快照，不含根目录                                                                                                   | `(uris: readonly string[]) => void`                                     | -                          |
-| rootUri                   | 目录树的根，把浏览和搜索的范围限定在这个子树内                                                                                             | `string`                                                                | `'viking://'`              |
-| defaultExpandedUri        | 未传入快照时逐级展开到该路径，默认只展开根目录。                                                                                           | `string`                                                                | -                          |
-| defaultExpandedUris       | 初始展开目录快照。只要传入快照，就优先于 `defaultExpandedUri`。空数组只展开根目录。                                                        | `readonly string[]`                                                     | -                          |
-| defaultExpansionSnapshot  | 恢复本次挂载的展开路径和手动折叠记录。优先于 `defaultExpandedUris`。                                                                       | `FileBrowserExpansionSnapshot`                                          | -                          |
-| revealInitialUri          | 初次挂载时展开受控 URI 的祖先并定位该资源。                                                                                                | `boolean`                                                               | `false`                    |
-| onExpansionSnapshotChange | 上报完整快照，包括可选且有序的 `pendingEdits`。请保存完整对象以便恢复。                                                                    | `(snapshot: FileBrowserExpansionSnapshot) => void`                      | -                          |
-| readOnly                  | 禁止编辑、导入和删除，编译配置只能查看；不影响权限管理弹窗，授权只读请用 `acl.readOnly`                                                    | `boolean`                                                               | `false`                    |
-| hideDeniedEntries         | 隐藏目录树中 `access: 'denied'` 的节点，保留可穿透目录和服务端分页                                                                         | `boolean`                                                               | `false`                    |
-| acl                       | 开启共享资源的权限显示与授权管理，类型见下方 `FileBrowserAclOptions`                                                                       | `boolean \| FileBrowserAclOptions`                                      | `false`                    |
-| agentConnect              | 显示「连接 Agent」按钮，点击后从右侧打开接入抽屉，参数见 [AgentConnect](../components/agent-connect)；也可由宿主传入 `onConnectAgent` 处理 | `AgentConnectProps`                                                     | -                          |
-| onConnectAgent            | 点击「连接 Agent」时调用，可打开宿主管理的接入抽屉                                                                                         | `() => void`                                                            | -                          |
-| onConnectAgentIntent      | 鼠标悬停或键盘聚焦「连接 Agent」时调用，宿主可预取抽屉所需的数据                                                                           | `() => void`                                                            | -                          |
-| agentConnectOpen          | 传入 `agentConnect` 后可从外层控制内置抽屉                                                                                                 | `boolean`                                                               | -                          |
-| onAgentConnectOpenChange  | 用户请求打开或关闭内置抽屉时触发；宿主直接改属性时不触发                                                                                   | `(open: boolean) => void`                                               | -                          |
-| onImportResources         | 点击「导入资源」按钮时触发，传入后显示该按钮                                                                                               | `() => void`                                                            | -                          |
-| renderImportResources     | 包装或替换「导入资源」按钮，返回 `null` 隐藏，用法见 内置                                                                                  | `(trigger: ReactElement<ComponentPropsWithRef<'button'>>) => ReactNode` | -                          |
-| previewActions            | 显示或隐藏内置的预览操作，类型见下方 `FileBrowserPreviewActions`                                                                           | `FileBrowserPreviewActions`                                             | -                          |
-| canEditCompileSkill       | 用当前配置的 Skill URI 判断能否编辑 Skill。返回 `false` 时只读，编辑仍需资源写权限                                                         | `(skillUri: string) => boolean`                                         | -                          |
-| previewSlots              | 追加、替换或隐藏预览操作区，看板页签不受影响，类型见下方 `FileBrowserPreviewSlots`                                                         | `FileBrowserPreviewSlots`                                               | -                          |
-| dashboardKinds            | 启用的看板类型，空数组关闭看板；例如 `['experience']` 只保留经验看板，并且不再读取编译配置                                                 | `readonly ('wiki' \| 'experience')[]`                                   | `['wiki', 'experience']`   |
-| experienceDataSource      | 按需替换内置经验看板的请求，保留原有界面、分页和重试                                                                                       | `FileBrowserExperienceDataSource`                                       | -                          |
-| experienceDashboardSlots  | 覆盖内置经验看板的展示区块                                                                                                                 | `ExperienceDashboardProps['slots']`                                     | -                          |
-| renderDashboard           | 自定义看板页签的内容，返回 `null` 或 `undefined` 时使用内置看板，类型见下方 `FileBrowserDashboard`                                         | `(dashboard: FileBrowserDashboard) => ReactNode`                        | -                          |
-| slots                     | `treeFooter` 固定在目录栏底部；`errorFallback` 替换[渲染异常展示](../guide/getting-started#自定义错误展示)                                 | `FileBrowserProps['slots']`                                             | -                          |
-| labels                    | 覆盖界面文案，类型见下方 `FileBrowserLabels`                                                                                               | `FileBrowserLabels`                                                     | -                          |
-| locale                    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                    | `'zh-CN' \| 'en-US'`                                                    | 继承上级，缺省跟随 i18next |
-| requestOptions            | 覆盖请求配置，规则见[区块概览](./)                                                                                                         | `OvRequestOptions`                                                      | -                          |
-| className、style          | 外观与布局，其余 HTML 属性透传到根元素                                                                                                     | HTML 属性                                                               | -                          |
+| 参数                      | 说明                                                                                                                                       | 类型                                                         | 默认值                     |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ | -------------------------- |
+| uri                       | 受控资源。null 清空选择，undefined 由组件管理。                                                                                            | `string \| null`                                             | -                          |
+| defaultUri                | 非受控模式下的初始资源，省略时不选中。                                                                                                     | `string \| null`                                             | -                          |
+| onUriChange               | 浏览器内部选中资源时触发，参数是新的 URI                                                                                                   | `(uri: string \| null) => void`                              | -                          |
+| onPreviewError            | 当前预览加载失败时触发，参数为 URI 和错误                                                                                                  | `(uri: string, error: Error) => void`                        | -                          |
+| onRowSelect               | 点击或键盘选中目录树条目时上报完整条目，重复选中仍触发。可根据 `row.type` 向 VikingBot 提供目录引用                                        | `(row: FileTreeEntryRow) => void`                            | -                          |
+| onExpandedUrisChange      | 初始化完成后上报目录展开快照，不含根目录                                                                                                   | `(uris: readonly string[]) => void`                          | -                          |
+| rootUri                   | 目录树的根，把浏览和搜索的范围限定在这个子树内                                                                                             | `string`                                                     | `'viking://'`              |
+| defaultExpandedPathUri    | 未传入快照时逐级展开到该路径，默认只展开根目录。                                                                                           | `string`                                                     | -                          |
+| defaultExpandedUris       | 初始展开目录快照。只要传入快照，就优先于 `defaultExpandedPathUri`。空数组只展开根目录。                                                    | `readonly string[]`                                          | -                          |
+| defaultExpansionSnapshot  | 恢复本次挂载的展开路径和手动折叠记录。优先于 `defaultExpandedUris`。                                                                       | `FileBrowserExpansionSnapshot`                               | -                          |
+| revealInitialUri          | 初次挂载时展开受控 URI 的祖先并定位该资源。                                                                                                | `boolean`                                                    | `false`                    |
+| onExpansionSnapshotChange | 上报完整快照，包括可选且有序的 `pendingEdits`。请保存完整对象以便恢复。                                                                    | `(snapshot: FileBrowserExpansionSnapshot) => void`           | -                          |
+| readOnly                  | 禁止编辑、导入和删除，编译配置只能查看；不影响权限管理弹窗，授权只读请用 `acl.readOnly`                                                    | `boolean`                                                    | `false`                    |
+| filterDeniedEntries       | 隐藏目录树中 `access: 'denied'` 的节点，保留可穿透目录和服务端分页                                                                         | `boolean`                                                    | `false`                    |
+| acl                       | 开启共享资源的权限显示与授权管理，类型见下方 `FileBrowserAclOptions`                                                                       | `boolean \| FileBrowserAclOptions`                           | `false`                    |
+| agentConnect              | 显示「连接 Agent」按钮，点击后从右侧打开接入抽屉，参数见 [AgentConnect](../components/agent-connect)；也可由宿主传入 `onConnectAgent` 处理 | `AgentConnectProps`                                          | -                          |
+| onConnectAgent            | 点击「连接 Agent」时调用，可打开宿主管理的接入抽屉                                                                                         | `() => void`                                                 | -                          |
+| onConnectAgentIntent      | 鼠标悬停或键盘聚焦「连接 Agent」时调用，宿主可预取抽屉所需的数据                                                                           | `() => void`                                                 | -                          |
+| agentConnectOpen          | 传入 `agentConnect` 后可从外层控制内置抽屉                                                                                                 | `boolean`                                                    | -                          |
+| onAgentConnectOpenChange  | 用户请求打开或关闭内置抽屉时触发；宿主直接改属性时不触发                                                                                   | `(open: boolean) => void`                                    | -                          |
+| onImportResources         | 点击「导入资源」按钮时触发，传入后显示该按钮                                                                                               | `() => void`                                                 | -                          |
+| slots.importResources     | 接收 trigger，显式传 null 隐藏入口。                                                                                                       | `ComponentType<FileBrowserImportResourcesSlotProps> \| null` | -                          |
+| previewActions            | 显示或隐藏内置的预览操作，类型见下方 `FileBrowserPreviewActions`                                                                           | `FileBrowserPreviewActions`                                  | -                          |
+| canEditCompileSkill       | 用当前配置的 Skill URI 判断能否编辑 Skill。返回 `false` 时只读，编辑仍需资源写权限                                                         | `(skillUri: string) => boolean`                              | -                          |
+| systemFileEditing         | 单个系统文件的编辑配置，仍受只读约束。                                                                                                     | `FileBrowserProps['systemFileEditing']`                      | -                          |
+| requestPreviewTabChange   | 宿主确认离开当前编辑器后调用 proceed。                                                                                                     | `(proceed: () => void) => void`                              | -                          |
+| previewSlots              | 追加、替换或隐藏预览操作区，看板页签不受影响，类型见下方 `FileBrowserPreviewSlots`                                                         | `FileBrowserPreviewSlots`                                    | -                          |
+| dashboardKinds            | 启用的看板类型，空数组关闭看板；例如 `['experience']` 只保留经验看板，并且不再读取编译配置                                                 | `readonly ('wiki' \| 'experience')[]`                        | `['wiki', 'experience']`   |
+| experienceDataSource      | 按需替换内置经验看板的请求，保留原有界面、分页和重试                                                                                       | `FileBrowserExperienceDataSource`                            | -                          |
+| experienceDashboardSlots  | 覆盖内置经验看板的展示区块                                                                                                                 | `ExperienceDashboardProps['slots']`                          | -                          |
+| slots.dashboard           | 按 dashboard 渲染，返回 children 使用内置看板。                                                                                            | `ComponentType<FileBrowserDashboardSlotProps>`               | -                          |
+| slots                     | `treeFooter` 固定在目录栏底部；`errorFallback` 替换[渲染异常展示](../guide/getting-started#自定义错误展示)                                 | `FileBrowserProps['slots']`                                  | -                          |
+| labels                    | 覆盖界面文案，类型见下方 `FileBrowserLabels`                                                                                               | `FileBrowserLabels`                                          | -                          |
+| locale                    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                    | `'zh-CN' \| 'en-US'`                                         | 继承上级，缺省跟随 i18next |
+| requestOptions            | 覆盖请求配置，规则见[区块概览](./)                                                                                                         | `OvRequestOptions`                                           | -                          |
+| className、style          | 外观与布局，其余 HTML 属性透传到根元素                                                                                                     | HTML 属性                                                    | -                          |
 
 ### FileBrowserExpansionSnapshot
 
@@ -162,20 +159,12 @@ import '@openviking/react/modules/file-browser/style.css';
 
 ### FileBrowserPreviewActions
 
-每一项默认在当前资源支持该操作时显示。设为 `false` 隐藏，设为 `true` 不会增加资源本来没有的能力。
+通过 `excludedActions` 列出要隐藏的操作。空数组沿用资源默认策略，隐藏和授权独立。
 
-| 参数        | 说明                                                                                                                                      | 类型      | 默认值 |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- | --------- | ------ |
-| copyPath    | 「复制路径」按钮，位于面包屑旁；预览有路径时显示                                                                                          | `boolean` | `true` |
-| viewSwitch  | 「预览 / 源码」切换；编辑时隐藏；只在同时支持两种视图的格式上显示，图片、视频和 `viking://system` 下的目录不支持                          | `boolean` | `true` |
-| edit        | 编辑按钮；只在可写且格式可编辑的文件上显示，经验文件、`viking://system` 下的资源和 L0/L1 摘要不可编辑                                     | `boolean` | `true` |
-| copyContent | 「复制内容」操作，复制当前预览的文本或目录摘要，超过预览行数上限时只复制已显示的部分；二进制媒体和 `viking://system` 下的目录不显示       | `boolean` | `true` |
-| download    | 「下载」操作，下载文件的原始内容；只在文件上显示                                                                                          | `boolean` | `true` |
-| history     | 「查看历史版本」操作；在经验文件和 Wiki 节点（含 Wiki 目录）上显示，其他文件不显示                                                        | `boolean` | `true` |
-| configure   | 「编译配置」操作；只在 Wiki 编译目标的根目录上显示，只读时仍可查看                                                                        | `boolean` | `true` |
-| importPack  | 「导入 .ovpack」操作；只在可写的目录上显示，且目录位于 `viking://user`（含 `viking://~`）或 `viking://resources` 下                       | `boolean` | `true` |
-| exportPack  | 「导出 .ovpack」操作；只在 `viking://user`（含 `viking://~`）或 `viking://resources` 下的目录上显示，`.relations.json` 等内部控制文件除外 | `boolean` | `true` |
-| delete      | 「删除」操作；只在可管理的文件上显示，目录、`viking://system` 下的文件和 L0/L1 摘要不可删除                                               | `boolean` | `true` |
+| 参数            | 说明                                 | 类型                                                                                                                                                       | 默认值 |
+| --------------- | ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------ |
+| items           | 操作列表或根据上下文计算列表的函数。 | `FileBrowserPreviewActions['items']`                                                                                                                       | -      |
+| excludedActions | 隐藏下列操作，不改变权限。           | `readonly ('copyPath' \| 'viewSwitch' \| 'edit' \| 'copyContent' \| 'download' \| 'history' \| 'importPack' \| 'exportPack' \| 'delete' \| 'configure')[]` | []     |
 
 ### FileBrowserPreviewSlots
 
@@ -183,22 +172,22 @@ import '@openviking/react/modules/file-browser/style.css';
 
 通过 `requestPreviewTabChange(proceed)` 在看板编辑器切换页签前确认。调用 `proceed()` 才会切换，取消时保留当前页签和草稿。宿主确认用户和文件权限后，可通过 `systemFileEditing: { uri, editing }` 为单个系统文件提供编辑。只读模式仍禁用编辑。
 
-| 参数         | 说明                                                                                              | 类型                                                                                               | 默认值 |
-| ------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------ |
-| actions      | 替换整个操作区，`null` 隐藏；替换后需要自己渲染保存、取消和追加的操作，复制路径和权限标签不受影响 | `ReactNode \| ((context: FileBrowserPreviewActionContext) => ReactNode)`                           | -      |
-| extraActions | 追加到默认操作区末尾，编辑状态下隐藏                                                              | `ReactNode`                                                                                        | -      |
-| actionItems  | 替换默认的操作列表；函数形式可以通过 `context.defaultActions` 复用、追加或重排默认操作            | `FilePreviewActionItems \| ((context: FileBrowserPreviewActionContext) => FilePreviewActionItems)` | -      |
+| 参数         | 说明                                 | 类型                                                        | 默认值 |
+| ------------ | ------------------------------------ | ----------------------------------------------------------- | ------ |
+| footerMeta   | 为文件或目录追加底部元信息。         | `ComponentType<FileBrowserFooterMetaSlotProps>`             | -      |
+| actions      | 替换默认操作组件，null 隐藏。        | `ComponentType<FileBrowserPreviewActionsSlotProps> \| null` | -      |
+| extraActions | 追加到默认操作区末尾，编辑状态下隐藏 | `ReactNode`                                                 | -      |
 
 操作列表的每一项是单个操作或一组操作（数组），格式见 [FilePreview](../components/file-preview)。
 
 ### FileBrowserPreviewActionContext
 
-`previewSlots.actions` 和 `previewSlots.actionItems` 的函数形式收到的上下文，只读取，不需要自己构造。它包含 [FilePreview](../components/file-preview) 的 `FilePreviewActions` 的全部属性（`source`、`path`、`viewMode`、`setViewMode`、`canSwitchView`、`editing`、`draft`、`busy`、`canEdit`、`startEditing`、`saveEditing`、`cancelEditing`、`canCopyPath`、`copyPath`），并增加下面三项。
+`previewSlots.actions` 和 `previewActions.items` 的函数形式收到的上下文，只读取，不需要自己构造。它包含 [FilePreview](../components/file-preview) 的 `FilePreviewActions` 的全部属性（`source`、`path`、`viewMode`、`setViewMode`、`canSwitchView`、`editing`、`draft`、`busy`、`canEdit`、`startEditing`、`saveEditing`、`cancelEditing`、`canCopyPath`、`copyPath`），并增加下面三项。
 
 | 参数           | 说明                                                                  | 类型                     | 默认值 |
 | -------------- | --------------------------------------------------------------------- | ------------------------ | ------ |
 | defaultActions | 内置操作，已按资源能力、`previewActions`、`readOnly` 和权限过滤       | `FilePreviewActionItems` | -      |
-| canDelete      | 当前用户能否删除当前资源，不受 `previewActions.delete` 影响           | `boolean`                | -      |
+| canDelete      | 当前用户能否删除当前资源，不受 `previewActions.excludedActions` 影响  | `boolean`                | -      |
 | deleteFile     | 打开内置的删除确认框，不会关闭预览页签；`canDelete` 为 `false` 时无效 | `() => void`             | -      |
 
 `defaultActions` 分三组：复制内容、下载、历史版本和编译配置；导入和导出 .ovpack；删除。各操作的 `key` 依次是 `copyContent`、`download`、`history`、`configure`、`importPack`、`exportPack`、`delete`。
@@ -259,7 +248,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 ### FileBrowserDashboard
 
-`renderDashboard` 收到的看板描述，只读取，不需要自己构造。
+`slots.dashboard` 收到的看板描述，只读取，不需要自己构造。
 
 | 参数             | 说明                                            | 类型                     | 默认值 |
 | ---------------- | ----------------------------------------------- | ------------------------ | ------ |
@@ -351,7 +340,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 ### FileBrowserDashboardLabels
 
-所有项都可省略，未覆盖的文案跟随 i18next 当前语言。要覆盖看板内部的文案，在 `renderDashboard` 里渲染看板时传入该看板的 `labels`。
+所有项都可省略，未覆盖的文案跟随 i18next 当前语言。要覆盖看板内部的文案，在 `slots.dashboard` 里渲染看板时传入该看板的 `labels`。
 
 | 参数                  | 说明                                            | 类型                        | 默认值                             |
 | --------------------- | ----------------------------------------------- | --------------------------- | ---------------------------------- |
@@ -492,7 +481,7 @@ import '@openviking/react/modules/file-browser/style.css';
 ### 请求与布局
 
 - FileBrowser 的高度是父容器的 100%，父容器需要有明确的高度；组件没有外框和背景，由宿主决定。
-- `rootUri` 或 `requestOptions` 变化时，目录树从根目录重新加载，进行中的请求被中止。`requestOptions` 变化还会重新加载预览。结构化快照只作用于首次查询作用域。客户端、身份、根目录或缓存作用域变化后，该快照失效。如果未传入 `defaultExpandedUris`，则重新由 `defaultExpandedUri` 控制初始化，更新该值也会重新加载新的目录树。
+- `rootUri` 或 `requestOptions` 变化时，目录树从根目录重新加载，进行中的请求被中止。`requestOptions` 变化还会重新加载预览。结构化快照只作用于首次查询作用域。客户端、身份、根目录或缓存作用域变化后，该快照失效。如果未传入 `defaultExpandedUris`，则重新由 `defaultExpandedPathUri` 控制初始化，更新该值也会重新加载新的目录树。
 - 内联的 `requestOptions` 对象在每次渲染时都是新的，请在组件外定义或用 `useMemo` 保持引用稳定。
 - `acl.resolvePermission` 和 `acl.listPrincipals` 同理：引用变化会重新请求权限和成员，请在组件外定义或用 `useCallback` 保持稳定。
 - 类型从 `@openviking/react/modules/file-browser` 导出，包根入口只导出 `FileBrowser` 和 `FileBrowserProps`。
@@ -504,7 +493,7 @@ import '@openviking/react/modules/file-browser/style.css';
 - 点击文件预览正文；点击目录展开并选中它，预览区显示该目录的 L0 摘要和 L1 概览。
 - 左侧目录树显示资源 URI 的原始末段。预览页签、搜索名称和面包屑从资源 URI 派生名称时仅解码一次，无效编码按原文显示。请求、选择和展开快照使用原始 URI。
 - `viking://system` 下的目录保留页签和路径，不显示摘要；目录中的文件仍可预览。
-- 单独设置 `defaultExpandedUri`，可在挂载时将目录树展开到一个指定位置。挂载后更新受控 `uri` 会[打开并定位资源](#打开并定位资源)。
+- 单独设置 `defaultExpandedPathUri`，可在挂载时将目录树展开到一个指定位置。挂载后更新受控 `uri` 会[打开并定位资源](#打开并定位资源)。
 - 要在重新挂载后恢复目录树状态，请按账号和根目录保存 `onExpansionSnapshotChange` 上报的完整对象，下次挂载时传给 `defaultExpansionSnapshot`。保留可选 `pendingEdits` 的上报顺序。身份确认后，已保存的折叠记录优先于等价的展开 URI，除非后续待确认的重新展开操作覆盖了该折叠记录。初始受控 URI 在恢复展开的目录范围内定位。
 - 恢复期间列表请求失败时，保留已保存的快照。折叠可见目录或更新受控 `uri` 并展开目录时，无需等待剩余分页加载完成，就会上报新的快照。快照保留其他仍展开分支中尚未加载的路径，包括根目录后续页请求失败时尚未加载的目录。即使主目录身份在首次恢复中途才确认，也会继续恢复后续页的已保存子目录。先前尚未完成的受控导航不会覆盖后续手动展开或折叠。恢复尚未结束时点击重试，错误会保留到当前恢复完成后再重试。使用仅返回 URI 列表的 `onExpandedUrisChange` 时，可能匹配已保存路径的折叠操作会等主目录身份确认后再上报。点击刷新可重试查询。
 - 文本文件最多读取 2000 行，超出时提示内容被截断。
@@ -612,7 +601,7 @@ await browserRef.current?.openResource(directoryUri);
 - 保存期间不能重复提交或关闭弹窗；保存失败时保留上次成功的授权并显示服务端的原因。
 - 保存成功后刷新目录和预览；服务端的索引更新可能异步完成，以服务端的鉴权结果为准。
 - 目录列表（`fs/ls`）里 `access: 'denied'` 的节点不能选中或展开，`access: 'container'` 的节点只能展开以访问有权限的子节点、不能预览自身。
-- 设置 `hideDeniedEntries` 可在目录树中隐藏无权限节点，可穿透目录仍保留。该配置只改变展示，缓存分页、分页偏移和权限检查保留服务端原始响应。
+- 设置 `filterDeniedEntries` 可在目录树中隐藏无权限节点，可穿透目录仍保留。该配置只改变展示，缓存分页、分页偏移和权限检查保留服务端原始响应。
 - 授权调用 `GET`、`PUT /api/v1/acl`，恢复继承时将 `acl_mode` 设为 `inherit` 并发送空的直接授权列表；成员目录调用账号的用户和用户组接口（用户每页 20 条，`include_credentials=false`），需要在 Provider 或 `requestOptions` 里提供 `accountId`。
 - 用户组目录需要账号管理权限，资源管理者无权读取时会显示失败和重试，可以用 `acl.listPrincipals` 接入自己的目录。
 - `acl.readOnly` 只禁止修改授权，与 `readOnly` 相互独立。
@@ -628,7 +617,7 @@ await browserRef.current?.openResource(directoryUri);
 - 待处理冲突可标记文件及其 Wiki 祖先目录，目录折叠时仍可显示标记。刷新后重新读取冲突标记。查询失败时，未确认的状态保持未知。
 - 预览区的页签可以在正文和看板之间切换。
 - 普通资源没有 Wiki 页签，已识别的 Wiki 即使没有冲突也保留看板。
-- `viking://~/...` 别名和规范 URI 指向同一个资源时识别结果相同，传给 `renderDashboard` 的 `uri` 保持原来的写法。
+- `viking://~/...` 别名和规范 URI 指向同一个资源时识别结果相同，传给 `slots.dashboard` 的 `uri` 保持原来的写法。
 - 两个看板也可以脱离 FileBrowser 单独使用，见 [WikiDashboard](../components/wiki-dashboard) 和 [ExperienceDashboard](../components/experience-dashboard)。
 
 ### 经验看板数据源

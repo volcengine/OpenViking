@@ -77,7 +77,7 @@ export function useConversationSessions({
   });
   const debugContext = withSessionDebugContext(
     conversation?.debugContext,
-    enabled ? chat.sessionId : hostSessions?.currentId,
+    enabled ? chat.sessionId : hostSessions?.activeKey,
   );
   return {
     submission,

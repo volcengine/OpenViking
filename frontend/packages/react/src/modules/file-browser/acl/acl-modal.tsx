@@ -25,7 +25,7 @@ import { useAclReport } from './use-acl-report.js';
 export function AclModal({
   uri,
   open,
-  text,
+  labels: text,
   locale,
   context,
   triggerRef,
@@ -36,18 +36,18 @@ export function AclModal({
   onUpdated,
   onPermissionDenied,
 }: {
-  uri: string;
-  open: boolean;
-  text: AclText;
-  locale: Locale;
-  context: FileBrowserAclContext;
-  triggerRef: RefObject<HTMLButtonElement | null>;
   accountId?: OvIdentityValue;
   userId?: OvIdentityValue;
   options?: FileBrowserAclOptions;
+  uri: string;
+  open: boolean;
+  locale: Locale;
+  context: FileBrowserAclContext;
+  labels: AclText;
   onClose: () => void;
   onPermissionDenied: () => void;
   onUpdated: (_report: FileBrowserAclReport) => void;
+  triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
   const exposure = useExposure(
     'file_browser_acl_dialog_show',

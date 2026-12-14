@@ -72,13 +72,13 @@ test('legacy tabs and all-disabled levels retain the base source', () => {
   assert.equal(selectedLevel(html), undefined);
 });
 
-for (const defaultLevelKey of ['l0', 'l1']) {
-  test(`directory indicator appears after loading with default ${defaultLevelKey}`, async () => {
+for (const defaultActiveLevelKey of ['l0', 'l1']) {
+  test(`directory indicator appears after loading with default ${defaultActiveLevelKey}`, async () => {
     const { mount } = await import('./helpers/module-dom.mjs');
     const tab = {
       kind: 'directory',
       key: 'directory',
-      defaultLevelKey,
+      defaultActiveLevelKey,
       levels: ['l0', 'l1'].map((key) => ({
         key,
         label: key,
@@ -99,7 +99,7 @@ for (const defaultLevelKey of ['l0', 'l1']) {
           view.container.querySelector(
             '.ov-file-preview__levels [role="tab"][aria-selected="true"]',
           )?.textContent,
-          defaultLevelKey,
+          defaultActiveLevelKey,
         );
         assert.ok(
           view.container.querySelector('.arco-tabs-header-ink'),

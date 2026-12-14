@@ -169,7 +169,7 @@ export function useFileBrowserAcl({
             key={key}
             uri={uri}
             open={opened === key}
-            text={text}
+            labels={text}
             locale={locale}
             triggerRef={triggerRef}
             context={context}

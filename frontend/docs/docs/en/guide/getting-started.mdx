@@ -73,8 +73,8 @@ export function Tree() {
     <div style={{ height: 320 }}>
       <FileTree
         rows={rows}
-        selectedId={selectedId}
-        onSelect={(row) => setSelectedId(row.id)}
+        selectedKey={selectedId}
+        onRowSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
@@ -100,7 +100,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 export function Browser({ apiKey }: { apiKey: string }) {
   return (
-    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
       <div style={{ height: 600 }}>
         <FileBrowser />
       </div>
@@ -109,7 +109,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-- `baseURL` is the service address without `/api/v1`.
+- `baseUrl` is the service address without `/api/v1`.
 - FileBrowser is as tall as its parent, so give its wrapper a height.
 - FileBrowser previews file content with [FilePreview](../components/file-preview), which is built in and requires no extra peer dependency.
 - Your app handles sign-in, account scope and routing.
@@ -117,12 +117,12 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ## Custom error display
 
-FilePreview, CommandConsole, VikingBot and its message list, composer and interaction form, both dashboards, and the FileBrowser, Console and ScopeCascade blocks support an optional `slots.errorFallback: ReactNode | ((reset: () => void) => ReactNode)`. It replaces the entire rendering-error display, so the host can supply its own `className`, `style` and interactions.
+FilePreview, CommandConsole, VikingBot and its message list, composer and interaction form, both dashboards, and the FileBrowser, Console and ScopeCascade blocks support an optional `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`. It replaces the entire rendering-error display, so the host can supply its own `className`, `style` and interactions.
 
 ```tsx
 <FileBrowser
   slots={{
-    errorFallback: (reset) => (
+    errorFallback: ({ reset }) => (
       <div className="my-error" role="alert">
         Files are unavailable
         <Button onClick={reset}>Retry display</Button>

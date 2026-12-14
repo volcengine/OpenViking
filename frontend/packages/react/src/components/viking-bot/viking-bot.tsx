@@ -5,7 +5,7 @@ import { VikingBotContent } from './viking-bot-content.js';
 import type { VikingBotProps } from './types.js';
 
 function VikingBotView(props: VikingBotProps) {
-  const { slots, ...contentProps } = props;
+  const { slots } = props;
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
@@ -13,7 +13,7 @@ function VikingBotView(props: VikingBotProps) {
       locale={props.locale}
       resetKeys={[props.listKey]}
     >
-      <VikingBotContent {...contentProps} />
+      <VikingBotContent {...props} />
     </ErrorBoundary>
   );
 }

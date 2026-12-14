@@ -164,13 +164,14 @@ export interface ExperienceDashboardSectionContext extends Pick<
   locale: NonNullable<ExperienceDashboardProps['locale']>;
 }
 
+export interface ExperienceDashboardSectionSlotProps {
+  context: ExperienceDashboardSectionContext;
+  children: ReactNode;
+}
 export type ExperienceDashboardSections = Partial<
   Record<
     ExperienceDashboardSection,
-    (
-      context: ExperienceDashboardSectionContext,
-      defaultContent: ReactNode,
-    ) => ReactNode
+    import('react').ComponentType<ExperienceDashboardSectionSlotProps>
   >
 >;
 
@@ -178,12 +179,15 @@ export interface ExperienceDashboardProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'onChange'
 > {
-  uri: string;
   kind: 'directory' | 'file';
   data?: ExperienceDashboardData;
-  tab?: ExperienceDashboardTab;
+  uri: string;
+  activeKey?: ExperienceDashboardTab;
+  onActiveChange?: (tab: ExperienceDashboardTab) => void;
   days?: number;
+  onDaysChange?: (days: number) => void;
   page?: number;
+  onPageChange?: (page: number) => void;
   pageSize?: number;
   hasMore?: boolean;
   /** 追加下一页的请求正在进行。 A further page is in flight. */
@@ -193,9 +197,13 @@ export interface ExperienceDashboardProps extends Omit<
     Record<ExperienceDashboardSection, ExperienceDashboardState>
   >;
   locale?: 'en-US' | 'zh-CN';
-  onTabChange?: (tab: ExperienceDashboardTab) => void;
-  onDaysChange?: (days: number) => void;
-  onPageChange?: (page: number) => void;
+  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
+  slots?: {
+    errorFallback?: ErrorFallback;
+    /** Replaces individual sections while keeping their data and controls available. */
+    sections?: ExperienceDashboardSections;
+  };
+  labels?: Partial<ExperienceDashboardLabels>;
   /**
    * 追加下一页的轨迹，优先于 `onPageChange`；两者都省略时加载更多按钮禁用。
    * Appends the next page; wins over `onPageChange`, and both omitted disables it.
@@ -206,13 +214,6 @@ export interface ExperienceDashboardProps extends Omit<
     trajectory: ExperienceTrajectory,
     trigger: HTMLButtonElement,
   ) => void;
-  /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: {
-    errorFallback?: ErrorFallback;
-    /** Replaces individual sections while keeping their data and controls available. */
-    sections?: ExperienceDashboardSections;
-  };
-  labels?: Partial<ExperienceDashboardLabels>;
 }
 
 export type ExperienceDashboardTab = 'impact' | 'source' | 'test';

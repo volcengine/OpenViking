@@ -57,7 +57,7 @@ test('removing all suggested sources survives mode switches without reapplying s
       { fetch },
       h(Console, {
         mode,
-        conversation: { messages: [], composer: false, interaction },
+        conversation: { messages: [], slots: { composer: false }, interaction },
       }),
     );
   const host = await mount(frame('conversation'));

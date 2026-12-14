@@ -11,7 +11,7 @@ export type OpenUri = (_uri: string) => void;
 
 export interface ConsoleTaskNotificationsProps {
   locale: Locale;
-  hideCommandTaskNotifications?: boolean;
+  commandTaskNotificationsDisabled?: boolean;
   notificationStyle?: 'native' | 'workbench';
   extraNotices?: readonly NotificationItem[];
   onRemoveExtraNotice?: (_id: string) => void;
@@ -53,7 +53,7 @@ export function buildTaskNoticeVersion({
     task.uri,
     task.compile,
     override?.type,
-    override?.showResourceUri,
+    override?.resourceUriDisabled,
     task.counts,
     task.items,
     memoryCompleted,

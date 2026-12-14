@@ -48,7 +48,7 @@ async function fixture(saved) {
   const view = await mount(
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', queryClient: client },
+      { fetch, baseUrl: 'https://ov.test', queryClient: client },
       h(FileBrowser, {
         rootUri: root,
         dashboardKinds: [],

@@ -186,7 +186,9 @@ test('readOnly allows viewing target settings, while hiding configure removes it
       ),
     );
     await view.render(
-      tree(fetch, target, { previewActions: { configure: false } }),
+      tree(fetch, target, {
+        previewActions: { excludedActions: ['configure'] },
+      }),
     );
     await openAction('Version history');
     assert.match(workflow().textContent, /Version history/);

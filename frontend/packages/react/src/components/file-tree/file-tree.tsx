@@ -1,3 +1,4 @@
+import { rowSlots } from './file-tree-row-slots.js';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
@@ -43,6 +44,10 @@ export type {
   FileTreeRow,
   FileTreeRowBase,
   FileTreeSlots,
+  FileTreeRowTooltip,
+  FileTreeRowSlotProps,
+  FileTreeIconSlotProps,
+  FileTreeDirectoryIconSlotProps,
 } from './types.js';
 
 /** 按行 id 找到行元素。Finds a row element by id. */
@@ -70,25 +75,17 @@ const FileTreeView: FileTreeComponent = forwardRef<
     rows,
     rootOrder = 'input',
     operations,
-    selectedId,
-    selectedIds,
-    renderRowLeading,
+    selectedKey,
+    selectedKeys,
     rowTrailingPosition = 'viewport-end',
     search,
     refresh,
-    isReady = true,
-    loadingFallback,
-    errorFallback,
-    emptyFallback,
+    treeLoading = false,
     slots,
     labels,
     getRowAttributes,
-    renderRowTrailing,
-    renderRowTooltip,
-    renderRowIcon,
-    renderDirectoryIcon,
     expandOnUnselectableClick,
-    onSelect,
+    onRowSelect,
     onToggleExpand,
     onLoadMore,
     onRetry,
@@ -101,6 +98,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
   ref,
 ) {
   useI18nRevision();
+  const { loadingFallback, emptyFallback, errorFallback } = slots ?? {};
   const exposure = useExposure('file_tree_show');
   const rootRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -115,7 +113,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
   const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
     operations,
-    onSelect,
+    onRowSelect,
     onToggleExpand,
     onLoadMore,
     onRetry,
@@ -143,23 +141,18 @@ const FileTreeView: FileTreeComponent = forwardRef<
   const ctx: FileTreeRowContext = {
     text,
     infoLabels: text.info,
-    selectedId,
-    selectedIds,
-    renderRowLeading,
+    selectedKey,
+    selectedKeys,
     rowTrailingPosition,
     expandOnUnselectableClick,
     getRowAttributes,
-    renderRowTrailing,
-    renderRowTooltip,
-    renderRowIcon,
-    renderDirectoryIcon,
-    renderSpinner: slots?.spinner ? () => slots.spinner : undefined,
+    ...rowSlots(slots),
     ...actions,
     onRowKeyDown: (event, row) =>
       handleRowKeyDown(event, {
         root: rootRef.current,
         row,
-        onSelect: actions.onSelect,
+        onRowSelect: actions.onRowSelect,
         onToggleExpand: actions.onToggleExpand,
       }),
   };
@@ -186,7 +179,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
       />
       <div
         role="tree"
-        aria-multiselectable={selectedIds ? true : undefined}
+        aria-multiselectable={selectedKeys ? true : undefined}
         aria-label={rest['aria-label']}
         className="ov-file-tree__body"
         data-trailing-position={rowTrailingPosition}
@@ -194,7 +187,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
       >
         <FileTreeBody
           rows={visibleRows}
-          isReady={isReady}
+          treeLoading={treeLoading}
           text={text}
           loadingFallback={loadingFallback}
           errorFallback={errorFallback}

@@ -2,7 +2,6 @@ import type {
   ComponentPropsWithRef,
   HTMLAttributes,
   ReactElement,
-  ReactNode,
 } from 'react';
 import type { AgentConnectProps } from '../agent-connect/index.js';
 
@@ -69,14 +68,17 @@ export interface FileBrowserActionBarProps extends Omit<
   onImportResources?: () => void;
   /**
    * 自定义导入操作；参数是带有图标、文案和点击回调的默认原生按钮。
-   * 传入后显示入口，返回 null 时隐藏；不传时按 onImportResources 渲染默认按钮。
+   * 传入后显示入口，显式传 null 时隐藏；不传时按 onImportResources 渲染默认按钮。
    * Renders the import entry using its default native button, including icon, label
-   * and click handler. Enables the entry; return null to hide it. When omitted,
+   * and click handler. Enables the entry; pass null to hide it. When omitted,
    * onImportResources enables the default button.
    */
-  renderImportResources?: (
-    trigger: ReactElement<ComponentPropsWithRef<'button'>>,
-  ) => ReactNode;
+  importResources?:
+    import('react').ComponentType<FileBrowserImportResourcesSlotProps> | null;
   /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */
   labels?: FileBrowserActionBarLabels;
+}
+
+export interface FileBrowserImportResourcesSlotProps {
+  trigger: ReactElement<ComponentPropsWithRef<'button'>>;
 }

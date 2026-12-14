@@ -121,15 +121,17 @@ export default function FilePreviewActionsDemo() {
         <FilePreview
           locale={locale}
           toolbar={{
-            copyPath: showPath,
-            viewSwitch: showModes,
-            edit: showEdit,
+            excludedActions: [
+              ...(!showPath ? ['copyPath' as const] : []),
+              ...(!showModes ? ['viewSwitch' as const] : []),
+              ...(!showEdit ? ['edit' as const] : []),
+            ],
           }}
           tabs={[
             {
               kind: 'file',
               key: 'guide',
-              toolbar: { viewSwitch: true, edit: true },
+
               source: {
                 content,
                 fileName: 'guide.md',
@@ -143,9 +145,9 @@ export default function FilePreviewActionsDemo() {
               },
               actions: layouts[mode],
               slots: {
-                actions: customToolbar ? (
-                  <span>{text.customToolbar}</span>
-                ) : undefined,
+                actions: customToolbar
+                  ? () => <span>{text.customToolbar}</span>
+                  : undefined,
               },
             },
             {

@@ -58,7 +58,7 @@ test('the welcome leaves the quick inputs to the built-in composer', async () =>
 test('the welcome keeps the quick inputs when the host supplies the composer', async () => {
   const view = await render({
     messages: [],
-    composer: createElement('div'),
+    slots: { composer: createElement('div') },
   });
   try {
     const groups = view.groups();

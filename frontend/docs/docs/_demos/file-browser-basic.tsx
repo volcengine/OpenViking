@@ -65,9 +65,9 @@ export default function FileBrowserBasic() {
         <FileBrowser
           ref={browserRef}
           locale={componentLocale}
-          uri={uri ?? ''}
+          uri={uri}
           onUriChange={setUri}
-          defaultExpandedUri={MEMORIES}
+          defaultExpandedPathUri={MEMORIES}
           agentConnect={{ apiKey: 'demo-api-key' }}
           onImportResources={() => setImported(true)}
           experienceDataSource={customExperience ? demoMetrics : undefined}
@@ -75,7 +75,7 @@ export default function FileBrowserBasic() {
             customExperience
               ? {
                   sections: {
-                    effect: (_context, content) => (
+                    effect: ({ children: content }) => (
                       <div>
                         <p>
                           {componentLocale === 'zh-CN'
@@ -91,9 +91,11 @@ export default function FileBrowserBasic() {
           }
           previewSlots={preview.previewSlots}
           previewActions={preview.previewActions}
-          renderImportResources={(trigger) => (
-            <span data-file-browser-import-trigger>{trigger}</span>
-          )}
+          slots={{
+            importResources: ({ trigger }) => (
+              <span data-file-browser-import-trigger>{trigger}</span>
+            ),
+          }}
         />
       </OpenVikingProvider>
       <div className="ov-demo-controls">

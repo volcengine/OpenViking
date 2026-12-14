@@ -15,7 +15,6 @@ import { FileBrowserActionBar } from '../../components/file-browser-action-bar/f
 import type { FileBrowserActionBarProps } from '../../components/file-browser-action-bar/types.js';
 import { FileTree } from '../../components/file-tree/index.js';
 import type {
-  FileTreeEntryRow,
   FileTreeHandle,
   FileTreeLabels,
   FileTreeProps,
@@ -48,7 +47,7 @@ export interface FileBrowserTreePaneProps {
     | 'onConnectAgent'
     | 'onConnectAgentIntent'
     | 'onImportResources'
-    | 'renderImportResources'
+    | 'importResources'
     | 'labels'
   >;
   dashboardLabels?: FileBrowserDashboardLabels;
@@ -133,28 +132,30 @@ function FileBrowserTreePaneContent({
           rows={rows}
           rowTrailingPosition="viewport-end-scroll"
           rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
-          selectedId={browser.selectedId}
-          isReady={browser.isReady}
+          selectedKey={browser.selectedId}
+          treeLoading={!browser.isReady}
           labels={treeLabels}
           getRowAttributes={getTreeRowAttributes}
-          renderDirectoryIcon={(row: FileTreeEntryRow) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
-              <WikiBookIcon width={14} height={14} />
-            ) : null;
-          }}
-          renderRowIcon={(row: FileTreeEntryRow) =>
-            fileTypeIcon(displayNameFromUri(row.uri))
-          }
-          renderRowTrailing={(row) => {
-            const dashboard = browser.dashboards.get(row.uri);
-            return dashboard ? (
-              <DashboardIndicator
-                dashboard={dashboard}
-                labels={dashboardLabels}
-                onOpen={browser.actions.openDashboard}
-              />
-            ) : null;
+          slots={{
+            directoryIcon: ({ row, children }) => {
+              const dashboard = browser.dashboards.get(row.uri);
+              return dashboard?.kind === 'wiki' && dashboard.isRoot ? (
+                <WikiBookIcon width={14} height={14} />
+              ) : (
+                children
+              );
+            },
+            fileIcon: ({ row }) => fileTypeIcon(displayNameFromUri(row.uri)),
+            rowTrailing: ({ row }) => {
+              const dashboard = browser.dashboards.get(row.uri);
+              return dashboard ? (
+                <DashboardIndicator
+                  dashboard={dashboard}
+                  labels={dashboardLabels}
+                  onOpen={browser.actions.openDashboard}
+                />
+              ) : null;
+            },
           }}
           onToggleExpand={(row) => void browser.actions.toggleExpand(row)}
           operations={{

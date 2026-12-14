@@ -71,7 +71,7 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: () => ok(uris.map((uri) => ({ uri, isDir: true }))),
       },
       createElement(FileBrowser, { dashboardKinds: [] }),
@@ -105,7 +105,7 @@ test('FileBrowser badges shared and system roots and labels an expanded empty fo
     createElement(
       OpenVikingProvider,
       {
-        baseURL: 'https://ov.test',
+        baseUrl: 'https://ov.test',
         fetch: (url) => {
           const uri = new URL(String(url)).searchParams.get('uri');
           return ok(

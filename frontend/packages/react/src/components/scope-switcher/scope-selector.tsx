@@ -26,23 +26,23 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   const panelId = useId();
   const open =
     selectable !== undefined &&
-    (state?.visible ?? localVisible) &&
+    (selectable?.open ?? localVisible) &&
     !state?.disabled;
   // Returning from a fixed or disabled level must not reopen an earlier local panel.
   if (
     localVisible &&
-    (!selectable || state?.disabled || state?.visible !== undefined)
+    (!selectable || state?.disabled || selectable?.open !== undefined)
   ) {
     setLocalVisible(false);
   }
-  const onVisibleChange = selectable?.onVisibleChange;
+  const onOpenChange = selectable?.onOpenChange;
 
   const changeVisible = useCallback(
     (visible: boolean) => {
-      if (state?.visible === undefined) setLocalVisible(visible);
-      onVisibleChange?.(visible);
+      if (selectable?.open === undefined) setLocalVisible(visible);
+      onOpenChange?.(visible);
     },
-    [onVisibleChange, state?.visible],
+    [onOpenChange, selectable?.open],
   );
 
   // Synchronize document pointer/keyboard events while open. Outside clicks and
@@ -92,7 +92,9 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   // The component renders the host's selection as given. Normalising an invalid
   // selection belongs to whoever owns it — the host or a module such as
   // ScopeCascade — because it changes the scope, the URL and downstream requests.
-  const selected = selectable?.options.find((o) => o.id === selectable.value);
+  const selected = selectable?.options.find(
+    (o) => o.id === selectable.selectedKey,
+  );
   const label = triggerContent?.label ?? selected?.label ?? '';
   const icon = triggerContent?.icon ?? selected?.icon;
   const content = (
@@ -167,7 +169,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
           ref={setPanel}
           id={panelId}
           className={
-            slots?.renderPanel
+            slots?.panel
               ? 'ov-scope-switcher__panel ov-scope-switcher__panel--custom'
               : 'ov-scope-switcher__panel'
           }
@@ -181,7 +183,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
               track('scope_switcher_option_select');
               restoreSelectionFocus.current = true;
               changeVisible(false);
-              selectable.onChange?.(option);
+              selectable.onSelectionChange?.(option.id, option);
             }}
             labels={labels}
           />

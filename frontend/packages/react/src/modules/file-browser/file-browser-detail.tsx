@@ -31,7 +31,7 @@ export function FileBrowserDetail({
   repairFile,
   takeDirectoryRepair,
   locateDirectoryRepair,
-  onActiveKeyChange,
+  onActiveChange,
   onEditingStateChange,
   onOpenUri,
   onSave,
@@ -165,7 +165,7 @@ export function FileBrowserDetail({
           record,
           snapshotContent,
         };
-        onActiveKeyChange(conflictFile.key);
+        onActiveChange(conflictFile.key);
       }
     : null;
   return (
@@ -198,7 +198,7 @@ export function FileBrowserDetail({
                 onSave?.();
                 if (returnDashboard.current === key) {
                   returnDashboard.current = null;
-                  onActiveKeyChange(dashboardKey(key));
+                  onActiveChange(dashboardKey(key));
                 }
               },
               () => {
@@ -211,10 +211,10 @@ export function FileBrowserDetail({
           locale={locale}
           labels={labels}
           onEditingStateChange={onEditingStateChange}
-          onActiveKeyChange={(key) => {
+          onActiveChange={(key) => {
             pendingEdit.current = null;
             returnDashboard.current = null;
-            onActiveKeyChange(key);
+            onActiveChange(key);
           }}
         />
       </FilePreviewEditContext.Provider>

@@ -49,9 +49,9 @@ test('wrapped scope panels stay inside desktop viewport edges and preserve the m
       }),
       h(ScopeSelector, {
         identity: { ariaLabel: 'Switch user' },
-        value: 'alice',
+        selectedKey: 'alice',
         options: [{ id: 'alice', label: 'Alice' }],
-        state: { visible: true },
+        open: true,
       }),
     ),
   );

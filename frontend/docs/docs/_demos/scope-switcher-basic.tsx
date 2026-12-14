@@ -65,10 +65,10 @@ function StaticSelector({
         label: scope.selected?.label ?? `Select ${name.toLowerCase()}`,
         icon: scope.selected?.icon,
       }}
-      value={scope.selected?.id ?? ''}
+      selectedKey={scope.selected?.id ?? ''}
       options={options}
       state={{ disabled: scope.ancestors.length < index }}
-      onChange={(option) => source.select(index, option)}
+      onSelectionChange={(_, option) => source.select(index, option)}
     />
   );
 }

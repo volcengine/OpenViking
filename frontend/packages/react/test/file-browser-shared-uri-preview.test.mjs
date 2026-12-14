@@ -35,7 +35,7 @@ test('keeps the shared URI visible while a sibling file resolves', async () => {
   const render = (uri) =>
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test' },
+      { fetch, baseUrl: 'https://ov.test' },
       h(FileBrowser, { rootUri: root, uri, dashboardKinds: [] }),
     );
   const prototype = window.HTMLElement.prototype;

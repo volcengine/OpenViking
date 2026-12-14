@@ -31,10 +31,13 @@ export interface ConsoleHitlOptions {
   /** Distinguishes cards with the same type using their public ID and payload. */
   configureCard?: (card: ConsoleHitlCard) => ConsoleHitlCardOptions | undefined;
   /** Renders the first selected source with the host's tag component. */
-  renderSourceTag?: (
-    content: ReactNode,
-    remove?: { label: string; onRemove: () => void },
-  ) => ReactNode;
+  slots?: {
+    sourceTag?: import('react').ComponentType<ConsoleSourceTagSlotProps>;
+  };
+}
+export interface ConsoleSourceTagSlotProps {
+  content: ReactNode;
+  remove?: { label: string; onRemove: () => void };
 }
 
 export interface HitlCard extends ConsoleHitlCard {

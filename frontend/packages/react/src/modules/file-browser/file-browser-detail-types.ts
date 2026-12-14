@@ -1,3 +1,7 @@
+import type { FileBrowserProps } from './types.js';
+import type { ResolvedLabels } from './file-browser-labels.js';
+import type { useFileBrowserAcl } from './use-file-browser-acl.js';
+import type { FileBrowserApi } from './file-browser-state-types.js';
 import type { Locale } from '../../shared/locale.js';
 import {
   type FilePreviewTab,
@@ -19,14 +23,14 @@ export interface FileBrowserDetailProps {
   footer?: ReactNode;
   titleExtra?: ReactNode;
   readOnly?: boolean;
-  previewSlots?: FilePreviewHeaderSlots;
+  previewSlots?: FilePreviewHeaderSlots & { breadcrumbPending?: boolean };
   toolbar?: FilePreviewToolbarOptions;
   actions?: FilePreviewActionSource;
   canEditConflict: boolean;
   repairFile?: (uri: string) => void;
   takeDirectoryRepair?: () => boolean;
   locateDirectoryRepair?: FileBrowserPreviewActions['locateDirectoryRepair'];
-  onActiveKeyChange: (key: string) => void;
+  onActiveChange: (key: string) => void;
   onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   onOpenUri: (
     uri: string,
@@ -43,4 +47,26 @@ export interface FileBrowserDetailProps {
   onAnchorConsumed?: () => void;
   /** 当前摘要层级；切换层级时重新定位片段。 Current summary level. */
   levelKey?: string;
+}
+
+export interface FileBrowserPreviewPaneProps extends Pick<
+  FileBrowserProps,
+  | 'readOnly'
+  | 'previewActions'
+  | 'previewSlots'
+  | 'systemFileEditing'
+  | 'canEditCompileSkill'
+  | 'requestPreviewTabChange'
+  | 'onEditingStateChange'
+  | 'requestOptions'
+> {
+  browser: FileBrowserApi;
+  previewRef: RefObject<FilePreviewHandle | null>;
+  permissions: ReturnType<typeof useFileBrowserAcl>;
+  rootUri: string;
+  locale: Locale;
+  text: ResolvedLabels;
+  previewLabels: NonNullable<FileBrowserProps['labels']>['preview'];
+  repairFile?: (_uri: string) => void;
+  takeDirectoryRepair?: () => boolean;
 }

@@ -15,7 +15,7 @@ for (const [name, component, props, selector] of [
   [
     'VikingBot',
     VikingBotSessionActions,
-    { sessions: { items: [], onSelect() {}, onNew() {} } },
+    { sessions: { items: [], onActiveChange() {}, onNew() {} } },
     '.ov-viking-bot__header-action[aria-haspopup="menu"]',
   ],
   ['Console', Console, { mode: 'command' }, '.ov-console__history'],
@@ -88,7 +88,7 @@ test('portaled controls inside a modal stay above its mask and release their inh
     await act(() =>
       root.render(
         createElement(VikingBotSessionActions, {
-          sessions: { items: [], onSelect() {}, onNew() {} },
+          sessions: { items: [], onActiveChange() {}, onNew() {} },
         }),
       ),
     );

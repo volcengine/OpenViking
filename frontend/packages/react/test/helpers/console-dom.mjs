@@ -37,7 +37,7 @@ export async function mount(transport, props = {}, provider = {}) {
           createElement(
             OpenVikingProvider,
             {
-              baseURL: 'https://demo.invalid/gateway',
+              baseUrl: 'https://demo.invalid/gateway',
               fetch: transport,
               ...config,
             },

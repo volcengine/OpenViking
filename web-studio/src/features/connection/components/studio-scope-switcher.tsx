@@ -1,6 +1,7 @@
 import studioI18n from '#/i18n/core'
 import {
   ScopeSelector,
+  type ScopeSelectorPanelSlotProps,
   ScopeSwitcher,
 } from '@openviking/react/components/scope-switcher'
 import '@openviking/react/components/scope-switcher/style.css'
@@ -35,6 +36,13 @@ import {
 import * as React from 'react'
 import { useTranslation } from 'react-i18next'
 
+// Keep the panel component identity stable while the host updates its search results.
+const PanelContent = React.createContext<
+  ((props: ScopeSelectorPanelSlotProps) => React.ReactNode) | null
+>(null)
+function StudioPanel(props: ScopeSelectorPanelSlotProps) {
+  return React.useContext(PanelContent)?.(props)
+}
 const ROW =
   'flex min-h-10 w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
 type Scope = 'connection' | 'account' | 'user'
@@ -339,68 +347,72 @@ export function StudioScopeSwitcher({
             'studio-management-scope rounded-full bg-transparent',
         )}
       >
-        <ScopeSelector
-          identity={{ ariaLabel: t('connections.switch') }}
-          trigger={{
-            label: activeService?.name || host(connection.baseUrl),
-            icon:
-              provider === 'volcengine' ? (
-                <CloudIcon className="size-3.5" />
-              ) : (
-                <ServerIcon className="size-3.5" />
-              ),
-          }}
-          options={serviceOptions}
-          visibleOptions={serviceOptions.filter((option) =>
-            matches(`${option.label} ${option.description}`),
+        <PanelContent.Provider
+          value={({ search: searchControl, list }) => (
+            <>
+              <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+                {t('connections.title')}
+              </p>
+              {searchControl}
+              {list}
+              <div className="mt-1 border-t pt-1">
+                <Link
+                  to={newConnectionPath(settingsPath)}
+                  className={ROW}
+                  onClick={() => setOpen(null)}
+                >
+                  <PlusIcon className="size-4" />
+                  {t('connections.add')}
+                </Link>
+                <Link
+                  to={settingsPath}
+                  className={ROW}
+                  onClick={() => setOpen(null)}
+                >
+                  {t('manageConnections')}
+                </Link>
+              </div>
+            </>
           )}
-          value={services.find((service) => service.selected)?.profile.id ?? ''}
-          state={{
-            visible: open === 'connection',
-            searchKeyword: search,
-          }}
-          onVisibleChange={changeOpen('connection')}
-          onSearchKeywordChange={setSearch}
-          onChange={(option) => {
-            if (
-              !services.find((service) => service.profile.id === option.id)
-                ?.selected
-            )
-              activateProfile(option.id)
-          }}
-          labels={{
-            searchPlaceholder: t('scope.searchConnections'),
-            empty: t('scope.noConnections'),
-          }}
-          slots={{
-            renderPanel: ({ search: searchControl, list }) => (
-              <>
-                <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
-                  {t('connections.title')}
-                </p>
-                {searchControl}
-                {list}
-                <div className="mt-1 border-t pt-1">
-                  <Link
-                    to={newConnectionPath(settingsPath)}
-                    className={ROW}
-                    onClick={() => setOpen(null)}
-                  >
-                    <PlusIcon className="size-4" />
-                    {t('connections.add')}
-                  </Link>
-                  <Link
-                    to={settingsPath}
-                    className={ROW}
-                    onClick={() => setOpen(null)}
-                  >
-                    {t('manageConnections')}
-                  </Link>
-                </div>
-              </>
-            ),
-          }}
-        />
+        >
+          <ScopeSelector
+            identity={{ ariaLabel: t('connections.switch') }}
+            trigger={{
+              label: activeService?.name || host(connection.baseUrl),
+              icon:
+                provider === 'volcengine' ? (
+                  <CloudIcon className="size-3.5" />
+                ) : (
+                  <ServerIcon className="size-3.5" />
+                ),
+            }}
+            options={serviceOptions}
+            visibleOptions={serviceOptions.filter((option) =>
+              matches(`${option.label} ${option.description}`),
+            )}
+            selectedKey={
+              services.find((service) => service.selected)?.profile.id ?? ''
+            }
+            open={open === 'connection'}
+            query={search}
+            onOpenChange={changeOpen('connection')}
+            onQueryChange={setSearch}
+            onSelectionChange={(_, option) => {
+              if (
+                !services.find((service) => service.profile.id === option.id)
+                  ?.selected
+              )
+                activateProfile(option.id)
+            }}
+            labels={{
+              searchPlaceholder: t('scope.searchConnections'),
+              empty: t('scope.noConnections'),
+            }}
+            slots={{
+              panel: StudioPanel,
+            }}
+          />
+        </PanelContent.Provider>
         {showAccountScope ? (
           <>
             {managementMode && !canListAccounts ? (
@@ -412,78 +424,158 @@ export function StudioScopeSwitcher({
                 }}
               />
             ) : (
-              <ScopeSelector
-                identity={{ ariaLabel: t('scope.switchAccount') }}
-                trigger={{
-                  label: connection.accountId || t('unset'),
-                  icon: <Building2Icon className="size-3.5" />,
-                }}
-                options={accountOptions}
-                visibleOptions={accountOptions.filter((option) =>
-                  matches(option.id),
+              <PanelContent.Provider
+                value={({ search: searchControl, list }) => (
+                  <>
+                    <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
+                      {t(
+                        canListAccounts
+                          ? 'serverAccountsTitle'
+                          : isDev
+                            ? 'scope.devAccounts'
+                            : 'scope.savedAccounts',
+                      )}
+                    </p>
+                    {isDev ? (
+                      <div className="px-2 py-1">
+                        <Input
+                          type="search"
+                          aria-label={t('searchPlaceholder')}
+                          placeholder={t('scope.devAccountPlaceholder')}
+                          value={search}
+                          onChange={(event) =>
+                            setSearch(event.currentTarget.value)
+                          }
+                        />
+                      </div>
+                    ) : (
+                      searchControl
+                    )}
+                    {list}
+                    {isDev &&
+                    search.trim() &&
+                    !accountOptions.some(
+                      (option) => option.id === search.trim(),
+                    ) ? (
+                      <Button
+                        variant="ghost"
+                        className="w-full justify-start"
+                        disabled={pending}
+                        onClick={() =>
+                          void chooseSavedIdentity({
+                            accountId: search.trim(),
+                            userId: connection.userId || 'default',
+                            apiKey: '',
+                          })
+                        }
+                      >
+                        <Building2Icon className="size-4" />
+                        {t('scope.useDevAccount', {
+                          account: search.trim(),
+                        })}
+                      </Button>
+                    ) : null}
+                    {!canListAccounts
+                      ? notice(
+                          t(
+                            isDev
+                              ? 'scope.devIdentityHint'
+                              : 'scope.savedAccountsHint',
+                          ),
+                        )
+                      : null}
+                    {canListAccounts && managementMode && !isGatewayHost ? (
+                      <ScopeCreateAccount
+                        connection={adminConnection}
+                        onCreated={() => setOpen(null)}
+                      />
+                    ) : null}
+                  </>
                 )}
-                value={connection.accountId}
-                state={{
-                  visible: open === 'account',
-                  searchKeyword: search,
-                  busy: pending,
-                  loading: canListAccounts && accounts.isPending,
-                  error: canListAccounts && accounts.isError,
-                }}
-                onVisibleChange={changeOpen('account')}
-                onSearchKeywordChange={setSearch}
-                onChange={(option) => {
-                  if (canListAccounts) void chooseAccount(option.id)
-                  else if (isDev && option.id !== connection.accountId) {
-                    void chooseSavedIdentity({
-                      accountId: option.id,
-                      userId: connection.userId || 'default',
-                      apiKey: '',
-                    })
-                  } else if (option.id !== connection.accountId) {
-                    const identity = identities.find(
-                      (entry) => entry.accountId === option.id,
-                    )
-                    if (identity) void chooseSavedIdentity(identity)
-                  }
-                }}
-                labels={{
-                  searchPlaceholder: t('searchPlaceholder'),
-                  loading: t('loading'),
-                  empty: t('empty'),
-                }}
-                slots={{
-                  errorFallback: loadError(() => accounts.refetch()),
-                  renderPanel: ({ search: searchControl, list }) => (
+              >
+                <ScopeSelector
+                  identity={{ ariaLabel: t('scope.switchAccount') }}
+                  trigger={{
+                    label: connection.accountId || t('unset'),
+                    icon: <Building2Icon className="size-3.5" />,
+                  }}
+                  options={accountOptions}
+                  visibleOptions={accountOptions.filter((option) =>
+                    matches(option.id),
+                  )}
+                  selectedKey={connection.accountId}
+                  open={open === 'account'}
+                  query={search}
+                  state={{
+                    busy: pending,
+                    loading: canListAccounts && accounts.isPending,
+                    error: canListAccounts && accounts.isError,
+                  }}
+                  onOpenChange={changeOpen('account')}
+                  onQueryChange={setSearch}
+                  onSelectionChange={(_, option) => {
+                    if (canListAccounts) void chooseAccount(option.id)
+                    else if (isDev && option.id !== connection.accountId) {
+                      void chooseSavedIdentity({
+                        accountId: option.id,
+                        userId: connection.userId || 'default',
+                        apiKey: '',
+                      })
+                    } else if (option.id !== connection.accountId) {
+                      const identity = identities.find(
+                        (entry) => entry.accountId === option.id,
+                      )
+                      if (identity) void chooseSavedIdentity(identity)
+                    }
+                  }}
+                  labels={{
+                    searchPlaceholder: t('searchPlaceholder'),
+                    loading: t('loading'),
+                    empty: t('empty'),
+                  }}
+                  slots={{
+                    errorFallback: loadError(() => accounts.refetch()),
+                    panel: StudioPanel,
+                  }}
+                />
+              </PanelContent.Provider>
+            )}
+            {!managementMode ? (
+              <>
+                <PanelContent.Provider
+                  value={({ search: searchControl, list }) => (
                     <>
                       <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
                         {t(
-                          canListAccounts
-                            ? 'serverAccountsTitle'
-                            : isDev
-                              ? 'scope.devAccounts'
-                              : 'scope.savedAccounts',
+                          assertedIdentity
+                            ? 'scope.trustedUsersInAccount'
+                            : 'scope.usersInAccount',
+                          {
+                            account: connection.accountId,
+                          },
                         )}
                       </p>
-                      {isDev ? (
-                        <div className="px-2 py-1">
-                          <Input
-                            type="search"
-                            aria-label={t('searchPlaceholder')}
-                            placeholder={t('scope.devAccountPlaceholder')}
-                            value={search}
-                            onChange={(event) =>
-                              setSearch(event.currentTarget.value)
-                            }
-                          />
-                        </div>
+                      {trusted || isDev ? (
+                        !trustedUsers.isError ? (
+                          <div className="px-2 py-1">
+                            <Input
+                              type="search"
+                              aria-label={t('scope.searchUsers')}
+                              placeholder={t('scope.searchUsers')}
+                              value={search}
+                              onChange={(event) =>
+                                setSearch(event.currentTarget.value)
+                              }
+                            />
+                          </div>
+                        ) : null
                       ) : (
                         searchControl
                       )}
                       {list}
-                      {isDev &&
+                      {(trusted || isDev) &&
                       search.trim() &&
-                      !accountOptions.some(
+                      !userOptions.some(
                         (option) => option.id === search.trim(),
                       ) ? (
                         <Button
@@ -492,163 +584,88 @@ export function StudioScopeSwitcher({
                           disabled={pending}
                           onClick={() =>
                             void chooseSavedIdentity({
-                              accountId: search.trim(),
-                              userId: connection.userId || 'default',
+                              accountId: connection.accountId || 'default',
+                              userId: search.trim(),
                               apiKey: '',
                             })
                           }
                         >
-                          <Building2Icon className="size-4" />
-                          {t('scope.useDevAccount', {
-                            account: search.trim(),
-                          })}
+                          <UserRoundIcon className="size-4" />
+                          {t('scope.useTrustedUser', { user: search.trim() })}
                         </Button>
                       ) : null}
-                      {!canListAccounts
-                        ? notice(
-                            t(
-                              isDev
-                                ? 'scope.devIdentityHint'
-                                : 'scope.savedAccountsHint',
-                            ),
-                          )
-                        : null}
-                      {canListAccounts && managementMode && !isGatewayHost ? (
-                        <ScopeCreateAccount
-                          connection={adminConnection}
-                          onCreated={() => setOpen(null)}
-                        />
+                      {notice(
+                        t(
+                          isDev
+                            ? 'scope.devIdentityHint'
+                            : assertedIdentity
+                              ? 'scope.assertedIdentity'
+                              : 'scope.savedUsersHint',
+                        ),
+                      )}
+                      {!assertedIdentity ? (
+                        <Link
+                          to="/connections/user-key"
+                          className={cn(ROW, 'mt-1 rounded-none border-t pt-3')}
+                          onClick={() => setOpen(null)}
+                        >
+                          <PlusIcon className="size-4" />
+                          {t('scope.addUserKey')}
+                        </Link>
                       ) : null}
                     </>
-                  ),
-                }}
-              />
-            )}
-            {!managementMode ? (
-              <>
-                <ScopeSelector
-                  identity={{ ariaLabel: t('scope.switchUser') }}
-                  trigger={{
-                    label:
-                      hasUser && connection.userId
-                        ? connection.userId
-                        : t('appShell:modes.selectUser'),
-                    icon: (
-                      <UserRoundIcon className="size-3.5 text-muted-foreground" />
-                    ),
-                  }}
-                  options={userOptions}
-                  visibleOptions={userOptions.filter((option) =>
-                    matches(option.id),
                   )}
-                  value={hasUser ? connection.userId : ''}
-                  state={{
-                    visible: open === 'user',
-                    searchKeyword: search,
-                    busy: pending,
-                    loading: trusted && trustedUsers.isPending,
-                    error: trusted && trustedUsers.isError,
-                  }}
-                  onVisibleChange={changeOpen('user')}
-                  onSearchKeywordChange={setSearch}
-                  onChange={(option) => {
-                    if (isDev) {
-                      void chooseSavedIdentity({
-                        accountId: connection.accountId || 'default',
-                        userId: option.id,
-                        apiKey: '',
-                      })
-                      return
-                    }
-                    const identity = savedUsers.find(
-                      (item) => item.userId === option.id,
-                    )
-                    if (identity) void chooseSavedIdentity(identity)
-                  }}
-                  labels={{
-                    searchPlaceholder: t('scope.searchUsers'),
-                    loading: t('loading'),
-                    empty: t('scope.noSavedUsers'),
-                  }}
-                  slots={{
-                    errorFallback: loadError(() => trustedUsers.refetch()),
-                    renderPanel: ({ search: searchControl, list }) => (
-                      <>
-                        <p className="px-3 pb-1 pt-2 text-xs font-medium text-muted-foreground">
-                          {t(
-                            assertedIdentity
-                              ? 'scope.trustedUsersInAccount'
-                              : 'scope.usersInAccount',
-                            {
-                              account: connection.accountId,
-                            },
-                          )}
-                        </p>
-                        {trusted || isDev ? (
-                          !trustedUsers.isError ? (
-                            <div className="px-2 py-1">
-                              <Input
-                                type="search"
-                                aria-label={t('scope.searchUsers')}
-                                placeholder={t('scope.searchUsers')}
-                                value={search}
-                                onChange={(event) =>
-                                  setSearch(event.currentTarget.value)
-                                }
-                              />
-                            </div>
-                          ) : null
-                        ) : (
-                          searchControl
-                        )}
-                        {list}
-                        {(trusted || isDev) &&
-                        search.trim() &&
-                        !userOptions.some(
-                          (option) => option.id === search.trim(),
-                        ) ? (
-                          <Button
-                            variant="ghost"
-                            className="w-full justify-start"
-                            disabled={pending}
-                            onClick={() =>
-                              void chooseSavedIdentity({
-                                accountId: connection.accountId || 'default',
-                                userId: search.trim(),
-                                apiKey: '',
-                              })
-                            }
-                          >
-                            <UserRoundIcon className="size-4" />
-                            {t('scope.useTrustedUser', { user: search.trim() })}
-                          </Button>
-                        ) : null}
-                        {notice(
-                          t(
-                            isDev
-                              ? 'scope.devIdentityHint'
-                              : assertedIdentity
-                                ? 'scope.assertedIdentity'
-                                : 'scope.savedUsersHint',
-                          ),
-                        )}
-                        {!assertedIdentity ? (
-                          <Link
-                            to="/connections/user-key"
-                            className={cn(
-                              ROW,
-                              'mt-1 rounded-none border-t pt-3',
-                            )}
-                            onClick={() => setOpen(null)}
-                          >
-                            <PlusIcon className="size-4" />
-                            {t('scope.addUserKey')}
-                          </Link>
-                        ) : null}
-                      </>
-                    ),
-                  }}
-                />
+                >
+                  <ScopeSelector
+                    identity={{ ariaLabel: t('scope.switchUser') }}
+                    trigger={{
+                      label:
+                        hasUser && connection.userId
+                          ? connection.userId
+                          : t('appShell:modes.selectUser'),
+                      icon: (
+                        <UserRoundIcon className="size-3.5 text-muted-foreground" />
+                      ),
+                    }}
+                    options={userOptions}
+                    visibleOptions={userOptions.filter((option) =>
+                      matches(option.id),
+                    )}
+                    selectedKey={hasUser ? connection.userId : ''}
+                    open={open === 'user'}
+                    query={search}
+                    state={{
+                      busy: pending,
+                      loading: trusted && trustedUsers.isPending,
+                      error: trusted && trustedUsers.isError,
+                    }}
+                    onOpenChange={changeOpen('user')}
+                    onQueryChange={setSearch}
+                    onSelectionChange={(_, option) => {
+                      if (isDev) {
+                        void chooseSavedIdentity({
+                          accountId: connection.accountId || 'default',
+                          userId: option.id,
+                          apiKey: '',
+                        })
+                        return
+                      }
+                      const identity = savedUsers.find(
+                        (item) => item.userId === option.id,
+                      )
+                      if (identity) void chooseSavedIdentity(identity)
+                    }}
+                    labels={{
+                      searchPlaceholder: t('scope.searchUsers'),
+                      loading: t('loading'),
+                      empty: t('scope.noSavedUsers'),
+                    }}
+                    slots={{
+                      errorFallback: loadError(() => trustedUsers.refetch()),
+                      panel: StudioPanel,
+                    }}
+                  />
+                </PanelContent.Provider>
               </>
             ) : null}
           </>

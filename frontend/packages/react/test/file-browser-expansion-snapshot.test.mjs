@@ -104,7 +104,7 @@ test('restores multiple saved folders across pages, then saves collapses without
 test('an explicit empty snapshot overrides the single default expansion path', async () => {
   const fetch = recordingFetch(listing);
   const view = await mount(
-    browser(fetch, { defaultExpandedUri: NESTED, defaultExpandedUris: [] }),
+    browser(fetch, { defaultExpandedPathUri: NESTED, defaultExpandedUris: [] }),
   );
   try {
     assert.equal(expanded(view, BETA), 'false');

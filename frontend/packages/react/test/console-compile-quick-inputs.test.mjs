@@ -53,7 +53,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
           onQuickInputSelect: (input) => selections.push(input.id),
         },
         conversation: {
-          references: { rows: [], selected: [reference], onChange() {} },
+          references: { rows: [], value: [reference], onChange() {} },
           ...conversation,
         },
       },
@@ -91,7 +91,7 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     assert.equal(draft, reportEn);
     await choose(1);
     assert.equal(draft, report);
-    assert.deepEqual(view.references.selected, [reference]);
+    assert.deepEqual(view.references.value, [reference]);
     await act(() => setDraft('已有自定义草稿'));
     await choose(0);
     assert.equal(draft, '已有自定义草稿');

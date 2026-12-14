@@ -35,7 +35,7 @@ const getDefaultLabels = localizedCopy(() => ({
     'wiki_dashboard_opinion_description',
     '指的是对同一件事该怎么做、按什么标准或选哪个方案，大家意见不一，需要对应负责人来定。',
   ),
-  human_conclusion: i18next.t(
+  humanConclusion: i18next.t(
     'wiki_dashboard_human_conclusion',
     '与人工结论冲突',
   ),

@@ -36,7 +36,7 @@ test('AI notice follows generated document scope and locale', async (t) => {
   const page = (uri, locale = 'zh-CN', dashboardKinds) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, { uri, locale, dashboardKinds }),
     );
   const view = await mount(page(null));
@@ -75,7 +75,7 @@ test('AI notice follows generated document scope and locale', async (t) => {
     await view.render(
       h(
         OpenVikingProvider,
-        { baseURL: 'https://ov.test', fetch },
+        { baseUrl: 'https://ov.test', fetch },
         h(FileBrowser, {
           uri: 'viking://system/compile/task/output.md',
           labels: { previewAiGenerated: '' },

@@ -12,7 +12,7 @@ const unexpected = async () =>
   assert.fail('Unexpected network or start request');
 const propsFor = (extra = {}) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: {
     activation: {
       isEligible: async () => true,

@@ -12,7 +12,7 @@ export type {
   ScopeSwitcherIdentity,
   ScopeSwitcherLabels,
   ScopeSwitcherOption,
-  ScopeSwitcherPanelContent,
+  ScopeSelectorPanelSlotProps,
   ScopeSwitcherProps,
   ScopeSwitcherScrollMetrics,
   ScopeSwitcherSlots,

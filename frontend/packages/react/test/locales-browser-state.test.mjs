@@ -25,7 +25,7 @@ test('file-browser failure and retry copy update with language while keeping the
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, { defaultUri: 'viking://resources/demo.md' }),
     ),
   );
@@ -52,7 +52,7 @@ test('file-browser preview footer follows language and supports a typed host for
   const element = (labels) =>
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
         labels,
         defaultUri: 'viking://resources/empty.txt',
@@ -100,7 +100,7 @@ test('standalone file-browser Hook localizes loaded summaries without refetching
   const element = (summaryLabels) =>
     h(
       HookProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(Demo, { summaryLabels }),
     );
   const view = await mount(element());

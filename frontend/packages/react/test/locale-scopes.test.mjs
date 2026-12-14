@@ -64,8 +64,10 @@ test('conversation, header, footer and toolbar share the interface language', as
         locale: 'zh-CN',
         conversation: {
           locale: 'en-US',
-          headerActions: h('div', null, tree(), tree()),
-          footer: tree(),
+          slots: {
+            headerActions: h('div', null, tree(), tree()),
+            footer: tree(),
+          },
         },
         slots: { toolbar: tree() },
       }),
@@ -112,9 +114,10 @@ test('ScopeSwitcher and its selectors use the shared language for errors and mar
   const selector = (key) =>
     h(ScopeSelector, {
       key,
-      value: '',
+      selectedKey: '',
       options: [],
-      state: { visible: true, error: true },
+      open: true,
+      state: { error: true },
     });
   const html = render(
     h(

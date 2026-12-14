@@ -80,12 +80,12 @@ test('a command override leaves conversation mode on the Console callback', asyn
   const commands = [];
   const conversation = {
     messages: [],
-    composer: false,
+    slots: { composer: false },
     sessions: {
-      currentId: 'session_2026111100000_6c4ebf',
+      activeKey: 'session_2026111100000_6c4ebf',
       currentUri: sessionUri,
       items: [],
-      onSelect() {},
+      onActiveChange() {},
       onNew() {},
     },
   };

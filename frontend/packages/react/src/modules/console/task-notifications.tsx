@@ -25,7 +25,7 @@ export function ConsoleTaskNotifications({
   onOpenMemoryUri,
   notices,
   onTaskTrackingChange,
-  hideCommandTaskNotifications,
+  commandTaskNotificationsDisabled,
   notificationStyle = 'native',
   extraNotices,
   onRemoveExtraNotice,
@@ -105,7 +105,7 @@ export function ConsoleTaskNotifications({
       // progress or finish, so a single tool call does not raise a notice.
       const tasksByNotice = selectNotifiableTasks(
         tracker.getSnapshot(),
-        hideCommandTaskNotifications,
+        commandTaskNotificationsDisabled,
         options.current,
         noticeKey,
       );
@@ -131,7 +131,8 @@ export function ConsoleTaskNotifications({
             : undefined;
         const open = target ? onOpenMemoryUri : undefined;
         const defaults = defaultNotice(task, locale);
-        const override = options.current?.content?.({ locale, task, defaults });
+        const input = { locale, task, defaults };
+        const override = options.current?.getContent?.(input);
         if (override === null) {
           if (versions.current.delete(key)) {
             api.remove(key);
@@ -192,7 +193,7 @@ export function ConsoleTaskNotifications({
     translationRevision,
     api,
     onOpenMemoryUri,
-    hideCommandTaskNotifications,
+    commandTaskNotificationsDisabled,
   ]);
   const extraIds = new Set(extraNotices?.map((item) => item.id));
   const stackProps = {
@@ -210,7 +211,16 @@ export function ConsoleTaskNotifications({
     closeLabel: taskNotice.closeNotification,
   };
   return notificationStyle === 'workbench' ? (
-    <StackedNotification {...stackProps} locale={locale} />
+    <StackedNotification
+      notices={stackProps.notices}
+      onRemove={stackProps.onRemove}
+      labels={{
+        more: stackProps.moreLabel,
+        collapse: stackProps.collapseLabel,
+        close: stackProps.closeLabel,
+      }}
+      locale={locale}
+    />
   ) : (
     <TaskNoticeStack {...stackProps} />
   );

@@ -37,7 +37,7 @@ for (const [before, after, label] of [
         : ok({ isDir: false, access: permission }),
     );
     const view = await mount(
-      tree(fetch, { defaultUri: file, defaultExpandedUri: URI }),
+      tree(fetch, { defaultUri: file, defaultExpandedPathUri: URI }),
     );
     try {
       assert.equal(
@@ -73,7 +73,7 @@ test('a later refresh ignores the previous permission response for the same file
     return ok({ isDir: false, access: phase === 0 ? 'write' : 'read' });
   });
   const view = await mount(
-    tree(fetch, { defaultUri: file, defaultExpandedUri: URI }),
+    tree(fetch, { defaultUri: file, defaultExpandedPathUri: URI }),
   );
   try {
     phase = 1;

@@ -29,7 +29,7 @@ function render(fetch, handle, controlled = false, accountId) {
     null,
     h(
       OpenVikingProvider,
-      { fetch, baseURL: 'https://ov.test', accountId },
+      { fetch, baseUrl: 'https://ov.test', accountId },
       h(Host, { handle, controlled }),
     ),
   );

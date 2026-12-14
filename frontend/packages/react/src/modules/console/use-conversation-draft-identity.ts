@@ -14,9 +14,9 @@ export function useConversationDraftIdentity({
   });
   const activation = chatOptions?.activation;
   const service = chatOptions?.service;
-  const persist = chatOptions?.persist;
+  const persistenceDisabled = chatOptions?.persistenceDisabled;
   return useMemo(
-    () => ({ native, activation, service, persist }),
-    [native, activation, service, persist],
+    () => ({ native, activation, service, persistenceDisabled }),
+    [native, activation, service, persistenceDisabled],
   );
 }

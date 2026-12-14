@@ -159,7 +159,7 @@ export function useHitl(
             {
               ...pickerScope,
               client,
-              renderSourceTag: config?.renderSourceTag,
+              renderSourceTag: config?.slots?.sourceTag,
             },
             recommendations,
             sourceSuggestions(card, turnUser, previous.prompt),

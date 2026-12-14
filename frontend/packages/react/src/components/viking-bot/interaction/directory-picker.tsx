@@ -92,6 +92,7 @@ export function DirectoryPicker({
         onClose();
       }}
       slots={{
+        ...picker.slots,
         content: picker.permission ? (
           <DirectoryPermission permission={permission} labels={labels} />
         ) : undefined,

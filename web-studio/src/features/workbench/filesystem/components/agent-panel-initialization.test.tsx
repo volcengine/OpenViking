@@ -35,23 +35,23 @@ it('leaves chat ownership and the full editor to Console', () => {
   render(<AgentPanel onSessionChange={vi.fn()}>{child}</AgentPanel>)
   expect(conversation.messages).toBeUndefined()
   expect(conversation.onSend).toBeUndefined()
-  expect(conversation.composer).toBeUndefined()
+  expect(conversation.slots?.composer).toBeUndefined()
 })
 it('reflects a server-created ID and external route selection without creating a chat controller', () => {
   const changed = vi.fn()
   const view = render(
     <AgentPanel onSessionChange={changed}>{child}</AgentPanel>,
   )
-  act(() => conversation.sessions!.onSelect('server-created'))
-  expect(conversation.sessions!.currentId).toBe('server-created')
+  act(() => conversation.sessions!.onActiveChange('server-created'))
+  expect(conversation.sessions!.activeKey).toBe('server-created')
   expect(changed).toHaveBeenLastCalledWith('server-created')
   view.rerender(
     <AgentPanel initialSessionId="external" onSessionChange={changed}>
       {child}
     </AgentPanel>,
   )
-  expect(conversation.sessions!.currentId).toBe('external')
+  expect(conversation.sessions!.activeKey).toBe('external')
   act(() => conversation.sessions!.onNew())
-  expect(conversation.sessions!.currentId).toBeUndefined()
+  expect(conversation.sessions!.activeKey).toBeUndefined()
   expect(changed).toHaveBeenLastCalledWith('')
 })

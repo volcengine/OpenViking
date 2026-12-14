@@ -25,8 +25,12 @@ function Example({ mode, isZh }: { mode: Mode; isZh: boolean }) {
   const data = useContextPickerDemo(mode, isZh);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(initial(mode));
-  const [saved, setSaved] = useState(initial(mode));
+  const [value, setValue] = useState<readonly ContextPickerEntry[]>(
+    initial(mode),
+  );
+  const [saved, setSaved] = useState<readonly ContextPickerEntry[]>(
+    initial(mode),
+  );
   const [disabled, setDisabled] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [fail, setFail] = useState(false);

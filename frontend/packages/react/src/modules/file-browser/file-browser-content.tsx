@@ -78,18 +78,18 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     acl: props.acl,
     readOnly,
     aclLabels: labels?.acl,
-    hideDeniedEntries: props.hideDeniedEntries,
+    filterDeniedEntries: props.filterDeniedEntries,
     locale,
     dashboardKinds: props.dashboardKinds,
     experienceDataSource: props.experienceDataSource,
     experienceDashboardSlots: props.experienceDashboardSlots,
-    renderDashboard: props.renderDashboard,
+    renderDashboard: props.slots?.dashboard,
     dashboardLabels: labels?.dashboard,
     controlled: isControlled,
     summaryLabels,
     formatCharacterCount: text.formatCharacterCount,
     accessLabels: text,
-    defaultExpandedUri: props.defaultExpandedUri,
+    defaultExpandedPathUri: props.defaultExpandedPathUri,
     defaultExpandedUris: props.defaultExpandedUris,
     defaultExpansionSnapshot: props.defaultExpansionSnapshot,
     onExpandedUrisChange: props.onExpandedUrisChange,
@@ -97,7 +97,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
     currentUri,
     requestOptions,
     onUriChange: changeUri,
-    onSelect: props.onSelect,
+    onSelect: props.onRowSelect,
   });
   const { currentUri: previewUri, previewError } = browser;
   useEffect(() => {
@@ -138,7 +138,7 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
         onConnectAgent: props.onConnectAgent,
         onConnectAgentIntent: props.onConnectAgentIntent,
         onImportResources: props.onImportResources,
-        renderImportResources: props.renderImportResources,
+        importResources: props.slots?.importResources,
         labels: labels?.actionBar,
       }}
       onSearch={search.show}
@@ -185,6 +185,8 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
           previewActions={previewActions}
           canEditCompileSkill={props.canEditCompileSkill}
           previewSlots={previewSlots}
+          systemFileEditing={props.systemFileEditing}
+          requestPreviewTabChange={props.requestPreviewTabChange}
           onEditingStateChange={onEditingStateChange}
           requestOptions={requestOptions}
         />

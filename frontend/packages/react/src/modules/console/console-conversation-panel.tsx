@@ -33,7 +33,7 @@ export function ConsoleConversationPanel({
   media,
   activationIntro,
   activationActions,
-  isActivationStartDisabled,
+  activationStartDisabled,
   onBeforeActivationStart,
   activationTitle,
   activationDescription,
@@ -53,7 +53,7 @@ export function ConsoleConversationPanel({
   media?: ReactNode;
   activationIntro?: ReactNode;
   activationActions?: ReactNode;
-  isActivationStartDisabled?: boolean;
+  activationStartDisabled?: boolean;
   onBeforeActivationStart?: () => boolean;
   activationTitle?: string;
   activationDescription?: string;
@@ -120,7 +120,11 @@ export function ConsoleConversationPanel({
                     }
                   : conversation.onDraftChange
               }
-              footer={footer ?? conversation.footer}
+              slots={{
+                ...conversation.slots,
+                headerActions: undefined,
+                footer: footer ?? conversation.slots?.footer,
+              }}
               locale={locale}
               labels={labels}
             />
@@ -155,7 +159,7 @@ export function ConsoleConversationPanel({
             else activation.start();
           }}
           actionDisabled={
-            isActivationStartDisabled &&
+            activationStartDisabled &&
             (state.status === 'not-started' || state.status === 'start-error')
           }
           actions={activationActions}

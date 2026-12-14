@@ -70,7 +70,7 @@ export async function executeCommand(
     };
   }
   if (
-    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    (spec.admin && !commandOptions?.adminCommandsEnabled) ||
     commandOptions?.allowCommand?.(spec.name) === false
   ) {
     throw new ConsoleCommandError('unavailableCommand', spec.name);

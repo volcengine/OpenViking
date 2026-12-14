@@ -17,7 +17,7 @@ export function PreviewCompilePicker({
   const tree = useFsTree({
     client: useOvClient(),
     rootUri: 'viking://',
-    defaultExpandedUri: initialExpandedUri,
+    defaultExpandedPathUri: initialExpandedUri,
     requestOptions,
   });
   const ready = !tree.isInitializing && tree.isReady;
@@ -50,7 +50,7 @@ export function PreviewCompilePicker({
             },
       )}
       loading={tree.isInitializing}
-      isReady={ready || shown}
+      treeLoading={!ready && !shown}
       operations={{
         toggleExpand: tree.toggleExpand,
         loadMore: (row) => tree.loadMore(row.parentId),

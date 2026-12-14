@@ -13,7 +13,7 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 <OpenVikingProvider
-  baseURL="https://ov.example.com/gateway/openviking"
+  baseUrl="https://ov.example.com/gateway/openviking"
   accountId={accountId}
   userId={userId}
   resourceId={libraryId}
@@ -32,7 +32,7 @@ Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。�
 
 | 字段          | 请求头                 | 说明                                                                                                                     |
 | ------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `baseURL`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
+| `baseUrl`     | -                      | 服务地址及可选网关前缀，不含 `/api/v1`。空字符串表示同源。                                                               |
 | `apiKey`      | `X-API-Key`            | 开源版的凭证。                                                                                                           |
 | `accountId`   | `X-OpenViking-Account` | OpenViking 账号 ID，对应数据空间。                                                                                       |
 | `userId`      | `X-OpenViking-User`    | 账号内的用户 ID。                                                                                                        |

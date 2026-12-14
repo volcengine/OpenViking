@@ -44,7 +44,7 @@ export default function FileTreeTrailing() {
         };
   const [position, setPosition] =
     useState<NonNullable<FileTreeProps['rowTrailingPosition']>>('viewport-end');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedKey, setSelectedId] = useState<string | null>(null);
   const [opened, setOpened] = useState('');
   return (
     <div>
@@ -64,20 +64,22 @@ export default function FileTreeTrailing() {
       <div style={{ height: 180, maxWidth: 360, marginTop: 12 }}>
         <FileTree
           rows={rows}
-          selectedId={selectedId}
+          selectedKey={selectedKey}
           rowTrailingPosition={position}
-          onSelect={(row) => setSelectedId(row.id)}
-          renderRowTrailing={(row) => (
-            <Button
-              size="small"
-              onClick={(event) => {
-                event.stopPropagation();
-                setOpened(row.name);
-              }}
-            >
-              {text.open}
-            </Button>
-          )}
+          onRowSelect={(row) => setSelectedId(row.id)}
+          slots={{
+            rowTrailing: ({ row }) => (
+              <Button
+                size="small"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setOpened(row.name);
+                }}
+              >
+                {text.open}
+              </Button>
+            ),
+          }}
         />
       </div>
       <p role="status">{opened ? `${text.opened}: ${opened}` : ''}</p>

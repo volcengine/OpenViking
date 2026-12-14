@@ -65,10 +65,10 @@ export default function VikingBotReferences() {
         <VikingBot
           locale={lang === 'zh' ? 'zh-CN' : 'en-US'}
           messages={[]}
-          emptyState={null}
+          slots={{ emptyState: null }}
           draft={draft}
           onDraftChange={setDraft}
-          references={{ rows: ROWS, selected, onChange: setSelected }}
+          references={{ rows: ROWS, value: selected, onChange: setSelected }}
           onOpenUri={setResult}
           onSend={(value) => setResult(JSON.stringify(value, null, 2))}
         />

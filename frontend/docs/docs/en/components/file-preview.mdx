@@ -87,18 +87,18 @@ Supply host content and styles through the component-level `slots.errorFallback`
 
 ### FilePreview
 
-| Property          | Description                                                                                                | Type                                                                  | Default                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------ |
-| tabs              | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                      | Required                             |
-| activeKey         | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                              | -                                    |
-| defaultActiveKey  | Initial tab when uncontrolled                                                                              | `string`                                                              | First tab                            |
-| toolbar           | Shows or hides the built-in controls of every tab; a tab cannot turn on a control switched off here        | `FilePreviewToolbarOptions`                                           | -                                    |
-| onActiveKeyChange | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                               | -                                    |
-| slots             | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ReactNode \| ((reset: () => void) => ReactNode) }` | -                                    |
-| labels            | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                   | -                                    |
-| locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                  | Inherited, otherwise follows i18next |
-| ref               | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                              | -                                    |
-| className, style  | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                       | -                                    |
+| Property         | Description                                                                                                | Type                                                                | Default                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
+| tabs             | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required                             |
+| activeKey        | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -                                    |
+| defaultActiveKey | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab                            |
+| toolbar          | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -                                    |
+| onActiveChange   | Called when the tab changes, with the new tab's `key`; when controlled, update `activeKey` yourself        | `(key: string) => void`                                             | -                                    |
+| slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
+| labels           | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
+| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
+| ref              | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -                                    |
+| className, style | Appearance and layout; other HTML attributes are passed to the root element                                | HTML attributes                                                     | -                                    |
 
 ### FilePreviewTabBase
 
@@ -111,7 +111,7 @@ Fields shared by all three tabs. Content tabs have no header row, so `toolbar`, 
 | badge        | Positive count beside the title, capped at `99+`; `label` provides its tooltip and accessible description                      | `{ count: number; label: string }` | -                                                         |
 | icon         | Tab icon; omit it and the tab takes no icon space. For a per-format icon use `getFileTypeIcon` from `@openviking/react/icons`  | `ReactNode`                        | -                                                         |
 | disabled     | Disables the tab so it cannot be selected                                                                                      | `boolean`                          | `false`                                                   |
-| toolbar      | Hides built-in controls for this tab; it cannot turn on a control the top-level `toolbar` switched off                         | `FilePreviewToolbarOptions`        | -                                                         |
+| toolbar      | Combine tab and component exclusions via excludedActions.                                                                      | `FilePreviewToolbarOptions`        | -                                                         |
 | onOpenParent | File tabs: called after `operations.openParent` resolves, with the full URI of the clicked level; directory tabs never call it | `(uri: string) => void`            | -                                                         |
 | onCopyPath   | Called after the path is copied, with the same formatted path written to the clipboard                                         | `(path: string) => void`           | -                                                         |
 | labels       | Overrides text for this tab, taking precedence over the top-level `labels`                                                     | `Partial<FilePreviewLabels>`       | -                                                         |
@@ -120,23 +120,23 @@ Fields shared by all three tabs. Content tabs have no header row, so `toolbar`, 
 
 A tab that renders `source` by its format. It includes every field of `FilePreviewTabBase`.
 
-| Property       | Description                                                                                                                                                 | Type                                                          | Default  |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
-| kind           | Tab kind, always `'file'`                                                                                                                                   | `'file'`                                                      | Required |
-| source         | The content and file information to preview; when `levels` has an enabled entry, the current level's `source` is rendered instead                           | `FilePreviewSource`                                           | Required |
-| emptyLabel     | Overrides the default empty body message.                                                                                                                   | `string`                                                      | -        |
-| loading        | The body is still being read: it shows a loading state while the tab row and path row stay, and `source` may be empty                                       | `boolean`                                                     | `false`  |
-| operations     | Asynchronous capabilities; a control whose method is missing is unavailable                                                                                 | `FilePreviewOperations`                                       | -        |
-| resources      | Companion resources matched by `key` against Markdown image targets, as relative paths or `viking://` URIs                                                  | `readonly FileViewerResource[]`                               | -        |
-| levels         | Content levels, each with its own `source`, `resources` and `editing`                                                                                       | `readonly FilePreviewLevel[]`                                 | -        |
-| activeLevelKey | Controlled content level; defaults to the first enabled level                                                                                               | `string`                                                      | -        |
-| videoDetails   | Video transcript and extracted frames                                                                                                                       | `FilePreviewFileTab['videoDetails']`                          | -        |
-| resolveImage   | Resolves a Markdown image target to an accessible URL; you own requests, cancellation and Blob URL cleanup                                                  | `(src: string, source: FilePreviewSource) => Promise<string>` | -        |
-| editing        | Editing capability; omit it for a read-only tab, since it alone decides whether a tab is editable. With `levels`, only the current level's `editing` counts | `FilePreviewEditing`                                          | -        |
-| actions        | Your commands in the header row, as an array or a function of the context; see Notes                                                                        | `FilePreviewActionSource`                                     | -        |
-| onLevelChange  | Called when the level changes, with the new level's `key`; when controlled, update `activeLevelKey` yourself                                                | `(key: string) => void`                                       | -        |
-| onOpenUri      | Called after `operations.openUri` opens a Markdown link, with the clicked target                                                                            | `(uri: string) => void`                                       | -        |
-| slots          | Slots for the header row, footer and states                                                                                                                 | `FilePreviewFileTabSlots`                                     | -        |
+| Property            | Description                                                                                                                                                 | Type                                                          | Default  |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | -------- |
+| kind                | Tab kind, always `'file'`                                                                                                                                   | `'file'`                                                      | Required |
+| source              | The content and file information to preview; when `levels` has an enabled entry, the current level's `source` is rendered instead                           | `FilePreviewSource`                                           | Required |
+| emptyLabel          | Overrides the default empty body message.                                                                                                                   | `string`                                                      | -        |
+| loading             | The body is still being read: it shows a loading state while the tab row and path row stay, and `source` may be empty                                       | `boolean`                                                     | `false`  |
+| operations          | Asynchronous capabilities; a control whose method is missing is unavailable                                                                                 | `FilePreviewOperations`                                       | -        |
+| resources           | Companion resources matched by `key` against Markdown image targets, as relative paths or `viking://` URIs                                                  | `readonly FileViewerResource[]`                               | -        |
+| levels              | Content levels, each with its own `source`, `resources` and `editing`                                                                                       | `readonly FilePreviewLevel[]`                                 | -        |
+| activeLevelKey      | Controlled content level; defaults to the first enabled level                                                                                               | `string`                                                      | -        |
+| videoDetails        | Video transcript and extracted frames                                                                                                                       | `FilePreviewFileTab['videoDetails']`                          | -        |
+| resolveImage        | Resolves a Markdown image target to an accessible URL; you own requests, cancellation and Blob URL cleanup                                                  | `(src: string, source: FilePreviewSource) => Promise<string>` | -        |
+| editing             | Editing capability; omit it for a read-only tab, since it alone decides whether a tab is editable. With `levels`, only the current level's `editing` counts | `FilePreviewEditing`                                          | -        |
+| actions             | Your commands in the header row, as an array or a function of the context; see Notes                                                                        | `FilePreviewActionSource`                                     | -        |
+| onActiveLevelChange | Called when the level changes, with the new level's `key`; when controlled, update `activeLevelKey` yourself                                                | `(key: string) => void`                                       | -        |
+| onOpenUri           | Called after `operations.openUri` opens a Markdown link, with the clicked target                                                                            | `(uri: string) => void`                                       | -        |
+| slots               | Slots for the header row, footer and states                                                                                                                 | `FilePreviewFileTabSlots`                                     | -        |
 
 #### videoDetails
 
@@ -174,19 +174,19 @@ The host owns requests, cancellation and image URL cleanup. In `onLoadFrames`, u
 
 A directory's summary levels, for example an L0 abstract and an L1 overview. It includes every field of `FilePreviewTabBase`. Summaries are read-only and have no `editing`.
 
-| Property            | Description                                                                                                    | Type                                                                   | Default     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------- |
-| kind                | Tab kind, always `'directory'`                                                                                 | `'directory'`                                                          | Required    |
-| levels              | Summary levels, at least one; with more than one, a tab switch appears below the header row                    | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | Required    |
-| loading             | The summary is still being read: the body shows the built-in loading state and the level switch waits for data | `boolean`                                                              | `false`     |
-| activeLevelKey      | Controlled active level                                                                                        | `string`                                                               | -           |
-| defaultLevelKey     | Initial level when uncontrolled                                                                                | `string`                                                               | First level |
-| resources           | Companion resources shared by all levels; a level's own `resources` take precedence                            | `readonly FileViewerResource[]`                                        | -           |
-| resolveImage        | Resolves Markdown image targets of the current level, with the same rules as file tabs                         | `(src: string, source: FilePreviewSource) => Promise<string>`          | -           |
-| operations          | Asynchronous capabilities; directory tabs support `openParent` and `openUri`                                   | `FilePreviewOperations`                                                | -           |
-| actions             | Your commands in the header row; `source` and `path` in the context point to the current level                 | `FilePreviewActionSource`                                              | -           |
-| onActiveLevelChange | Called when the level changes, with the new level's `key`                                                      | `(key: string) => void`                                                | -           |
-| slots               | Slots for the header row, footer and states, the same as file tabs                                             | `FilePreviewFileTabSlots`                                              | -           |
+| Property              | Description                                                                                                    | Type                                                                   | Default     |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------- |
+| kind                  | Tab kind, always `'directory'`                                                                                 | `'directory'`                                                          | Required    |
+| levels                | Summary levels, at least one; with more than one, a tab switch appears below the header row                    | `readonly [FilePreviewDirectoryLevel, ...FilePreviewDirectoryLevel[]]` | Required    |
+| loading               | The summary is still being read: the body shows the built-in loading state and the level switch waits for data | `boolean`                                                              | `false`     |
+| activeLevelKey        | Controlled active level                                                                                        | `string`                                                               | -           |
+| defaultActiveLevelKey | Initial level when uncontrolled                                                                                | `string`                                                               | First level |
+| resources             | Companion resources shared by all levels; a level's own `resources` take precedence                            | `readonly FileViewerResource[]`                                        | -           |
+| resolveImage          | Resolves Markdown image targets of the current level, with the same rules as file tabs                         | `(src: string, source: FilePreviewSource) => Promise<string>`          | -           |
+| operations            | Asynchronous capabilities; directory tabs support `openParent` and `openUri`                                   | `FilePreviewOperations`                                                | -           |
+| actions               | Your commands in the header row; `source` and `path` in the context point to the current level                 | `FilePreviewActionSource`                                              | -           |
+| onActiveLevelChange   | Called when the level changes, with the new level's `key`                                                      | `(key: string) => void`                                                | -           |
+| slots                 | Slots for the header row, footer and states, the same as file tabs                                             | `FilePreviewFileTabSlots`                                              | -           |
 
 ### FilePreviewContentTab
 
@@ -273,36 +273,34 @@ The component calls these methods to carry out an operation, and fires the match
 
 ### FilePreviewToolbarOptions
 
-A control set to `false` stays hidden even when a tab supplies the capability; a tab's `toolbar` can only hide controls the top level allows.
+Actions excluded on the component or tab remain hidden.
 
-| Property   | Description                                                                      | Type      | Default |
-| ---------- | -------------------------------------------------------------------------------- | --------- | ------- |
-| copyPath   | Copy-path button beside the path; shown when a path exists                       | `boolean` | `true`  |
-| viewSwitch | Preview/source switch, shown outside editing when the format supports both views | `boolean` | `true`  |
-| edit       | Edit button; shown when the current file or level supplies `editing`             | `boolean` | `true`  |
+| Property        | Description                                | Type                                                | Default |
+| --------------- | ------------------------------------------ | --------------------------------------------------- | ------- |
+| excludedActions | Hide actions without changing permissions. | `readonly ('copyPath' \| 'viewSwitch' \| 'edit')[]` | []      |
 
 ### FilePreviewHeaderSlots
 
 Slots of the header row and the footer.
 
-| Property     | Description                                                                                                                                          | Type                                                        | Default |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ------- |
-| actions      | Replaces the default toolbar, including Save and Cancel while editing; `null` hides the whole action area, and a function receives the context       | `ReactNode \| ((actions: FilePreviewActions) => ReactNode)` | -       |
-| extraActions | Nodes appended to the end of the default toolbar; hidden while editing and not rendered when `actions` is set                                        | `ReactNode`                                                 | -       |
-| titleExtra   | Extra content beside the path, such as a permission tag, a status badge or a version label; the component does not interpret it                      | `ReactNode`                                                 | -       |
-| footer       | Supplementary information below the body, such as the update time or a parsing note, outside the scrolling area, with children aligned to both sides | `ReactNode`                                                 | -       |
+| Property     | Description                                                                                                                                          | Type                                                 | Default |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------- |
+| actions      | Replace the default actions. Pass null to hide them.                                                                                                 | `ComponentType<FilePreviewActionsSlotProps> \| null` | -       |
+| extraActions | Nodes appended to the end of the default toolbar; hidden while editing and not rendered when `actions` is set                                        | `ReactNode`                                          | -       |
+| titleExtra   | Extra content beside the path, such as a permission tag, a status badge or a version label; the component does not interpret it                      | `ReactNode`                                          | -       |
+| footer       | Supplementary information below the body, such as the update time or a parsing note, outside the scrolling area, with children aligned to both sides | `ReactNode`                                          | -       |
 
 ### FilePreviewFileTabSlots
 
 Includes every field of `FilePreviewHeaderSlots`, plus replacements for the loading, failure and unsupported-format states; the built-in states are used when omitted. A render function receives the current body’s retry action: retry loading after a read failure, or retry rendering after a rendering failure.
 
-| Property            | Description                                                                                                                                  | Type                                              | Default |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- | ------- |
-| loadingFallback     | Replacement while reading; also used when `loading` is `true`                                                                                | `ReactNode`                                       | -       |
-| errorFallback       | Replaces read or render failures, overriding the component-level error slot                                                                  | `ReactNode \| ((reset: () => void) => ReactNode)` | -       |
-| unsupportedFallback | Replacement when the format cannot be previewed; it takes over the whole unsupported state, so FileViewer's download entry no longer appears | `ReactNode`                                       | -       |
-| confirmFallback     | Replacement component for the large-file confirmation, receiving `onConfirm`, `onCancel` and more                                            | `ComponentType<ConfirmSlotProps>`                 | -       |
-| downloadFallback    | Replacement component when inline preview is impossible, receiving `onDownload`, `onRetry` and more                                          | `ComponentType<DownloadSlotProps>`                | -       |
+| Property            | Description                                                                                                                                  | Type                                                  | Default |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ------- |
+| loadingFallback     | Replacement while reading; also used when `loading` is `true`                                                                                | `ReactNode`                                           | -       |
+| errorFallback       | Replaces read or render failures, overriding the component-level error slot                                                                  | `ComponentType<ErrorFallbackSlotProps> \| null`       | -       |
+| unsupportedFallback | Replacement when the format cannot be previewed; it takes over the whole unsupported state, so FileViewer's download entry no longer appears | `ReactNode`                                           | -       |
+| confirmFallback     | Replacement component for the large-file confirmation, receiving `onConfirm`, `onCancel` and more                                            | `ComponentType<FilePreviewConfirmFallbackSlotProps>`  | -       |
+| downloadFallback    | Replacement component when inline preview is impossible, receiving `onDownload`, `onRetry` and more                                          | `ComponentType<FilePreviewDownloadFallbackSlotProps>` | -       |
 
 ### FilePreviewActions
 
@@ -409,9 +407,9 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Lazy loading: FileViewer loads when a file body first renders, and importing the component neither loads it nor touches `window` or `document`.
 - Content tabs: they have no header row and no `slots`, and the component adds no wrapper or scrolling around `content`, so put any toolbar, title and scroll container inside it.
 - Directory tabs: summaries are read-only and have no `editing`; with only one level, the level switch is hidden.
-- Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
+- Two kinds of `levels`: a file tab's `levels` appear as a button group below the path row, each level may supply its own `editing`, and the callback is `onActiveLevelChange`; a directory tab's `levels` appear as underlined tabs below the header row, and the callback is `onActiveLevelChange`.
 - Keyboard: the tab row and a directory tab's level switch respond to the arrow keys, Home and End; every tab is disabled while a save runs.
-- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `ConfirmSlotProps`, `DownloadSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
+- Exports: the component and its types (`FileViewerResource`, `ViewerHandle`, `FilePreviewConfirmFallbackSlotProps`, `FilePreviewDownloadFallbackSlotProps`, etc.) come from `@openviking/react/components/file-preview`, and the package root does not export `FilePreview`.
 
 ### Content and formats
 

@@ -81,7 +81,7 @@ export function FilePreviewDirectoryBody({
   // The level is owned by the outer component, because copy-content follows it; this
   // only supplies the uncontrolled default.
   const [internalKey, setInternalKey] = useState(
-    () => tab.defaultLevelKey ?? tab.levels[0].key,
+    () => tab.defaultActiveLevelKey ?? tab.levels[0].key,
   );
   const activeKey = tab.activeLevelKey ?? internalKey;
   const fileTab =
@@ -110,10 +110,10 @@ export function FilePreviewDirectoryBody({
       canOpenParent={Boolean(tab.operations?.openParent)}
       breadcrumbPending={Boolean(
         tab.loading ||
-        tab.slots?.breadcrumbPending ||
+        tab.breadcrumbPending ||
         (viewModesPending &&
           !actions.canSwitchView &&
-          toolbar?.viewSwitch !== false &&
+          !toolbar?.excludedActions?.includes('viewSwitch') &&
           tab.slots?.actions === undefined &&
           hasPreviewSource(fileTab.source) &&
           !mediaKind(fileTab.source)),

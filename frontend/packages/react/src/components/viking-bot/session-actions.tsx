@@ -23,11 +23,11 @@ export function VikingBotSessionActions({
   locale: localeProp,
 }: {
   sessions?: VikingBotSessions;
+  locale?: Locale;
   extra?: ReactNode;
+  labels?: VikingBotLabels;
   onOpenUri?: (uri: string) => void;
   onCopy?: (text: string) => void;
-  labels?: VikingBotLabels;
-  locale?: Locale;
 }) {
   const active = useViewActive();
   const track = useTrack();
@@ -35,14 +35,14 @@ export function VikingBotSessionActions({
   const labels = resolveVikingBotLabels(overrides);
   const select = (id: string) => {
     track('viking_bot_session_select');
-    sessions?.onSelect(id);
+    sessions?.onActiveChange(id);
   };
   return (
     <LocaleProvider locale={locale}>
       <div className="ov-viking-bot__session-actions">
-        {sessions?.currentId ? (
+        {sessions?.activeKey ? (
           <SessionMeta
-            id={sessions.currentId}
+            id={sessions.activeKey}
             uri={sessions.currentUri}
             labels={labels}
             onOpenUri={onOpenUri}

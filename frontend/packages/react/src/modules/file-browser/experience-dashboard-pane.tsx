@@ -103,7 +103,7 @@ export function ExperienceDashboardPane({
               ? (browser.tests.data?.items ?? [])
               : undefined,
         }}
-        tab={browser.tab}
+        activeKey={browser.tab}
         days={browser.days}
         page={browser.page}
         pageSize={EXPERIENCE_PAGE_SIZE}
@@ -124,7 +124,7 @@ export function ExperienceDashboardPane({
             onRetry: trajectories.retry,
           },
         }}
-        onTabChange={(tab) => {
+        onActiveChange={(tab) => {
           setSelection(undefined);
           browser.setTab(tab);
         }}

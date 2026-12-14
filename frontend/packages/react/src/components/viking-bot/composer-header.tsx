@@ -6,14 +6,14 @@ import type { VikingBotLabels } from './model.js';
 export function ComposerHeader({
   attachments = [],
   references,
-  onAttachmentRemove,
+  onRemoveAttachment,
   onOpenUri,
   labels,
   disabled,
   referenceRemovalDisabled,
 }: Pick<
   VikingBotComposerProps,
-  'attachments' | 'references' | 'onAttachmentRemove' | 'onOpenUri' | 'disabled'
+  'attachments' | 'references' | 'onRemoveAttachment' | 'onOpenUri' | 'disabled'
 > & {
   labels: Required<VikingBotLabels>;
   referenceRemovalDisabled?: boolean;
@@ -28,7 +28,7 @@ export function ComposerHeader({
       />
       <ComposerAttachments
         items={attachments}
-        onRemove={onAttachmentRemove}
+        onRemove={onRemoveAttachment}
         labels={labels}
         disabled={disabled}
       />

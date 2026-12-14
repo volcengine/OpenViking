@@ -1,6 +1,5 @@
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
-import type { ReactNode } from 'react';
 import type { OvRequestOptions } from '../../client/index.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import type {
@@ -114,7 +113,7 @@ export interface UseFileBrowserOptions {
   acl?: FileBrowserProps['acl'];
   readOnly?: boolean;
   aclLabels?: FileBrowserLabels['acl'];
-  hideDeniedEntries?: boolean;
+  filterDeniedEntries?: boolean;
   accessLabels?: Pick<FileBrowserLabels, 'accessDenied' | 'traverseOnly'>;
   /** Built-in copy; inherits the Provider locale, otherwise en-US. */
   locale?: Locale;
@@ -123,7 +122,9 @@ export interface UseFileBrowserOptions {
   /** Overrides individual requests for the built-in experience dashboard. */
   experienceDataSource?: FileBrowserExperienceDataSource;
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
-  renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
+  renderDashboard?: NonNullable<
+    import('./types.js').FileBrowserProps['slots']
+  >['dashboard'];
   /**
    * 宿主是否受控地持有当前资源。受控时 `currentUri` 就是唯一事实；非受控时
    * `currentUri` 只是初始值，之后的选中由模块自己记在 `pendingUri` 里。
@@ -152,7 +153,7 @@ export interface UseFileBrowserOptions {
   /** 字符数文案；省略时跟随语言。Character count copy; follows the resolved locale. */
   formatCharacterCount?: (count: number) => string;
   /** 首次加载后自动展开到的路径。Path to expand to after the first load. */
-  defaultExpandedUri?: string;
+  defaultExpandedPathUri?: string;
   defaultExpandedUris?: readonly string[];
   defaultExpansionSnapshot?: FileBrowserExpansionSnapshot;
   onExpandedUrisChange?: (uris: readonly string[]) => void;

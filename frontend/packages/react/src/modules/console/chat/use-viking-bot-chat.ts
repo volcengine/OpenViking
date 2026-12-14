@@ -36,7 +36,7 @@ export function useVikingBotChat(
     sessionId,
     enabled,
     initialMessages,
-    persist,
+    persistenceDisabled,
     scopeKey,
   } = options;
   const recoveryKey = options.autoMemoryCommit?.recoveryKey;
@@ -48,7 +48,7 @@ export function useVikingBotChat(
         sessionId,
         enabled,
         initialMessages,
-        persist,
+        persistenceDisabled,
         scopeKey,
         autoMemoryCommit: recoveryKey ? { recoveryKey } : undefined,
       },
@@ -71,7 +71,7 @@ export function useVikingBotChat(
     sessionId,
     enabled,
     initialMessages,
-    persist,
+    persistenceDisabled,
     signal,
     scopeKey,
     recoveryKey,

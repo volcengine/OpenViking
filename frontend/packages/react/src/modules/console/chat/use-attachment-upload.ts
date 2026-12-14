@@ -131,8 +131,8 @@ export function useAttachmentUpload(
       ? {
           accept: config.accept,
           attachments,
-          onAttachmentRemove: owner.remove,
-          onFilesAdded: owner.add,
+          onRemoveAttachment: owner.remove,
+          onAddFiles: owner.add,
         }
       : undefined,
   };

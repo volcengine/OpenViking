@@ -32,7 +32,7 @@ export function defaultPreviewActions({
   const contentActions: FilePreviewAction[] = [];
   const packActions: FilePreviewAction[] = [];
   const destructiveActions: FilePreviewAction[] = [];
-  if (policy.download && options?.download !== false)
+  if (policy.download && !options?.excludedActions?.includes('download'))
     contentActions.push(
       markPreviewAction(
         {
@@ -44,7 +44,7 @@ export function defaultPreviewActions({
         'download',
       ),
     );
-  if (policy.history && options?.history !== false)
+  if (policy.history && !options?.excludedActions?.includes('history'))
     contentActions.push({
       key: 'history',
       pinned: policy.fileHistory,
@@ -53,28 +53,28 @@ export function defaultPreviewActions({
       className: 'ov-file-browser__preview-action--history',
       onClick: () => show('history'),
     });
-  if (policy.configure && options?.configure !== false)
+  if (policy.configure && !options?.excludedActions?.includes('configure'))
     contentActions.push({
       key: 'configure',
       label: text.workflow.configure,
       icon: <EditIcon />,
       onClick: () => show('configure'),
     });
-  if (policy.importPack && options?.importPack !== false)
+  if (policy.importPack && !options?.excludedActions?.includes('importPack'))
     packActions.push({
       key: 'importPack',
       label: text.importPack,
       icon: <ImportIcon />,
       onClick: () => show('importPack'),
     });
-  if (policy.exportPack && options?.exportPack !== false)
+  if (policy.exportPack && !options?.excludedActions?.includes('exportPack'))
     packActions.push({
       key: 'exportPack',
       label: text.exportPack,
       icon: <ExportIcon />,
       onClick: () => download(true),
     });
-  if (canDelete && options?.delete !== false)
+  if (canDelete && !options?.excludedActions?.includes('delete'))
     destructiveActions.push({
       key: 'delete',
       label: text.deleteFile,

@@ -13,13 +13,13 @@ export { splitDisplayPath, type DisplayPathParts };
 const ELLIPSIS = '…';
 
 export interface MiddleEllipsisPathProps {
-  value: string;
-  className?: string;
+  text: string;
   tooltipContent?: string;
   tooltipPosition?: TooltipPlacement;
   collapseFromEnd?: boolean;
   focusable?: boolean;
-  isTooltipEnabled?: boolean;
+  tooltipDisabled?: boolean;
+  className?: string;
 }
 
 /**
@@ -32,13 +32,13 @@ export interface MiddleEllipsisPathProps {
  * surface opens immediately and renders into the body where no ancestor clips it.
  */
 export function MiddleEllipsisPath({
-  value,
+  text: value,
   className,
   tooltipContent,
   tooltipPosition = 'top',
   collapseFromEnd = false,
   focusable,
-  isTooltipEnabled = true,
+  tooltipDisabled = false,
 }: MiddleEllipsisPathProps) {
   const active = useViewActive();
   const containerRef = useRef<HTMLSpanElement | null>(null);
@@ -125,7 +125,7 @@ export function MiddleEllipsisPath({
   }`;
   const rootText = `${protocol}${prefix.map((segment) => `${segment}/`).join('')}`;
   const focusableTabIndex =
-    isTooltipEnabled && (focusable ?? collapseFromEnd) && truncated
+    !tooltipDisabled && (focusable ?? collapseFromEnd) && truncated
       ? 0
       : undefined;
 
@@ -178,7 +178,7 @@ export function MiddleEllipsisPath({
     </span>
   );
 
-  return isTooltipEnabled ? (
+  return !tooltipDisabled ? (
     <Tooltip
       delay={0}
       content={!active || !truncated ? null : (tooltipContent ?? text)}

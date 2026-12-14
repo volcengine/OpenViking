@@ -1,3 +1,5 @@
+import type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
+export type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
 import type { DirectoryExpansionSnapshot } from '../../shared/directory-tree/types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
@@ -37,12 +39,7 @@ import type {
   FileBrowserAclOptions,
 } from './acl-types.js';
 import type { SearchMode } from './search-types.js';
-import type {
-  ComponentPropsWithRef,
-  HTMLAttributes,
-  ReactElement,
-  ReactNode,
-} from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 
 /**
  * 文件浏览模块的可替换文案。入口、树与预览的文案分别透传，模块外壳只提供
@@ -237,6 +234,30 @@ export interface FileBrowserProps extends Omit<
   'onSelect' | 'children'
 > {
   /**
+   * 目录树的根，缺省为 `viking://`。宿主据此把浏览范围收敛到某个子树。
+   * Root of the tree, `viking://` by default. A host narrows the browsed scope
+   * with it.
+   */
+  rootUri?: string;
+  /** Host capability filter. Omitted enables both; an empty array disables discovery. */
+  dashboardKinds?: readonly FileBrowserDashboard['kind'][];
+  /** 受控资源。null 清空选择，undefined 由组件管理。
+   * Controlled resource. Null clears the selection. Omit for local state. */
+  uri?: string | null;
+  /** 非受控模式的初始资源。Initial resource for local state. */
+  defaultUri?: string | null;
+  /** 报告资源变化，参数可直接写回 uri。
+   * Reports the next selection, suitable for passing back as uri. */
+  onUriChange?: (uri: string | null) => void;
+  /** 控制内置接入抽屉是否打开。Controls whether the built-in connection drawer is open. */
+  agentConnectOpen?: boolean;
+  /**
+   * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
+   * Called when the user requests to open or close the built-in connection drawer.
+   * Host-driven prop changes do not trigger it.
+   */
+  onAgentConnectOpenChange?: (open: boolean) => void;
+  /**
    * 共享资源 ACL；默认关闭。开启后显示有效权限并通过 Modal 管理授权。
    * Shared-resource ACL, off by default. Shows effective permissions and manages grants in a Modal.
    */
@@ -244,40 +265,13 @@ export interface FileBrowserProps extends Omit<
   /** 禁用预览编辑、导入与文件删除。Disables preview editing, import and file deletion. */
   readOnly?: boolean;
   /** 隐藏目录树中无权访问的节点，保留可穿透目录；默认关闭。Hides denied tree entries while retaining traversal-only directories; off by default. */
-  hideDeniedEntries?: boolean;
+  filterDeniedEntries?: boolean;
   /** 内置预览操作的显隐开关，默认按资源能力显示。Visibility flags for native preview operations. */
   previewActions?: FileBrowserPreviewActions;
   /** 已加载配置的 Skill 编辑规则，仍需写权限。Optional Skill editing policy, subject to write access. */
   canEditCompileSkill?: CanEditCompileSkill;
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
-  /**
-   * 受控的当前资源 URI。挂载后由宿主切换 URI 时，模块打开预览并定位目录树。
-   *
-   * 用 `uri !== undefined` 判断是否受控，而不是真假值：空字符串也算宿主接管。
-   * 模块不会主动清空选中——点目录行与点面包屑祖先都带具体 URI，没有「取消选中」
-   * 的交互——因此这里不接受 `null`。
-   *
-   * The controlled current resource URI. Host-driven changes after mount open
-   * the preview and reveal the resource in the tree.
-   *
-   * Control is detected with `uri !== undefined` rather than truthiness: even an empty
-   * string counts as the host taking over. The module never clears the selection —
-   * both the row click and the breadcrumb ancestor carry a concrete URI, and there is
-   * no "deselect" interaction — so `null` is not accepted here.
-   */
-  uri?: string;
-  /**
-   * 非受控时的初始资源 URI。省略时不选中任何资源。
-   * Initial resource URI when uncontrolled. Nothing is selected when omitted.
-   */
-  defaultUri?: string;
-  /**
-   * 目录树的根，缺省为 `viking://`。宿主据此把浏览范围收敛到某个子树。
-   * Root of the tree, `viking://` by default. A host narrows the browsed scope
-   * with it.
-   */
-  rootUri?: string;
   /**
    * 首次加载后自动展开到的路径，逐级展开并加载。省略时只展开根，其余全部折叠。
    * 与控制台一致：进去就能看到默认位置，不必逐层点开。
@@ -286,10 +280,10 @@ export interface FileBrowserProps extends Omit<
    * omitted only the root is expanded and everything else stays collapsed,
    * matching the console: the default location is visible right away.
    */
-  defaultExpandedUri?: string;
+  defaultExpandedPathUri?: string;
   /**
-   * 初始展开目录 URI 快照。传入后优先于 defaultExpandedUri，空数组只展开根目录。
-   * Initial expanded directory URIs. Takes precedence over defaultExpandedUri
+   * 初始展开目录 URI 快照。传入后优先于 defaultExpandedPathUri，空数组只展开根目录。
+   * Initial expanded directory URIs. Takes precedence over defaultExpandedPathUri
    * when provided. An empty array expands only the root.
    */
   defaultExpandedUris?: readonly string[];
@@ -302,72 +296,26 @@ export interface FileBrowserProps extends Omit<
    * Configuration of the built-in connection drawer; enables its entry when provided.
    */
   agentConnect?: AgentConnectProps;
-  /** 控制内置接入抽屉是否打开。Controls whether the built-in connection drawer is open. */
-  agentConnectOpen?: boolean;
-  /** Host capability filter. Omitted enables both; an empty array disables discovery. */
-  dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */
   experienceDataSource?: FileBrowserExperienceDataSource;
-  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   /** Supplies native tree row attributes and refs for host integrations. */
   getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
-  /**
-   * 用户请求打开或关闭内置接入抽屉时触发；宿主改变属性时不触发。
-   * Called when the user requests to open or close the built-in connection drawer.
-   * Host-driven prop changes do not trigger it.
-   */
-  onAgentConnectOpenChange?: (open: boolean) => void;
-  /** Opens a host-managed connection flow from the built-in action bar. */
-  onConnectAgent?: () => void;
-  onConnectAgentIntent?: () => void;
-  /**
-   * 当前资源变化后触发，参数为新的 URI。
-   *
-   * 签名允许 `null`（上游契约），但本模块目前不会主动上报它：没有「取消选中」的
-   * 交互，模块也不会自己清空选中。宿主不要依赖收到 `null` 来收起详情区。
-   *
-   * Called after the current resource changes, with the new URI.
-   *
-   * The signature allows `null` (the upstream contract), but this module never reports
-   * it today: there is no "deselect" interaction and the module does not clear the
-   * selection itself. A host must not rely on receiving `null` to collapse the detail
-   * pane.
-   */
-  onUriChange?: (uri: string | null) => void;
   /** Check an embedded editor before changing resources or opening another dashboard. */
   confirmResourceLeave?: () => boolean | Promise<boolean>;
-  /** Reports the active preview's editing state for host navigation guards. */
-  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
-  /** 当前预览加载失败时触发。 Reports a failure loading the current preview. */
-  onPreviewError?: (uri: string, error: Error) => void;
-  /** 用户选中目录树条目时触发，包含重复选中。Reports a tree entry selection, including reselecting the same row. */
-  onSelect?: (row: FileTreeEntryRow) => void;
+  systemFileEditing?: {
+    uri: string;
+    editing: NonNullable<
+      import('../../components/file-preview/index.js').FilePreviewFileTab['editing']
+    >;
+  };
+  requestPreviewTabChange?: (proceed: () => void) => void;
   /**
-   * 目录树初始化完成后上报展开快照，不含根目录。恢复失败时，保留仍展开分支中未加载的路径。
-   * Reports the expansion snapshot after initialization, excluding the root.
-   * When restoration fails, it preserves unresolved paths in open branches.
+   * 请求配置覆盖，逐字段覆盖最近的 Provider。
+   * Request configuration override, applied field by field over the nearest
+   * Provider.
    */
-  onExpandedUrisChange?: (uris: readonly string[]) => void;
-  /** Reports expansion and explicit collapses, including unresolved alias edits. */
-  onExpansionSnapshotChange?: (snapshot: FileBrowserExpansionSnapshot) => void;
-  /** Host gateway/view override; nullish values retain the native dashboard. */
-  renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
-  /**
-   * 默认导入按钮的点击回调，单独传入即可显示导入入口。
-   * Click handler of the default import button; enables its entry on its own.
-   */
-  onImportResources?: () => void;
-  /**
-   * 自定义导入入口，参数是带图标与文案的默认原生按钮。
-   * 宿主可用自己的浮层包装按钮，保留点击回调。省略时使用默认按钮；返回 null
-   * 隐藏导入入口。同时省略点击回调和插槽时不显示导入入口。
-   * Renders the import entry using its default native button, including icon and
-   * label and click handler. Omit to use the default button, or return null to hide
-   * the entry. Omitting both the click handler and renderer hides the entry.
-   */
-  renderImportResources?: (
-    trigger: ReactElement<ComponentPropsWithRef<'button'>>,
-  ) => ReactNode;
+  requestOptions?: OvRequestOptions;
+  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   /**
    * 文件与目录的预览操作区。actions 替换默认按钮（含编辑态保存、取消），null 隐藏；
    * extraActions 追加到默认工具栏。自定义 actions 时需自行渲染追加操作与编辑按钮。
@@ -377,6 +325,9 @@ export interface FileBrowserProps extends Omit<
    */
   previewSlots?: FileBrowserPreviewSlots;
   slots?: {
+    dashboard?: import('react').ComponentType<FileBrowserDashboardSlotProps>;
+    importResources?:
+      import('react').ComponentType<FileBrowserImportResourcesSlotProps> | null;
     /** 目录栏底部内容，不随目录树滚动。Tree-pane footer, outside the tree's scroll area. */
     treeFooter?: ReactNode;
     /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
@@ -387,10 +338,31 @@ export interface FileBrowserProps extends Omit<
    * Replaceable copy; omitted fields follow locale.
    */
   labels?: FileBrowserLabels;
+  /** Opens a host-managed connection flow from the built-in action bar. */
+  onConnectAgent?: () => void;
+  onConnectAgentIntent?: () => void;
+  /** Reports the active preview's editing state for host navigation guards. */
+  onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
+  /** 当前预览加载失败时触发。 Reports a failure loading the current preview. */
+  onPreviewError?: (uri: string, error: Error) => void;
+  /** 用户选中目录树条目时触发，包含重复选中。Reports a tree entry selection, including reselecting the same row. */
+  onRowSelect?: (row: FileTreeEntryRow) => void;
   /**
-   * 请求配置覆盖，逐字段覆盖最近的 Provider。
-   * Request configuration override, applied field by field over the nearest
-   * Provider.
+   * 目录树初始化完成后上报展开快照，不含根目录。恢复失败时，保留仍展开分支中未加载的路径。
+   * Reports the expansion snapshot after initialization, excluding the root.
+   * When restoration fails, it preserves unresolved paths in open branches.
    */
-  requestOptions?: OvRequestOptions;
+  onExpandedUrisChange?: (uris: readonly string[]) => void;
+  /** Reports expansion and explicit collapses, including unresolved alias edits. */
+  onExpansionSnapshotChange?: (snapshot: FileBrowserExpansionSnapshot) => void;
+  /**
+   * 默认导入按钮的点击回调，单独传入即可显示导入入口。
+   * Click handler of the default import button; enables its entry on its own.
+   */
+  onImportResources?: () => void;
+}
+
+export interface FileBrowserDashboardSlotProps {
+  dashboard: FileBrowserDashboard;
+  children: ReactNode;
 }

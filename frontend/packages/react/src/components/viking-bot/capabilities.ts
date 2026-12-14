@@ -21,7 +21,7 @@ export interface VikingBotReference {
 /** The host owns loading, hierarchy expansion and selected references. */
 export interface VikingBotReferences {
   rows: readonly FileTreeRow[];
-  selected: readonly VikingBotReference[];
+  value: readonly VikingBotReference[];
   onChange: (references: readonly VikingBotReference[]) => void;
   onOpenChange?: (open: boolean) => void;
   onQueryChange?: (query: string) => void;
@@ -30,7 +30,7 @@ export interface VikingBotReferences {
   onLoadMore?: (parentId: string) => unknown;
   /** Return the pending work to deduplicate repeated retries. */
   onRetry?: (parentId?: string) => unknown;
-  isLoading?: boolean;
+  loading?: boolean;
   error?: string;
 }
 
@@ -48,18 +48,16 @@ export interface VikingBotSessions {
   items: readonly VikingBotSession[];
   /** Change this stable key or object reference when the host's account or session service changes. */
   scopeKey?: string | object;
-  currentId?: string;
+  activeKey?: string;
   /** Host-provided URI for locating the current session in the file browser. */
   currentUri?: string;
-  isLoading?: boolean;
+  loading?: boolean;
   error?: string;
   hasMore?: boolean;
   onOpenHistory?: () => void;
-  /** Load the next page with no arguments. Return pending work to deduplicate requests. */
-  onLoadMore?: () => void;
-  /** Opt into cancellation for page requests. Takes precedence over onLoadMore. */
-  onLoadMoreWithSignal?: (signal: AbortSignal) => unknown;
-  onSelect: (id: string) => void;
+  /** Abort pending pagination when the panel closes or the session changes. */
+  onLoadMore?: (signal: AbortSignal) => unknown;
+  onActiveChange: (id: string) => void;
   onNew: () => void;
   /** Called after the user enters a title. Return false if the change fails. */
   onRename?: (
@@ -72,12 +70,12 @@ export interface VikingBotSessions {
 
 export interface VikingBotInputFeatures {
   quickInputs?: readonly VikingBotQuickInput[];
+  references?: VikingBotReferences;
   /** Override the default draft filling behavior. */
   onQuickInputSelect?: (input: VikingBotQuickInput) => void;
-  references?: VikingBotReferences;
-  /** Wrap the shortcut button with the host's tooltip for its description. */
-  renderQuickInputTooltip?: (
-    description: string,
-    button: ReactElement<ComponentProps<'button'>>,
-  ) => ReactNode;
+}
+
+export interface VikingBotQuickInputTooltipSlotProps {
+  description: string;
+  button: ReactElement<ComponentProps<'button'>>;
 }

@@ -17,7 +17,7 @@ export default function VikingBotCustomDirectory() {
   const data = useContextPickerDemo('target', isZh);
   const [context, setContext] =
     useState<VikingBotInteractionCustomInputContext>();
-  const [value, setValue] = useState<ContextPickerEntry[]>([]);
+  const [value, setValue] = useState<readonly ContextPickerEntry[]>([]);
   const [answer, setAnswer] = useState('');
   const locale = isZh ? 'zh-CN' : 'en-US';
   return (
@@ -35,7 +35,7 @@ export default function VikingBotCustomDirectory() {
               label: 'viking://resources/compiled',
             },
           ],
-          allowCustomInput: {
+          customOption: {
             open: Boolean(context),
             onOpen: (next) => {
               setValue(

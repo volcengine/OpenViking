@@ -41,36 +41,37 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 
 ### FileTree
 
-| Property                | Description                                                                                                                                 | Type                                                   | Default                                       |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------- |
-| rows                    | Visible rows in render order                                                                                                                | `readonly FileTreeRow[]`                               | Required                                      |
-| selectedId              | `id` of the selected row, owned by your app                                                                                                 | `string \| null`                                       | -                                             |
-| selectedIds             | Controlled multiple row selection; takes precedence over selectedId                                                                         | `readonly string[]`                                    | -                                             |
-| renderRowLeading        | Content between the toggle and icon                                                                                                         | `(row: FileTreeEntryRow) => ReactNode`                 | -                                             |
-| rootOrder               | Order of root directories; `'context'` sorts them as `user`, `session`, `agent`, `resources`, with other directories after them             | `'input' \| 'context'`                                 | `'input'`                                     |
-| rowTrailingPosition     | Controls trailing content placement and horizontal scrolling for long names                                                                 | `'row-end' \| 'viewport-end' \| 'viewport-end-scroll'` | `'viewport-end'`                              |
-| isReady                 | Whether the first load has finished; when `false`, `loadingFallback` is shown instead of the rows                                           | `boolean`                                              | `true`                                        |
-| loadingFallback         | Shown during the first load; falls back to `labels.loading`                                                                                 | `ReactNode`                                            | -                                             |
-| errorFallback           | Shown when the whole tree fails to load, usually with a title and a retry entry; falls back to the `message` of the error row               | `ReactNode`                                            | -                                             |
-| emptyFallback           | Shown when `rows` is empty; falls back to `labels.empty`                                                                                    | `ReactNode`                                            | -                                             |
-| operations              | Async actions. A matching callback is notified only on success.                                                                             | `FileTreeOperations`                                   | -                                             |
-| search                  | Temporarily disable an available search action                                                                                              | `{ disabled?: boolean }`                               | -                                             |
-| refresh                 | Disable an available refresh action or indicate external refresh progress                                                                   | `{ disabled?: boolean; loading?: boolean }`            | -                                             |
-| getRowAttributes        | Adds HTML attributes to every row, including loading and paging rows; `className` and `style` are merged with the component's own           | `(row: FileTreeRow) => HTMLAttributes<HTMLDivElement>` | -                                             |
-| renderRowTrailing       | Renders a trailing marker such as a board entry or a status badge; `null` hides it, and the content and click behavior are yours            | `(row: FileTreeEntryRow) => ReactNode`                 | -                                             |
-| renderRowIcon           | Override the file type icon inferred from the name. Directories use folder icons.                                                           | `(row: FileTreeEntryRow) => ReactNode`                 | Built-in file icon                            |
-| renderRowTooltip        | Renders the hover tooltip of a row; when provided it replaces the built-in directory description, and `null` hides the tooltip for that row | `(row: FileTreeEntryRow) => ReactNode`                 | Built-in directory description based on `uri` |
-| onSelect                | Select a row. With an operation, called on success only.                                                                                    | `(row: FileTreeEntryRow) => void`                      | -                                             |
-| onToggleExpand          | Expand or collapse a folder. With an operation, called on success only.                                                                     | `(row: FileTreeEntryRow) => void`                      | -                                             |
-| onLoadMore              | Load the next page. With an operation, called on success only.                                                                              | `(row: FileTreeLoadMoreRow) => void`                   | -                                             |
-| onRetry                 | Retry loading. With an operation, called on success only.                                                                                   | `(row: FileTreeErrorRow) => void`                      | -                                             |
-| onOpenRetentionSettings | Open retention settings. With an operation, called on success only.                                                                         | `(uri: string) => void`                                | -                                             |
-| onSearch                | Open search. With an operation, called on success only.                                                                                     | `() => void`                                           | -                                             |
-| onRefresh               | Refresh the tree. With an operation, called on success only.                                                                                | `() => void`                                           | -                                             |
-| slots                   | Custom toolbar and loading spinner                                                                                                          | `FileTreeSlots`                                        | -                                             |
-| labels                  | Overrides interface text                                                                                                                    | `FileTreeLabels`                                       | -                                             |
-| className, style        | Appearance and layout; other HTML attributes are passed to the root element, and `aria-label` also names the tree                           | HTML attributes                                        | -                                             |
-| ref                     | Gives access to `FileTreeHandle` for finding row elements or scrolling to a row                                                             | `Ref<FileTreeHandle>`                                  | -                                             |
+| Property                | Description                                                                                                                                 | Type                                                   | Default          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------ | ---------------- |
+| rows                    | Visible rows in render order                                                                                                                | `readonly FileTreeRow[]`                               | Required         |
+| selectedKey             | `id` of the selected row, owned by your app                                                                                                 | `string \| null`                                       | -                |
+| selectedKeys            | Selected row IDs. Mutually exclusive with selectedKey.                                                                                      | `readonly string[]`                                    | -                |
+| slots.rowLeading        | Content between the toggle and icon                                                                                                         | `ComponentType<FileTreeRowSlotProps>`                  | -                |
+| rootOrder               | Order of root directories; `'context'` sorts them as `user`, `session`, `agent`, `resources`, with other directories after them             | `'input' \| 'context'`                                 | `'input'`        |
+| rowTrailingPosition     | Controls trailing content placement and horizontal scrolling for long names                                                                 | `'row-end' \| 'viewport-end' \| 'viewport-end-scroll'` | `'viewport-end'` |
+| treeLoading             | Show the initial tree placeholder. Refreshing existing rows is separate.                                                                    | `boolean`                                              | false            |
+| slots.loadingFallback   | Shown during the first load; falls back to `labels.loading`                                                                                 | `ReactNode`                                            | -                |
+| slots.errorFallback     | Shown when the whole tree fails to load, usually with a title and a retry entry; falls back to the `message` of the error row               | `ReactNode`                                            | -                |
+| slots.emptyFallback     | Shown when `rows` is empty; falls back to `labels.empty`                                                                                    | `ReactNode`                                            | -                |
+| operations              | Async actions. A matching callback is notified only on success.                                                                             | `FileTreeOperations`                                   | -                |
+| search                  | Temporarily disable an available search action                                                                                              | `{ disabled?: boolean }`                               | -                |
+| refresh                 | Disable an available refresh action or indicate external refresh progress                                                                   | `{ disabled?: boolean; loading?: boolean }`            | -                |
+| getRowAttributes        | Adds HTML attributes to every row, including loading and paging rows; `className` and `style` are merged with the component's own           | `(row: FileTreeRow) => HTMLAttributes<HTMLDivElement>` | -                |
+| slots.rowTrailing       | Renders a trailing marker such as a board entry or a status badge; `null` hides it, and the content and click behavior are yours            | `ComponentType<FileTreeRowSlotProps>`                  | -                |
+| slots.directoryIcon     | Folder icon with the default icon as children                                                                                               | `ComponentType<FileTreeDirectoryIconSlotProps>`        | -                |
+| slots.fileIcon          | Override the file type icon inferred from the name. Directories use folder icons.                                                           | `ComponentType<FileTreeIconSlotProps>`                 | -                |
+| slots.rowTooltip        | Renders the hover tooltip of a row; when provided it replaces the built-in directory description, and `null` hides the tooltip for that row | `FileTreeRowTooltip \| null`                           | -                |
+| onRowSelect             | Select a row. With an operation, called on success only.                                                                                    | `(row: FileTreeEntryRow) => void`                      | -                |
+| onToggleExpand          | Expand or collapse a folder. With an operation, called on success only.                                                                     | `(row: FileTreeEntryRow) => void`                      | -                |
+| onLoadMore              | Load the next page. With an operation, called on success only.                                                                              | `(row: FileTreeLoadMoreRow) => void`                   | -                |
+| onRetry                 | Retry loading. With an operation, called on success only.                                                                                   | `(row: FileTreeErrorRow) => void`                      | -                |
+| onOpenRetentionSettings | Open retention settings. With an operation, called on success only.                                                                         | `(uri: string) => void`                                | -                |
+| onSearch                | Open search. With an operation, called on success only.                                                                                     | `() => void`                                           | -                |
+| onRefresh               | Refresh the tree. With an operation, called on success only.                                                                                | `() => void`                                           | -                |
+| slots                   | Custom toolbar and loading spinner                                                                                                          | `FileTreeSlots`                                        | -                |
+| labels                  | Overrides interface text                                                                                                                    | `FileTreeLabels`                                       | -                |
+| className, style        | Appearance and layout; other HTML attributes are passed to the root element, and `aria-label` also names the tree                           | HTML attributes                                        | -                |
+| ref                     | Gives access to `FileTreeHandle` for finding row elements or scrolling to a row                                                             | `Ref<FileTreeHandle>`                                  | -                |
 
 ### FileTreeOperations
 
@@ -267,7 +268,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
 
 ### Rows
 
-- Your app owns the tree state: expansion, selection and children loading all live there, and the component only renders `rows`. After an expand or a select, update `expanded` and `selectedId` and pass the rows in again.
+- Your app owns the tree state: expansion, selection and children loading all live there, and the component only renders `rows`. After an expand or a select, update `expanded` and `selectedKey` and pass the rows in again.
 - `rows` is a flat list rendered in the order you pass it and indented by `depth`; the component does not check how rows relate to each other. Place child rows and their state rows right after the parent, with a `depth` one higher.
 - Rows are plain objects, so you can sort, filter or trim them by permission before passing them in.
 - `rootOrder="context"` orders root directories by the first URI segment as `user → session → agent → resources`, accepting singular and plural forms (such as `users` and `agents`); other directories follow in their original order. Only root-level directory rows are sorted, and each moves together with its subtree. Root-level file rows and state rows, such as a paging row, stay in place.
@@ -275,13 +276,13 @@ Semantic key of a directory. The component matches it from the structure of a ro
 ### Operations and notifications
 
 - Methods in `operations` return `Promise<void>`: resolving means success and rejecting means failure. The matching `on…` callback fires only after a success, never after a failure.
-- Use callbacks such as `onSelect` and `onToggleExpand` directly. Supply `operations` to await completion, prevent repeated execution or distinguish success from failure.
+- Use callbacks such as `onRowSelect` and `onToggleExpand` directly. Supply `operations` to await completion, prevent repeated execution or distinguish success from failure.
 - While an operation is still pending (a select, expand, load more or retry on the same row, or search or refresh), repeated triggers are ignored.
 
 ### Selection, keyboard and permissions
 
 - Files and directories can be selected. The arrow only toggles directories. A known empty folder cannot expand.
-- Content returned by `renderRowTrailing` sits inside the row, so a click on it bubbles up and selects the row. Call `event.stopPropagation()` when it needs its own click behavior, as the board icons in the example do.
+- Content returned by `slots.rowTrailing` sits inside the row, so a click on it bubbles up and selects the row. Call `event.stopPropagation()` when it needs its own click behavior, as the board icons in the example do.
 - Keyboard: Up and Down move focus, Right expands a directory, Left collapses it, and Enter and Space select.
 - The tree uses `role="tree"` and rows use `role="treeitem"` with `aria-level` (`depth` plus 1), `aria-selected`, `aria-expanded` and `aria-disabled`. Name the tree with `aria-label`.
 - Permission state comes from your app and the component sends no authorization requests: a `disabled` row can be neither selected nor expanded, a row with `selectable: false` cannot be selected but can be expanded, and `access` only carries permission metadata without displaying a badge or changing behavior.
@@ -300,7 +301,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
 - The description appears after the name. Hovering a row opens a tooltip on its right with the title, description, trigger copy and path. The nine long-term memory keys (`profile` to `experiences`) show their description in the tooltip only.
 - A row's own `description` wins over the built-in one, and an empty string hides it. `labels.info` overrides copy per key, an empty string hides that key too, and keys you leave out use the built-in copy for the current language.
 - Set `labels.info.field.description` to display a label before the description. The default layout shows the description directly below the title.
-- A `uri` that matches no key gets no built-in tooltip. When you provide `renderRowTooltip`, the tooltip content is entirely yours.
+- A `uri` that matches no key gets no built-in tooltip. When you provide `slots.rowTooltip`, the tooltip content is entirely yours.
 
 ```tsx
 <FileTree
@@ -343,7 +344,7 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 - With `rowTrailingPosition="viewport-end-scroll"`, long names scroll horizontally and trailing content stays pinned to the tree's visible right edge. Text fades where it runs underneath the pinned area.
 - Descriptions are at most 200px wide and truncate beyond that, so a long description does not stretch the row.
 - Chromium browsers use the same scrollbar styling on every platform. Overflow reserves 12px of space for an 8px rounded thumb, with native macOS light and dark colors. Hovering the scrollbar reveals its track and border; hovering the thumb darkens it in light mode and lightens it in dark mode.
-- `rowTrailingPosition` defaults to `'viewport-end'`, keeping `renderRowTrailing` content at the visible right edge during horizontal scrolling. Set it to `'row-end'` to place the content after level markers at the full row end and scroll it with the row.
+- `rowTrailingPosition` defaults to `'viewport-end'`, keeping `slots.rowTrailing` content at the visible right edge during horizontal scrolling. Set it to `'row-end'` to place the content after level markers at the full row end and scroll it with the row.
 
 ## Theme variables
 

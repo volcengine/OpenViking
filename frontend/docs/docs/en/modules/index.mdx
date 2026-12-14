@@ -41,7 +41,7 @@ import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/style.css';
 
-<OpenVikingProvider baseURL={endpoint} apiKey={apiKey}>
+<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
   <FileBrowser />
   <Console />
 </OpenVikingProvider>;
@@ -57,7 +57,7 @@ An omitted field inherits from the outer Provider; in the outermost Provider it 
 
 | Property           | Description                                                                                                                                                                    | Type                                          | Default                              |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------- | ------------------------------------ |
-| baseURL            | Service address with an optional gateway prefix, excluding `/api/v1`; an empty string means same-origin requests                                                               | `string`                                      | `''`                                 |
+| baseUrl            | Service address with an optional gateway prefix, excluding `/api/v1`; an empty string means same-origin requests                                                               | `string`                                      | `''`                                 |
 | apiKey             | Credential, sent as the `X-API-Key` header; the commercial edition authenticates with a browser cookie, so omit it there                                                       | `string \| (() => string \| Promise<string>)` | -                                    |
 | accountId          | OpenViking account ID, which corresponds to the data space, sent as the `X-OpenViking-Account` header                                                                          | `string \| (() => string \| Promise<string>)` | -                                    |
 | userId             | User ID within the account, sent as the `X-OpenViking-User` header                                                                                                             | `string \| (() => string \| Promise<string>)` | -                                    |
@@ -105,7 +105,7 @@ import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client';
 const queryClient = new QueryClient();
 
 <OpenVikingProvider
-  baseURL="/openviking"
+  baseUrl="/openviking"
   queryClient={queryClient}
   requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
 >
@@ -152,7 +152,7 @@ Places FileBrowser and Console side by side. Use `@` to add references. The comp
 
 ```
 
-The example uses simulated data. The host replaces the selection through `FileBrowser.onSelect` and passes the list to `Console.conversation.references`. The `@` picker and removal controls update the same list through `references.onChange`. Send the draft to see the submitted URIs below the panels.
+The example uses simulated data. The host replaces the selection through `FileBrowser.onRowSelect` and passes the list to `Console.conversation.references`. The `@` picker and removal controls update the same list through `references.onChange`. Send the draft to see the submitted URIs below the panels.
 
 ### Shared query cache
 

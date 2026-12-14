@@ -106,7 +106,7 @@ export default function VikingBotBasic() {
         onDraftChange={setDraft}
         onSend={() => setDraft('')}
         onCancel={() => undefined}
-        onFilesAdded={() => undefined}
+        onAddFiles={() => undefined}
       />
       <p role="status">{opened ? `打开资源：${opened}` : ''}</p>
     </div>

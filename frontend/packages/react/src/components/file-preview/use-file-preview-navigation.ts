@@ -16,7 +16,7 @@ interface Options extends Pick<
   selectLevel: (key: string) => void;
   editing: ReturnType<typeof useFilePreviewEditing>;
   onSelect?: (key: string) => void;
-  onActiveKeyChange?: (key: string) => void;
+  onActiveChange?: (key: string) => void;
   confirmLeave: FilePreviewHandle['confirmLeave'];
 }
 
@@ -30,7 +30,7 @@ export function useFilePreviewNavigation(
     selectLevel,
     editing,
     onSelect,
-    onActiveKeyChange,
+    onActiveChange,
     setViewMode,
     setViewModes,
     viewerHandle,
@@ -45,7 +45,7 @@ export function useFilePreviewNavigation(
     selectLevel,
     editing,
     onSelect,
-    onActiveKeyChange,
+    onActiveChange,
   };
   const latest = useRef(navigation);
   latest.current = navigation;
@@ -72,7 +72,7 @@ export function useFilePreviewNavigation(
       }
       track('file_preview_tab_change');
       current.onSelect?.(key);
-      current.onActiveKeyChange?.(key);
+      current.onActiveChange?.(key);
     });
   };
   useImperativeHandle(ref, () => ({

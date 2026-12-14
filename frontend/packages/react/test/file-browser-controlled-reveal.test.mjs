@@ -51,7 +51,7 @@ test('controlled URI changes reveal and scroll without emitting a selection chan
   }
 });
 
-test('the initial controlled URI leaves initial tree expansion to defaultExpandedUri', async () => {
+test('the initial controlled URI leaves initial tree expansion to defaultExpandedPathUri', async () => {
   scrolled.length = 0;
   const fetch = recordingFetch(listing);
   const view = await mount(controlledBrowser(fetch, FILE));
@@ -111,16 +111,16 @@ test('clearing a controlled URI cancels its unfinished tree navigation', async (
   }
 });
 
-function controlledBrowser(fetch, uri, onUriChange, onSelect) {
+function controlledBrowser(fetch, uri, onUriChange, onRowSelect) {
   return h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test' },
+    { fetch, baseUrl: 'https://ov.test' },
     h(FileBrowser, {
       rootUri: ROOT,
       dashboardKinds: [],
       uri,
       onUriChange,
-      onSelect,
+      onRowSelect,
     }),
   );
 }

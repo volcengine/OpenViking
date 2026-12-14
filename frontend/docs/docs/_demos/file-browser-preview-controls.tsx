@@ -89,8 +89,23 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
     [],
   );
   const previewActions: FileBrowserPreviewActions = {
+    items:
+      mode === 'append'
+        ? (context) => [
+            ...context.defaultActions,
+            [
+              {
+                key: 'host',
+                icon: <span aria-hidden="true">↗</span>,
+                label: text.extra,
+                onClick: () => setHint({ kind: 'extra' }),
+              },
+            ],
+          ]
+        : undefined,
+
     ...(mode === 'limited'
-      ? { copyContent: false, edit: false, delete: false }
+      ? { excludedActions: ['copyContent', 'edit', 'delete'] as const }
       : {}),
   };
   const previewSlots: FileBrowserPreviewSlots = {
@@ -128,20 +143,6 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
       mode === 'append' ? (
         <Button onClick={() => setHint({ kind: 'extra' })}>{text.extra}</Button>
       ) : undefined,
-    actionItems:
-      mode === 'append'
-        ? (context) => [
-            ...context.defaultActions,
-            [
-              {
-                key: 'host',
-                icon: <span aria-hidden="true">↗</span>,
-                label: text.extra,
-                onClick: () => setHint({ kind: 'extra' }),
-              },
-            ],
-          ]
-        : undefined,
   };
   return {
     fetch,

@@ -2,7 +2,10 @@ import type {
   FilePreviewAction,
   FilePreviewActions,
 } from '@openviking/react/components/file-preview'
-import type { FileBrowserHandle } from '@openviking/react/modules/file-browser'
+import type {
+  FileBrowserHandle,
+  FileBrowserImportResourcesSlotProps,
+} from '@openviking/react/modules/file-browser'
 import { StudioHeaderActions } from '#/shared/components/studio-header-actions'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import styles from './workbench.module.css'
@@ -34,7 +37,15 @@ import type {
   PointerEvent as ReactPointerEvent,
   ReactNode,
 } from 'react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -799,76 +810,10 @@ export function FilesystemRoute() {
         </Button>
       </StudioHeaderActions>
       <div ref={layoutRef} className={styles.layout} style={layoutStyle}>
-        <WorkbenchFileBrowser
-          key={`${identityScopeKey}:${refreshKey}`}
-          ref={browserRef}
-          readOnly={
-            selectedIsDirectory
-              ? !canImportIntoDirectory
-              : !canEditFile || !nativeTextEditor
-          }
-          confirmResourceLeave={confirmTextEditorLeave}
-          onEditingStateChange={handleEditingStateChange}
-          onDocumentSaved={handleDocumentSaved}
-          onKeyDownCapture={(event) => {
-            const actions = previewActionsRef.current
-            if (
-              !actions?.editing ||
-              !(event.metaKey || event.ctrlKey) ||
-              event.key.toLowerCase() !== 's'
-            )
-              return
-            event.preventDefault()
-            if (!actions.busy) void actions.saveEditing()
-          }}
-          dashboardKinds={canUseLocalTools ? undefined : []}
-          previewActions={{
-            delete: false,
-            history: false,
-            importPack: false,
-            exportPack: false,
-          }}
-          previewSlots={{
-            extraActions:
-              canEditFile && !nativeTextEditor ? (
-                <WorkbenchTextEditor
-                  key={sharedResourceScope}
-                  ref={textEditorRef}
-                  uri={selectedUri}
-                  onDirtyChange={handleDirtyChange}
-                  onSettled={finishTextEditing}
-                  onSaved={() => {
-                    handleDocumentSaved()
-                    void browserRef.current?.refresh?.().catch(() => undefined)
-                  }}
-                />
-              ) : undefined,
-            requestPreviewTabChange: (proceed) => {
-              if (confirmTextEditorLeave()) proceed()
-            },
-            actionItems: (actions) => {
-              previewActionsRef.current = actions
-              return [
-                ...actions.defaultActions,
-                ...(selectedFile ? [resourceActions, transferActions] : []),
-                sharedResourceActions,
-                deleteActions,
-              ]
-            },
-          }}
-          uri={normalizeFileUri(selectedUri)}
-          defaultExpandedUri={normalizeFileUri(currentUri)}
-          onUriChange={(uri) => {
-            if (
-              uri &&
-              normalizeFileUri(uri) !==
-                normalizeFileUri(selectedFileRef.current?.uri ?? selectedUri)
-            )
-              void revealResource(uri)
-          }}
-          renderImportResources={
+        <ImportEntryContext.Provider
+          value={
             canUseLocalTools
-              ? (trigger) => (
+              ? ({ trigger }) => (
                   <ResourceImportMenu
                     trigger={trigger}
                     onImport={openResourceImport}
@@ -884,7 +829,83 @@ export function FilesystemRoute() {
                 )
               : undefined
           }
-        />
+        >
+          <WorkbenchFileBrowser
+            key={`${identityScopeKey}:${refreshKey}`}
+            ref={browserRef}
+            readOnly={
+              selectedIsDirectory
+                ? !canImportIntoDirectory
+                : !canEditFile || !nativeTextEditor
+            }
+            confirmResourceLeave={confirmTextEditorLeave}
+            onEditingStateChange={handleEditingStateChange}
+            onDocumentSaved={handleDocumentSaved}
+            onKeyDownCapture={(event) => {
+              const actions = previewActionsRef.current
+              if (
+                !actions?.editing ||
+                !(event.metaKey || event.ctrlKey) ||
+                event.key.toLowerCase() !== 's'
+              )
+                return
+              event.preventDefault()
+              if (!actions.busy) void actions.saveEditing()
+            }}
+            dashboardKinds={canUseLocalTools ? undefined : []}
+            requestPreviewTabChange={(proceed) => {
+              if (confirmTextEditorLeave()) proceed()
+            }}
+            previewActions={{
+              items: (actions) => {
+                previewActionsRef.current = actions
+                return [
+                  ...actions.defaultActions,
+                  ...(selectedFile ? [resourceActions, transferActions] : []),
+                  sharedResourceActions,
+                  deleteActions,
+                ]
+              },
+              excludedActions: [
+                'delete',
+                'history',
+                'importPack',
+                'exportPack',
+              ],
+            }}
+            previewSlots={{
+              extraActions:
+                canEditFile && !nativeTextEditor ? (
+                  <WorkbenchTextEditor
+                    key={sharedResourceScope}
+                    ref={textEditorRef}
+                    uri={selectedUri}
+                    onDirtyChange={handleDirtyChange}
+                    onSettled={finishTextEditing}
+                    onSaved={() => {
+                      handleDocumentSaved()
+                      void browserRef.current
+                        ?.refresh?.()
+                        .catch(() => undefined)
+                    }}
+                  />
+                ) : undefined,
+            }}
+            uri={normalizeFileUri(selectedUri)}
+            defaultExpandedPathUri={normalizeFileUri(currentUri)}
+            onUriChange={(uri) => {
+              if (
+                uri &&
+                normalizeFileUri(uri) !==
+                  normalizeFileUri(selectedFileRef.current?.uri ?? selectedUri)
+              )
+                void revealResource(uri)
+            }}
+            slots={{
+              importResources: canUseLocalTools ? ImportEntry : undefined,
+            }}
+          />
+        </ImportEntryContext.Provider>
         {canUseCliPanel && (isCompactLayout || rightCollapsed) ? (
           <Button
             variant="ghost"
@@ -1329,4 +1350,12 @@ function FilesystemActionContent({
       )}
     </AgentPanel>
   )
+}
+
+// Preserve the open menu and keyboard focus across file and task updates.
+const ImportEntryContext = createContext<
+  ((props: FileBrowserImportResourcesSlotProps) => ReactNode) | undefined
+>(undefined)
+function ImportEntry(props: FileBrowserImportResourcesSlotProps) {
+  return useContext(ImportEntryContext)?.(props)
 }

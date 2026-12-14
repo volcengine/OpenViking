@@ -48,6 +48,7 @@ export type {
 
 export type {
   ConsoleHitlOptions,
+  ConsoleSourceTagSlotProps,
   ConsoleHitlCard,
   ConsoleHitlCardOptions,
 } from './hitl/types.js';
@@ -63,3 +64,5 @@ export {
 } from './chat/viking-bot-message.js';
 
 export { readTaskReferences as readVikingBotTaskReferences } from '../../shared/task-tracking/read-references.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

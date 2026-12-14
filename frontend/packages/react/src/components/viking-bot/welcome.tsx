@@ -30,7 +30,9 @@ export function VikingBotWelcome({
   labels: Required<VikingBotLabels>;
   onSelect: (input: VikingBotQuickInput) => void;
   disabled?: boolean;
-} & Pick<VikingBotInputFeatures, 'quickInputs' | 'renderQuickInputTooltip'>) {
+} & Pick<VikingBotInputFeatures, 'quickInputs'> & {
+    renderQuickInputTooltip?: import('./types.js').VikingBotComposerSlots['quickInputTooltip'];
+  }) {
   return (
     <div className="ov-viking-bot__home">
       <div className="ov-viking-bot__home-intro">

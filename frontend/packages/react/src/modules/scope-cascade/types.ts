@@ -54,10 +54,10 @@ export interface ScopeCascadeProps
   /** Accessible names and placeholders, in library / space / user order. */
   levelNames?: readonly [string, string, string];
   retryLabel?: string;
-  onChange?: (selection: ScopeCascadeSelection | null) => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: { errorFallback?: ErrorFallback };
   labels?: ScopeSwitcherLabels;
+  onSelectionChange?: (selection: ScopeCascadeSelection | null) => void;
 }
 
 export interface ScopeCascadeSelection {

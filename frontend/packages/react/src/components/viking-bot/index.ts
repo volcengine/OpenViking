@@ -8,6 +8,7 @@ export type {
   VikingBotSession,
   VikingBotSessions,
   VikingBotInputFeatures,
+  VikingBotQuickInputTooltipSlotProps,
 } from './capabilities.js';
 export { VikingBotComposer } from './lazy-composer.js';
 export { VikingBotMessageList } from './viking-bot-message-list.js';
@@ -49,6 +50,8 @@ export type {
 } from './model.js';
 export type {
   VikingBotComposerProps,
+  VikingBotSlots,
+  VikingBotComposerSlots,
   VikingBotComposerRef,
   VikingBotMessageListProps,
   VikingBotProps,
@@ -66,7 +69,7 @@ export type {
   VikingBotInteractionLabels,
   VikingBotInteractionOption,
   VikingBotInteractionProps,
-  VikingBotInteractionRenderContext,
+  VikingBotInteractionContentSlotProps,
   VikingBotInteractionRequest,
   VikingBotRepairOption,
   VikingBotScheduleValue,
@@ -75,5 +78,7 @@ export type {
 export type {
   VikingBotInteractionFields,
   VikingBotInteractionField,
-  VikingBotInteractionFieldContext,
+  VikingBotInteractionControlSlotProps,
 } from './interaction/field-types.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

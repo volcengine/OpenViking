@@ -9,7 +9,7 @@ import { resolveInteractionLabels } from '../interaction/labels.js';
 import { ConfirmationValue } from './confirmation-value.js';
 import type {
   VikingBotInteractionProps,
-  VikingBotInteractionRenderContext,
+  VikingBotInteractionContentSlotProps,
 } from '../interaction/types.js';
 import type {
   VikingBotConfirmationLabels,
@@ -30,7 +30,7 @@ function ConfirmationForm({
   onConfirm,
   onCancel,
 }: ConfirmationFormProps & {
-  context: VikingBotInteractionRenderContext;
+  context: VikingBotInteractionContentSlotProps;
   labels: VikingBotConfirmationLabels;
 }) {
   const titleId = useId();
@@ -106,11 +106,13 @@ export function confirmationInteraction({
     onCancel,
     request: {
       kind: 'custom',
-      render: (context) => (
-        <ConfirmationForm
-          {...{ context, title, rows, labels, onEdit, onConfirm, onCancel }}
-        />
-      ),
+      slots: {
+        content: (context) => (
+          <ConfirmationForm
+            {...{ context, title, rows, labels, onEdit, onConfirm, onCancel }}
+          />
+        ),
+      },
     },
   };
 }

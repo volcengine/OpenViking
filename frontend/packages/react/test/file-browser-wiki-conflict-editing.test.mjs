@@ -187,7 +187,7 @@ test('navigating away discards a pending Wiki conflict edit before preview loadi
 
 for (const [reason, props] of [
   ['read-only mode', { readOnly: true }],
-  ['host disabling edit', { previewActions: { edit: false } }],
+  ['host disabling edit', { previewActions: { excludedActions: ['edit'] } }],
   ['read-only ACL', { acl: { resolvePermission: async () => 'read' } }],
 ]) {
   test(`the FileBrowser Wiki conflict pencil respects ${reason}`, async () => {

@@ -148,13 +148,14 @@ test('boolean visibility hides defaults without granting resources a capability 
       tree(fetch, uri, {
         ...props,
         previewActions: {
-          edit: false,
-          copyPath: false,
-          download: false,
-          exportPack: false,
-          delete: false,
-          history: false,
-          configure: true,
+          excludedActions: [
+            'edit',
+            'copyPath',
+            'download',
+            'exportPack',
+            'delete',
+            'history',
+          ],
         },
       }),
     );

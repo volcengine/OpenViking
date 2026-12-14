@@ -26,7 +26,7 @@ export function ConsoleView(props: ConsoleProps) {
     modes = defaultModes,
     defaultMode: _defaultMode,
     locale: localeProp,
-    hideCommandTaskNotifications,
+    commandTaskNotificationsDisabled,
     quickCommands,
     scopeKey,
     commandHistoryKey: _commandHistoryKey,
@@ -64,13 +64,8 @@ export function ConsoleView(props: ConsoleProps) {
     state.setConversationDraft,
     state.conversationDraft,
   );
-  const {
-    sessions,
-    headerActions,
-    feedback,
-    leaveConversation,
-    ...conversationProps
-  } = managedConversation;
+  const { sessions, feedback, leaveConversation, ...conversationProps } =
+    managedConversation;
   useConversationMode(state.mode, leaveConversation);
   const botLocale = conversationProps.locale ?? locale;
   const botLabels = {
@@ -96,7 +91,7 @@ export function ConsoleView(props: ConsoleProps) {
         {feedback}
         {!hasNoticeCenter && (
           <ConsoleTaskNotifications
-            hideCommandTaskNotifications={hideCommandTaskNotifications}
+            commandTaskNotificationsDisabled={commandTaskNotificationsDisabled}
             locale={locale}
             onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
             notices={taskNotices}
@@ -122,7 +117,7 @@ export function ConsoleView(props: ConsoleProps) {
                 chatReady ? (
                   <VikingBotSessionActions
                     sessions={sessions}
-                    extra={headerActions}
+                    extra={managedConversation.slots?.headerActions}
                     onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
                     onCopy={conversationProps.onCopy}
                     labels={botLabels}
@@ -145,7 +140,7 @@ export function ConsoleView(props: ConsoleProps) {
             media={chatOptions?.activation?.media}
             activationIntro={slots?.activationIntro}
             activationActions={slots?.activationActions}
-            isActivationStartDisabled={chatOptions?.isActivationStartDisabled}
+            activationStartDisabled={chatOptions?.activationStartDisabled}
             onBeforeActivationStart={chatOptions?.onBeforeActivationStart}
             activationTitle={overrides?.activationTitle}
             activationDescription={overrides?.activationDescription}

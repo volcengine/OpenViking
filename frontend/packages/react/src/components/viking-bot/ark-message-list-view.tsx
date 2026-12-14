@@ -53,7 +53,7 @@ export function VikingBotMessageListView({
   onOpenUri,
   onCopy,
   onMessageAction,
-  renderMessage,
+  renderItem,
   locale,
   labels: overrides,
 }: VikingBotMessageListProps & { locale: Locale }) {
@@ -140,7 +140,7 @@ export function VikingBotMessageListView({
                 onOpenUri={onOpenUri}
                 onCopy={onCopy}
                 onMessageAction={onMessageAction}
-                renderMessage={renderMessage}
+                renderItem={renderItem}
                 showTime={timed.has(item.id)}
                 locale={locale}
               />

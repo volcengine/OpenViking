@@ -12,7 +12,7 @@ test('session history retains the full trigger geometry and session actions expo
       'div',
       { style: { overflowX: 'auto' } },
       createElement(VikingBotSessionActions, {
-        sessions: { items: [], onSelect() {}, onNew() {} },
+        sessions: { items: [], onActiveChange() {}, onNew() {} },
       }),
     ),
   );

@@ -65,7 +65,7 @@ export default function FilePreviewFallbacks() {
   const slots: FilePreviewFileTabSlots | undefined = custom
     ? {
         loadingFallback: <p role="status">{text.busy}</p>,
-        errorFallback: <p role="status">{text.failed}</p>,
+        errorFallback: () => <p role="status">{text.failed}</p>,
         ...(state === 'missing'
           ? { unsupportedFallback: <p role="status">{text.unsupported}</p> }
           : {}),

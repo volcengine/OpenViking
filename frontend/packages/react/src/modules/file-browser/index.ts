@@ -6,6 +6,8 @@ export type {
   FileBrowserWorkflowLabels,
   FileBrowserDashboardLabels,
   FileBrowserProps,
+  FileBrowserDashboardSlotProps,
+  FileBrowserImportResourcesSlotProps,
   FileBrowserExpansionSnapshot,
   FileBrowserComponent,
   FileBrowserHandle,
@@ -28,3 +30,10 @@ export type {
   FileBrowserAclLabels,
 } from './acl-types.js';
 export type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
+
+export type {
+  FileBrowserPreviewActionsSlotProps,
+  FileBrowserFooterMetaSlotProps,
+} from './preview-types.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

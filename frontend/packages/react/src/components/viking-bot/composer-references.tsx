@@ -19,9 +19,9 @@ export function selectReference(
   config: VikingBotReferences,
   item: VikingBotReference,
 ) {
-  if (!config.selected.some((entry) => entry.uri === item.uri)) {
+  if (!config.value.some((entry) => entry.uri === item.uri)) {
     config.onChange([
-      ...config.selected,
+      ...config.value,
       { uri: item.uri, name: item.name, type: item.type },
     ]);
   }

@@ -72,7 +72,7 @@ export function AgentPanel({
   const error = health.isError ? getErrorMessage(health.error) : ''
   const prompts = t('agent.empty.prompts', { returnObjects: true })
   const conversation: Partial<VikingBotProps> = {
-    isAvailable: !error && !health.isLoading,
+    unavailable: Boolean(error) || health.isLoading,
     unavailableMessage: error ? t('agent.botDisabledFooter') : undefined,
     labels: {
       welcomeTitle: t('agent.empty.heading'),
@@ -94,26 +94,28 @@ export function AgentPanel({
         id: item.session_id,
         title: getTitle(item.session_id),
       })),
-      currentId: sessionId,
-      isLoading: sessions.isLoading,
-      onSelect: select,
+      activeKey: sessionId,
+      loading: sessions.isLoading,
+      onActiveChange: select,
       onNew: reset,
     },
-    headerActions: sessionId ? (
-      <SessionDeleteAction
-        title={getTitle(sessionId)}
-        onClick={() => setDeleteSessionId(sessionId)}
-      />
-    ) : undefined,
-    messageList: health.isLoading ? (
-      <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
-        <Loader2Icon className="size-4 animate-spin" />
-        {t('agent.detectingBot')}
-      </div>
-    ) : error ? (
-      <BotModePrompt detail={error} onRetry={() => void health.refetch()} />
-    ) : undefined,
-    composer: error ? false : undefined,
+    slots: {
+      headerActions: sessionId ? (
+        <SessionDeleteAction
+          title={getTitle(sessionId)}
+          onClick={() => setDeleteSessionId(sessionId)}
+        />
+      ) : undefined,
+      messageList: health.isLoading ? (
+        <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+          <Loader2Icon className="size-4 animate-spin" />
+          {t('agent.detectingBot')}
+        </div>
+      ) : error ? (
+        <BotModePrompt detail={error} onRetry={() => void health.refetch()} />
+      ) : undefined,
+      composer: error ? false : undefined,
+    },
   }
   return (
     <>

@@ -54,8 +54,8 @@ export function Tree() {
     <div style={{ height: 320 }}>
       <FileTree
         rows={rows}
-        selectedId={selectedId}
-        onSelect={(row) => setSelectedId(row.id)}
+        selectedKey={selectedId}
+        onRowSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
@@ -73,7 +73,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 export function Browser({ apiKey }: { apiKey: string }) {
   return (
-    <OpenVikingProvider baseURL="https://ov.example.com" apiKey={apiKey}>
+    <OpenVikingProvider baseUrl="https://ov.example.com" apiKey={apiKey}>
       <div style={{ height: 600 }}>
         <FileBrowser />
       </div>
@@ -82,7 +82,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-`baseURL` 是不含 `/api/v1` 的服务地址。其余身份字段、各区块的 `requestOptions` 覆盖，以及 Provider 的完整规则见[区块概览](../../docs/docs/zh/modules/index.mdx)。
+`baseUrl` 是不含 `/api/v1` 的服务地址。其余身份字段、各区块的 `requestOptions` 覆盖，以及 Provider 的完整规则见[区块概览](../../docs/docs/zh/modules/index.mdx)。
 
 ## 入口
 
@@ -114,3 +114,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 ## 在已有面板中嵌入作用域列表
 
 独立选择使用 `ScopeSelector`。已有弹层或同一面板内有多组列表时，从 `@openviking/react/components/scope-switcher` 引入 `ScopeOptionList`。宿主负责布局、样式、初始焦点与当前选中 ID。搜索过滤不会改写当前值。
+
+## 选项与插槽
+
+作用域单选传 `options`、`selectedKey` 和 `onSelectionChange`。回调先给选中 ID，再给完整选项。导航使用 `activeKey/onActiveChange`，输入框使用 `value/onChange`。需要组件上下文的插槽请使用稳定的组件引用。Provider 使用 `baseUrl`，请求配置保留 `requestOptions.baseURL`。

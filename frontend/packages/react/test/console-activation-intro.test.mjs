@@ -8,7 +8,7 @@ const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
 const noRequests = async () => assert.fail('Controlled chat must not fetch');
 const propsFor = (activation, extra = {}) => ({
   defaultMode: 'conversation',
-  conversation: { messages: [], composer: false },
+  conversation: { messages: [], slots: { composer: false } },
   chatOptions: { activation },
   ...extra,
 });
@@ -43,7 +43,7 @@ test('introduction overrides restore defaults without new checks or losing the d
   const changes = [];
   const conversation = {
     messages: [],
-    composer: false,
+    slots: { composer: false },
     quickInputs: [
       { id: 'a', label: 'First draft', prompt: 'Draft A' },
       { id: 'b', label: 'Second draft', prompt: 'Draft B' },

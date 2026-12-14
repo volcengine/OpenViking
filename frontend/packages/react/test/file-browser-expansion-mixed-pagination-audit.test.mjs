@@ -58,7 +58,7 @@ for (const foldWhilePending of [false, true]) {
     const element = (uri) =>
       h(
         OpenVikingProvider,
-        { fetch, baseURL: 'https://ov.test', queryClient },
+        { fetch, baseUrl: 'https://ov.test', queryClient },
         h(FileBrowser, {
           rootUri: root,
           uri,

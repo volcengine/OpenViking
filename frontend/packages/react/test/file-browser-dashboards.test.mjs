@@ -61,7 +61,9 @@ test('Wiki dashboard requires edit or manage access to the shared resource, incl
               return permission.promise;
             },
           },
-          renderDashboard: () => h('p', null, 'Conflict dashboard content'),
+          slots: {
+            dashboard: () => h('p', null, 'Conflict dashboard content'),
+          },
         }),
       ),
     );
@@ -139,7 +141,7 @@ test('FileBrowser opens metadata-backed Wiki despite a missing registry; permiss
   assert.match(view.container.textContent, /No matching conflicts/);
   await view.render(
     render({
-      renderDashboard: (dashboard) =>
+      renderDashboard: ({ dashboard }) =>
         h('p', null, `Host view: ${dashboard.uri}`),
     }),
   );

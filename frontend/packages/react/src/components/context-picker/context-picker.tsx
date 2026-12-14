@@ -69,7 +69,7 @@ export function ContextPickerPanel(props: ContextPickerProps) {
       loading={confirming}
       disabled={
         blocked ||
-        props.isReady === false ||
+        props.treeLoading ||
         props.loading ||
         !onConfirm ||
         props.confirmDisabled ||
@@ -152,7 +152,11 @@ export function ContextPickerPanel(props: ContextPickerProps) {
           <Button disabled={blocked || !onCancel} onClick={onCancel}>
             {text.cancel}
           </Button>
-          {slots?.confirm ? slots.confirm(confirmButton) : confirmButton}
+          {slots?.confirm ? (
+            <slots.confirm button={confirmButton} />
+          ) : (
+            confirmButton
+          )}
         </div>
       </div>
     </>

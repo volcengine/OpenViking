@@ -58,7 +58,7 @@ export function ReferencePicker({
     onExpand,
     onLoadMore,
     onRetry,
-    isLoading,
+    loading,
     error,
   } = config;
   const loadMore = useReferenceAction(onLoadMore);
@@ -146,11 +146,10 @@ export function ReferencePicker({
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
             retry: retry && ((row) => retry(row.parentId)),
           }}
-          isReady={!isLoading}
-          selectedId={activeId}
-          onSelect={onSelect}
+          treeLoading={loading}
+          selectedKey={activeId}
+          onRowSelect={onSelect}
           onToggleExpand={onExpand && ((row) => onExpand(row.uri))}
-          renderRowTooltip={() => null}
           getRowAttributes={(row) => ({
             title: '',
             className:
@@ -158,14 +157,17 @@ export function ReferencePicker({
                 ? 'ov-viking-bot__reference-active'
                 : undefined,
           })}
-          loadingFallback={<p role="status">{labels.loading}</p>}
-          emptyFallback={
-            <IllustratedEmpty
-              size="compact"
-              illustration="search"
-              title={labels.emptyReferences}
-            />
-          }
+          slots={{
+            rowTooltip: null,
+            loadingFallback: <p role="status">{labels.loading}</p>,
+            emptyFallback: (
+              <IllustratedEmpty
+                size="compact"
+                illustration="search"
+                title={labels.emptyReferences}
+              />
+            ),
+          }}
           labels={{
             expand: labels.expandReference,
             collapse: labels.collapseReference,

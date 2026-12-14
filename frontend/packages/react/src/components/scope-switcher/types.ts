@@ -73,13 +73,13 @@ export interface ScopeSwitcherIdentity {
  */
 export interface ScopeSwitcherTrigger {
   /**
-   * 触发器上展示的当前选中项文本。不传时按 `value` 从 `options`
+   * 触发器上展示的当前选中项文本。不传时按 `selectedKey` 从 `options`
    * 里取对应项的 `label`；两者都没有时触发器为空。
    *
    * 当前值不在已加载的那一页里时，传这一项由宿主给出文本。
    *
    * Text shown on the trigger for the current selection. When omitted it is read
-   * from the matching `options` entry by `value`; with neither the
+   * from the matching `options` entry by `selectedKey`; with neither the
    * trigger is empty.
    *
    * Supply it when the current value is not on the loaded page.
@@ -129,17 +129,6 @@ export interface ScopeSwitcherState {
    * renders no dropdown. Hosts whose levels are always switchable leave it out.
    */
   disabled?: boolean;
-  /**
-   * 可选受控展开状态；不传时由本级选择器独立维护。
-   * Optional controlled visibility; otherwise local to this selector.
-   */
-  visible?: boolean;
-  /**
-   * 当前搜索关键字。非空时搜索框保持可见，并用于高亮命中片段。
-   * Current search keyword. A non-empty value keeps the search box visible and
-   * drives hit highlighting.
-   */
-  searchKeyword?: string;
 }
 
 /**
@@ -169,28 +158,8 @@ export interface ScopeSwitcherSlots {
    * The panel keeps its height cap either way: a host layout that needs more room
    * scrolls inside the panel instead of growing it.
    */
-  renderPanel?: (panel: ScopeSwitcherPanelContent) => ReactNode;
-  /**
-   * 在默认行内容的基础上追加或替换，例如行尾的「更多」菜单、失效态标记。
-   *
-   * 参数 `content` 是组件渲染好的默认行内容（图标、标签、描述、搜索高亮与选中
-   * 标记），`option` 是原始数据。宿主原样使用 `content` 只加行尾，或丢掉它自己
-   * 渲染。不传时渲染默认行。
-   *
-   * 行本身的点击、选中态与键盘交互始终由组件处理。
-   *
-   * Adds to or replaces the default row content, for example a "more" menu at the
-   * row end or an expired marker.
-   *
-   * `content` is the default row content the component rendered (icon, label,
-   * description, search highlight and check mark), and `option` is the raw data.
-   * The host reuses `content` and only appends, or discards it and renders its
-   * own. The default row renders when omitted.
-   *
-   * The row's click, selection state and keyboard interaction always stay with
-   * the component.
-   */
-  renderOption?: (content: ReactNode, option: ScopeSwitcherOption) => ReactNode;
+  panel?: import('react').ComponentType<ScopeSelectorPanelSlotProps>;
+
   /**
    * 没有可选项时替代列表显示的内容。不传时使用 `labels.empty`。
    * Rendered instead of the list when there are no options. `labels.empty` is
@@ -206,11 +175,11 @@ export interface ScopeSwitcherSlots {
 }
 
 /**
- * 组件渲染好的面板内容，作为参数传给 `slots.renderPanel`。
+ * 组件渲染好的面板内容，作为参数传给 `slots.panel`。
  *
- * Panel content the component rendered, passed to `slots.renderPanel`.
+ * Panel content the component rendered, passed to `slots.panel`.
  */
-export interface ScopeSwitcherPanelContent {
+export interface ScopeSelectorPanelSlotProps {
   /**
    * 搜索框。搜索框不可见时为空节点。
    * The search box; an empty node when it is not shown.
@@ -224,10 +193,10 @@ export interface ScopeSwitcherPanelContent {
 }
 
 /**
- * 选项列表滚动时的位置信息，由组件从列表元素上读取后传入 `onScroll`。
+ * 选项列表滚动时的位置信息，由组件从列表元素上读取后传入 `onListScroll`。
  *
  * Scroll metrics of the option list, read from the list element and passed to
- * `onScroll`.
+ * `onListScroll`.
  */
 export interface ScopeSwitcherScrollMetrics {
   /**
@@ -295,11 +264,11 @@ export interface ScopeSelectorBaseProps {
    */
   identity?: ScopeSwitcherIdentity;
   /**
-   * 触发器展示的当前值文本与图标。不传时从 `options` 里按 `value`
+   * 触发器展示的当前值文本与图标。不传时从 `options` 里按 `selectedKey`
    * 取对应项；固定层级没有 `options`，因此固定层级需要在这里给出 `label`。
    *
    * The current value and icon shown on the trigger. When omitted they are read
-   * from `options` by `value`; a fixed level has no `options`, so it
+   * from `options` by `selectedKey`; a fixed level has no `options`, so it
    * supplies `label` here.
    */
   trigger?: ScopeSwitcherTrigger;
@@ -327,46 +296,60 @@ export interface ScopeSelectorBaseProps {
  * does not have to fabricate an empty option list.
  */
 export interface ScopeSelectorFixedProps extends ScopeSelectorBaseProps {
-  trigger: ScopeSwitcherTrigger & { label: string };
   options?: never;
-  value?: never;
-  onChange?: never;
+  selectedKey?: never;
+  onSelectionChange?: never;
+  trigger: ScopeSwitcherTrigger & { label: string };
 }
 
 /** 传入选项和选中 ID 即可切换。An empty array is still a selectable level. */
 export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
-  /** 当前作用域 ID，筛选结果不改变此值。Current ID, independent of filtering. */
-  value: string;
   /** 所有已加载的选项。All loaded options. */
   options: readonly ScopeSwitcherOption[];
   /** 展示子集，可用于搜索。Optional filtered list. */
   visibleOptions?: readonly ScopeSwitcherOption[];
   /** 总条数，仅用于计算搜索框可见性。Total count for search visibility. */
   total?: number;
-  state?: ScopeSwitcherState;
+  /** 当前作用域 ID，筛选结果不改变此值。Current ID, independent of filtering. */
+  selectedKey: string;
   /**
    * 选中时触发；组件关闭本级面板，不改变搜索词和业务选中值。
    * Invoked on selection. Closes this panel; selection and search remain host-owned.
    */
-  onChange?: (option: ScopeSwitcherOption) => void;
+  onSelectionChange?: (key: string, option: ScopeSwitcherOption) => void;
+  /**
+   * 可选受控展开状态；不传时由本级选择器独立维护。
+   * Optional controlled visibility; otherwise local to this selector.
+   */
+  open?: boolean;
   /**
    * 面板可见性变化时触发，打开和关闭都会调用，参数是变化后的状态。
    *
-   * 宿主在这里写回 `state.visible`，同时可按需取数，例如打开时才请求第一页选项。
+   * 宿主在这里写回 `open`，同时可按需取数，例如打开时才请求第一页选项。
    *
    * Invoked whenever the panel's visibility changes — on both open and close —
    * with the new state.
    *
-   * The host writes it back to `state.visible` and can load data on demand from
+   * The host writes it back to `open` and can load data on demand from
    * it, for example requesting the first page only when the panel opens.
    */
-  onVisibleChange?: (visible: boolean) => void;
+  onOpenChange?: (visible: boolean) => void;
+  /**
+   * 当前搜索关键字。非空时搜索框保持可见，并用于高亮命中片段。
+   * Current search keyword. A non-empty value keeps the search box open and
+   * drives hit highlighting.
+   */
+  query?: string;
   /**
    * 搜索关键字变化时触发。不传时不渲染搜索框。
    * Invoked when the search keyword changes. No search box is rendered when
    * omitted.
    */
-  onSearchKeywordChange?: (keyword: string) => void;
+  onQueryChange?: (keyword: string) => void;
+  state?: ScopeSwitcherState;
+  /** Repeated option with the default row content. */
+  renderItem?: (option: ScopeSwitcherOption, content: ReactNode) => ReactNode;
+  slots?: ScopeSwitcherSlots;
   /**
    * 选项列表滚动时触发，参数是滚动后的位置信息。是否加载下一页由宿主判断，加载
    * 完成后把新一页通过 `options` 传回。不传时不响应滚动。
@@ -375,8 +358,7 @@ export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
    * host decides whether to load the next page and passes it back through
    * `options`. Scrolling is not observed when omitted.
    */
-  onScroll?: (metrics: ScopeSwitcherScrollMetrics) => void;
-  slots?: ScopeSwitcherSlots;
+  onListScroll?: (metrics: ScopeSwitcherScrollMetrics) => void;
 }
 
 export type ScopeSelectorProps =

@@ -36,7 +36,7 @@ for (const status of [200, 503]) {
     const view = await mount(
       h(
         OpenVikingProvider,
-        { fetch, baseURL: 'https://ov.test' },
+        { fetch, baseUrl: 'https://ov.test' },
         h(FileBrowser, { rootUri: root, uri: file, dashboardKinds: [] }),
       ),
     );

@@ -70,23 +70,23 @@ export default function VikingBotConfirmationDemo() {
                 {
                   kind: 'text',
                   question: titles.source,
-                  initialValue: configuration.source,
+                  defaultValue: configuration.source,
                   multiline: true,
                 },
                 {
                   kind: 'text',
                   question: titles.skill,
-                  initialValue: configuration.skill,
+                  defaultValue: configuration.skill,
                 },
                 {
                   kind: 'text',
                   question: titles.target,
-                  initialValue: configuration.target,
+                  defaultValue: configuration.target,
                 },
                 {
                   kind: 'schedule',
                   question: titles.schedule,
-                  initialValue: schedule,
+                  defaultValue: schedule,
                   timezone: 'Asia/Shanghai',
                 },
               ],

@@ -15,9 +15,9 @@ export default function EmbeddedList() {
     <ScopeOptionList
       aria-label={zh ? '数据空间' : 'Data space'}
       options={options}
-      value={value}
-      onChange={(item) => setValue(item.id)}
-      renderOption={(item, label) => (
+      selectedKey={value}
+      onSelectionChange={setValue}
+      renderItem={(item, label) => (
         <span
           style={{
             display: 'block',

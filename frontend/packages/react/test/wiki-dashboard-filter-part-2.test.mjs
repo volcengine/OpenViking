@@ -52,7 +52,7 @@ test('status and severity filters combine without changing conflict records or a
     h(WikiDashboard, {
       kind: 'file',
       data: { conflicts },
-      defineActions: (item) => [
+      getActions: (item) => [
         {
           key: 'inspect',
           icon: h('svg'),

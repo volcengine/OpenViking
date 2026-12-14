@@ -13,7 +13,7 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 <OpenVikingProvider
-  baseURL="https://ov.example.com/gateway/openviking"
+  baseUrl="https://ov.example.com/gateway/openviking"
   accountId={accountId}
   userId={userId}
   resourceId={libraryId}
@@ -32,7 +32,7 @@ Every field is a value. The Client assembles the headers, so you never write `X-
 
 | Field         | Header                 | Description                                                                                                                        |
 | ------------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `baseURL`     | -                      | Service address with an optional gateway prefix, excluding `/api/v1`. Empty means same origin.                                     |
+| `baseUrl`     | -                      | Service address with an optional gateway prefix, excluding `/api/v1`. Empty means same origin.                                     |
 | `apiKey`      | `X-API-Key`            | Credential of the open-source edition.                                                                                             |
 | `accountId`   | `X-OpenViking-Account` | OpenViking account ID, which corresponds to the data space.                                                                        |
 | `userId`      | `X-OpenViking-User`    | User ID within the account.                                                                                                        |

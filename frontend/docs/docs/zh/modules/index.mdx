@@ -41,7 +41,7 @@ import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/style.css';
 
-<OpenVikingProvider baseURL={endpoint} apiKey={apiKey}>
+<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
   <FileBrowser />
   <Console />
 </OpenVikingProvider>;
@@ -57,7 +57,7 @@ ScopeCascade 不走共享 Client，没有 `requestOptions`，也不需要 Provid
 
 | 参数               | 说明                                                                                                 | 类型                                          | 默认值                     |
 | ------------------ | ---------------------------------------------------------------------------------------------------- | --------------------------------------------- | -------------------------- |
-| baseURL            | 服务地址及可选的网关前缀，不含 `/api/v1`，空字符串表示同源请求                                       | `string`                                      | `''`                       |
+| baseUrl            | 服务地址及可选的网关前缀，不含 `/api/v1`，空字符串表示同源请求                                       | `string`                                      | `''`                       |
 | apiKey             | 凭证，作为 `X-API-Key` 请求头发送；商业版由浏览器 Cookie 鉴权，不需要传入                            | `string \| (() => string \| Promise<string>)` | -                          |
 | accountId          | OpenViking 账号 ID，对应数据空间，作为 `X-OpenViking-Account` 请求头发送                             | `string \| (() => string \| Promise<string>)` | -                          |
 | userId             | 账号内的用户 ID，作为 `X-OpenViking-User` 请求头发送                                                 | `string \| (() => string \| Promise<string>)` | -                          |
@@ -105,7 +105,7 @@ import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client';
 const queryClient = new QueryClient();
 
 <OpenVikingProvider
-  baseURL="/openviking"
+  baseUrl="/openviking"
   queryClient={queryClient}
   requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
 >
@@ -152,7 +152,7 @@ const otherLibrary = { resourceId: 'library-b' };
 
 ```
 
-示例使用模拟数据。宿主通过 `FileBrowser.onSelect` 替换引用列表，并通过 `Console.conversation.references` 传入。`@` 选择器和移除按钮通过 `references.onChange` 更新同一列表。发送后可在面板下方查看本次提交的 URI。
+示例使用模拟数据。宿主通过 `FileBrowser.onRowSelect` 替换引用列表，并通过 `Console.conversation.references` 传入。`@` 选择器和移除按钮通过 `references.onChange` 更新同一列表。发送后可在面板下方查看本次提交的 URI。
 
 ### 共享查询缓存
 

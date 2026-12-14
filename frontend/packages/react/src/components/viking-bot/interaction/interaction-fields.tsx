@@ -66,7 +66,7 @@ export function InteractionFields({
       <ScheduleInput
         request={request}
         value={
-          answer?.kind === 'schedule' ? answer.value : request.initialValue
+          answer?.kind === 'schedule' ? answer.value : request.defaultValue
         }
         labels={labels}
         locale={locale}

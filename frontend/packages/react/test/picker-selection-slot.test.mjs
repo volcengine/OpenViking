@@ -22,7 +22,7 @@ for (const cancel of ['Cancel selection', '取消选择']) {
           open: true,
           rows: [entry],
           value: [entry],
-          autoReveal: false,
+          autoRevealDisabled: true,
           labels: { cancel },
           ...props,
         });
@@ -95,6 +95,39 @@ test('a shared operations object cannot override picker selection or add a secon
     assert.deepEqual(unexpected, []);
     assert.deepEqual(changes, [[row.uri]]);
     assert.equal(dialog.querySelector('.ov-file-tree__controls'), null);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('a stable row slot keeps its editor identity when a controlled picker rerenders', async () => {
+  const row = {
+    kind: 'entry',
+    id: 'note',
+    uri: 'viking://resources/note.md',
+    type: 'file',
+    name: 'note.md',
+    depth: 0,
+  };
+  function Trailing() {
+    return h('input', { 'data-row-draft': true });
+  }
+  const picker = (selected) =>
+    h(ContextPicker, {
+      open: true,
+      rows: [row],
+      value: selected ? [row] : [],
+      slots: { rowTrailing: Trailing },
+    });
+  const view = await mount(picker(false));
+  try {
+    const field = () => document.querySelector('[data-row-draft]');
+    const original = field();
+    assert.ok(original);
+    original.value = 'draft';
+    await view.render(picker(true));
+    assert.equal(field() === original, true);
+    assert.equal(field().value, 'draft');
   } finally {
     await view.unmount();
   }

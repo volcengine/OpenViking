@@ -171,7 +171,7 @@ export async function mountHitl(
     fetch
       ? h(
           OpenVikingProvider,
-          { fetch, baseURL: 'https://ov.test' },
+          { fetch, baseUrl: 'https://ov.test' },
           h(Host, props),
         )
       : h(Host, props);

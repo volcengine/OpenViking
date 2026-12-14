@@ -25,7 +25,7 @@ export function ScopePanel({
   onSelect: (option: ScopeSwitcherOption) => void;
   labels: Required<ScopeSwitcherLabels>;
 }) {
-  const { state, slots, onSearchKeywordChange, onScroll } = selector;
+  const { state, slots, onQueryChange, onListScroll } = selector;
   const focusPanel = useCallback((node: HTMLDivElement | null) => {
     const target =
       node?.querySelector<HTMLElement>('input') ??
@@ -41,13 +41,13 @@ export function ScopePanel({
   // does not filter. Validity of the selection is decided by the caller from
   // `selector.options`, so filtering here never changes the scope.
   const options = selector.visibleOptions ?? selector.options;
-  const keyword = state?.searchKeyword ?? '';
+  const keyword = selector.query ?? '';
   const hasKeyword = keyword.trim().length > 0;
   // Base the threshold on the authoritative set, not the rendered subset: a host
   // that pages or filters passes a handful of `visibleOptions` while the whole
   // set is well past the threshold, and searching is exactly what it needs.
   const searchVisible =
-    onSearchKeywordChange &&
+    onQueryChange &&
     (hasKeyword ||
       Math.max(options.length, selector.options.length, selector.total ?? 0) >
         SCOPE_SWITCHER_SEARCH_THRESHOLD);
@@ -60,7 +60,7 @@ export function ScopePanel({
       value={keyword}
       aria-label={labels.searchPlaceholder}
       placeholder={labels.searchPlaceholder}
-      onChange={(value) => onSearchKeywordChange?.(value)}
+      onChange={(value) => onQueryChange?.(value)}
     />
   ) : null;
   let list;
@@ -98,16 +98,16 @@ export function ScopePanel({
         optionClassName="ov-scope-switcher__option"
         aria-label={label}
         options={options}
-        value={selector.value}
+        selectedKey={selector.selectedKey}
         busy={state?.busy}
-        keyword={keyword}
-        onChange={onSelect}
+        query={keyword}
+        onSelectionChange={(_, option) => onSelect(option)}
         onScroll={(event) => {
           const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-          onScroll?.({ scrollTop, scrollHeight, clientHeight });
+          onListScroll?.({ scrollTop, scrollHeight, clientHeight });
         }}
-        renderOption={(option, text) => {
-          const selected = option.id === selector.value;
+        renderItem={(option, text) => {
+          const selected = option.id === selector.selectedKey;
           const content = (
             <>
               {option.icon && (
@@ -132,8 +132,8 @@ export function ScopePanel({
               )}
             </>
           );
-          return slots?.renderOption
-            ? slots.renderOption(content, option)
+          return selector.renderItem
+            ? selector.renderItem(option, content)
             : content;
         }}
       />
@@ -150,8 +150,8 @@ export function ScopePanel({
           moveScopeFocus(event);
       }}
     >
-      {slots?.renderPanel ? (
-        slots?.renderPanel({ search, list })
+      {slots?.panel ? (
+        <slots.panel search={search} list={list} />
       ) : (
         <div className="ov-scope-switcher__panel-body">
           {search}

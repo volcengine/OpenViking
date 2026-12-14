@@ -162,7 +162,7 @@ export function useConversationReferences({
             expanded: row.hasChildren ? !hidden?.has(row.uri) : undefined,
           }))
       : tree.rows,
-    selected,
+    value: selected,
     onChange,
     onOpenChange,
     onQueryChange: setQuery,
@@ -175,7 +175,7 @@ export function useConversationReferences({
       setSearch(undefined);
       setAttempt((current) => current + 1);
     },
-    isLoading: keyword ? !result : !tree.isReady && tree.isInitializing,
+    loading: keyword ? !result : !tree.isReady && tree.isInitializing,
     error: keyword ? result?.error : tree.error?.message,
   };
   return {

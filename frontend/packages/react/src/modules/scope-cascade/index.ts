@@ -4,3 +4,5 @@ export type {
   ScopeCascadeProps,
   ScopeCascadeSelection,
 } from './types.js';
+
+export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

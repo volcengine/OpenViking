@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { VikingBotInteractionFieldContext } from '../../../components/viking-bot/interaction/field-types.js';
+import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { ChoiceInput } from '../../../components/viking-bot/interaction/choice-input.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import { useLocale } from '../../../shared/locale-context.js';
@@ -26,7 +26,7 @@ export function TargetField({
   recommendations = [],
   blockedRecommendation,
 }: {
-  field: VikingBotInteractionFieldContext<string>;
+  field: VikingBotInteractionControlSlotProps<string>;
   scope: PickerScope;
   question: string;
   recommendations: readonly string[];
@@ -64,7 +64,7 @@ export function TargetField({
               ? { description: blockedRecommendation.description }
               : {}),
           })),
-          allowCustomInput: { placeholder: labels.customDirectory },
+          customOption: { placeholder: labels.customDirectory },
         }}
         value={value}
         isOptionDisabled={(uri) => uri === blockedRecommendation?.uri}

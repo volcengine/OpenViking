@@ -30,7 +30,7 @@ function element(
 ) {
   return h(
     OpenVikingProvider,
-    { fetch, baseURL: 'https://ov.test', queryClient: client },
+    { fetch, baseUrl: 'https://ov.test', queryClient: client },
     h(FileBrowser, {
       rootUri: root,
       dashboardKinds: [],

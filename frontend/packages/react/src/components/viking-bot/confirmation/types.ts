@@ -27,7 +27,7 @@ export interface VikingBotConfirmationProps extends Pick<
 > {
   rows: readonly VikingBotConfirmationRow[];
   title?: ReactNode;
+  labels?: Partial<VikingBotConfirmationLabels>;
   onEdit?: () => void;
   onConfirm?: () => void | Promise<void>;
-  labels?: Partial<VikingBotConfirmationLabels>;
 }

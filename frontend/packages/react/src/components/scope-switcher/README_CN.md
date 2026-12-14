@@ -7,7 +7,7 @@
 - 公开入口：`@openviking/react/components/scope-switcher`，样式 `@openviking/react/components/scope-switcher/style.css`
 - 文档：[组件文档](../../../../../docs/docs/zh/components/scope-switcher.mdx)
 
-最简可切换层级传入 `options`、`value` 和 `onChange`。只展示固定值时仅传 `trigger={{ label }}`。
+最简可切换层级传入 `options`、`selectedKey` 和 `onSelectionChange`。只展示固定值时仅传 `trigger={{ label }}`。
 
 ## 在已有面板中嵌入作用域列表
 
@@ -19,7 +19,7 @@ import { ScopeOptionList } from '@openviking/react/components/scope-switcher';
 <ScopeOptionList
   aria-label={label}
   options={options}
-  value={selectedId}
-  onChange={({ id }) => setSelectedId(id)}
+  selectedKey={selectedId}
+  onSelectionChange={setSelectedId}
 />
 ```

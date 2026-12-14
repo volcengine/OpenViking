@@ -22,12 +22,12 @@ export function handleRowKeyDown(
   {
     root,
     row,
-    onSelect,
+    onRowSelect,
     onToggleExpand,
   }: {
     root: HTMLElement | null;
     row: FileTreeEntryRow;
-    onSelect?: (row: FileTreeEntryRow) => void;
+    onRowSelect?: (row: FileTreeEntryRow) => void;
     onToggleExpand?: (row: FileTreeEntryRow) => void;
   },
 ) {
@@ -64,7 +64,7 @@ export function handleRowKeyDown(
     case 'Enter':
     case ' ':
       event.preventDefault();
-      if (!row.disabled && row.selectable !== false) onSelect?.(row);
+      if (!row.disabled && row.selectable !== false) onRowSelect?.(row);
       return;
     default:
       return;

@@ -18,7 +18,7 @@ export default function WikiDashboardCrash() {
       <WikiDashboard
         kind="directory"
         data={{ files: [DEMO_WIKI_FILE], conflictFileCount: 1 }}
-        defineActions={() => [
+        getActions={() => [
           {
             key: 'edit',
             tooltip: zh ? '编辑' : 'Edit',

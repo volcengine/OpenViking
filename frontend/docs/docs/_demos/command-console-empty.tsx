@@ -23,7 +23,7 @@ export default function CommandConsoleEmpty() {
         commands={createCommandConsoleCommands(locale)}
         commandGroups={createCommandConsoleCommandGroups(locale)}
         quickCommands={createCommandConsoleQuickCommands(locale)}
-        onValueChange={setValue}
+        onChange={setValue}
         onSubmit={(command) => {
           const createdAtMs = Date.now();
           setRecords((current) => [

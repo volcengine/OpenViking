@@ -11,9 +11,9 @@ export default function VikingBotAttachmentLimit() {
     <div>
       <VikingBotComposer
         value={value}
-        onValueChange={setValue}
+        onChange={setValue}
         attachments={attachments}
-        onFilesAdded={(files) =>
+        onAddFiles={(files) =>
           setAttachments((items) => [
             ...items,
             ...files.map((file) => ({
@@ -23,7 +23,7 @@ export default function VikingBotAttachmentLimit() {
             })),
           ])
         }
-        onAttachmentRemove={({ key }) =>
+        onRemoveAttachment={({ key }) =>
           setAttachments((items) => items.filter((item) => item.key !== key))
         }
         onSend={() => {

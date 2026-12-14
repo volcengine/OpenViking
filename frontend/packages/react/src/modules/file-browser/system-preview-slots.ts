@@ -5,7 +5,7 @@ import type { FileBrowserPreviewSlots } from './types.js';
 export function withSystemPreviewSlots(
   tabs: FileBrowserApi['previewTabs'],
   systemDirectoryBody: FileBrowserPreviewSlots['systemDirectoryBody'],
-  systemEditing: FileBrowserPreviewSlots['systemFileEditing'],
+  systemEditing: import('./types.js').FileBrowserProps['systemFileEditing'],
 ) {
   return (systemDirectoryBody === null || systemDirectoryBody === undefined) &&
     !systemEditing

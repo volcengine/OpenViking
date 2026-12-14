@@ -31,7 +31,7 @@ export default function VikingBotInteractionSteps() {
                 { value: 'wiki', label: 'viking://resources/wiki' },
                 { value: 'archive', label: 'viking://resources/archive' },
               ],
-              allowCustomInput: {
+              customOption: {
                 placeholder: isZh ? '输入自定义 URI' : 'Enter a custom URI',
               },
             },

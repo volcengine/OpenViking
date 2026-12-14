@@ -50,7 +50,7 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     toolbar,
     locale: localeProp,
     labels,
-    onActiveKeyChange,
+    onActiveChange,
     onEditingStateChange,
     className,
     ...rest
@@ -128,7 +128,7 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
     selectLevel,
     editing,
     onSelect: activeKey === undefined ? setInternalKey : undefined,
-    onActiveKeyChange,
+    onActiveChange,
     setViewMode,
     setViewModes,
     viewerHandle,
@@ -227,7 +227,7 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
             panelProps={panelProps}
             panelClass="ov-file-preview__panel"
             levelKey={levelKey}
-            onLevelChange={navigation.selectLevel}
+            onActiveLevelChange={navigation.selectLevel}
             text={tabText}
             locale={locale}
             actions={actions}

@@ -16,7 +16,7 @@ const frame = (mode, interaction) =>
     { fetch },
     h(Console, {
       mode,
-      conversation: { messages: [], composer: false, interaction },
+      conversation: { messages: [], slots: { composer: false }, interaction },
     }),
   );
 const portal = (value) =>
@@ -28,45 +28,51 @@ const field = ({ value }) => portal(value);
 const schedule = {
   kind: 'schedule',
   question: 'Schedule',
-  initialValue: { mode: 'weekly', time: '09:30', weekday: 2 },
+  defaultValue: { mode: 'weekly', time: '09:30', weekday: 2 },
 };
 const cases = [
   [
     'custom request',
-    { request: { kind: 'custom', render: () => portal('custom') } },
+    { request: { kind: 'custom', slots: { content: () => portal('custom') } } },
   ],
   [
     'text value',
     {
-      request: { kind: 'text', initialValue: 'Wiki name' },
-      fields: { value: { render: field } },
+      request: { kind: 'text', defaultValue: 'Wiki name' },
+      fields: { value: { slots: { control: field } } },
     },
   ],
   [
     'choice value',
     {
       request: { kind: 'choice', options: [{ value: 'wiki', label: 'Wiki' }] },
-      fields: { value: { render: field } },
+      fields: { value: { slots: { control: field } } },
     },
   ],
   [
     'repair value',
     {
       request: { kind: 'repair', options: [{ id: 'fix', label: 'Fix' }] },
-      fields: { value: { render: field } },
+      fields: { value: { slots: { control: field } } },
     },
   ],
-  ['schedule mode', { request: schedule, fields: { mode: { render: field } } }],
-  ['schedule time', { request: schedule, fields: { time: { render: field } } }],
+  [
+    'schedule mode',
+    { request: schedule, fields: { mode: { slots: { control: field } } } },
+  ],
+  [
+    'schedule time',
+    { request: schedule, fields: { time: { slots: { control: field } } } },
+  ],
   [
     'schedule weekday',
-    { request: schedule, fields: { weekday: { render: field } } },
+    { request: schedule, fields: { weekday: { slots: { control: field } } } },
   ],
   [
     'target value',
     {
       request: { kind: 'target', directoryPicker: { rows: [] } },
-      fields: { value: { render: field } },
+      fields: { value: { slots: { control: field } } },
     },
   ],
 ];
@@ -105,18 +111,20 @@ test('a retained inactive step also removes its custom portal while keeping the 
       steps: [
         {
           kind: 'custom',
-          render: ({ submit }) =>
-            createPortal(
-              h(
-                'button',
-                {
-                  'data-testid': 'step-portal',
-                  onClick: () => submit('first answer'),
-                },
-                'Next',
+          slots: {
+            content: ({ submit }) =>
+              createPortal(
+                h(
+                  'button',
+                  {
+                    'data-testid': 'step-portal',
+                    onClick: () => submit('first answer'),
+                  },
+                  'Next',
+                ),
+                document.body,
               ),
-              document.body,
-            ),
+          },
         },
         { kind: 'text', question: 'Second question', multiline: false },
       ],

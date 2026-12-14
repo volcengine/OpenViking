@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { useContext, useState, type ReactNode } from 'react';
 
 import { FilePreviewToolbar } from './file-preview-toolbar.js';
@@ -35,14 +36,14 @@ export interface FilePreviewHeaderProps {
   titleExtra?: ReactNode;
   /** 标题行动作区，节点或接收上下文的函数。 */
   /** The header action area: a node, or a function of the actions context. */
-  slotActions?: ReactNode | ((actions: FilePreviewActions) => ReactNode);
+  slotActions?: import('react').ComponentType<FilePreviewActions> | null;
   extraActions?: ReactNode;
   actionItems?: FilePreviewActionSource;
   toolbar?: FilePreviewToolbarOptions;
   actions: FilePreviewActions;
   levels?: readonly FilePreviewLevel[];
   levelKey?: string;
-  onLevelChange?: (key: string) => void;
+  onActiveLevelChange?: (key: string) => void;
   text: Required<FilePreviewLabels>;
   onOpenParent: (uri: string) => void;
 }
@@ -50,7 +51,7 @@ export interface FilePreviewHeaderProps {
 export function FilePreviewHeader({
   levels,
   levelKey,
-  onLevelChange,
+  onActiveLevelChange,
   path,
   fileName,
   canOpenParent,
@@ -76,21 +77,20 @@ export function FilePreviewHeader({
       ? previous
       : undefined;
   const hidePath = breadcrumbPending && !sibling;
-  const actionNode: ReactNode =
-    typeof slotActions === 'function' ? (
-      slotActions(actions)
-    ) : slotActions === undefined ? (
-      <FilePreviewToolbar
-        key={path ?? fileName}
-        options={toolbar}
-        actionItems={actionItems}
-        actions={actions}
-        text={text}
-        extraActions={extraActions}
-      />
-    ) : (
-      slotActions
-    );
+  const actionNode: ReactNode = slotActions ? (
+    createElement(slotActions, actions)
+  ) : slotActions === undefined ? (
+    <FilePreviewToolbar
+      key={path ?? fileName}
+      options={toolbar}
+      actionItems={actionItems}
+      actions={actions}
+      text={text}
+      extraActions={extraActions}
+    />
+  ) : (
+    slotActions
+  );
 
   return (
     <>
@@ -114,7 +114,8 @@ export function FilePreviewHeader({
             disabled={actions.busy}
             onOpen={onOpenParent}
           />
-          {toolbar?.copyPath !== false && actions.canCopyPath ? (
+          {!toolbar?.excludedActions?.includes('copyPath') &&
+          actions.canCopyPath ? (
             <FilePreviewCopyPath
               key={path}
               label={text.copyPath}
@@ -130,12 +131,12 @@ export function FilePreviewHeader({
           <div className="ov-file-preview__header-actions">{actionNode}</div>
         ) : null}
       </div>
-      {onLevelChange ? (
+      {onActiveLevelChange ? (
         <FilePreviewLevelTabs
           levels={levels}
           activeKey={levelKey}
           disabled={actions.busy}
-          onSelect={onLevelChange}
+          onSelect={onActiveLevelChange}
         />
       ) : null}
     </>

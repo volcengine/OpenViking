@@ -458,7 +458,26 @@ export interface FileTreeLabels {
  * 树的插槽。宿主可追加工具栏内容或替换加载指示器。
  * Tree slots for additional toolbar content and a custom loading indicator.
  */
+export interface FileTreeRowSlotProps {
+  row: FileTreeEntryRow;
+}
+export interface FileTreeIconSlotProps extends FileTreeRowSlotProps {
+  children: ReactNode;
+}
+export interface FileTreeDirectoryIconSlotProps extends FileTreeIconSlotProps {
+  expanded: boolean;
+}
 export interface FileTreeSlots {
+  loadingFallback?: ReactNode;
+  errorFallback?: ReactNode;
+  emptyFallback?: ReactNode;
+  rowLeading?: import('react').ComponentType<FileTreeRowSlotProps>;
+  rowTrailing?: import('react').ComponentType<FileTreeRowSlotProps>;
+  /** Pass null to suppress row tooltips. */
+  rowTooltip?: FileTreeRowTooltip | null;
+  /** Return children to use the default type icon. */
+  fileIcon?: import('react').ComponentType<FileTreeIconSlotProps>;
+  directoryIcon?: import('react').ComponentType<FileTreeDirectoryIconSlotProps>;
   /**
    * 树上方的工具栏，例如搜索、导入来源、刷新。
    * Toolbar above the tree, for example search, import sources or refresh.
@@ -532,7 +551,12 @@ export interface FileTreeOperations {
  */
 type RootProps = Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'onSelect'>;
 
-export interface FileTreeProps extends RootProps {
+export type FileTreeProps = FileTreeBaseProps &
+  (
+    | { selectedKey?: string | null; selectedKeys?: never }
+    | { selectedKeys: readonly string[]; selectedKey?: never }
+  );
+interface FileTreeBaseProps extends RootProps {
   /**
    * 按渲染顺序排列的可见行。
    * Visible rows in render order.
@@ -548,13 +572,7 @@ export interface FileTreeProps extends RootProps {
    * Optional async operations. Matching callbacks only fire on success.
    */
   operations?: FileTreeOperations;
-  /**
-   * 当前选中的行 id，由宿主持有。
-   * Selected row id, owned by the host.
-   */
-  selectedId?: string | null;
-  /** 受控多选；父子节点独立。Controlled independent multiple selection. */
-  selectedIds?: readonly string[];
+
   /**
    * 行尾插槽的位置，默认 `viewport-end` 吸附树的可视区域右侧；
    * `row-end` 位于完整行末尾并随内容横向滚动；
@@ -569,26 +587,11 @@ export interface FileTreeProps extends RootProps {
   /** 宿主控制的刷新状态。Async refresh also reports its own pending state. */
   refresh?: { disabled?: boolean; loading?: boolean };
   /**
-   * 首次加载是否已完成。
-   * Whether the tree has finished its first load.
+   * 是否正在首次加载。
+   * Whether the initial tree load is pending.
    */
-  isReady?: boolean;
-  /**
-   * 首次加载期间替代行列表显示的内容。
-   * Rendered instead of rows while the first load runs.
-   */
-  loadingFallback?: ReactNode;
-  /**
-   * 整体加载失败时替代行列表显示的内容，通常包含标题与重试入口。
-   * Rendered instead of rows when the whole tree failed to load, usually with a
-   * title and a retry entry.
-   */
-  errorFallback?: ReactNode;
-  /**
-   * 树中没有条目时显示的内容。
-   * Rendered instead of rows when the tree has no entries.
-   */
-  emptyFallback?: ReactNode;
+  treeLoading?: boolean;
+
   /**
    * 不可选目录行的整行点击切换展开。默认关闭，点击保持忽略；
    * 引用选择器等需要点击反馈的场景开启。
@@ -607,54 +610,6 @@ export interface FileTreeProps extends RootProps {
   getRowAttributes?: (
     row: FileTreeRow,
   ) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
-  /** 展开箭头与文件图标之间的内容。Content between the toggle and icon. */
-  renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染行尾标记，例如看板入口、状态角标或数量。返回 `null` 时该行不显示标记。
-   * 内容与交互都由宿主决定，包括点击行为，位置由 `rowTrailingPosition` 控制。
-   *
-   * Renders a trailing marker at the end of a row, such as a board entry, a status
-   * badge or a count. Returning `null` shows no marker. Both the content and its
-   * interaction belong to the host, including the click behaviour.
-   * `rowTrailingPosition` controls its position.
-   */
-  renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染文件行的行首图标，例如按扩展名区分的类型图标。返回 `null` 或省略时用
-   * 按文件名推导的类型图标；目录行请使用 `renderDirectoryIcon`。
-   *
-   * Renders the leading icon of a file row, for example a type icon chosen by
-   * extension. Returning `null` or omitting it uses the built-in generic file
-   * icon; use `renderDirectoryIcon` for directory rows.
-   */
-  renderRowIcon?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 渲染目录行的行首图标，例如 Wiki 根目录图标。返回 `null`、`undefined` 或省略时
-   * 回退到内置文件夹图标。
-   *
-   * Renders the leading icon of a directory row, such as a Wiki root icon.
-   * Returning `null`, `undefined`, or omitting it falls back to the built-in
-   * folder icon.
-   */
-  renderDirectoryIcon?: (row: FileTreeEntryRow, expanded: boolean) => ReactNode;
-  /**
-   * 渲染行的悬停浮层内容。返回 `null` 时不展示；延迟、定位与悬停抑制
-   * 由组件处理。
-   * Renders the hover content of a row. Returning `null` shows nothing; the
-   * component handles the delay, positioning and hover suppression.
-   */
-  renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
-  /**
-   * 单独提供回调即可执行操作。同时提供同名 operations 方法时，仅在异步执行成功后通知。
-   * Each handler works on its own. With a matching operation it reports success only.
-   */
-  onSelect?: (row: FileTreeEntryRow) => void;
-  onToggleExpand?: (row: FileTreeEntryRow) => void;
-  onLoadMore?: (row: FileTreeLoadMoreRow) => void;
-  onRetry?: (row: FileTreeErrorRow) => void;
-  onOpenRetentionSettings?: (uri: string) => void;
-  onSearch?: () => void;
-  onRefresh?: () => void;
   /**
    * 自定义工具栏位于内置搜索与刷新上方，可放导入等宿主操作。
    * A custom toolbar above built-in controls, for host actions such as import.
@@ -665,6 +620,18 @@ export interface FileTreeProps extends RootProps {
    * Replaceable copy; omitted fields follow i18next.
    */
   labels?: FileTreeLabels;
+
+  /**
+   * 单独提供回调即可执行操作。同时提供同名 operations 方法时，仅在异步执行成功后通知。
+   * Each handler works on its own. With a matching operation it reports success only.
+   */
+  onRowSelect?: (row: FileTreeEntryRow) => void;
+  onToggleExpand?: (row: FileTreeEntryRow) => void;
+  onLoadMore?: (row: FileTreeLoadMoreRow) => void;
+  onRetry?: (row: FileTreeErrorRow) => void;
+  onOpenRetentionSettings?: (uri: string) => void;
+  onSearch?: () => void;
+  onRefresh?: () => void;
 }
 
 /**
@@ -674,3 +641,7 @@ export interface FileTreeProps extends RootProps {
 export type FileTreeComponent = ForwardRefExoticComponent<
   PropsWithoutRef<FileTreeProps> & RefAttributes<FileTreeHandle>
 >;
+
+/** Resolves content synchronously so a null result suppresses both the popover
+ * and its trigger. This is a content resolver, not a mounted component. */
+export type FileTreeRowTooltip = (props: FileTreeRowSlotProps) => ReactNode;

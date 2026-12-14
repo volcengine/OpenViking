@@ -43,9 +43,9 @@ export default function ScopeSwitcherReadonly() {
         <ScopeSelector
           identity={{ ariaLabel: 'Switch user' }}
           trigger={{ label: user, icon: <UserIcon /> }}
-          value={user}
+          selectedKey={user}
           options={users}
-          onChange={(option) => setUser(option.id)}
+          onSelectionChange={setUser}
         />
       </ScopeSwitcher>
     </div>

@@ -18,7 +18,7 @@ const emptyFetch = () => ok([]);
 const renderModule = (props) =>
   createElement(
     OpenVikingProvider,
-    { baseURL: 'https://ov.test', fetch: emptyFetch },
+    { baseUrl: 'https://ov.test', fetch: emptyFetch },
     createElement(FileBrowser, { locale: 'en-US', ...props }),
   );
 
@@ -49,8 +49,10 @@ test('a host popover receives the native import button and ref through FileBrows
   const props = {
     locale: 'en-US',
     onImportResources: () => clicks.entry++,
-    renderImportResources: (trigger) =>
-      createElement(HostPopover, null, trigger),
+    slots: {
+      importResources: ({ trigger }) =>
+        createElement(HostPopover, null, trigger),
+    },
     labels: { importResources: 'Import with host' },
   };
   const host = await mount(
@@ -93,7 +95,7 @@ test('FileBrowser owns entry visibility and passes localized entry copy', async 
     await host.render(
       renderModule({
         agentConnect: { apiKey: 'demo-api-key' },
-        renderImportResources: () => null,
+        slots: { importResources: null },
         labels: { actionBar: { connectAgent: '连接我的 Agent' } },
       }),
     );
@@ -106,7 +108,7 @@ test('FileBrowser owns entry visibility and passes localized entry copy', async 
     await host.render(
       renderModule({
         onImportResources: () => imports++,
-        renderImportResources: () => null,
+        slots: { importResources: null },
       }),
     );
     assert.equal(actionBar(), null);
@@ -125,7 +127,7 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     createElement('span', { 'data-host-wrapper': '' }, trigger);
   const host = await mount(
     createElement(FileBrowserActionBar, {
-      renderImportResources: wrapped,
+      importResources: ({ trigger }) => wrapped(trigger),
     }),
   );
   try {
@@ -135,7 +137,7 @@ test('renderer-only imports are visible, and null removes the entry and divider'
       createElement(FileBrowserActionBar, {
         onConnectAgent() {},
         onImportResources() {},
-        renderImportResources: () => null,
+        importResources: null,
       }),
     );
     assert.equal(host.container.querySelectorAll('button').length, 1);
@@ -146,7 +148,7 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     );
     await host.render(
       createElement(FileBrowserActionBar, {
-        renderImportResources: () => null,
+        importResources: null,
       }),
     );
     assert.equal(host.container.childElementCount, 0);
@@ -163,7 +165,7 @@ test('a replacement entry owns its interaction', async () => {
   const host = await mount(
     createElement(FileBrowserActionBar, {
       onImportResources: () => defaultClicks++,
-      renderImportResources: () =>
+      importResources: () =>
         createElement(
           'button',
           {

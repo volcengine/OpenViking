@@ -32,7 +32,7 @@ function element(fetch, defaultExpansionSnapshot, onExpansionSnapshotChange) {
     OpenVikingProvider,
     {
       fetch,
-      baseURL: 'https://ov.test',
+      baseUrl: 'https://ov.test',
       queryClient: new QueryClient({
         defaultOptions: { queries: { retry: false } },
       }),

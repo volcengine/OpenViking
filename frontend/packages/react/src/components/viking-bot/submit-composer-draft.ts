@@ -24,6 +24,6 @@ export function submitComposerDraft({
   onSend({
     text,
     attachments,
-    ...(references ? { references: references.selected } : {}),
+    ...(references ? { references: references.value } : {}),
   });
 }

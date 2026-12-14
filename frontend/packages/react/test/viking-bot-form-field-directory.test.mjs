@@ -89,7 +89,7 @@ test('editing a new directory clears its error while preserving the hint', async
     h(VikingBotInteraction, {
       request: {
         kind: 'target',
-        initialUri: uri,
+        defaultUri: uri,
         directoryPicker: {
           rows: [
             {

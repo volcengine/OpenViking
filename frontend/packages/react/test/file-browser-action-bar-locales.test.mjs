@@ -23,8 +23,10 @@ test(`FileBrowser keeps its drawer open when the shared language changes`, async
       locale,
       agentConnect: { apiKey: 'demo-key' },
       onImportResources: () => imports++,
-      renderImportResources: (trigger) =>
-        createElement('span', { 'data-import-anchor': '' }, trigger),
+      slots: {
+        importResources: ({ trigger }) =>
+          createElement('span', { 'data-import-anchor': '' }, trigger),
+      },
       labels: { actionBar: labels },
     };
     return createElement(

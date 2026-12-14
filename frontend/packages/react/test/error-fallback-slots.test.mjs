@@ -12,7 +12,7 @@ import { mount, setTextarea } from './helpers/module-dom.mjs';
 function Crash() {
   throw new Error('intentional slot test');
 }
-const custom = (text) =>
+const custom = (text) => () =>
   h(
     'aside',
     { className: 'host-error', style: { padding: 23 }, role: 'alert' },
@@ -48,7 +48,11 @@ for (const [name, view] of [
   ],
   [
     'VikingBot',
-    (slots) => h(VikingBot, { messages: [], messageList: h(Crash), slots }),
+    (slots) =>
+      h(VikingBot, {
+        messages: [],
+        slots: { ...slots, messageList: h(Crash) },
+      }),
   ],
   [
     'WikiDashboard',
@@ -56,7 +60,7 @@ for (const [name, view] of [
       h(WikiDashboard, {
         kind: 'directory',
         data: { files: ['viking://resources/a'] },
-        defineActions: () => [
+        getActions: () => [
           { key: 'action', tooltip: 'Action', icon: h(Crash) },
         ],
         slots,
@@ -152,21 +156,26 @@ test('nested component slots override VikingBot inheritance and separate instanc
       null,
       h(VikingBot, {
         messages: [],
-        slots: { errorFallback: fallback },
-        messageList: h(CommandConsole, {
-          records: [record('bad', h(Crash))],
-          value: '',
-          slots: { errorFallback: custom('Command failure') },
-        }),
-        composer: h('textarea', {
-          'aria-label': 'Conversation draft',
-          defaultValue: 'Draft retained',
-        }),
+
+        slots: {
+          ...{ errorFallback: fallback },
+          messageList: h(CommandConsole, {
+            records: [record('bad', h(Crash))],
+            value: '',
+            slots: { errorFallback: custom('Command failure') },
+          }),
+          composer: h('textarea', {
+            'aria-label': 'Conversation draft',
+            defaultValue: 'Draft retained',
+          }),
+        },
       }),
       h(VikingBot, {
         messages: [],
-        messageList: h(Crash),
-        slots: { errorFallback: custom('Other instance') },
+        slots: {
+          ...{ errorFallback: custom('Other instance') },
+          messageList: h(Crash),
+        },
       }),
     );
   const host = await mount(view(custom('Conversation failure')));

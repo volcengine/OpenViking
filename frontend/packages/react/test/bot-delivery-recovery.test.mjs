@@ -24,7 +24,7 @@ test('an event received before cancellation prevents replay without notifying th
         yield { type: 'complete', text: 'Answer' };
       },
     },
-    { persist: false },
+    { persistenceDisabled: true },
   );
   const stop = controller.start();
   try {
@@ -110,7 +110,7 @@ test('a prompt with uncertain delivery is excluded from the next submitted input
         yield { type: 'complete', text: 'Reply' };
       },
     },
-    { persist: false },
+    { persistenceDisabled: true },
   );
   const stop = controller.start();
   try {

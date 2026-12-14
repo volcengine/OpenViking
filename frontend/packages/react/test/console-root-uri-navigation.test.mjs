@@ -48,7 +48,7 @@ test('a completed Console add-resource link reveals its directory in a controlle
   });
   const provider = {
     fetch,
-    baseURL: 'https://ov.test',
+    baseUrl: 'https://ov.test',
     accountId: 'workspace',
     userId: 'alice',
   };
@@ -64,7 +64,7 @@ test('a completed Console add-resource link reveals its directory in a controlle
         h(FileBrowser, {
           uri,
           onUriChange: (nextUri) => setUri(nextUri || ''),
-          defaultExpandedUri: home,
+          defaultExpandedPathUri: home,
         }),
       ),
       h(

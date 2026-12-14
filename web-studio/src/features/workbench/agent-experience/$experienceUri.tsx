@@ -135,8 +135,8 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
           uri={experienceUri}
           kind="file"
           locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
-          tab={tab}
-          onTabChange={setTab}
+          activeKey={tab}
+          onActiveChange={setTab}
           days={days}
           onDaysChange={setDays}
           data={{

@@ -149,8 +149,10 @@ vi.mock(
       return (
         <>
           <div data-testid="preview">{props.uri}</div>
-          {props.renderImportResources?.(
-            <button type="button">Import data</button>,
+          {props.slots?.importResources && (
+            <props.slots.importResources
+              trigger={<button type="button">Import data</button>}
+            />
           )}
           <FilePreview
             locale="en-US"
@@ -161,7 +163,7 @@ vi.mock(
                 kind: 'file',
                 key: props.uri ?? 'empty',
                 source: {
-                  path: props.uri,
+                  path: props.uri ?? undefined,
                   fileName: 'preview.md',
                   content: '',
                 },
@@ -170,7 +172,7 @@ vi.mock(
                   : { save: mocks.saveDocument },
                 slots: { extraActions: props.previewSlots?.extraActions },
                 actions: (context) => {
-                  const actionItems = props.previewSlots?.actionItems
+                  const actionItems = props.previewActions?.items
                   return typeof actionItems === 'function'
                     ? actionItems({
                         ...context,
@@ -702,7 +704,9 @@ describe('filesystem workbench', () => {
       screen.queryByRole('menuitem', { name: 'dataManagement:exportMenu' }),
     ).toBeNull()
     expect(screen.getByTestId('preview').textContent).toBe(firstFile)
-    expect(mocks.preview.mock.lastCall?.[0].previewActions.delete).toBe(false)
+    expect(
+      mocks.preview.mock.lastCall?.[0].previewActions.excludedActions,
+    ).toContain('delete')
     expect(mocks.agent).not.toHaveBeenCalled()
     expect(mocks.console.mock.lastCall?.[0]).toMatchObject({ mode: 'command' })
     expect(mocks.console.mock.lastCall?.[0].conversation).toBeUndefined()

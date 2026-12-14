@@ -34,7 +34,7 @@ for (const hostRef of [false, true]) {
         },
         h(FileBrowserActionBar, {
           onImportResources() {},
-          renderImportResources: (trigger) =>
+          importResources: ({ trigger }) =>
             h(Delayed, {
               trigger: hostRef
                 ? cloneElement(trigger, { ref: anchor })

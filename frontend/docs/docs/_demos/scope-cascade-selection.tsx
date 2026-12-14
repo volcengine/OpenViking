@@ -22,7 +22,7 @@ export default function ScopeCascadeSelectionDemo() {
   );
   return (
     <div style={{ minHeight: 320 }}>
-      <ScopeCascade locale={locale} {...api} onChange={setSelection} />
+      <ScopeCascade locale={locale} {...api} onSelectionChange={setSelection} />
       <p role="status">
         {selection
           ? `${selection.libraryId} / ${selection.spaceId} / ${selection.userId}`

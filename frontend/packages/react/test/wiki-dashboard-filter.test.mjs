@@ -75,7 +75,7 @@ test('disabled Wiki actions expose their reason on focus and ignore activation',
     h(WikiDashboard, {
       kind: 'file',
       data: { conflicts: [conflict] },
-      defineActions: () => [
+      getActions: () => [
         {
           key: 'edit',
           icon: h('svg'),

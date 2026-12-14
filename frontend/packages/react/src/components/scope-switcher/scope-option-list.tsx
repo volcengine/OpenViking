@@ -7,28 +7,28 @@ export interface ScopeOptionListProps<
   T extends ScopeSwitcherOption = ScopeSwitcherOption,
 > {
   options: readonly T[];
-  value: string;
-  'aria-label'?: string;
+  selectedKey: string;
+  onSelectionChange?: (key: string, option: T) => void;
+  query?: string;
   busy?: boolean;
-  keyword?: string;
+  renderItem?: (option: T, highlightedLabel: ReactNode) => ReactNode;
+  onScroll?: UIEventHandler<HTMLDivElement>;
+  'aria-label'?: string;
   className?: string;
   optionClassName?: string;
-  onChange?: (option: T) => void;
-  onScroll?: UIEventHandler<HTMLDivElement>;
-  renderOption?: (option: T, highlightedLabel: ReactNode) => ReactNode;
 }
 
 /** 嵌入已有面板时，由外层管理弹层和初始焦点。筛选结果不改变选中值。 */
 export function ScopeOptionList<T extends ScopeSwitcherOption>({
   options,
-  value,
+  selectedKey,
   busy,
-  keyword = '',
+  query = '',
   className,
   optionClassName,
-  onChange,
+  onSelectionChange,
   onScroll,
-  renderOption,
+  renderItem,
   'aria-label': label,
 }: ScopeOptionListProps<T>) {
   return (
@@ -43,13 +43,13 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
     >
       {options.map((option) => {
         const disabled = option.disabled || busy;
-        const text = <Highlight text={option.label} keyword={keyword} />;
+        const text = <Highlight text={option.label} keyword={query} />;
         return (
           <div
             key={option.id}
             tabIndex={disabled ? -1 : 0}
             role="option"
-            aria-selected={option.id === value}
+            aria-selected={option.id === selectedKey}
             aria-disabled={disabled || undefined}
             aria-label={option.description ? undefined : option.label}
             className={optionClassName}
@@ -65,7 +65,7 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
                 )
               )
                 return;
-              onChange?.(option);
+              onSelectionChange?.(option.id, option);
             }}
             onKeyDown={(event) => {
               if (
@@ -77,11 +77,11 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
                 return;
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                onChange?.(option);
+                onSelectionChange?.(option.id, option);
               }
             }}
           >
-            {renderOption ? renderOption(option, text) : text}
+            {renderItem ? renderItem(option, text) : text}
           </div>
         );
       })}

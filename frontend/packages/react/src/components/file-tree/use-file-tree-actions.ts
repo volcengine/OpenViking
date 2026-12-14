@@ -11,7 +11,7 @@ import type {
 type ActionProps = Pick<
   FileTreeProps,
   | 'operations'
-  | 'onSelect'
+  | 'onRowSelect'
   | 'onToggleExpand'
   | 'onLoadMore'
   | 'onRetry'
@@ -75,13 +75,13 @@ export function useFileTreeActions(props: ActionProps) {
           );
         }
       : props.onRefresh,
-    onSelect: select
+    onRowSelect: select
       ? (row: FileTreeEntryRow) =>
-          void run(`select:${row.id}`, select, props.onSelect, row)
-      : props.onSelect
+          void run(`select:${row.id}`, select, props.onRowSelect, row)
+      : props.onRowSelect
         ? (row: FileTreeEntryRow) => {
             track('file_tree_entry_select');
-            props.onSelect?.(row);
+            props.onRowSelect?.(row);
           }
         : undefined,
     onToggleExpand: toggleExpand

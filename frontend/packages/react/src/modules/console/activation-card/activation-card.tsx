@@ -15,13 +15,13 @@ import { useActivationAnnouncement } from './use-activation-announcement.js';
 
 export interface ConsoleActivationCardProps {
   status: 'checking' | 'cancelled' | 'inactive' | 'activating' | 'error';
-  onAction?: MouseEventHandler<HTMLButtonElement>;
+  title?: string;
+  description?: string;
   actionDisabled?: boolean;
   actions?: ReactNode;
   media?: ReactNode;
   intro?: ReactNode;
-  title?: string;
-  description?: string;
+  onAction?: MouseEventHandler<HTMLButtonElement>;
 }
 
 export function ConsoleActivationStatus({

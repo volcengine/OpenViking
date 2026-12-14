@@ -15,7 +15,8 @@ test('a host can supply the expanded details of a conflict', async () => {
       kind: 'file',
       data: { conflicts: [conflict] },
       slots: {
-        conflictDetails: (item) => h('p', null, `Details for ${item.id}`),
+        conflictDetails: ({ conflict: item }) =>
+          h('p', null, `Details for ${item.id}`),
       },
     }),
   );
@@ -40,14 +41,14 @@ test('Wiki file operations work without a document URI or displayed path', async
   const props = {
     kind: 'file',
     data: { conflicts: [conflict] },
-    defineActions: (item) =>
+    getActions: (item) =>
       ['Edit', 'Inspect'].map((name) => ({
         key: name,
         icon: h('svg', { 'data-action-icon': name }),
         tooltip: name,
         onClick: () => events.push([name, item]),
       })),
-    onOpenUri: (...args) => events.push(['open', ...args]),
+    onOpenFile: (...args) => events.push(['open', ...args]),
   };
   const view = await mount(h(WikiDashboard, props));
   assert.equal(
@@ -124,7 +125,7 @@ test('repair history and host actions coexist for fixed conflicts', async () => 
   const view = await mount(
     h(WikiDashboard, {
       ...props,
-      defineActions: (item) => [
+      getActions: (item) => [
         {
           key: 'review',
           icon: h('svg'),
@@ -158,7 +159,7 @@ test('the edit icon invokes the host editor only for enabled pending conflicts',
     kind: 'file',
     locale: 'zh-CN',
     data: { path: 'handbook/policy.md', conflicts: [conflict, fixed] },
-    onOpenUri: () => events.push('open'),
+    onOpenFile: () => events.push('open'),
   };
   const view = await mount(
     h(WikiDashboard, { ...props, onEditConflict: (item) => events.push(item) }),

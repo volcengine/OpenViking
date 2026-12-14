@@ -52,7 +52,7 @@ export default function FilePreviewErrorFallback() {
           locale={locale}
           slots={{
             errorFallback: custom
-              ? (reset) => (
+              ? ({ reset }) => (
                   <section
                     role="alert"
                     style={{

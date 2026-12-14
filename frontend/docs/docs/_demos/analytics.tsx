@@ -69,8 +69,8 @@ export default function AnalyticsDemo() {
               type: 'file',
             },
           ]}
-          selectedId={selected}
-          onSelect={(row) => setSelected(row.id)}
+          selectedKey={selected}
+          onRowSelect={(row) => setSelected(row.id)}
         />
         <div style={{ height: 280 }}>
           <FilePreview

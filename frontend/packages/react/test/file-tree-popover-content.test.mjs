@@ -19,8 +19,10 @@ test('row titles use entry names and trailing hover suppresses only the row card
         uri: `viking://resources/${type}`,
         name: `${type} name`,
       })),
-      renderRowTooltip: (row) => `Information: ${row.name}`,
-      renderRowTrailing: () => createElement('button', null, 'Dashboard'),
+      slots: {
+        rowTooltip: ({ row }) => `Information: ${row.name}`,
+        rowTrailing: () => createElement('button', null, 'Dashboard'),
+      },
     }),
   );
   const hover = async (from, to) => {

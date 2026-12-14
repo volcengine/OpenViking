@@ -25,7 +25,7 @@ export const VikingBotComposer = forwardRef<
       <LazyContent
         monitoringTarget="viking_bot_composer_load"
         load={load}
-        contentProps={{ ...props, ref }}
+        contentProps={{ ...props, slots, ref }}
         fallback={
           <div className="ov-viking-bot__composer ov-viking-bot__composer--loading">
             {props.disabled && props.disabledReason ? (

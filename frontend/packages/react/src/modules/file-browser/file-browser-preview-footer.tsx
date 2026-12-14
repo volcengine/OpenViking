@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import type { ReactNode } from 'react';
 
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
@@ -110,7 +111,7 @@ export function renderPreviewFooter(
   tab: FilePreviewTab | undefined,
   locale: Locale,
   text: ResolvedLabels,
-  renderFooterMeta?: FileBrowserPreviewSlots['renderFooterMeta'],
+  renderFooterMeta?: FileBrowserPreviewSlots['footerMeta'],
 ) {
   const uri = browser.currentUri;
   if (
@@ -127,11 +128,13 @@ export function renderPreviewFooter(
     tab.kind === 'directory'
       ? browser.previewHasDirectorySummary
       : isAiGeneratedPreview(uri, browser.previewIsCompile);
-  const extraMeta = renderFooterMeta?.({
-    uri,
-    kind: tab.kind,
-    expiresAt: browser.previewExpiresAt,
-  });
+  const extraMeta =
+    renderFooterMeta &&
+    createElement(renderFooterMeta, {
+      uri,
+      kind: tab.kind,
+      expiresAt: browser.previewExpiresAt,
+    });
   return browser.previewFooter ||
     browser.previewUpdatedAt ||
     modelNotice ||

@@ -9,7 +9,7 @@ test('loading renders a skeleton that still states the state as text', async () 
     h(ExperienceDashboard, {
       uri: 'loading-sources',
       kind: 'file',
-      tab: 'source',
+      activeKey: 'source',
       states: { sources: { loading: true } },
     }),
   );

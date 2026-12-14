@@ -134,9 +134,11 @@ export function ErrorNotification({
       locale={locale}
       notices={[notice]}
       onRemove={dismiss}
-      moreLabel={text.moreNotices}
-      collapseLabel={text.collapseNotices}
-      closeLabel={text.closeNotification}
+      labels={{
+        more: text.moreNotices,
+        collapse: text.collapseNotices,
+        close: text.closeNotification,
+      }}
     />
   );
 }

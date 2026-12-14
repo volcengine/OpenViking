@@ -61,7 +61,7 @@ export function WikiDirectoryFiles({
               </Typography.Ellipsis>
             </span>
             <span className="ov-wiki-dashboard__file-uri">
-              <MiddleEllipsisPath value={file} collapseFromEnd />
+              <MiddleEllipsisPath text={file} collapseFromEnd />
             </span>
           </>
         );

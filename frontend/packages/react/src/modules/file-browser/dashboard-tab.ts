@@ -1,5 +1,5 @@
 import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
-import { createElement, type ReactNode } from 'react';
+import { createElement } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import { ExperienceBoardIcon, WikiBoardIcon } from '../../icons/index.js';
@@ -34,7 +34,9 @@ export function createDashboardTab(
     wikiQuery: ReturnType<typeof useWikiDashboard>;
     experienceDataSource?: FileBrowserExperienceDataSource;
     experienceDashboardSlots?: ExperienceDashboardProps['slots'];
-    renderDashboard?: (dashboard: FileBrowserDashboard) => ReactNode;
+    renderDashboard?: NonNullable<
+      import('./types.js').FileBrowserProps['slots']
+    >['dashboard'];
     onOpenUri: (uri: string) => void;
     onOpenDashboard: (uri: string) => void;
   },
@@ -49,6 +51,20 @@ export function createDashboardTab(
           .length
       : result?.data.conflictFileCount;
   const common = { uri, locale, onOpenUri };
+  const content = experience
+    ? createElement(ExperienceDashboardPane, {
+        ...common,
+        requestOptions,
+        dataSource: experienceDataSource,
+        slots: experienceDashboardSlots,
+        refreshGeneration: generation,
+      })
+    : createElement(WikiDashboardView, {
+        ...common,
+        kind: isFile ? 'file' : 'directory',
+        query: wikiQuery,
+        onOpenDashboard,
+      });
   return {
     key: dashboardKey(uri),
     title: experience ? text.experienceTitle : text.wikiTitle,
@@ -68,21 +84,8 @@ export function createDashboardTab(
     }),
     kind: 'content',
     hideWhileEditing: true,
-    content:
-      renderDashboard?.(dashboard) ??
-      (experience
-        ? createElement(ExperienceDashboardPane, {
-            ...common,
-            requestOptions,
-            dataSource: experienceDataSource,
-            slots: experienceDashboardSlots,
-            refreshGeneration: generation,
-          })
-        : createElement(WikiDashboardView, {
-            ...common,
-            kind: isFile ? 'file' : 'directory',
-            query: wikiQuery,
-            onOpenDashboard,
-          })),
+    content: renderDashboard
+      ? createElement(renderDashboard, { dashboard, children: content })
+      : content,
   };
 }

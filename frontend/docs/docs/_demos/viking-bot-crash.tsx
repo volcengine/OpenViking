@@ -19,13 +19,15 @@ export default function VikingBotCrash() {
         <VikingBot
           locale={zh ? 'zh-CN' : 'en-US'}
           messages={[]}
-          messageList={
-            <Fault>
-              <p style={{ padding: 16 }}>
-                {zh ? '宿主渲染的消息列表。' : 'Host-rendered message list.'}
-              </p>
-            </Fault>
-          }
+          slots={{
+            messageList: (
+              <Fault>
+                <p style={{ padding: 16 }}>
+                  {zh ? '宿主渲染的消息列表。' : 'Host-rendered message list.'}
+                </p>
+              </Fault>
+            ),
+          }}
           draft={draft}
           onDraftChange={setDraft}
           onSend={() => setDraft('')}

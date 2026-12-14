@@ -1,3 +1,4 @@
+import { createElement } from 'react';
 import { afterEach } from 'node:test';
 import { getI18n, initI18n } from '@openviking/react/i18n';
 import { notificationError } from './helpers/feedback-dom.mjs';
@@ -118,7 +119,7 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
     assert.equal(context.canDelete, false);
     await view.render(
       tree(fetch, {
-        previewActions: { delete: false, edit: false },
+        previewActions: { excludedActions: ['delete', 'edit'] },
         previewSlots: slots,
       }),
     );
@@ -134,3 +135,24 @@ test('visibility, readOnly and ACL manage permission gate native deletion and cu
 });
 
 afterEach(() => initI18n('en'));
+
+test('a stable preview actions component keeps its draft when surrounding options change', async () => {
+  const fetch = fixture(() => ok({ uri }), 'write');
+  function Actions() {
+    return createElement('input', { 'data-slot-draft': true });
+  }
+  const render = (readOnly) =>
+    tree(fetch, { readOnly, previewSlots: { actions: Actions } });
+  const view = await mount(render(false));
+  try {
+    const input = () => view.container.querySelector('[data-slot-draft]');
+    const original = input();
+    assert.ok(original);
+    original.value = 'pending';
+    await view.render(render(true));
+    assert.equal(input(), original);
+    assert.equal(input().value, 'pending');
+  } finally {
+    await view.unmount();
+  }
+});

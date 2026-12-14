@@ -24,7 +24,11 @@ const frame = (mode, conversation) =>
     { fetch },
     h(Console, {
       mode,
-      conversation: { messages: [], composer: false, ...conversation },
+      conversation: {
+        messages: [],
+        slots: { composer: false },
+        ...conversation,
+      },
     }),
   );
 const click = async (node) =>
@@ -65,7 +69,7 @@ test('the command panel mounts on its first visit and keeps its draft when hidde
 });
 
 test('a controlled Console removes a host body portal while conversation is inactive', async () => {
-  const conversation = { interaction, interactionSlot: h(BodyPortal) };
+  const conversation = { interaction, slots: { interaction: h(BodyPortal) } };
   const host = await mount(frame('conversation', conversation));
   try {
     assert.ok(document.querySelector('[aria-label="Portaled clarification"]'));

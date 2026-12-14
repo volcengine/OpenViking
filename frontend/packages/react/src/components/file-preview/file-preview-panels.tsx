@@ -19,7 +19,7 @@ import { FilePreviewVersionNote } from './file-preview-version-note.js';
 export function FilePreviewPanels({
   toolbar,
   levelKey,
-  onLevelChange,
+  onActiveLevelChange,
   contentTab,
   directoryTab,
   fileTab,
@@ -41,17 +41,15 @@ export function FilePreviewPanels({
   const resourceFileLinks = useContext(
     FilePreviewEditContext,
   )?.resourceFileLinks;
-  const toolbarOptions = {
-    viewSwitch:
-      toolbar?.viewSwitch !== false && activeTab.toolbar?.viewSwitch !== false,
-    edit: toolbar?.edit !== false && activeTab.toolbar?.edit !== false,
-    copyPath:
-      toolbar?.copyPath !== false && activeTab.toolbar?.copyPath !== false,
-  };
+  const excludedActions = [
+    ...(toolbar?.excludedActions ?? []),
+    ...(activeTab.toolbar?.excludedActions ?? []),
+  ];
+  const toolbarOptions = { excludedActions };
   const { panelRef, attachPanel } = useFilePreviewReadyRef(
     fileTab,
     actionContext,
-    toolbarOptions.edit,
+    !excludedActions.includes('edit'),
   );
   if (contentTab) {
     // 内容页签整块交给宿主：组件只画页签行，正文不套任何容器，也没有标题行
@@ -95,15 +93,15 @@ export function FilePreviewPanels({
       <FilePreviewHeader
         levels={fileTab.levels}
         levelKey={levelKey}
-        onLevelChange={onLevelChange}
+        onActiveLevelChange={onActiveLevelChange}
         path={fileTab.source.path}
         fileName={fileTab.source.fileName}
         canOpenParent={Boolean(fileTab.operations?.openParent)}
         breadcrumbPending={Boolean(
           fileTab.loading ||
-          fileTab.slots?.breadcrumbPending ||
+          fileTab.breadcrumbPending ||
           (viewModesPending &&
-            toolbarOptions.viewSwitch &&
+            !excludedActions.includes('viewSwitch') &&
             fileTab.slots?.actions === undefined &&
             !editing.showEditor &&
             hasPreviewSource(fileTab.source) &&

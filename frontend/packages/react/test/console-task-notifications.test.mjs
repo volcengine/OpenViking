@@ -22,7 +22,7 @@ for (const [status, type] of [
     let queries = 0;
     const host = await mount(async () => ok({}), {
       defaultMode: 'conversation',
-      conversation: { composer: false },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: [
@@ -86,7 +86,7 @@ for (const [status, type] of [
     };
     const host = await mount(async () => ok({ task_id: 'task' }), {
       defaultMode: 'conversation',
-      conversation: { composer: false },
+      conversation: { slots: { composer: false } },
       chatOptions: {
         service,
         initialMessages: [
@@ -130,7 +130,7 @@ test('lets the host handle compile notices without suppressing other tool tasks'
   const delegated = new Set();
   const host = await mount(async () => ok({ task_id: 'unused' }), {
     defaultMode: 'conversation',
-    conversation: { composer: false },
+    conversation: { slots: { composer: false } },
     chatOptions: {
       service,
       initialMessages: [

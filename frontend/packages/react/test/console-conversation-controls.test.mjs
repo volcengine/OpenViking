@@ -11,13 +11,13 @@ test('Console passes live availability and session controls to the VikingBot vie
   const conversation = {
     messages: [],
     // Use the host slot so this Node test does not render Ark's browser composer.
-    composer: false,
+    slots: { composer: false },
     onCopy: (text) => copied.push(text),
     sessions: {
-      currentId: id,
+      activeKey: id,
       currentUri: uri,
       items: [],
-      onSelect() {},
+      onActiveChange() {},
       onNew() {},
     },
   };
@@ -27,7 +27,7 @@ test('Console passes live availability and session controls to the VikingBot vie
       defaultMode: 'conversation',
       conversation: {
         ...conversation,
-        isAvailable: false,
+        unavailable: true,
         unavailableMessage: 'Bot configuration failed',
       },
       onOpenUri: (value) => opened.push(value),
@@ -51,7 +51,7 @@ test('Console passes live availability and session controls to the VikingBot vie
     assert.deepEqual(opened, [uri]);
     await host.render({
       defaultMode: 'conversation',
-      conversation: { ...conversation, isAvailable: true },
+      conversation: { ...conversation, unavailable: false },
     });
     assert.equal(hint(), null);
   } finally {

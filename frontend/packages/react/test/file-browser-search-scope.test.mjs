@@ -26,7 +26,7 @@ test('choosing a subdirectory limits the search and clearing restores the root',
   const view = await mount(
     h(
       OpenVikingProvider,
-      { baseURL: 'https://ov.test', fetch },
+      { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
         rootUri,
         labels: {

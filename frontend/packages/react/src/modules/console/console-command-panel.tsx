@@ -91,7 +91,7 @@ export function ConsoleCommandPanel({
               locale,
               busy: state.isExecuting,
               quickCommands: quickCommands ?? consoleQuickCommands(locale),
-              onValueChange: state.setCommand,
+              onChange: state.setCommand,
               onSubmit: (next) => void state.execute(next),
               onOpenUri,
               labels: labels.commandConsole,

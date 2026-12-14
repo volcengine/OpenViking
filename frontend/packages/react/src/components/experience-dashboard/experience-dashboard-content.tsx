@@ -22,7 +22,7 @@ export function ExperienceDashboardContent({
   uri,
   data = {},
   kind,
-  tab: controlledTab,
+  activeKey: controlledTab,
   days: controlledDays,
   page = 0,
   pageSize = 20,
@@ -30,7 +30,7 @@ export function ExperienceDashboardContent({
   loadingMore = false,
   startIndex = 0,
   states = {},
-  onTabChange,
+  onActiveChange,
   onDaysChange,
   onPageChange,
   onLoadMore,
@@ -57,7 +57,7 @@ export function ExperienceDashboardContent({
   const setTab = (value: ExperienceDashboardTab) => {
     if (value !== tab) track('experience_dashboard_tab_change');
     setLocalTab(value);
-    onTabChange?.(value);
+    onActiveChange?.(value);
   };
   const setDays = (value: number) => {
     if (value !== days) track('experience_dashboard_range_change');

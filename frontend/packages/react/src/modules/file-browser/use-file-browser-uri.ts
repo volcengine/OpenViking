@@ -10,7 +10,7 @@ export function useFileBrowserUri(
   const [internalUri, setInternalUri] = useState<string | null>(
     () => defaultUri ?? null,
   );
-  // An empty string is a controlled selection with no resource open.
+  // Null is a controlled selection with no resource open.
   const isControlled = uri !== undefined;
   const currentUri = isControlled ? uri : internalUri;
   const reportedUri = useRef<string | undefined>(undefined);

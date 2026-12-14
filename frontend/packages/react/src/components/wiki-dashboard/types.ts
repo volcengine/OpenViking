@@ -60,7 +60,7 @@ export interface WikiDashboardLabels {
   opinion?: string;
   factDescription?: string;
   opinionDescription?: string;
-  human_conclusion?: string;
+  humanConclusion?: string;
   resolvedBy?: string;
   repairBy?: (
     name: string,
@@ -85,20 +85,23 @@ export interface WikiDashboardLabels {
   evidence: string;
   limited: string;
 }
+export interface WikiDashboardConflictDetailsSlotProps {
+  conflict: WikiConflict;
+}
 interface WikiDashboardCommonProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'onChange'
 > {
   loading?: boolean;
   error?: Error | null;
-  onRetry?: () => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: {
     errorFallback?: ErrorFallback;
     /** Expanded content for a pending conflict. */
-    conflictDetails?: (conflict: WikiConflict) => ReactNode;
+    conflictDetails?: import('react').ComponentType<WikiDashboardConflictDetailsSlotProps>;
   };
   labels?: Partial<WikiDashboardLabels>;
+  onRetry?: () => void;
 }
 
 export type WikiDashboardProps = WikiDashboardCommonProps &
@@ -106,24 +109,22 @@ export type WikiDashboardProps = WikiDashboardCommonProps &
     | {
         kind: 'directory';
         data?: WikiDirectoryData;
-        onOpenUri?: (uri: string) => void;
+        /** Omitted or empty actions hide the row's action area. */
+        getActions?: (uri: string) => readonly WikiDashboardAction[];
+        onOpenFile?: never;
         onOpenDashboard?: (uri: string) => void;
         onRepairFile?: (uri: string) => void | Promise<void>;
         onEditConflict?: never;
-        /** Omitted or empty actions hide the row's action area. */
-        defineActions?: (uri: string) => readonly WikiDashboardAction[];
       }
     | {
         kind: 'file';
         data?: WikiFileData;
-        onOpenUri?: () => void;
+        /** Hosts choose actions, including how they vary by conflict state. */
+        getActions?: (conflict: WikiConflict) => readonly WikiDashboardAction[];
+        onOpenFile?: () => void;
         onOpenDashboard?: never;
         onRepairFile?: never;
         /** Edits pending conflicts. Pass null to disable editing, or omit for file navigation. */
         onEditConflict?: ((conflict: WikiConflict) => void) | null;
-        /** Hosts choose actions, including how they vary by conflict state. */
-        defineActions?: (
-          conflict: WikiConflict,
-        ) => readonly WikiDashboardAction[];
       }
   );

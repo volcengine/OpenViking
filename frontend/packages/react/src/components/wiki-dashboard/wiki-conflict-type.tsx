@@ -22,7 +22,11 @@ export function ConflictType({
     <Tooltip content={description} disabled={!description}>
       <span className="ov-wiki-dashboard__conflict-type">
         {TypeIcon && <TypeIcon aria-hidden="true" />}
-        <span>{type ? t[type] : null}</span>
+        <span>
+          {type
+            ? t[type === 'human_conclusion' ? 'humanConclusion' : type]
+            : null}
+        </span>
       </span>
     </Tooltip>
   );

@@ -42,7 +42,7 @@ export async function mount(props = {}, controlled = true, options = {}) {
     const [value, setValue] = useState(input.value);
     return createElement(
       CommandConsole,
-      controlled ? { ...input, value, onValueChange: setValue } : input,
+      controlled ? { ...input, value, onChange: setValue } : input,
     );
   }
   // StrictMode 会重放 effect 的 setup→cleanup→setup，但不重新调用 DOM

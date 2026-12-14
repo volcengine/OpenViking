@@ -48,7 +48,7 @@ test('an unresolved reopen survives normalized listings and serialized fold edit
         OpenVikingProvider,
         {
           fetch,
-          baseURL: 'https://ov.test',
+          baseUrl: 'https://ov.test',
           queryClient: new QueryClient({
             defaultOptions: { queries: { retry: false } },
           }),

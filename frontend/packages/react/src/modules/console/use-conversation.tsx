@@ -75,7 +75,7 @@ export function useConversation(
   );
   const uploads = useAttachmentUpload(
     enabled &&
-      !conversation?.onFilesAdded &&
+      !conversation?.onAddFiles &&
       conversation?.attachments === undefined
       ? chatOptions?.service?.attachmentUpload
       : undefined,
@@ -114,11 +114,11 @@ export function useConversation(
   useEffect(() => {
     onSessionStateChange?.({
       id: enabled ? sessionId : undefined,
-      isReady: enabled,
-      isBusy: enabled && busy,
+      ready: enabled,
+      busy: enabled && busy,
     });
   }, [busy, enabled, onSessionStateChange, sessionId]);
-  const available = conversation?.isAvailable !== false;
+  const available = !conversation?.unavailable;
   useReplaceReference(referenceSelection, !!references && available && !busy);
   const quickInputProps = useCompileQuickInputProps({
     conversation,
@@ -144,17 +144,20 @@ export function useConversation(
         conversation?.onMessageAction?.(id, key);
       }
     },
-    messageList:
-      conversation?.messageList === undefined
-        ? renderConversationHistory(chat, switching)
-        : conversation.messageList,
+    slots: {
+      ...conversation?.slots,
+      messageList:
+        conversation?.slots?.messageList === undefined
+          ? renderConversationHistory(chat, switching)
+          : conversation.slots.messageList,
+    },
     interaction: conversation?.interaction ?? hitl.interaction,
     streaming: chat.streaming,
     listKey: `${scopeKey ?? ''}:${chat.sessionId ?? 'new'}`,
-    isSending,
+    sending: isSending,
     canSendWhileStreaming:
       chat.canSteer && chat.status === 'streaming' && Boolean(chat.sessionId),
-    isSubmitting: chat.isSubmitting,
+    submitting: chat.isSubmitting,
     onSend: (draft) => {
       if (!validation.validate(draft)) return;
       const token = ++submission.current;

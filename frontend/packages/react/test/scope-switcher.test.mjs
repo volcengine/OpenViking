@@ -9,13 +9,13 @@ import {
 
 const trigger = { label: 'Current library' };
 const data = {
-  value: 'one',
+  selectedKey: 'one',
   options: [
     { id: 'one', label: 'One' },
     { id: 'two', label: 'Two', disabled: true },
   ],
 };
-const state = { visible: true };
+
 /** Renders one selectable level, with any group overridden per test. */
 const render = ({ data: d, state: st, actions, slots } = {}) =>
   renderMarkup(
@@ -26,9 +26,12 @@ const render = ({ data: d, state: st, actions, slots } = {}) =>
         trigger,
         ...data,
         ...d,
-        state: { ...state, ...st },
+        open: true,
+        query: st?.query,
+        state: st,
         ...actions,
         slots,
+        renderItem: slots?.renderItem,
       }),
     ),
   );
@@ -55,17 +58,17 @@ test('loading and failure hide stale options and support host recovery content',
 test('search requires a callback and respects total or an active query', () => {
   assert.doesNotMatch(render({ data: { total: 30 } }), /type="search"/);
   assert.doesNotMatch(
-    render({ data: { total: 10 }, actions: { onSearchKeywordChange() {} } }),
+    render({ data: { total: 10 }, actions: { onQueryChange() {} } }),
     /type="search"/,
   );
   assert.match(
-    render({ data: { total: 11 }, actions: { onSearchKeywordChange() {} } }),
+    render({ data: { total: 11 }, actions: { onQueryChange() {} } }),
     /type="search"/,
   );
   assert.match(
     render({
-      state: { searchKeyword: 'on' },
-      actions: { onSearchKeywordChange() {} },
+      state: { query: 'on' },
+      actions: { onQueryChange() {} },
     }),
     /<mark>On<\/mark>e/,
   );
@@ -74,8 +77,8 @@ test('search requires a callback and respects total or an active query', () => {
 test('every keyword hit is highlighted, case-insensitively', () => {
   const html = render({
     data: { options: [{ id: 'one', label: 'One and one' }] },
-    state: { searchKeyword: 'ONE' },
-    actions: { onSearchKeywordChange() {} },
+    state: { query: 'ONE' },
+    actions: { onQueryChange() {} },
   });
   assert.equal((html.match(/<mark>/g) ?? []).length, 2);
   assert.match(html, /<mark>One<\/mark> and <mark>one<\/mark>/);
@@ -91,14 +94,14 @@ test('the component renders the selection it is given, without normalising it', 
   // belongs to whoever owns the selection. The view must not invent one: an
   // empty or unknown id marks nothing, and the trigger keeps the host's label.
   for (const selectedId of ['', 'missing']) {
-    const html = render({ data: { options, value: selectedId } });
+    const html = render({ data: { options, selectedKey: selectedId } });
     assert.doesNotMatch(html, /aria-selected="true"/);
   }
   // A valid id is rendered as given.
-  assert.match(render({ data: { options, value: 'c' } }), /Gamma/);
+  assert.match(render({ data: { options, selectedKey: 'c' } }), /Gamma/);
   // A disabled match keeps both flags: disabled blocks interaction, it does not
   // clear the selection. The host is expected to normalise it away.
-  const disabled = render({ data: { options, value: 'b' } });
+  const disabled = render({ data: { options, selectedKey: 'b' } });
   assert.match(disabled, /aria-selected="true"[^>]*aria-disabled="true"/);
 });
 
@@ -108,8 +111,8 @@ test('a paged subset still shows search when the full set crosses the threshold'
     label: `Library ${i}`,
   }));
   const html = render({
-    data: { options, value: '0', visibleOptions: options.slice(0, 5) },
-    actions: { onSearchKeywordChange() {} },
+    data: { options, selectedKey: '0', visibleOptions: options.slice(0, 5) },
+    actions: { onQueryChange() {} },
   });
   assert.match(html, /type="search"/);
 });
@@ -122,9 +125,9 @@ test('a selection filtered out of view stays selected', () => {
   // 'a' is selected but the search only shows 'b'. It is still valid, so the
   // panel must not mark 'b' as selected or fall back to it.
   const html = render({
-    data: { options, value: 'a', visibleOptions: [options[1]] },
-    state: { searchKeyword: 'bet' },
-    actions: { onSearchKeywordChange() {} },
+    data: { options, selectedKey: 'a', visibleOptions: [options[1]] },
+    state: { query: 'bet' },
+    actions: { onQueryChange() {} },
   });
   assert.match(html, /Beta/);
   assert.doesNotMatch(html, /aria-selected="true"/);
@@ -153,7 +156,7 @@ test('busy disables all options; disabled and fixed levels have no panel', () =>
 test('a host-owned panel is marked so it shares the default height cap', () => {
   const custom = render({
     slots: {
-      renderPanel: ({ list }) => createElement('section', null, list),
+      panel: ({ list }) => createElement('section', null, list),
     },
   });
   assert.match(custom, /ov-scope-switcher__panel--custom/);
@@ -163,9 +166,8 @@ test('a host-owned panel is marked so it shares the default height cap', () => {
 test('panel and row slots compose with default contents', () => {
   const html = render({
     slots: {
-      renderPanel: ({ list }) =>
-        createElement('section', null, 'Libraries', list),
-      renderOption: (content) =>
+      panel: ({ list }) => createElement('section', null, 'Libraries', list),
+      renderItem: (_, content) =>
         createElement('span', null, content, 'Custom suffix'),
     },
   });

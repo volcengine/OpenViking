@@ -7,6 +7,7 @@ import {
   ScopeSwitcher,
   ScopeSelector,
   type ScopeSwitcherOption,
+  type ScopeSelectorPanelSlotProps,
 } from '@openviking/react/components/scope-switcher';
 import '@openviking/react/components/scope-switcher/style.css';
 
@@ -69,6 +70,73 @@ const users: ScopeSwitcherOption[] = [
   { id: 'liyanong', label: 'liyanong', icon: <UserIcon /> },
 ];
 
+function LibraryPanel({ search, list }: ScopeSelectorPanelSlotProps) {
+  return (
+    <Shell
+      title="全部库"
+      action={
+        <Button
+          size="mini"
+          type="text"
+          htmlType="button"
+          className="ov-demo-scope-panel__action"
+        >
+          创建
+        </Button>
+      }
+      footer={
+        <>
+          <Button
+            htmlType="button"
+            className="ov-demo-scope-panel__footer-item"
+          >
+            库设置
+          </Button>
+          <Button
+            htmlType="button"
+            className="ov-demo-scope-panel__footer-item"
+          >
+            查看账单
+          </Button>
+        </>
+      }
+    >
+      {search}
+      {list}
+    </Shell>
+  );
+}
+
+function SpacePanel({ list }: ScopeSelectorPanelSlotProps) {
+  return (
+    <Shell
+      title="选择数据空间"
+      footer={
+        <Button htmlType="button" className="ov-demo-scope-panel__footer-item">
+          管理空间
+        </Button>
+      }
+    >
+      {list}
+    </Shell>
+  );
+}
+
+function UserPanel({ list }: ScopeSelectorPanelSlotProps) {
+  return (
+    <Shell
+      title="选择 User"
+      footer={
+        <Button htmlType="button" className="ov-demo-scope-panel__footer-item">
+          管理 User
+        </Button>
+      }
+    >
+      {list}
+    </Shell>
+  );
+}
+
 export default function ScopeSwitcherPanel() {
   const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [library, setLibrary] = useState('research');
@@ -84,94 +152,28 @@ export default function ScopeSwitcherPanel() {
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
           identity={{ ariaLabel: 'Switch library' }}
-          value={library}
-          options={libraries.filter(matches)}
+          selectedKey={library}
+          options={libraries}
+          visibleOptions={libraries.filter(matches)}
           total={libraries.length}
-          state={{ searchKeyword: keyword }}
-          onSearchKeywordChange={setKeyword}
-          onChange={(option) => setLibrary(option.id)}
-          slots={{
-            renderPanel: ({ search, list }) => (
-              <Shell
-                title="全部库"
-                action={
-                  <Button
-                    size="mini"
-                    type="text"
-                    htmlType="button"
-                    className="ov-demo-scope-panel__action"
-                  >
-                    创建
-                  </Button>
-                }
-                footer={
-                  <>
-                    <Button
-                      htmlType="button"
-                      className="ov-demo-scope-panel__footer-item"
-                    >
-                      库设置
-                    </Button>
-                    <Button
-                      htmlType="button"
-                      className="ov-demo-scope-panel__footer-item"
-                    >
-                      查看账单
-                    </Button>
-                  </>
-                }
-              >
-                {search}
-                {list}
-              </Shell>
-            ),
-          }}
+          query={keyword}
+          onQueryChange={setKeyword}
+          onSelectionChange={setLibrary}
+          slots={{ panel: LibraryPanel }}
         />
         <ScopeSelector
           identity={{ ariaLabel: 'Switch data space' }}
-          value={space}
+          selectedKey={space}
           options={spaces}
-          onChange={(option) => setSpace(option.id)}
-          slots={{
-            renderPanel: ({ list }) => (
-              <Shell
-                title="选择数据空间"
-                footer={
-                  <Button
-                    htmlType="button"
-                    className="ov-demo-scope-panel__footer-item"
-                  >
-                    管理空间
-                  </Button>
-                }
-              >
-                {list}
-              </Shell>
-            ),
-          }}
+          onSelectionChange={setSpace}
+          slots={{ panel: SpacePanel }}
         />
         <ScopeSelector
           identity={{ ariaLabel: 'Switch user' }}
-          value={user}
+          selectedKey={user}
           options={users}
-          onChange={(option) => setUser(option.id)}
-          slots={{
-            renderPanel: ({ list }) => (
-              <Shell
-                title="选择 User"
-                footer={
-                  <Button
-                    htmlType="button"
-                    className="ov-demo-scope-panel__footer-item"
-                  >
-                    管理 User
-                  </Button>
-                }
-              >
-                {list}
-              </Shell>
-            ),
-          }}
+          onSelectionChange={setUser}
+          slots={{ panel: UserPanel }}
         />
       </ScopeSwitcher>
       <style>{`

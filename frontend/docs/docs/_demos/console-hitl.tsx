@@ -5,7 +5,7 @@ import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import type { ConsoleHitlOptions } from '@openviking/react/modules/console';
-import type { VikingBotInteractionRenderContext } from '@openviking/react/components/viking-bot';
+import type { VikingBotInteractionContentSlotProps } from '@openviking/react/components/viking-bot';
 import '@openviking/react/modules/console/style.css';
 import { createHitlDemo } from '#console-hitl-service';
 import { consoleTransport } from '#console-transport';
@@ -17,7 +17,7 @@ function InstructionEditor({
   initial,
   zh,
 }: {
-  context: VikingBotInteractionRenderContext;
+  context: VikingBotInteractionContentSlotProps;
   initial: string;
   zh: boolean;
 }) {
@@ -95,14 +95,16 @@ export default function ConsoleHitl() {
                     : 'This name is already used'
                   : undefined,
               ),
-            render: ({ value, onChange, disabled, controlProps }) => (
-              <Input
-                {...controlProps}
-                value={value}
-                disabled={disabled}
-                onChange={(value) => onChange(value)}
-              />
-            ),
+            slots: {
+              control: ({ value, onChange, disabled, controlProps }) => (
+                <Input
+                  {...controlProps}
+                  value={value}
+                  disabled={disabled}
+                  onChange={(value) => onChange(value)}
+                />
+              ),
+            },
           },
         },
       },
@@ -110,7 +112,7 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'target',
           question: card.title,
-          initialUri:
+          defaultUri:
             typeof card.payload.suggested_value === 'string'
               ? card.payload.suggested_value
               : '',
@@ -140,17 +142,19 @@ export default function ConsoleHitl() {
         createRequest: (card) => ({
           kind: 'custom',
           question: card.title,
-          render: (context) => (
-            <InstructionEditor
-              context={context}
-              initial={
-                typeof card.payload.current_value === 'string'
-                  ? card.payload.current_value
-                  : ''
-              }
-              zh={zh}
-            />
-          ),
+          slots: {
+            content: (context) => (
+              <InstructionEditor
+                context={context}
+                initial={
+                  typeof card.payload.current_value === 'string'
+                    ? card.payload.current_value
+                    : ''
+                }
+                zh={zh}
+              />
+            ),
+          },
         }),
         serialize: (answer) =>
           (answer.value as { instruction: string }).instruction,

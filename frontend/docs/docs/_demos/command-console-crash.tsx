@@ -47,7 +47,7 @@ export default function CommandConsoleCrash() {
           locale={zh ? 'zh-CN' : 'en-US'}
           records={records}
           value={value}
-          onValueChange={setValue}
+          onChange={setValue}
         />
       </div>
     </RenderFailureDemo>

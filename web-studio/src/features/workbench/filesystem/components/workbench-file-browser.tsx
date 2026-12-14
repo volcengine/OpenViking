@@ -29,7 +29,7 @@ export function WorkbenchFileBrowser({
       connection.baseUrl,
       connection.serviceSelection,
     ) === 'volcengine' || serverMode === 'api_key'
-  const [initialUri] = useState(props.defaultExpandedUri)
+  const [initialUri] = useState(props.defaultExpandedPathUri)
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const response = await requestStudioModule(input, init)
@@ -51,19 +51,19 @@ export function WorkbenchFileBrowser({
   )
 
   return (
-    <OpenVikingProvider baseURL="" fetch={request}>
+    <OpenVikingProvider baseUrl="" fetch={request}>
       <div className="flex min-h-0 min-w-0 flex-1">
         <FileBrowser
           {...props}
           ref={ref}
-          defaultExpandedUri={initialUri}
+          defaultExpandedPathUri={initialUri}
           className={styles.fileBrowser}
           agentConnect={
             showAgentConnect
               ? {
                   apiKey: connection.apiKey,
                   baseUrl: connection.baseUrl,
-                  showOverseasTag: false,
+                  overseasTagMode: 'never',
                 }
               : undefined
           }

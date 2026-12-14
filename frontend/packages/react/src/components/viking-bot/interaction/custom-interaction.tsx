@@ -49,30 +49,33 @@ export function CustomInteraction({
           {message}
         </ErrorNotification>
       ) : null}
-      {active &&
-        request.render({
-          previous: onPrevious,
-          disabled: blocked,
-          submitting: busy,
-          clearError: () => setFailure(undefined),
-          submit: async (value) => {
-            if (blocked || locked.current || !lifetime.current) return;
-            locked.current = true;
-            setPending(true);
-            setFailure(undefined);
-            try {
-              await onSubmit?.({ kind: 'custom', value });
-            } catch (cause) {
-              if (lifetime.current) setFailure({ cause });
-            } finally {
-              locked.current = false;
-              if (lifetime.current) setPending(false);
-            }
-          },
-          cancel: () => {
-            if (!blocked) onCancel?.();
-          },
-        })}
+      {active && (
+        <request.slots.content
+          {...{
+            previous: onPrevious,
+            disabled: blocked,
+            submitting: busy,
+            clearError: () => setFailure(undefined),
+            submit: async (value) => {
+              if (blocked || locked.current || !lifetime.current) return;
+              locked.current = true;
+              setPending(true);
+              setFailure(undefined);
+              try {
+                await onSubmit?.({ kind: 'custom', value });
+              } catch (cause) {
+                if (lifetime.current) setFailure({ cause });
+              } finally {
+                locked.current = false;
+                if (lifetime.current) setPending(false);
+              }
+            },
+            cancel: () => {
+              if (!blocked) onCancel?.();
+            },
+          }}
+        />
+      )}
     </>
   );
 }

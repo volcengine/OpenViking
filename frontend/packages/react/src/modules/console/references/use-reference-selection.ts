@@ -38,7 +38,7 @@ export function useReferenceSelection(
     [scope],
   );
   const items =
-    selection?.selected ??
+    selection?.value ??
     (selected?.scope === scope ? selected.items : emptyReferences);
   const onSelectionChange = selection?.onChange;
   const latest = useRef({

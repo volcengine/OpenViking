@@ -26,12 +26,13 @@ function Browser({
       <div style={{ height: 480, display: 'flex' }}>
         <FileBrowser
           locale={locale}
-          defaultExpandedUri={MEMORIES}
+          defaultExpandedPathUri={MEMORIES}
           defaultUri={PROFILE}
           onImportResources={() => undefined}
-          renderImportResources={(trigger) =>
-            target === 'tree' ? <Fault>{trigger}</Fault> : trigger
-          }
+          slots={{
+            importResources: ({ trigger }) =>
+              target === 'tree' ? <Fault>{trigger}</Fault> : trigger,
+          }}
           previewSlots={{
             // 预览操作区由组件内的错误边界接住，和目录树是两个独立区域。
             actions:

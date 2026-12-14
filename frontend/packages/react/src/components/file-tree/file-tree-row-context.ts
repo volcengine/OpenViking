@@ -25,8 +25,8 @@ export interface FileTreeRowContext {
   /** 目录说明的宿主覆盖，用于解析内置说明。Host overrides for directory copy. */
   infoLabels?: FileTreeInfoLabels;
   /** 当前选中的行 id。Currently selected row id. */
-  selectedId?: string | null;
-  selectedIds?: readonly string[];
+  selectedKey?: string | null;
+  selectedKeys?: readonly string[];
   renderRowLeading?: (row: FileTreeEntryRow) => ReactNode;
   rowTrailingPosition?: FileTreeProps['rowTrailingPosition'];
   /** 当前展示浮层的行 id。Row whose tooltip is showing. */
@@ -43,7 +43,7 @@ export interface FileTreeRowContext {
   /** 加载转圈；省略时用内置的 CSS 圆环。Loading spinner; defaults to the CSS ring. */
   renderSpinner?: () => ReactNode;
   /** 选中。Selects a row. */
-  onSelect?: (row: FileTreeEntryRow) => void;
+  onRowSelect?: (row: FileTreeEntryRow) => void;
   /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */
   expandOnUnselectableClick?: boolean;
   /** 展开或折叠。Expands or collapses a directory. */
