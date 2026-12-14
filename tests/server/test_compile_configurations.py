@@ -323,6 +323,17 @@ async def test_creation_rejects_invalid_input_before_side_effects(
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
         (
+            {
+                "auto_update": True,
+                "update_schedule": {"frequency": "daily", "hour": "2", "minute": 0},
+            },
+            "Invalid update_schedule:",
+        ),
+        (
+            {"auto_update": True, "update_schedule": {"frequency": "weekly", "weekday": True}},
+            "Invalid update_schedule:",
+        ),
+        (
             {"mode": "full", "changes": {}, "last_compile_time": 1},
             "Compile execution controls are server-owned: changes, last_compile_time, mode",
         ),
@@ -762,7 +773,14 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 ):
     ctx, runtime = await prepare(service, app, monkeypatch)
     inputs = SAVED_INPUTS if endpoint.endswith("/create") else INPUTS
-    for target in (SOURCE, f"{SOURCE}/child", "viking://~/memories/experiences/project/"):
+    for target in (
+        SOURCE,
+        f"{SOURCE}/child",
+        "viking://~/memories/experiences/project/",
+        "viking://~/sessions/compile-out",
+        "viking://~/privacy/compile-out",
+        "viking://agent/custom/compile-out",
+    ):
         response = await client.post(endpoint, json={**inputs, "to": target})
         assert response.status_code == 400, response.text
     service.fs.ensure_compile_target.assert_not_awaited()
