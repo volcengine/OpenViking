@@ -8,7 +8,7 @@ import asyncio
 import re
 import time
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Iterable, Mapping, Optional
 
 from openviking.concurrency import FILE_TASK_CONCURRENCY
@@ -1136,9 +1136,10 @@ class ReindexExecutor:
             source_metadata=snapshot.source_metadata,
         )
         run.counters.scanned_records += len(snapshot.formal.entries)
+        direct_actions = {action.record_id: action for action in plan.direct_index_actions}
         rebuilt_ids = {
             action.record_id
-            for action in plan.direct_index_actions
+            for action in direct_actions.values()
             if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
         }
         for record_id, record in snapshot.vectors.records_by_id.items():
@@ -1153,6 +1154,29 @@ class ReindexExecutor:
                 or file_size_from_metadata(record.fields.get("description")) is not None
             ):
                 continue
+            size_patch = FieldPatch(
+                {
+                    "description": IndexMetadata(
+                        file_info=FileInfo(file_size=size)
+                    ).model_dump_json()
+                },
+                {"description": "append"},
+            )
+            if record_id in direct_actions:
+                action = direct_actions[record_id]
+                patch = action.field_patch
+                assert patch is not None
+                # Coalesce size backfill with the planned scalar update: two
+                # concurrent read-modify-write messages can overwrite each other.
+                direct_actions[record_id] = replace(
+                    action,
+                    field_patch=FieldPatch(
+                        {**patch.values, **size_patch.values},
+                        {**patch.modes, **size_patch.modes},
+                        patch.seed_fields,
+                    ),
+                )
+                continue
             owner_ctx = self._content_owner_ctx(record.uri, run.ctx)
             await self._enqueue_reindex_embedding(
                 EmbeddingMsg.for_update_fields(
@@ -1164,24 +1188,17 @@ class ReindexExecutor:
                         "user": owner_ctx.user.to_dict(),
                         "context_type": context_type,
                     },
-                    field_patch=FieldPatch(
-                        {
-                            "description": IndexMetadata(
-                                file_info=FileInfo(file_size=size)
-                            ).model_dump_json()
-                        },
-                        {"description": "append"},
-                    ),
+                    field_patch=size_patch,
                 )
             )
             run.counters.rebuilt_records += 1
-        if plan.direct_index_actions:
+        if direct_actions:
             owner_ctx = self._content_owner_ctx(uri, run.ctx)
             delete_actions = tuple(
-                action for action in plan.direct_index_actions if action.action.value == "delete"
+                action for action in direct_actions.values() if action.action.value == "delete"
             )
             enqueue_actions = tuple(
-                action for action in plan.direct_index_actions if action.action.value != "delete"
+                action for action in direct_actions.values() if action.action.value != "delete"
             )
             if delete_actions:
                 run.counters.deleted_records += await service.vikingdb_manager.strict_delete(
