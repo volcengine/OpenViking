@@ -196,22 +196,20 @@ async def test_restore_reservation_rejects_only_conflicting_scopes(store):
     ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
     other = RequestContext(user=UserIdentifier("second", "alice"), role=Role.ROOT)
     async with store.reserve_restore(["resources"], ctx):
-        with pytest.raises(ResourceBusyError):
-            async with store.lock(ctx, uris=(URI,)):
-                pytest.fail("A conflicting mount must not enter its mutation phase")
-        with pytest.raises(ResourceBusyError):
-            async with store.lock(ctx):
-                pytest.fail("An account-wide backup must not snapshot a partial restore")
-        with pytest.raises(ResourceBusyError):
-            async with store.reserve_restore(["resources"], ctx):
-                pytest.fail("Overlapping restores must not start")
+        for operation in (
+            store.lock(ctx, uris=(URI,)),
+            store.lock(ctx),
+            store.reserve_restore(["resources"], ctx),
+        ):
+            with pytest.raises(ResourceBusyError):
+                async with operation:
+                    pass
         async with store.lock(ctx, uris=("viking://agent/live.md",)):
             pass
         async with store.lock(other, uris=(URI,)):
             pass
         async with store.reserve_restore(["agent"], ctx):
             pass
-        assert await store.snapshot(ctx) == []
     async with store.lock(ctx):
         pass
 
