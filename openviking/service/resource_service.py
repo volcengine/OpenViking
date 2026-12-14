@@ -1354,6 +1354,7 @@ class ResourceService:
                                 await self._resource_processor.submit_understanding(
                                     prepared,
                                     ctx=ctx,
+                                    instruction=instruction,
                                     **processor_kwargs,
                                 )
                             )

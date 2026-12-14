@@ -15,10 +15,12 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", ["", "保留文档中的所有表格"])
 async def test_extensionless_remote_url_queues_frozen_understanding_route(
     monkeypatch,
     tmp_path,
     watch_vfs,
+    instruction,
 ):
     """Queue understanding ingestion for extensionless remote URLs after prepare."""
     ctx = RequestContext(
@@ -98,6 +100,7 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
     result = await service.add_resource(
         path="https://example.com/download?id=1",
         ctx=ctx,
+        instruction=instruction,
         to="viking://resources/manual",
         wait=False,
         allow_local_path_resolution=False,
@@ -117,19 +120,24 @@ async def test_extensionless_remote_url_queues_frozen_understanding_route(
     assert "parser_backend" not in queued.args
     assert queued.args["resolved_extension"] == ".pdf"
     assert queued.understanding_response_id == "response-1"
+    assert queued.instruction == instruction
     assert queued.source_name == "manual.pdf"
     assert not downloaded.exists()
-    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx)
+    processor.submit_understanding.assert_awaited_once_with(
+        prepared, ctx=ctx, instruction=instruction, as_item=False
+    )
     processor.process_resource.assert_not_awaited()
     agfs.pathlock_to_handoff.assert_awaited_once_with(lock)
     agfs.pathlock_handoff.assert_awaited_once_with(lock)
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", ["", "每个视频片段60秒左右"])
 async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     monkeypatch,
     tmp_path,
     watch_vfs,
+    instruction,
 ):
     """Route MPEG-TS resources to understanding with video target resolution."""
     ctx = RequestContext(
@@ -200,6 +208,7 @@ async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     result = await service.add_resource(
         path="https://example.com/video/sample.ts?sign=1",
         ctx=ctx,
+        instruction=instruction,
         wait=False,
         allow_local_path_resolution=False,
     )
@@ -212,7 +221,9 @@ async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     }
     processor.prepare_durable_source.assert_awaited_once()
     processor.process_resource.assert_not_awaited()
-    processor.submit_understanding.assert_awaited_once_with(prepared, ctx=ctx)
+    processor.submit_understanding.assert_awaited_once_with(
+        prepared, ctx=ctx, instruction=instruction, as_item=False
+    )
     resolve_target_uri.assert_awaited_once()
     assert resolve_target_uri.await_args.kwargs["source_format"] == "video"
     _, message = queue_manager.enqueue.await_args.args
@@ -221,6 +232,7 @@ async def test_remote_mpeg_ts_url_queues_understanding_after_prepare(
     assert "parser_backend" not in queued.args
     assert queued.args["resolved_extension"] == "mpegts"
     assert queued.understanding_response_id == "response-1"
+    assert queued.instruction == instruction
     assert queued.source_name == "sample.ts"
     assert not downloaded.exists()
     agfs.pathlock_to_handoff.assert_awaited_once_with(lock)

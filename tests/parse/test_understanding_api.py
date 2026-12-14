@@ -892,19 +892,34 @@ async def test_create_response_for_file_default_instruction_keeps_single_content
 
 
 @pytest.mark.asyncio
-async def test_submit_file_forwards_instruction_as_input_text(monkeypatch, tmp_path):
-    instruction = "### 任务：视频智能切片"
+@pytest.mark.parametrize("entry_point", ["api", "router", "router_resource"])
+@pytest.mark.parametrize("instruction", ["", "   ", "### 任务：视频智能切片"])
+async def test_submit_file_forwards_instruction_as_input_text(
+    monkeypatch, tmp_path, entry_point, instruction
+):
     api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
     api.upload_file = AsyncMock(return_value="file-1")
     api._submit_response = AsyncMock(return_value={"id": "response-1"})
     source = tmp_path / "clip.mp4"
     source.write_bytes(b"fake-video")
 
-    response_id = await api.submit_file(source, instruction=instruction)
+    if entry_point == "api":
+        response_id = await api.submit_file(source, instruction=instruction)
+    else:
+        router = ParserRouter(parser_registry=object())
+        router._understanding_api = api
+        if entry_point == "router_resource":
+            source = LocalResource(
+                path=source,
+                source_type=SourceType.HTTP,
+                original_source="https://content.example.test/clip.mp4",
+                meta={"resolved_name": "clip.mp4", "resolved_extension": ".mp4"},
+            )
+        response_id = await router.submit(source, instruction=instruction)
 
     assert response_id == "response-1"
     payload = api._submit_response.await_args.args[0]
-    assert payload["input"][0]["content"] == [
-        {"type": "file", "file": {"file_id": "file-1"}},
-        {"type": "input_text", "text": instruction},
-    ]
+    expected = [{"type": "file", "file": {"file_id": "file-1"}}]
+    if instruction.strip():
+        expected.append({"type": "input_text", "text": instruction})
+    assert payload["input"][0]["content"] == expected
