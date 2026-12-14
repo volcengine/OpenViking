@@ -407,6 +407,7 @@ An error the gateway produces on a model route (`/gateway/v1/*`, `/gateway/api/v
 | 403 | `model_not_allowed` | gateway | The model is not among the key's allowed models. |
 | 400, 403 | `context_override_invalid`, `context_override_not_allowed` | gateway | `X-OpenViking-Context` is invalid, or the key's profile does not accept it. |
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` is not a valid peer ID. |
+| 400 | `session_prefix_invalid` | gateway | `X-OpenViking-Session-Prefix` is not 1 to 32 letters, digits, `_` and `-` starting with a letter or digit. |
 | 403 | `policy_unavailable` | gateway | The key's context profile no longer exists. |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` names no upstream bound to the key. |
 | 404 | `no_matching_upstream` | gateway | No enabled upstream bound to the key serves this protocol and model. |

@@ -146,6 +146,8 @@ X-OpenViking-Session: <conversation-id>
 
 The `X-OpenViking-Session` header is optional but recommended. It tells the gateway which conversation a request belongs to. Use a value that stays the same within a conversation and differs between conversations, such as your app's chat ID. Without it, the gateway matches conversations by their history; see [How conversations are recognized](#how-conversations-are-recognized).
 
+An app that embeds the gateway can find the OpenViking sessions it saves a conversation to by sending `X-OpenViking-Session-Prefix: <prefix>`, for example `vikingbot`. Those sessions are then named `<prefix>-<random hex>` instead of `gateway-<random hex>`. The prefix is 1 to 32 letters, digits, `_` and `-`, starting with a letter or digit; any other value gets 400 `session_prefix_invalid`. It is fixed when the gateway first saves the conversation: a later different or missing value changes nothing, and a new session the conversation moves to, as after a [capture reset](../api/25-gateway.md#gateway-keys), keeps it. Like every `X-OpenViking-*` header, it is not forwarded to the provider.
+
 With the OpenAI Python SDK:
 
 ```python
