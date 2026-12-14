@@ -122,15 +122,25 @@ def application_auth_state(credentials: FeishuAppCredentials) -> dict:
     return state
 
 
-def application_auth_state_for_request(*, config, app_id: Optional[str] = None) -> dict | None:
-    """Return private auth state only when this request uses Client Assertion."""
+def application_auth_state_for_request(
+    *,
+    config,
+    app_id: Optional[str] = None,
+    app_secret: Optional[str] = None,
+) -> dict | None:
+    """Return private auth state for request-scoped credentials or Client Assertion."""
+    supplied = app_id is not None or app_secret is not None
     try:
-        credentials = resolve_feishu_app_credentials(config=config, app_id=app_id)
+        credentials = resolve_feishu_app_credentials(
+            config=config, app_id=app_id, app_secret=app_secret
+        )
     except ValueError:
-        if app_id is not None:
+        if supplied:
             raise
         return None
-    return application_auth_state(credentials) if credentials.client_assertion_binding else None
+    if supplied or credentials.client_assertion_binding:
+        return application_auth_state(credentials)
+    return None
 
 
 def application_auth_args(state: dict) -> dict:

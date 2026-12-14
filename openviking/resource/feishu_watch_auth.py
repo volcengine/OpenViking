@@ -192,6 +192,11 @@ class FeishuOAuthClient:
                     config=bound, app_id=auth_state.get("app_id"), auth_source="client_assertion"
                 )
             else:
+                stored_secret = auth_state.get("app_secret")
+                if stored_secret is not None and (
+                    not isinstance(stored_secret, str) or not stored_secret.strip()
+                ):
+                    raise ValueError("Stored Feishu app_secret is invalid")
                 credentials = load_feishu_app_credentials(config=bound)
         except ValueError as exc:
             raise FeishuTokenRefreshError(

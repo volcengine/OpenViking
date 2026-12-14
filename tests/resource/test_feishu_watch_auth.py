@@ -188,6 +188,33 @@ def test_assertion_watch_refresh_uses_sdk(monkeypatch):
     )
     refresh.assert_called_once_with(refresh_token="refresh-old")
 
+    default_cfg = FeishuConfig(app_id="cfg-app", app_secret="cfg-secret")
+    assert feishu_auth.application_auth_state_for_request(config=default_cfg) is None
+    assert feishu_auth.application_auth_state_for_request(
+        config=default_cfg, app_id="req-app"
+    ) == {
+        "provider": "feishu_application",
+        "app_id": "req-app",
+        "auth_source": "client_assertion",
+    }
+    assert feishu_auth.application_auth_state_for_request(
+        config=default_cfg, app_id="req-app", app_secret="req-secret"
+    ) == {
+        "provider": "feishu_application",
+        "app_id": "req-app",
+        "auth_source": "app_secret",
+        "app_secret": "req-secret",
+    }
+    with pytest.raises(ValueError, match="app_id"):
+        feishu_auth.application_auth_state_for_request(
+            config=default_cfg, app_secret="req-secret"
+        )
+    with pytest.raises(FeishuTokenRefreshError) as blank_exc:
+        FeishuOAuthClient.from_auth_state(
+            {"app_id": "req-app", "app_secret": "   "}, config=default_cfg
+        )
+    assert blank_exc.value.permanent is True
+
 
 def test_refresh_user_token_keeps_legacy_endpoint_for_ur_tokens(monkeypatch):
     response = MagicMock()
