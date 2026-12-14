@@ -146,3 +146,23 @@ test('the console advertises and runs an allowed host command with its arguments
     await host.dispose();
   }
 });
+
+test('individually quoted URIs keep their own link boundaries', async () => {
+  const host = await mount(async () => ok([]));
+  try {
+    const uris = ['viking://resources/a', 'viking://resources/b'];
+    await host.execute(`ov find notes -u '${uris[0]}',"${uris[1]}"`);
+    const links = host.records
+      .at(-1)
+      .querySelectorAll('.ov-command-console__bubble-text a');
+    assert.deepEqual(
+      Array.from(links, (link) => [
+        link.textContent,
+        link.getAttribute('href'),
+      ]),
+      uris.map((uri) => [uri, uri]),
+    );
+  } finally {
+    await host.dispose();
+  }
+});

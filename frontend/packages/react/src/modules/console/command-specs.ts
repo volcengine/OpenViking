@@ -145,11 +145,8 @@ export function hostCommandCatalog(options?: ConsoleCommandOptions) {
       nativeAliases.has(commandKey(label).split(' ')[0]),
     );
     // A bare completion like "archive" still accepts "ov delete -r".
-    const inputText = ownsInput
-      ? host.inputText
-      : overlaps
-        ? `ov ${host.name}`
-        : undefined;
+    let inputText = ownsInput ? host.inputText : undefined;
+    if (!inputText && overlaps) inputText = `ov ${host.name}`;
     return {
       ...host,
       aliases,
@@ -159,11 +156,5 @@ export function hostCommandCatalog(options?: ConsoleCommandOptions) {
         .filter((label) => label !== inputText),
     };
   });
-  // Never rewrite a multiword host label into its shorter native alias, even
-  // when the host is hidden or the user quoted one of the command words.
-  for (const label of reserved) {
-    const prefix = label.split(' ')[0];
-    if (nativeAliases.has(prefix)) reserved.add(prefix);
-  }
   return { commands, reserved };
 }

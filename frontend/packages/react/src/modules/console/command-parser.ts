@@ -96,8 +96,8 @@ export function parseArguments(
   onArgument?: (
     argument: Argument,
     value: string,
-    start: number,
-    end: number,
+    token: CommandToken,
+    offset: number,
   ) => void,
 ) {
   const result: ArgumentValues = {};
@@ -152,19 +152,7 @@ export function parseArguments(
           flags,
         )
       : [token, 0];
-    if (onArgument) {
-      const valueToken = tokens[cursor + consumed];
-      const start = Math.max(0, offset);
-      const positions = valueToken.positions;
-      onArgument(
-        argument,
-        raw,
-        positions?.[start] ?? valueToken.start + start,
-        positions?.length
-          ? positions[positions.length - 1] + 1
-          : valueToken.end,
-      );
-    }
+    onArgument?.(argument, raw, tokens[cursor + consumed], Math.max(0, offset));
     cursor += consumed;
     result[key] = parseValue(argument, raw, result[key], name);
   }

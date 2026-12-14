@@ -148,12 +148,11 @@ test('node limits accept the CLI nonnegative i32 range and reject overflow', asy
   const host = await mount(async (url, init) => {
     const { pathname, searchParams } = new URL(url);
     const body = init.body ? JSON.parse(init.body) : undefined;
+    const field = /\/search\/(find|search)$/.test(pathname)
+      ? 'limit'
+      : 'node_limit';
     calls.push(
-      body
-        ? /\/search\/(find|search)$/.test(pathname)
-          ? body.limit
-          : body.node_limit
-        : Number(searchParams.get('node_limit') ?? NaN),
+      body ? body[field] : Number(searchParams.get('node_limit') ?? NaN),
     );
     return ok([]);
   });

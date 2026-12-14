@@ -47,7 +47,7 @@ for (const [name, alias, inputText] of [
       await host.execute(host.input.value + uri);
       await host.execute('ov ' + alias + ' ' + uri);
       await key(host.input, 'ArrowUp');
-      assert.equal(host.input.value, expected + ' ' + uri);
+      assert.equal(host.input.value, 'ov ' + alias + ' ' + uri);
       await key(host.input, 'Enter', { ctrlKey: true });
       assert.deepEqual(calls, Array(3).fill([name, uri]));
     } finally {
@@ -56,45 +56,62 @@ for (const [name, alias, inputText] of [
   });
 }
 
-test('a disabled host alias cannot fall through to native deletion', async () => {
-  const calls = [];
-  const host = await mount(
-    async (url) => {
-      calls.push(url);
-      return ok([]);
-    },
-    {
-      commandOptions: {
-        allowCommand: (name) => name !== 'archive',
-        hostCommands: [
-          {
-            name: 'archive',
-            aliases: ['Delete -r'],
-            description: 'Archive',
-            usage: 'archive <uri>',
-            async execute(args) {
-              calls.push(args);
-              return { variant: 'text', text: 'Done' };
-            },
-          },
-        ],
+for (const fallback of ['native', 'host']) {
+  test(`a denied multiword command cannot fall through to a shorter ${fallback} alias on recall`, async () => {
+    const calls = [];
+    const host = await mount(
+      async (url) => {
+        calls.push(url);
+        return ok([]);
       },
-    },
-  );
-  try {
-    await host.execute('ov delete -r viking://resources/demo');
-    await key(host.input, 'ArrowUp');
-    assert.equal(host.input.value, 'ov delete -r viking://resources/demo');
-    await key(host.input, 'Enter', { ctrlKey: true });
-    assert.equal(host.records.at(-1).dataset.status, 'error');
-    assert.deepEqual(calls, []);
-    await host.execute('ov rm -r viking://resources/demo');
-    assert.equal(calls.length, 1);
-    assert.equal(new URL(calls[0]).pathname, '/gateway/api/v1/fs');
-  } finally {
-    await host.dispose();
-  }
-});
+      {
+        commandOptions: {
+          allowCommand: (name) => name !== 'archive',
+          hostCommands: [
+            ...(fallback === 'host'
+              ? [
+                  {
+                    name: 'save',
+                    aliases: ['delete'],
+                    inputText: 'save',
+                    description: 'Save',
+                    usage: 'save <uri>',
+                    async execute(args) {
+                      calls.push(args);
+                      return { variant: 'text', text: 'Saved' };
+                    },
+                  },
+                ]
+              : []),
+            {
+              name: 'archive',
+              aliases: ['Delete -r'],
+              description: 'Archive',
+              usage: 'archive <uri>',
+              async execute(args) {
+                calls.push(args);
+                return { variant: 'text', text: 'Done' };
+              },
+            },
+          ],
+        },
+      },
+    );
+    try {
+      await host.execute('ov delete -r viking://resources/demo');
+      await key(host.input, 'ArrowUp');
+      assert.equal(host.input.value, 'ov delete -r viking://resources/demo');
+      await key(host.input, 'Enter', { ctrlKey: true });
+      assert.equal(host.records.at(-1).dataset.status, 'error');
+      assert.deepEqual(calls, []);
+      await host.execute('ov rm -r viking://resources/demo');
+      assert.equal(calls.length, 1);
+      assert.equal(new URL(calls[0]).pathname, '/gateway/api/v1/fs');
+    } finally {
+      await host.dispose();
+    }
+  });
+}
 
 test('a host input prefix reserves its built-in alias even without an aliases list', async () => {
   const calls = [];

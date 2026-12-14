@@ -322,7 +322,7 @@ Defaults are the copy used when `locale` is `'en-US'`.
 - `'success'` only means the command itself succeeded; a task it started may still be running.
 - Session creation, history panels and toolbars are yours to compose around the component, which has no slots for them. After you switch sessions or history, update `records` and `value`.
 - Enter submits and Shift+Enter inserts a newline; the component has no send button.
-- ↑ and ↓ recall commands from `records`, or move through the suggestions while the list is open. Tab stays in the input, and Shift+Tab moves focus out.
+- ↑ and ↓ recall the original command text without rewriting aliases, or move through the suggestions while the list is open. Tab stays in the input, and Shift+Tab moves focus out.
 - As you type a command name, the rest is hinted in gray and Tab accepts it; the hint never enters `value` or the submitted text. Type `/`, or press Tab after the command prefix, to open the suggestion list, where ↑ and ↓ select, Tab or Enter fill in and Esc closes.
 - Hovering or selecting a suggestion shows its usage, examples and parameter table beside the list. Once you accept a command, positional parameters are hinted in light text after the command name until you start typing arguments.
 - Records follow new output only while the reader is near the bottom. Scrolling up keeps the reading position, and submitting a command resumes following.

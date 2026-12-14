@@ -16,16 +16,11 @@ export function getCommandConsoleCommandInputText(
 
 export function commandInputVariants(command: CommandConsoleCommandDefinition) {
   const text = getCommandConsoleCommandInputText(command);
-  const variants = [text, ...(command.inputAliases ?? [])];
+  if (command.inputAliases) return [text, ...command.inputAliases];
   if (!command.aliases?.length || !text.endsWith(' ' + command.name))
-    return variants;
+    return [text];
   const prefix = text.slice(0, -command.name.length);
-  return [
-    ...new Set([
-      ...variants,
-      ...command.aliases.map((alias) => prefix + alias),
-    ]),
-  ];
+  return [text, ...command.aliases.map((alias) => prefix + alias)];
 }
 
 export function matchCommandConsoleCommandInput(
@@ -64,7 +59,7 @@ export function matchCommandConsoleCommandInput(
   )[0];
 }
 
-/** 仅用于接受候选、示例或历史；不改写用户正在编辑/组合的文本。 */
+/** 仅用于接受候选或示例；不改写用户正在编辑/组合的文本。 */
 export function formatCommandConsoleCommandInput(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
