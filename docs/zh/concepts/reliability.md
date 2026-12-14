@@ -98,7 +98,7 @@ pending == 0 && processing == 0
 | 调度 Key | 同队列内语义 | 典型场景 |
 | --- | --- | --- |
 | 无 Key | 普通独立投递 | 常规异步任务 |
-| `serial_key` | 同 Key 同时最多 1 条消息在 `processing`，最终 ACK 后才投递下一条 | `ExternalTask` 按账号、任务类型与提供方标识（provider key）串行化 |
+| `serial_key` | 同 Key 同时最多 1 条消息在 `processing`，最终 ACK 后才投递下一条 | `ExternalTask` 按账号、任务类型与提供方标识（provider key）串行化（在支持 `serial_key` 前入队的 Compile 消息无同目标串行保护，升级前请先处理完） |
 | `group_key` | 同 Key 允许多条并发，但全部固定归属同一消费者实例，直至最后一条在途消息 ACK 后释放 | `SessionCommit` 按账号/用户聚合，复用流式记忆批处理器 |
 
 各后端能力边界：

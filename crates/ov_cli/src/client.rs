@@ -56,6 +56,14 @@ fn pattern_search_scope(uris: &[String]) -> Value {
     }
 }
 
+fn validate_pack_type(pack_type: Option<&str>) -> Result<()> {
+    match pack_type {
+        None | Some("data" | "account") => Ok(()),
+        Some("full") => Err(Error::Client("OVPack type full is not implemented".into())),
+        Some(value) => Err(Error::Client(format!("Invalid OVPack type: {value}"))),
+    }
+}
+
 fn add_resource_tag_fields(body: &mut Value, tags: &[String], tag_mode: &str) {
     if tags.is_empty() && tag_mode != "clear" {
         return;
@@ -2100,13 +2108,27 @@ impl HttpClient {
     pub async fn backup_ovpack(
         &self,
         to: Option<&str>,
-        include_vectors: bool,
+        include_vectors: Option<bool>,
+        backup_type: &str,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
+        validate_pack_type(Some(backup_type))?;
+        if backup_type == "account" && include_vectors == Some(true) {
+            return Err(Error::Client(
+                "--include-vectors is not valid for --type account".into(),
+            ));
+        }
+        let mut body = serde_json::json!({});
+        if backup_type != "data" {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(include_vectors) = include_vectors {
+            body["include_vectors"] = json!(include_vectors);
+        }
         self.request_pack(
             "/api/v1/pack/backup",
-            serde_json::json!({"include_vectors": include_vectors}),
+            body,
             to,
             "openviking-backup",
             max_part_size,
@@ -2218,16 +2240,28 @@ impl HttpClient {
     pub async fn restore_ovpack(
         &self,
         file_path: &str,
+        backup_type: Option<&str>,
         on_conflict: Option<&str>,
         vector_mode: Option<&str>,
         wait: bool,
         show_progress: bool,
     ) -> Result<serde_json::Value> {
-        let conflict_policy = on_conflict.unwrap_or("fail");
-        let mut body = serde_json::json!({
-            "on_conflict": conflict_policy,
-            "vector_mode": vector_mode.unwrap_or("auto"),
-        });
+        validate_pack_type(backup_type)?;
+        if backup_type == Some("account") && (on_conflict.is_some() || vector_mode.is_some()) {
+            return Err(Error::Client(
+                "--on-conflict and --vector-mode are not valid for --type account".into(),
+            ));
+        }
+        let mut body = serde_json::json!({});
+        if let Some(backup_type) = backup_type {
+            body["type"] = json!(backup_type);
+        }
+        if let Some(on_conflict) = on_conflict {
+            body["on_conflict"] = json!(on_conflict);
+        }
+        if let Some(vector_mode) = vector_mode {
+            body["vector_mode"] = json!(vector_mode);
+        }
         self.upload_pack_input(Path::new(file_path), wait, show_progress, &mut body)
             .await?;
         self.post_pack_operation(
@@ -3325,6 +3359,26 @@ mod tests {
         assert!(progress.is_finished());
         assert_eq!(progress.message(), "OVPack download failed");
 
+        for (domain, vectors) in [("account", Some(true)), ("full", None), ("unknown", None)] {
+            assert!(matches!(
+                client
+                    .backup_ovpack(Some("missing/output.ovpack"), vectors, domain, None, false)
+                    .await,
+                Err(crate::error::Error::Client(_))
+            ));
+        }
+        for (domain, conflict, vectors) in [
+            ("account", Some("fail"), None),
+            ("account", None, Some("auto")),
+            ("full", None, None),
+            ("unknown", None, None),
+        ] {
+            assert!(matches!(
+                client.restore_ovpack("missing.ovpack", Some(domain), conflict, vectors, true, false).await,
+                Err(crate::error::Error::Client(message)) if message.contains("type")
+            ));
+        }
+
         // Bundle filename resolution rejects traversal and absolute paths on both upload and download.
         for bad in ["../escape.ovpack", "/etc/passwd", "sub/part-0001.ovpack", r"sub\part.ovpack"] {
             assert!(
@@ -3364,7 +3418,13 @@ mod tests {
             .unwrap();
         let start = Instant::now();
         capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "account",
+                None,
+                false,
+            )
             .await
             .unwrap();
         let capped_elapsed = start.elapsed();
@@ -3377,14 +3437,26 @@ mod tests {
             .clone()
             .with_pack_download_mbps(0.0)
             .unwrap()
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                None,
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap();
         assert!(start.elapsed() < capped_elapsed);
         assert_eq!(std::fs::read(&single_path).unwrap(), body2);
 
         let error = capped_client
-            .backup_ovpack(Some(single_path.to_str().unwrap()), false, None, false)
+            .backup_ovpack(
+                Some(single_path.to_str().unwrap()),
+                Some(false),
+                "data",
+                None,
+                false,
+            )
             .await
             .unwrap_err();
         assert!(matches!(error, crate::error::Error::Timeout(_)));

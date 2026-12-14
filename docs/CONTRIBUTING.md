@@ -12,7 +12,7 @@
 |---|---|---|
 | `getting-started/` | 从 0 跑通第一个结果的最小路径（严格 ≤ 4 篇） | 单功能完整手册、团队权限管理、生产部署细节 |
 | `concepts/` | 架构、上下文模型、核心处理机制（严格 ≤ 8 篇） | 命令行操作步骤、完整字段表、Beta/外围组件说明书 |
-| `agents/` | Agent 生态：编程 Agent / 框架 / MCP 接入、插件开发、`gateway/` 网关、`vikingbot.md`（及未来 `superagent/`） | 核心服务端通用能力教程、全量 API 参数表 |
+| `agents/` | Agent 生态：编程 Agent / 框架 / MCP 接入、插件开发、`gateway/` 网关、`superagent/` 与 `vikingbot.md` | 核心服务端通用能力教程、全量 API 参数表 |
 | `guides/` | 核心能力使用指南（资源、检索、记忆会话、技能、编译、快照、OVPack、实时上下文、规则、Prompt） | Agent 宿主接入、全量配置字段枚举、全量 API 参数表 |
 | `operate/` | 生产部署、安全权限、存储后端、可观测性、版本升级迁移 | 云厂商控制台购买充值教程、一次性压测或验证记录 |
 | `reference/` | 查表手册：`api/`（HTTP 与 SDK 入口）、`cli/`（命令速查）、`config/`（配置字段） | 长篇背景介绍、跨语言完整初始化样板代码（归各自 `sdk/*/README`） |

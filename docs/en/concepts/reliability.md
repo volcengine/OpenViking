@@ -98,7 +98,7 @@ A single queue can mix three mutually exclusive scheduling modes per message (st
 | Scheduling Key | Behavior Within One Queue | Typical Use |
 | --- | --- | --- |
 | *(none)* | Ordinary independent delivery | General background tasks |
-| `serial_key` | At most one message per key in `processing` at a time; next message waits for final ACK | `ExternalTask` serialization per account, task type, and provider key |
+| `serial_key` | At most one message per key in `processing` at a time; next message waits for final ACK | `ExternalTask` serialization per account, task type, and provider key (compile messages enqueued before `serial_key` support lack same-target serialization; drain them before upgrading) |
 | `group_key` | Multiple messages per key may run concurrently, all pinned to one consumer instance until the last in-flight ACK | `SessionCommit` per account/user sharing the streaming-memory batcher |
 
 Backend boundaries:

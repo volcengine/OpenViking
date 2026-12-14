@@ -283,6 +283,7 @@ def _build_event_router(registry: MetricRegistry) -> EventCollectorRouter:
         ("resource.import", resource_collector),
         ("resource.stage", resource_collector),
         ("resource.wait", resource_collector),
+        ("resource.summary_degraded", resource_collector),
         ("retrieval.completed", retrieval_collector),
         ("encryption.operation", encryption_collector),
         ("encryption.bytes", encryption_collector),

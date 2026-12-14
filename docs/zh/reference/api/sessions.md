@@ -158,7 +158,7 @@ curl "http://localhost:1933/api/v1/sessions/a1b2c3d4?auto_create=false" -H "X-AP
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `session_id` | Path | string | 是 | — | 会话 ID |
-| `memory_extraction_config` | Body | object | 否 | 省略 | 支持 `events.tags`（严格 `key=value`，自动去空白、转小写并去重；`[]` 清空；省略保持不变） |
+| `memory_extraction_config` | Body | object | 否 | 省略 | 支持 `events.tags`（`key=value`，保留输入大小写，去空白并按精确键去重；`[]` 清空；省略保持不变） |
 | `auto_commit_policy` | Body | object \| `null` | 否 | 省略 | 传 object 仅合并传入字段并沿用创建边界（子字段不可为 `null`）；传 `null` 禁用自动提交；省略保持不变 |
 | `telemetry` | Body | bool \| object | 否 | `false` | 是否返回操作遥测摘要 |
 

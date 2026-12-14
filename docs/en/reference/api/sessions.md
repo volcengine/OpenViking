@@ -158,7 +158,7 @@ Partially updates mutable extraction defaults or `auto_commit_policy` (only `/co
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `session_id` | Path | string | Yes | — | Session ID |
-| `memory_extraction_config` | Body | object | No | Omitted | Supports `events.tags` (strict `key=value`, trimmed/lowercased/deduplicated; `[]` clears; omit to keep current) |
+| `memory_extraction_config` | Body | object | No | Omitted | Supports `events.tags` (`key=value` preserving case, trimmed and deduplicated by exact key; `[]` clears; omit to keep current) |
 | `auto_commit_policy` | Body | object \| `null` | No | Omitted | Object merges supplied fields with Create Session bounds (subfields cannot be `null`); `null` disables auto-commit; omit to keep current |
 | `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry summary |
 

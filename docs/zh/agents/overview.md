@@ -47,6 +47,7 @@ OpenViking 可以作为编程 Agent、Agent 框架和聊天客户端的统一上
 
 | 你在用… | 对应文档 | 核心特性 |
 |---|---|---|
+| **直接在飞书 / Slack 等群聊中协作的团队 Agent** | [OpenViking SuperAgent](superagent/overview.md) | OpenViking 自研团队 Agent：把本机 Claude Code/Codex 接入群聊并将全部记忆留在 OpenViking，免装插件 |
 | **任何可填模型 Base URL 的客户端** | [OpenViking 网关](gateway/overview.md) | 客户端免安装，由网关自动召回上下文、保存对话并压缩长会话 |
 | **Claude Desktop / ChatGPT / Manus 等 MCP 客户端** | [MCP 集成](mcp.md) | 通过 Streamable HTTP 直连 `/mcp`（API Key 或 OAuth 2.1），由模型主动调工具 |
 | **任意 Agent Plugins 1.0 客户端** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | 可移植 `plugin.json` + stdio MCP 代理 + skills（不含生命周期 Hook） |

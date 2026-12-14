@@ -73,6 +73,9 @@ pub struct GrepMatch {
     /// File path where the match was found
     pub file: String,
 
+    /// Complete file content size in bytes (after decryption).
+    pub size: u64,
+
     /// Line number (1-based)
     pub line: u64,
 
@@ -102,6 +105,7 @@ impl GrepMatch {
     /// Build a grep match and slice optional context from already-read lines.
     pub fn from_lines(
         file: String,
+        size: u64,
         lines: &[&str],
         line_index: usize,
         before_context: usize,
@@ -128,6 +132,7 @@ impl GrepMatch {
 
         Self {
             file,
+            size,
             line: (line_index + 1) as u64,
             content: lines[line_index].to_string(),
             before_context: before,
@@ -218,9 +223,10 @@ impl GrepResult {
     }
 
     /// Add a match to the result
-    pub fn add_match(&mut self, file: String, line: u64, content: String) {
+    pub fn add_match(&mut self, file: String, size: u64, line: u64, content: String) {
         self.matches.push(GrepMatch {
             file,
+            size,
             line,
             content,
             before_context: None,

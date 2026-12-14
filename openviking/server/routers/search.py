@@ -598,7 +598,7 @@ async def grep(
     request: GrepRequest,
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Content search with pattern."""
+    """Search content; matches include complete file size in bytes, or null if unknown."""
     service = get_service()
     resolved_scopes = _resolve_uri_list(request.uri, _ctx)
     resolved_exclude_uri = None

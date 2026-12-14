@@ -991,6 +991,16 @@ fn render_grep_match_card(
         }
     }
 
+    let size = object
+        .and_then(|object| object.get("size"))
+        .and_then(Value::as_u64)
+        .map(|size| format!("{size} bytes"))
+        .unwrap_or_else(|| "unknown".to_string());
+    lines.push(format!(
+        "{SEARCH_INDENT}{}",
+        theme::muted(format!("size: {size}"))
+    ));
+
     let has_context = object.is_some_and(|object| {
         object.contains_key("before_context") || object.contains_key("after_context")
     });
@@ -1467,11 +1477,13 @@ mod tests {
             "matches": [
                 {
                     "line": 1,
+                    "size": 16384,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "On 2026-05-26, user Haozhe provided a temporary codename and recorded a travel activity of canoeing in Ghent. The assistant noted these details and inquired whether this activity was part of Haozhe's 2025 European trip after Sweden."
                 },
                 {
                     "line": 14,
+                    "size": null,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "\"event_name\": \"gent_canoeing\","
                 }
@@ -1486,6 +1498,8 @@ mod tests {
 
         assert!(rendered.contains("2 matches · 1 file scanned"));
         assert!(rendered.contains("1. line 1"));
+        assert!(rendered.contains("size: 16384 bytes"));
+        assert!(rendered.contains("size: unknown"));
         assert!(
             rendered.contains("viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md")
         );
@@ -1506,6 +1520,7 @@ mod tests {
                 "line": 1,
                 "uri": "viking://resources/a.md",
                 "content": "needle",
+                "size": 0,
                 "tags": ["env=prod", "team=search"]
             }],
             "count": 1,
@@ -1519,6 +1534,7 @@ mod tests {
         );
 
         assert!(rendered.contains("tags: env=prod, team=search"));
+        assert!(rendered.contains("size: 0 bytes"));
     }
 
     #[test]

@@ -50,9 +50,9 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agents', en: 'Agents', zh: 'Agent 生态',
-    enNote: 'Connect coding agents, frameworks, MCP clients, Gateway, and VikingBot.',
-    zhNote: '接入编程 Agent、框架、MCP 客户端、OpenViking 网关与 VikingBot。',
-    entry: 'agents/overview', aliases: ['agent-integrations', 'gateway'],
+    enNote: 'Connect coding agents, frameworks, MCP clients, Gateway, VikingBot, and SuperAgent.',
+    zhNote: '接入编程 Agent、框架、MCP 客户端、OpenViking 网关、VikingBot 与 SuperAgent。',
+    entry: 'agents/overview', aliases: ['agent-integrations', 'gateway', 'superagent'],
     groups: [
       g('Agent integrations', 'Agent 接入', [
         p('agents/overview'),
@@ -67,6 +67,23 @@ export const sections: DocSection[] = [
         p('agents/gateway/connect-clients'),
         p('agents/gateway/studio-management'),
         p('agents/gateway/operations')
+      ]),
+      g('SuperAgent', 'SuperAgent', [
+        p('agents/superagent/overview'),
+        p('agents/superagent/install'),
+        p('agents/superagent/channels'),
+        p('agents/superagent/groups-and-boundaries'),
+        p('agents/superagent/memory'),
+        p('agents/superagent/timers-meetings-email'),
+        p('agents/superagent/operations')
+      ]),
+      g('SuperAgent design', 'SuperAgent 设计与实现', [
+        p('agents/superagent/deepseek-comparison'),
+        p('agents/superagent/memory-continuity'),
+        p('agents/superagent/freshness-and-decisions'),
+        p('agents/superagent/router-and-workers'),
+        p('agents/superagent/message-gating'),
+        p('agents/superagent/prompts-and-cache')
       ]),
       g('VikingBot', 'VikingBot', [
         p('agents/vikingbot')

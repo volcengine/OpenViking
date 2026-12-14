@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import tempfile
+import threading
 import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,8 +21,10 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.service.pack_service import PackService
+from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.acl import AclManager, AclMode
 from openviking.storage.index_consistency import IndexConsistencyReport, IndexExpectation
+from openviking.storage.ovpack import operations
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
     export_ovpack,
@@ -35,7 +38,6 @@ from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
     PermissionDeniedError,
-    UnimplementedError,
 )
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.account_store_fakes import InMemoryAGFS
@@ -826,7 +828,7 @@ async def test_backup_restore_contract(
     fake_fs.rm = AsyncMock()
     assert (
         await PackService(fake_fs).restore_ovpack(
-            str(temp_ovpack_path), ctx=admin_ctx, on_conflict="overwrite"
+            str(temp_ovpack_path), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
         )
         == "viking://"
     )
@@ -872,7 +874,7 @@ async def test_backup_restore_contract(
     bundle_restore_fs.rm = AsyncMock()
     assert (
         await PackService(bundle_restore_fs).restore_ovpack_bundle(
-            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite"
+            str(bundle_dir), ctx=admin_ctx, on_conflict="overwrite", backup_type="data"
         )
         == "viking://"
     )
@@ -914,10 +916,172 @@ async def test_backup_restore_contract(
                 parts_jsonl += zf.read("openviking-backup/_ovpack/account.jsonl")
             assert (acct_bundle / part["filename"]).stat().st_size <= max_part
         assert parts_jsonl == single_jsonl
-        with pytest.raises(UnimplementedError):
-            await acct_pack.restore_ovpack(str(acct_file), ctx=admin_ctx)
-        with pytest.raises(UnimplementedError):
-            await acct_pack.restore_ovpack_bundle(str(acct_bundle), ctx=admin_ctx)
+        for bundle, path in ((False, acct_file), (True, acct_bundle)):
+            for api in (acct_pack, operations):
+                method = getattr(api, "restore_ovpack_bundle" if bundle else "restore_ovpack")
+                args = (str(path),) if api is acct_pack else (None, str(path))
+                with pytest.raises(InvalidArgumentError, match="type account: on_conflict$"):
+                    await method(*args, ctx=admin_ctx, on_conflict="fail")
+                with pytest.raises(InvalidArgumentError, match="type account: vector_mode$"):
+                    await method(*args, ctx=admin_ctx, vector_mode="auto")
+                with pytest.raises(
+                    InvalidArgumentError, match="type account: on_conflict, vector_mode$"
+                ):
+                    await method(*args, ctx=admin_ctx, vector_mode="auto", on_conflict="skip")
+        assert await acct_pack.restore_ovpack(str(acct_file), ctx=admin_ctx) == "viking://"
+        assert await acct_pack.restore_ovpack_bundle(str(acct_bundle), ctx=admin_ctx) == "viking://"
+        # Keep HTTP/queued contracts alongside the account/data round trips.
+        import httpx
+
+        from openviking.server.app import create_app
+        from openviking.server.auth.plugins import TrustedAuthPlugin
+        from openviking.server.config import ServerConfig
+        from openviking.server.routers import pack as router
+        from openviking.service.pack_tasks import PackTasks
+        from openviking.service.task_store import PersistentTaskStore
+        from openviking.service.task_tracker import TaskTracker
+        from openviking.service.task_work_index import bind_task_context, prepare_task_payload
+        from tests.test_task_tracker import _FakeAgfs
+
+        app = create_app()
+        app.state.api_key_manager = mgr
+        app.state.config = ServerConfig(auth_mode="trusted", root_api_key="root-secret")
+        app.state.auth_plugin = TrustedAuthPlugin()
+        app.state.auth_plugin._api_key_manager = mgr
+        app.dependency_overrides[router.get_request_context] = lambda: admin_ctx
+        submit, cleanup = AsyncMock(return_value={"task_id": "restore"}), AsyncMock()
+        service = SimpleNamespace(pack=acct_pack, pack_tasks=SimpleNamespace(submit=submit))
+        store = SimpleNamespace(resolve_for_consume=AsyncMock())
+        monkeypatch.setattr(router.TempUploadStore, "build", lambda config: store)
+        monkeypatch.setattr(router, "get_service", lambda: service)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as client:
+            for wait in (True, False):
+                for value in ("omitted", False, None, True):
+                    body = {"type": "account", "wait": wait}
+                    if value != "omitted":
+                        body["include_vectors"] = value
+                    response = await client.post("/api/v1/pack/backup", json=body)
+                    assert response.status_code == (400 if value is True else 200), response.text
+                for name in ("on_conflict", "vector_mode"):
+                    body = {"type": "account", "temp_file_id": "upload", "wait": wait}
+                    body[name] = None
+                    assert (await client.post("/api/v1/pack/restore", json=body)).status_code == 400
+            store.resolve_for_consume.assert_not_awaited()
+            owner = {"account_id": "acct", "user_id": "admin"}
+            for bundle in (False, True):
+                sources = (
+                    ("account", acct_bundle if bundle else acct_file, bman),
+                    ("data", bundle_dir if bundle else temp_ovpack_path, bundle_manifest),
+                )
+                for source_type, path, manifest in sources:
+                    before = await mgr.export_account_state("acct")
+                    store.resolve_for_consume.side_effect = (
+                        lambda upload, ctx, path=path, bundle=bundle: SimpleNamespace(
+                            local_path=str(path / upload) if bundle else str(path), cleanup=cleanup
+                        )
+                    )
+                    inputs = {"temp_file_id": "upload"}
+                    if bundle:
+                        inputs = {
+                            "manifest_temp_file_id": "manifest.json",
+                            "part_temp_file_ids": [p["filename"] for p in manifest["parts"]],
+                        }
+                    requested = "data" if source_type == "account" else "account"
+                    for wait in (True, False):
+                        body = dict(type=requested, wait=wait, **inputs)
+                        response = await client.post("/api/v1/pack/restore", json=body)
+                        assert response.status_code == (400 if wait else 200)
+                        if wait:
+                            result = response.json()["error"]
+                        else:
+                            tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+                            await tracker.create("pack_restore", task_id="restore", **owner)
+                            await tracker.start("restore", **owner)
+                            monkeypatch.setattr(
+                                "openviking.service.pack_tasks.get_task_tracker",
+                                lambda tracker=tracker: tracker,
+                            )
+                            handler = PackTasks(acct_pack)
+                            handler.upload_store = store
+                            args = submit.await_args.args[1]
+                            assert args["backup_type"] == requested
+                            payload = {
+                                "operation": "restore",
+                                "args": args,
+                                "role": "admin",
+                                "group_ids": [],
+                                "actor_peer_id": None,
+                                "from_oauth": False,
+                            }
+                            with bind_task_context("restore", task_type="pack_restore", **owner):
+                                payload, _ = prepare_task_payload(payload)
+                            await handler.on_dequeue(payload)
+                            task = await tracker.get("restore", **owner)
+                            assert task.status == "failed"
+                            assert task.stage not in {"writing", "files_written"}
+                            result = task.result
+                            assert "target_may_be_partial" not in result
+                        assert result["code"] == "INVALID_ARGUMENT"
+                        assert result["details"] == {
+                            "requested_type": requested,
+                            "manifest_type": source_type,
+                        }
+                        assert await mgr.export_account_state("acct") == before
+            assert cleanup.await_count == store.resolve_for_consume.await_count == 8
+            store.resolve_for_consume.side_effect = None
+            store.resolve_for_consume.return_value = SimpleNamespace(
+                local_path=str(acct_file), cleanup=cleanup
+            )
+            for name in ("type", "on_conflict", "vector_mode", "omitted"):
+                body = {"temp_file_id": "upload"}
+                if name != "omitted":
+                    body[name] = "account" if name == "type" else None
+                response = await client.post("/api/v1/pack/restore", json=body)
+                assert response.status_code == (
+                    400 if name in {"on_conflict", "vector_mode"} else 200
+                )
+            app.dependency_overrides.clear()
+            before = await mgr.export_account_state("acct")
+            headers = {
+                "X-API-Key": "root-secret",
+                "X-OpenViking-Account": "acct",
+                "X-OpenViking-User": "reader",
+                "X-OpenViking-Role": "admin",
+            }
+            body = {"temp_file_id": "upload", "type": "account"}
+            response = await client.post("/api/v1/pack/restore", json=body, headers=headers)
+            assert response.status_code == 200, response.text
+            assert await mgr.export_account_state("acct") == before
+        entered, release = threading.Event(), threading.Event()
+
+        def hold(sources, read=operations.read_archive_account, **kwargs):
+            entered.set()
+            assert release.wait(5)
+            return read(sources, **kwargs)
+
+        paths = [acct_bundle / part["filename"] for part in bman["parts"]]
+        uploads = [
+            SimpleNamespace(local_path=str(path), cleanup=AsyncMock(side_effect=path.unlink))
+            for path in paths
+        ]
+        store = SimpleNamespace(resolve_for_consume=AsyncMock(side_effect=uploads))
+        resolver = build_store_part_resolver(store, [path.name for path in paths], admin_ctx)
+
+        monkeypatch.setattr(operations, "read_archive_account", hold)
+        restore = acct_pack.restore_ovpack_bundle
+        task = asyncio.create_task(restore(str(acct_bundle), ctx=admin_ctx, resolve_part=resolver))
+        try:
+            assert await asyncio.to_thread(entered.wait, 5)
+            task.cancel()
+            await asyncio.sleep(0.01)
+            assert not task.done()
+        finally:
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert not list(acct_bundle.glob("*.ovpack"))
     finally:
         await mgr.close()
 

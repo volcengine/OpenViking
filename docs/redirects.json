@@ -156,5 +156,18 @@
   "api/24-vikingbot": "reference/api/agents-and-bot",
   "api/25-gateway": "reference/api/gateway",
   "api/26-mcp-live-context": "reference/api/live-context-and-mcp",
-  "api/26-rules": "reference/api/rules"
+  "api/26-rules": "reference/api/rules",
+  "superagent/01-overview": "agents/superagent/overview",
+  "superagent/02-install": "agents/superagent/install",
+  "superagent/03-channels": "agents/superagent/channels",
+  "superagent/04-groups-and-boundaries": "agents/superagent/groups-and-boundaries",
+  "superagent/05-memory": "agents/superagent/memory",
+  "superagent/06-timers-meetings-email": "agents/superagent/timers-meetings-email",
+  "superagent/07-operations": "agents/superagent/operations",
+  "superagent/08-deepseek-comparison": "agents/superagent/deepseek-comparison",
+  "superagent/09-memory-continuity": "agents/superagent/memory-continuity",
+  "superagent/10-freshness-and-decisions": "agents/superagent/freshness-and-decisions",
+  "superagent/11-router-and-workers": "agents/superagent/router-and-workers",
+  "superagent/12-message-gating": "agents/superagent/message-gating",
+  "superagent/13-prompts-and-cache": "agents/superagent/prompts-and-cache"
 }

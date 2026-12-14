@@ -68,15 +68,21 @@ bash "${SCRIPTS}/generate-claude-marketplace-json.sh" "${BASE}/${CLAUDE_ZIP}" \
 
 # What the install site's version check answers with. No checksum: the two
 # hosts deploy one after the other and keep no earlier build, so a pinned
-# bundle would fail to verify while they differ.
+# bundle would fail to verify while they differ. Each harness also carries its
+# own plugin_version from its manifest so clients compare actual SemVer rather
+# than the docs deployment stamp.
+PLUGIN_VERSIONS_JSON="$(bash "${SCRIPTS}/read-plugin-versions.sh" "${ROOT}")"
 jq -n \
   --arg version "${VERSION}" \
   --arg git_url "${BASE}/plugins/memory-plugins.git" \
   --arg bundle_url "${BASE}/releases/latest/memory-plugin-marketplace.zip" \
+  --argjson plugin_versions "${PLUGIN_VERSIONS_JSON}" \
   '{schema: 1, harnesses: (
-      {codex: {version: $version, git_url: $git_url}}
+      {codex: {version: $version, plugin_version: $plugin_versions.codex, git_url: $git_url}}
       + (["claude", "cursor", "trae", "trae-cli", "trae-cn", "zcode", "kimicode", "codebuddy",
-          "qoder", "antigravity", "copilot", "opencode", "pi", "dsh"] | map({key: ., value: {version: $version, bundle_url: $bundle_url}}) | from_entries)
+          "qoder", "antigravity", "copilot", "opencode", "pi", "dsh"]
+        | map({key: ., value: {version: $version, plugin_version: $plugin_versions[.], bundle_url: $bundle_url}})
+        | from_entries)
     )}' > "${OUT}/releases/latest/channels.json"
 
 echo "Built plugin downloads ${VERSION} for ${BASE}"

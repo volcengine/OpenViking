@@ -388,14 +388,14 @@ async def test_api_create_overwrites_the_same_file_and_updates_persisted_tags(cl
         (
             {"mode": "create", "tags": ["Team=Search"]},
             "first version",
-            {"team=search"},
+            {"Team=Search"},
         ),
         (
             {"mode": "create", "tags": ["env=prod"], "tag_mode": "append"},
             "replacement",
-            {"env=prod", "team=search"},
+            {"env=prod", "Team=Search"},
         ),
-        ({"mode": "replace"}, "plain replace", {"env=prod", "team=search"}),
+        ({"mode": "replace"}, "plain replace", {"env=prod", "Team=Search"}),
         ({"mode": "append", "tag_mode": "clear"}, "\naddition", set()),
     ):
         written = await client.post(

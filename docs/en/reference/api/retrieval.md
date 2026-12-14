@@ -37,7 +37,7 @@ Runs a single global vector search without session intent analysis or reranking.
 | `image_url` | Body | `string \| string[]` | No | `null` | Image URI(s) (`data:image/...;base64,...`, `http(s)://`, `viking://`); requires multimodal embedding |
 | `target_uri` | Body | `string \| string[]` | No | `""` | Scope search to one or more URI prefixes |
 | `context_type` | Body | `string \| string[]` | No | `null` | Filter by `memory`, `resource`, and/or `skill` |
-| `tags` | Body | `string[]` | No | `null` | Strict `k=v` retrieval tags combined with AND |
+| `tags` | Body | `string[]` | No | `null` | `key=value` retrieval tags (case preserved) combined with AND |
 | `limit` | Body | `integer` | No | `10` | Max hits returned (`>= 1`) |
 | `node_limit` | Body | `integer` | No | `null` | Optional alias overriding `limit` (`>= 1`) |
 | `score_threshold` | Body | `number` | No | `null` | Minimum relevance score threshold |
@@ -285,6 +285,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
       {
         "uri": "viking://resources/docs/auth.md",
         "line": 15,
+        "size": 16384,
         "content": "User authentication is handled by...",
         "before_context": [{"line": 14, "content": "## Authentication"}],
         "after_context": [{"line": 16, "content": "Configure an API key before sending requests."}],
@@ -296,7 +297,7 @@ curl -X POST http://localhost:1933/api/v1/search/grep \
 }
 ```
 
-**Response fields**: `matches[]` (`uri`, `line`, `content`, optional `before_context`/`after_context`, optional `tags`), `count`, optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
+**Response fields**: `matches[]` (`uri`, `line`, `size` — full file content size in bytes, decrypted size for encrypted files, `null` when unavailable, `content`, optional `before_context`/`after_context`, optional `tags`), `count`, optional `limit_reached` (native filesystem grep applies `node_limit` before ACL filtering and sets `true` if truncated), optional `candidate_limit_reached` (`true` when BM25 candidates hit their cap), and optional `notice`. Any result using index-based candidate retrieval includes `result.notice` (omitted on filesystem or `strict=true` scans):
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 Common errors: `400 INVALID_ARGUMENT` (invalid regex, >10 URIs, invalid URI/tags), `404 NOT_FOUND`.

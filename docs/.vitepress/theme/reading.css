@@ -107,3 +107,6 @@
 .vp-doc .task-list-item { position: relative; padding-left: 26px; }
 .vp-doc .task-list-item-checkbox { position: absolute; left: 0; top: .48em; width: 15px; height: 15px; margin: 0; accent-color: var(--vp-c-brand-1); }
 .vp-doc .task-list-item > p { margin-block: 0; }
+.vp-doc img[data-ov-zoomable='true'] { cursor: zoom-in; border-radius: 10px; transition: box-shadow 0.2s ease, transform 0.2s ease; }
+.vp-doc img[data-ov-zoomable='true']:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1); }
+.dark .vp-doc img[data-ov-zoomable='true']:hover { box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); }

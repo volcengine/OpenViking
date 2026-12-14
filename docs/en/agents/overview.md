@@ -47,6 +47,7 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 
 | If you use… | Integration | Highlights |
 |---|---|---|
+| **An agent that works directly in Feishu/Lark, Slack, and group chats** | [OpenViking SuperAgent](superagent/overview.md) | OpenViking's own team agent: connects your local Claude Code/Codex into chat and keeps memory in OpenViking with no plugin wiring |
 | **Any client that accepts a model Base URL** | [OpenViking Gateway](gateway/overview.md) | Nothing to install in the client; gateway recalls context, saves turns, and compacts long chats |
 | **Claude Desktop / ChatGPT / Manus / MCP clients** | [MCP Integration](mcp.md) | Direct Streamable HTTP connection to `/mcp` (API key or OAuth 2.1); model calls tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | Portable `plugin.json` + stdio MCP proxy + skills (no lifecycle hooks) |

@@ -816,7 +816,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
 
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
+                        if delivery is not None:
+                            from openviking.utils.model_aimd import offline_model_scope
+
+                            model_scope = offline_model_scope()
+                        else:
+                            model_scope = nullcontext()
                         with (
+                            model_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),

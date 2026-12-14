@@ -86,6 +86,10 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.model_aimd import (
+    ModelRateLimited,
+    offline_model_scope,
+)
 from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
@@ -494,7 +498,11 @@ class SemanticProcessor(DequeueHandlerBase):
         )
         return work_type(self, msg, lock)
 
-    async def on_dequeue(
+    async def on_dequeue(self, data, lock=None) -> ProcessResult:
+        with offline_model_scope():
+            return await self._on_dequeue(data, lock)
+
+    async def _on_dequeue(
         self,
         data: Optional[Dict[str, Any]],
         lock: Optional[Dict[str, Any]] = None,
@@ -928,6 +936,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 breaker is not None
                 and kind is not None
                 and kind is not ModelErrorKind.INPUT_TOO_LARGE
+                and not isinstance(e, ModelRateLimited)
             ):
                 breaker.record_failure(e)
             if msg is not None:
