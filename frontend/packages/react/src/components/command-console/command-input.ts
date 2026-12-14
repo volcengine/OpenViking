@@ -59,16 +59,24 @@ export function matchCommandConsoleCommandInput(
   )[0];
 }
 
+// When either spelling starts a longer command, replacing the prefix may
+// turn an argument into part of that command.
+export function matchedInputPrefix(match: CommandConsoleCommandInputMatch) {
+  const text = getCommandConsoleCommandInputText(match.command);
+  const preserve = match.command.preserveInputPrefix;
+  if (match.rest.trim() && (preserve?.(match.prefix) || preserve?.(text)))
+    return match.prefix;
+  return text;
+}
+
 /** 仅用于接受候选或示例；不改写用户正在编辑/组合的文本。 */
 export function formatCommandConsoleCommandInput(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
 ): string {
   const match = matchCommandConsoleCommandInput(value, commands);
-  if (match?.rest.trim() && match.command.preserveInputPrefix?.(match.prefix))
-    return value;
   return match
-    ? `${match.leadingWhitespace}${getCommandConsoleCommandInputText(match.command)}${match.rest}`
+    ? `${match.leadingWhitespace}${matchedInputPrefix(match)}${match.rest}`
     : value;
 }
 

@@ -100,17 +100,20 @@ for (const fallback of ['native', 'host', 'primary']) {
       }
       await type(host.input, '/delete');
       await key(host.input, 'Tab');
-      assert.equal(
-        host.input.value,
-        fallback === 'native' ? 'ov rm ' : 'ov save ',
-      );
+      const target = fallback === 'native' ? 'ov rm ' : 'ov save ';
+      assert.equal(host.input.value, target);
       await type(host.input, '/delete');
       const space = await key(host.input, ' ');
       const prefix = host.input.value + (space.defaultPrevented ? '' : ' ');
       assert.match(prefix, /^(?:ov |\/)delete $/i);
-      await host.execute(prefix + '-r viking://resources/demo');
+      const original = prefix + '-r viking://resources/demo';
+      await host.execute(original);
+      const bubble = host.records
+        .at(-1)
+        .querySelector('.ov-command-console__bubble-text');
+      assert.equal(bubble.textContent, original);
       await key(host.input, 'ArrowUp');
-      assert.equal(host.input.value, prefix + '-r viking://resources/demo');
+      assert.equal(host.input.value, original);
       await key(host.input, 'Enter', { ctrlKey: true });
       assert.equal(host.records.at(-1).dataset.status, 'error');
       assert.deepEqual(calls, []);
