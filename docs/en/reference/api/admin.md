@@ -9,6 +9,18 @@ Manage multi-tenant accounts, users, groups, frozen file rules, runtime configur
 - **Authentication**: Available in both `api_key` and `trusted` modes. In `api_key` mode, the caller's role is derived from the presented API key. In `trusted` mode, presenting `server.root_api_key` to `/api/v1/admin/*` authorizes as `ROOT`; omit identity headers or ensure they match the URL target.
 - **Conventions**: Unless noted otherwise, endpoints return the standard JSON envelope in [HTTP API & SDK Conventions](overview.md). For CLI commands, see the [CLI Reference](../cli/ov.md).
 
+## Endpoint Overview
+
+| Domain | Path Prefix | Endpoints |
+|---|---|---|
+| [Accounts](#accounts) | `/api/v1/admin/accounts` | [`POST` Create](#create-account) · [`GET` List](#list-accounts) · [`GET` Get](#get-account) · [`DELETE` Delete](#delete-account) |
+| [Users](#users) | `/api/v1/admin/accounts/{account_id}/users`, `/api/v1/user-settings/add-locations` | [`POST` Register](#register-user) · [`GET` List](#list-users) · [`GET` Get](#get-user) · [`DELETE` Remove](#remove-user) · [`PUT` Set Role](#set-user-role) · [`POST` Rotate Key](#rotate-user-api-key) · [`GET` Get Settings](#get-user-settings) · [`PATCH` Patch Settings](#patch-user-settings) · [`GET` Add Locations (Deprecated)](#get-own-add-locations-deprecated) · [`PATCH` Add Locations (Deprecated)](#patch-own-add-locations-deprecated) · [`DELETE` Add Locations (Deprecated)](#delete-own-add-locations-override-deprecated) |
+| [Groups](#groups) | `/api/v1/admin/accounts/{account_id}/groups` | [`POST` Create](#create-group) · [`GET` List](#list-groups) · [`DELETE` Delete](#delete-group) · [`GET` List Members](#list-group-members) · [`PUT` Add Members](#add-group-members) · [`DELETE` Remove Members](#remove-group-members) |
+| [Frozen Files](#frozen-files) | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | [`GET` Status](#get-frozen-file-status) · [`PUT` Freeze / Unfreeze](#freeze-or-unfreeze-file) |
+| [Runtime Configuration](#runtime-configuration) | `/api/v1/admin/configuration`, `/api/v1/admin/accounts/{account_id}/configuration` | [`GET` Cluster Config](#get-cluster-configuration) · [`PATCH` Cluster Config](#patch-cluster-configuration) · [`GET` Account Config](#get-account-configuration) · [`PATCH` Account Config](#patch-account-configuration) · [`POST` Test Model](#test-draft-model-connection) · [`GET` Agent Evolution (Deprecated)](#get-agent-evolution-status-deprecated) · [`PUT` Agent Evolution (Deprecated)](#set-agent-evolution-status-deprecated) · [`GET` Legacy Account Settings (Deprecated)](#get-legacy-account-settings-deprecated) · [`PATCH` Legacy Account Settings (Deprecated)](#patch-legacy-account-settings-deprecated) |
+| [Memory Templates](#memory-templates) | `/api/v1/admin/accounts/{account_id}/memory-templates` | [`GET` List](#list-memory-templates) · [`GET` Get](#get-memory-template) · [`PUT` Update](#update-memory-template) · [`DELETE` Reset](#reset-memory-template) |
+| [System Administration & Metric Inventory](#system-administration-metric-inventory) | `/api/v1/admin/restart`, `/api/v1/admin/metric-inventory`, `/api/v1/admin/migrate` | [`POST` Restart Server](#restart-server) · [`GET` Metric Inventory](#export-metric-inventory) · [`POST` Migrate (Reserved)](#reserved-migration-endpoint) |
+
 ## Roles & Permissions
 
 | Role | Scope |

@@ -3,13 +3,13 @@
 // Top navigation, sidebars, breadcrumbs, the homepage and llms.txt share this structure.
 export type Locale = 'en' | 'zh'
 export type DocPage = { path: string; en?: string; zh?: string }
-export type DocGroup = { en: string; zh: string; pages: DocPage[] }
+export type DocGroup = { en: string; zh: string; pages: DocPage[]; collapsed?: boolean }
 export type DocSection = {
   id: string; en: string; zh: string; enNote: string; zhNote: string
   entry: string; aliases: string[]; groups: DocGroup[]
 }
 const p = (path: string): DocPage => ({ path })
-const g = (en: string, zh: string, pages: DocPage[]): DocGroup => ({ en, zh, pages })
+const g = (en: string, zh: string, pages: DocPage[], collapsed?: boolean): DocGroup => ({ en, zh, pages, ...(collapsed ? { collapsed } : {}) })
 
 export const sections: DocSection[] = [
   {
@@ -50,17 +50,36 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agents', en: 'Agents', zh: 'Agent 生态',
-    enNote: 'Connect coding agents, frameworks, MCP clients, Gateway, VikingBot, and SuperAgent.',
-    zhNote: '接入编程 Agent、框架、MCP 客户端、OpenViking 网关、VikingBot 与 SuperAgent。',
-    entry: 'agents/overview', aliases: ['agent-integrations', 'gateway', 'superagent'],
+    enNote: 'Connect coding tools, agent frameworks, MCP clients, OpenViking Gateway, and VikingBot.',
+    zhNote: '接入编程工具、Agent 框架、MCP 客户端、OpenViking 网关与 VikingBot。',
+    entry: 'agents/overview', aliases: ['agent-integrations', 'gateway'],
     groups: [
       g('Agent integrations', 'Agent 接入', [
         p('agents/overview'),
-        p('agents/coding-agents'),
-        p('agents/frameworks'),
         p('agents/mcp'),
         p('agents/log-ingestion'),
         p('agents/plugin-development')
+      ]),
+      g('Coding tools', '编程工具', [
+        p('agents/claude-code'),
+        p('agents/codex'),
+        p('agents/cursor'),
+        p('agents/trae'),
+        p('agents/codebuddy'),
+        p('agents/qoder'),
+        p('agents/copilot'),
+        p('agents/zcode'),
+        p('agents/kimicode'),
+        p('agents/antigravity'),
+        p('agents/opencode'),
+        p('agents/dsh')
+      ]),
+      g('Agents and frameworks', 'Agent 与框架', [
+        p('agents/openclaw'),
+        p('agents/hermes'),
+        p('agents/pi'),
+        p('agents/langchain-langgraph'),
+        p('agents/community-plugins')
       ]),
       g('OpenViking Gateway', 'OpenViking 网关', [
         p('agents/gateway/overview'),
@@ -68,26 +87,34 @@ export const sections: DocSection[] = [
         p('agents/gateway/studio-management'),
         p('agents/gateway/operations')
       ]),
-      g('SuperAgent', 'SuperAgent', [
-        p('agents/superagent/overview'),
-        p('agents/superagent/install'),
-        p('agents/superagent/channels'),
-        p('agents/superagent/groups-and-boundaries'),
-        p('agents/superagent/memory'),
-        p('agents/superagent/timers-meetings-email'),
-        p('agents/superagent/operations')
-      ]),
-      g('SuperAgent design', 'SuperAgent 设计与实现', [
-        p('agents/superagent/deepseek-comparison'),
-        p('agents/superagent/memory-continuity'),
-        p('agents/superagent/freshness-and-decisions'),
-        p('agents/superagent/router-and-workers'),
-        p('agents/superagent/message-gating'),
-        p('agents/superagent/prompts-and-cache')
-      ]),
       g('VikingBot', 'VikingBot', [
         p('agents/vikingbot')
       ])
+    ]
+  },
+  {
+    id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.',
+    zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    entry: 'superagent/overview', aliases: [],
+    groups: [
+      g('SuperAgent', 'SuperAgent', [
+        p('superagent/overview'),
+        p('superagent/install'),
+        p('superagent/channels'),
+        p('superagent/groups-and-boundaries'),
+        p('superagent/memory'),
+        p('superagent/timers-meetings-email'),
+        p('superagent/operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/deepseek-comparison'),
+        p('superagent/memory-continuity'),
+        p('superagent/freshness-and-decisions'),
+        p('superagent/router-and-workers'),
+        p('superagent/message-gating'),
+        p('superagent/prompts-and-cache')
+      ], true)
     ]
   },
   {

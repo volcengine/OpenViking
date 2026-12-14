@@ -68,7 +68,7 @@ claude mcp add --transport http openviking \
 }
 ```
 
-> 如需免手动调工具的自动召回与自动捕获，请优先使用 [Claude Code 插件](coding-agents.md#claude-code)。Codex 用户请使用 [Codex 插件](coding-agents.md#codex)以保证 stdio 代理与 Hook 共用凭据。
+> 如需免手动调工具的自动召回与自动捕获，请优先使用 [Claude Code 插件](claude-code.md)。Codex 用户请使用 [Codex 插件](codex.md)以保证 stdio 代理与 Hook 共用凭据。
 
 ### OpenCode
 

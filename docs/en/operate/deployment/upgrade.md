@@ -79,7 +79,7 @@ New optional Gateway features also include a standalone Helm chart (`deploy/helm
 #### LangChain and LangGraph imports (breaking)
 
 - `openviking.integrations.langchain` has been removed from the server package with no compatibility stub.
-- **Action:** Install `langchain-openviking` (or `pip install "langchain-openviking[langgraph]"`) and rewrite imports from `openviking.integrations.langchain` to `langchain_openviking`. In LangGraph Store, non-semantic `search()` and `list_namespaces()` now propagate backend permission/availability errors (explicitly missing roots still return empty). See [Agent Frameworks](../../agents/frameworks.md).
+- **Action:** Install `langchain-openviking` (or `pip install "langchain-openviking[langgraph]"`) and rewrite imports from `openviking.integrations.langchain` to `langchain_openviking`. In LangGraph Store, non-semantic `search()` and `list_namespaces()` now propagate backend permission/availability errors (explicitly missing roots still return empty). See [Agent Frameworks](../../agents/overview.md).
 
 #### Coding-agent plugins merged & peer derivation (breaking)
 

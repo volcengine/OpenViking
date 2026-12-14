@@ -61,7 +61,7 @@ MCP SDK 允许 `http://127.0.0.1` 与 `http://localhost` 免 HTTPS 联调，适�
   claude mcp add --transport http openviking https://my.ov/mcp \
     --header "Authorization: Bearer <api-key>"
   ```
-- **ChatGPT（Plus / Enterprise / Codex）：** 在开发者模式中创建自定义 App 并填入 `https://my.ov/mcp`，参见 [OpenAI 官方接入说明](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。Codex 插件配置见[编码 Agent 集成](../../agents/coding-agents.md)。
+- **ChatGPT（Plus / Enterprise / Codex）：** 在开发者模式中创建自定义 App 并填入 `https://my.ov/mcp`，参见 [OpenAI 官方接入说明](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)。Codex 插件配置见[编码 Agent 集成](../../agents/overview.md)。
 - **Cursor：** 在 MCP 设置中添加 `https://my.ov/mcp`，Cursor 收到 `401` + `WWW-Authenticate: Bearer resource_metadata=...` 后会自动发起 OAuth。
 
 ## 使用 `curl` 端到端验证

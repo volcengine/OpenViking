@@ -6,6 +6,15 @@ description: HTTP API reference for Context Compilation, Agent Runtime execution
 
 HTTP reference for OpenViking Context Compilation (`/api/v1/compile/*`), retired Compile proxy routes (`/bot/v1/compile*`), the external Agent Runtime execution protocol (`/runtime/v1/*`), and the VikingBot proxy (`/bot/v1/*`). See [HTTP API & SDK Conventions](overview.md) for authentication headers and the standard `{status, result}` response envelope.
 
+## Endpoint Overview
+
+| Domain | Path Prefix | Endpoints |
+|---|---|---|
+| [Compile API](#compile-api) | `/api/v1/compile/*` | [`POST` Create Config](#create-compile-configuration) · [`POST` Trigger Run](#trigger-compile-run) · [`GET` Get Config](#get-compile-configuration) · [`POST` Update Config](#update-compile-configuration) · [`GET` List Configs](#list-compile-configurations) · [`GET` List Runs](#list-compile-runs) · [`GET` Get Run](#get-compile-run) · [`GET` Run Outputs](#list-compile-run-outputs) · [`GET` Capabilities](#check-compile-capabilities) · [`GET` Submission](#get-submission-by-idempotency-key) · [`POST` Embeddings](#compute-compile-routing-embeddings) |
+| [Retired Compile Proxy Routes](#retired-compile-proxy-routes) | `/bot/v1/compile*` | [`POST` Create (Retired)](#retired-create-compile-via-bot-proxy) · [`GET` Get Task (Retired)](#retired-get-compile-task-via-bot-proxy) · [`POST` Cancel Task (Retired)](#retired-cancel-compile-task-via-bot-proxy) |
+| [Agent Runtime Execution Protocol](#agent-runtime-execution-protocol) | `/runtime/v1/tasks/*` | [`POST` Create Task](#create-runtime-task) · [`POST` Task Status](#get-runtime-task-status) · [`POST` Cancel Task](#cancel-runtime-task) · [`POST` Archive Task](#archive-runtime-task) |
+| [VikingBot Proxy API](#vikingbot-proxy-api) | `/bot/v1/*` | [`GET` Health](#bot-health-check) · [`POST` Chat](#send-bot-chat-message) · [`POST` Stream Chat](#stream-bot-chat-sse) · [`POST` Feedback](#submit-bot-feedback) · [`POST` Interrupt](#interrupt-bot-session) · [`POST` Steer](#steer-bot-session) |
+
 ## Compile API
 
 OpenViking owns Compile configuration, snapshots, rollback recovery, and task lifecycles; the configured Agent Runtime executes resolved plans.
@@ -61,7 +70,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 ```
 
 **Response fields**: Returns `200 OK` with normalized `result.compile_name`. Schedule controls are stored separately from Runtime `args`; supplying only `frequency` assigns a fixed time between `00:00` and `03:59` (`Asia/Shanghai`).
-**SDK**: Python `client.create_compile_task(...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
+**SDK**: Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### Trigger Compile Run
 
@@ -105,7 +114,7 @@ curl -X POST http://localhost:1933/api/v1/compile \
 ```
 
 **Response fields**: Returns `202 Accepted` with the `TaskRecord` (`task_id` prefixed `cmp_`). Missing source directories fail pre-check with `404 NOT_FOUND` (`details.type="compile source directory"`).
-**SDK**: Python `client.compile(...)` · TypeScript `client.compile(input)` · Go `client.Compile(ctx, request)`
+**SDK**: Python `client.compile(from_uris=..., to=..., skill=..., compile_name=..., options=...)` · TypeScript `client.compile(input)` · Go `client.Compile(ctx, request)`
 
 ### Get Compile Configuration
 

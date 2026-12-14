@@ -56,11 +56,11 @@ const paths = computed(() => [
   { label: t('BUILD', '开发'), icon: '{}', title: t('Build a context-aware application', '构建上下文感知应用'), description: t('Choose a workflow for retrieval, memory, skills, or compilation.', '从检索、记忆、技能或上下文编译开始。'), href: 'guides/resources', action: t('Explore guides', '查看使用指南') }
 ])
 const agents = [
-  ['Claude Code', 'coding-agents#claude-code'],
-  ['Codex', 'coding-agents#codex'],
-  ['Cursor', 'coding-agents#cursor'],
-  ['Hermes', 'frameworks#hermes'],
-  ['OpenCode', 'coding-agents#opencode']
+  ['Claude Code', 'claude-code'],
+  ['Codex', 'codex'],
+  ['Cursor', 'cursor'],
+  ['Hermes', 'hermes'],
+  ['OpenCode', 'opencode']
 ]
 </script>
 

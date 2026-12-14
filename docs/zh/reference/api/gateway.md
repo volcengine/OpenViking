@@ -6,6 +6,16 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 
 本页提供网关上游、上下文配置（`policies`）、网关密钥、权限、用量概览与请求日志的管理 HTTP 契约。所有路径以 `/gateway/admin/` 开头，嵌入 OpenViking 服务端时复用端口 `1933`，独立部署时使用网关端口 `1935`，直接返回 JSON 对象或数组（不使用 `{status, result}` 标准响应格式）。模型客户端调用 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`（见[接入客户端](../../agents/gateway/connect-clients.md)）。
 
+## 端点总览
+
+| 模块 | 路径前缀 | 端点 |
+|---|---|---|
+| [权限、概览与发现](#权限、概览与发现) | `/gateway/admin/access`、`/overview`、`/logs`、`/guides`、`/tools` | [`GET` 调用方权限](#查询调用方权限) · [`GET` 用量概览](#查询用量概览) · [`GET` 请求日志](#查询请求日志) · [`GET` 客户端接入地址](#查询客户端接入地址) · [`GET` 可用工具](#列出可用-openviking-工具) |
+| [上游管理](#上游管理) | `/gateway/admin/upstreams` | [`GET` 列出](#列出上游) · [`GET` 查询](#查询单个上游) · [`PUT` 创建/替换](#创建或替换上游) · [`DELETE` 删除](#删除上游) · [`POST` 测试连接](#测试上游连接或模型) · [`POST` 拉取模型](#拉取上游模型列表) · [`POST` 导入 VLM 配置](#导入服务端-vlm-配置) |
+| [上下文配置](#上下文配置) | `/gateway/admin/policies` | [`GET` 列出](#列出上下文配置) · [`GET` 查询](#查询单个上下文配置) · [`PUT` 创建/替换](#创建或替换上下文配置) · [`DELETE` 删除](#删除上下文配置) |
+| [网关密钥与对话保存](#网关密钥与对话保存) | `/gateway/admin/keys` | [`GET` 列出](#列出网关密钥) · [`GET` 查询](#查询单个网关密钥) · [`POST` 签发](#签发网关密钥) · [`DELETE` 吊销](#吊销网关密钥) · [`POST` 重置保存状态](#重置对话保存状态) |
+| [数据清理](#数据清理) | `/gateway/admin/users/{user_id}/data`、`/gateway/admin/account/data` | [`DELETE` 用户数据](#删除用户网关数据) · [`DELETE` 账号数据](#删除账号网关数据) |
+
 ## 认证与账号范围
 
 在 `X-API-Key` 或 `Authorization: Bearer` 中携带 OpenViking API Key（身份缓存 ≤ 30 秒；本地 dev 模式固定为 root `default/default`；不支持 `trusted` 模式）。所有端点均接受可选 `?account_id=<id>`，仅 root 可跨账号指定，admin 和 user 限于本账号。

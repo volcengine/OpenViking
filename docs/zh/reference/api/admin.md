@@ -9,6 +9,18 @@ description: 多租户账号、用户、用户组、冻结文件、运行时配�
 - **认证**：同时适用于 `api_key` 与 `trusted` 模式。在 `api_key` 模式下，调用方角色始终由所携带的 API Key 推导；在 `trusted` 模式下，向 `/api/v1/admin/*` 携带 `server.root_api_key` 即按 `ROOT` 授权，省略身份头或确保其与 URL 目标一致即可。
 - **约定**：除特别注明外，所有接口均返回[HTTP API 与 SDK 约定](overview.md)定义的标准响应格式。CLI 命令见 [CLI 命令参考](../cli/ov.md)。
 
+## 端点总览
+
+| 模块 | 路径前缀 | 端点 |
+|---|---|---|
+| [账号管理](#账号管理) | `/api/v1/admin/accounts` | [`POST` 创建](#创建账号) · [`GET` 列出](#列出账号) · [`GET` 查询](#查询账号) · [`DELETE` 删除](#删除账号) |
+| [用户管理](#用户管理) | `/api/v1/admin/accounts/{account_id}/users`、`/api/v1/user-settings/add-locations` | [`POST` 注册](#注册用户) · [`GET` 列出](#列出用户) · [`GET` 查询](#查询用户) · [`DELETE` 移除](#移除用户) · [`PUT` 修改角色](#修改用户角色) · [`POST` 轮换密钥](#重新生成用户-api-key) · [`GET` 查询配置](#查询用户配置) · [`PATCH` 更新配置](#更新用户配置) · [`GET` 添加目标（已弃用）](#查询个人添加目标-已弃用) · [`PATCH` 更新添加目标（已弃用）](#更新个人添加目标-已弃用) · [`DELETE` 清除添加目标（已弃用）](#清除个人添加目标覆盖-已弃用) |
+| [用户组](#用户组) | `/api/v1/admin/accounts/{account_id}/groups` | [`POST` 创建](#创建用户组) · [`GET` 列出](#列出用户组) · [`DELETE` 删除](#删除用户组) · [`GET` 列出成员](#列出用户组成员) · [`PUT` 添加成员](#添加用户组成员) · [`DELETE` 移除成员](#移除用户组成员) |
+| [冻结文件](#冻结文件) | `/api/v1/admin/accounts/{account_id}/users/{user_id}/frozen-file` | [`GET` 查询状态](#查询冻结文件状态) · [`PUT` 冻结/解冻](#冻结或解冻文件) |
+| [运行时配置](#运行时配置) | `/api/v1/admin/configuration`、`/api/v1/admin/accounts/{account_id}/configuration` | [`GET` 集群配置](#查询集群配置) · [`PATCH` 更新集群配置](#更新集群配置) · [`GET` 账号配置](#查询账号配置) · [`PATCH` 更新账号配置](#更新账号配置) · [`POST` 测试模型](#测试草稿模型连通性) · [`GET` Agent Evolution（已弃用）](#查询-agent-evolution-开关-已弃用) · [`PUT` Agent Evolution（已弃用）](#设置-agent-evolution-开关-已弃用) · [`GET` 旧版账号配置（已弃用）](#查询旧版账号配置-已弃用) · [`PATCH` 旧版账号配置（已弃用）](#更新旧版账号配置-已弃用) |
+| [记忆模板](#记忆模板) | `/api/v1/admin/accounts/{account_id}/memory-templates` | [`GET` 列出](#列出记忆模板) · [`GET` 查询](#查询单个记忆模板) · [`PUT` 更新](#更新记忆模板) · [`DELETE` 重置](#重置记忆模板) |
+| [系统管理与指标清单](#系统管理与指标清单) | `/api/v1/admin/restart`、`/api/v1/admin/metric-inventory`、`/api/v1/admin/migrate` | [`POST` 重启服务端](#重启服务端) · [`GET` 导出指标清单](#导出指标清单) · [`POST` 预留迁移](#预留迁移端点) |
+
 ## 角色与权限
 
 | 角色 | 范围 |

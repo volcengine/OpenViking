@@ -120,7 +120,7 @@ Each harness adapter parses native logs into normalized messages and hands them 
 
 - Every commit triggers server-side LLM memory extraction. Always start with `--dry-run`, bound history with `--since`, and enable harnesses incrementally.
 - Local logs may contain credentials or sensitive file contents; confirm `server_url` points to a trusted deployment before importing.
-- Default ingestion keeps user/assistant text and omits tool-call inputs/outputs. Use a runtime plugin ([Coding Agents](coding-agents.md) or [Frameworks](frameworks.md)) when you need real-time recall and structured tool capture.
+- Default ingestion keeps user/assistant text and omits tool-call inputs/outputs. Use a runtime plugin ([Coding Agents](overview.md) or [Frameworks](overview.md)) when you need real-time recall and structured tool capture.
 
 ## See Also
 

@@ -120,7 +120,7 @@ openviking-server ingest status
 
 - 每次提交都会触发服务端 LLM 记忆抽取。建议先 `--dry-run`、用 `--since` 收窄范围并分批启用 harness。
 - 本地日志可能包含凭据或敏感文件内容，导入前请确认 `server_url` 指向受信任的部署。
-- 默认导入仅保留 user/assistant 文本，不保留工具调用输入输出。如需实时召回与结构化工具捕获，请改用运行时插件（[编程 Agent 集成](coding-agents.md)或[Agent 框架与扩展](frameworks.md)）。
+- 默认导入仅保留 user/assistant 文本，不保留工具调用输入输出。如需实时召回与结构化工具捕获，请改用运行时插件（[编程 Agent 集成](overview.md)或[Agent 框架与扩展](overview.md)）。
 
 ## 相关文档
 

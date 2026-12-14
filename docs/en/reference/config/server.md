@@ -369,6 +369,30 @@ AGFS runs in-process via Rust binding (`RAGFSBindingClient`); legacy HTTP AGFS c
 | `backups` | object / `null` | `null` | Async V2 multi-write backups (`initial_partitions: 16`, `checkpoint_interval_secs: 86400` min `60`, `reconcile_existing_data: false`, `provider`: `"filesystem"`/`"cache"`, `items[]` with `name`, `backend`, `params`, optional `encryption`) |
 | `s3.{bucket, region, access_key, secret_key, endpoint, prefix, use_ssl, use_path_style, directory_marker_mode, normalize_encoding_chars, auto_detect_content_type, cache_enabled}` | S3 settings | `use_ssl: true`, `use_path_style: true`, `directory_marker_mode: "empty"`, `normalize_encoding_chars: "?#%+@"` , `auto_detect_content_type: false`, `cache_enabled: true` | Used when `agfs.backend = "s3"`. `use_path_style: false` for TOS VirtualHostStyle; `directory_marker_mode`: `"empty"`/`"nonempty"` (TOS)/`"none"`; set `cache_enabled: false` for immediate cross-process visibility |
 
+Copy-ready object storage (`storage.agfs.backend = "s3"`) example (Volcengine TOS; for MinIO/AWS S3 keep `use_path_style: true` and `directory_marker_mode: "empty"`; for Alibaba Cloud OSS set `"use_path_style": false` and add `"disable_batch_delete": true`):
+
+```json
+{
+  "storage": {
+    "agfs": {
+      "backend": "s3",
+      "s3": {
+        "bucket": "my-openviking-bucket",
+        "region": "cn-beijing",
+        "endpoint": "https://tos-s3-cn-beijing.volces.com",
+        "access_key": "${TOS_ACCESS_KEY}",
+        "secret_key": "${TOS_SECRET_KEY}",
+        "prefix": "openviking",
+        "use_ssl": true,
+        "use_path_style": false,
+        "directory_marker_mode": "nonempty",
+        "cache_enabled": false
+      }
+    }
+  }
+}
+```
+
 **PathLock notes**: SQLite (`provider: "sqlite"`) uses WAL + `synchronous=FULL`, 100 ms busy wait (up to 3 retries with 1 ms/4 ms backoff), atomic expired-conflict cleanup (plus up to 256 global cleanups); all participants must share one local file and `service_name` (never EFS/NFS/SMB). PostgreSQL (`provider: "postgres"`) requires PG 13+, UTF8, writable primary (`sslmode=require` remotely), and auto-creates `public.ov_pathlock_tokens` + `public.path_prefix_2048(text)` (needs `CONNECT` + `public` `USAGE`/`CREATE`; runtime needs `SELECT`/`INSERT`/`UPDATE`/`DELETE` + `EXECUTE`; separate migration helper: `CREATE FUNCTION public.path_prefix_2048(text) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS 'SELECT pg_catalog.substring(pg_catalog.convert_to($1, ''UTF8''), 1, 2048)';`). Stop all processes before switching PathLock providers or upgrading holder leases.
 
 ### `storage.vectordb`

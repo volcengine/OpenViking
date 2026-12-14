@@ -300,4 +300,6 @@ Narrow `.gitignore` so `.openviking/config.json` can be committed while ignoring
 
 ## Environment Variables and Multiple Profiles
 
+High-frequency Agent plugin environment overrides (highest precedence; restart the host after changing): `OPENVIKING_AUTO_RECALL` (`1`/`0`, default `1`, toggle per-prompt recall), `OPENVIKING_AUTO_CAPTURE` (`1`/`0`, default `1`, toggle turn capture), and `OPENVIKING_DEBUG_LOG` (diagnostic log path used with `ov-memory-doctor`).
+
 For the full list of CLI environment variables, profile storage (`~/.openviking/ovcli.conf.<name>`), and scripted `ov config` commands, see [CLI Configuration and Profiles](../cli/cli-config.md). For an interactive CLI walkthrough, see [CLI and Studio](../../getting-started/cli-and-studio.md).

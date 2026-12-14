@@ -74,7 +74,7 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 
 **返回字段**：`result[]` 条目包含 `name`、`size`、`mode`、`modTime`、`isDir`、`uri`、`access`，按参数可选附带 `rel_path`（`recursive=true`）、`tags`、`abstract`/`overview`、`expires_at`（设置 TTL 时）及 `extra_fields` 请求的 `isLocked`/`id`/`count`。顶层 `has_more` 表示是否受 `limit`/`node_limit` 截断。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.ls(...)` / `client.ls_page(...)` · TypeScript `client.list(...)` / `client.listPage(...)` · Go `client.List(...)` / `client.ListPage(...)`
+**SDK**：Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=...)` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
 
 ### 获取目录树
 
@@ -136,7 +136,7 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 **返回字段**：条目结构与[列出目录或条目](#列出目录或条目)一致，另含相对 `uri` 的 `rel_path`（单文件时为文件名）及顶层 `has_more`。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.tree(...)` / `client.tree_page(...)` · TypeScript `client.tree(...)` / `client.treePage(...)` · Go `client.Tree(...)` / `client.TreePage(...)`
+**SDK**：Python `client.tree(uri, output=..., level_limit=..., directories_only=...)` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, options)` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, opts)` / `client.TreePage(ctx, uri, opts)`
 
 ## 状态查看与标签
 
@@ -181,7 +181,7 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
 
 **返回字段**：`isLocked` 为提示性锁状态（自身持 Exact 锁或任一祖先持 TreeLock；写入仍须处理 `ResourceBusyError`）。`id`（仅文件）为确定性 L2 向量主键 `md5(f"{account_id}:{uri}")`，未索引或已删除时按 `id` 查询返回 `404 NOT_FOUND`。`count`（仅目录）为子树下调用方可见的 `level=2` 向量记录数（受异步索引影响，非物理条目数；破坏性变更：不再统计全部层级）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.stat(...)` · TypeScript `client.stat(...)` · Go `client.Stat(...)`
+**SDK**：Python `client.stat(uri)` · TypeScript `client.stat(uri)` · Go `client.Stat(ctx, uri)`
 
 ### 获取扩展属性
 
@@ -220,7 +220,7 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
 
 **返回字段**：`uri`（规范 URI）、`context_type`（`resource`、`memory`、`skill` 等）、`attrs.tags`（显式 `k=v` 检索标签）以及 `attrs.memory`（仅记忆文件：去除正文后的 `MEMORY_FIELDS` 元数据）。常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.attrs(...)` · TypeScript `client.attrs(...)` · Go `client.Attrs(...)`
+**SDK**：Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
 ### 设置检索标签（兼容别名）
 
@@ -269,7 +269,7 @@ curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
 
 **返回字段**：`updated_uris` 列出已更新的语义记录 URI；目标尚无语义记录时 `tags_updated` 为 `false`；`success_count`/`skipped_count`/`failed_count` 汇总处理结果。常见错误：`400 INVALID_ARGUMENT`（不支持的 `mode`、不支持打标的命名空间或未知字段）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.set_tags(...)` · TypeScript `client.setTags(...)` · Go `client.SetTags(...)`
+**SDK**：Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
 
 ## 变更操作
 
@@ -311,7 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **返回字段**：`uri`（创建的目录规范 URI）。`as_item=true` 时响应额外返回服务端生成的 `item_uuid` 与 `item_attrs`。常见错误：`400 INVALID_ARGUMENT`（托管工具/Skill 路径或客户端传入 `item_uuid`）、`403 PERMISSION_DENIED`、`501 NOT_IMPLEMENTED`（本地索引开启 `as_item=true`）。
 
-**SDK**：Python `client.mkdir(...)`（返回 `None`） · TypeScript `client.mkdir(...)` · Go `client.Mkdir(...)`
+**SDK**：Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)`（返回 `None`） · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### 删除文件或目录
 
@@ -349,7 +349,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 **返回字段**：`uri`（规范 URI）、`estimated_deleted_count`（递归删除时提交清理的向量记录数，未索引文件计为 `0`），触发父目录刷新或后台任务时可选返回 `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id`。常见错误：`400 INVALID_URI` / `INVALID_ARGUMENT`（非法 URI、内部 `temp`/`queue`、托管工具/Skill 路径或删目录未传 `recursive=true`）、`403 PERMISSION_DENIED`。
 
-**SDK**：Python `client.rm(...)` · TypeScript `client.remove(...)` · Go `client.Remove(...)`
+**SDK**：Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
 ### 复制文件或目录
 
@@ -440,7 +440,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 
 **返回字段**：`from` 与 `to`（源与目标规范 URI）。常见错误：`400 INVALID_ARGUMENT`（类型冲突、源/目标重叠或托管工具/Skill 路径）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（路径锁繁忙）。
 
-**SDK**：Python `client.mv(...)` · TypeScript `client.move(...)` · Go `client.Move(...)`
+**SDK**：Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
 
 ## WebDAV（资源命名空间）
 

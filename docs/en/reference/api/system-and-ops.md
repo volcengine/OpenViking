@@ -350,7 +350,7 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 ```
 
 **Response fields**: Default mode returns an array of task records in `result` (omitting `execution_events`). With `pagination=cursor`, `result` is `{"items": [...], "has_more": boolean, "next_cursor": string | null}`.
-**SDK**: Python `client.list_tasks(...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
+**SDK**: Python `client.list_tasks(task_type=..., status=..., resource_id=..., limit=...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
 
 ## Runtime Observer
 
@@ -420,7 +420,7 @@ curl "http://localhost:1933/api/v1/observer/queue?format=json&scope=account" \
 ```
 
 **Response fields**: `result.name`, `is_healthy`, `has_errors`, and `status` (formatted table string when `format=table`, or structured queue metrics object when `format=json`).
-**SDK**: Python `client.observer.queue` / `client.queue_status()` · TypeScript `client.queueStatus()` · Go `client.QueueStatus(ctx)`
+**SDK**: Python `client.observer.queue` / `client.queue_status(format=...)` · TypeScript `client.queueStatus(format)` · Go `client.QueueStatus(ctx, options...)`
 
 ### Observe VikingDB
 
@@ -464,7 +464,7 @@ curl "http://localhost:1933/api/v1/observer/vikingdb?format=json" \
 ```
 
 **Response fields**: On the local backend, `pure_dense_score_scale` is `"cosine_affine_0_1"` (`clamp((cosine_similarity + 1) / 2, 0, 1)`), `"inner_product"`, or `"one_minus_squared_l2"`; other backends report `"backend_defined"` (`distance_metric` may be `null`). Applies only to pure-dense scores before sparse fusion, time decay, or reranking.
-**SDK**: Python `client.observer.vikingdb` / `client.vikingdb_status()` · TypeScript `client.vikingDBStatus()` · Go `client.VikingDBStatus(ctx)`
+**SDK**: Python `client.observer.vikingdb` / `client.vikingdb_status(format=...)` · TypeScript `client.vikingDBStatus(format)` · Go `client.VikingDBStatus(ctx, options...)`
 
 ### Observe Models
 
@@ -504,7 +504,7 @@ curl "http://localhost:1933/api/v1/observer/models?format=json" \
 ```
 
 **Response fields**: `status` holds `vlm`, `embedding`, and `rerank` lists under `format=json` (or a formatted usage summary table under `format=table`).
-**SDK**: Python `client.observer.models` / `client.models_status()` · TypeScript `client.modelsStatus()` · Go `client.ModelsStatus(ctx)`
+**SDK**: Python `client.observer.models` / `client.models_status(format=...)` · TypeScript `client.modelsStatus(format)` · Go `client.ModelsStatus(ctx, options...)`
 
 ### Observe Locks
 
@@ -720,7 +720,7 @@ curl "http://localhost:1933/api/v1/observer/system?format=json&scope=account" \
 ```
 
 **Response fields**: `result.is_healthy` (`boolean`), `result.errors` (`string[]`), and `result.components` (map of all 6 `ComponentStatus` objects).
-**SDK**: Python `client.observer.system` / `client.get_status()` · TypeScript `client.getStatus()` · Go `client.GetStatus(ctx)`
+**SDK**: Python `client.observer.system` / `client.get_status(format=...)` · TypeScript `client.getStatus(format)` · Go `client.GetStatus(ctx, options...)`
 
 ## Prometheus Metrics
 

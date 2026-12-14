@@ -47,7 +47,7 @@ For a side-by-side comparison with DeepSeek's Super-agent prototype, see [Compar
 
 All three read and write OpenViking memory; choose based on who uses it and where requests enter:
 
-| | SuperAgent | [Agent plugin](../overview.md) | [OpenViking Gateway](../gateway/overview.md) |
+| | SuperAgent | [Agent plugin](../agents/overview.md) | [OpenViking Gateway](../agents/gateway/overview.md) |
 | --- | --- | --- | --- |
 | **What you get** | A collaborative team agent inside chat apps | Memory for the coding agent you run in your terminal | Memory for any client that accepts a custom Base URL |
 | **Who uses it** | Everyone in the connected direct chats and groups | You, directly in your terminal | Clients routed through the gateway |
@@ -60,7 +60,7 @@ If you already use Claude Code with the OpenViking plugin in your terminal and w
 
 Prepare three prerequisites before running the installer:
 
-- **A reachable OpenViking service**: Local or remote. `ovsa setup` detects existing configs such as `~/.openviking/ovcli.conf`. If you do not have one yet, follow the [Quickstart](../../getting-started/quickstart.md) or use Volcengine's managed OpenViking.
+- **A reachable OpenViking service**: Local or remote. `ovsa setup` detects existing configs such as `~/.openviking/ovcli.conf`. If you do not have one yet, follow the [Quickstart](../getting-started/quickstart.md) or use Volcengine's managed OpenViking.
 - **At least one signed-in runtime**: Such as Claude Code or Codex. If none is installed yet, configure a model for the bundled Pi.
 - **A chat account or bot credentials**: Feishu requires a phone-registered or enterprise account; prepare bot credentials for other channels as prompted by setup.
 

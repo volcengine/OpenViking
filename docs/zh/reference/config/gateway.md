@@ -128,6 +128,7 @@ Cluster 模式另需授予 `'+cluster|slots' '+cluster|shards'`。Lua 脚本依�
 两种部署形态下，所有网关字段均可通过 `OPENVIKING_GATEWAY_<大写字段名>` 覆盖：
 
 ```bash
+OPENVIKING_GATEWAY_OPENVIKING_URL=http://openviking:1933
 OPENVIKING_GATEWAY_PUBLIC_URL=https://ov.example.com
 OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 ```

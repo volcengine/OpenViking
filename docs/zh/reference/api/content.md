@@ -52,7 +52,7 @@ curl "http://localhost:1933/api/v1/content/abstract?uri=viking://resources/docs/
 
 **返回字段**：`result`（摘要字符串；文件记录未设置摘要时为 `""`）。常见错误：`400 INVALID_URI`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.abstract()` · TypeScript `client.abstract()` · Go `client.Abstract()`
+**SDK**：Python `client.abstract(uri)` · TypeScript `client.abstract(uri)` · Go `client.Abstract(ctx, uri)`
 
 ---
 
@@ -86,7 +86,7 @@ curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/
 
 **返回字段**：`result`（概览 Markdown 字符串）。常见错误：`400 INVALID_URI`/`INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.overview()` · TypeScript `client.overview()` · Go `client.Overview()`
+**SDK**：Python `client.overview(uri)` · TypeScript `client.overview(uri)` · Go `client.Overview(ctx, uri)`
 
 ---
 
@@ -132,7 +132,7 @@ curl "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.
 
 **返回字段**：`result`（UTF-8 文本）、`meta`（默认 `null`；`with_meta=true` 时为 `{"timestamp_version": <int|null>}`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.read(..., with_meta=...)` / `client.read_raw()` · TypeScript `client.read(..., { withMeta })` · Go `client.Read()` / `client.ReadMeta()`
+**SDK**：Python `client.read(uri, offset=..., limit=..., with_meta=...)` / `client.read_raw(uri, offset=..., limit=...)` · TypeScript `client.read(uri, offset, limit, options)` · Go `client.Read(ctx, uri, offset, limit)` / `client.ReadMeta(ctx, uri, offset, limit)`
 
 ---
 
@@ -170,7 +170,7 @@ Content-Disposition: attachment; filename*=UTF-8''logo.png
 
 **返回字段**：响应体为文件原始字节，响应头含 `Content-Type: application/octet-stream` 与 UTF-8 `Content-Disposition`。错误时返回标准响应格式错误包（`400 INVALID_ARGUMENT`/`INVALID_URI`、`401 UNAUTHENTICATED`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`）。
 
-**SDK**：Python `client.download_bytes()` · TypeScript `client.downloadBytes()` · Go `client.DownloadBytes()`
+**SDK**：Python `client.download_bytes(uri)` · TypeScript `client.downloadBytes(uri)` · Go `client.DownloadBytes(ctx, uri)`
 
 ## 写入与批量写入
 
@@ -242,7 +242,7 @@ curl -X POST http://localhost:1933/api/v1/content/write \
 
 **返回字段**：`uri`、`root_uri`、`context_type`、`mode`、`written_bytes`、`content_updated`、`semantic_status` / `vector_status`（异步为 `"queued"`，`wait=true` 为 `"complete"`，`defer_processing=true` 为 `"deferred"`，只保存文件命名空间为 `"skipped"`）、`queue_status`，以及 `task_id`（仅在 `wait=false` 且 `defer_processing=false` 时返回，轮询 `GET /api/v1/tasks/{task_id}` 至 `completed`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`409 CONFLICT`（CAS 冲突或锁竞争）。
 
-**SDK**：Python `client.write()` · TypeScript `client.write()` · Go `client.Write()`
+**SDK**：Python `client.write(uri, content, mode=..., wait=..., options=...)` · TypeScript `client.write(uri, content, options)` · Go `client.Write(ctx, uri, content, opts)`
 
 ---
 
@@ -324,7 +324,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 
 **返回字段**：`root_uri`、`created`、`updated`、`unchanged`、可选 `conflicts`（`skip_conflicts=true` 时保留 CAS 详情）、`semantic_status`、`vector_status`、`queue_status`，以及 `task_id`（`wait=false` 时返回，轮询 `GET /api/v1/tasks/{task_id}`；`wait=true` 时省略并返回 `"complete"`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
 
-**SDK**：Python `client.batch_write()` · TypeScript `client.batchWrite()` · Go `client.BatchWrite()`
+**SDK**：Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
 
 ## 目录索引与标签
 
@@ -372,7 +372,7 @@ curl -X POST http://localhost:1933/api/v1/content/ensure_directory_index \
 
 **返回字段**：`uri`、`created_abstract`（是否写入了兜底 L0）、`indexed_levels`（响应时已可读的摘要层，如 `[0]` 或 `[0, 1]`）、`vector_status`；`wait=false` 且有索引入队时附带 `task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询）。常见错误：`400 INVALID_ARGUMENT`（非目录、不支持的命名空间、空或格式非法摘要）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.ensure_directory_index()` · TypeScript `client.ensureDirectoryIndex()` · Go `client.EnsureDirectoryIndex()`
+**SDK**：Python `client.ensure_directory_index(uri, fallback_abstract, wait=...)` · TypeScript `client.ensureDirectoryIndex(uri, fallbackAbstract, options)` · Go `client.EnsureDirectoryIndex(ctx, uri, fallbackAbstract, opts)`
 
 ---
 
@@ -428,7 +428,7 @@ curl -X POST http://localhost:1933/api/v1/content/set_tags \
 
 **返回字段**：`uri`、`updated_uris`（实际更新的语义记录 URI）、`root_uri`、`context_type`、`tags`、`mode`、`success_count`、`skipped_count`、`failed_count`、`tags_updated`。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.set_tags()` · TypeScript `client.setTags()` · Go `client.SetTags()`
+**SDK**：Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
 
 ---
 
@@ -499,7 +499,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch_set_tags \
 
 **返回字段**：`items`（逐项更新结果；目标无语义记录仍计入成功且 `tags_updated: false`）、`failed`（真实失败项 `{uri, error: {code, message}}`）。常见错误：`400 INVALID_ARGUMENT`（`uris` 超出 1–50 或 `mode` 非法）。
 
-**SDK**：Python `client.batch_set_tags()` · TypeScript `client.batchSetTags()` · Go `client.BatchSetTags()`
+**SDK**：Python `client.batch_set_tags(uris, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.batchSetTags(uris, tags, options)` · Go `client.BatchSetTags(ctx, uris, tags, opts)`
 
 ## 相关文档
 

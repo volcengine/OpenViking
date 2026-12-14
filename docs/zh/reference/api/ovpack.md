@@ -50,7 +50,7 @@ curl -X POST http://localhost:1933/api/v1/pack/export \
 
 **返回字段**：`wait=false` 时通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed`（处理 `failed`/`cancelled`）；单文件任务完成后返回 `download_path`、`filename` 与 `size`（字节），多分片任务返回 `manifest.download_path` 及 `parts[].{part_index,filename,size,sha256,download_path}`。`wait=true` 且未传 `max_part_size` 时直接返回 `Content-Type: application/zip` 字节流（不使用标准响应格式）；`wait=true` 且传 `max_part_size` 时返回包含 `task_id`、`kind: "openviking.ovpack.bundle"`、`manifest` 与 `parts[]` 的 JSON。常见错误：`400 INVALID_ARGUMENT`（hybrid 索引开启 `include_vectors`、超单文件上限或未知字段）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.export_ovpack(...)` · TypeScript `client.exportOVPack(...)` · Go `client.ExportOVPack(...)`
+**SDK**：Python `client.export_ovpack(uri, to, include_vectors=..., max_part_size=...)` · TypeScript `client.exportOVPack(uri, to, includeVectors, options)` · Go `client.ExportOVPack(ctx, uri, to, opts)`
 
 ### 导入 OVPack
 
@@ -93,7 +93,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 **返回字段**：通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed`（处理 `failed`/`cancelled`）获取 `result.uri`（`wait=true` 时直接返回 `{"uri": "..."}`）。dense 向量兼容性比对 provider、model、输入模式、query/document 参数与维度；Session 文件（`viking://user/{user_id}/sessions/...`）不触发向量化；`.abstract.md`/`.overview.md` 作为伴随语义文件恢复，`.relations.json` 被排除。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`409 CONFLICT`（`on_conflict="fail"` 冲突时返回 `error.details.resource`）。
 
-**SDK**：Python `client.import_ovpack(...)` · TypeScript `client.importOVPack(...)` · Go `client.ImportOVPack(...)`
+**SDK**：Python `client.import_ovpack(file_path, parent, on_conflict=..., vector_mode=...)` · TypeScript `client.importOVPack(source, parent, options)` · Go `client.ImportOVPack(ctx, filePath, parent, opts)`
 
 ## 账号备份与恢复
 
@@ -134,7 +134,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 **返回字段**：异步、同步与分片响应契约与[导出 OVPack](#导出-ovpack)一致。`wait=true` 且未传 `max_part_size` 时返回 `Content-Type: application/zip` 字节流与 `Content-Disposition: attachment; filename="openviking-backup.ovpack"`。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`。
 
-**SDK**：Python `client.backup_ovpack(...)` · TypeScript `client.backupOVPack(...)` · Go `client.BackupOVPack(...)`
+**SDK**：Python `client.backup_ovpack(to, include_vectors=..., max_part_size=...)` · TypeScript `client.backupOVPack(to, includeVectors, options)` · Go `client.BackupOVPack(ctx, to, opts)`
 
 ### 恢复备份
 
@@ -176,7 +176,7 @@ curl -X POST http://localhost:1933/api/v1/pack/restore \
 
 **返回字段**：通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed`（处理 `failed`/`cancelled`）获取 `result.uri`（`"viking://"`）。`on_conflict="overwrite"` 会替换备份声明的作用域（缺失路径创建、同名路径覆盖、声明作用域内目标独有旧路径删除，未声明作用域与排除的运行态/控制文件保留），**不自动备份或回滚旧数据**——覆盖恢复前请先备份目标，中断后使用同一备份包重新发起 `overwrite` 恢复即可。异步任务在包括索引在内的终态成功前可能持续报告 `target_may_be_partial: true`。`on_conflict="skip"` 在完整校验 manifest、内容 checksum 和向量元数据后才执行作用域根级跳过（损坏的备份包始终失败）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`409 CONFLICT`、`412 FAILED_PRECONDITION`。
 
-**SDK**：Python `client.restore_ovpack(...)` · TypeScript `client.restoreOVPack(...)` · Go `client.RestoreOVPack(...)`
+**SDK**：Python `client.restore_ovpack(file_path, on_conflict=..., vector_mode=...)` · TypeScript `client.restoreOVPack(source, options)` · Go `client.RestoreOVPack(ctx, filePath, opts)`
 
 ## 异步归档下载
 
@@ -359,7 +359,7 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/resolve \
 
 **返回字段**：`asset_id` 为由连接器、规范化 `locator` 与 `git_ref` 派生的 12 位稳定标识；`watch_interval` 单位为分钟；自包含 Manifest 的 `catalog` 回显 `manifest_label`。常见错误：`400 INVALID_ARGUMENT`（字段校验详情见 `error.details.validation_errors`），涵盖 YAML 语法错误、未知字段、`protocol` 非法、非空 `include`、`catalog`/`catalog_yaml` 冲突或缺失、引用不存在资产、连接器/URL/ref 非法或资产身份重复。
 
-**SDK**：Python `client.resolve_openviking_assets(...)` · TypeScript `client.resolveOpenVikingAssets(...)` · Go `client.ResolveOpenVikingAssets(...)`
+**SDK**：Python `client.resolve_openviking_assets(manifest_yaml, options=...)` · TypeScript `client.resolveOpenVikingAssets(manifestYaml, options)` · Go `client.ResolveOpenVikingAssets(ctx, manifestYAML, opts)`
 
 ### 预检 Git 仓库权限
 
@@ -405,7 +405,7 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/preflight \
 
 **返回字段**：`locator`（规范化仓库定位符）、`git_ref`（校验的 ref）、`accessible`（可读时为 `true`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`（仓库不存在、凭据无效或无读取权限）、`404 NOT_FOUND`（仓库可读但 branch/tag 不存在）、`503 UNAVAILABLE`（DNS、网络或 Git 命令不可用）、`504 DEADLINE_EXCEEDED`（超过 15 秒）。
 
-**SDK**：Python `client.preflight_openviking_asset(...)` · TypeScript `client.preflightOpenVikingAsset(...)` · Go `client.PreflightOpenVikingAsset(...)`
+**SDK**：Python `client.preflight_openviking_asset(name, repo_url, options=...)` · TypeScript `client.preflightOpenVikingAsset(name, repoUrl, options)` · Go `client.PreflightOpenVikingAsset(ctx, name, repoURL, opts)`
 
 ## 相关文档
 

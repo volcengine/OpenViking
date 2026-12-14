@@ -53,7 +53,7 @@ curl -X POST http://localhost:1933/api/v1/snapshot/commit \
 
 **返回字段**：`result` 为 `"created"`（含变更路径数 `changed` 与 `.ovgitignore` 跳过数 `ignored`；分支首次提交即使 `changed: 0` 也返回 `"created"`），无变更时为 `"noop"`（返回当前 HEAD `commit_oid` 与 `ignored`，不含 `changed`）。常见错误：`400 INVALID_ARGUMENT`（未知字段或 `.ovgitignore` 语法非法）、`403 PERMISSION_DENIED`。
 
-**SDK**：Python `client.snapshot.commit(...)` · TypeScript `client.gitCommit(...)` · Go `—`
+**SDK**：Python `client.snapshot.commit(message=..., paths=..., branch=..., author_name=..., author_email=...)` · TypeScript `client.gitCommit(options)` · Go `—`
 
 ### 恢复快照
 
@@ -107,7 +107,7 @@ curl -X POST http://localhost:1933/api/v1/snapshot/restore \
 
 **返回字段**：目录模式返回 `"applied"`（附带 `task_id`，通过 `GET /api/v1/tasks/{task_id}` 轮询至 `completed` 并处理 `failed`/`cancelled` 以跟踪后台向量重建）、`"noop"`（`head`、`source`）或 `"dry_run"`（`head`、`source` 与相对 `project_dir` 的 `diff.{to_write,to_delete,unchanged}`）。单文件模式返回 `{"uri", "snapshot_id", "result"}`（`"created"`、`"noop"` 或 `"dry_run"`；未传 `current_commit_id` 的 dry-run 中 `snapshot_id` 为 `null`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`（CAS 或 `VERSION_CONFLICT`）、`RESTORE_WRITEBACK_PARTIAL`（HEAD 已推进但部分回写失败，详见 `error.details`）。
 
-**SDK**：Python `client.snapshot.restore(...)`（目录模式） · TypeScript `client.gitRestore(...)` · Go `—`
+**SDK**：Python `client.snapshot.restore(source_commit=..., project_dir=..., branch=..., dry_run=..., message=...)`（目录模式） · TypeScript `client.gitRestore(options)` · Go `—`
 
 ## 历史查询与查看
 
@@ -168,7 +168,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/log" \
 
 **返回字段**：`result` 为提交元数据对象数组（`oid`、`tree`、`parents`、`author`、`committer`、`message`）。常见错误：`400 INVALID_ARGUMENT`（触发 1,000 条无索引扫描上限或参数非法）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`（分支为空或不存在）。
 
-**SDK**：Python `client.snapshot.log(...)` · TypeScript `client.gitLog(...)` · Go `—`
+**SDK**：Python `client.snapshot.log(branch=..., limit=..., offset=..., paths=...)` · TypeScript `client.gitLog(branch, limit, paths, offset)` · Go `—`
 
 ### 查询单文件版本列表
 
@@ -280,7 +280,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/show" \
 
 **返回字段**：传入 `path` 时返回 `Content-Type: application/octet-stream` 与响应头 `X-Snapshot-Oid`（blob OID）、`X-Snapshot-Size`（正文字节数）、`X-Snapshot-Commit-Oid`（40 位完整提交 OID）及 `X-Snapshot-Time-Seconds`（`committer.time_seconds`）。路径缺失时返回 `404 NOT_FOUND`，`error.details` 为 `{"type": "git_blob", "reason": "path_not_found", "deleted_file": true|false}`（`parents[0]` 存在该文件时为 `true`）。常见错误：`400 INVALID_ARGUMENT`（非 UTF-8 内容传 `raw=false`）、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.snapshot.show(...)`（传入 `path` 时返回 `{"oid", "size", "bytes"}`） · TypeScript `client.gitShow(...)` · Go `—`
+**SDK**：Python `client.snapshot.show(target_ref, path=...)`（传入 `path` 时返回 `{"oid", "size", "bytes"}`） · TypeScript `client.gitShow(targetRef, path)` · Go `—`
 
 ### 对比单文件差异
 
@@ -324,7 +324,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/diff" \
 
 **返回字段**：`change_type` 为 `added`、`deleted`、`modified` 或 `unchanged`；`diff_text` 为 unified diff 文本。上限：单侧 10 MiB / 100,000 行，输出 20 MiB，超限返回 `413`/`429 RESOURCE_EXHAUSTED` 而不截断。其他常见错误：`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.snapshot.diff(...)` · TypeScript `client.gitDiff(...)` · Go `—`
+**SDK**：Python `client.snapshot.diff(path, to_ref=..., from_ref=...)` · TypeScript `client.gitDiff(path, toRef, fromRef)` · Go `—`
 
 ### 分页查询变更路径
 
@@ -377,7 +377,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/diff-paths" \
 
 **返回字段**：`changes[].change_type` 为 `added`、`modified` 或 `deleted`。当 `has_more` 为 `true` 时使用相同 `paths` 与引用并传入 `offset=next_offset` 翻页（末页 `next_offset` 为 `null`）。常见错误：`403 PERMISSION_DENIED`（任一子节点无权将拒绝整次查询）、`404 NOT_FOUND`。
 
-**SDK**：Python `client.snapshot.diff_paths(...)` · TypeScript `—` · Go `—`
+**SDK**：Python `client.snapshot.diff_paths(paths, to_ref=..., from_ref=..., offset=..., limit=...)` · TypeScript `—` · Go `—`
 
 ## 忽略规则（.ovgitignore）
 
@@ -443,7 +443,7 @@ curl -X PUT http://localhost:1933/api/v1/snapshot/ignore \
 
 **返回字段**：`result` 为 `null`。常见错误：`400 INVALID_ARGUMENT`（超过 64 KiB、非 UTF-8 或未知字段）、`403 PERMISSION_DENIED`。
 
-**SDK**：Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(...)` · Go `—`
+**SDK**：Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(content)` · Go `—`
 
 ### 删除忽略规则
 

@@ -19,35 +19,35 @@ These coding agents share one OpenViking plugin flow and [unified installer](#in
 
 | If you use… | Integration | Highlights |
 |---|---|---|
-| **Claude Code** | [Claude Code](coding-agents.md#claude-code) | Marketplace plugin, status line, `/openviking-memory:ov`, source cards, secret sealing |
-| **Codex / TraeCode CLI 2.0** | [Codex](coding-agents.md#codex) | Marketplace plugin with hook trust; TraeCode CLI 2.0 shares the same plugin |
-| **Cursor** | [Cursor](coding-agents.md#cursor) | Hooks, MCP tools, always-on Rule, and skills |
-| **TRAE / TRAE CN** | [TRAE](coding-agents.md#trae) | One installer covers both international and China editions |
-| **OpenCode** | [OpenCode](coding-agents.md#opencode) | In-process npm plugin for OpenCode 2 |
-| **DeepSeek Harness (`dsh` / Desktop)** | [DeepSeek Harness](coding-agents.md#dsh) | In-process Cordis plugin for CLI and Desktop |
-| **CodeBuddy Code** | [CodeBuddy Code](coding-agents.md#codebuddy) | Native local marketplace plugin |
-| **Qoder CLI (`qodercli` / `qoderclicn`)** | [Qoder CLI](coding-agents.md#qoder) | Native local marketplace plugin, including CN edition |
-| **GitHub Copilot** | [GitHub Copilot](coding-agents.md#copilot) | User hooks, MCP config, and skills under `$COPILOT_HOME` |
-| **ZCode** | [ZCode](coding-agents.md#zcode) | Merged into `~/.zcode/cli/config.json` |
-| **Kimi Code** | [Kimi Code](coding-agents.md#kimicode) | Native managed plugin under `$KIMI_CODE_HOME` |
-| **Antigravity (`agy` / Desktop)** | [Antigravity](coding-agents.md#antigravity) | One plugin covers both Desktop app and `agy` CLI |
+| **Claude Code** | [Claude Code](claude-code.md) | Marketplace plugin, status line, `/openviking-memory:ov`, source cards, secret sealing |
+| **Codex / TraeCode CLI 2.0** | [Codex](codex.md) | Marketplace plugin with hook trust; TraeCode CLI 2.0 shares the same plugin |
+| **Cursor** | [Cursor](cursor.md) | Hooks, MCP tools, always-on Rule, and skills |
+| **TRAE / TRAE CN** | [TRAE](trae.md) | One installer covers both international and China editions |
+| **OpenCode** | [OpenCode](opencode.md) | In-process npm plugin for OpenCode 2 |
+| **DeepSeek Harness (`dsh` / Desktop)** | [DeepSeek Harness](dsh.md) | In-process Cordis plugin for CLI and Desktop |
+| **CodeBuddy Code** | [CodeBuddy Code](codebuddy.md) | Native local marketplace plugin |
+| **Qoder CLI (`qodercli` / `qoderclicn`)** | [Qoder CLI](qoder.md) | Native local marketplace plugin, including CN edition |
+| **GitHub Copilot** | [GitHub Copilot](copilot.md) | User hooks, MCP config, and skills under `$COPILOT_HOME` |
+| **ZCode** | [ZCode](zcode.md) | Merged into `~/.zcode/cli/config.json` |
+| **Kimi Code** | [Kimi Code](kimicode.md) | Native managed plugin under `$KIMI_CODE_HOME` |
+| **Antigravity (`agy` / Desktop)** | [Antigravity](antigravity.md) | One plugin covers both Desktop app and `agy` CLI |
 
 ### Agent Frameworks & Standalone Agents
 
 | If you use… | Integration | Highlights |
 |---|---|---|
-| **OpenClaw** | [OpenClaw](frameworks.md#openclaw) | Shared-flow context with native OpenClaw history and compaction |
-| **Hermes Agent** | [Hermes](frameworks.md#hermes) | Shared-flow provider with HTTP MCP tools and Quick Local (older releases include a built-in provider) |
-| **pi** | [pi](frameworks.md#pi) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
-| **LangChain / LangGraph** | [LangChain / LangGraph](frameworks.md#langchain-langgraph) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
+| **OpenClaw** | [OpenClaw](openclaw.md) | Shared-flow context with native OpenClaw history and compaction |
+| **Hermes Agent** | [Hermes](hermes.md) | Shared-flow provider with HTTP MCP tools and Quick Local (older releases include a built-in provider) |
+| **pi** | [pi](pi.md) | Native extension with `/viking`, optional compaction takeover, and secret sealing |
+| **LangChain / LangGraph** | [LangChain / LangGraph](langchain-langgraph.md) | `langchain-openviking` retriever, tools, store, middleware, and session recorder |
 | **VikingBot** | [VikingBot](vikingbot.md) | OpenViking's built-in agent runtime, including `openviking_rule_search` |
-| **AstrBot / Open WebUI / others** | [Community Plugins](frameworks.md#community-plugins) | Community-maintained integrations and standalone examples |
+| **AstrBot / Open WebUI / others** | [Community Plugins](community-plugins.md) | Community-maintained integrations and standalone examples |
 
 ### Zero-Plugin & Tooling Paths
 
 | If you use… | Integration | Highlights |
 |---|---|---|
-| **An agent that works directly in Feishu/Lark, Slack, and group chats** | [OpenViking SuperAgent](superagent/overview.md) | OpenViking's own team agent: connects your local Claude Code/Codex into chat and keeps memory in OpenViking with no plugin wiring |
+| **An agent that works directly in Feishu/Lark, Slack, and group chats** | [OpenViking SuperAgent](../superagent/overview.md) | OpenViking's own team agent: connects your local Claude Code/Codex into chat and keeps memory in OpenViking with no plugin wiring |
 | **Any client that accepts a model Base URL** | [OpenViking Gateway](gateway/overview.md) | Nothing to install in the client; gateway recalls context, saves turns, and compacts long chats |
 | **Claude Desktop / ChatGPT / Manus / MCP clients** | [MCP Integration](mcp.md) | Direct Streamable HTTP connection to `/mcp` (API key or OAuth 2.1); model calls tools itself |
 | **Any Agent Plugins 1.0 client** | [Agent Plugins 1.0](plugin-development.md#agent-plugins) | Portable `plugin.json` + stdio MCP proxy + skills (no lifecycle hooks) |
@@ -58,7 +58,7 @@ Agents that support plugins can also connect through OpenViking Gateway instead;
 
 ## How the Integrations Work
 
-The coding agents above, plus [OpenClaw](frameworks.md#openclaw), [Hermes](frameworks.md#hermes), [pi](frameworks.md#pi), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
+The coding agents above, plus [OpenClaw](openclaw.md), [Hermes](hermes.md), [pi](pi.md), and [magpie](plugin-development.md#magpie), share one OpenViking plugin flow for recall, session-start context, capture, commits, and offline retries. Each host connects its own events and uses the shared `viking://` URI guard when its tool hooks support it. Installation, identity, tools, and available lifecycle events still differ by host—see [Plugin Architecture & Development](plugin-development.md#capability-baseline) and [Host Differences](plugin-development.md#host-differences).
 
 After verifying your integration, tune query expansion, result compression, and timeouts in [Retrieval & Recall Tuning](../guides/retrieval.md).
 
@@ -78,7 +78,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 :::
 
-On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. See [Coding Agents](coding-agents.md#install) for installer flags, uninstall commands, and Windows notes.
+On Windows (Beta), it runs in the PowerShell that ships with Windows—without WSL or Git for Windows—and offers to install Node.js 22+ if missing. See [Coding Agents](overview.md#install-the-plugins) for installer flags, uninstall commands, and Windows notes.
 
 ## OpenViking Helper {#openviking-helper}
 

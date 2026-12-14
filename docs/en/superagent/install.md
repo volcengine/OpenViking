@@ -11,7 +11,7 @@ After completing this guide, a local SuperAgent instance (named `primary` by def
 | Item | Requirement |
 | --- | --- |
 | **OS and base tools** | macOS / Linux / WSL2 (x64 or arm64) with `sh`, `curl`, `tar`, and `sha256sum` (or `shasum`); musl / Alpine is not supported. Windows 10/11 x64 (preview) needs PowerShell 5.1 or 7 under an ordinary user account (no administrator rights). Node, npm, PM2, and `lark-cli` are bundled automatically. |
-| **OpenViking service** | A local or remote OpenViking instance reachable from this machine, with URL and credentials ready (or imported from existing local config). See [Quickstart](../../getting-started/quickstart.md) if you need to deploy one. |
+| **OpenViking service** | A local or remote OpenViking instance reachable from this machine, with URL and credentials ready (or imported from existing local config). See [Quickstart](../getting-started/quickstart.md) if you need to deploy one. |
 | **Coding agent (Runtime)** | At least one working coding agent from the table below. |
 | **Chat account** | Feishu requires a phone-registered or enterprise account; Feishu accounts signed in through Doubao cannot obtain app credentials (`tenant_access_token`). Prepare bot credentials for other channels as guided by setup. |
 

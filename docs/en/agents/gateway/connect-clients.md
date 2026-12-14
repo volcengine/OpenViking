@@ -172,7 +172,7 @@ Disable any native OpenViking plugin/extension for OpenCode, pi, or DSH if you w
 
 ### OpenClaw and Hermes {#openclaw-and-hermes}
 
-Disable the native [OpenClaw or Hermes plugin](../frameworks.md) first, then add the gateway as a model provider (`…/gateway/v1` for Chat Completions, `…/gateway` for Anthropic Messages):
+Disable the native [OpenClaw or Hermes plugin](../overview.md) first, then add the gateway as a model provider (`…/gateway/v1` for Chat Completions, `…/gateway` for Anthropic Messages):
 
 ```json5
 // OpenClaw

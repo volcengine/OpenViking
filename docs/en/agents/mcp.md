@@ -68,7 +68,7 @@ Or in `.mcp.json`:
 }
 ```
 
-> For automatic pre-prompt recall and turn capture without manual tool calls, use the [Claude Code plugin](coding-agents.md#claude-code) instead. For Codex, use the [Codex plugin](coding-agents.md#codex) so its stdio proxy stays aligned with lifecycle hooks.
+> For automatic pre-prompt recall and turn capture without manual tool calls, use the [Claude Code plugin](claude-code.md) instead. For Codex, use the [Codex plugin](codex.md) so its stdio proxy stays aligned with lifecycle hooks.
 
 ### OpenCode
 

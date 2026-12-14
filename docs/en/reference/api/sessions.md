@@ -258,7 +258,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
 ```
 
 **Response fields**: `session_id`, `message_count` (current live message count), and `pending_tokens` (post-write uncommitted tokens). Errors: `400 INVALID_ARGUMENT` (neither `content` nor `parts`, invalid part structure, or invalid URI).
-**SDK**: Python `client.add_message(session_id, role, ...)` · TypeScript `client.addMessage(sessionId, message)` · Go `client.AddMessage(ctx, sessionID, role, opts)`
+**SDK**: Python `client.add_message(session_id, role, content=..., parts=..., peer_id=..., options=...)` · TypeScript `client.addMessage(sessionId, message)` · Go `client.AddMessage(ctx, sessionID, role, opts)`
 
 ### Batch Add Messages
 
@@ -346,7 +346,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 ```
 
 **Response fields**: Archived commits return `status: "accepted"`, `task_id`, `archive_uri`, `archived: true`, and `effective_enable_working_memory`; poll `GET /api/v1/tasks/{task_id}` ([Tasks API](system-and-ops.md)) until `completed` and handle `failed`/`cancelled`. No-op commits (empty or all messages retained) return `status: "skipped"`, `task_id: null`, `archive_uri: null`, `archived: false`, and `reason`. Mentions of `viking://resources/...` in extracted memories are preserved as Markdown links in `MEMORY_FIELDS.resource_refs`. The former standalone `extract` endpoint is removed. Errors: `412 FAILED_PRECONDITION` if an earlier failed archive lacks `.done`; `400 INVALID_ARGUMENT` on invalid retention/reset combinations.
-**SDK**: Python `client.commit_session(session_id, ...)` · TypeScript `client.commitSession(sessionId, options)` · Go `client.CommitSession(ctx, sessionID, opts)`
+**SDK**: Python `client.commit_session(session_id, keep_recent_count=..., options=...)` · TypeScript `client.commitSession(sessionId, options)` · Go `client.CommitSession(ctx, sessionID, opts)`
 
 ### Get Session Context
 

@@ -6,6 +6,16 @@ description: HTTP API reference for managing gateway upstreams, context profiles
 
 HTTP contract for configuring gateway upstreams, context profiles (`policies`), gateway keys, permissions, usage overview, and request logs. Endpoints live under `/gateway/admin/` on the embedded OpenViking Server port (`1933`) or standalone gateway port (`1935`), and return direct JSON payloads (not the `{status, result}` envelope). Model clients instead call `/gateway/v1/*`, `/gateway/api/v3/*`, or `/gateway/api/compatible/v1/*` (see [Connect Clients](../../agents/gateway/connect-clients.md)).
 
+## Endpoint Overview
+
+| Domain | Path Prefix | Endpoints |
+|---|---|---|
+| [Access, Overview & Discovery](#access-overview-discovery) | `/gateway/admin/access`, `/overview`, `/logs`, `/guides`, `/tools` | [`GET` Caller Access](#get-caller-access) · [`GET` Usage Overview](#get-usage-overview) · [`GET` Request Logs](#list-request-logs) · [`GET` Client Guides](#get-client-guides) · [`GET` Available Tools](#list-available-tools) |
+| [Upstreams](#upstreams) | `/gateway/admin/upstreams` | [`GET` List](#list-upstreams) · [`GET` Get](#get-upstream) · [`PUT` Put](#put-upstream) · [`DELETE` Delete](#delete-upstream) · [`POST` Test](#test-upstream) · [`POST` Fetch Models](#fetch-upstream-models) · [`POST` Import Server VLM](#import-server-vlm-settings) |
+| [Context Profiles](#context-profiles) | `/gateway/admin/policies` | [`GET` List](#list-context-profiles) · [`GET` Get](#get-context-profile) · [`PUT` Put](#put-context-profile) · [`DELETE` Delete](#delete-context-profile) |
+| [Gateway Keys & Capture](#gateway-keys-capture) | `/gateway/admin/keys` | [`GET` List](#list-gateway-keys) · [`GET` Get](#get-gateway-key) · [`POST` Issue](#issue-gateway-key) · [`DELETE` Revoke](#revoke-gateway-key) · [`POST` Reset Capture](#reset-conversation-capture) |
+| [Data Deletion](#data-deletion) | `/gateway/admin/users/{user_id}/data`, `/gateway/admin/account/data` | [`DELETE` User Data](#delete-user-gateway-data) · [`DELETE` Account Data](#delete-account-gateway-data) |
+
 ## Authentication & Scope
 
 Send an OpenViking API key in `X-API-Key` or `Authorization: Bearer` (identity cached ≤ 30s; local dev runs as root `default/default`; `trusted` mode is unsupported). Every endpoint accepts optional `?account_id=<id>` for root to target another account; admins and users are restricted to their own account.

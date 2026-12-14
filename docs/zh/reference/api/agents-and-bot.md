@@ -6,6 +6,15 @@ description: 上下文编译（Compile）、Agent Runtime 执行协议与 Viking
 
 本页提供上下文编译（`/api/v1/compile/*`）、已停用旧代理路由（`/bot/v1/compile*`）、外部 Agent Runtime 执行协议（`/runtime/v1/*`）以及 VikingBot 代理（`/bot/v1/*`）的 HTTP 接口契约。认证请求头和标准响应格式见 [HTTP API 与 SDK 约定](overview.md)。
 
+## 端点总览
+
+| 模块 | 路径前缀 | 端点 |
+|---|---|---|
+| [Compile API](#compile-api) | `/api/v1/compile/*` | [`POST` 创建配置](#创建-compile-配置) · [`POST` 触发运行](#触发-compile-运行) · [`GET` 查询配置](#查询-compile-配置) · [`POST` 更新配置](#更新-compile-配置) · [`GET` 列出配置](#列出-compile-配置) · [`GET` 运行记录](#列出-compile-运行记录) · [`GET` 单次运行](#查询单次-compile-运行) · [`GET` 运行产物](#列出运行产物文件) · [`GET` 可用性](#检查-compile-可用性) · [`GET` 幂等键找回](#按幂等键找回任务) · [`POST` 路由向量](#生成-compile-路由向量) |
+| [已停用 Compile 旧代理路由](#已停用-compile-旧代理路由) | `/bot/v1/compile*` | [`POST` 旧版创建](#已停用-旧版创建-compile) · [`GET` 旧版查询](#已停用-旧版查询-compile-任务) · [`POST` 旧版取消](#已停用-旧版取消-compile-任务) |
+| [Agent Runtime 执行协议](#agent-runtime-执行协议) | `/runtime/v1/tasks/*` | [`POST` 创建任务](#创建-runtime-执行任务) · [`POST` 任务状态](#查询-runtime-任务状态) · [`POST` 取消任务](#取消-runtime-任务) · [`POST` 归档任务](#归档-runtime-任务) |
+| [VikingBot 代理 API](#vikingbot-代理-api) | `/bot/v1/*` | [`GET` 健康检查](#bot-健康检查) · [`POST` 发送消息](#发送对话消息) · [`POST` 流式对话](#流式对话-sse) · [`POST` 提交反馈](#提交回复反馈) · [`POST` 中断会话](#中断-bot-会话) · [`POST` 追加输入](#向活跃会话追加输入) |
+
 ## Compile API
 
 OpenViking 负责 Compile 配置、快照、回滚恢复与任务生命周期管理；配置好的 Agent Runtime 负责执行解析后的计划。
@@ -61,7 +70,7 @@ curl -X POST http://localhost:1933/api/v1/compile/create \
 ```
 
 **返回字段**：返回 `200 OK` 及规范化后的 `result.compile_name`。调度字段与 Runtime `args` 分开存储；仅传 `frequency` 时服务端分配 `00:00`–`03:59`（`Asia/Shanghai`）内的固定时段。
-**SDK**：Python `client.create_compile_task(...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
+**SDK**：Python `client.create_compile_task(from_uris, to, skill, compile_name=..., options=...)` · TypeScript `client.createCompileTask(input)` · Go `client.CreateCompileTask(ctx, compileName, input)`
 
 ### 触发 Compile 运行
 
@@ -105,7 +114,7 @@ curl -X POST http://localhost:1933/api/v1/compile \
 ```
 
 **返回字段**：返回 `202 Accepted` 及 `TaskRecord`（`task_id` 以 `cmp_` 开头）。缺失源目录会在建任务前返回 `404 NOT_FOUND`（`details.type="compile source directory"`）。
-**SDK**：Python `client.compile(...)` · TypeScript `client.compile(input)` · Go `client.Compile(ctx, request)`
+**SDK**：Python `client.compile(from_uris=..., to=..., skill=..., compile_name=..., options=...)` · TypeScript `client.compile(input)` · Go `client.Compile(ctx, request)`
 
 ### 查询 Compile 配置
 

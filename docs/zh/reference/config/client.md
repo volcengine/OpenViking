@@ -300,4 +300,6 @@ peer 是用户空间下的路径前缀——`viking://user/<you>/peers/<peer>/me
 
 ## 环境变量与多环境配置
 
+常用 Agent 插件环境变量覆盖项（优先级最高，修改后须重启宿主）：`OPENVIKING_AUTO_RECALL`（`1`/`0`，默认 `1`，开关每轮自动召回）、`OPENVIKING_AUTO_CAPTURE`（`1`/`0`，默认 `1`，开关自动捕获）与 `OPENVIKING_DEBUG_LOG`（调试日志文件路径，排查插件不生效时配合 `ov-memory-doctor` 使用）。
+
 CLI 环境变量全表、命名配置文件（`~/.openviking/ovcli.conf.<name>`）以及脚本化 `ov config` 命令见[CLI 配置与多环境管理](../cli/cli-config.md)。交互式入门流程见[CLI 与 Studio](../../getting-started/cli-and-studio.md)。

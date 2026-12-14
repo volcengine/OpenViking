@@ -50,7 +50,7 @@ curl -X POST http://localhost:1933/api/v1/pack/export \
 
 **Response fields**: With `wait=false`, poll `GET /api/v1/tasks/{task_id}` until `completed` (handle `failed`/`cancelled`); completed single-file tasks expose `download_path`, `filename`, and `size` (bytes), while multi-part tasks expose `manifest.download_path` and `parts[].{part_index,filename,size,sha256,download_path}`. With `wait=true` and no `max_part_size`, streams raw `Content-Type: application/zip` (no JSON envelope). With `wait=true` and `max_part_size`, returns JSON with `task_id`, `kind: "openviking.ovpack.bundle"`, `manifest`, and `parts[]`. Errors: `400 INVALID_ARGUMENT` (hybrid index with `include_vectors=true`, size cap exceeded, unknown field), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.export_ovpack(...)` · TypeScript `client.exportOVPack(...)` · Go `client.ExportOVPack(...)`
+**SDK**: Python `client.export_ovpack(uri, to, include_vectors=..., max_part_size=...)` · TypeScript `client.exportOVPack(uri, to, includeVectors, options)` · Go `client.ExportOVPack(ctx, uri, to, opts)`
 
 ### Import OVPack
 
@@ -93,7 +93,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 **Response fields**: Poll `GET /api/v1/tasks/{task_id}` until `completed` (handle `failed`/`cancelled`) to read `result.uri` (sync `wait=true` returns `{"uri": "..."}` directly). Dense vector compatibility checks provider, model, input mode, query/document params, and dimensions; session files (`viking://user/{user_id}/sessions/...`) do not vectorize; `.abstract.md`/`.overview.md` restore as sidecars; `.relations.json` is excluded. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 CONFLICT` (`error.details.resource` when `on_conflict="fail"` collides).
 
-**SDK**: Python `client.import_ovpack(...)` · TypeScript `client.importOVPack(...)` · Go `client.ImportOVPack(...)`
+**SDK**: Python `client.import_ovpack(file_path, parent, on_conflict=..., vector_mode=...)` · TypeScript `client.importOVPack(source, parent, options)` · Go `client.ImportOVPack(ctx, filePath, parent, opts)`
 
 ## Account Backup & Restore
 
@@ -134,7 +134,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 **Response fields**: Follows the same async/sync/multi-part response contract as [Export OVPack](#export-ovpack). With `wait=true` and no `max_part_size`, streams `Content-Type: application/zip` with `Content-Disposition: attachment; filename="openviking-backup.ovpack"`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`.
 
-**SDK**: Python `client.backup_ovpack(...)` · TypeScript `client.backupOVPack(...)` · Go `client.BackupOVPack(...)`
+**SDK**: Python `client.backup_ovpack(to, include_vectors=..., max_part_size=...)` · TypeScript `client.backupOVPack(to, includeVectors, options)` · Go `client.BackupOVPack(ctx, to, opts)`
 
 ### Restore Backup
 
@@ -176,7 +176,7 @@ curl -X POST http://localhost:1933/api/v1/pack/restore \
 
 **Response fields**: Poll `GET /api/v1/tasks/{task_id}` until `completed` (handle `failed`/`cancelled`) to read `result.uri` (`"viking://"`). With `on_conflict="overwrite"`, declared scopes are replaced (missing paths created, matching paths overwritten, target-only paths in those scopes deleted; undeclared scopes and excluded runtime/control files stay intact) with **no automatic backup or rollback**—back up the target first, and if interrupted, submit a fresh `overwrite` restore with the same package. Async tasks may report `target_may_be_partial: true` until terminal success (including indexing). `on_conflict="skip"` skips at the scope-root level only after full manifest, checksum, and vector-metadata validation (corrupt backups always fail). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 CONFLICT`, `412 FAILED_PRECONDITION`.
 
-**SDK**: Python `client.restore_ovpack(...)` · TypeScript `client.restoreOVPack(...)` · Go `client.RestoreOVPack(...)`
+**SDK**: Python `client.restore_ovpack(file_path, on_conflict=..., vector_mode=...)` · TypeScript `client.restoreOVPack(source, options)` · Go `client.RestoreOVPack(ctx, filePath, opts)`
 
 ## Async Archive Downloads
 
@@ -359,7 +359,7 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/resolve \
 
 **Response fields**: `asset_id` is a stable 12-character hash of connector, normalized `locator`, and `git_ref`; `watch_interval` is in minutes; `catalog` echoes `catalog_label` (or `manifest_label` for self-contained manifests). Errors: `400 INVALID_ARGUMENT` (schema details in `error.details.validation_errors`) on malformed YAML, unknown fields, unsupported `protocol`, non-empty `include`, conflicting/missing `catalog_yaml`, unknown asset name, invalid connector/URL/ref, or duplicate asset identities.
 
-**SDK**: Python `client.resolve_openviking_assets(...)` · TypeScript `client.resolveOpenVikingAssets(...)` · Go `client.ResolveOpenVikingAssets(...)`
+**SDK**: Python `client.resolve_openviking_assets(manifest_yaml, options=...)` · TypeScript `client.resolveOpenVikingAssets(manifestYaml, options)` · Go `client.ResolveOpenVikingAssets(ctx, manifestYAML, opts)`
 
 ### Preflight Git Access
 
@@ -405,7 +405,7 @@ curl -X POST http://localhost:1933/api/v1/openviking-assets/preflight \
 
 **Response fields**: `locator` (normalized repository locator), `git_ref` (checked ref), `accessible` (`true` when readable). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED` (missing repo or invalid credentials), `404 NOT_FOUND` (repo readable, branch/tag absent), `503 UNAVAILABLE` (DNS, network, or Git binary unavailable), `504 DEADLINE_EXCEEDED` (exceeded 15 s).
 
-**SDK**: Python `client.preflight_openviking_asset(...)` · TypeScript `client.preflightOpenVikingAsset(...)` · Go `client.PreflightOpenVikingAsset(...)`
+**SDK**: Python `client.preflight_openviking_asset(name, repo_url, options=...)` · TypeScript `client.preflightOpenVikingAsset(name, repoUrl, options)` · Go `client.PreflightOpenVikingAsset(ctx, name, repoURL, opts)`
 
 ## Related Documentation
 

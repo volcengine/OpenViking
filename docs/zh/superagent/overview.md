@@ -47,7 +47,7 @@ OpenViking SuperAgent（命令 `ovsa`）是 OpenViking 面向团队协作场景�
 
 三者底层读写的都是 OpenViking，选哪一种取决于使用人群和入口：
 
-| 对比项 | SuperAgent | [Agent 插件](../overview.md) | [OpenViking 网关](../gateway/overview.md) |
+| 对比项 | SuperAgent | [Agent 插件](../agents/overview.md) | [OpenViking 网关](../agents/gateway/overview.md) |
 | --- | --- | --- | --- |
 | **适用形态** | 在团队聊天工具里干活的协作 Agent | 给你自己在终端里用的编程 Agent 加记忆 | 给任何可配置 Base URL 的客户端加记忆 |
 | **谁在使用** | 接入的私聊与群聊里的团队成员 | 本机终端里的你本人 | 接入网关的各类客户端 |
@@ -60,7 +60,7 @@ OpenViking SuperAgent（命令 `ovsa`）是 OpenViking 面向团队协作场景�
 
 安装前先准备好三样东西：
 
-- **一个可访问的 OpenViking 服务**：本地或远端均可，`ovsa setup` 会自动检测本机已有配置（如 `~/.openviking/ovcli.conf`）。尚未部署的话，先按 [快速开始](../../getting-started/quickstart.md) 搭建，或使用火山引擎托管的 OpenViking。
+- **一个可访问的 OpenViking 服务**：本地或远端均可，`ovsa setup` 会自动检测本机已有配置（如 `~/.openviking/ovcli.conf`）。尚未部署的话，先按 [快速开始](../getting-started/quickstart.md) 搭建，或使用火山引擎托管的 OpenViking。
 - **至少一个已登录的 Runtime**：例如已登录的 Claude Code 或 Codex。本机暂未安装其他编程 Agent 时，也可以直接使用随安装包附带的 Pi 配置模型。
 - **一个聊天账号或机器人凭证**：飞书需要手机号注册账号或企业账号；其他渠道按 `ovsa setup` 引导准备凭证。
 

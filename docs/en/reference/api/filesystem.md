@@ -74,7 +74,7 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 
 **Response fields**: `result[]` entries contain `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `rel_path` (`recursive=true`), `tags`, `abstract`/`overview`, `expires_at` (when TTL is set), and requested `extra_fields` (`isLocked`, `id`, `count`). Top-level `has_more` indicates truncation by `limit`/`node_limit`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.ls(...)` / `client.ls_page(...)` · TypeScript `client.list(...)` / `client.listPage(...)` · Go `client.List(...)` / `client.ListPage(...)`
+**SDK**: Python `client.ls(uri, simple=..., recursive=..., output=..., offset=..., limit=...)` / `client.ls_page(uri, offset=..., limit=...)` · TypeScript `client.list(uri, options)` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, opts)` / `client.ListPage(ctx, uri, opts)`
 
 ### List Directory Tree
 
@@ -136,7 +136,7 @@ curl -G "http://localhost:1933/api/v1/fs/tree" \
 
 **Response fields**: Same entry fields as [List Directory or Entry](#list-directory-or-entry), plus `rel_path` relative to `uri` (filename for single-file targets) and top-level `has_more`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.tree(...)` / `client.tree_page(...)` · TypeScript `client.tree(...)` / `client.treePage(...)` · Go `client.Tree(...)` / `client.TreePage(...)`
+**SDK**: Python `client.tree(uri, output=..., level_limit=..., directories_only=...)` / `client.tree_page(uri, offset=..., limit=...)` · TypeScript `client.tree(uri, options)` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, opts)` / `client.TreePage(ctx, uri, opts)`
 
 ## Inspect & Tag
 
@@ -181,7 +181,7 @@ curl -G "http://localhost:1933/api/v1/fs/stat" \
 
 **Response fields**: `isLocked` reports advisory lock state (Exact lock on path or TreeLock on any ancestor; writes must still handle `ResourceBusyError`). `id` (files only) is the deterministic L2 vector primary key `md5(f"{account_id}:{uri}")`; lookup by `id` returns `404 NOT_FOUND` if unindexed or deleted. `count` (directories only) is the caller-visible indexed `level=2` vector count under the subtree (async-indexed, not physical file count; breaking change from all levels). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.stat(...)` · TypeScript `client.stat(...)` · Go `client.Stat(...)`
+**SDK**: Python `client.stat(uri)` · TypeScript `client.stat(uri)` · Go `client.Stat(ctx, uri)`
 
 ### Get Extended Attributes
 
@@ -220,7 +220,7 @@ curl -G "http://localhost:1933/api/v1/fs/attrs" \
 
 **Response fields**: `uri` (canonical URI), `context_type` (`resource`, `memory`, `skill`, etc.), `attrs.tags` (explicit `k=v` retrieval tags), and `attrs.memory` (memory files only: `MEMORY_FIELDS` metadata with content removed). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.attrs(...)` · TypeScript `client.attrs(...)` · Go `client.Attrs(...)`
+**SDK**: Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
 ### Set Retrieval Tags (Alias)
 
@@ -269,7 +269,7 @@ curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
 
 **Response fields**: `updated_uris` lists updated semantic records; `tags_updated` is `false` when no semantic record exists yet; `success_count`/`skipped_count`/`failed_count` summarize applied targets. Errors: `400 INVALID_ARGUMENT` (unsupported `mode`, unsupported namespace, or unknown field), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.set_tags(...)` · TypeScript `client.setTags(...)` · Go `client.SetTags(...)`
+**SDK**: Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
 
 ## Mutate
 
@@ -311,7 +311,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mkdir \
 
 **Response fields**: `uri` (canonical created directory URI). When `as_item=true`, response also includes server-generated `item_uuid` and `item_attrs`. Errors: `400 INVALID_ARGUMENT` (managed tools/skill URI or client-supplied `item_uuid`), `403 PERMISSION_DENIED`, `501 NOT_IMPLEMENTED` (`as_item=true` on local index).
 
-**SDK**: Python `client.mkdir(...)` (returns `None`) · TypeScript `client.mkdir(...)` · Go `client.Mkdir(...)`
+**SDK**: Python `client.mkdir(uri, description=..., acl=..., as_item=..., item_attrs=...)` (returns `None`) · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
 
 ### Delete Entry
 
@@ -349,7 +349,7 @@ curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-proje
 
 **Response fields**: `uri` (canonical URI), `estimated_deleted_count` (vector records submitted for deletion on recursive delete; unindexed files contribute `0`), and optional `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id` when parent refresh or async work is scheduled. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT` (malformed URI, internal `temp`/`queue`, managed tools/skill URI, or directory without `recursive=true`), `403 PERMISSION_DENIED`.
 
-**SDK**: Python `client.rm(...)` · TypeScript `client.remove(...)` · Go `client.Remove(...)`
+**SDK**: Python `client.rm(uri, recursive=..., wait=...)` · TypeScript `client.remove(uri, options)` · Go `client.Remove(ctx, uri, opts)`
 
 ### Copy Entry
 
@@ -440,7 +440,7 @@ curl -X POST http://localhost:1933/api/v1/fs/mv \
 
 **Response fields**: `from` and `to` (canonical source and destination URIs). Errors: `400 INVALID_ARGUMENT` (type conflict, overlapping paths, or managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
-**SDK**: Python `client.mv(...)` · TypeScript `client.move(...)` · Go `client.Move(...)`
+**SDK**: Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
 
 ## WebDAV (Resources)
 

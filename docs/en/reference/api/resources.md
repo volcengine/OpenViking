@@ -113,7 +113,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 
 **Response fields**: `status` (`"success"` for native imports, `"accepted"` for Connector imports, `"partial"` with `import_complete: false` and `failed_files` on incomplete first native imports), `root_uri` (may be omitted on direct external Understanding imports until parsed), `task_id`. Neither `"success"` nor `"accepted"` with `wait=false` implies completion—poll `GET /api/v1/tasks/{task_id}` (see [System & Tasks API](system-and-ops.md)) until `completed`, handling `failed` and `cancelled` (Git imports expose stages `queued`, `fetching`, `parsing`, `finalizing`, `processing_queue`). Common errors: `400 INVALID_ARGUMENT`/`INVALID_URI`, `403 PERMISSION_DENIED`, `409 CONFLICT`.
 
-**SDK**: Python `client.add_resource()` · TypeScript `client.addResource()` · Go `client.AddResource()` (SDKs automatically upload local files and directories).
+**SDK**: Python `client.add_resource(path, to=..., parent=..., wait=..., options=...)` · TypeScript `client.addResource(source, options)` · Go `client.AddResource(ctx, path, opts)` (SDKs automatically upload local files and directories).
 
 ---
 
@@ -339,7 +339,7 @@ curl -X POST http://localhost:1933/api/v1/content/reindex \
 
 **Response fields**: With `wait=false`, returns `status: "accepted"` and `task_id` (`task_type="admin_reindex"`; poll `GET /api/v1/tasks/{task_id}` or list via `GET /api/v1/tasks?task_type=admin_reindex&resource_id=viking://resources`). With `wait=true`, returns `status: "completed"`, `uri`, `object_type`, `mode`, `scanned_records`, `rebuilt_records`, `deleted_records`, `unsupported_records` (non-text files lacking a summary or fallback vector), `failed_records`, `duration_ms`, and `warnings`. Orphan vectors are deleted only after complete reads on both sides (≤ 3 retries); memory reindex uses file L2 and cleans legacy `#chunk_NNNN` records; subtree tag updates are non-transactional. Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND` (missing direct target—reindex an existing parent scope to clean leftovers), `409 CONFLICT` (concurrent reindex for the same URI and owner).
 
-**SDK**: Python `client.reindex()` · TypeScript `client.reindex()` · Go `client.Reindex()` (a non-nil `ReindexOptions` defaults `Wait` to Go's zero value `false`; pass `nil` for `wait=true`).
+**SDK**: Python `client.reindex(uri, mode=..., wait=..., recursive=..., force=..., options=...)` · TypeScript `client.reindex(uri, options)` · Go `client.Reindex(ctx, uri, opts)` (a non-nil `ReindexOptions` defaults `Wait` to Go's zero value `false`; pass `nil` for `wait=true`).
 
 ## Resource Watches
 
@@ -411,7 +411,7 @@ curl "http://localhost:1933/api/v1/watches?active_only=true&limit=100" \
 
 **Response fields**: Unpaged list returns `{tasks, total}`; paginated list adds `has_more` and `next_cursor`; `?to_uri=` returns one task object directly. `source_type` reports explicit Connector `add_type` or native `feishu`/`git`/`url`/`local` (`null` if legacy). `last_status` is `completed`/`failed`/`cancelled`; `last_error` is credential-redacted (≤ 500 chars). Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`.
 
-**SDK**: Python `client.list_watches()` · TypeScript `client.listWatches()` · Go `client.ListWatches()`
+**SDK**: Python `client.list_watches(active_only=..., to_uri=...)` · TypeScript `client.listWatches(options)` · Go `client.ListWatches(ctx, opts)`
 
 ---
 
@@ -458,7 +458,7 @@ curl "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d8428cbed8a"
 
 **Response fields**: Returns the watch task object directly in `result` (same fields as [List or Lookup Watches](#list-or-lookup-watches)). Common errors: `400 INVALID_ARGUMENT` (mismatched `to_uri`), `404 NOT_FOUND`.
 
-**SDK**: Python `client.get_watch()` · TypeScript `client.getWatch()` · Go `client.GetWatch()`
+**SDK**: Python `client.get_watch(task_id, to_uri=...)` · TypeScript `client.getWatch(taskId, toUri)` · Go `client.GetWatch(ctx, taskID, toURI)`
 
 ---
 
@@ -506,7 +506,7 @@ curl -X PATCH "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d84
 
 **Response fields**: Returns the updated watch task object in `result`. Edits made while a run is already reserved apply to the next run. Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.update_watch(task_id=...)` · TypeScript `client.updateWatch({ taskId }, changes)` · Go `client.UpdateWatch()`
+**SDK**: Python `client.update_watch(task_id=..., watch_interval=..., is_active=..., reason=..., instruction=...)` · TypeScript `client.updateWatch({ taskId }, changes)` · Go `client.UpdateWatch(ctx, UpdateWatchOptions{TaskID: ..., ...})`
 
 ---
 
@@ -553,7 +553,7 @@ curl -X PATCH "http://localhost:1933/api/v1/watches?to_uri=viking://resources/gu
 
 **Response fields**: Returns the updated watch task object in `result`. Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
 
-**SDK**: Python `client.update_watch(to_uri=...)` · TypeScript `client.updateWatch({ toUri }, changes)` · Go `client.UpdateWatch()`
+**SDK**: Python `client.update_watch(to_uri=..., watch_interval=..., is_active=..., reason=..., instruction=...)` · TypeScript `client.updateWatch({ toUri }, changes)` · Go `client.UpdateWatch(ctx, UpdateWatchOptions{ToURI: ..., ...})`
 
 ---
 
@@ -592,7 +592,7 @@ curl -X DELETE "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d8
 
 **Response fields**: `task_id`, `to_uri`, `deleted` (`true`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.delete_watch(task_id=...)` · TypeScript `client.deleteWatch({ taskId })` · Go `client.DeleteWatch()`
+**SDK**: Python `client.delete_watch(task_id=...)` · TypeScript `client.deleteWatch({ taskId })` · Go `client.DeleteWatch(ctx, WatchRef{TaskID: ...})`
 
 ---
 
@@ -630,7 +630,7 @@ curl -X DELETE "http://localhost:1933/api/v1/watches?to_uri=viking://resources/g
 
 **Response fields**: `task_id`, `to_uri`, `deleted` (`true`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
 
-**SDK**: Python `client.delete_watch(to_uri=...)` · TypeScript `client.deleteWatch({ toUri })` · Go `client.DeleteWatch()`
+**SDK**: Python `client.delete_watch(to_uri=...)` · TypeScript `client.deleteWatch({ toUri })` · Go `client.DeleteWatch(ctx, WatchRef{ToURI: ...})`
 
 ---
 
@@ -669,7 +669,7 @@ curl -X POST "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d842
 
 **Response fields**: `task_id`, `to_uri`, `scheduled` (`true` confirms submission/reuse, not completion). Poll `GET /api/v1/watches/{task_id}` until `last_execution_time` updates, then inspect `last_status`, `last_task_id`, and `last_error`. Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch()`
+**SDK**: Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch(ctx, WatchRef{TaskID: ...})`
 
 ---
 
@@ -707,7 +707,7 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
 
 **Response fields**: `task_id`, `to_uri`, `scheduled` (`true` confirms submission/reuse, not completion). Poll `GET /api/v1/watches/{task_id}` until `last_execution_time` updates, then inspect `last_status`, `last_task_id`, and `last_error`. Common errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`.
 
-**SDK**: Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch()`
+**SDK**: Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch(ctx, WatchRef{ToURI: ...})`
 
 ## Related Documentation
 

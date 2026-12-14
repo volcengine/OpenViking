@@ -6,9 +6,10 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 
 本页汇总 OpenViking Agent 集成的共享能力基线、可移植的 [Agent Plugins 1.0](#agent-plugins) 插件包，以及新增和维护 Hook + MCP 插件的工程规范。下文中涉及插件契约时，将接入 OpenViking 插件的 Agent 客户端统称为**宿主（Agent 客户端）**。
 
+<a id="shared-baseline"></a>
 ## 共享能力基线 {#capability-baseline}
 
-`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](frameworks.md#openclaw)、[Hermes 目录插件](frameworks.md#hermes)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
+`examples/agent-hook-plugin/lib/flow/` 中的同一套 OpenViking 流水线统一处理召回、画像、捕获、提交与离线重试，覆盖全部编码宿主（Claude Code、Codex、Cursor、TRAE、OpenCode、DSH、CodeBuddy Code、Qoder CLI、GitHub Copilot、ZCode、Kimi Code、Antigravity 与 pi），以及 [OpenClaw](openclaw.md)、[Hermes 目录插件](hermes.md)与 [magpie](#magpie)（三者保留各自的安装方式、身份归属与工具连接；旧版 Hermes 内置提供方维持原有行为）：
 
 | 生命周期阶段 | 共享行为 | 默认值 |
 |---|---|---|
@@ -68,14 +69,14 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 | 集成 | 工具 | 召回与会话初始上下文 | 提交与客户端压缩 |
 |---|---|---|---|
 | [OpenViking 网关](gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；会话开始注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
-| [LangChain / LangGraph](frameworks.md#langchain-langgraph) | 12 个 `viking_*` 工具（`viking_forget` 需显式开启） | `OpenVikingContextMiddleware` 在模型调用前注入 | 由 `CommitPolicy` 控制（默认 `never`）；部分写入抛 `OpenVikingPartialWriteError` |
+| [LangChain / LangGraph](langchain-langgraph.md) | 12 个 `viking_*` 工具（`viking_forget` 需显式开启） | `OpenVikingContextMiddleware` 在模型调用前注入 | 由 `CommitPolicy` 控制（默认 `never`）；部分写入抛 `OpenVikingPartialWriteError` |
 | [MCP 客户端](mcp.md) / [Agent Plugins](#agent-plugins) | 服务端 MCP 工具 | 仅模型主动调用 | 仅 `remember` 一次性会话 |
 | [ov CLI](../reference/cli/ov.md) | 显式子命令 | 无 | `ov session commit` / `ov add-memory` |
 
 ### 核心行为契约
 
-- **召回降级、去重与摘要压缩**：共享流程依次尝试 `POST /api/v1/search/search`（`mode="context"`、`purpose="coding"`，默认 1,600 tokens 预算）、`/api/v1/search/recall`，最后回退到 `viking://~/memories` 与 `viking://~/skills` 上的 `find`。**对话对象类宿主（OpenClaw、Hermes）**按 actor 限定的召回失败时（400/422/404/5xx/超时）直接返回空上下文，不回退到更宽范围。跨轮去重窗口 `dedup_turns`（共享流程默认 `5`，服务端默认 `0`）**按该会话的召回次数而非消息条数计算**，与每轮消息数及是否开启捕获无关（`OPENVIKING_RECALL_DEDUP_TURNS=0` 可关闭）；对话对象类宿主将当前 peer 纳入召回缓存与重复提问键。`recallCompress`（`OPENVIKING_RECALL_COMPRESS`，默认 `off`）支持 `off`、`server`（`rewrite: true`）、`client`（Claude Code、Codex、DSH 本地压缩）或 `auto`，OpenClaw、Hermes 目录插件与 magpie 在服务端与宿主预算允许时均支持服务端摘要；返回 `no_relevant` 时本轮不注入。详见[检索与召回调优](../guides/retrieval.md)。
-- **画像注入、采集与压缩**：对话对象类宿主共享用户根目录上下文，每个 peer 首次出现时补充其画像（压缩后重置）；画像与召回请求并发执行。`keep_recent_count` 在所有共享流程宿主（含 OpenClaw、Hermes、magpie）均默认为 `0`，仅 pi takeover 发送最近 3 轮用户消息数。共享采集会自动剥离注入包装标签；OpenClaw 额外清洗发送者信封与压缩器消息，Hermes 现已采集自身工具调用与结果。OpenClaw 与 Hermes 均将压缩交由宿主原生处理，仅 pi 保留可选归档接管。
+- <a id="召回摘要"></a>**召回降级、去重与摘要压缩**：共享流程依次尝试 `POST /api/v1/search/search`（`mode="context"`、`purpose="coding"`，默认 1,600 tokens 预算）、`/api/v1/search/recall`，最后回退到 `viking://~/memories` 与 `viking://~/skills` 上的 `find`。**对话对象类宿主（OpenClaw、Hermes）**按 actor 限定的召回失败时（400/422/404/5xx/超时）直接返回空上下文，不回退到更宽范围。跨轮去重窗口 `dedup_turns`（共享流程默认 `5`，服务端默认 `0`）**按该会话的召回次数而非消息条数计算**，与每轮消息数及是否开启捕获无关（`OPENVIKING_RECALL_DEDUP_TURNS=0` 可关闭）；对话对象类宿主将当前 peer 纳入召回缓存与重复提问键。`recallCompress`（`OPENVIKING_RECALL_COMPRESS`，默认 `off`）支持 `off`、`server`（`rewrite: true`）、`client`（Claude Code、Codex、DSH 本地压缩）或 `auto`，OpenClaw、Hermes 目录插件与 magpie 在服务端与宿主预算允许时均支持服务端摘要；返回 `no_relevant` 时本轮不注入。详见[检索与召回调优](../guides/retrieval.md)。
+- <a id="捕获与提交"></a><a id="退出时会发生什么"></a><a id="子代理"></a><a id="pi-takeover"></a>**画像注入、采集与压缩**：对话对象类宿主共享用户根目录上下文，每个 peer 首次出现时补充其画像（压缩后重置）；画像与召回请求并发执行。`keep_recent_count` 在所有共享流程宿主（含 OpenClaw、Hermes、magpie）均默认为 `0`，仅 pi takeover 发送最近 3 轮用户消息数。共享采集会自动剥离注入包装标签；OpenClaw 额外清洗发送者信封与压缩器消息，Hermes 现已采集自身工具调用与结果。OpenClaw 与 Hermes 均将压缩交由宿主原生处理，仅 pi 保留可选归档接管。
 - **超时、锁与投递语义**：共享 HTTP 超时默认 15 秒（最低 1 秒；宿主可调低 `minRequestMs`，如 magpie 为 100 ms；查询扩展/摘要改写会自动延长）。同一事件内所有请求共享 `budgets` 总截止时间（Claude Code 20 秒、Codex 125 秒、pi 25 秒、其余 Hook 宿主 17 秒；OpenClaw 映射 `autoRecallTimeoutMs` [默认 15 秒]，Hermes 在宿主 8 秒 prefetch 上限内维持 4 秒召回，magpie 默认 1 秒）。单会话文件锁等待 5 秒（60 秒过期），采集拿不到锁或 transcript 不可用时通过 `Outcome.error` 上报（OpenClaw 遇错误或挂起采集时拒绝确认 `commitTurn`，让宿主重试）。离线重放保证**至少一次**（确认丢失可能造成重复；稳定 `turn_id` 仅为元数据，不提供服务端幂等）。`sessionStartMaxBytes` 限制会话初始上下文大小（Claude Code/Codex 为 9,500 字节，ZCode 为 20,000 字节）。
 - **读写、删除与规则边界**：`write`/`edit` 仅限 `viking://resources`、`viking://user`、`viking://agent` 下的文本扩展名（`.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js`、`.ts`），禁止直写用户只读子树（`skills/`、`peers/`、`privacy/`、`sessions/`）。技能统一用 `add_skill` 与 `DELETE /api/v1/skills/{name}` 维护。OpenClaw（`openviking__<tool>`）与 Hermes（`mcp__openviking__<tool>`）现已直连服务端 MCP 工具（含 `forget` 与 `rule_search`；旧客户端删除限制与 `add_resource` 本地打包均已移除，遵循宿主工具权限与服务端 ACL）。magpie 按安装方式前缀桥接服务端 `rule_search`。详见 [MCP 集成](mcp.md#available-mcp-tools)。
 
@@ -222,7 +223,7 @@ examples/memory-plugin-shared/   # installer/（由 install.sh 与 install.ps1 �
 
 1. **固化宿主契约**：在 `hosts/<id>/DESIGN.md` 记录实测版本、安装目录、事件可用性、输入输出格式、超时上限、transcript 格式、MCP 与恢复语义；绝不注册宿主不发出的事件。
 2. **实现与测试夹具**：编写 `hosts/<id>/host.mjs`、`decode.mjs`、Hook/MCP 注册文件以及来自真实载荷的 `fixtures/`（`read`、`decode`、`emit`、`tool`、`mcp` JSON 用例）。
-3. **注册与同步**：接入 `hosts/index.mjs`、`examples/memory-plugin-shared/installer/` 中的 Node.js 安装器（由 macOS/Linux 的 `install.sh` 与 Windows 的 `install.ps1` 运行；新增 Agent 在 `installer/hosts/` 下添加模块，JSON/JSONC 合并逻辑保留在 `lib/install/`，需满足幂等合并、`.bak` 备份、原子写入与精准卸载）、`sync.mjs`、`host-table.mjs`、版本检查脚本与中英文文档（[编程 Agent 集成](coding-agents.md)与上方宿主表）。执行：
+3. **注册与同步**：接入 `hosts/index.mjs`、`examples/memory-plugin-shared/installer/` 中的 Node.js 安装器（由 macOS/Linux 的 `install.sh` 与 Windows 的 `install.ps1` 运行；新增 Agent 在 `installer/hosts/` 下添加模块，JSON/JSONC 合并逻辑保留在 `lib/install/`，需满足幂等合并、`.bak` 备份、原子写入与精准卸载）、`sync.mjs`、`host-table.mjs`、版本检查脚本与中英文文档（[编程 Agent 集成](overview.md)与上方宿主表）。执行：
 
 ```bash
 # 同步生成的 shared/ 与 skills（Agent Plugins 为 committed: true；OpenCode、DSH、pi、OpenClaw 与 Hermes Node 桥接程序在打包时生成）

@@ -128,6 +128,7 @@ For Redis Cluster, also grant `'+cluster|slots' '+cluster|shards'`. `+time` is r
 Every gateway field can be overridden via `OPENVIKING_GATEWAY_<UPPERCASE_FIELD>` in both embedded and standalone forms:
 
 ```bash
+OPENVIKING_GATEWAY_OPENVIKING_URL=http://openviking:1933
 OPENVIKING_GATEWAY_PUBLIC_URL=https://ov.example.com
 OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 ```

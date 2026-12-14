@@ -350,7 +350,7 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 ```
 
 **返回字段**：默认模式在 `result` 中返回任务数组（不含 `execution_events`）；传 `pagination=cursor` 时 `result` 为 `{"items": [...], "has_more": boolean, "next_cursor": string | null}`。
-**SDK**：Python `client.list_tasks(...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
+**SDK**：Python `client.list_tasks(task_type=..., status=..., resource_id=..., limit=...)` · TypeScript `client.listTasks(options)` · Go `client.ListTasks(ctx, opts)`
 
 ## 运行观测（Observer）
 
@@ -420,7 +420,7 @@ curl "http://localhost:1933/api/v1/observer/queue?format=json&scope=account" \
 ```
 
 **返回字段**：`result.name`、`is_healthy`、`has_errors` 与 `status`（`format=table` 为表格字符串，`format=json` 为队列统计对象）。
-**SDK**：Python `client.observer.queue` / `client.queue_status()` · TypeScript `client.queueStatus()` · Go `client.QueueStatus(ctx)`
+**SDK**：Python `client.observer.queue` / `client.queue_status(format=...)` · TypeScript `client.queueStatus(format)` · Go `client.QueueStatus(ctx, options...)`
 
 ### 观测向量库状态
 
@@ -464,7 +464,7 @@ curl "http://localhost:1933/api/v1/observer/vikingdb?format=json" \
 ```
 
 **返回字段**：local 后端的 `pure_dense_score_scale` 取值为 `"cosine_affine_0_1"`（`clamp((cosine_similarity + 1) / 2, 0, 1)`）、`"inner_product"` 或 `"one_minus_squared_l2"`；其他后端返回 `"backend_defined"`（元数据未暴露时 `distance_metric` 为 `null`）。仅描述稀疏融合、时间衰减和 rerank 之前的纯 dense 分数。
-**SDK**：Python `client.observer.vikingdb` / `client.vikingdb_status()` · TypeScript `client.vikingDBStatus()` · Go `client.VikingDBStatus(ctx)`
+**SDK**：Python `client.observer.vikingdb` / `client.vikingdb_status(format=...)` · TypeScript `client.vikingDBStatus(format)` · Go `client.VikingDBStatus(ctx, options...)`
 
 ### 观测模型状态
 
@@ -504,7 +504,7 @@ curl "http://localhost:1933/api/v1/observer/models?format=json" \
 ```
 
 **返回字段**：`format=json` 下 `status` 包含 `vlm`、`embedding`、`rerank` 列表（`format=table` 下为用量文本表）。
-**SDK**：Python `client.observer.models` / `client.models_status()` · TypeScript `client.modelsStatus()` · Go `client.ModelsStatus(ctx)`
+**SDK**：Python `client.observer.models` / `client.models_status(format=...)` · TypeScript `client.modelsStatus(format)` · Go `client.ModelsStatus(ctx, options...)`
 
 ### 观测分布式锁
 
@@ -720,7 +720,7 @@ curl "http://localhost:1933/api/v1/observer/system?format=json&scope=account" \
 ```
 
 **返回字段**：`result.is_healthy`（`boolean`）、`result.errors`（`string[]`）及包含 6 个 `ComponentStatus` 的 `result.components`。
-**SDK**：Python `client.observer.system` / `client.get_status()` · TypeScript `client.getStatus()` · Go `client.GetStatus(ctx)`
+**SDK**：Python `client.observer.system` / `client.get_status(format=...)` · TypeScript `client.getStatus(format)` · Go `client.GetStatus(ctx, options...)`
 
 ## Prometheus 指标
 

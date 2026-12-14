@@ -369,6 +369,30 @@ AGFS 通过进程内 Rust 绑定（`RAGFSBindingClient`）运行，旧版 AGFS H
 | `backups` | object / `null` | `null` | 异步 V2 多写备份（`initial_partitions: 16`、`checkpoint_interval_secs: 86400` 最小 `60`、`reconcile_existing_data: false`、`provider`：`"filesystem"`/`"cache"`、`items[]` 含 `name`、`backend`、`params`、可选 `encryption`） |
 | `s3.{bucket, region, access_key, secret_key, endpoint, prefix, use_ssl, use_path_style, directory_marker_mode, normalize_encoding_chars, auto_detect_content_type, cache_enabled}` | S3 参数 | `use_ssl: true`、`use_path_style: true`、`directory_marker_mode: "empty"`、`normalize_encoding_chars: "?#%+@"`、`auto_detect_content_type: false`、`cache_enabled: true` | `agfs.backend = "s3"` 时生效。TOS VirtualHostStyle 设 `use_path_style: false`；`directory_marker_mode` 可选 `"empty"`/`"nonempty"`（TOS）/`"none"`；多进程强可见性设 `cache_enabled: false` |
 
+可直接复用的对象存储（`storage.agfs.backend = "s3"`）示例（以火山引擎 TOS 为例；MinIO / AWS S3 保持 `use_path_style: true` 与 `directory_marker_mode: "empty"`；阿里云 OSS 建议设置 `"use_path_style": false` 并加 `"disable_batch_delete": true`）：
+
+```json
+{
+  "storage": {
+    "agfs": {
+      "backend": "s3",
+      "s3": {
+        "bucket": "my-openviking-bucket",
+        "region": "cn-beijing",
+        "endpoint": "https://tos-s3-cn-beijing.volces.com",
+        "access_key": "${TOS_ACCESS_KEY}",
+        "secret_key": "${TOS_SECRET_KEY}",
+        "prefix": "openviking",
+        "use_ssl": true,
+        "use_path_style": false,
+        "directory_marker_mode": "nonempty",
+        "cache_enabled": false
+      }
+    }
+  }
+}
+```
+
 **PathLock 运维要点**：SQLite（`provider: "sqlite"`）采用 WAL + `synchronous=FULL`、100 ms 忙等（最多 3 次，退避 1 ms/4 ms）及原子过期冲突清理（含单次最多 256 条全局清理），所有同机进程须共用同一物理本地文件和 `service_name`（禁放 EFS/NFS/SMB）。PostgreSQL（`provider: "postgres"`）要求 PG 13+、UTF8、可写主库（远端用 `sslmode=require`），首次启动自动创建 `public.ov_pathlock_tokens` 与 `public.path_prefix_2048(text)`（初始化需 `CONNECT` 与 `public` `USAGE`/`CREATE`；运行需读写及 `EXECUTE`；独立迁移函数：`CREATE FUNCTION public.path_prefix_2048(text) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS 'SELECT pg_catalog.substring(pg_catalog.convert_to($1, ''UTF8''), 1, 2048)';`）。切换 Provider 或升级 holder 租约前必须停掉全部参与进程。
 
 ### `storage.vectordb`

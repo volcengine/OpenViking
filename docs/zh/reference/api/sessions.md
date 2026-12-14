@@ -258,7 +258,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
 ```
 
 **返回字段**：`session_id`、`message_count`（当前活跃消息数）与 `pending_tokens`（写入后未提交 token 数）。常见错误：`400 INVALID_ARGUMENT`（缺少 `content` 与 `parts`、片段结构或 URI 非法）。
-**SDK**：Python `client.add_message(session_id, role, ...)` · TypeScript `client.addMessage(sessionId, message)` · Go `client.AddMessage(ctx, sessionID, role, opts)`
+**SDK**：Python `client.add_message(session_id, role, content=..., parts=..., peer_id=..., options=...)` · TypeScript `client.addMessage(sessionId, message)` · Go `client.AddMessage(ctx, sessionID, role, opts)`
 
 ### 批量添加消息
 
@@ -346,7 +346,7 @@ curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
 ```
 
 **返回字段**：产生归档时返回 `status: "accepted"`、`task_id`、`archive_uri`、`archived: true` 与 `effective_enable_working_memory`，须轮询 `GET /api/v1/tasks/{task_id}`（[后台任务 API](system-and-ops.md)）至 `completed` 并显式处理 `failed`/`cancelled`。空会话或全部消息处于保留窗口时返回 `status: "skipped"`、`task_id: null`、`archive_uri: null`、`archived: false` 与 `reason`。提取记忆中提及 `viking://resources/...` 时会保留为 Markdown 链接并记录至 `MEMORY_FIELDS.resource_refs`。原独立 `extract` 端点已移除。常见错误：若更早归档失败且无 `.done` 返回 `412 FAILED_PRECONDITION`；参数组合冲突返回 `400 INVALID_ARGUMENT`。
-**SDK**：Python `client.commit_session(session_id, ...)` · TypeScript `client.commitSession(sessionId, options)` · Go `client.CommitSession(ctx, sessionID, opts)`
+**SDK**：Python `client.commit_session(session_id, keep_recent_count=..., options=...)` · TypeScript `client.commitSession(sessionId, options)` · Go `client.CommitSession(ctx, sessionID, opts)`
 
 ### 获取会话上下文
 

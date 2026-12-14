@@ -113,7 +113,7 @@ curl -X POST http://localhost:1933/api/v1/resources \
 
 **返回字段**：`status`（原生导入为 `"success"`，Connector 导入为 `"accepted"`，非严格首次导入部分成功为 `"partial"` 并附带 `import_complete: false` 与 `failed_files`）、`root_uri`（直达外部 Understanding 解析出标题前可能省略）、`task_id`。`wait=false` 时 `"success"` 或 `"accepted"` 均不代表处理完成，须轮询 `GET /api/v1/tasks/{task_id}`（见[系统与任务 API](system-and-ops.md)）至 `completed` 并处理 `failed`/`cancelled`（Git 导入阶段含 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`）。常见错误：`400 INVALID_ARGUMENT`/`INVALID_URI`、`403 PERMISSION_DENIED`、`409 CONFLICT`。
 
-**SDK**：Python `client.add_resource()` · TypeScript `client.addResource()` · Go `client.AddResource()`（SDK 自动上传本地文件与目录）。
+**SDK**：Python `client.add_resource(path, to=..., parent=..., wait=..., options=...)` · TypeScript `client.addResource(source, options)` · Go `client.AddResource(ctx, path, opts)`（SDK 自动上传本地文件与目录）。
 
 ---
 
@@ -339,7 +339,7 @@ curl -X POST http://localhost:1933/api/v1/content/reindex \
 
 **返回字段**：`wait=false` 返回 `status: "accepted"` 与 `task_id`（`task_type="admin_reindex"`；轮询 `GET /api/v1/tasks/{task_id}` 或用 `GET /api/v1/tasks?task_type=admin_reindex&resource_id=viking://resources` 列出）。`wait=true` 返回 `status: "completed"`、`uri`、`object_type`、`mode`、`scanned_records`、`rebuilt_records`、`deleted_records`、`unsupported_records`（无摘要且无可用兜底向量的非文本文件）、`failed_records`、`duration_ms` 及 `warnings`。仅在存储与向量两端均完整读取（最多重试 3 次）后才清理孤儿向量；Memory 重建使用原文件 L2 并清理历史 `#chunk_NNNN` 记录；子树标签更新非事务性。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`（直接目标缺失时请对存在的父范围重建以清理残留）、`409 CONFLICT`（同一 URI 与归属者存在并发重建）。
 
-**SDK**：Python `client.reindex()` · TypeScript `client.reindex()` · Go `client.Reindex()`（传非 `nil` 的 `ReindexOptions` 时 `Wait` 采用 Go 零值 `false`；传 `nil` 才采用 `wait=true`）。
+**SDK**：Python `client.reindex(uri, mode=..., wait=..., recursive=..., force=..., options=...)` · TypeScript `client.reindex(uri, options)` · Go `client.Reindex(ctx, uri, opts)`（传非 `nil` 的 `ReindexOptions` 时 `Wait` 采用 Go 零值 `false`；传 `nil` 才采用 `wait=true`）。
 
 ## 资源 Watch
 
@@ -411,7 +411,7 @@ curl "http://localhost:1933/api/v1/watches?active_only=true&limit=100" \
 
 **返回字段**：未分页返回 `{tasks, total}`；分页附带 `has_more` 与 `next_cursor`；传 `to_uri` 直接返回单个任务对象。`source_type` 优先返回显式 Connector `add_type`，否则为 `feishu`/`git`/`url`/`local`（历史任务为 `null`）。`last_status` 取 `completed`/`failed`/`cancelled`；`last_error` 为脱敏错误信息（≤ 500 字符）。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`409 CONFLICT`。
 
-**SDK**：Python `client.list_watches()` · TypeScript `client.listWatches()` · Go `client.ListWatches()`
+**SDK**：Python `client.list_watches(active_only=..., to_uri=...)` · TypeScript `client.listWatches(options)` · Go `client.ListWatches(ctx, opts)`
 
 ---
 
@@ -458,7 +458,7 @@ curl "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d8428cbed8a"
 
 **返回字段**：直接在 `result` 返回单个 Watch 任务对象（字段同[列出或按 URI 查询 Watch](#列出或按-uri-查询-watch)）。常见错误：`400 INVALID_ARGUMENT`（`to_uri` 不匹配）、`404 NOT_FOUND`。
 
-**SDK**：Python `client.get_watch()` · TypeScript `client.getWatch()` · Go `client.GetWatch()`
+**SDK**：Python `client.get_watch(task_id, to_uri=...)` · TypeScript `client.getWatch(taskId, toUri)` · Go `client.GetWatch(ctx, taskID, toURI)`
 
 ---
 
@@ -506,7 +506,7 @@ curl -X PATCH "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d84
 
 **返回字段**：直接在 `result` 返回更新后的 Watch 任务对象。本轮已预占执行期间提交的修改将在下一轮生效。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.update_watch(task_id=...)` · TypeScript `client.updateWatch({ taskId }, changes)` · Go `client.UpdateWatch()`
+**SDK**：Python `client.update_watch(task_id=..., watch_interval=..., is_active=..., reason=..., instruction=...)` · TypeScript `client.updateWatch({ taskId }, changes)` · Go `client.UpdateWatch(ctx, UpdateWatchOptions{TaskID: ..., ...})`
 
 ---
 
@@ -553,7 +553,7 @@ curl -X PATCH "http://localhost:1933/api/v1/watches?to_uri=viking://resources/gu
 
 **返回字段**：直接在 `result` 返回更新后的 Watch 任务对象。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
 
-**SDK**：Python `client.update_watch(to_uri=...)` · TypeScript `client.updateWatch({ toUri }, changes)` · Go `client.UpdateWatch()`
+**SDK**：Python `client.update_watch(to_uri=..., watch_interval=..., is_active=..., reason=..., instruction=...)` · TypeScript `client.updateWatch({ toUri }, changes)` · Go `client.UpdateWatch(ctx, UpdateWatchOptions{ToURI: ..., ...})`
 
 ---
 
@@ -592,7 +592,7 @@ curl -X DELETE "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d8
 
 **返回字段**：`task_id`、`to_uri`、`deleted`（`true`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.delete_watch(task_id=...)` · TypeScript `client.deleteWatch({ taskId })` · Go `client.DeleteWatch()`
+**SDK**：Python `client.delete_watch(task_id=...)` · TypeScript `client.deleteWatch({ taskId })` · Go `client.DeleteWatch(ctx, WatchRef{TaskID: ...})`
 
 ---
 
@@ -630,7 +630,7 @@ curl -X DELETE "http://localhost:1933/api/v1/watches?to_uri=viking://resources/g
 
 **返回字段**：`task_id`、`to_uri`、`deleted`（`true`）。常见错误：`400 INVALID_ARGUMENT`、`403 PERMISSION_DENIED`、`404 NOT_FOUND`、`409 CONFLICT`。
 
-**SDK**：Python `client.delete_watch(to_uri=...)` · TypeScript `client.deleteWatch({ toUri })` · Go `client.DeleteWatch()`
+**SDK**：Python `client.delete_watch(to_uri=...)` · TypeScript `client.deleteWatch({ toUri })` · Go `client.DeleteWatch(ctx, WatchRef{ToURI: ...})`
 
 ---
 
@@ -669,7 +669,7 @@ curl -X POST "http://localhost:1933/api/v1/watches/7f02e980-8df9-4f27-a570-4d842
 
 **返回字段**：`task_id`、`to_uri`、`scheduled`（`true` 仅表示已提交或复用后台执行，不代表导入完成）。请重新查询 `GET /api/v1/watches/{task_id}` 直至 `last_execution_time` 更新，再查看 `last_status`、`last_task_id` 与 `last_error`。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`。
 
-**SDK**：Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch()`
+**SDK**：Python `client.trigger_watch(task_id=...)` · TypeScript `client.triggerWatch({ taskId })` · Go `client.TriggerWatch(ctx, WatchRef{TaskID: ...})`
 
 ---
 
@@ -707,7 +707,7 @@ curl -X POST "http://localhost:1933/api/v1/watches/trigger?to_uri=viking://resou
 
 **返回字段**：`task_id`、`to_uri`、`scheduled`（`true` 仅表示已提交或复用后台执行，不代表导入完成）。请重新查询 `GET /api/v1/watches/{task_id}` 直至 `last_execution_time` 更新，再查看 `last_status`、`last_task_id` 与 `last_error`。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`409 CONFLICT`。
 
-**SDK**：Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch()`
+**SDK**：Python `client.trigger_watch(to_uri=...)` · TypeScript `client.triggerWatch({ toUri })` · Go `client.TriggerWatch(ctx, WatchRef{ToURI: ...})`
 
 ## 相关文档
 

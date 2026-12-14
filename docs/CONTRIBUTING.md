@@ -6,13 +6,14 @@
 
 ## 目录分工
 
-`docs/<en|zh>/` 下的物理目录与文档站导航一一对应，固定为 **6 个一级目录 + 1 个关于页**（`about-us.md`）。
+`docs/<en|zh>/` 下的物理目录与文档站导航一一对应，固定为 **7 个一级目录 + 1 个关于页**（`about-us.md`）。
 
 | 目录 | 放什么 | 不放什么 |
 |---|---|---|
 | `getting-started/` | 从 0 跑通第一个结果的最小路径（严格 ≤ 4 篇） | 单功能完整手册、团队权限管理、生产部署细节 |
 | `concepts/` | 架构、上下文模型、核心处理机制（严格 ≤ 8 篇） | 命令行操作步骤、完整字段表、Beta/外围组件说明书 |
-| `agents/` | Agent 生态：编程 Agent / 框架 / MCP 接入、插件开发、`gateway/` 网关、`superagent/` 与 `vikingbot.md` | 核心服务端通用能力教程、全量 API 参数表 |
+| `agents/` | Agent 生态：各编程工具与框架独立接入页、MCP 接入、插件开发、`gateway/` 网关与 `vikingbot.md` | 核心服务端通用能力教程、全量 API 参数表、SuperAgent |
+| `superagent/` | SuperAgent 使用指南与架构设计实现 | 普通编程 Agent 插件接入 |
 | `guides/` | 核心能力使用指南（资源、检索、记忆会话、技能、编译、快照、OVPack、实时上下文、规则、Prompt） | Agent 宿主接入、全量配置字段枚举、全量 API 参数表 |
 | `operate/` | 生产部署、安全权限、存储后端、可观测性、版本升级迁移 | 云厂商控制台购买充值教程、一次性压测或验证记录 |
 | `reference/` | 查表手册：`api/`（HTTP 与 SDK 入口）、`cli/`（命令速查）、`config/`（配置字段） | 长篇背景介绍、跨语言完整初始化样板代码（归各自 `sdk/*/README`） |
@@ -55,7 +56,7 @@
      1. **方法、路径、权限与一句话用途**（如 `` `POST /api/v1/admin/accounts` · 权限：`ROOT` `` + 一句话说明用途与关键前提/影响）
      2. **请求参数表**：`| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |`（位置标 `Path`/`Query`/`Header`/`Body`；无参数写 `**请求参数**：无。`）
      3. **请求示例**：1 个可直接运行的 `curl` 请求（核心高频接口可附带简短 SDK Tab，使用固定加粗标签 `**HTTP API**`、`**Python SDK**`、`**TypeScript SDK**`、`**Go SDK**`，省略重复的客户端初始化样板）
-     4. **返回示例与字段说明**（必填：给出与实现一致的最小合法 JSON 响应包 + 关键返回字段说明与常见错误码；文件下载、SSE、WebDAV 等非 JSON 接口说明状态码、响应头和响应体格式），末尾附一行 `**SDK**` 对应方法名。
+     4. **返回示例与字段说明**（必填：给出与实现一致的最小合法 JSON 响应包 + 关键返回字段说明与常见错误码；文件下载、SSE、WebDAV 等非 JSON 接口说明状态码、响应头和响应体格式），末尾附一行含真实关键形参的 `**SDK**` 对应方法签名（如 `client.add_resource(path, target=..., wait=...)`）。
    - 对于返回后台任务的操作，默认示例优先使用“提交任务 → 按 `task_id` 轮询至 `completed` 并处理 `failed`/`cancelled`”，不主动依赖 `wait=true` 或全局 `wait_processed()`。
    - 语言专属 quick reference 和完整 walkthrough 放在对应 `sdk/*/README`，不堆入 API 参考页。
 

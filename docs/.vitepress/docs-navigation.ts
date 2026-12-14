@@ -19,6 +19,7 @@ export function docPageTitle(locale: Locale, pagePath: string): string {
 export function sectionSidebar(locale: Locale, section: DocSection): DefaultTheme.SidebarItem[] {
   return section.groups.map(group => ({
     text: group[locale],
+    ...(group.collapsed !== undefined ? { collapsed: group.collapsed } : {}),
     items: group.pages.map(page => ({
       text: page[locale] ?? docPageTitle(locale, page.path),
       link: `/${locale}/${page.path}`

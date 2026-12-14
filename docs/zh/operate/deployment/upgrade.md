@@ -79,7 +79,7 @@ description: OpenViking 服务端、网关、SDK 与 Agent 插件的安全升级
 #### LangChain 与 LangGraph 导入路径（不兼容变更）
 
 - 服务端已移除 `openviking.integrations.langchain` 且无兼容占位模块。
-- **必做操作：** 安装 `langchain-openviking`（LangGraph 使用 `pip install "langchain-openviking[langgraph]"`），将导入前缀从 `openviking.integrations.langchain` 改为 `langchain_openviking`。LangGraph Store 的非语义 `search()` 与 `list_namespaces()` 现会向上传播权限/不可用错误（缺失根路径仍返回空）。详见[Agent 框架集成](../../agents/frameworks.md)。
+- **必做操作：** 安装 `langchain-openviking`（LangGraph 使用 `pip install "langchain-openviking[langgraph]"`），将导入前缀从 `openviking.integrations.langchain` 改为 `langchain_openviking`。LangGraph Store 的非语义 `search()` 与 `list_namespaces()` 现会向上传播权限/不可用错误（缺失根路径仍返回空）。详见[Agent 框架集成](../../agents/overview.md)。
 
 #### 编码 Agent 插件合并与工作区 Peer 派生（不兼容变更）
 

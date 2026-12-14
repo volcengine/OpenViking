@@ -53,7 +53,7 @@ curl -X POST http://localhost:1933/api/v1/snapshot/commit \
 
 **Response fields**: `result` is `"created"` (includes `changed` path count and `.ovgitignore`-skipped `ignored` count; the first commit on a branch always returns `"created"` even with `changed: 0`) or `"noop"` when unchanged (returns current HEAD `commit_oid` and `ignored`, omitting `changed`). Errors: `400 INVALID_ARGUMENT` (unknown field or invalid `.ovgitignore`), `403 PERMISSION_DENIED`.
 
-**SDK**: Python `client.snapshot.commit(...)` · TypeScript `client.gitCommit(...)` · Go `—`
+**SDK**: Python `client.snapshot.commit(message=..., paths=..., branch=..., author_name=..., author_email=...)` · TypeScript `client.gitCommit(options)` · Go `—`
 
 ### Restore Snapshot
 
@@ -107,7 +107,7 @@ curl -X POST http://localhost:1933/api/v1/snapshot/restore \
 
 **Response fields**: Directory mode returns `"applied"` (poll `task_id` via `GET /api/v1/tasks/{task_id}` until `completed` and handle `failed`/`cancelled` for background vector rebuild), `"noop"` (`head`, `source`), or `"dry_run"` (`head`, `source`, `diff.{to_write,to_delete,unchanged}` relative to `project_dir`). Single-file mode returns `{"uri", "snapshot_id", "result"}` (`"created"`, `"noop"`, or `"dry_run"`; `snapshot_id` is `null` on dry-run without `current_commit_id`). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (CAS or `VERSION_CONFLICT`), `RESTORE_WRITEBACK_PARTIAL` (HEAD advanced with partial writeback; inspect `error.details`).
 
-**SDK**: Python `client.snapshot.restore(...)` (directory mode) · TypeScript `client.gitRestore(...)` · Go `—`
+**SDK**: Python `client.snapshot.restore(source_commit=..., project_dir=..., branch=..., dry_run=..., message=...)` (directory mode) · TypeScript `client.gitRestore(options)` · Go `—`
 
 ## History & Inspection
 
@@ -168,7 +168,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/log" \
 
 **Response fields**: `result` is an array of commit metadata objects (`oid`, `tree`, `parents`, `author`, `committer`, `message`). Errors: `400 INVALID_ARGUMENT` (unindexed 1,000-commit cap hit or invalid params), `403 PERMISSION_DENIED`, `404 NOT_FOUND` (empty or missing branch).
 
-**SDK**: Python `client.snapshot.log(...)` · TypeScript `client.gitLog(...)` · Go `—`
+**SDK**: Python `client.snapshot.log(branch=..., limit=..., offset=..., paths=...)` · TypeScript `client.gitLog(branch, limit, paths, offset)` · Go `—`
 
 ### List File Versions
 
@@ -280,7 +280,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/show" \
 
 **Response fields**: With `path`, returns `Content-Type: application/octet-stream` and headers `X-Snapshot-Oid` (blob OID), `X-Snapshot-Size` (returned bytes), `X-Snapshot-Commit-Oid` (full 40-hex commit OID), and `X-Snapshot-Time-Seconds` (`committer.time_seconds`). Missing file paths return `404 NOT_FOUND` with `error.details`: `{"type": "git_blob", "reason": "path_not_found", "deleted_file": true|false}` (`true` when `parents[0]` had a file at that exact path). Errors: `400 INVALID_ARGUMENT` (`raw=false` on non-UTF-8), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.snapshot.show(...)` (returns `{"oid", "size", "bytes"}` when `path` is set) · TypeScript `client.gitShow(...)` · Go `—`
+**SDK**: Python `client.snapshot.show(target_ref, path=...)` (returns `{"oid", "size", "bytes"}` when `path` is set) · TypeScript `client.gitShow(targetRef, path)` · Go `—`
 
 ### Diff File
 
@@ -324,7 +324,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/diff" \
 
 **Response fields**: `change_type` is `added`, `deleted`, `modified`, or `unchanged`; `diff_text` holds unified diff output. Caps: 10 MiB and 100,000 lines per side, 20 MiB generated diff; larger requests return `413`/`429 RESOURCE_EXHAUSTED` instead of truncating. Other errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.snapshot.diff(...)` · TypeScript `client.gitDiff(...)` · Go `—`
+**SDK**: Python `client.snapshot.diff(path, to_ref=..., from_ref=...)` · TypeScript `client.gitDiff(path, toRef, fromRef)` · Go `—`
 
 ### List Changed Paths
 
@@ -377,7 +377,7 @@ curl -G "http://localhost:1933/api/v1/snapshot/diff-paths" \
 
 **Response fields**: `changes[].change_type` is `added`, `modified`, or `deleted`. While `has_more` is `true`, pass `offset=next_offset` with the same `paths` and refs (`next_offset` is `null` on the final page). Errors: `403 PERMISSION_DENIED` (any denied descendant fails the query), `404 NOT_FOUND`.
 
-**SDK**: Python `client.snapshot.diff_paths(...)` · TypeScript `—` · Go `—`
+**SDK**: Python `client.snapshot.diff_paths(paths, to_ref=..., from_ref=..., offset=..., limit=...)` · TypeScript `—` · Go `—`
 
 ## Ignore Rules (.ovgitignore)
 
@@ -443,7 +443,7 @@ curl -X PUT http://localhost:1933/api/v1/snapshot/ignore \
 
 **Response fields**: `result` is `null`. Errors: `400 INVALID_ARGUMENT` (>64 KiB, non-UTF-8, or unknown field), `403 PERMISSION_DENIED`.
 
-**SDK**: Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(...)` · Go `—`
+**SDK**: Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(content)` · Go `—`
 
 ### Delete Ignore Rules
 

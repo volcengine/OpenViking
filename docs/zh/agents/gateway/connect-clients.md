@@ -172,7 +172,7 @@ print(reply.choices[0].message.content)
 
 ### OpenClaw 与 Hermes {#openclaw-and-hermes}
 
-先关闭原生 [OpenClaw 或 Hermes 插件](../frameworks.md)，再将网关配置为模型服务（Chat Completions 用 `…/gateway/v1`，Anthropic Messages 用 `…/gateway`）：
+先关闭原生 [OpenClaw 或 Hermes 插件](../overview.md)，再将网关配置为模型服务（Chat Completions 用 `…/gateway/v1`，Anthropic Messages 用 `…/gateway`）：
 
 ```json5
 // OpenClaw

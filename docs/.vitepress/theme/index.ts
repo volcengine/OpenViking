@@ -11,6 +11,7 @@ import PathLockDiagram from './components/PathLockDiagram.vue'
 import StorageLayersDiagram from './components/StorageLayersDiagram.vue'
 import VikingBotOverviewDiagram from './components/VikingBotOverviewDiagram.vue'
 import SidebarFooter from './components/SidebarFooter.vue'
+import SidebarSectionSwitcher from './components/SidebarSectionSwitcher.vue'
 import NavScreenFooter from './components/NavScreenFooter.vue'
 import ThemeToggle from './components/ThemeToggle.vue'
 import LocaleSwitch from './components/LocaleSwitch.vue'
@@ -264,6 +265,7 @@ export default {
       'doc-before': () => [h(DocBreadcrumb), h('div', { class: 'doc-page-actions' }, [
         h(CopyMarkdownButton)
       ])],
+      'sidebar-nav-before': () => h(SidebarSectionSwitcher),
       'sidebar-nav-after': () => h(SidebarFooter),
       'doc-after': () => [h(ApiExampleTabsEnhancer), h(DocImageLightbox)],
       'nav-bar-content-after': () => [h(OpenVikingSearch), h(LocaleSwitch), h(ThemeToggle)],

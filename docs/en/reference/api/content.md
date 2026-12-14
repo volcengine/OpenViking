@@ -52,7 +52,7 @@ curl "http://localhost:1933/api/v1/content/abstract?uri=viking://resources/docs/
 
 **Response fields**: `result` (abstract string; `""` if a file record has no abstract set). Common errors: `400 INVALID_URI`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.abstract()` · TypeScript `client.abstract()` · Go `client.Abstract()`
+**SDK**: Python `client.abstract(uri)` · TypeScript `client.abstract(uri)` · Go `client.Abstract(ctx, uri)`
 
 ---
 
@@ -86,7 +86,7 @@ curl "http://localhost:1933/api/v1/content/overview?uri=viking://resources/docs/
 
 **Response fields**: `result` (overview Markdown string). Common errors: `400 INVALID_URI`/`INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.overview()` · TypeScript `client.overview()` · Go `client.Overview()`
+**SDK**: Python `client.overview(uri)` · TypeScript `client.overview(uri)` · Go `client.Overview(ctx, uri)`
 
 ---
 
@@ -132,7 +132,7 @@ curl "http://localhost:1933/api/v1/content/read?uri=viking://resources/docs/api.
 
 **Response fields**: `result` (UTF-8 text), `meta` (`null` by default; `{"timestamp_version": <int|null>}` when `with_meta=true`). Common errors: `400 INVALID_ARGUMENT`/`INVALID_URI`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.read(..., with_meta=...)` / `client.read_raw()` · TypeScript `client.read(..., { withMeta })` · Go `client.Read()` / `client.ReadMeta()`
+**SDK**: Python `client.read(uri, offset=..., limit=..., with_meta=...)` / `client.read_raw(uri, offset=..., limit=...)` · TypeScript `client.read(uri, offset, limit, options)` · Go `client.Read(ctx, uri, offset, limit)` / `client.ReadMeta(ctx, uri, offset, limit)`
 
 ---
 
@@ -170,7 +170,7 @@ Content-Disposition: attachment; filename*=UTF-8''logo.png
 
 **Response fields**: Raw file body with `Content-Type: application/octet-stream` and UTF-8 `Content-Disposition`. Errors return the standard JSON error envelope (`400 INVALID_ARGUMENT`/`INVALID_URI`, `401 UNAUTHENTICATED`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`).
 
-**SDK**: Python `client.download_bytes()` · TypeScript `client.downloadBytes()` · Go `client.DownloadBytes()`
+**SDK**: Python `client.download_bytes(uri)` · TypeScript `client.downloadBytes(uri)` · Go `client.DownloadBytes(ctx, uri)`
 
 ## Write & Batch Write
 
@@ -242,7 +242,7 @@ curl -X POST http://localhost:1933/api/v1/content/write \
 
 **Response fields**: `uri`, `root_uri`, `context_type`, `mode`, `written_bytes`, `content_updated`, `semantic_status` / `vector_status` (`"queued"` when async, `"complete"` when `wait=true`, `"deferred"` when `defer_processing=true`, `"skipped"` for file-only namespaces), `queue_status`, and `task_id` (present only when `wait=false` and `defer_processing=false`; poll `GET /api/v1/tasks/{task_id}` until `completed`). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 CONFLICT` (CAS mismatch or lock).
 
-**SDK**: Python `client.write()` · TypeScript `client.write()` · Go `client.Write()`
+**SDK**: Python `client.write(uri, content, mode=..., wait=..., options=...)` · TypeScript `client.write(uri, content, options)` · Go `client.Write(ctx, uri, content, opts)`
 
 ---
 
@@ -324,7 +324,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch-write \
 
 **Response fields**: `root_uri`, `created`, `updated`, `unchanged`, optional `conflicts` (when `skip_conflicts=true`, preserving CAS details), `semantic_status`, `vector_status`, `queue_status`, and `task_id` (present when `wait=false`; poll `GET /api/v1/tasks/{task_id}`; omitted when `wait=true` with `"complete"` statuses). Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`.
 
-**SDK**: Python `client.batch_write()` · TypeScript `client.batchWrite()` · Go `client.BatchWrite()`
+**SDK**: Python `client.batch_write(root_uri, operations, wait=..., options=...)` · TypeScript `client.batchWrite(rootUri, operations, options)` · Go `client.BatchWrite(ctx, rootURI, operations, opts)`
 
 ## Directory Index & Tags
 
@@ -372,7 +372,7 @@ curl -X POST http://localhost:1933/api/v1/content/ensure_directory_index \
 
 **Response fields**: `uri`, `created_abstract` (whether fallback L0 was written), `indexed_levels` (summary levels readable at response time, e.g. `[0]` or `[0, 1]`), `vector_status`, plus `task_id` when `wait=false` and missing indexes were queued (poll `GET /api/v1/tasks/{task_id}`). Common errors: `400 INVALID_ARGUMENT` (non-directory, unsupported namespace, empty/malformed summary), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.ensure_directory_index()` · TypeScript `client.ensureDirectoryIndex()` · Go `client.EnsureDirectoryIndex()`
+**SDK**: Python `client.ensure_directory_index(uri, fallback_abstract, wait=...)` · TypeScript `client.ensureDirectoryIndex(uri, fallbackAbstract, options)` · Go `client.EnsureDirectoryIndex(ctx, uri, fallbackAbstract, opts)`
 
 ---
 
@@ -428,7 +428,7 @@ curl -X POST http://localhost:1933/api/v1/content/set_tags \
 
 **Response fields**: `uri`, `updated_uris` (semantic record URIs actually updated), `root_uri`, `context_type`, `tags`, `mode`, `success_count`, `skipped_count`, `failed_count`, `tags_updated`. Common errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-**SDK**: Python `client.set_tags()` · TypeScript `client.setTags()` · Go `client.SetTags()`
+**SDK**: Python `client.set_tags(uri, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.setTags(uri, tags, options)` · Go `client.SetTags(ctx, uri, tags, opts)`
 
 ---
 
@@ -499,7 +499,7 @@ curl -X POST http://localhost:1933/api/v1/content/batch_set_tags \
 
 **Response fields**: `items` (per-URI tag results; targets lacking a semantic record succeed with `tags_updated: false`), `failed` (per-URI `{uri, error: {code, message}}` for actual failures). Common errors: `400 INVALID_ARGUMENT` (`uris` outside 1–50 or invalid `mode`).
 
-**SDK**: Python `client.batch_set_tags()` · TypeScript `client.batchSetTags()` · Go `client.BatchSetTags()`
+**SDK**: Python `client.batch_set_tags(uris, tags=..., mode=..., recursive=..., options=...)` · TypeScript `client.batchSetTags(uris, tags, options)` · Go `client.BatchSetTags(ctx, uris, tags, opts)`
 
 ## Related Documentation
 
