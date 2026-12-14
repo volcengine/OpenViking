@@ -502,8 +502,10 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
 ):
     from openviking.server.auth import get_request_context
     from openviking.server.identity import RequestContext, Role
+    from openviking.storage.acl import AclAction
     from openviking.storage.vector_ids import vector_record_id
     from openviking.utils.time_utils import get_current_timestamp
+    from openviking_cli.exceptions import PermissionDeniedError
     from openviking_cli.session.user_id import UserIdentifier
 
     ctx = RequestContext(user=service.user, role=Role.USER)
@@ -512,9 +514,18 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     file_uri = f"{root}/a.md"
     unindexed = f"{root}/unindexed.md"
     missing = f"{root}/missing.md"
+    denied = f"{root}/denied.md"
     foreign = "viking://user/other_user/resources/tag-contract/private.md"
-    for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
+    for uri, owner in [(file_uri, ctx), (unindexed, ctx), (denied, ctx), (foreign, foreign_ctx)]:
         await service.viking_fs.write_file(uri, "original content", ctx=owner)
+    access = service.viking_fs._ensure_access
+
+    async def read_only(path, owner, *, action=AclAction.READ, **kwargs):
+        if path == denied and action is AclAction.WRITE:
+            raise PermissionDeniedError("fixture resource is read-only")
+        return await access(path, owner, action=action, **kwargs)
+
+    monkeypatch.setattr(service.viking_fs, "_ensure_access", read_only)
     timestamp = get_current_timestamp()
     record_ids = []
     for uri, level, owner in [
@@ -535,7 +546,7 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
                 "created_at": timestamp,
                 "updated_at": timestamp,
                 "vector": [0.1] * service.vikingdb_manager.vector_dim,
-                "search_tags": ["team=search", "used_count=5", "last_used_at=123"]
+                "search_tags": ["team=search", "use_count=5", "last_used_at=123"]
                 + (["default", "bad="] if uri == file_uri else []),
             },
             ctx=owner,
@@ -547,7 +558,7 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert attrs.status_code == 200, attrs.text
     assert set(attrs.json()["result"]["attrs"]["tags"]) == {
         "team=search",
-        "used_count=5",
+        "use_count=5",
         "last_used_at=123",
     }
 
@@ -562,7 +573,7 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
         "/api/v1/content/set_tags",
         json={
             "uri": file_uri,
-            "tags": ["used_count=0", "used_count+=1", "used_count+=1", "last_used_at=123"],
+            "tags": ["use_count=0", "use_count+=1", "use_count+=1", "last_used_at=123"],
             "mode": "append",
         },
     )
@@ -572,8 +583,17 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     response = await client.post(
         "/api/v1/content/batch_set_tags",
         json={
-            "uris": [file_uri, foreign, root, missing, file_uri + "/", unindexed, "invalid"],
-            "tags": ["used_count+=1"],
+            "uris": [
+                file_uri,
+                foreign,
+                root,
+                missing,
+                file_uri + "/",
+                unindexed,
+                denied,
+                "invalid",
+            ],
+            "tags": ["use_count+=1"],
             "mode": "append",
         },
     )
@@ -585,6 +605,7 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
     assert [(item["uri"], item["error"]["code"]) for item in result["failed"]] == [
         (foreign, "PERMISSION_DENIED"),
         (missing, "NOT_FOUND"),
+        (denied, "PERMISSION_DENIED"),
         ("invalid", "INVALID_URI"),
     ]
     after = await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx)
@@ -595,7 +616,7 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
             count = 3 if record["uri"] == file_uri else 6
             assert set(record["search_tags"]) == {
                 "team=search",
-                f"used_count={count}",
+                f"use_count={count}",
                 "last_used_at=123",
             }
             assert {key: value for key, value in record.items() if key != "search_tags"} == {
@@ -606,16 +627,16 @@ async def test_tag_updates_preserve_content_and_isolate_batch_failures(
         assert attrs.status_code == 200, attrs.text
         assert set(attrs.json()["result"]["attrs"]["tags"]) == {
             "team=search",
-            f"used_count={count}",
+            f"use_count={count}",
             "last_used_at=123",
         }
 
     rejected = await client.post(
         "/api/v1/content/set_tags",
-        json={"uri": file_uri, "tags": ["used_count+=NaN"], "mode": "append"},
+        json={"uri": file_uri, "tags": ["use_count+=NaN"], "mode": "append"},
     )
     assert rejected.status_code == 400, rejected.text
     assert rejected.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert await service.vikingdb_manager.get_strict(record_ids, ctx=root_ctx) == after
-    for uri, owner in [(file_uri, ctx), (unindexed, ctx), (foreign, foreign_ctx)]:
+    for uri, owner in [(file_uri, ctx), (unindexed, ctx), (denied, ctx), (foreign, foreign_ctx)]:
         assert await service.viking_fs.read_file(uri, ctx=owner) == "original content"

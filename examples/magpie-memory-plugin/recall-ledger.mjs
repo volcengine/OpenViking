@@ -39,7 +39,7 @@ export function recallAnchors(messages, prefix = {}, protocol) {
 
 
 export async function withRecallLedger(directory, scope, signal, operation) {
-  return withPrivateState(join(directory, "recall"), scope, signal, (state) => operation(state.decisions), {
+  return withPrivateState(join(directory, "recall"), scope, signal, (state, save) => operation(state.decisions, save), {
     initial: () => ({ version: 1, decisions: {} }),
     validate: (state) => {
       if (state?.version !== 1 || !state.decisions || typeof state.decisions !== "object" || Array.isArray(state.decisions)) return false;

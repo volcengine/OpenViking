@@ -229,6 +229,7 @@ class LocalCollection(ICollection):
     ):
         self.indexes = ThreadSafeDictManager[IIndex]()
         self._index_mutation_barrier = _IndexMutationBarrier()
+        self._record_write_lock = threading.RLock()
         self._bulk_ingest_lock = threading.RLock()
         self._bulk_ingest_depth = 0
         self.meta: CollectionMeta = meta
@@ -814,6 +815,12 @@ class LocalCollection(ICollection):
         return self._write_data_list(data_list, ttl=ttl)
 
     def update_data(self, raw_data_list: List[Dict[str, Any]]):
+        # Keep the partial-update read and write together. Otherwise a tags-only
+        # update can overwrite content/vector fields written after its read.
+        with self._record_write_lock:
+            return self._update_data_locked(raw_data_list)
+
+    def _update_data_locked(self, raw_data_list: List[Dict[str, Any]]):
         if not raw_data_list:
             return UpsertDataResult()
 
@@ -855,6 +862,10 @@ class LocalCollection(ICollection):
         return data_list
 
     def _write_data_list(self, data_list: List[Dict[str, Any]], ttl=0):
+        with self._record_write_lock:
+            return self._write_data_list_locked(data_list, ttl=ttl)
+
+    def _write_data_list_locked(self, data_list: List[Dict[str, Any]], ttl=0):
         result = UpsertDataResult()
 
         cands_list = [CandidateData() for _ in range(len(data_list))]
@@ -938,6 +949,10 @@ class LocalCollection(ICollection):
         return result
 
     def delete_data(self, primary_keys: List[Any]):
+        with self._record_write_lock:
+            return self._delete_data_locked(primary_keys)
+
+    def _delete_data_locked(self, primary_keys: List[Any]):
         pk = self.meta.primary_key
         labels_list = (
             [str_to_uint64(str(key)) for key in primary_keys]

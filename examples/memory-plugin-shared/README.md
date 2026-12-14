@@ -14,6 +14,8 @@ This directory holds the memory-plugin installer, the sync script, release tooli
 - `host-table.mjs`: prints the host table of the capability reference from the host modules (`node host-table.mjs --lang en|zh`).
 - Tests: `flow.test.mjs` (the flow), `hosts.test.mjs` (every host module), `hook-entry.test.mjs`, the library's unit tests, the installer tests (`install-*.test.mjs`), and `release-marketplace.test.mjs` for the release scripts under `.github/scripts/`. `testing/support.mjs` holds their helpers.
 
+Enable `OPENVIKING_RECALL_TRACK_USAGE=true` to count OpenViking URI content delivered to the model; tracking is off by default and an explicit `false` overrides configuration. Shared hook plugins also accept `plugin.recallTrackUsage: true` in `ovcli.conf`. Counts use `batch_set_tags`, deduplicate known turns, and can be read with `ov attrs '<uri>'`.
+
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.

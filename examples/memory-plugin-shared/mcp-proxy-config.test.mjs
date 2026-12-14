@@ -126,7 +126,7 @@ test("path and URL helpers stay exported for entrypoints that need them", () => 
 });
 
 test("the forwarded-env list names every variable a proxy's config reads", () => {
-  const knobEnv = ["recallPeerScope", "timeoutMs", "debug", "debugLogPath", "authMode"]
+  const knobEnv = ["recallPeerScope", "recallTrackUsage", "timeoutMs", "debug", "debugLogPath", "authMode"]
     .map((name) => KNOB_BY_NAME.get(name).env);
   const expected = new Set([
     ...CONNECTION_ENV_VARS,

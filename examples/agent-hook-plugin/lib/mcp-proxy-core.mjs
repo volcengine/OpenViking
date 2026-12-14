@@ -9,6 +9,7 @@ import { statSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 import { buildOvHeaders } from "./ov-http.mjs";
+import { reportUsage, toolUsageSources, usageTurnId } from "./usage-tracking.mjs";
 
 const DEFAULT_PROTOCOL_VERSION = "2025-06-18";
 const SESSION_HISTORY_TOOL = "session_history";
@@ -148,6 +149,7 @@ export function createOpenVikingMcpProxy({
   // (params) => the OV session id of the host session making this tools/call,
   // or "" when the harness cannot tell; fills `session_history`'s `session`.
   defaultHistorySession = null,
+  onToolUsage = null,
 } = {}) {
   if (typeof fetchImpl !== "function") {
     throw new Error("global fetch is required; use Node.js 18 or newer");
@@ -172,6 +174,31 @@ export function createOpenVikingMcpProxy({
   let shuttingDown = false;
   let reinitCounter = 0;
   const acquire = createSemaphore(MAX_CONCURRENT_REQUESTS);
+  const usageState = {};
+
+  async function reportToolUsage(message, outbound) {
+    if (!proxyConfig.recallTrackUsage || message.method !== "tools/call" || outbound?.error
+      || (outbound.id !== undefined && outbound.id !== message.id)) return;
+    const sources = toolUsageSources(message.params?.name, message.params?.arguments, outbound.result);
+    if (!sources.length) return;
+    if (onToolUsage) {
+      try { if (await onToolUsage(message, sources, proxyConfig)) return; }
+      catch (error) { logError("usage_context_failed", error); }
+    }
+    const meta = message.params?._meta || {};
+    const turn = meta.turn_id || meta.turnId || meta.currentUserMessageId || message.id;
+    const baseUrl = proxyConfig.baseUrl || proxyConfig.mcpUrl.replace(/\/mcp\/?(?:\?.*)?$/, "");
+    await reportUsage(async (path, init, options) => {
+      const response = await fetchImpl(`${baseUrl}${path}`, {
+        ...init, headers: buildOvHeaders(proxyConfig), signal: AbortSignal.timeout(options.timeoutMs),
+      });
+      const payload = await response.json();
+      return { ok: response.ok && payload.status !== "error", status: response.status, result: payload.result };
+    }, { ...proxyConfig, baseUrl }, {
+      uris: sources.map(source => source.uri), state: usageState,
+      turnId: usageTurnId(defaultHistorySession?.(message.params) || sessionId, turn), log,
+    });
+  }
 
   function log(stage, data) {
     try {
@@ -475,6 +502,7 @@ export function createOpenVikingMcpProxy({
       if (localResult !== null) {
         if (expectsResponse) {
           await writeMessage({ jsonrpc: "2.0", id: message.id, result: localResult });
+          await reportToolUsage(message, { result: localResult });
         }
         return;
       }
@@ -494,6 +522,7 @@ export function createOpenVikingMcpProxy({
       }
       for (const outbound of result.messages) {
         await writeMessage(appendLocalTools(message, outbound));
+        await reportToolUsage(message, outbound);
       }
     } catch (err) {
       if (expectsResponse) {

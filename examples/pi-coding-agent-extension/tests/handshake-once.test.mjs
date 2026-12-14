@@ -50,6 +50,7 @@ const MANAGED_ENV = [
   "OV_DEBUG_LOG",
   "OPENVIKING_PENDING_DIR",
   "OPENVIKING_HOOK_STATE_DIR",
+  "OPENVIKING_RECALL_TRACK_USAGE",
 ];
 
 async function startServer() {

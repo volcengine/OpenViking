@@ -19,13 +19,17 @@ import asyncio
 import hashlib
 import json
 import re
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Literal, Optional
+from weakref import WeakValueDictionary
 
+from openviking.concurrency import AsyncSemaphore
 from openviking.message import Message
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSHTTPError, AGFSNotFoundError
 from openviking.storage.abstract_overview import body_for_preview
+from openviking.utils.tags import merge_search_tags, normalize_search_tags
 from openviking.utils.token_estimation import estimate_text_tokens
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.utils import get_logger
@@ -33,6 +37,80 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 _LIST_PAGE = 1_000
+_ARCHIVE_TAG_ROOT = re.compile(
+    r"^(viking://user/[^/]+/sessions/[^/]+/history/archive_\d+)"
+    r"(?:/(?:\.abstract\.md|\.overview\.md))?/?$"
+)
+_ARCHIVE_META_LOCKS: WeakValueDictionary = WeakValueDictionary()
+_ARCHIVE_META_LOCKS_GUARD = threading.Lock()
+
+
+def archive_tag_root(uri: str) -> Optional[str]:
+    """The archive node whose root and summary sidecars share retrieval tags."""
+    match = _ARCHIVE_TAG_ROOT.fullmatch(uri)
+    return match.group(1) if match else None
+
+
+def archive_metadata_lock(ctx: Any, archive_uri: str) -> AsyncSemaphore:
+    """Coordinate summary, extraction and tag metadata writes across Session handles."""
+    key = (ctx.account_id, archive_uri)
+    with _ARCHIVE_META_LOCKS_GUARD:
+        lock = _ARCHIVE_META_LOCKS.get(key)
+        if lock is None:
+            lock = AsyncSemaphore()
+            _ARCHIVE_META_LOCKS[key] = lock
+    return lock
+
+
+async def merge_archive_metadata(
+    viking_fs: Any,
+    ctx: Any,
+    archive_uri: str,
+    updates: Any,
+    *,
+    strict: bool = False,
+    lease_ref: Any = None,
+) -> None:
+    async with archive_metadata_lock(ctx, archive_uri):
+        metadata = await ArchiveStore(viking_fs, ctx, archive_uri).read_meta(
+            archive_uri, strict=strict
+        )
+        metadata.update(updates(metadata) if callable(updates) else updates)
+        await viking_fs.write_file(
+            uri=f"{archive_uri}/.meta.json",
+            content=json.dumps(metadata, ensure_ascii=False).encode("utf-8"),
+            ctx=ctx,
+            lease_ref=lease_ref,
+        )
+
+
+def _archive_tags(metadata: Dict[str, Any]) -> List[str]:
+    tags = metadata.get("search_tags", [])
+    if not isinstance(tags, list):
+        raise ValueError("Archive search_tags must be a list")
+    return normalize_search_tags(tags, discard_invalid=True)
+
+
+async def read_archive_tags(viking_fs: Any, ctx: Any, archive_uri: str) -> List[str]:
+    return _archive_tags(
+        await ArchiveStore(viking_fs, ctx, archive_uri).read_meta(archive_uri, strict=True)
+    )
+
+
+async def update_archive_tags(
+    viking_fs: Any,
+    ctx: Any,
+    archive_uri: str,
+    tags: List[str],
+    mode: str,
+) -> None:
+    def updates(metadata: Dict[str, Any]) -> Dict[str, Any]:
+        existing = _archive_tags(metadata)
+        return {
+            "search_tags": merge_search_tags(existing, tags) if mode == "append" else list(tags)
+        }
+
+    await merge_archive_metadata(viking_fs, ctx, archive_uri, updates, strict=True)
 
 
 class _ArchiveMessagesCorruptError(ValueError):
@@ -486,12 +564,16 @@ class ArchiveStore:
         raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
-    async def read_meta(self, archive_uri: str) -> Dict[str, Any]:
+    async def read_meta(self, archive_uri: str, *, strict: bool = False) -> Dict[str, Any]:
         try:
             content = await self._viking_fs.read_file(f"{archive_uri}/.meta.json", ctx=self._ctx)
             parsed = json.loads(content)
-            return parsed if isinstance(parsed, dict) else {}
-        except Exception:
+            if not isinstance(parsed, dict):
+                raise ValueError("Archive metadata must be an object")
+            return parsed
+        except Exception as exc:
+            if strict and not is_storage_not_found(exc):
+                raise
             return {}
 
     # ------------------------------------------------------------------

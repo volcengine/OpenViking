@@ -12,6 +12,7 @@ memory:
     recall_limit: 6
     recall_score_threshold: 0.15
     recall_timeout_seconds: 4
+    recall_track_usage: false
     profile_token_budget: 6000
     commit_token_threshold: 20000
 ```
@@ -35,6 +36,7 @@ Quick Local uses `${OPENVIKING_QUICK_LOCAL_API_KEY}` and explicit `default` acco
 | `recall_score_threshold` | 0.15 | Minimum relevance score. |
 | `recall_timeout_seconds` | 4 | Recall request deadline; capped at 6 seconds within the process budget. |
 | `recall_compress` | `off` | `off`, `server`, or `auto`; no local compressor. |
+| `recall_track_usage` | false | Count delivered URI content. |
 | `recall_prefer_abstract` | false | Prefer summaries when enabled. |
 | `profile_token_budget` | 6000 | Session/peer profile budget. |
 | `commit_token_threshold` | 20000 | Server session policy token threshold. |

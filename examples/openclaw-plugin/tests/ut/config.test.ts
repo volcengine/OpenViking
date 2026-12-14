@@ -8,13 +8,19 @@ describe("OpenClaw configuration migration", () => {
   afterEach(() => vi.unstubAllEnvs());
 
   it("defaults to sender memory and native OpenClaw history", () => {
+    vi.stubEnv("OPENVIKING_RECALL_TRACK_USAGE", "");
     const cfg = parse({});
     expect(cfg).toMatchObject({ mode: "remote", contextManagementMode: "native", peer_role: "sender",
-      recallLimit: 6, recallScoreThreshold: 0.15, autoCapture: true, autoRecall: true,
+      recallLimit: 6, recallScoreThreshold: 0.15, autoCapture: true, autoRecall: true, recallTrackUsage: false,
       captureMode: "semantic", captureMaxLength: 24000, recallTokenBudget: 2000 });
     expect(cfg.notices).toContainEqual(expect.stringContaining('peer_role now defaults to "sender"'));
     expect(parse(undefined)).toEqual(cfg);
     expect(parse(null)).toEqual(cfg);
+    expect(toFlowConfig(parse({ recallTrackUsage: true })).recallTrackUsage).toBe(true);
+    for (const value of ["false", "true"]) {
+      vi.stubEnv("OPENVIKING_RECALL_TRACK_USAGE", value);
+      expect(parse({ recallTrackUsage: value === "false" }).recallTrackUsage).toBe(value === "true");
+    }
   });
 
   it("accepts the retired managed mode and explains native compaction", () => {

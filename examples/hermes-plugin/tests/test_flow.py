@@ -36,6 +36,10 @@ def executable(home, body):
 
 def test_process_contract_and_profile_environment(external_provider, monkeypatch):
     home, provider, bridge = wired(external_provider)
+    setting = sys.modules[type(provider).__module__].OpenVikingMemoryProvider._setting
+    assert "recall_track_usage" in {field["key"] for field in provider.get_config_schema()}
+    assert setting("recall_track_usage", {}, env={}) is False
+    assert setting("recall_track_usage", {"recallTrackUsage": True}, env={}) is True
     monkeypatch.setenv("OPENVIKING_API_KEY", "other-profile")
     monkeypatch.setenv("OPENVIKING_PEER_ID", "other-peer")
     monkeypatch.setenv("OPENVIKING_RECALL_TIMEOUT_MS", "500000")
@@ -51,6 +55,7 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert result["payload"] == {"query": "tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
+    assert env["OPENVIKING_RECALL_TRACK_USAGE"] == "0"
     assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.2"
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env
@@ -114,9 +119,13 @@ def test_callbacks_preserve_turn_author_and_session_boundaries(external_provider
     monkeypatch.setattr(provider._flow, "run", lambda event, payload, **_: calls.append((event, payload)) or "context")
     provider.on_turn_start(1, "hello", author_id="alice")
     assert provider.prefetch("hello") == "context"
+    turn_id = calls[-1][1]["turn_id"]
     messages = [{"role": "user", "content": "hello"}, {"role": "assistant", "content": "hi"}]
     provider.sync_turn("hello", "hi", messages=messages, turn_author={"id": "bob"})
     assert calls[-1][1]["sender"] == "telegram.bob"
+    assert calls[-1][1]["turn_id"] == turn_id
+    provider.on_turn_start(2, "hello")
+    assert provider._flow_payload()["turn_id"] != turn_id
     assert calls[-1][1]["message_start"] == 0
     assert calls[-1][1]["agent"] == "assistant"
     provider.on_pre_compress(messages)

@@ -12,6 +12,7 @@ from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tags,
     preserve_memory_type_tag,
+    preserve_use_count_tag,
 )
 
 PATCHABLE_INDEX_FIELDS = frozenset(
@@ -82,6 +83,7 @@ class FieldPatch:
                         existing.get(name),
                         resolved[name],
                     )
+                resolved[name] = preserve_use_count_tag(existing.get(name), resolved[name])
             else:
                 resolved[name] = value
         return resolved

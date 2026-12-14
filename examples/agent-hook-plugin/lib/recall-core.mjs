@@ -5,6 +5,7 @@ import { writeFileAtomic } from "./atomic-write.mjs";
 import { userOvDir } from "./home.mjs";
 
 import { compressRecallContext } from "./recall-compress-core.mjs";
+import { contextUsageSources } from "./usage-tracking.mjs";
 
 const PREFERENCE_QUERY_RE = /prefer|preference|favorite|favourite|like|偏好|喜欢|爱好|更倾向/i;
 const TEMPORAL_QUERY_RE = /when|what time|date|day|month|year|yesterday|today|tomorrow|last|next|什么时候|何时|哪天|几月|几年|昨天|今天|明天/i;
@@ -567,11 +568,17 @@ function wantsLocalCompression(cfg, options) {
 // Context, legacy recall, and raw retrieval share the same result policy.
 // The host callback only runs its model; it never chooses a fallback or digest.
 async function finalizeRecall(result, cfg, query, options, log, shortContext) {
+  const finish = (text, digest = false) => {
+    if (cfg.recallTrackUsage && options.onUsageSources) {
+      options.onUsageSources(contextUsageSources({ ...result, rendered: text, digest: digest ? text : "" }));
+    }
+    return text;
+  };
   const selected = selectRecallContent(result);
   if (String(result.stats?.rewrite || "").toLowerCase() === "no_relevant") return "";
   const entries = (result.entries || []).map(normalizeContextEntry).filter((entry) => entry.uri);
   const rendered = String(result.rendered || "").trim();
-  if (String(result.digest || "").trim() || !wantsLocalCompression(cfg, options)) return selected;
+  if (String(result.digest || "").trim() || !wantsLocalCompression(cfg, options)) return finish(selected, Boolean(result.digest));
   const fallback = shortContext ?? (entries.length ? formatFallback(entries, cfg).rendered : rendered);
   const input = rendered || entries.map((entry) => `${entry.uri}\n${entry.text}`).join("\n");
   if (!input) return "";
@@ -582,12 +589,12 @@ async function finalizeRecall(result, cfg, query, options, log, shortContext) {
       cachePath: options.digestCachePath || stateFile("recall-digest.json", cfg), now: Date.now(),
     });
     log("recall_local_compression", { status: compression.status });
-    if (compression.status === "ok") return compression.context;
+    if (compression.status === "ok") return finish(compression.context, true);
     if (compression.status === "empty") return "";
   } catch (err) {
     log("recall_local_compression_failed", { error: String(err?.message || err) });
   }
-  return fallback;
+  return finish(fallback);
 }
 
 async function recallViaContextFace(fetchJSON, cfg, query, options, log) {
@@ -669,6 +676,11 @@ export async function postRecall(fetchJSON, body, opts = {}) {
  * `server_assembled` block from a `ranked` one when it is not.
  */
 export async function buildRecallBlockDetailed(fetchJSON, cfg, query, options = {}) {
+  if (cfg.recallTrackUsage && !options.onUsageSources) {
+    const sources = [];
+    const result = await buildRecallBlockDetailed(fetchJSON, cfg, query, { ...options, onUsageSources: items => sources.push(...items) });
+    return { ...result, sources };
+  }
   const primary = await recallForPeer(fetchJSON, cfg, query, options);
   if (primary.stage === "request_rejected") return primary;
 
