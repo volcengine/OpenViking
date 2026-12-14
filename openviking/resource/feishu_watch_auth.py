@@ -7,21 +7,23 @@ from __future__ import annotations
 import asyncio
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, Dict, Optional
 from urllib.parse import urlparse
 
 import httpx
-from lark_oapi.core.cache import ICache
 
 from openviking.parse.accessors.feishu_auth import (
     FeishuAppCredentials,
     get_feishu_tenant_token,
     resolve_feishu_app_credentials,
 )
-from openviking.parse.accessors.feishu_token import (
-    resolve_feishu_tenant_token_cache,
-)
 from openviking_cli.utils.config.parser_config import FeishuConfig
+
+if TYPE_CHECKING:
+    from lark_oapi.core.cache import ICache
+
+    from openviking.parse.accessors.feishu_token import FeishuTenantTokenCache
 
 FEISHU_AUTH_PROVIDER = "feishu"
 FEISHU_ACCESS_TOKEN_ARG = "feishu_access_token"
@@ -157,8 +159,14 @@ class FeishuOAuthClient:
         tenant_token_cache: ICache | None = None,
     ):
         self._credentials = credentials
-        self._tenant_token_cache = resolve_feishu_tenant_token_cache(tenant_token_cache)
+        self._cache_backend = tenant_token_cache
         self._client = None
+
+    @cached_property
+    def _tenant_token_cache(self) -> FeishuTenantTokenCache:
+        from openviking.parse.accessors.feishu_token import resolve_feishu_tenant_token_cache
+
+        return resolve_feishu_tenant_token_cache(self._cache_backend)
 
     @classmethod
     def from_config(
