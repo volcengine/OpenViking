@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import host from "./host.mjs";
 import { decode } from "./decode.mjs";
 import { turnMessages } from "./shared/flow/capture.mjs";
+import { sendSessionMessages } from "./shared/batch-send.mjs";
+import { replayPending } from "./shared/pending-queue.mjs";
 
 test("host preserves native session and scopes reads without directory inference", () => {
   assert.equal(host.sessionPrefix, "");
@@ -49,4 +54,47 @@ test("identical text at distinct transcript positions is not lost; CLI peers sta
   const second = decode({ payload: { ...payload, message_start: 2 }, cursor: first.cursorAfter(2) });
   assert.equal(second.turns.length, 2);
   assert.ok(second.turns.every(turn => !turn.peer));
+});
+
+test("self-only capture provisions the session before offline replay and keeps sender attribution", async (t) => {
+  const pendingDir = await mkdtemp(join(tmpdir(), "ov-hermes-self-only-"));
+  t.after(() => rm(pendingDir, { recursive: true, force: true }));
+  const payload = { session_id: "shared/room", self_only_session_namespace: "personal", sender: "telegram.alice",
+    messages: [{ role: "user", content: "I prefer tea" }] };
+  const session = host.read("turnEnd", payload).session;
+  const otherSession = host.read("turnEnd", { ...payload, self_only_session_namespace: "work" }).session;
+  assert.notEqual(session, otherSession);
+  assert.notEqual(host.read("turnEnd", payload).sessionId,
+    host.read("turnEnd", { ...payload, session_id: "shared-room" }).sessionId);
+  assert.equal(session, host.read("start", payload).session);
+  assert.equal(session, host.read("prompt", payload).session);
+  const messages = turnMessages(decode({ payload }), {}).filter(Boolean);
+  const written = [];
+  const sessionPath = `/api/v1/sessions/${session}`;
+  let policy;
+  let offline = true;
+  const fetchJSON = host.wrapFetch(async (path, init = {}) => {
+    if (offline) return { ok: false, status: 503 };
+    if (path === sessionPath) return policy
+      ? { ok: true, result: { memory_policy: policy } }
+      : { ok: false, status: 404 };
+    const body = JSON.parse(init.body);
+    if (path === "/api/v1/sessions") {
+      assert.equal(body.session_id, session);
+      policy = body.memory_policy;
+      // A different writer created the session while this one was provisioning it.
+      return { ok: false, status: 409, error: { code: "ALREADY_EXISTS" } };
+    }
+    assert.equal(path, `${sessionPath}/messages`);
+    assert.deepEqual(policy, { self: { enabled: true }, peer: { enabled: false } });
+    written.push(body);
+    return { ok: true };
+  }, payload, () => {});
+  assert.equal((await sendSessionMessages(fetchJSON, session, messages, { enqueueOnRetryable: true, pendingDir })).queued, 1);
+  offline = false;
+  assert.equal((await replayPending(fetchJSON, () => {}, { pendingDir })).replayed, 1);
+  assert.equal(written[0].peer_id, "telegram.alice");
+  policy = { self: { enabled: true }, peer: { enabled: true } };
+  assert.equal((await fetchJSON(`${sessionPath}/messages`, { method: "POST", body: JSON.stringify(messages[0]) })).status, 409);
+  assert.equal(written.length, 1);
 });

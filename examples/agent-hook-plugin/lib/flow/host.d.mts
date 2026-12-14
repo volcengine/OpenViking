@@ -199,6 +199,8 @@ export interface Host {
   /** Replacement tools and example calls the URI guard names; the shared table when absent. */
   toolHints?: Record<string, { tool: unknown; example: unknown }>;
   read(event: string, payload: Record<string, any>, io: { text(ref: unknown): string | null }): EventRead;
+  /** Apply host-specific request policy using the same event budget as the flow. */
+  wrapFetch?(fetchJSON: EventContext["fetchJSON"], payload: Record<string, unknown>, log: EventContext["log"]): EventContext["fetchJSON"];
   /** The transcript's path. Synchronous; may read the host's own index files. */
   locate?(ref: unknown): string | null;
   /** Pure. */

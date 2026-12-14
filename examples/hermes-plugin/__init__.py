@@ -2067,8 +2067,11 @@ class OpenVikingMemoryProvider(MemoryProvider):
             return True
 
     def _recover_pending_sessions(self) -> None:
-        """Commit sessions left pending by dead runs, one thread per former owner."""
+        """Commit legacy pending sessions when the profile uses legacy capture."""
         if not self._writes_enabled:
+            return
+        config, _ = self._profile_config_and_env()
+        if "self_only_session_namespace" in config:
             return
         scope = self._capture_commit_scope()
         if not scope.client:
@@ -2169,7 +2172,7 @@ class OpenVikingMemoryProvider(MemoryProvider):
 
     def _flow_payload(self, *, session_id="", **extra) -> dict:
         config, env = self._profile_config_and_env()
-        return {
+        payload = {
             "session_id": session_id or self._session_id,
             "agent_context": self._agent_context,
             "sender": self._current_sender_peer(),
@@ -2177,6 +2180,9 @@ class OpenVikingMemoryProvider(MemoryProvider):
             "recall_scope": self._setting("recall_scope", config, env=env),
             **extra,
         }
+        if "self_only_session_namespace" in config:
+            payload["self_only_session_namespace"] = config["self_only_session_namespace"]
+        return payload
 
     def prefetch(self, query: str, *, session_id: str = "") -> str:
         deadline = time.monotonic() + DEADLINE_SECONDS
