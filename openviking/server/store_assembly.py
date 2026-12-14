@@ -111,9 +111,7 @@ def build_account_store(
                 RedisMySQLAccountStore,
             )
         except ImportError:
-            raise RuntimeError(
-                "Redis MySQL account storage requires openviking[mysql]"
-            ) from None
+            raise RuntimeError("Redis MySQL account storage requires openviking[mysql]") from None
         if viking_fs is None:
             raise InvalidArgumentError("redis_mysql account storage requires VikingFS")
         cache_instance = RedisMySQLAccountStore.cache_instance_from_params(account_store_params)

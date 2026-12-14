@@ -88,11 +88,13 @@ def test_postgres_queuefs_requires_dsn_environment_name(value):
 @pytest.mark.parametrize("seconds", [0, 9, 86401, "invalid"])
 def test_postgres_queuefs_rejects_invalid_lease(seconds):
     with pytest.raises(ValueError):
-        AGFSConfig(queuefs={
-            "backend": "postgres",
-            "postgres_dsn_env": "OV_QUEUE_PG_DSN",
-            "postgres_lease_seconds": seconds,
-        })
+        AGFSConfig(
+            queuefs={
+                "backend": "postgres",
+                "postgres_dsn_env": "OV_QUEUE_PG_DSN",
+                "postgres_lease_seconds": seconds,
+            }
+        )
 
 
 @pytest.mark.parametrize("value", [None, "", "  ", 42])
@@ -318,7 +320,9 @@ def test_service_name_length_limit(length):
     """Check a configured service name of length characters; return None."""
     service_name = "s" * length
     if length <= 64:
-        assert OpenVikingConfig.from_dict({"service_name": service_name}).service_name == service_name
+        assert (
+            OpenVikingConfig.from_dict({"service_name": service_name}).service_name == service_name
+        )
     else:
         with pytest.raises(ValueError, match="service_name.*64"):
             OpenVikingConfig.from_dict({"service_name": service_name})
@@ -327,29 +331,31 @@ def test_service_name_length_limit(length):
 def test_cache_instances_build_redis_binding_config():
     assert OpenVikingConfig.from_dict({}).service_name == "openviking-server"
 
-    config = OpenVikingConfig.from_dict({
-        "service_name": "tenant-a",
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {
-                        "mode": "sentinel",
-                        "endpoints": [
-                            "redis://sentinel-1:26379",
-                            "redis://sentinel-2:26379",
-                        ],
-                        "master_name": "mymaster",
-                        "command_timeout_ms": 1000,
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "tenant-a",
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {
+                            "mode": "sentinel",
+                            "endpoints": [
+                                "redis://sentinel-1:26379",
+                                "redis://sentinel-2:26379",
+                            ],
+                            "master_name": "mymaster",
+                            "command_timeout_ms": 1000,
+                        },
                     },
                 },
             },
-        },
-        "storage": {
-            "workspace": "/tmp/ov-test",
-            "agfs": {"cachefs": {"backend": "cache"}},
-        },
-    })
+            "storage": {
+                "workspace": "/tmp/ov-test",
+                "agfs": {"cachefs": {"backend": "cache"}},
+            },
+        }
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -370,47 +376,47 @@ def test_cache_instances_build_redis_binding_config():
 def test_cache_instances_require_default():
     """Reject cache instance maps without the mandatory default entry."""
     with pytest.raises(ValueError, match="default"):
-        OpenVikingConfig.model_validate({
-            "cache": {"instances": {"locks": {"provider": "redis", "params": {}}}}
-        })
+        OpenVikingConfig.model_validate(
+            {"cache": {"instances": {"locks": {"provider": "redis", "params": {}}}}}
+        )
 
 
 def test_cache_instances_reject_legacy_provider_schema():
     """Reject the removed single-provider cache configuration."""
     with pytest.raises(ValueError, match="instances"):
-        OpenVikingConfig.model_validate({
-            "cache": {"provider": "redis", "params": {}}
-        })
+        OpenVikingConfig.model_validate({"cache": {"provider": "redis", "params": {}}})
 
 
 def test_cache_binding_routes_named_instances_to_consumers(tmp_path):
     """Serialize selected cache instance names for PathLock and QueueFS."""
-    config = OpenVikingConfig.model_validate({
-        "service_name": "named-runtimes",
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["redis://query:6379"]},
-                },
-                "locks": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["redis://locks:6379"]},
-                },
-                "state": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["redis://state:6379"]},
+    config = OpenVikingConfig.model_validate(
+        {
+            "service_name": "named-runtimes",
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["redis://query:6379"]},
+                    },
+                    "locks": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["redis://locks:6379"]},
+                    },
+                    "state": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["redis://state:6379"]},
+                    },
                 },
             },
-        },
-        "storage": {
-            "workspace": str(tmp_path),
-            "agfs": {
-                "pathlock": {"provider": "cache", "instance": "locks"},
-                "queuefs": {"backend": "cache", "instance": "state"},
+            "storage": {
+                "workspace": str(tmp_path),
+                "agfs": {
+                    "pathlock": {"provider": "cache", "instance": "locks"},
+                    "queuefs": {"backend": "cache", "instance": "state"},
+                },
             },
-        },
-    })
+        }
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -423,32 +429,32 @@ def test_cache_binding_routes_named_instances_to_consumers(tmp_path):
         service_name=config.service_name,
     )
 
-    assert binding["cache"]["instances"]["locks"]["redis"]["endpoints"] == [
-        "redis://locks:6379"
-    ]
+    assert binding["cache"]["instances"]["locks"]["redis"]["endpoints"] == ["redis://locks:6379"]
     assert binding["pathlock"]["instance"] == "locks"
     assert plugins["queuefs"]["config"]["instance"] == "state"
 
 
 def test_queuefs_cache_uses_default_instance_without_enabling_cachefs():
-    config = OpenVikingConfig.model_validate({
-        "service_name": "queue-runtime",
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["redis://redis:6379"]},
+    config = OpenVikingConfig.model_validate(
+        {
+            "service_name": "queue-runtime",
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["redis://redis:6379"]},
+                    },
                 },
             },
-        },
-        "storage": {
-            "workspace": "/tmp/ov-test",
-            "agfs": {
-                "cachefs": {"backend": "local"},
-                "queuefs": {"backend": "cache"},
+            "storage": {
+                "workspace": "/tmp/ov-test",
+                "agfs": {
+                    "cachefs": {"backend": "local"},
+                    "queuefs": {"backend": "cache"},
+                },
             },
-        },
-    })
+        }
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -458,9 +464,7 @@ def test_queuefs_cache_uses_default_instance_without_enabling_cachefs():
 
     assert binding["cache"]["enabled"] is False
     assert binding["cache"]["runtime_enabled"] is True
-    assert binding["cache"]["instances"]["default"]["redis"]["endpoints"] == [
-        "redis://redis:6379"
-    ]
+    assert binding["cache"]["instances"]["default"]["redis"]["endpoints"] == ["redis://redis:6379"]
 
     plugins = _generate_plugin_config(
         config.storage.agfs,
@@ -472,25 +476,27 @@ def test_queuefs_cache_uses_default_instance_without_enabling_cachefs():
 
 
 def test_cache_instance_params_ignore_removed_replica_read_config():
-    config = OpenVikingConfig.model_validate({
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {
-                        "mode": "cluster",
-                        "endpoints": [
-                            "redis://cluster-1:6379",
-                            "redis://cluster-2:6379",
-                        ],
-                        "db": 0,
-                        "read_from_replica": True,
+    config = OpenVikingConfig.model_validate(
+        {
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {
+                            "mode": "cluster",
+                            "endpoints": [
+                                "redis://cluster-1:6379",
+                                "redis://cluster-2:6379",
+                            ],
+                            "db": 0,
+                            "read_from_replica": True,
+                        },
                     },
                 },
             },
-        },
-        "storage": {"agfs": {"queuefs": {"backend": "cache"}}},
-    })
+            "storage": {"agfs": {"queuefs": {"backend": "cache"}}},
+        }
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -501,12 +507,14 @@ def test_cache_instance_params_ignore_removed_replica_read_config():
 
 def test_cache_backend_requires_top_level_cache_config():
     with pytest.raises(ValueError, match="top-level cache config"):
-        OpenVikingConfig.model_validate({
-            "storage": {
-                "workspace": "/tmp/ov-test",
-                "agfs": {"cachefs": {"backend": "cache"}},
+        OpenVikingConfig.model_validate(
+            {
+                "storage": {
+                    "workspace": "/tmp/ov-test",
+                    "agfs": {"cachefs": {"backend": "cache"}},
+                }
             }
-        })
+        )
 
 
 def test_cache_instance_repr_hides_provider_params():
@@ -524,24 +532,24 @@ def test_cache_instance_repr_hides_provider_params():
 
 def test_cache_provider_name_is_trimmed():
     """Normalize surrounding whitespace in configured cache provider names."""
-    config = CacheConfig(
-        instances={"default": {"provider": " redis ", "params": {}}}
-    )
+    config = CacheConfig(instances={"default": {"provider": " redis ", "params": {}}})
 
     assert config.instances["default"].provider == "redis"
 
 
 def test_unused_dynamic_cache_instance_does_not_enable_runtime():
-    config = OpenVikingConfig.model_validate({
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "dynamic",
-                    "params": {"provider_owned": True},
+    config = OpenVikingConfig.model_validate(
+        {
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "dynamic",
+                        "params": {"provider_owned": True},
+                    },
                 },
-            },
+            }
         }
-    })
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -554,23 +562,25 @@ def test_unused_dynamic_cache_instance_does_not_enable_runtime():
 
 
 def test_openviking_config_dump_uses_only_canonical_cache_schema():
-    config = OpenVikingConfig.model_validate({
-        "cache": {
-            "instances": {
-                "default": {"provider": "redis", "params": {}},
+    config = OpenVikingConfig.model_validate(
+        {
+            "cache": {
+                "instances": {
+                    "default": {"provider": "redis", "params": {}},
+                },
             },
-        },
-        "storage": {
-            "agfs": {
-                "cachefs": {
-                    "backend": "cache",
-                    "max_file_size_bytes": 1024,
-                    "traversal_mode": "cached_traversal",
-                    "bypass_prefixes": ["/queue"],
+            "storage": {
+                "agfs": {
+                    "cachefs": {
+                        "backend": "cache",
+                        "max_file_size_bytes": 1024,
+                        "traversal_mode": "cached_traversal",
+                        "bypass_prefixes": ["/queue"],
+                    }
                 }
-            }
-        },
-    })
+            },
+        }
+    )
 
     dumped = config.to_dict()
     binding = RagfsBindingConfig(
@@ -617,30 +627,34 @@ def test_openviking_config_rejects_explicit_inactive_cache_instance(section):
 
 def test_openviking_config_rejects_removed_queuefs_redis_schema():
     with pytest.raises(ValueError, match="backend='redis'.*removed"):
-        OpenVikingConfig.model_validate({
-            "storage": {
-                "agfs": {
-                    "queuefs": {
-                        "backend": "redis",
-                        "redis": {"endpoints": ["redis://redis:6379"]},
+        OpenVikingConfig.model_validate(
+            {
+                "storage": {
+                    "agfs": {
+                        "queuefs": {
+                            "backend": "redis",
+                            "redis": {"endpoints": ["redis://redis:6379"]},
+                        }
                     }
                 }
             }
-        })
+        )
 
 
 def test_rediss_scheme_enables_tls_without_boolean_flag():
-    config = OpenVikingConfig.model_validate({
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["rediss://redis.example.com:6380"]},
+    config = OpenVikingConfig.model_validate(
+        {
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["rediss://redis.example.com:6380"]},
+                    },
                 },
             },
-        },
-        "storage": {"agfs": {"cachefs": {"backend": "cache"}}},
-    })
+            "storage": {"agfs": {"cachefs": {"backend": "cache"}}},
+        }
+    )
 
     binding = RagfsBindingConfig(config.storage.agfs, cache=config.cache).to_binding_dict()
 
@@ -1105,21 +1119,23 @@ def test_agfs_pathlock_config_validates_provider_and_expiry(tmp_path):
 
 def test_redis_pathlock_enables_shared_runtime_without_cachefs(tmp_path):
     """Redis PathLock alone should enable the configured Redis Runtime."""
-    config = OpenVikingConfig.from_dict({
-        "cache": {
-            "instances": {
-                "default": {
-                    "provider": "redis",
-                    "params": {"endpoints": ["redis://redis:6379"]},
+    config = OpenVikingConfig.from_dict(
+        {
+            "cache": {
+                "instances": {
+                    "default": {
+                        "provider": "redis",
+                        "params": {"endpoints": ["redis://redis:6379"]},
+                    },
                 },
             },
-        },
-        "storage": {
-            "workspace": str(tmp_path),
-            "agfs": {"pathlock": {"provider": "cache"}},
-        },
-        "service_name": "prod-a",
-    })
+            "storage": {
+                "workspace": str(tmp_path),
+                "agfs": {"pathlock": {"provider": "cache"}},
+            },
+            "service_name": "prod-a",
+        }
+    )
 
     binding = RagfsBindingConfig(
         agfs=config.storage.agfs,
@@ -1668,7 +1684,9 @@ def test_explicit_coordination_provider_overrides_legacy_watch_cache(
     assert config.storage.agfs.coordination.provider == provider
 
 
-@pytest.mark.parametrize("provider,store", [("auto", "file"), ("local", "file"), ("local", "mysql")])
+@pytest.mark.parametrize(
+    "provider,store", [("auto", "file"), ("local", "file"), ("local", "mysql")]
+)
 def test_legacy_watch_local_selection_keeps_default_coordination(provider, store):
     data = (
         _mysql_watch_store_config({"credential_encryption_key": "a" * 43 + "="})
@@ -1999,9 +2017,7 @@ def test_expiry_sqlite_configuration_and_backend_selection(tmp_path):
 
     assert config.expiry.storage_backend() == "sqlite"
     assert config.expiry.service_name == "test"
-    assert config.expiry.sqlite.path == str(
-        tmp_path / "_system" / "expiry" / "expiry.db"
-    )
+    assert config.expiry.sqlite.path == str(tmp_path / "_system" / "expiry" / "expiry.db")
     assert config.expiry.sqlite.busy_timeout_ms == 5000
     assert config.uses_expiry()
     assert not config.uses_redis_expiry()
@@ -2055,9 +2071,7 @@ def test_snapshot_gc_can_use_sqlite_expiry_defaults(tmp_path):
     assert config.uses_snapshot_gc_expiry()
     assert config.uses_expiry()
     assert not config.uses_redis_expiry()
-    assert config.expiry.sqlite.path == str(
-        tmp_path / "_system" / "expiry" / "expiry.db"
-    )
+    assert config.expiry.sqlite.path == str(tmp_path / "_system" / "expiry" / "expiry.db")
 
 
 def test_snapshot_gc_expiry_requires_storage_backend(tmp_path):
@@ -2098,9 +2112,7 @@ def test_expiry_sqlite_optional_overrides(tmp_path):
         }
     )
 
-    assert config.expiry.sqlite.path == str(
-        tmp_path / "_system" / "expiry" / "expiry.db"
-    )
+    assert config.expiry.sqlite.path == str(tmp_path / "_system" / "expiry" / "expiry.db")
     assert config.expiry.sqlite.busy_timeout_ms == 10000
 
 
