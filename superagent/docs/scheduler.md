@@ -669,25 +669,29 @@ So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
 
-**Scheduled group updates.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
-`env` to enable updates for accepted human requests in Lark groups and direct chats. There is no per-group allowlist or
-group-details lookup. An earlier preview's `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` setting does not enable this version.
+**Scheduled worker progress.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
+`env` to enable it for accepted human requests in Lark groups and direct chats with the workers scheduler. There is no
+per-group allowlist or group-details lookup. The old preview setting `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` does not enable it.
+
 The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
-start of a worker turn. By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), updates reply to the round's original
-message/thread. Set the destination to `separate-thread` to post the first **group** update as a new root message in the same
-group and reply to that root in-thread on later ticks of the same worker turn. If the new root cannot be confirmed, further
-updates for that turn are skipped rather than creating another root or switching back to the original thread. Direct chats
-always use their original reply route. The final report's route does not change.
-Each tick has an idempotency key. Updates do not settle the final report, start a model turn, or touch user timers.
-When asked in its brief, a worker can pass `public_progress`
-to `task_report(state="progress")`. It must be safe to share even outside the organization, and only that checkpoint (not
-`summary` or `draft`) can be included in the update. Checkpoint text is held in memory for the tick; the regular task report
-and task fields are saved as before. If inputs come from outside the original conversation, their scope cannot be verified,
-or the worker inherits a parent task, routing note or memory leads, updates carry only status text.
-A follow-up invalidates the pending checkpoint until the worker reads it and posts a new one. A checkpoint already
-attempted is not replayed under another key if the connector receipt is lost. A final report or stop cancels future ticks.
-A send already in flight can finish before this task's final report is offered; it has a short send timeout and does not
-hold a worker slot after the worker has finished. Restart/retry starts a fresh interval and does not replay missed ticks.
+start of a worker turn. A tick with no new, scope-checked `public_progress` does nothing. If there is a candidate and the
+Router is idle with no inputs waiting, it gets a review turn. It publishes only a materially new, shareable finding,
+verified milestone or blocker that matters to the requester. Minor changes, routine activity, elapsed time and reworded
+updates do not count. No approval means no message, and there is no heartbeat fallback. If the Router is busy, a later
+tick can offer the still-current checkpoint; reviews are never queued or replayed.
+
+By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), approved updates reply to the round's original message or
+thread. Set `separate-thread` to post the first approved **group** update as a new root in the same group, then reply in that
+thread on later ticks of the same worker turn. If the first send might have landed but its root cannot be confirmed, further
+updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
+
+The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
+outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Workers with cross-scope
+or unverifiable inputs, a parent task, routing note or memory leads do not produce eligible candidates. Checkpoints and
+review approvals are held in memory; the task ledger keeps the same report fields and writes. Oversize text is skipped,
+not replaced with status. New work input, a final report, stop or expiry can invalidate an outstanding review before it
+sends. An already-started connector send has its own short timeout and does not hold a worker slot after the worker
+finishes. Interim sends neither settle the final report nor change user timers.
 Retire only manual per-task progress timers that would duplicate it; leave unrelated timers alone.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new

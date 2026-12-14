@@ -59,6 +59,7 @@ const HANDLERS = {
   task_check: 'taskCheck',
   task_report: 'taskReport',
   task_handback: 'taskHandback',
+  publish_task_progress: 'publishTaskProgress',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
   list_chat_messages: 'listChatMessages',
@@ -558,7 +559,7 @@ export class ActionService {
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
-    if (tool.router) return this.config.scheduler === 'workers';
+    if (tool.router) return this.config.scheduler === 'workers' && (!tool.taskProgress || Boolean(this.tasks?.progress));
     if (tool.worker) return false;
     return true;
   }
@@ -760,7 +761,12 @@ export class ActionService {
     return send({ type: 'markdown', text, ...(plainText ? { plain_text: true } : {}) }, purpose);
   }
 
-  async replyTaskProgress(event, text, purpose, fallback, topic = null) {
+  async publishTaskProgress(input) {
+    const sent = await this.tasks.progress.approve(input.review_id);
+    return { text: sent ? 'Progress update sent.' : 'Progress update not sent. Do not retry or send an ordinary reply.', data: { sent } };
+  }
+
+  async replyTaskProgress(event, text, purpose, topic = null) {
     const { connectorInstance: connector, chatId, replyRoute: route } = event;
     if (this.config.dryRun || event.source !== 'lark' || !chatId
       || (event.chatType !== 'group' && (event.chatType !== 'p2p' || topic))
@@ -770,10 +776,9 @@ export class ActionService {
     if (!reply?.content?.includes('markdown') || (inThread && !reply.thread)) return { ok: false };
     const timeoutMs = Math.min(this.config.sendTimeoutMs ?? TASK_PROGRESS_SEND_TIMEOUT_MS, TASK_PROGRESS_SEND_TIMEOUT_MS);
     if (!topic) {
-      const body = text.length <= this.config.maxReplyChars ? text : fallback;
-      if (!body || body.length > this.config.maxReplyChars) return { ok: false };
+      if (text.length > Math.min(this.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return { ok: false };
       return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
-        body, purpose, { interim: true, plainText: true, timeoutMs });
+        text, purpose, { interim: true, plainText: true, timeoutMs });
     }
 
     // Open the progress topic in the verified origin group, never by replying
@@ -784,9 +789,8 @@ export class ActionService {
     if (!spec?.content?.includes('markdown')) return { ok: false };
     const prefix = root ? '' : `任务 ${topic.taskId} 进展：`;
     const limit = Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) - prefix.length;
-    const status = text.length <= limit ? text : fallback;
-    if (!status || status.length > limit) return { ok: false };
-    const body = prefix + status;
+    if (text.length > limit) return { ok: false };
+    const body = prefix + text;
     const target = root ? { message_id: root.messageId, reply_in_thread: true } : { chat_id: chatId };
     const threadId = root?.threadId ?? null;
     const convKey = conversationKeyFor(connector, { id: chatId, tenant_id: event.tenantKey, thread_id: threadId });
@@ -805,13 +809,13 @@ export class ActionService {
         || result.message_id === event.messageId || result.message_id === event.threadRootId
         || (event.threadId && result.thread_id === event.threadId))) {
         this.logger.warn('task_progress_root_unconfirmed', trace);
-        return { ok: false };
+        return { ok: false, stage: 'send', rootUnconfirmed: true };
       }
       this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : 'ok' });
       return { ok: true, topic: { messageId: root?.messageId ?? result.message_id, threadId: threadId ?? newThreadId } };
     } catch (error) {
       this.logger.warn('daemon_reply', { ...trace, outcome: 'failed', error: safeError(error) });
-      return { ok: false };
+      return { ok: false, stage: 'send', rootUnconfirmed: !root };
     }
   }
 

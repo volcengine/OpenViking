@@ -18,7 +18,7 @@ describe('workers scheduler end to end', () => {
       if (original === undefined) delete process.env[name];
       else process.env[name] = original;
     });
-    const env = await startMockEnv({ config: { scheduler: 'workers', instanceId: 'progress-test' } });
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers', instanceId: 'progress-test' } });
     try {
       const progress = env.daemon.tasks.progress;
       assert.ok(progress);
@@ -29,11 +29,31 @@ describe('workers scheduler end to end', () => {
         origin_event: event.eventId, origin_message: event.messageId, origin_thread: event.threadId });
       assert.ok(origin);
       const invoke = t.mock.method(env.daemon.connectors, 'invoke');
-      await progress.publish({ active: true, currentOrigin: () => origin, startedAt: Date.now() - 300_000,
-        text: '', taskId: 'test', round: 1, turn: 1 }, 1);
+      progress.start('t1', 1, 1, Date.now() - 300_001, { currentOrigin: () => origin, allowsCheckpoint: () => true });
+      const entry = progress.turns.get('t1');
+      progress.offer(entry, 1);
+      assert.equal(invoke.mock.callCount(), 0);
+      progress.update('t1', 'Checked more logs');
+      progress.offer(entry, 1);
+      await env.waitForCodexInput(/Checkpoint: "Checked more logs"/);
+      await env.daemon.agentRuntime.whenIdle();
+      assert.equal(invoke.mock.callCount(), 0);
+
+      const failurePolicy = t.mock.method(env.daemon.failurePolicy, 'onTurnFailed');
+      progress.update('t1', 'Review fixture failure');
+      progress.offer(entry, 2);
+      await env.waitForCodexInput(/Checkpoint: "Review fixture failure"/);
+      await env.daemon.agentRuntime.whenIdle();
+      assert.equal(failurePolicy.mock.callCount(), 0);
+      assert.equal(progress.reviews.size, 0);
+      assert.equal(invoke.mock.callCount(), 0);
+
+      progress.update('t1', 'Verified one public finding');
+      progress.offer(entry, 3);
+      await env.waitForReply(/Verified one public finding/);
       const reply = env.replies().find((args) => args.includes('om-progress'));
       assert.ok(reply?.includes('--reply-in-thread'));
-      assert.match(reply[reply.indexOf('--text') + 1], /本轮已运行 5 分钟/);
+      assert.equal(reply[reply.indexOf('--text') + 1], 'Verified one public finding');
       const calls = invoke.mock.calls.map(({ arguments: args }) => args);
       assert.deepEqual(calls.map((args) => args[1]), ['message.reply']);
       assert.equal(calls[0][2].timeout_ms, 5_000);
@@ -53,7 +73,7 @@ describe('workers scheduler end to end', () => {
         else process.env[name] = original;
       });
     }
-    const env = await startMockEnv({ config: { scheduler: 'workers', instanceId: 'separate-progress-test' } });
+    const env = await startMockEnv({ codex: { behavior: 'workers' }, config: { scheduler: 'workers', instanceId: 'separate-progress-test' } });
     try {
       const progress = env.daemon.tasks.progress;
       const event = env.daemon.store.ingest(chatEvent({ chatType: 'group', chatId: 'oc_test',
@@ -63,14 +83,19 @@ describe('workers scheduler end to end', () => {
         origin_event: event.eventId, origin_message: event.messageId, origin_thread: event.threadId });
       assert.ok(origin);
       const invoke = t.mock.method(env.daemon.connectors, 'invoke');
-      const entry = { active: true, currentOrigin: () => origin, startedAt: Date.now() - 300_000,
-        text: '', taskId: 't1', round: 1, turn: 1 };
-      await progress.publish(entry, 1);
-      await progress.publish(entry, 2);
+      progress.start('t1', 1, 1, Date.now() - 300_001, { currentOrigin: () => origin, allowsCheckpoint: () => true });
+      const entry = progress.turns.get('t1');
+      progress.update('t1', 'Verified the first public finding');
+      progress.offer(entry, 1);
+      await env.waitForReply(/Verified the first public finding/);
+      await env.daemon.agentRuntime.whenIdle();
+      progress.update('t1', 'Verified the second public finding');
+      progress.offer(entry, 2);
+      await env.waitForReply(/Verified the second public finding/);
       const [root, reply] = env.replies();
       assert.ok(root.includes('+messages-send'));
       assert.equal(root[root.indexOf('--chat-id') + 1], 'oc_test');
-      assert.match(root[root.indexOf('--text') + 1], /任务 t1 进展：.*本轮已运行 5 分钟/);
+      assert.equal(root[root.indexOf('--text') + 1], '任务 t1 进展：Verified the first public finding');
       assert.ok(reply.includes('+messages-reply'));
       assert.equal(reply[reply.indexOf('--message-id') + 1], 'om_mock_send');
       assert.ok(reply.includes('--reply-in-thread'));

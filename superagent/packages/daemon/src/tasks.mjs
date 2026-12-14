@@ -26,10 +26,9 @@ import { PROGRESS_BRIEF } from './extensions/task-progress.mjs';
 // directory.
 // A worker never talks to people. It reports with task_report, and the
 // report reaches the router as a `[task report]` input, which the router
-// relays where the request was made. The router stays the only outlet, so
-// every check on the delivery path applies to the final reports. The optional
-// task-progress extension sends only explicit public checkpoints or heartbeats
-// to the original group; it never relays the final task report.
+// relays where the request was made. The optional task-progress extension
+// can send a public checkpoint only after the router approves it. That send
+// is interim and never settles the final task report.
 //
 // Task state lives here, in SQLite (created on first use): the task with its
 // origin, the inputs routed to it (acknowledged after a successful turn), and an
@@ -1806,6 +1805,7 @@ export class TaskManager {
   // again: after a failed turn as it was, after a finished one once more,
   // marked undelivered. Past that, it is logged and left.
   routerTurnEnded({ receiptIds = [], ok = true } = {}) {
+    this.progress?.finishReviews(receiptIds);
     const ids = [...new Set(receiptIds.map((value) => RECEIPT.exec(String(value))?.[1]).filter(Boolean).map(Number))];
     let offered = 0;
     for (const id of ids) {

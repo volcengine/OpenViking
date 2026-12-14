@@ -42,7 +42,7 @@ function clock() {
 }
 
 function setup(t, { enabled = true, separateThread = false, connectorSend = null, eventFields = {}, dryRun = false,
-  maxReplyChars = 1000, slots } = {}) {
+  maxReplyChars = 1000, slots, autoApprove = true, admit = () => true } = {}) {
   const time = clock();
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'task-progress-'));
   const store = new Store(':memory:', logger);
@@ -64,7 +64,14 @@ function setup(t, { enabled = true, separateThread = false, connectorSend = null
       return { done, stop: () => finish({ error: 'stopped' }) };
     },
   };
-  const progress = enabled ? new TaskProgress({ eventFor: (seq) => store.inboundBySeq(seq), separateThread,
+  const reviews = [];
+  const progress = enabled && !dryRun ? new TaskProgress({ eventFor: (seq) => store.inboundBySeq(seq), separateThread,
+    offerReview: (item) => {
+      if (!admit()) return false;
+      reviews.push(item);
+      if (autoApprove) queueMicrotask(() => void approve(item.receiptId));
+      return true;
+    },
     deliver: (...args) => service.replyTaskProgress(...args), ...time }) : null;
   const tasks = new TaskManager({ config, db: store.db, executor, inbox, progress, slots, reservedSlots: 0,
     lineFor: (row) => row.content, now: time.now });
@@ -72,9 +79,10 @@ function setup(t, { enabled = true, separateThread = false, connectorSend = null
   const call = (name, args, authority = TOKEN) => service.call(name, args, { authority });
   const start = async (fields = {}) => (await call('task_create', { trigger_ids: [accepted.eventId], title: 'Check', ...fields })).data.task_id;
   const report = (input) => call('task_report', input, turns.at(-1).authority);
+  const approve = (review_id = reviews.at(-1)?.receiptId) => call('publish_task_progress', { review_id });
   const taskDeliveries = () => store.db.prepare('SELECT * FROM task_report_deliveries').all();
   t.after(() => { tasks.shutdown(); inbox.stop(); store.close(); fs.rmSync(workspace, { recursive: true, force: true }); });
-  return { time, inbox, tasks, turns, connectors, store, start, report, call, accepted, taskDeliveries };
+  return { time, inbox, tasks, turns, connectors, store, start, report, call, accepted, taskDeliveries, service, reviews, approve };
 }
 
 function body(connectorCall) { return connectorCall.input.content.text; }
@@ -95,17 +103,19 @@ test('scheduled group progress replies in the original thread and preserves the 
   assert.equal(checkpoint.input.message_id, s.accepted.messageId);
   assert.equal(checkpoint.input.reply_in_thread, true);
   assert.equal(checkpoint.input.content.plain_text, true);
-  assert.match(body(checkpoint), /本轮已运行 5 分钟.*Verified one stage completed in payment_api/);
+  assert.match(body(checkpoint), /^Verified one stage completed in payment_api/);
+  assert.match(s.reviews[0].text, /Verified one stage/);
+  assert.doesNotMatch(s.reviews[0].text, /private evidence|not public progress/);
   assert.doesNotMatch(body(checkpoint), /private evidence|not public progress|<at/);
   assert.equal(s.taskDeliveries().length, 0);
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[1]), /暂无新确认/);
-  assert.notEqual(s.connectors.calls[0].input.idempotency_key, s.connectors.calls[1].input.idempotency_key);
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(s.reviews.length, 1);
   await s.report({ state: 'done', draft: 'Final answer' });
   await s.report({ state: 'progress', public_progress: 'late update', draft: 'late draft' });
   assert.equal(s.tasks.get(id).draft, 'late draft');
   await s.time.advance(300_000);
-  assert.equal(s.connectors.calls.length, 2);
+  assert.equal(s.connectors.calls.length, 1);
   s.turns[0].finish({ text: '' });
   await settle();
   assert.equal(s.tasks.get(id).status, 'done');
@@ -117,8 +127,80 @@ test('scheduled group progress replies in the original thread and preserves the 
   await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
-  assert.match(body(s.connectors.calls[2]), /Final answer/);
+  assert.match(body(s.connectors.calls[1]), /Final answer/);
 });
+
+test('the router can skip minor progress and approve a newer checkpoint exactly once', async (t) => {
+  const s = setup(t, { autoApprove: false, separateThread: true });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'Checked another log; no result yet' });
+  await s.time.advance(300_000);
+  const minor = s.reviews[0];
+  assert.match(minor.text, /Elapsed time, routine activity/);
+  s.tasks.routerTurnEnded({ receiptIds: [minor.receiptId] }); // Router stayed silent.
+  assert.equal((await s.approve(minor.receiptId)).data.sent, false);
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 1);
+  assert.equal(s.connectors.calls.length, 0);
+
+  await s.report({ state: 'progress', public_progress: 'Verified the missing index caused the regression' });
+  await s.time.advance(300_000);
+  const finding = s.reviews[1];
+  assert.ok(s.service.tools({ authority: TOKEN }).some(({ name }) => name === 'publish_task_progress'));
+  assert.ok(!s.service.tools({ authority: s.turns[0].authority }).some(({ name }) => name === 'publish_task_progress'));
+  await assert.rejects(s.call('publish_task_progress', { review_id: finding.receiptId }, s.turns[0].authority), { code: 'unknown_tool' });
+  await assert.rejects(s.call('publish_task_progress', { review_id: finding.receiptId, chat_id: 'oc_other' }), { code: 'invalid_input' });
+  assert.equal((await s.approve()).data.sent, true);
+  assert.equal((await s.approve()).data.sent, false);
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(s.connectors.calls[0].action, 'message.send');
+  assert.match(body(s.connectors.calls[0]), /Verified the missing index/);
+  assert.equal(s.store.db.prepare('SELECT COUNT(*) AS n FROM inbox_pending').get().n, 0);
+});
+
+test('a busy router can consider the latest checkpoint at the next tick', async (t) => {
+  let busy = true;
+  const s = setup(t, { admit: () => !busy });
+  await s.start();
+  await s.report({ state: 'progress', public_progress: 'Verified a checkpoint' });
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
+  busy = false;
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 1);
+  assert.equal(s.connectors.calls.length, 1);
+});
+
+for (const invalidation of ['cross-scope input', 'a newer checkpoint', 'expiry', 'turn failure', 'a final report', 'task stop']) {
+  test(`cannot approve an outstanding review after ${invalidation}`, async (t) => {
+    const s = setup(t, { autoApprove: false });
+    const id = await s.start();
+    await s.report({ state: 'progress', public_progress: 'An otherwise eligible checkpoint' });
+    await s.time.advance(300_000);
+    assert.equal(s.reviews.length, 1);
+    if (invalidation === 'cross-scope input') {
+      const other = s.store.ingest(chatEvent({ eventId: 'evt-private-context', senderId: 'ou_owner', chatId: 'oc_private',
+        messageId: 'om_private_context', createTimeMs: s.time.now() })).inbound;
+      await s.call('task_route', { task_id: id, trigger_ids: [other.eventId], role: 'context' });
+    } else if (invalidation === 'a newer checkpoint') {
+      await s.report({ state: 'progress', public_progress: 'A newer eligible checkpoint' });
+    } else if (invalidation === 'expiry') {
+      await s.time.advance(300_000);
+    } else if (invalidation === 'turn failure') {
+      s.tasks.routerTurnEnded({ receiptIds: [s.reviews[0].receiptId], ok: false });
+    } else if (invalidation === 'a final report') {
+      await s.report({ state: 'done', draft: 'Final answer' });
+      s.turns[0].finish({ text: '' });
+      await settle();
+      assert.ok(s.taskDeliveries()[0].inbox_id, 'a pending review does not delay the final report');
+    } else {
+      await s.call('task_stop', { task_id: id });
+    }
+    assert.equal((await s.approve(s.reviews[0].receiptId)).data.sent, false);
+    assert.equal(s.connectors.calls.length, 0);
+  });
+}
 
 test('a direct chat gets a five-minute update on its original route even in separate-thread mode', async (t) => {
   const s = setup(t, { separateThread: true, eventFields: { chatType: 'p2p', chatId: 'oc_private', threadId: null } });
@@ -131,7 +213,7 @@ test('a direct chat gets a five-minute update on its original route even in sepa
   assert.equal(update.action, 'message.reply');
   assert.equal(update.input.message_id, s.accepted.messageId);
   assert.equal(update.input.reply_in_thread, false);
-  assert.match(body(update), /本轮已运行 5 分钟.*One verified step/);
+  assert.equal(body(update), 'One verified step');
   assert.doesNotMatch(body(update), /Private working notes/);
 });
 
@@ -147,29 +229,26 @@ test('separate-thread mode keeps group progress together and the final answer on
   await s.time.advance(300_000);
   await s.report({ state: 'progress', public_progress: 'Next checkpoint' });
   await s.time.advance(300_000);
-  const [root, follow, next] = s.connectors.calls;
-  assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send', 'message.reply', 'message.reply']);
+  const [root, next] = s.connectors.calls;
+  assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send', 'message.reply']);
   assert.equal(root.input.chat_id, GROUP);
   assert.equal(root.input.message_id, undefined);
   assert.match(body(root), new RegExp(`任务 ${id} 进展：.*Public checkpoint`));
-  for (const reply of [follow, next]) {
-    assert.equal(reply.input.message_id, 'om_sent_1');
-    assert.equal(reply.input.reply_in_thread, true);
-    assert.equal(reply.input.content.plain_text, true);
-  }
-  assert.match(body(follow), /暂无新确认/);
+  assert.equal(next.input.message_id, 'om_sent_1');
+  assert.equal(next.input.reply_in_thread, true);
+  assert.equal(next.input.content.plain_text, true);
   assert.match(body(next), /Next checkpoint/);
   const rows = s.store.db.prepare('SELECT conv_key FROM outbox ORDER BY id').all();
-  assert.deepEqual(rows.map(({ conv_key }) => JSON.parse(conv_key).at(-1)), [null, null, 'omt_progress']);
+  assert.deepEqual(rows.map(({ conv_key }) => JSON.parse(conv_key).at(-1)), [null, null]);
   assert.ok(s.store.cognitionJournal().filter(({ kind }) => kind === 'outbound').every(({ metadata }) => metadata.interim));
 
   await s.report({ state: 'done', draft: 'Final answer' });
   s.turns[0].finish({ text: '' });
   await s.time.advance(300_000);
-  assert.equal(s.connectors.calls.length, 3);
+  assert.equal(s.connectors.calls.length, 2);
   await s.call('reply_message', { source: 'lark', message_id: s.accepted.messageId, reply_in_thread: true,
     decision_id: s.accepted.eventId, markdown: 'Final answer', task_ids: [id] });
-  assert.equal(s.connectors.calls[3].input.message_id, s.accepted.messageId);
+  assert.equal(s.connectors.calls[2].input.message_id, s.accepted.messageId);
   assert.equal(s.tasks.delivery(s.tasks.get(id)).state, 'sent');
 });
 
@@ -181,7 +260,9 @@ for (const [label, connectorSend, status] of [
   test(`does not open another group topic when ${label}`, async (t) => {
     const s = setup(t, { separateThread: true, connectorSend });
     await s.start();
+    await s.report({ state: 'progress', public_progress: 'A checkpoint to open the topic' });
     await s.time.advance(300_000);
+    await s.report({ state: 'progress', public_progress: 'Another checkpoint after an uncertain root' });
     await s.time.advance(600_000);
     assert.deepEqual(s.connectors.calls.map(({ action }) => action), ['message.send']);
     assert.equal(s.store.db.prepare('SELECT status FROM outbox').get().status, status);
@@ -197,7 +278,9 @@ for (const [label, options] of [
   test(`does not post with ${label}`, async (t) => {
     const s = setup(t, options);
     const id = await s.start();
+    await s.report({ state: 'progress', public_progress: 'A verified checkpoint' });
     await s.time.advance(300_000);
+    assert.equal(s.reviews.length, 0);
     assert.equal(s.connectors.calls.length, 0);
     assert.equal(s.tasks.get(id).status, 'running');
   });
@@ -233,21 +316,23 @@ for (const [kind, fields] of [['routing notes', { note: 'Router-only context' }]
     await s.report({ state: 'progress', public_progress: 'not permitted here' });
     await s.time.advance(300_000);
     const updates = s.connectors.calls.filter(({ input }) => input.message_id === s.accepted.messageId);
-    assert.equal(updates.length, 1);
-    assert.match(body(updates[0]), /暂无新确认/);
-    assert.doesNotMatch(body(updates[0]), /not permitted here/);
+    assert.equal(updates.length, 0);
+    assert.equal(s.reviews.length, 0);
   });
 }
 
-test('falls back to elapsed time if the composed update exceeds the reply limit', async (t) => {
-  const s = setup(t, { maxReplyChars: 100 });
+test('skips oversize approved text without a fallback or losing the chance to open a topic later', async (t) => {
+  const s = setup(t, { maxReplyChars: 100, separateThread: true });
   await s.start();
-  await s.report({ state: 'progress', public_progress: 'a*'.repeat(45) });
+  await s.report({ state: 'progress', public_progress: 'a*'.repeat(60) });
   await s.time.advance(300_000);
-  const text = body(s.connectors.calls[0]);
-  assert.match(text, /本轮已运行 5 分钟/);
-  assert.ok(text.length <= 100);
-  assert.doesNotMatch(text, /a\*/);
+  assert.equal(s.connectors.calls.length, 0);
+  await s.report({ state: 'progress', public_progress: 'A shorter verified checkpoint' });
+  await s.time.advance(300_000);
+  assert.match(s.reviews[1].text, /Recent announcements \(including uncertain deliveries\): \[\]/);
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(s.connectors.calls[0].action, 'message.send');
+  assert.match(body(s.connectors.calls[0]), /A shorter verified checkpoint/);
 });
 
 test('an owner follow-up invalidates a pending checkpoint until the worker reads the new input', async (t) => {
@@ -260,19 +345,19 @@ test('an owner follow-up invalidates a pending checkpoint until the worker reads
   s.store.ingest(followUp);
   await s.call('task_route', { task_id: id, trigger_ids: [followUp.eventId], role: 'owner' });
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[0]), /暂无新确认/);
-  assert.doesNotMatch(body(s.connectors.calls[0]), /old scope/);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
   await s.report({ state: 'progress', public_progress: 'Another finding from the old scope' });
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[1]), /暂无新确认/);
-  assert.doesNotMatch(body(s.connectors.calls[1]), /old scope/);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
   await s.call('task_check', {}, s.turns[0].authority);
   await s.report({ state: 'progress', public_progress: 'Verified under the new scope' });
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[2]), /Verified under the new scope/);
+  assert.match(body(s.connectors.calls[0]), /Verified under the new scope/);
 });
 
-test('a private follow-up keeps the separate group topic status-only', async (t) => {
+test('a private follow-up prevents the separate group topic from opening', async (t) => {
   const s = setup(t, { separateThread: true });
   const id = await s.start();
   const privateNote = chatEvent({ eventId: 'evt-progress-private', senderId: 'ou_owner',
@@ -283,8 +368,8 @@ test('a private follow-up keeps the separate group topic status-only', async (t)
   assert.match(newInput.text, /Private context marker/);
   await s.report({ state: 'progress', public_progress: 'Private context marker' });
   await s.time.advance(300_000);
-  assert.doesNotMatch(body(s.connectors.calls[0]), /Private context marker/);
-  assert.match(body(s.connectors.calls[0]), /暂无新确认/);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
 });
 
 test('a public-only checkpoint keeps the old empty progress record and task updates', async (t) => {
@@ -313,7 +398,9 @@ test('the progress clock does not re-read the original message body every tick',
   const reads = t.mock.method(s.store, 'inboundBySeq');
   await s.time.advance(300_000);
   await s.time.advance(300_000);
-  assert.equal(s.connectors.calls.length, 2);
+  await s.time.advance(300_000);
+  assert.equal(s.reviews.length, 0);
+  assert.equal(s.connectors.calls.length, 0);
   assert.equal(reads.mock.callCount(), 0);
 });
 
@@ -329,19 +416,22 @@ test('a delivery with an unknown outcome does not replay the same checkpoint und
   assert.match(body(s.connectors.calls[0]), /Checkpoint already attempted/);
   assert.equal(s.store.db.prepare('SELECT status FROM outbox ORDER BY id DESC LIMIT 1').get().status, 'UNCERTAIN');
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[1]), /暂无新确认/);
-  assert.doesNotMatch(body(s.connectors.calls[1]), /Checkpoint already attempted/);
+  assert.equal(s.connectors.calls.length, 1);
+  assert.equal(s.reviews.length, 1);
   await s.report({ state: 'progress', public_progress: 'A genuinely new checkpoint' });
   await s.time.advance(300_000);
-  assert.match(body(s.connectors.calls[2]), /A genuinely new checkpoint/);
+  assert.match(s.reviews[1].text, /Recent announcements \(including uncertain deliveries\): \["Checkpoint already attempted"\]/);
+  assert.match(body(s.connectors.calls[1]), /A genuinely new checkpoint/);
 });
 
 test('uses the thread opened later on the original group message', async (t) => {
   const s = setup(t, { eventFields: { threadId: null } });
   const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'Initial checkpoint' });
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls[0].input.reply_in_thread, false);
   assert.deepEqual(s.tasks.threadTasks(GROUP, 'omt_opened_later', s.accepted.messageId), [id]);
+  await s.report({ state: 'progress', public_progress: 'Second checkpoint' });
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls[1].input.message_id, s.accepted.messageId);
   assert.equal(s.connectors.calls[1].input.reply_in_thread, true);
@@ -365,6 +455,7 @@ test('a completed worker is not restarted while its final report waits for progr
   let release;
   const s = setup(t, { connectorSend: () => new Promise((resolve) => { release = resolve; }) });
   const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'Verified checkpoint' });
   await s.time.advance(300_000);
   await s.report({ state: 'done', draft: 'Final answer' });
   s.turns[0].finish({ text: '' });
@@ -386,6 +477,7 @@ test('a catch-up turn resumes once the previous progress reply drains', async (t
   let release;
   const s = setup(t, { connectorSend: () => new Promise((resolve) => { release = resolve; }) });
   const id = await s.start();
+  await s.report({ state: 'progress', public_progress: 'Verified checkpoint' });
   await s.time.advance(300_000);
   const followUp = chatEvent({ eventId: 'evt-progress-catch-up', chatId: GROUP, chatType: 'group',
     messageId: 'om_progress_catch_up', threadId: s.accepted.threadId, createTimeMs: s.time.now(), content: 'Use the new scope' });
@@ -424,6 +516,7 @@ test('a slow progress send delays only its own final report and does not occupy 
   const nextEvent = s.store.ingest(chatEvent({ eventId: 'evt-next', messageId: 'om-next', createTimeMs: s.time.now() })).inbound;
   const nextId = await s.start({ trigger_ids: [nextEvent.eventId] });
   assert.equal(s.tasks.get(nextId).status, 'queued');
+  await s.report({ state: 'progress', public_progress: 'Verified checkpoint' });
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 1);
   await s.report({ state: 'done', draft: 'Final answer' });
@@ -448,6 +541,7 @@ test('an uncertain progress send unblocks the final report without a retry', asy
   let fail;
   const s = setup(t, { connectorSend: () => new Promise((_resolve, reject) => { fail = reject; }) });
   await s.start();
+  await s.report({ state: 'progress', public_progress: 'Verified checkpoint' });
   await s.time.advance(300_000);
   await s.report({ state: 'done', draft: 'Final answer' });
   s.turns[0].finish({ text: '' });

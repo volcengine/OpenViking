@@ -280,6 +280,17 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },
   {
+    name: 'publish_task_progress',
+    router: true,
+    taskProgress: true,
+    title: 'Publish a reviewed worker checkpoint',
+    description: 'Approve the exact checkpoint in a live [task progress review] only if it is materially new and safe to share as written. Pass its review_id once. The daemon sends it to the configured progress destination; this does not deliver the task result. If there is nothing worth sharing, do not call this or any delivery tool for that review.',
+    inputSchema: schema({
+      review_id: { type: 'string', pattern: '^task-progress-review:[0-9a-f-]{36}$' },
+    }, ['review_id']),
+    annotations: { ...LOCAL_WRITE, idempotentHint: true, openWorldHint: true },
+  },
+  {
     // Only a worker's authority sees these two.
     name: 'task_check',
     worker: true,

@@ -345,6 +345,15 @@ function fakeCodexSource(dir, { behavior, failBlob }) {
             const [, msg, event] = /origin: .*message_id=(\\S+) event=(\\S+)/.exec(text) ?? [];
             const draft = text.split('\\n').filter((line) => line.startsWith('| ')).map((line) => line.slice(2)).join('\\n');
             work = callTool(endpoint, 'reply_message', { message_id: msg, decision_id: event, markdown: draft });
+          } else if (text.includes('[task progress review]')) {
+            const id = /review_id=(task-progress-review:[0-9a-f-]+)/.exec(text)?.[1];
+            if (text.includes('Checkpoint: "Review fixture failure"')) {
+              send({ method: 'turn/completed', params: { turn: { id: turnId, status: 'failed', error: { message: 'review failed' } } } });
+              return;
+            }
+            if (text.includes('Checkpoint: "Verified')) {
+              work = callTool(endpoint, 'publish_task_progress', { review_id: id });
+            }
           } else if (/TASK/.test(text)) {
             const decision = [...text.matchAll(/ event=(\\S+)/g)].at(-1)?.[1];
             work = callTool(endpoint, 'task_create', { trigger_ids: [decision], title: 'mock task' });
