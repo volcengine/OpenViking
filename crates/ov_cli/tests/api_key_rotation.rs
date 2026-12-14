@@ -331,37 +331,30 @@ fn rotation_updates_the_effective_credential_and_matching_custom_headers() {
 }
 
 #[test]
-fn self_rotation_rejects_an_environment_managed_key() {
+fn conflicting_or_env_managed_credentials_fail_before_rotation() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("selected.json");
-    let mut config = seed(dir.path(), "http://127.0.0.1:1");
-    config["api_key"] = json!("${OV_TEST_KEY}");
-    fs::write(&path, config.to_string()).unwrap();
-    let result = run_with_env(
-        dir.path(),
-        &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
-        &[("OV_TEST_KEY", OLD_KEY)],
-    );
-    assert!(!result.status.success());
-    let err = String::from_utf8_lossy(&result.stderr);
-    assert!(err.contains("environment variable") && !err.contains(OLD_KEY));
-    assert_eq!(fs::read_to_string(path).unwrap(), config.to_string());
-}
-
-#[test]
-fn conflicting_header_credentials_fail_before_rotation() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut config = seed(dir.path(), "http://127.0.0.1:1");
-    config["extra_headers"] = json!({"X-API-Key": OLD_KEY, "x-api-key": NEW_KEY});
-    let path = dir.path().join("selected.json");
-    fs::write(&path, config.to_string()).unwrap();
-    let result = run(
-        dir.path(),
-        &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
-    );
-    assert!(!result.status.success());
-    assert!(String::from_utf8_lossy(&result.stderr).contains("Conflicting X-API-Key headers"));
-    assert_eq!(fs::read_to_string(path).unwrap(), config.to_string());
+    for (field, value, expected) in [
+        (
+            "extra_headers",
+            json!({"X-API-Key": OLD_KEY, "x-api-key": NEW_KEY}),
+            "Conflicting X-API-Key headers",
+        ),
+        ("api_key", json!("${OV_TEST_KEY}"), "environment variable"),
+    ] {
+        let mut config = seed(dir.path(), "http://127.0.0.1:1");
+        config[field] = value;
+        fs::write(&path, config.to_string()).unwrap();
+        let result = run_with_env(
+            dir.path(),
+            &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
+            &[("OV_TEST_KEY", OLD_KEY)],
+        );
+        assert!(!result.status.success());
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains(expected) && !err.contains(OLD_KEY), "{err}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), config.to_string());
+    }
 }
 
 #[cfg(unix)]

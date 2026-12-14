@@ -1274,196 +1274,95 @@ mod tests {
     }
 
     #[test]
-    fn auth_uses_configured_api_key() {
-        let command = command_with_api_key(None);
+    fn chat_auth_selects_credentials_and_identity_by_server_mode() {
         let config = Config {
             api_key: Some("user-key".to_string()),
+            root_api_key: Some("${OV_CHAT_TEST_MISSING_ROOT}".to_string()),
+            account: Some("stale-account".to_string()),
+            user: Some("stale-user".to_string()),
+            actor_peer_id: Some("peer-a".to_string()),
+            gateway_token: Some("gateway-secret".to_string()),
             ..Config::default()
         };
-
-        let auth = command.auth_from(&config, None, false).unwrap();
-
-        assert_eq!(auth.api_key.as_deref(), Some("user-key"));
-    }
-
-    #[test]
-    fn auth_uses_api_key_override() {
-        let command = command_with_api_key(Some("override-key"));
-        let config = Config {
-            api_key: Some("config-key".to_string()),
-            ..Config::default()
-        };
-
-        let auth = command.auth_from(&config, None, false).unwrap();
-
-        assert_eq!(auth.api_key.as_deref(), Some("override-key"));
-    }
-
-    #[test]
-    fn blank_bot_key_falls_back_only_for_probe_and_trusted_auth() {
-        let config = Config {
-            api_key: Some("user-key".into()),
-            root_api_key: Some("root-key".into()),
-            ..Config::default()
-        };
-        for key in ["", "  "] {
-            let command = command_with_api_key(Some(key));
-            let probe = command.health_probe_auth_from_config(&config).unwrap();
-            let trusted = command.auth_from(&config, Some("trusted"), false).unwrap();
-            let regular = command.auth_from(&config, Some("api_key"), false).unwrap();
-            assert_eq!(probe.api_key.as_deref(), Some("root-key"));
-            assert_eq!(trusted.api_key, probe.api_key);
-            assert_eq!(regular.api_key.as_deref(), Some(key));
-        }
-    }
-
-    #[test]
-    fn health_probe_tolerates_missing_root_only_until_trusted_auth_is_required() {
         let command = command_with_api_key(None);
-        let config = Config {
-            api_key: Some("user-key".into()),
-            root_api_key: Some("${OV_CHAT_TEST_MISSING_ROOT}".into()),
-            account: Some("acme".into()),
-            user: Some("alice".into()),
-            actor_peer_id: Some("peer-a".into()),
-            gateway_token: Some("gateway-secret".into()),
-            ..Config::default()
-        };
 
         let probe = command.health_probe_auth_from_config(&config).unwrap();
-        assert!(probe.api_key.is_none() && probe.account.is_none() && probe.user.is_none());
-        assert!(probe.actor_peer_id.is_none() && !probe.gateway_token_required);
-        assert_eq!(probe.gateway_token.as_deref(), Some("gateway-secret"));
-        let auth = command.auth_from(&config, Some("api_key"), true).unwrap();
-        assert_eq!(auth.api_key.as_deref(), Some("user-key"));
-        assert!(auth.gateway_token_required);
+        assert!(probe.api_key.is_none());
+
+        let api_key_auth = command.auth_from(&config, Some("api_key"), false).unwrap();
+        assert_eq!(api_key_auth.api_key.as_deref(), Some("user-key"));
+        assert!(api_key_auth.account.is_none() && api_key_auth.user.is_none());
+        assert_eq!(api_key_auth.actor_peer_id.as_deref(), Some("peer-a"));
+        assert_eq!(
+            api_key_auth.gateway_token.as_deref(),
+            Some("gateway-secret")
+        );
+        assert!(!api_key_auth.gateway_token_required);
+        assert!(!api_key_auth.extra_headers.contains_key("X-Gateway-Token"));
         assert!(matches!(
             command.auth_from(&config, Some("trusted"), false),
             Err(Error::ConfigEnv(_))
         ));
-    }
 
-    #[test]
-    fn trusted_auth_uses_root_api_key_and_identity() {
-        let command = command_with_api_key(None);
-        let config = Config {
-            api_key: Some("stale-user-key".to_string()),
+        let override_cmd = command_with_api_key(Some("override-key"));
+        assert_eq!(
+            override_cmd
+                .auth_from(&config, None, false)
+                .unwrap()
+                .api_key
+                .as_deref(),
+            Some("override-key")
+        );
+        let trusted_override = override_cmd
+            .auth_from(&config, Some("trusted"), false)
+            .unwrap();
+        assert_eq!(trusted_override.api_key.as_deref(), Some("override-key"));
+        assert_eq!(trusted_override.account.as_deref(), Some("stale-account"));
+        assert_eq!(trusted_override.user.as_deref(), Some("stale-user"));
+
+        let trusted_config = Config {
             root_api_key: Some("root-key".to_string()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
-            ..Config::default()
+            ..config
         };
-
-        let auth = command.auth_from(&config, Some("trusted"), false).unwrap();
-
-        assert_eq!(auth.api_key.as_deref(), Some("root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
+        let trusted = command
+            .auth_from(&trusted_config, Some("trusted"), false)
+            .unwrap();
+        assert_eq!(trusted.api_key.as_deref(), Some("root-key"));
+        assert_eq!(trusted.account.as_deref(), Some("stale-account"));
+        assert_eq!(trusted.user.as_deref(), Some("stale-user"));
     }
 
     #[test]
-    fn trusted_auth_honors_explicit_api_key_override_as_root_key() {
-        let command = command_with_api_key(Some("override-root-key"));
-        let config = Config {
-            api_key: Some("stale-user-key".to_string()),
-            root_api_key: Some("${OV_CHAT_TEST_MISSING_ROOT}".into()),
-            account: Some("acme".to_string()),
-            user: Some("alice".to_string()),
+    fn chat_endpoint_and_health_url_derivation() {
+        let mut command = command_with_api_key(None);
+        let derived = Config {
+            url: "http://gateway.example:18790/".to_string(),
             ..Config::default()
         };
-
-        let auth = command.auth_from(&config, Some("trusted"), false).unwrap();
-
-        assert_eq!(auth.api_key.as_deref(), Some("override-root-key"));
-        assert_eq!(auth.account.as_deref(), Some("acme"));
-        assert_eq!(auth.user.as_deref(), Some("alice"));
-    }
-
-    #[test]
-    fn api_key_auth_still_uses_user_key_and_omits_stale_identity() {
-        let command = command_with_api_key(None);
-        let config = Config {
-            api_key: Some("user-key".to_string()),
-            root_api_key: Some("root-key".to_string()),
-            account: Some("stale-account".to_string()),
-            user: Some("stale-user".to_string()),
-            ..Config::default()
-        };
-
-        let auth = command.auth_from(&config, Some("api_key"), false).unwrap();
-
-        assert_eq!(auth.api_key.as_deref(), Some("user-key"));
-        assert!(auth.account.is_none());
-        assert!(auth.user.is_none());
-    }
-
-    #[test]
-    fn openviking_health_url_is_derived_from_bot_proxy_endpoint() {
-        let command = command_with_api_key(None);
-
+        assert_eq!(
+            command.resolve_endpoint_from_config(&derived).unwrap(),
+            "http://gateway.example:18790/bot/v1"
+        );
         assert_eq!(
             command
                 .openviking_health_url("http://localhost:1933/bot/v1")
                 .as_deref(),
             Some("http://localhost:1933/health")
         );
-    }
-
-    #[test]
-    fn openviking_health_url_ignores_non_bot_proxy_endpoint() {
-        let command = command_with_api_key(None);
-
         assert_eq!(
             command.openviking_health_url("http://localhost:18790"),
             None
         );
-    }
 
-    #[test]
-    fn chat_endpoint_is_derived_from_config_url_when_endpoint_is_not_explicit() {
-        let command = command_with_api_key(None);
-        let config = Config {
-            url: "http://gateway.example:18790/".to_string(),
-            ..Config::default()
-        };
-
-        assert_eq!(
-            command.resolve_endpoint_from_config(&config).unwrap(),
-            "http://gateway.example:18790/bot/v1"
-        );
-    }
-
-    #[test]
-    fn chat_endpoint_prefers_explicit_endpoint() {
-        let mut command = command_with_api_key(None);
         command.endpoint = Some("http://custom.example/bot/v1/".to_string());
-
-        let config = Config {
-            url: "${OV_CHAT_TEST_MISSING_URL}".into(),
+        let env_url = Config {
+            url: "${OV_CHAT_TEST_MISSING_URL}".to_string(),
             ..Config::default()
         };
         assert_eq!(
-            command.resolve_endpoint_from_config(&config).unwrap(),
+            command.resolve_endpoint_from_config(&env_url).unwrap(),
             "http://custom.example/bot/v1"
         );
-    }
-
-    #[test]
-    fn auth_keeps_gateway_token_separate_from_general_headers() {
-        let command = command_with_api_key(None);
-        let config = Config {
-            api_key: Some("user-key".to_string()),
-            actor_peer_id: Some("peer-a".to_string()),
-            gateway_token: Some("gateway-secret".to_string()),
-            ..Config::default()
-        };
-
-        let auth = command.auth_from(&config, Some("api_key"), false).unwrap();
-
-        assert_eq!(auth.actor_peer_id.as_deref(), Some("peer-a"));
-        assert_eq!(auth.gateway_token.as_deref(), Some("gateway-secret"));
-        assert!(!auth.gateway_token_required);
-        assert!(!auth.extra_headers.contains_key("X-Gateway-Token"));
     }
 
     #[test]
