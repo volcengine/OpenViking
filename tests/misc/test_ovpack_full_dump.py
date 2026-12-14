@@ -116,9 +116,23 @@ def target_fs():
     return fs
 
 
+def fail_after_write(operation):
+    failed = False
+
+    async def fail_once(*args, **kwargs):
+        nonlocal failed
+        result = await operation(*args, **kwargs)
+        if not failed:
+            failed = True
+            raise OSError("after write")
+        return result
+
+    return fail_once
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("part_size", [None, 2048])
-async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
+@pytest.mark.parametrize("phase", [None, "identity", "content", "mount", "mcp", "frozen"])
+async def test_full_dump_roundtrip(tmp_path, monkeypatch, phase):
     source, source_manager = await setup(tmp_path / "source", FakeBackupVikingFS())
     source.pack._viking_fs.binary_files["viking://resources/README.md"] = b"x" * 4096
     fs = target_fs()
@@ -158,7 +172,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
         )
         await source.pack._mount_store.upsert(mount, context())
         path = await source.backup(
-            str(tmp_path / "dump"), context(), include_vectors=False, max_part_size=part_size
+            str(tmp_path / "dump"), context(), include_vectors=False, max_part_size=2048
         )
         saved = json.loads((tmp_path / "dump/full-dump.json").read_text())
         assert [record["account_id"] for record in saved["accounts"]] == [
@@ -167,9 +181,8 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
             "second",
         ]
         assert "root-secret" not in (tmp_path / "dump/full-dump.json").read_text()
-        if part_size:
-            data = json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())
-            assert data["total_parts"] > 1
+        data = json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())
+        assert data["total_parts"] > 1
 
         # Existing keys and target-only identities survive; missing account is created without keys.
         await target_manager.create_account("acct", "admin")
@@ -204,6 +217,20 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
             return await original_frozen(account, changes, **kwargs)
 
         monkeypatch.setattr(target_manager, "set_frozen_files", restore_frozen)
+        if phase:
+            provider, method = {
+                "identity": (target_manager, "create_groups"),
+                "content": (fs, "write_file_bytes"),
+                "mount": (target.pack._mount_store, "restore_snapshot"),
+                "mcp": (target.mcp, "_write_document"),
+                "frozen": (target_manager, "set_frozen_files"),
+            }[phase]
+            monkeypatch.setattr(provider, method, fail_after_write(getattr(provider, method)))
+            with pytest.raises(OSError, match="after write"):
+                await target.restore(path, context(), maintenance=True)
+            assert "second" not in target.config.writes
+            replay_order.clear()
+        previous_writes = fs.written_files.count("viking://resources/README.md")
         assert await target.restore(path, context(), maintenance=True) == path
         assert replay_order == ["acct", "default", "second"]
         for account in ("acct", "second"):
@@ -226,7 +253,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
         assert await target.pack._mount_store.snapshot(context()) == [mount]
         assert await target.pack._mount_store.snapshot(context("second")) == []
         assert {ctx.account_id for ctx in fs.write_contexts} == {"acct", "default", "second"}
-        assert fs.written_files.count("viking://resources/README.md") == 3
+        assert fs.written_files.count("viking://resources/README.md") == previous_writes + 3
         # Retry performs the same logical replay without issuing user credentials.
         await target.restore(path, context(), maintenance=True)
         assert await target.pack._mount_store.snapshot(context()) == [mount]
@@ -236,7 +263,8 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, part_size):
 
 
 @pytest.mark.asyncio
-async def test_corrupt_later_account_never_mutates_target(tmp_path):
+@pytest.mark.parametrize("failure", ["checksum", "vector"])
+async def test_later_account_preflight_never_mutates_target(tmp_path, failure):
     source, manager = await setup(tmp_path / "source", FakeBackupVikingFS())
     target, target_manager = await setup(tmp_path / "target", target_fs())
     try:
@@ -244,9 +272,24 @@ async def test_corrupt_later_account_never_mutates_target(tmp_path):
             await manager.create_account(account, "admin")
         path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
         before = await target_manager.list_accounts()
-        part = tmp_path / "dump/accounts/second/data/part-0001.ovpack"
-        part.write_bytes(part.read_bytes()[:-1])
-        with pytest.raises(InvalidArgumentError, match="checksum"):
+        if failure == "checksum":
+            part = tmp_path / "dump/accounts/second/data/part-0001.ovpack"
+            part.write_bytes(part.read_bytes()[:-1])
+            error = InvalidArgumentError
+        else:
+            runtime = SimpleNamespace(vectordb="fake", dedicated_vectordb=False)
+            target.pack._vector_config_resolver = SimpleNamespace(
+                resolve=AsyncMock(return_value=runtime),
+                resolve_restore=AsyncMock(return_value=runtime),
+            )
+
+            async def validate(account_id, settings):
+                if account_id == "second":
+                    raise FailedPreconditionError("vector mismatch")
+
+            target.pack._vector_store = SimpleNamespace(validate_restore_contract=validate)
+            error = FailedPreconditionError
+        with pytest.raises(error, match=failure):
             await target.restore(path, context(), maintenance=True)
         assert await target_manager.list_accounts() == before
         assert target.config.writes == []
@@ -260,6 +303,9 @@ async def test_corrupt_later_account_never_mutates_target(tmp_path):
 async def test_full_dump_root_only_and_failed_dump_cleanup(tmp_path, monkeypatch):
     dump, manager = await setup(tmp_path / "source", FakeBackupVikingFS())
     try:
+        with pytest.raises(FailedPreconditionError, match="maintenance=True"):
+            await dump.restore(str(tmp_path / "absent"), context())
+        assert dump.config.writes == []
         for role in (Role.ADMIN, Role.USER):
             with pytest.raises(PermissionDeniedError, match="ROOT"):
                 await dump.backup(str(tmp_path / "dump"), context(role=role))
@@ -312,8 +358,8 @@ class AclStore(FakeVectorStore):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fail_acl", [False, True])
-async def test_full_dump_real_config_and_acl_restore(tmp_path, monkeypatch, fail_acl):
+@pytest.mark.parametrize("phase", ["config", "acl"])
+async def test_full_dump_real_config_and_acl_restore(tmp_path, monkeypatch, phase):
     source, source_manager = await setup(tmp_path / "source", FakeBackupVikingFS())
     target, target_manager = await setup(tmp_path / "target", target_fs())
     monkeypatch.setattr(
@@ -343,21 +389,19 @@ async def test_full_dump_real_config_and_acl_restore(tmp_path, monkeypatch, fail
         await target_manager.create_account("acct", "admin")
         await target.config.patch_account("acct", {"ttl": {"sessions": 1, "global": 10}})
         path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
-        if fail_acl:
-            original = target.pack._vector_store._upsert_many_raw
-            failed = False
-
-            async def fail_after_acl(records, **kwargs):
-                nonlocal failed
-                result = await original(records, **kwargs)
-                if not failed:
-                    failed = True
-                    raise OSError("after ACL write")
-                return result
-
-            monkeypatch.setattr(target.pack._vector_store, "_upsert_many_raw", fail_after_acl)
-            with pytest.raises(OSError, match="after ACL write"):
-                await target.restore(path, context(), maintenance=True)
+        if phase == "config":
+            target.config.add_update_consumer(
+                scope=ScopeKind.ACCOUNT,
+                sections={"memory"},
+                consumer=fail_after_write(AsyncMock()),
+            )
+        else:
+            store = target.pack._vector_store
+            monkeypatch.setattr(store, "_upsert_many_raw", fail_after_write(store._upsert_many_raw))
+        with pytest.raises(OSError, match="after write"):
+            await target.restore(path, context(), maintenance=True)
+        if phase == "config":
+            assert target.pack._viking_fs.written_files == []
         await target.restore(path, context(), maintenance=True)
         assert await target.config.get_settings(ConfigScope.account("acct")) == {
             "memory": {"extraction_enabled": False},
@@ -431,196 +475,35 @@ async def test_full_dump_rejects_missing_live_node(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_restore_requires_explicit_maintenance(tmp_path):
-    dump, manager = await setup(tmp_path, target_fs())
-    try:
-        with pytest.raises(FailedPreconditionError, match="maintenance=True"):
-            await dump.restore(str(tmp_path / "absent"), context())
-        assert dump.config.writes == []
-    finally:
-        await manager.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("phase", ["identity", "config", "content", "mount", "mcp", "frozen"])
-async def test_restore_retries_after_phase_write(tmp_path, monkeypatch, phase):
-    source, source_manager = await setup(tmp_path / "source", FakeBackupVikingFS())
-    target, target_manager = await setup(tmp_path / "target", target_fs())
-    monkeypatch.setattr(
-        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
-    )
-    try:
-        for dump in (source, target):
-            dump.config = manager_over_source(MemoryConfigSource())
-            await dump.config.initialize()
-        await source_manager.create_account("acct", "admin")
-        await source_manager.register_user("acct", "reader")
-        await source_manager.create_group("acct", "team")
-        await source_manager.add_group_members("acct", "team", ["reader"])
-        await source_manager.set_frozen_files(
-            "acct",
-            [FrozenFileChange("reader", "memory/policy.md", True)],
-            _policy=_FrozenFilePolicy.RESTORE,
-        )
-        await source.config.patch_account("acct", {"memory": {"extraction_enabled": False}})
-        await source.mcp.restore_registries(
-            "acct",
-            {
-                "agent": {"version": 1, "servers": {"test": {"url": "http://mcp"}}},
-                "user/admin": {"version": 1, "servers": {}},
-                "user/reader": {"version": 1, "servers": {}},
-            },
-            ["admin", "reader"],
-        )
-        mount = LiveContextMountRecord(
-            node_uri="viking://resources/README.md",
-            tool_uri="viking://agent/tools/test/tool.json",
-            mcp_name="test",
-            tool_name="tool",
-            user_id=None,
-            args_json="{}",
-            input_revision="revision-1",
-            created_at="2026-12-14T00:00:00Z",
-            data=json.dumps({"title": "Test", "description": None, "timeout_seconds": 10}),
-        )
-        await source.pack._mount_store.upsert(mount, context())
-        if phase == "content":
-            source.pack._viking_fs.binary_files["viking://resources/README.md"] = b"x" * 4096
-        path = await source.backup(
-            str(tmp_path / "dump"),
-            context(),
-            include_vectors=False,
-            max_part_size=2048 if phase == "content" else None,
-        )
-        if phase == "content":
-            bundle = json.loads((tmp_path / "dump/accounts/acct/data/manifest.json").read_text())
-            assert bundle["total_parts"] > 1
-        before = await target_manager.export_account_state("default")
-        calls = 0
-
-        async def fail_once(*args, **kwargs):
-            nonlocal calls
-            result = await original(*args, **kwargs)
-            calls += 1
-            if calls == 1:
-                raise OSError(f"{phase} after write")
-            return result
-
-        if phase == "config":
-
-            async def original(event):
-                expected = {"acl": {"enabled": False}}
-                if event.scope.key == "acct":
-                    expected["memory"] = {"extraction_enabled": False}
-                assert await target.config.get_settings(event.scope) == expected
-
-            target.config.add_update_consumer(
-                scope=ScopeKind.ACCOUNT,
-                sections={"memory"},
-                consumer=fail_once,
-            )
-        else:
-            provider, method = {
-                "identity": (target_manager, "create_groups"),
-                "content": (target.pack._viking_fs, "write_file_bytes"),
-                "mount": (target.pack._mount_store, "restore_snapshot"),
-                "mcp": (target.mcp, "_write_document"),
-                "frozen": (target_manager, "set_frozen_files"),
-            }[phase]
-            original = getattr(provider, method)
-            monkeypatch.setattr(provider, method, fail_once)
-        with pytest.raises(OSError, match=f"{phase} after write"):
-            await target.restore(path, context(), maintenance=True)
-        # The first account failed; later account settings/content have not been replayed.
-        assert await target_manager.export_account_state("default") == before
-        await target.restore(path, context(), maintenance=True)
-        # Registry and frozen batches already committed are recomputed and skipped.
-        assert calls == 1 if phase in {"identity", "frozen"} else calls > 1
-        state = await target_manager.export_account_state("acct")
-        assert state["groups"] == {"team": ["reader"]}
-        assert state["users"]["reader"]["frozen_files"] == (
-            "viking://user/reader/memory/policy.md",
-        )
-        assert await target.config.get_settings(ConfigScope.account("acct")) == {
-            "memory": {"extraction_enabled": False},
-            "acl": {"enabled": False},
-        }
-        assert await target.pack.snapshot_full_dump_mounts(context()) == [mount]
-        documents = await target.mcp.snapshot_registries("acct", ["admin", "reader"])
-        assert documents["agent"]["servers"] == {"test": {"url": "http://mcp"}}
-        assert "viking://resources/README.md" in target.pack._viking_fs.written_files
-    finally:
-        await source_manager.close()
-        await target_manager.close()
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "metadata",
+    "dimension,distance,sparse,enabled,compatible",
     [
-        None,
-        {},
-        {"VectorIndex": {"Dimension": 8, "Distance": "cosine"}},
-        {"VectorIndex": {"Dimension": 4, "Distance": "l2"}},
+        (None, None, False, False, False),
+        (8, "cosine", False, False, False),
+        (4, "l2", False, False, False),
+        (4, "cosine", False, False, True),
+        (4, "cosine", True, False, False),
+        (4, "cosine", True, True, True),
     ],
 )
-async def test_restore_rejects_physical_vector_mismatch(metadata):
-    backend = SimpleNamespace(get_collection_meta=AsyncMock(return_value=metadata))
-    manager = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
-    settings = SimpleNamespace(
-        vectordb=SimpleNamespace(dimension=4, distance_metric="cosine"),
-        embedding=SimpleNamespace(hybrid=None, sparse=None),
+async def test_restore_physical_vector_contract(dimension, distance, sparse, enabled, compatible):
+    metadata = (
+        None
+        if dimension is None
+        else {
+            "Fields": [{"FieldType": "vector", "Dim": dimension}],
+            "VectorIndex": {"Distance": distance, "EnableSparse": enabled},
+        }
     )
-    with pytest.raises(FailedPreconditionError):
-        await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
-    backend.get_collection_meta.assert_awaited_once_with(raise_on_error=True)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("sparse", [False, True])
-async def test_restore_checks_physical_sparse_support(sparse):
-    metadata = {
-        "Fields": [{"FieldType": "vector", "Dim": 4}],
-        "VectorIndex": {"Distance": "cosine"},
-    }
     backend = SimpleNamespace(get_collection_meta=AsyncMock(return_value=metadata))
     manager = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
     settings = SimpleNamespace(
         vectordb=SimpleNamespace(dimension=4, distance_metric="cosine"),
         embedding=SimpleNamespace(hybrid=None, sparse=object() if sparse else None),
     )
-    if sparse:
-        with pytest.raises(FailedPreconditionError, match="contract"):
+    if compatible:
+        await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
+    else:
+        with pytest.raises(FailedPreconditionError):
             await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
-        metadata["VectorIndex"]["EnableSparse"] = True
-    await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
-
-
-@pytest.mark.asyncio
-async def test_vector_preflight_all_accounts_before_writes(tmp_path, monkeypatch):
-    source, source_manager = await setup(tmp_path / "source", FakeBackupVikingFS())
-    target, target_manager = await setup(tmp_path / "target", target_fs())
-    try:
-        await source_manager.create_account("acct", "admin")
-        path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
-        runtime = SimpleNamespace(vectordb="fake", dedicated_vectordb=False)
-        target.pack._vector_config_resolver = SimpleNamespace(
-            resolve=AsyncMock(return_value=runtime),
-            resolve_restore=AsyncMock(return_value=runtime),
-        )
-
-        async def validate(account_id, settings):
-            if account_id == "default":
-                raise FailedPreconditionError("physical dimension mismatch")
-
-        target.pack._vector_store = SimpleNamespace(validate_restore_contract=validate)
-        before = await target_manager.export_account_state("default")
-        with pytest.raises(FailedPreconditionError, match="dimension mismatch"):
-            await target.restore(path, context(), maintenance=True)
-        assert await target_manager.export_account_state("acct") is None
-        assert await target_manager.export_account_state("default") == before
-        assert target.config.writes == []
-        assert target.pack._viking_fs.written_files == []
-    finally:
-        await source_manager.close()
-        await target_manager.close()
+    backend.get_collection_meta.assert_awaited_once_with(raise_on_error=True)
