@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Queue consumer for restart-safe Session Phase 2 work."""
 
+import asyncio
 import json
-from typing import TYPE_CHECKING, Any, Dict, Optional
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
 
 from openviking.observability.context import (
     bind_root_observability_context,
@@ -23,11 +24,33 @@ if TYPE_CHECKING:
 
 
 class SessionCommitProcessor(DequeueHandlerBase):
+    DEPENDENCY_WAIT_BASE_SECONDS = 1.0
+    DEPENDENCY_WAIT_MAX_SECONDS = 30.0
+
     def __init__(
         self,
         session_service: "SessionService",
     ) -> None:
         self._session_service = session_service
+        self._dependency_wait_attempts: Dict[Tuple[str, str], int] = {}
+
+    @staticmethod
+    def _dependency_wait_key(msg: SessionCommitMsg) -> Tuple[str, str]:
+        return msg.session_id, msg.archive_uri
+
+    @classmethod
+    def _dependency_wait_delay(cls, attempt: int) -> float:
+        return min(
+            cls.DEPENDENCY_WAIT_BASE_SECONDS * (2 ** min(attempt, 5)),
+            cls.DEPENDENCY_WAIT_MAX_SECONDS,
+        )
+
+    async def _defer_dependency_wait(self, msg: SessionCommitMsg) -> None:
+        key = self._dependency_wait_key(msg)
+        attempt = self._dependency_wait_attempts.get(key, 0)
+        delay = self._dependency_wait_delay(attempt)
+        await asyncio.sleep(delay)
+        self._dependency_wait_attempts[key] = attempt + 1
 
     @staticmethod
     def _parse_message(data: Dict[str, Any]) -> tuple[SessionCommitMsg, RequestContext]:
@@ -74,8 +97,15 @@ class SessionCommitProcessor(DequeueHandlerBase):
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
                 )
+                self._dependency_wait_attempts.pop(self._dependency_wait_key(msg), None)
                 return True
-            return await session.resume_queued_commit(msg)
+            processed = await session.resume_queued_commit(msg)
+            key = self._dependency_wait_key(msg)
+            if processed:
+                self._dependency_wait_attempts.pop(key, None)
+                return True
+            await self._defer_dependency_wait(msg)
+            return False
         finally:
             reset_root_observability_context(root_context_token)
 
