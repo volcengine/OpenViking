@@ -17,7 +17,7 @@ from openviking.concurrency import bounded_map
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH, validate_user_id
 from openviking.core.namespace import classify_uri, uri_parts
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.uri_validation import validate_request_viking_uri
+from openviking.core.uri_validation import matches_content_kind, validate_request_viking_uri
 from openviking.observability.log_safety import short_hash
 from openviking.pyagfs.exceptions import AGFSInternalError
 from openviking.server.identity import RequestContext, Role
@@ -1445,17 +1445,18 @@ class CompileService:
                     "Compile Skill target must be a supported skills namespace"
                 )
             return
-        if classification.context_type not in {"resource", "memory"}:
-            raise InvalidArgumentError(
-                "Compile target must be a resource, memory, or skills directory"
-            )
         if classification.context_type == "memory":
             if (
                 classification.content_index is None
                 or len(parts) <= classification.content_index + 1
             ):
                 raise InvalidArgumentError("Compile target must be inside a memory type directory")
-        elif parts == ["resources"] or (
+            return
+        if not matches_content_kind(target, "resource"):
+            raise InvalidArgumentError(
+                "Compile target must be a resource, memory, or skills directory"
+            )
+        if parts == ["resources"] or (
             classification.content_index is not None
             and len(parts) <= classification.content_index + 1
         ):

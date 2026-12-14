@@ -408,7 +408,7 @@ async def test_find_combines_existing_filter_with_time_range(client, service):
         "until": "2026-03-11",
         "time_field": "created_at",
         "filter": {"op": "must", "field": "search_tags", "conds": ["kind=email"]},
-        "tags": ["Env=Prod", " env=prod ", "Team=Search"],
+        "tags": ["env=prod", "team=search"],
     }
     response = await client.post("/api/v1/search/find", json={**payload, "target_uri": resources})
     assert response.status_code == 200, response.text

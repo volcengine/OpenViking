@@ -12,7 +12,7 @@ import time
 import uuid
 import zipfile
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any, AsyncContextManager, AsyncIterator, Awaitable, Callable, Optional
 
@@ -27,8 +27,14 @@ from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.identity import RequestContext
 from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.acl import is_acl_uri
 from openviking.storage.index_consistency import check_index_consistency, is_index_source_uri
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountRecord,
+    LiveContextMountStore,
+)
 from openviking.storage.ovpack.accounts import AccountRestore
+from openviking.storage.ovpack.acl import BackupAclSnapshot, normalize_acl_mode, prepare_acl_restore
 from openviking.storage.ovpack.domains import (
     ACCOUNT_PATH,
     account_snapshot_file,
@@ -74,6 +80,7 @@ from openviking.storage.ovpack.index import (
     index_records_for_uri,
     read_text_if_exists,
 )
+from openviking.storage.ovpack.live_context import validate_mount_record
 from openviking.storage.ovpack.manifest import (
     manifest_dense_info,
     manifest_entries_by_path,
@@ -124,6 +131,39 @@ logger = get_logger(__name__)
 
 OPTIONAL_ABSTRACT_OVERVIEW_FILES = frozenset({".abstract.md", ".overview.md"})
 _VECTORIZE_CONCURRENCY = 32
+
+
+async def _entry_index_records(
+    viking_fs,
+    vector_store,
+    root_uri: str,
+    entry: dict[str, Any],
+    ctx: RequestContext,
+    *,
+    include_vectors: bool,
+    acl_snapshot: BackupAclSnapshot | None,
+) -> list[dict[str, Any]]:
+    uri = entry.get("uri") or join_uri(root_uri, entry["rel_path"])
+    if is_session_uri(uri):
+        return []
+
+    async def capture(records: list[dict[str, Any]]) -> None:
+        entry["uri"] = uri
+        await acl_snapshot.capture(entry, records)
+
+    return await index_records_for_uri(
+        viking_fs,
+        vector_store,
+        uri,
+        is_dir=bool(entry.get("isDir")),
+        ctx=ctx,
+        include_vectors=include_vectors,
+        on_records=(
+            capture
+            if acl_snapshot is not None and acl_snapshot.enabled and is_acl_uri(uri)
+            else None
+        ),
+    )
 
 
 def _raise_single_file_limit_exceeded(observed_bytes: int, max_single_file_bytes: int) -> None:
@@ -395,11 +435,13 @@ class _PartArchiveBuilder:
         package_type: str | None = None,
         scopes: list[str] | None = None,
         part_meta: dict[str, Any] | None = None,
+        mount_records: dict[str, LiveContextMountRecord] | None = None,
     ) -> None:
         self.archive_path = str(archive_path)
         self.base_name = base_name
         self.root_uri = root_uri
         self.kind = kind
+        self.mount_records = mount_records or {}
         ensure_dir_exists(self.archive_path)
 
         self.manifest, _ = build_base_manifest(
@@ -412,6 +454,7 @@ class _PartArchiveBuilder:
         )
         self.manifest_entries: list[dict[str, Any]] = self.manifest["entries"]
         self.manifest_file_entries: dict[str, dict[str, Any]] = {}
+        self.manifest_directory_entries: dict[str, dict[str, Any]] = {}
         self.seen_paths: set[str] = {""}
         self.scopes_seen: set[str] = set()
         self.file_count = 0
@@ -451,6 +494,7 @@ class _PartArchiveBuilder:
             if entry_user_id:
                 manifest_entry["user_id"] = entry_user_id
             self.manifest_entries.append(manifest_entry)
+            self.manifest_directory_entries[prefix] = manifest_entry
             self.seen_paths.add(prefix)
             self._record_scope(prefix)
             zip_path = get_ovpack_zip_path(self.base_name, prefix)
@@ -488,10 +532,13 @@ class _PartArchiveBuilder:
             if entry_user_id:
                 manifest_entry["user_id"] = entry_user_id
             self.manifest_entries.append(manifest_entry)
+            self.manifest_directory_entries[rel_path] = manifest_entry
             self.seen_paths.add(rel_path)
             self._record_scope(rel_path)
             zip_path = get_ovpack_zip_path(self.base_name, rel_path)
             self._zf.writestr(zip_path.rstrip("/") + "/", "")
+        if "acl" in entry:
+            self.manifest_directory_entries[rel_path]["acl"] = entry["acl"]
         self.consistency_entries.append(entry)
         if records:
             self.payload_bytes += self._index_writer.append(
@@ -520,6 +567,12 @@ class _PartArchiveBuilder:
         }
         if entry_user_id:
             manifest_entry["user_id"] = entry_user_id
+        mount = self.mount_records.get(entry_uri)
+        if mount is not None:
+            validate_mount_record(asdict(mount), entry_uri)
+            manifest_entry["live_context_mount"] = asdict(mount)
+        if "acl" in entry:
+            manifest_entry["acl"] = entry["acl"]
         self.manifest_entries.append(manifest_entry)
         self.manifest_file_entries[rel_path] = manifest_entry
         self.seen_paths.add(rel_path)
@@ -691,7 +744,13 @@ async def _write_single_archive(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     backup_type: str | None = None,
     account_path: str | None = None,
+    mount_records: dict[str, LiveContextMountRecord] | None = None,
+    include_acl: bool = False,
 ) -> str:
+    acl_snapshot = None
+    if include_acl and package_type == OVPACK_BACKUP_TYPE and account_path is None:
+        vector_store = getattr(viking_fs, "vector_store", None) or vector_store
+        acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     ensure_dir_exists(to)
     with (
         tempfile.TemporaryDirectory(prefix="ovpack-idx-") as work_dir,
@@ -706,6 +765,7 @@ async def _write_single_archive(
             kind=OVPACK_KIND,
             package_type=package_type,
             scopes=scopes,
+            mount_records=mount_records,
         )
         try:
             if backup_type is not None:
@@ -734,23 +794,24 @@ async def _write_single_archive(
                     continue
                 is_dir = bool(entry.get("isDir"))
                 entry_uri = entry.get("uri") or join_uri(root_uri, rel_path)
-                records = (
-                    []
-                    if is_session_uri(entry_uri)
-                    else await index_records_for_uri(
-                        viking_fs,
-                        vector_store,
-                        entry_uri,
-                        is_dir=is_dir,
-                        ctx=ctx,
-                        include_vectors=include_vectors,
-                    )
+                records = await _entry_index_records(
+                    viking_fs,
+                    vector_store,
+                    root_uri,
+                    entry,
+                    ctx,
+                    include_vectors=include_vectors,
+                    acl_snapshot=acl_snapshot,
                 )
                 if is_dir:
                     builder.add_directory(entry, records)
                 else:
                     try:
                         data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
+                    except (NotFoundError, FileNotFoundError):
+                        if mount_records and entry_uri in mount_records:
+                            continue
+                        raise
                     except Exception as exc:
                         logger.debug(
                             "Failed to export file %s: %s",
@@ -764,6 +825,8 @@ async def _write_single_archive(
                     builder.add_file(entry, data, records)
                     del data
 
+            if acl_snapshot is not None:
+                await acl_snapshot.attach(builder.manifest)
             await builder.finalize(vector_config_resolver, ctx)
             os.replace(temporary, to)
             return to
@@ -826,15 +889,27 @@ async def export_ovpack(
     return to
 
 
-def _validate_backup_options(backup_type, account_snapshot, include_vectors) -> None:
+def _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl) -> None:
     normalize_backup_type(backup_type)
     if backup_type == "account":
         if account_snapshot is None:
             raise InvalidArgumentError("Account backup requires an account snapshot")
         if include_vectors:
             raise InvalidArgumentError("Account backup cannot include vectors")
+        if include_acl:
+            raise InvalidArgumentError("include_acl is not valid for type account")
     elif account_snapshot is not None:
         raise InvalidArgumentError("Data backup cannot contain an account snapshot")
+
+
+async def _snapshot_mount_records(
+    store: LiveContextMountStore | None, ctx: RequestContext
+) -> dict[str, LiveContextMountRecord] | None:
+    if store is None:
+        return None
+    async with store.lock(ctx):
+        records = await store.snapshot(ctx)
+    return {record.node_uri: record for record in records}
 
 
 async def backup_ovpack(
@@ -847,9 +922,18 @@ async def backup_ovpack(
     max_single_file_bytes: Optional[int] = OVPACK_DEFAULT_MAX_SINGLE_FILE_BYTES,
     backup_type: str = "data",
     account_snapshot: dict | None = None,
+    mount_store: LiveContextMountStore | None = None,
+    include_acl: bool = False,
 ) -> str:
-    """Export account content as a single restore-only backup package."""
-    _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    """Export account content as a single restore-only backup package.
+
+    Bindings and files are read separately; concurrent writes are not covered
+    by a transaction spanning the backup.
+    """
+    _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl)
+    if backup_type == "account" and mount_store is not None:
+        raise InvalidArgumentError("include_live_context is not valid for type account")
+    mount_records = await _snapshot_mount_records(mount_store, ctx)
     base_name = OVPACK_BACKUP_NAME
     if os.path.isdir(to):
         to = os.path.join(to, f"{base_name}.ovpack")
@@ -898,6 +982,8 @@ async def backup_ovpack(
             max_single_file_bytes=max_single_file_bytes,
             backup_type=backup_type,
             account_path=account_path,
+            mount_records=mount_records,
+            include_acl=include_acl,
         )
     logger.debug("Backed up OpenViking account content to %s", type(to).__name__)
     return to
@@ -980,6 +1066,8 @@ async def _write_bundle_archive(
     output_dir: str | None = None,
     backup_type: str | None = None,
     account_path: str | None = None,
+    mount_records: dict[str, LiveContextMountRecord] | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
     with _bundle_output_directory(output_dir) as staging:
         return await _write_bundle_parts(
@@ -998,6 +1086,8 @@ async def _write_bundle_archive(
             output_dir=staging,
             backup_type=backup_type,
             account_path=account_path,
+            mount_records=mount_records,
+            include_acl=include_acl,
         )
 
 
@@ -1018,7 +1108,13 @@ async def _write_bundle_parts(
     output_dir: str | None = None,
     backup_type: str | None = None,
     account_path: str | None = None,
+    mount_records: dict[str, LiveContextMountRecord] | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
+    acl_snapshot = None
+    if include_acl and package_type == OVPACK_BACKUP_TYPE and account_path is None:
+        vector_store = getattr(viking_fs, "vector_store", None) or vector_store
+        acl_snapshot = await BackupAclSnapshot.create(vector_store, ctx)
     part_limit = normalize_max_part_size(max_part_size) or OVPACK_DEFAULT_PART_SIZE_BYTES
     if output_dir is None and on_part_ready is None:
         raise ValueError("Either output_dir or on_part_ready must be provided")
@@ -1049,6 +1145,7 @@ async def _write_bundle_parts(
             kind=OVPACK_PART_KIND,
             package_type=package_type,
             part_meta={"bundle_id": bundle_id, "index": index},
+            mount_records=mount_records,
         )
         if backup_type is not None:
             builder.manifest["type"] = backup_type
@@ -1076,6 +1173,8 @@ async def _write_bundle_parts(
                         "Cannot export incomplete OpenViking vector index snapshot",
                         details=report.details(),
                     )
+            if acl_snapshot is not None:
+                await acl_snapshot.attach(builder.manifest)
             manifest = await builder.finalize(
                 vector_config_resolver,
                 ctx,
@@ -1195,6 +1294,10 @@ async def _write_bundle_parts(
 
                     try:
                         data = await viking_fs.read_file_bytes(entry_uri, ctx=ctx)
+                    except (NotFoundError, FileNotFoundError):
+                        if mount_records and entry_uri in mount_records:
+                            continue
+                        raise
                     except Exception as exc:
                         logger.debug(
                             "Failed to export file %s: %s",
@@ -1212,32 +1315,26 @@ async def _write_bundle_parts(
                         part_index += 1
                         current_temp_dir, current_builder, current_part_path = open_part(part_index)
 
-                    records = (
-                        []
-                        if is_session_uri(entry_uri)
-                        else await index_records_for_uri(
-                            viking_fs,
-                            vector_store,
-                            entry_uri,
-                            is_dir=False,
-                            ctx=ctx,
-                            include_vectors=include_vectors,
-                        )
+                    records = await _entry_index_records(
+                        viking_fs,
+                        vector_store,
+                        root_uri,
+                        entry,
+                        ctx,
+                        include_vectors=include_vectors,
+                        acl_snapshot=acl_snapshot,
                     )
                     current_builder.add_file(entry, data, records)
                     del data
                 else:
-                    records = (
-                        []
-                        if is_session_uri(entry_uri)
-                        else await index_records_for_uri(
-                            viking_fs,
-                            vector_store,
-                            entry_uri,
-                            is_dir=True,
-                            ctx=ctx,
-                            include_vectors=include_vectors,
-                        )
+                    records = await _entry_index_records(
+                        viking_fs,
+                        vector_store,
+                        root_uri,
+                        entry,
+                        ctx,
+                        include_vectors=include_vectors,
+                        acl_snapshot=acl_snapshot,
                     )
                     current_builder.add_directory(entry, records)
 
@@ -1331,9 +1428,18 @@ async def backup_ovpack_bundle(
     output_dir: str | None = None,
     backup_type: str = "data",
     account_snapshot: dict | None = None,
+    mount_store: LiveContextMountStore | None = None,
+    include_acl: bool = False,
 ) -> dict[str, Any]:
-    """Back up the current account as a multi-part OVPack v3 bundle."""
-    _validate_backup_options(backup_type, account_snapshot, include_vectors)
+    """Back up the current account as a multi-part OVPack v3 bundle.
+
+    Bindings and files are read separately; concurrent writes are not covered
+    by a transaction spanning the backup.
+    """
+    _validate_backup_options(backup_type, account_snapshot, include_vectors, include_acl)
+    if backup_type == "account" and mount_store is not None:
+        raise InvalidArgumentError("include_live_context is not valid for type account")
+    mount_records = await _snapshot_mount_records(mount_store, ctx)
 
     async def empty_entries():
         if False:
@@ -1360,6 +1466,8 @@ async def backup_ovpack_bundle(
             output_dir=output_dir,
             backup_type=backup_type,
             account_path=account_path,
+            mount_records=mount_records,
+            include_acl=include_acl,
         )
 
 
@@ -1628,9 +1736,11 @@ async def restore_ovpack(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    acl_mode: Optional[str] = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
     backup_type: str | None = None,
+    mount_store: LiveContextMountStore | None = None,
 ) -> str:
     """Restore a single backup .ovpack package to the current account."""
     if not os.path.exists(file_path):
@@ -1657,11 +1767,17 @@ async def restore_ovpack(
         members = validated_import_members(infolist, base_name, root_uri)
         index_summary = validate_manifest_content(zf, manifest, infolist, base_name)
         selected_type = restore_type(
-            manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+            manifest,
+            backup_type=backup_type,
+            on_conflict=on_conflict,
+            vector_mode=vector_mode,
+            acl_mode=acl_mode,
         )
         if selected_type != "account" and viking_fs is None:
             raise NotInitializedError("VikingFS")
         if selected_type == "account":
+            if mount_store is not None:
+                raise InvalidArgumentError("restore_live_context is not valid for type account")
             # Keep the validated reader alive until copying finishes, including
             # when cancellation arrives while its worker thread is still active.
             snapshot = await run_to_completion(
@@ -1684,6 +1800,14 @@ async def restore_ovpack(
 
         conflict_action = normalize_on_conflict(on_conflict)
         vector_action_mode = normalize_vector_mode(vector_mode)
+        acl_action = normalize_acl_mode(acl_mode)
+        acl_records = (
+            await prepare_acl_restore(
+                [manifest], getattr(viking_fs, "vector_store", None) or vector_store, ctx
+            )
+            if acl_action == "restore"
+            else None
+        )
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -1714,15 +1838,28 @@ async def restore_ovpack(
             viking_fs,
             root_uri,
             ctx,
-            overwrite=bool(existing_roots),
+            overwrite=bool(existing_roots)
+            or acl_records is not None
+            or (mount_store is not None and bool(backup_scopes)),
             incoming=_overwrite_incoming(manifest_entries),
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            acl_records=acl_records,
         ) as changes:
             restored_entries = await _write_restore_members(
                 zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
             )
+            if mount_store is not None and backup_scopes:
+                if changes is not None:
+                    await changes.finish()
+                records = [
+                    LiveContextMountRecord(**entry["live_context_mount"])
+                    for entry in manifest_entries.values()
+                    if "live_context_mount" in entry
+                ]
+                async with mount_store.lock(ctx):
+                    await mount_store.restore_snapshot(records, backup_scopes, ctx)
             if vector_action == "restore":
                 await restore_vector_snapshot_from_zip(
                     zf, base_name, vector_store, root_uri, manifest, manifest_entries, ctx
@@ -2017,9 +2154,11 @@ async def restore_ovpack_bundle(
     vector_store=None,
     vector_config_resolver=None,
     on_write: Callable[[str, bool], Awaitable[None]] | None = None,
+    acl_mode: Optional[str] = None,
     account_manager=None,
     account_ctx: RequestContext | None = None,
     backup_type: str | None = None,
+    mount_store: LiveContextMountStore | None = None,
 ) -> str:
     """Restore a multi-part backup OVPack v3 bundle to the current account."""
     if os.path.isdir(manifest_path):
@@ -2047,7 +2186,11 @@ async def restore_ovpack_bundle(
         )
     backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
     selected_type = restore_type(
-        bundle_manifest, backup_type=backup_type, on_conflict=on_conflict, vector_mode=vector_mode
+        bundle_manifest,
+        backup_type=backup_type,
+        on_conflict=on_conflict,
+        vector_mode=vector_mode,
+        acl_mode=acl_mode,
     )
     if selected_type != "account" and viking_fs is None:
         raise NotInitializedError("VikingFS")
@@ -2061,6 +2204,8 @@ async def restore_ovpack_bundle(
         incoming,
     ):
         if selected_type == "account":
+            if mount_store is not None:
+                raise InvalidArgumentError("restore_live_context is not valid for type account")
             snapshot = await run_to_completion(
                 lambda: asyncio.to_thread(
                     read_archive_account,
@@ -2080,6 +2225,16 @@ async def restore_ovpack_bundle(
             return root_uri
         conflict_action = normalize_on_conflict(on_conflict)
         vector_action_mode = normalize_vector_mode(vector_mode)
+        acl_action = normalize_acl_mode(acl_mode)
+        acl_records = (
+            await prepare_acl_restore(
+                [archive[1] for archive in archives],
+                getattr(viking_fs, "vector_store", None) or vector_store,
+                ctx,
+            )
+            if acl_action == "restore"
+            else None
+        )
         existing_roots = []
         for scope in backup_scopes:
             scope_uri = f"viking://{scope}"
@@ -2110,11 +2265,14 @@ async def restore_ovpack_bundle(
             viking_fs,
             root_uri,
             ctx,
-            overwrite=bool(existing_roots),
+            overwrite=bool(existing_roots)
+            or acl_records is not None
+            or (mount_store is not None and bool(backup_scopes)),
             incoming=incoming,
             vector_store=vector_store,
             on_write=on_write,
             scopes=backup_scopes,
+            acl_records=acl_records,
         ) as changes:
             for part_index, part_manifest, manifest_entries, members in archives:
                 with zipfile.ZipFile(paths[part_index], "r") as zf:
@@ -2134,6 +2292,17 @@ async def restore_ovpack_bundle(
                     else:
                         index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
                         pending_vectorization.append((restored_entries, index_map))
+            if mount_store is not None and backup_scopes:
+                if changes is not None:
+                    await changes.finish()
+                records = [
+                    LiveContextMountRecord(**entry["live_context_mount"])
+                    for _, _, entries, _ in archives
+                    for entry in entries.values()
+                    if "live_context_mount" in entry
+                ]
+                async with mount_store.lock(ctx):
+                    await mount_store.restore_snapshot(records, backup_scopes, ctx)
             if pending_vectorization and changes is not None:
                 await changes.finish()
             for restored_entries, index_map in pending_vectorization:

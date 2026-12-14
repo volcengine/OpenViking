@@ -568,7 +568,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
         "op": "and",
         "conds": [
             {"op": "must", "field": "context_type", "conds": ["memory", "resource"]},
-            {"op": "must", "field": "search_tags", "conds": ["team=search"]},
+            {"op": "must", "field": "search_tags", "conds": ["Team=Search"]},
             {"op": "must", "field": "search_tags", "conds": ["env=prod"]},
         ],
     }
@@ -623,7 +623,7 @@ async def test_find_tool_skill_only_searches_both_skill_roots(service):
         assert "Private review script" in result
         assert "scripts/" not in result and "is not ready" not in result
 
-        selected = await mcp_endpoint.find(query=query, context_type=["skill"], tags=["Team=Core"])
+        selected = await mcp_endpoint.find(query=query, context_type=["skill"], tags=["team=core"])
         assert "Found 1 item(s)" in selected
         assert f'{shared_root}/SKILL.md tags=["team=core"]' in selected
         assert private_root not in selected
@@ -1516,12 +1516,12 @@ async def test_list_forwards_and_renders_tags(service):
         expected_files | {"[file] other.md tags=[]"}
     )
     assert sum(line.startswith("  - ") for line in listing.splitlines()) == 3
-    filtered_listing = await list_tool(nested, tags=["Team=Search"], include_tags=True)
+    filtered_listing = await list_tool(nested, tags=["team=search"], include_tags=True)
     assert {
         line for line in filtered_listing.splitlines() if line.startswith("[file]")
     } == expected_files
     assert sum(line.startswith("  - ") for line in filtered_listing.splitlines()) == 2
-    filtered = await tree(uri=root, tags=["Team=Search"], include_tags=True)
+    filtered = await tree(uri=root, tags=["team=search"], include_tags=True)
     assert set(filtered.splitlines()[1:]) == {
         'topic/guide.md (14 B) tags=["team=search"]',
         'topic/reference.md (15 B) tags=["team=search"]',
@@ -1543,7 +1543,7 @@ async def test_list_forwards_and_renders_tags(service):
     await service.fs.set_tags(
         nested, ["team=search"], mode="replace", recursive=False, ctx=DEFAULT_CTX
     )
-    directories_and_files = await tree(uri=root, tags=["Team=Search"], include_tags=True)
+    directories_and_files = await tree(uri=root, tags=["team=search"], include_tags=True)
     lines = set(directories_and_files.splitlines()[1:])
     assert lines == set(filtered.splitlines()[1:]) | {'topic/ tags=["team=search"]'}
 
@@ -1568,7 +1568,7 @@ async def test_filesystem_tools_reject_a_malformed_tag_filter(
     assert isinstance(result, CallToolResult)
     assert result.is_error is True
     assert result.content[0].text == (
-        "INVALID_ARGUMENT: invalid search tag 'team:search': expected strict k=v format"
+        "INVALID_ARGUMENT: invalid search tag 'team:search': expected key=value format"
     )
     fs_call.assert_not_awaited()
 

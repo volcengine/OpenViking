@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="660" viewBox="0 0 1480 660" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="658.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Multi-Instance Isolation, Local Console, and Runtime Failover</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Multiple instances share one install and console while isolating data and memory; model failures retry automatically on a fallback runtime</text>
+<rect x="40" y="106" width="680" height="314" rx="14" fill="#F7F3FF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="380" y="136" font-size="15.5" font-weight="700" fill="#7F3BF5" text-anchor="middle">Multi-Instance Isolation (Shared Release, Console &amp; PM2)</text>
+<rect x="68" y="156" width="300" height="178" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="218.0" y="210.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Instance 1: primary (Colleague)</text>
+<text x="218.0" y="231.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own ID, port &amp; dataDir</text>
+<text x="218.0" y="249.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own workspace &amp; OV user</text>
+<text x="218.0" y="267.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own Feishu app (default mention)</text>
+<text x="218.0" y="285.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Meetings &amp; email enabled</text>
+<rect x="392" y="156" width="300" height="178" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="542.0" y="210.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Instance 2: qa (Q&amp;A Support)</text>
+<text x="542.0" y="231.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own ID, port &amp; dataDir</text>
+<text x="542.0" y="249.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own workspace &amp; OV user</text>
+<text x="542.0" y="267.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Own Feishu app (default all)</text>
+<text x="542.0" y="285.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Memory isolated from primary</text>
+<rect x="68" y="356" width="624" height="42" rx="21.0" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.2"/>
+<text x="380.0" y="381.2" font-size="12" font-weight="600" fill="#1F2329" text-anchor="middle">Add/remove via ovsa setup; removal keeps workspace, history, credentials &amp; OV memory</text>
+<rect x="756" y="106" width="684" height="314" rx="14" fill="#EDF8FA" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="1098" y="136" font-size="15.5" font-weight="700" fill="#0A7C93" text-anchor="middle">Local Console (http://127.0.0.1:3737)</text>
+<rect x="784" y="156" width="306" height="76" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="937.0" y="186.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Status &amp; /ready</text>
+<text x="937.0" y="207.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Channel health &amp; degraded</text>
+<rect x="1104" y="156" width="306" height="76" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="1257.0" y="186.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Conversations</text>
+<text x="1257.0" y="207.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Inspect router decisions</text>
+<rect x="784" y="246" width="306" height="76" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="937.0" y="276.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Tasks &amp; Activity</text>
+<text x="937.0" y="297.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Worker timeline &amp; tool calls</text>
+<rect x="1104" y="246" width="306" height="76" rx="8" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.3"/>
+<text x="1257.0" y="276.725" font-size="13.5" font-weight="700" fill="#1F2329" text-anchor="middle">Memory &amp; Timers</text>
+<text x="1257.0" y="297.725" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Sync, prefs, Soul &amp; timers</text>
+<rect x="784" y="342" width="628" height="60" rx="8" fill="#FFFFFF" stroke="#D97706" stroke-width="1.3"/>
+<text x="1098.0" y="364.8" font-size="13" font-weight="700" fill="#1F2329" text-anchor="middle">Safe Remote Access</text>
+<text x="1098.0" y="385.8" font-size="11.5" font-weight="400" fill="#646A73" text-anchor="middle">Prefer ssh -L 3737:127.0.0.1:3737; or ovsa console auth (API key) behind a TLS reverse proxy</text>
+<rect x="40" y="444" width="780" height="192" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="68" y="474" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="start">Automatic Runtime Failover and Return</text>
+<rect x="68" y="496" width="286" height="114" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="211.0" y="536.4" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Primary Runtime (e.g. claude)</text>
+<text x="211.0" y="557.4" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">primaryRuntime</text>
+<text x="211.0" y="575.9" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Handles normal traffic</text>
+<polyline points="354,532 446,532" fill="none" stroke="#E53935" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="446.0,532.0 437.0,536.7 437.0,527.3" fill="#E53935"/>
+<text x="400" y="520" font-size="11.5" font-weight="700" fill="#E53935" text-anchor="middle">Error</text>
+<polyline points="448,578 356,578" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="5 3"/>
+<polygon points="356.0,578.0 365.0,573.3 365.0,582.7" fill="#1D9358"/>
+<text x="402" y="598" font-size="11.5" font-weight="700" fill="#1D9358" text-anchor="middle">10m return</text>
+<rect x="448" y="496" width="344" height="114" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.6"/>
+<text x="620.0" y="536.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Fallback Runtime (e.g. codex)</text>
+<text x="620.0" y="557.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Network / timeout / rate limit</text>
+<text x="620.0" y="575.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Retries once via fallbackRuntime</text>
+<rect x="844" y="444" width="596" height="192" rx="14" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="872" y="474" font-size="15.5" font-weight="700" fill="#1D9358" text-anchor="start">Worker Concurrency Slots (config.json env)</text>
+<rect x="872" y="496" width="540" height="114" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.4"/>
+<text x="1142.0" y="536.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">Default: 3 Regular + 1 Reserved Follow-Up Slot</text>
+<text x="1142.0" y="557.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">OV_SUPERAGENT_WORKER_SLOTS=3 (regular tasks)</text>
+<text x="1142.0" y="575.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">OV_SUPERAGENT_WORKER_RESERVED_SLOTS=1 (follow-ups)</text>
+</svg>
