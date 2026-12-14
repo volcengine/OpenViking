@@ -315,10 +315,10 @@ class CompileSnapshotCleanup:
         base_oid = meta.get("base_snapshot")
         if base_oid and base_oid not in keep_oids:
             delete_oids.add(base_oid)
-        # Skill snapshots belong to the Skill API; generic deletion rejects them.
+        # An unchanged Skill reuses an earlier output; reclaim it once no kept run reads it.
         skill_oid = meta.get("skill_snapshot_id")
-        if skill_oid:
-            delete_oids.discard(skill_oid)
+        if skill_oid and skill_oid not in keep_oids:
+            delete_oids.add(skill_oid)
         if not delete_oids:
             return True
         task_id = run.get("task_id")
@@ -515,22 +515,25 @@ class CompileSnapshotCleanup:
                 processed += 1
                 continue
             keep_oids = await self.account_keep(account_id)
+            # Outputs another configuration still reads wait here for a later drain.
+            held = {oid for oid in oids if oid in keep_oids}
             oids = {oid for oid in oids if oid not in keep_oids}
             ctx = self._snapshot_ctx(account_id, user_id)
             # Re-check ownership for snapshots whose metadata was unreadable.
             retry_pending: dict[str, list[str]] = {}
             for oid, task_ids in pending.items():
-                if oid in keep_oids or oid in oids:
+                if oid in oids:
                     continue
                 message = await self._commit_message(oid, ctx)
                 if message is None:
-                    retry_pending[oid] = task_ids
+                    if oid not in keep_oids:
+                        retry_pending[oid] = task_ids
                 elif any(
                     self._is_compile_commit(message, task_id) for task_id in task_ids
                 ):
-                    oids.add(oid)
+                    (held if oid in keep_oids else oids).add(oid)
             oids = sorted(oids)
-            if not oids and not retry_pending:
+            if not oids and not retry_pending and not held:
                 await self._delete_tombstone(account_id, user_id)
                 processed += 1
                 continue
@@ -600,13 +603,14 @@ class CompileSnapshotCleanup:
                 else:
                     continue
                 break
-            if not retry_oids and not retry_pending:
+            if not retry_oids and not retry_pending and not held:
                 await self._delete_tombstone(account_id, user_id)
             else:
-                payload["oids"] = sorted(set(retry_oids))
+                payload["oids"] = sorted({*retry_oids, *held})
                 payload["pending"] = retry_pending
-                payload["attempts"] = int(payload.get("attempts") or 0) + 1
-                payload["last_error_at"] = time.time()
+                if retry_oids or retry_pending:
+                    payload["attempts"] = int(payload.get("attempts") or 0) + 1
+                    payload["last_error_at"] = time.time()
                 await self._save_tombstone(account_id, user_id, payload)
             processed += 1
         return processed
@@ -638,8 +642,6 @@ class CompileSnapshotCleanup:
         delete_oids: set[str] = set()
         pending: dict[str, list[str]] = {}
         for oid, task_ids in candidates.items():
-            if oid in keep_oids:
-                continue
             message = await self._commit_message(oid, ctx)
             if message is None:
                 pending[oid] = sorted(task_ids)
@@ -653,12 +655,13 @@ class CompileSnapshotCleanup:
                     pending.setdefault(str(oid), []).extend(
                         str(task_id) for task_id in task_ids
                     )
-        oids = delete_oids - keep_oids
-        # Verified or live-baseline snapshots no longer need a pending re-check.
+        # Outputs another configuration still reads stay listed for the drain to reclaim later.
+        oids = delete_oids
+        # Verified snapshots no longer need a pending re-check.
         pending = {
             oid: list(dict.fromkeys(task_ids))
             for oid, task_ids in pending.items()
-            if oid not in oids and oid not in keep_oids
+            if oid not in oids
         }
         if not oids and not pending:
             if existing:

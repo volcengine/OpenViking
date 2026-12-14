@@ -1477,6 +1477,16 @@ async def test_cleanup_keeps_run_while_snapshot_is_ref_tip(setup):
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
 
 
+async def test_cleanup_reclaims_reused_skill_snapshot_after_its_last_run(setup):
+    """An earlier run's output kept as a later run's Skill snapshot goes with that later run."""
+    setup.lifecycle.keep_success_runs = 0
+    name, first, _ = await seed_run(setup, "ab")
+    await seed_run(setup, "cd", skill_snapshot_id="b" * 40)
+    setup.files.files.pop(setup.store._run_path("acme", "alice", name, first.task_id))
+    await setup.lifecycle.delete_expired(now=30 * 24 * 3600 + 1000, limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40, "c" * 40, "d" * 40]
+
+
 async def test_cleanup_keeps_recent_runs_progress_baselines_and_skill_targets(setup):
     setup.lifecycle.keep_success_runs = 1
     baseline = new_record(PARAMS)
@@ -1510,7 +1520,7 @@ async def test_cleanup_keeps_recent_runs_progress_baselines_and_skill_targets(se
 
 
 async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypatch):
-    """A snapshot shared by runs is read once and another owner's baseline is never reclaimed."""
+    """A shared snapshot is read once; an output Bob's baseline reads waits until he stops using it."""
     await seed_run(setup, "ab")
     await seed_run(setup, "bc")
     other = new_record(PARAMS)
@@ -1530,8 +1540,8 @@ async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypa
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
     await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
 
-    assert sorted(shown) == ["a" * 40, "b" * 40]
-    assert json.loads(setup.files.files[path])["oids"] == ["a" * 40, "b" * 40]
+    assert sorted(shown) == ["a" * 40, "b" * 40, "c" * 40]
+    assert json.loads(setup.files.files[path])["oids"] == ["a" * 40, "b" * 40, "c" * 40]
     assert cleanup.snapshot_gc_path("acme", "bob") not in setup.files.files
 
     # A baseline adopted after the record is still honoured by the drain.
@@ -1541,6 +1551,11 @@ async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypa
 
     assert await cleanup.cleanup_tombstones(limit=10) == 1
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40]
+    for name in ("wiki-baseline", "wiki-later"):
+        setup.files.files.pop(setup.store._record_path("acme", "bob", name))
+    cleanup.reset_caches()
+    await cleanup.cleanup_tombstones(limit=10)
+    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40, "c" * 40]
     assert path not in setup.files.files
 
 
@@ -1628,6 +1643,10 @@ async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup,
     else:
         deleted.assert_awaited_once()
         assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40]
+        setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki"))
+        setup.lifecycle._snapshot_cleanup.reset_caches()
+        await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10)
+        assert deleted.await_args.kwargs["commit_ids"] == ["b" * 40]
 
 
 async def test_oneoff_snapshot_cleanup_queues_ref_tip_until_deletable(setup):

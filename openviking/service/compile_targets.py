@@ -1027,20 +1027,31 @@ class CompileLifecycle:
                         "finish_snapshot": task.finish_snapshot,
                     },
                 }
-                if not await self._snapshot_cleanup.delete_run_snapshots(
+                reclaimed = await self._snapshot_cleanup.delete_run_snapshots(
                     account_id,
                     task.user_id,
                     run,
                     keep_oids,
                     own_task_id=task.task_id,
-                ):
-                    # The task record is gone, so only the tombstone can retry these.
+                )
+                # The task record is gone, so only the tombstone can retry or hold these.
+                left = (
+                    {task.start_snapshot, task.finish_snapshot}
+                    if not reclaimed
+                    else {
+                        oid
+                        for oid in (task.start_snapshot, task.finish_snapshot)
+                        if oid in keep_oids
+                    }
+                )
+                if left:
                     await self._snapshot_cleanup.record_task_snapshot_gc(
                         account_id,
                         task.user_id,
                         task.task_id,
-                        (task.start_snapshot, task.finish_snapshot),
+                        left,
                     )
+                if not reclaimed:
                     logger.warning(
                         "Compile one-off snapshot cleanup deferred account=%s task=%s",
                         account_id,
