@@ -162,6 +162,7 @@ class _RewriteContext:
         default_factory=dict
     )
     image_probe_cache: Dict[str, bool] = field(default_factory=dict)
+    anchor_cache: Dict[str, Dict[str, Optional[str]]] = field(default_factory=dict)
 
 
 if TYPE_CHECKING:
@@ -1082,6 +1083,16 @@ class MarkdownParser(BaseParser):
             return first_segs.pop(), True
         return keys[0], False
 
+    def _index_anchors(self, layout: Dict[str, str]) -> Dict[str, Optional[str]]:
+        """Map each slug to its unique output file, or None if it spans files."""
+        anchors: Dict[str, Optional[str]] = {}
+        for rel, text in layout.items():
+            for _, _, title, _ in self._find_headings(text):
+                slug = _gh_slug(title)
+                if anchors.setdefault(slug, rel) != rel:
+                    anchors[slug] = None
+        return anchors
+
     async def _rewrite_single_link(
         self,
         link: str,
@@ -1147,26 +1158,18 @@ class MarkdownParser(BaseParser):
             return link  # target unparsable → leave the link untouched
 
         target_parent = posixpath.dirname(target_output_path)
+        if (query or fragment) and len(layout) == 1:
+            return _to_rel(posixpath.join(target_parent, next(iter(layout))), keep_suffix=True)
+
+        if fragment:
+            # Resolve all links to this split target from one scan per source document.
+            if target_disk not in rewrite_ctx.anchor_cache:
+                rewrite_ctx.anchor_cache[target_disk] = self._index_anchors(layout)
+            section = rewrite_ctx.anchor_cache[target_disk].get(unquote(fragment[1:]))
+            if section is not None:
+                return _to_rel(posixpath.join(target_parent, section), keep_suffix=True)
+
         landing, landing_is_dir = self._doc_landing(layout)
-
-        if query or fragment:
-            # A) #anchor uniquely located in a real section → point at that section file.
-            if fragment:
-                anchor = unquote(fragment[1:])
-                hits = [
-                    rel
-                    for rel, text in layout.items()
-                    if any(
-                        _gh_slug(title) == anchor for _, _, title, _ in self._find_headings(text)
-                    )
-                ]
-                if len(hits) == 1:
-                    return _to_rel(posixpath.join(target_parent, hits[0]), keep_suffix=True)
-            # B) Single-file document (a bare file, or a directory holding exactly one
-            #    file) → the anchor/query lives in that one file; keep the suffix.
-            if len(layout) == 1:
-                return _to_rel(posixpath.join(target_parent, next(iter(layout))), keep_suffix=True)
-
         # C) Single bare file with no suffix to place (e.g. a future small .md kept as
         #    a file) → point at the file itself (empty suffix ⇒ no trailing slash).
         if not landing_is_dir:
