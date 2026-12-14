@@ -1632,14 +1632,15 @@ class FeishuAccessor(DataAccessor):
         max_bytes: int = _DEFAULT_MAX_DOWNLOAD_BYTES,
     ) -> Tuple[bytes, Optional[str], Optional[str]]:
         """Export native Slides as PPTX for both ordinary file backends."""
+        # The first client import loads the SDK, including the request types below.
+        client = await asyncio.to_thread(self._get_client, use_user_token=bool(feishu_access_token))
+
         from lark_oapi.api.drive.v1 import (
             CreateExportTaskRequest,
             DownloadExportTaskRequest,
             ExportTask,
             GetExportTaskRequest,
         )
-
-        client = self._get_client(use_user_token=bool(feishu_access_token))
 
         async def call(method, request, operation):
             response = await asyncio.to_thread(self._call_api, method, request, feishu_access_token)
