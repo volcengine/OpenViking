@@ -1531,12 +1531,25 @@ async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypa
         return await show(oid, **kwargs)
 
     monkeypatch.setattr(setup.fs, "show", counting_show)
+    # Registration reads only the deleted user's configurations.
+    scopes = []
+    list_configs = setup.store.list_configs
+
+    def recording_list_configs(*args, **kwargs):
+        scopes.append(kwargs)
+        return list_configs(*args, **kwargs)
+
+    monkeypatch.setattr(setup.store, "list_configs", recording_list_configs)
     cleanup = setup.lifecycle._snapshot_cleanup
     path = cleanup.snapshot_gc_path("acme", "alice")
 
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
     await setup.lifecycle.record_user_snapshot_gc("acme", "bob")
 
+    assert scopes == [
+        {"account_id": "acme", "user_id": "alice"},
+        {"account_id": "acme", "user_id": "bob"},
+    ]
     assert sorted(shown) == ["a" * 40, "b" * 40, "c" * 40]
     assert json.loads(setup.files.files[path])["oids"] == ["a" * 40, "b" * 40, "c" * 40]
     assert cleanup.snapshot_gc_path("acme", "bob") not in setup.files.files

@@ -643,12 +643,12 @@ class CompileSnapshotCleanup:
         """Persist snapshots owned by a deleted user without touching live references."""
         ctx = self._snapshot_ctx(account_id, user_id)
         candidates: dict[str, set[str]] = {}
-        keep_oids: set[str] = set()
-        async for _, name, record in self._store.list_configs(account_id=account_id):
+        async for _, name, record in self._store.list_configs(
+            account_id=account_id, user_id=user_id
+        ):
             owner = record["execution_context"]["owner_user_id"]
             if owner != user_id:
-                # Other owners' runs are not scanned; protect only their baselines.
-                keep_oids |= self._progress_oids(record)
+                # Other owners are protected by the drain; only this user's runs are registered.
                 continue
             runs = await self._store.list_runs(account_id, owner, name)
             for run in runs:
