@@ -306,6 +306,7 @@ class AccountEmbeddingProvider:
                     OfflineModelQueue(
                         resource.settings.embedding.max_concurrent,
                         resource_id=f"Embedding:{identity[:12]}",
+                        model_type="embedding",
                         model_name="|".join(
                             dict.fromkeys(route["model"] for route in routes if route.get("model"))
                         ),
