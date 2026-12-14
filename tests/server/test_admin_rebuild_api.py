@@ -785,6 +785,8 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
     }
 
     async def stat(uri, **kwargs):
+        if uri == root + "/skills/live/SKILL.md":
+            return {"isDir": False}
         if uri not in directories and uri != root + "/resources":
             raise NotFoundError(uri)
         return {"isDir": True}
@@ -811,7 +813,7 @@ async def test_reindex_user_namespace_partitions_memory_skill_and_resource(monke
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         "openviking.service.reindex_executor.get_service",
-        lambda: SimpleNamespace(vikingdb_manager=db),
+        lambda: SimpleNamespace(vikingdb_manager=db, viking_fs=fs),
     )
     executor = ReindexExecutor()
     executor._reindex_rfv = AsyncMock()
@@ -863,7 +865,7 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
         "viking://user": [{"uri": "viking://user/bob", "isDir": True}],
     }
     fs = SimpleNamespace(
-        stat=AsyncMock(return_value={"isDir": True}),
+        stat=AsyncMock(side_effect=lambda uri, **kw: {"isDir": not uri.endswith("/SKILL.md")}),
         stat_raw=AsyncMock(return_value={"isDir": True}),
         ls=AsyncMock(side_effect=lambda uri, **kw: children[uri]),
     )
@@ -871,7 +873,7 @@ async def test_reindex_global_namespace_partitions_user_and_resources(monkeypatc
     monkeypatch.setattr("openviking.service.reindex_executor.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         "openviking.service.reindex_executor.get_service",
-        lambda: SimpleNamespace(vikingdb_manager=db),
+        lambda: SimpleNamespace(vikingdb_manager=db, viking_fs=fs),
     )
     executor = ReindexExecutor()
     executor._reindex_user_namespace = AsyncMock()

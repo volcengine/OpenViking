@@ -86,6 +86,7 @@ _LOCAL_PURE_DENSE_SCORE_SCALES = {
 }
 
 RETRIEVAL_OUTPUT_FIELDS = [
+    "description",
     "uri",
     "level",
     "context_type",

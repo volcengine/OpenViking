@@ -16,9 +16,9 @@ def get_skill_name_from_uri(uri: str) -> str | None:
         return None
     start = normalized.rfind(marker)
     middle = normalized[start + len(marker) : -len(suffix)]
-    if not middle or "/" in middle:
+    if not middle:
         return None
-    return middle
+    return middle.rsplit("/", 1)[-1]
 
 
 async def restore_skill_content(

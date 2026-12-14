@@ -471,11 +471,12 @@ class SemanticProcessor(DequeueHandlerBase):
         ):
             return
         if msg.context_type == "skill":
-            if (
-                not classification.is_skill
-                or classification.is_skill_namespace
-                or classification.is_skill_root
-            ):
+            from openviking.core.skill_vector_metadata import resolve_skill_root
+
+            root = await resolve_skill_root(
+                get_viking_fs(), self._ctx_from_semantic_msg(msg), parent_uri
+            )
+            if not root or parent_uri == root:
                 return
         await enqueue_directory_refresh(
             parent_uri,
@@ -1564,14 +1565,19 @@ class SemanticProcessor(DequeueHandlerBase):
         telemetry_id: str | None = None,
         md5s: Optional[Dict[int, str]] = None,
         write_embedding: EmbeddingWriter | None = None,
+        skill_root_uri: str | None = None,
     ) -> set[int]:
         """Create directory Context and enqueue to EmbeddingQueue."""
 
         from openviking.utils.embedding_utils import vectorize_directory_meta
 
         active_ctx = ctx or self._default_ctx
+        if context_type == "skill" and not skill_root_uri:
+            from openviking.core.skill_vector_metadata import resolve_skill_root
+
+            skill_root_uri = await resolve_skill_root(get_viking_fs(), active_ctx, uri)
         skill_meta = None
-        if context_type == "skill" and classify_uri(uri).is_skill_root:
+        if context_type == "skill" and uri.rstrip("/") == skill_root_uri:
             import yaml
 
             parsed = yaml.safe_load(body_for_preview(abstract))
@@ -1598,6 +1604,7 @@ class SemanticProcessor(DequeueHandlerBase):
             telemetry_id=telemetry_id,
             md5s=md5s,
             write_embedding=write_embedding,
+            skill_root_uri=skill_root_uri,
         )
 
     async def _load_indexed_file_summaries(
@@ -1671,6 +1678,7 @@ class SemanticProcessor(DequeueHandlerBase):
         action: str = "merge",
         telemetry_id: str | None = None,
         write_embedding: EmbeddingWriter | None = None,
+        skill_root_uri: str | None = None,
     ) -> bool:
         """Vectorize a single file using its content or summary."""
         from openviking.utils.embedding_utils import vectorize_file
@@ -1692,5 +1700,6 @@ class SemanticProcessor(DequeueHandlerBase):
             field_patch=field_patch,
             action=action,
             write_embedding=write_embedding,
+            skill_root_uri=skill_root_uri,
             telemetry_id=telemetry_id,
         )

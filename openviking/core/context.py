@@ -82,6 +82,7 @@ class Context:
         owner_space: Optional[str] = None,
         md5: Optional[str] = None,
         id: Optional[str] = None,
+        skill_root_uri: Optional[str] = None,
     ):
         """
         Initialize a Context object.
@@ -99,6 +100,7 @@ class Context:
         self.active_count = active_count
         self.related_uri = related_uri or []
         self.meta = meta or {}
+        self.skill_root_uri = skill_root_uri
         try:
             self.level = int(level) if level is not None else None
         except (TypeError, ValueError):
@@ -187,6 +189,10 @@ class Context:
         # Add skill-specific fields from meta
         if self.context_type == "skill":
             data["name"] = self.meta.get("name", "")
+            if self.skill_root_uri:
+                from openviking.core.skill_vector_metadata import encode
+
+                data["description"] = encode(self.meta.get("description", ""), self.skill_root_uri)
 
         return data
 

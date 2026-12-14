@@ -233,9 +233,17 @@ async def _build_vector_snapshot_payload(
     is_leaf: bool = False,
     use_content_field: bool = False,
     read_raw: Callable[[], bytes] | None = None,
+    source_root_uri: str | None = None,
+    target_root_uri: str | None = None,
 ) -> dict[str, Any]:
     level = int(record.get("level", 2))
     scalars = dict(record.get("scalars") or {})
+    if source_root_uri and target_root_uri and "description" in scalars:
+        from openviking.storage.vector_migration import rewrite_skill_description
+
+        scalars["description"] = rewrite_skill_description(
+            scalars["description"], source_root_uri, target_root_uri, target_uri
+        )
     owner_fields = owner_fields_for_uri(target_uri)
     canonical_uri = owner_fields["uri"]
     timestamp = get_current_timestamp()
@@ -327,6 +335,8 @@ async def restore_vector_snapshot_from_zip(
                         and manifest_entry.get("kind") == "file",
                         use_content_field=use_content_field,
                         read_raw=lambda _p=rel_path: _read_snapshot_file_bytes(zf, base_name, _p),
+                        source_root_uri=manifest.get("root", {}).get("uri"),
+                        target_root_uri=root_uri,
                     )
                 )
                 if len(batch) >= OVPACK_VECTOR_UPSERT_BATCH_SIZE:

@@ -86,6 +86,14 @@ def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) 
         embedding_msg.context_data[field] = value
 
 
+def _apply_skill_ownership(embedding_msg, root: str | None) -> None:
+    if embedding_msg is not None and root:
+        from openviking.core.skill_vector_metadata import decode, encode
+
+        description, _ = decode(embedding_msg.context_data.get("description"))
+        embedding_msg.context_data["description"] = encode(description, root)
+
+
 def _apply_planned_field_patch(
     embedding_msg,
     field_patch: FieldPatch | None,
@@ -500,6 +508,7 @@ async def vectorize_directory_meta(
     md5s: Optional[Dict[int, str]] = None,
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
+    skill_root_uri: str | None = None,
 ) -> set[int]:
     """
     Vectorize directory metadata (.abstract.md and .overview.md).
@@ -523,6 +532,15 @@ async def vectorize_directory_meta(
             )
             return enqueued_levels
 
+        if context_type == "skill":
+            from openviking.core.skill_vector_metadata import (
+                resolve_skill_root,
+                validated_skill_root,
+            )
+
+            skill_root_uri = validated_skill_root(uri, skill_root_uri) or await resolve_skill_root(
+                viking_fs if viking_fs is not None else get_viking_fs(), ctx, uri
+            )
         submit = write_embedding or queued_embedding_writer()
 
         parent_uri = VikingURI(uri).parent.uri
@@ -558,6 +576,7 @@ async def vectorize_directory_meta(
                 account_id=ctx.account_id,
                 owner_space=owner_space,
                 meta=meta,
+                skill_root_uri=skill_root_uri,
                 md5=(md5s or {}).get(level_int),
             )
             context.set_vectorize(Vectorize(text=embedding_text_for_body(level, uri, level_body)))
@@ -567,6 +586,7 @@ async def vectorize_directory_meta(
                 telemetry_id=telemetry_id,
             )
             _apply_scalar_overrides(msg, (scalar_overrides or {}).get(level_int))
+            _apply_skill_ownership(msg, skill_root_uri)
             _apply_planned_field_patch(msg, (field_patches or {}).get(level_int))
             _apply_ingest_options(msg, ingest_options)
             marker = ".abstract.md" if level_int == 0 else ".overview.md"
@@ -633,6 +653,7 @@ async def vectorize_file(
     telemetry_id: str | None = None,
     write_embedding: EmbeddingWriter | None = None,
     viking_fs: Any = None,
+    skill_root_uri: str | None = None,
 ) -> bool:
     """
     Vectorize a single file.
@@ -652,6 +673,10 @@ async def vectorize_file(
         submit = write_embedding or queued_embedding_writer()
         resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
 
+        if context_type == "skill":
+            from openviking.core.skill_vector_metadata import resolve_skill_root
+
+            skill_root_uri = await resolve_skill_root(resolved_fs, ctx, parent_uri, skill_root_uri)
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
         # Cap below the bytes_row 65535-byte abstract-scalar limit (#2774 parity).
@@ -667,6 +692,7 @@ async def vectorize_file(
         )
         context = Context(
             uri=file_path,
+            skill_root_uri=skill_root_uri,
             parent_uri=parent_uri,
             is_leaf=True,
             abstract=summary,
@@ -838,6 +864,7 @@ async def vectorize_file(
 
         _apply_ingest_options(embedding_msg, ingest_options)
         _apply_scalar_overrides(embedding_msg, scalar_override)
+        _apply_skill_ownership(embedding_msg, skill_root_uri)
         if (
             context_type in _CONTENT_MATERIALIZED_TYPES
             and materialize_content

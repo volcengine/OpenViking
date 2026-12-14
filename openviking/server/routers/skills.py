@@ -111,22 +111,10 @@ class ValidateSkillRequest(BaseModel):
 
 
 def _agent_skills_root(ctx: RequestContext, target_uri: Optional[str] = None) -> str:
-    user_root = f"{canonical_user_root(ctx)}/skills"
-    if not target_uri:
-        return user_root
-    resolved_uri = validate_request_viking_uri(
-        resolve_path_variables(target_uri), ctx, field_name="target_uri"
-    ).rstrip("/")
-    if resolved_uri == "viking://agent/skills" or resolved_uri.startswith("viking://agent/skills/"):
-        return "viking://agent/skills"
-    if resolved_uri == user_root or resolved_uri.startswith(f"{user_root}/"):
-        return user_root
-    raise InvalidArgumentError(
-        f"Unsupported skill target URI: {target_uri}",
-        details={
-            "field": "target_uri",
-            "allowed": [user_root, "viking://agent/skills"],
-        },
+    from openviking.utils.skill_processor import SkillProcessor
+
+    return SkillProcessor._resolve_skill_root_uri(
+        ctx, resolve_path_variables(target_uri) if target_uri else None
     )
 
 
@@ -142,6 +130,10 @@ async def _list_skills_from_root(
     exists under the entry; only then is the directory accepted.  This keeps
     nested directories like ``<skill>/scripts`` out of the listing.
     """
+    from openviking.core.skill_vector_metadata import resolve_skill_root
+
+    if await resolve_skill_root(service.fs, ctx, root_uri):
+        return []
     try:
         page = await service.fs.ls(
             root_uri,
@@ -174,27 +166,9 @@ async def _entry_looks_like_skill(service, ctx: RequestContext, entry: Dict[str,
     if not entry_uri:
         return False
 
-    meta = _parse_abstract_meta(entry.get("abstract", ""))
-    if meta:
-        try:
-            validate_skill_name(meta.get("name"))
-        except Exception:
-            return False
-        description = meta.get("description")
-        if not isinstance(description, str) or not description.strip():
-            return False
-        return True
+    from openviking.core.skill_vector_metadata import is_skill_package
 
-    # Abstract is missing or unparsable — fall back to checking that the
-    # directory actually contains a SKILL.md file before listing it.  Any
-    # error (including NotFound) means we cannot confirm it is a skill.
-    try:
-        skill_md_stat = await service.fs.stat(_skill_md_uri(entry_uri), ctx=ctx)
-    except Exception:
-        return False
-    if not skill_md_stat or skill_md_stat.get("isDir", False):
-        return False
-    return True
+    return await is_skill_package(service.fs, ctx, entry_uri)
 
 
 def _validate_skill_name(skill_name: str) -> str:
@@ -258,10 +232,10 @@ def _skill_summary_from_entry(entry: Dict[str, Any]) -> Dict[str, Any]:
 
 
 async def _skill_summary_from_hit(
-    hit: Dict[str, Any], service, ctx: RequestContext
+    hit: Dict[str, Any], service, ctx: RequestContext, root_hint: str | None = None
 ) -> Dict[str, Any]:
     hit_uri = hit.get("uri", "")
-    root_uri = _skill_root_from_hit_uri(hit_uri)
+    root_uri = skill_root_uri(hit_uri, root_hint) or hit_uri.rstrip("/")
     meta = _parse_abstract_meta(await service.fs.abstract(root_uri, ctx=ctx))
     name = meta.get("name") or _skill_name_from_uri(root_uri)
     summary = _skill_summary_from_meta(name, root_uri, meta)
@@ -273,6 +247,20 @@ async def _skill_summary_from_hit(
     return summary
 
 
+async def _skill_summaries(result, service, ctx):
+    if hasattr(result, "skills") and hasattr(result, "_context_to_dict"):
+        return [
+            await _skill_summary_from_hit(
+                result._context_to_dict(hit), service, ctx, hit._skill_root_uri
+            )
+            for hit in result.skills
+        ]
+    result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
+    return [
+        await _skill_summary_from_hit(hit, service, ctx) for hit in result_dict.get("skills", [])
+    ]
+
+
 def _skill_root_from_hit_uri(hit_uri: str) -> str:
     """Resolve the package root even when a hit is several directories deep."""
     return skill_root_uri(hit_uri) or hit_uri.rstrip("/")
@@ -281,38 +269,23 @@ def _skill_root_from_hit_uri(hit_uri: str) -> str:
 async def _require_skill(
     service, ctx: RequestContext, skill_name: str, target_uri: Optional[str] = None
 ) -> str:
-    if target_uri:
-        root_uri = _skill_root_uri(ctx, skill_name, target_uri)
-        try:
-            stat = await service.fs.stat(root_uri, ctx=ctx)
-            if stat and stat.get("isDir", False):
-                return root_uri
-        except NotFoundError:
-            pass
-        except Exception as exc:
-            raise NotFoundError(root_uri, "skill") from exc
+    from openviking.core.skill_vector_metadata import is_skill_package, resolve_skill_root
 
-    user_root_uri = _skill_root_uri(ctx, skill_name)
-    try:
-        stat = await service.fs.stat(user_root_uri, ctx=ctx)
-        if stat and stat.get("isDir", False):
-            return user_root_uri
-    except NotFoundError:
-        pass
-    except Exception as exc:
-        raise NotFoundError(user_root_uri, "skill") from exc
-
-    agent_root_uri = _skill_root_uri(ctx, skill_name, "viking://agent/skills")
-    try:
-        stat = await service.fs.stat(agent_root_uri, ctx=ctx)
-        if stat and stat.get("isDir", False):
-            return agent_root_uri
-    except NotFoundError:
-        pass
-    except Exception as exc:
-        raise NotFoundError(agent_root_uri, "skill") from exc
-
-    raise NotFoundError(_skill_root_uri(ctx, skill_name), "skill")
+    roots = (
+        [_skill_root_uri(ctx, skill_name, target_uri)]
+        if target_uri
+        else [
+            _skill_root_uri(ctx, skill_name),
+            _skill_root_uri(ctx, skill_name, "viking://agent/skills"),
+        ]
+    )
+    for root in roots:
+        if (
+            await is_skill_package(service.fs, ctx, root)
+            and await resolve_skill_root(service.fs, ctx, root) == root
+        ):
+            return root
+    raise NotFoundError(roots[0], "skill")
 
 
 async def _list_skill_files(
@@ -606,11 +579,7 @@ async def find_skills(
             ),
         )
         result = execution.result
-        result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
-        hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in result_dict.get("skills", [])
-        ]
+        hits = await _skill_summaries(result, service, _ctx)
         return Response(
             status="ok",
             result={"root_uri": resolved_uri, "skills": hits, "total": len(hits)},
@@ -651,22 +620,8 @@ async def find_skills(
             )
 
         user_result = user_execution.result
-        user_result_dict = (
-            user_result.to_dict() if hasattr(user_result, "to_dict") else dict(user_result or {})
-        )
-        user_hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in user_result_dict.get("skills", [])
-        ]
-
-        agent_result = agent_execution.result
-        agent_result_dict = (
-            agent_result.to_dict() if hasattr(agent_result, "to_dict") else dict(agent_result or {})
-        )
-        agent_hits = [
-            await _skill_summary_from_hit(hit, service, _ctx)
-            for hit in agent_result_dict.get("skills", [])
-        ]
+        user_hits = await _skill_summaries(user_result, service, _ctx)
+        agent_hits = await _skill_summaries(agent_execution.result, service, _ctx)
 
         merged_hits = [*user_hits, *agent_hits]
         merged_hits.sort(key=lambda hit: (-hit.get("score", 0), hit["root_uri"]))
@@ -689,7 +644,11 @@ async def validate_skill(
     _ctx: RequestContext = Depends(get_request_context),
 ):
     """Validate a SKILL.md payload using Agent Skills formatting rules."""
-    del _ctx
+    if request.target_uri:
+        from openviking.utils.skill_processor import SkillProcessor
+
+        parent = SkillProcessor._resolve_skill_root_uri(_ctx, request.target_uri)
+        await SkillProcessor.validate_target(get_service().viking_fs, _ctx, parent)
     result = validate_skill_format(
         request.data,
         strict=request.strict,

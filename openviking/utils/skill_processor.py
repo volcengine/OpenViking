@@ -233,13 +233,41 @@ class SkillProcessor:
         base_path = preparation.base_path
         telemetry = get_current_telemetry()
         lease = None
+        hierarchy_lease = None
         # Training supplies its enclosing tree lease. Acquire a separate package
         # reference so background indexing never takes ownership of that lease.
         if owner_lease_ref is None:
             owner_lease_ref = lease_ref
         try:
             effective_root_uri = self._resolve_skill_root_uri(ctx, target_uri)
+            from openviking.core.namespace import classify_uri
+            from openviking.core.skill_vector_metadata import is_skill_package
+
+            shape = classify_uri(effective_root_uri)
+            namespace = "viking://" + "/".join(shape.parts[: shape.content_index + 1])
+
+            async def acquire_hierarchy_lock():
+                nonlocal hierarchy_lease
+                hierarchy_lease = await viking_fs._async_agfs.pathlock_acquire_exact(
+                    viking_fs._uri_to_path(namespace, ctx=ctx),
+                    **({"owner_lease_ref": owner_lease_ref} if owner_lease_ref is not None else {}),
+                )
+
             skill_dir_uri = f"{effective_root_uri}/{skill_dict['name']}"
+            # Existing/externally locked packages cannot create a new enclosing package.
+            # Only new standalone installs need namespace coordination (always before package lock).
+            existing_definition = await viking_fs.exists(skill_dir_uri + "/SKILL.md", ctx=ctx)
+            if owner_lease_ref is None and not existing_definition:
+                await run_to_completion(acquire_hierarchy_lock)
+            await self.validate_target(viking_fs, ctx, effective_root_uri)
+
+            if await viking_fs.exists(skill_dir_uri, ctx=ctx) and not await is_skill_package(
+                viking_fs, ctx, skill_dir_uri
+            ):
+                raise InvalidArgumentError(
+                    "Skill destination is occupied by a grouping directory or file",
+                    details={"field": "target_uri", "uri": skill_dir_uri},
+                )
 
             async def acquire_package_lock() -> None:
                 nonlocal lease
@@ -249,6 +277,14 @@ class SkillProcessor:
                 )
 
             await run_to_completion(acquire_package_lock)
+            await self.validate_target(viking_fs, ctx, effective_root_uri)
+            if existing_definition and not await viking_fs.exists(
+                skill_dir_uri + "/SKILL.md", ctx=ctx
+            ):
+                raise InvalidArgumentError(
+                    "Skill destination changed to a grouping directory while waiting for its lock",
+                    details={"uri": skill_dir_uri},
+                )
             from openviking.server.skill_history import (
                 read_skill_history,
                 record_skill_change,
@@ -292,6 +328,12 @@ class SkillProcessor:
                     lease_ref=lease,
                 )
             )
+
+            if hierarchy_lease is not None:
+                await run_to_completion(
+                    lambda: viking_fs._async_agfs.pathlock_release(hierarchy_lease)
+                )
+                hierarchy_lease = None
 
             await run_to_completion(
                 lambda: self._write_auxiliary_files(
@@ -363,6 +405,10 @@ class SkillProcessor:
             )
             return result
         finally:
+            if hierarchy_lease is not None:
+                await run_to_completion(
+                    lambda: viking_fs._async_agfs.pathlock_release(hierarchy_lease)
+                )
             if lease is not None:
                 await run_to_completion(lambda: viking_fs._async_agfs.pathlock_release(lease))
             if cleanup_path:
@@ -513,30 +559,55 @@ class SkillProcessor:
 
     @staticmethod
     def _resolve_skill_root_uri(ctx: RequestContext, target_uri: Optional[str]) -> str:
-        """Resolve the skill storage root URI.
+        """Resolve the parent directory without discarding grouping segments."""
+        from openviking.core.uri_validation import validate_request_viking_uri
 
-        Defaults to the per-user private skills root.  Callers may pass
-        ``viking://agent/skills`` (or a future agent-scope subpath) to publish
-        the skill under the account-global ``/agent`` scope.
-        """
-        if target_uri:
-            normalized = target_uri.rstrip("/")
-            if normalized.startswith("viking://agent/skills"):
-                return "viking://agent/skills"
-            user_root = f"{canonical_user_root(ctx)}/skills"
-            if normalized == user_root.rstrip("/"):
-                return user_root
+        user_root = f"{canonical_user_root(ctx)}/skills"
+        if not target_uri:
+            return user_root
+        normalized = validate_request_viking_uri(target_uri, ctx, field_name="target_uri").rstrip(
+            "/"
+        )
+        for root in (user_root, "viking://agent/skills"):
+            if normalized == root or normalized.startswith(root + "/"):
+                return normalized
+        raise InvalidArgumentError(
+            f"Unsupported skill root URI: {target_uri}",
+            details={"field": "target_uri", "allowed": [user_root, "viking://agent/skills"]},
+        )
+
+    @staticmethod
+    async def validate_target(viking_fs, ctx: RequestContext, target_uri: str) -> None:
+        from openviking.core.namespace import classify_uri
+        from openviking.core.skill_vector_metadata import is_skill_package
+        from openviking.server.error_mapping import is_not_found_error
+
+        shape = classify_uri(target_uri)
+        for depth in range(len(shape.parts), shape.content_index + 1, -1):
+            ancestor = "viking://" + "/".join(shape.parts[:depth])
+            if await viking_fs.exists(ancestor + "/SKILL.md", ctx=ctx) and await is_skill_package(
+                viking_fs, ctx, ancestor
+            ):
+                raise InvalidArgumentError(
+                    "target_uri cannot be inside an installed Skill package",
+                    details={
+                        "field": "target_uri",
+                        "reason": "nested_skill_package",
+                        "skill_root_uri": ancestor,
+                    },
+                )
+        if not await viking_fs.exists(target_uri, ctx=ctx):
+            return
+        try:
+            info = await viking_fs.stat(target_uri, ctx=ctx)
+        except Exception as exc:
+            if is_not_found_error(exc):
+                return
+            raise
+        if info and not info.get("isDir", info.get("is_dir", False)):
             raise InvalidArgumentError(
-                f"Unsupported skill root URI: {target_uri}; use {user_root} or viking://agent/skills",
-                details={
-                    "field": "target_uri",
-                    "allowed": [
-                        f"{canonical_user_root(ctx)}/skills",
-                        "viking://agent/skills",
-                    ],
-                },
+                "target_uri must be a directory", details={"field": "target_uri"}
             )
-        return f"{canonical_user_root(ctx)}/skills"
 
     @staticmethod
     def _validate_skill_dict(skill_dict: Dict[str, Any]) -> None:

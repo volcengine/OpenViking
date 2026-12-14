@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Mapping, Optional, 
 from weakref import WeakKeyDictionary
 
 from openviking.core.context import ContextLevel
-from openviking.core.namespace import classify_uri
 from openviking.models.model_error import brief_for, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import (
@@ -309,6 +308,7 @@ class SemanticTreeExecutor:
         self._viking_fs = get_viking_fs()
         self._nodes: Dict[str, DirNode] = {}
         self._parent: Dict[str, Optional[str]] = {}
+        self._skill_root_uri: Optional[str] = None
         self._root_uri: Optional[str] = None
         self._root_done: Optional[asyncio.Event] = None
         self._scheduler: Optional[SemanticTreeScheduler] = None
@@ -416,6 +416,10 @@ class SemanticTreeExecutor:
     async def run_file(self, parent: str, uri: str) -> None:
         """Run just this file in the caller, with no directory traversal or scheduler."""
         self._root_uri = parent
+        if self._context_type == "skill":
+            from openviking.core.skill_vector_metadata import resolve_skill_root
+
+            self._skill_root_uri = await resolve_skill_root(get_viking_fs(), self._ctx, parent)
         with (
             bind_ingestion_source_type(self._source_type),
             bind_dashboard_token_source_type(self._dashboard_source_type),
@@ -425,6 +429,10 @@ class SemanticTreeExecutor:
     async def run(self, root_uri: str) -> None:
         """Run DAG execution starting from root_uri."""
         self._root_uri = root_uri
+        if self._context_type == "skill":
+            from openviking.core.skill_vector_metadata import resolve_skill_root
+
+            self._skill_root_uri = await resolve_skill_root(get_viking_fs(), self._ctx, root_uri)
         if self._is_parent_aggregation():
             # Include waiting for the shared DAG scheduler's initial directory work.
             self._parent_aggregation_stats[root_uri] = _ParentAggregationStats(
@@ -1344,6 +1352,8 @@ class SemanticTreeExecutor:
                     vectorize_kwargs["action"] = slot.action.value if slot is not None else "upsert"
                 elif action := self._file_vector_actions.get(file_path.rstrip("/")):
                     vectorize_kwargs["action"] = action
+                if self._context_type == "skill":
+                    vectorize_kwargs["skill_root_uri"] = self._skill_root_uri
                 enqueued = await self._processor._vectorize_single_file(
                     parent_uri=parent_uri,
                     context_type=self._context_type,
@@ -1537,7 +1547,7 @@ class SemanticTreeExecutor:
             return
         skill_definition_changed = (
             self._context_type == "skill"
-            and classify_uri(dir_uri).is_skill_root
+            and (dir_uri.rstrip("/") == self._skill_root_uri)
             and f"{dir_uri}/SKILL.md" in self._changed_paths
         )
         if not self._aggregate_directory and not skill_definition_changed:
@@ -1564,7 +1574,7 @@ class SemanticTreeExecutor:
         preset_abstract = False
         directory_refresh = self._generation_trigger == "directory_refresh"
         try:
-            if self._context_type == "skill" and classify_uri(dir_uri).is_skill_root:
+            if self._context_type == "skill" and (dir_uri.rstrip("/") == self._skill_root_uri):
                 overview, abstract = await self._processor._skill_root_semantics(
                     dir_uri,
                     ctx=self._ctx,
@@ -1726,6 +1736,8 @@ class SemanticTreeExecutor:
                         }
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
+                    if self._context_type == "skill":
+                        directory_vector_kwargs["skill_root_uri"] = self._skill_root_uri
                     if include_abstract or include_overview:
                         enqueued_levels = await self._processor._vectorize_directory(
                             dir_uri,
@@ -1744,7 +1756,7 @@ class SemanticTreeExecutor:
                             **(
                                 {"skill_source_path": (self._source or {}).get("path", "")}
                                 if self._context_type == "skill"
-                                and classify_uri(dir_uri).is_skill_root
+                                and (dir_uri.rstrip("/") == self._skill_root_uri)
                                 else {}
                             ),
                             **directory_vector_kwargs,

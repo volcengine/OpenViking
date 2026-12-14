@@ -1731,25 +1731,31 @@ async def test_add_skill_rejects_a_target_below_a_skill_root_before_minting_a_to
     from openviking.server.upload_token_store import upload_token_store
 
     upload_token_store.clear()
+    await service.viking_fs.write_file(
+        f"viking://user/{DEFAULT_CTX.user.user_id}/skills/pdf/SKILL.md",
+        _skill_md("pdf"),
+        ctx=DEFAULT_CTX,
+    )
     token = _mcp_ctx.set(RequestContext(DEFAULT_CTX.user, Role.USER))
     try:
         result = await add_skill(path="/tmp/skills/pdf", target_uri="viking://~/skills/pdf")
     finally:
         _mcp_ctx.reset(token)
 
-    assert result.startswith("INVALID_ARGUMENT: Unsupported skill root URI")
-    assert "viking://agent/skills" in result
+    assert result.startswith(
+        "INVALID_ARGUMENT: target_uri cannot be inside an installed Skill package"
+    )
     assert upload_token_store._store == {}
 
 
-async def test_add_skill_maps_a_shared_subpath_to_the_shared_root(service):
+async def test_add_skill_preserves_shared_grouping_target(service):
     from openviking.server.upload_token_store import upload_token_store
 
     upload_token_store.clear()
     result = await add_skill(path="/tmp/skills/pdf", target_uri="viking://agent/skills/pdf")
 
     token = re.search(r"temp_upload\?token=([A-Za-z0-9]+)", result).group(1)
-    assert upload_token_store.peek(token).skill_target_uri == "viking://agent/skills"
+    assert upload_token_store.peek(token).skill_target_uri == "viking://agent/skills/pdf"
     upload_token_store.clear()
 
 

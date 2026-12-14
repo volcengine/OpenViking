@@ -918,8 +918,9 @@ async def test_skills_api_validate_rfc_strict_and_loose_rules(client):
     assert any(issue["rule"] == "body_max_lines" for issue in long_body_result["warnings"])
 
 
+@pytest.mark.parametrize("parent", [None, "viking://agent/skills/team/tooling"])
 async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
-    client, service, tmp_path
+    client, service, tmp_path, parent
 ):
     from openviking.server.identity import RequestContext, Role
     from openviking.storage.expr import Eq
@@ -942,7 +943,11 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
     assert uploaded.status_code == 200, uploaded.text
     added = await client.post(
         "/api/v1/skills",
-        json={"temp_file_id": uploaded.json()["result"]["temp_file_id"], "wait": True},
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "wait": True,
+            **({"target_uri": parent} if parent else {}),
+        },
     )
     assert added.status_code == 200, added.text
     root = added.json()["result"]["root_uri"]
@@ -955,7 +960,22 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
     assert {record["level"] for record in records} == {0, 1}
     for record in records:
         assert record["name"] == "package-search"
-        assert not record.get("description")
+        assert json.loads(record["description"]) == {
+            "description": "Root skill description",
+            "skill_root_uri": root,
+        }
+    for file in (
+        root + "/SKILL.md",
+        root + "/reference/nested/recovery.md",
+        root + "/reference/SKILL.md",
+    ):
+        indexed = await service.vikingdb_manager.filter(
+            filter=Eq("uri", file),
+            output_fields=["level", "description"],
+            ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
+        )
+        assert len(indexed) == 1
+        assert json.loads(indexed[0]["description"])["skill_root_uri"] == root
     for directory in (root, f"{root}/reference", f"{root}/reference/nested"):
         for endpoint in ("abstract", "overview"):
             content = await client.get(f"/api/v1/content/{endpoint}", params={"uri": directory})
@@ -987,9 +1007,20 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
             assert hits[0]["tags"] == ["test"]
             assert hits[0]["allowed_tools"] == ["Read", "Bash"]
 
-    listed = await client.get("/api/v1/skills")
+    listed = await client.get("/api/v1/skills", params={"target_uri": parent} if parent else {})
     assert [skill["name"] for skill in listed.json()["result"]["skills"]] == ["package-search"]
-    deleted = await client.delete("/api/v1/skills/package-search")
+    for inner in (root + "/reference", root + "/reference/nested"):
+        rejected = await client.post(
+            "/api/v1/content/reindex", json={"uri": inner, "mode": "vectors_only", "wait": True}
+        )
+        assert rejected.status_code == 400, rejected.text
+    attachment_listing = await client.get(
+        "/api/v1/skills", params={"target_uri": root + "/reference"}
+    )
+    assert attachment_listing.json()["result"]["skills"] == []
+    deleted = await client.delete(
+        "/api/v1/skills/package-search", params={"target_uri": parent} if parent else {}
+    )
     assert deleted.status_code == 200, deleted.text
     found = await client.post("/api/v1/skills/find", json={"query": "backup recovery"})
     assert found.json()["result"]["skills"] == []
@@ -1038,3 +1069,123 @@ async def test_mcp_skill_import_and_vector_rebuild_preserve_l1_frontmatter(clien
     assert rebuilt.json()["result"]["failed_records"] == 0
     assert rebuilt.json()["result"]["rebuilt_records"] == 3
     await assert_indexed_body()
+
+
+async def test_nested_skill_directory_crud_and_package_boundary(client, service):
+    parent = "viking://agent/skills/team/backend"
+    root = parent + "/nested-review"
+    added = await client.post(
+        "/api/v1/skills",
+        json={
+            "data": _skill_md("nested-review", "Nested review"),
+            "target_uri": parent,
+            "wait": True,
+        },
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["result"]["root_uri"] == root
+    from openviking.core.skill_vector_metadata import decode
+    from openviking.storage.expr import Eq
+
+    records = await service.vikingdb_manager.filter(
+        filter=Eq("uri", root),
+        output_fields=["level", "description"],
+        ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
+    )
+    assert {r["level"] for r in records} == {0, 1}
+    assert all(decode(r["description"]) == ("Nested review", root) for r in records), records
+    listed = await client.get("/api/v1/skills", params={"target_uri": parent})
+    assert listed.status_code == 200, listed.text
+    assert [s["root_uri"] for s in listed.json()["result"]["skills"]] == [root]
+    assert listed.json()["result"]["skills"][0]["description"] == "Nested review"
+    top = await client.get("/api/v1/skills", params={"target_uri": "viking://agent/skills"})
+    assert top.json()["result"]["skills"] == []
+    shown = await client.get("/api/v1/skills/nested-review", params={"target_uri": parent})
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["result"]["skill_md_uri"] == root + "/SKILL.md"
+    wrong = await client.get(
+        "/api/v1/skills/nested-review", params={"target_uri": parent + "-wrong"}
+    )
+    assert wrong.status_code == 404
+    forbidden = await client.post(
+        "/api/v1/skills",
+        json={
+            "data": _skill_md("child", "Child"),
+            "target_uri": root + "/scripts",
+            "wait": True,
+        },
+    )
+    assert forbidden.status_code == 400, forbidden.text
+    assert forbidden.json()["error"]["details"]["reason"] == "nested_skill_package"
+    group_delete = await client.delete(
+        "/api/v1/skills/team", params={"target_uri": "viking://agent/skills"}
+    )
+    assert group_delete.status_code == 404
+    collision = await client.post(
+        "/api/v1/skills",
+        json={
+            "data": _skill_md("team", "Cannot overwrite group"),
+            "target_uri": "viking://agent/skills",
+            "wait": True,
+        },
+    )
+    assert collision.status_code == 400
+    for target in (root, "viking://agent/skills/team"):
+        rebuilt = await client.post(
+            "/api/v1/content/reindex", json={"uri": target, "mode": "vectors_only", "wait": True}
+        )
+        assert rebuilt.status_code == 200, rebuilt.text
+        assert rebuilt.json()["result"]["failed_records"] == 0
+    updated = await client.put(
+        "/api/v1/skills/nested-review",
+        json={
+            "data": _skill_md("nested-review", "Updated"),
+            "target_uri": parent,
+            "wait": True,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    audit = await client.get("/api/v1/skills/nested-review/audit", params={"target_uri": parent})
+    assert audit.status_code == 200, audit.text
+    removed = await client.delete("/api/v1/skills/nested-review", params={"target_uri": parent})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["result"]["root_uri"] == root
+
+
+async def test_concurrent_package_and_child_install_cannot_nest(client):
+    import asyncio
+
+    namespace = "viking://agent/skills"
+    parent, child = await asyncio.gather(
+        client.post(
+            "/api/v1/skills",
+            json={"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
+        ),
+        client.post(
+            "/api/v1/skills",
+            json={
+                "data": _skill_md("child", "Child"),
+                "target_uri": namespace + "/race-group",
+                "wait": True,
+            },
+        ),
+    )
+    statuses = sorted([parent.status_code, child.status_code])
+    assert statuses in ([200, 400], [200, 409]), (parent.text, child.text)
+    # A busy contender retries after the winner finishes and must still reject nesting.
+    if parent.status_code == 409:
+        retry = await client.post(
+            "/api/v1/skills",
+            json={"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
+        )
+        assert retry.status_code == 400, retry.text
+    if child.status_code == 409:
+        retry = await client.post(
+            "/api/v1/skills",
+            json={
+                "data": _skill_md("child", "Child"),
+                "target_uri": namespace + "/race-group",
+                "wait": True,
+            },
+        )
+        assert retry.status_code == 400, retry.text

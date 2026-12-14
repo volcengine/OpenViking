@@ -129,8 +129,11 @@ def build_matched_context_from_record(record: Dict[str, Any]) -> Any:
     # Not `or 2`: level 0 is a valid value (a directory abstract record) and
     # would otherwise be silently reported as 2.
     level = int(raw_level) if raw_level is not None else 2
+    from openviking.core.skill_vector_metadata import root_from_record
+
     return MatchedContext(
         uri=uri,
+        _skill_root_uri=root_from_record(record),
         context_type=context_type,
         level=level,
         abstract=record.get("abstract", "") or "",
