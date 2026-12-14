@@ -32,7 +32,7 @@ test('Console forwards advanced session arguments with the CLI session routes', 
       host.records.at(-1).textContent,
       /Telemetry:.*"duration_ms": 7/s,
     );
-    await host.execute('ov session get review --auto-create');
+    await host.execute('ov session get review');
     await host.execute(
       'ov session get-session-context review --token-budget 9',
     );
@@ -62,7 +62,7 @@ test('Console forwards advanced session arguments with the CLI session routes', 
           telemetry: { summary: true },
         },
       ],
-      ['GET', '/gateway/api/v1/sessions/review?auto_create=true', undefined],
+      ['GET', '/gateway/api/v1/sessions/review', undefined],
       [
         'GET',
         '/gateway/api/v1/sessions/review/context?token_budget=9',

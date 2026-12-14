@@ -4,8 +4,8 @@
 
 ## en-US
 
-Fix Console Terminal CLI argument parsing for leading boolean flags, combined short options, attached short values containing `=`, and command aliases (`list`, `del`, `delete`, `rename`).
+Align Terminal switches, combined short options and attached values with the ov CLI. Add `list`, `del`, `delete` and `rename` without overriding host commands. Omit disabled switches, quote multiword queries, scope `grep` with `-u` below the root, and use `write --content` or `--from-file` instead of positional content. Remove unsupported `session get --auto-create` and `find/search --telemetry`.
 
 ## zh-CN
 
-修复控制台内置 Terminal CLI 参数解析：支持布尔开关置于位置参数之前且不再误吞字面 `true`/`false`，支持合并短参数与含 `=` 的紧贴短参数值，并支持常用命令别名（`list`、`del`、`delete`、`rename`）。
+终端的布尔开关、组合短选项和紧贴选项的值与 ov CLI 对齐。新增 `list`、`del`、`delete` 和 `rename` 别名，保留宿主同名命令。关闭开关时请省略该选项，含空格的查询词需整体加引号，`grep` 需用 `-u` 指定非根目录。写入内容请从位置参数迁移到 `write --content` 或 `--from-file`。移除 CLI 不支持的 `session get --auto-create` 和 `find/search --telemetry`。

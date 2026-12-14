@@ -11,7 +11,7 @@ test('find and search pass Volc retrieval options to the native data plane', asy
   });
   try {
     await host.execute(
-      "ov find how does -n 12 retrieval work? -u viking://resources,viking://agent/skills -t .75 -L '[0, 2]' --after 2026-01-01 --before 2026-02-01 --events-time-decay-protection 0",
+      "ov find 'how does retrieval work?' -n 12 -u viking://resources,viking://agent/skills -t .75 -L '[0, 2]' --after 2026-01-01 --before 2026-02-01 --events-time-decay-protection 0",
     );
     assert.deepEqual(calls.at(-1), {
       path: '/gateway/api/v1/search/find',

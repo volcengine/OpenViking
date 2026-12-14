@@ -3,6 +3,8 @@ import { ConsoleCommandError } from './command-messages.js';
 export interface CommandToken {
   value: string;
   literal: boolean;
+  /** Number of characters before the first quote or escape in a short option. */
+  shortPrefix?: number;
   start: number;
   end: number;
 }
@@ -14,17 +16,29 @@ export function tokenizeArguments(input: string): CommandToken[] {
   let quote = '';
   let escaped = false;
   let literal = false;
+  let shortPrefix: number | undefined;
   let start = -1;
   for (let index = 0; index < input.length; index++) {
     const character = input[index];
     if (!escaped && !quote && /\s/.test(character)) {
-      if (start !== -1) tokens.push({ value, literal, start, end: index });
+      if (start !== -1)
+        tokens.push({ value, literal, shortPrefix, start, end: index });
       value = '';
       start = -1;
       literal = false;
+      shortPrefix = undefined;
       continue;
     }
     if (start === -1) start = index;
+    if (
+      !quote &&
+      !literal &&
+      !escaped &&
+      (character === '"' || character === "'" || character === '\\') &&
+      /^-[a-z]/i.test(value)
+    ) {
+      shortPrefix ??= value.length;
+    }
     if (escaped) {
       // Double quotes preserve backslashes before ordinary characters, such as \d.
       if (quote === '"' && !/["\\$`\n]/.test(character)) value += '\\';
@@ -54,7 +68,8 @@ export function tokenizeArguments(input: string): CommandToken[] {
     }
   }
   if (quote || escaped) throw new ConsoleCommandError('unclosedQuote');
-  if (start !== -1) tokens.push({ value, literal, start, end: input.length });
+  if (start !== -1)
+    tokens.push({ value, literal, shortPrefix, start, end: input.length });
   return tokens;
 }
 

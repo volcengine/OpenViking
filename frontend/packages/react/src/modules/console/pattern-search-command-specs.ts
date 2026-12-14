@@ -46,7 +46,12 @@ export const PATTERN_SEARCH_COMMAND_SPECS: readonly CommandSpec[] = [
     name: 'grep',
     positional: [{ name: 'pattern', descriptionKey: 'grep-pattern' }],
     flags: [
-      root,
+      {
+        ...root,
+        required: true,
+        defaultValue: undefined,
+        pattern: /^viking:\/\/\/?[^/]/,
+      },
       {
         name: 'ignore-case',
         kind: 'boolean',

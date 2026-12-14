@@ -29,6 +29,7 @@ type MatchedSpec = { spec: (typeof COMMAND_SPECS)[number]; length: number };
 const commandPatterns = COMMAND_SPECS.flatMap((spec) =>
   [spec.name, ...(spec.aliases ?? [])].map((label) => ({
     spec,
+    alias: label !== spec.name,
     parts: label.split(' '),
   })),
 ).sort(
@@ -37,12 +38,25 @@ const commandPatterns = COMMAND_SPECS.flatMap((spec) =>
     b.parts.join(' ').length - a.parts.join(' ').length,
 );
 
+function matchingHostCommand(
+  tokens: ReturnType<typeof tokenize>,
+  options?: ConsoleCommandOptions,
+) {
+  return options?.hostCommands
+    ?.filter(({ name }) =>
+      name.split(' ').every((part, index) => tokens[index]?.value === part),
+    )
+    .sort((a, b) => b.name.length - a.name.length)[0];
+}
+
 function matchCommandSpec(
   tokens: ReturnType<typeof tokenize>,
+  options?: ConsoleCommandOptions,
 ): MatchedSpec | undefined {
   const hit = commandPatterns.find(({ parts }) =>
-    parts.every((part, index) => tokens[index]?.value === part),
+    parts.every((part, i) => tokens[i]?.value === part),
   );
+  if (hit?.alias && matchingHostCommand(tokens, options)) return undefined;
   return hit ? { spec: hit.spec, length: hit.parts.length } : undefined;
 }
 
@@ -63,14 +77,9 @@ export async function executeCommand(
   resultNotice?: ConsoleResultNotice;
 }> {
   const tokens = tokenize(input);
-  const matched = matchCommandSpec(tokens);
-  const spec = matched?.spec;
-  if (!spec) {
-    const command = commandOptions?.hostCommands
-      ?.filter(({ name }) =>
-        name.split(' ').every((part, index) => tokens[index]?.value === part),
-      )
-      .sort((a, b) => b.name.length - a.name.length)[0];
+  const matched = matchCommandSpec(tokens, commandOptions);
+  if (!matched) {
+    const command = matchingHostCommand(tokens, commandOptions);
     if (!command) {
       throw new ConsoleCommandError('unknownCommand');
     }
@@ -86,6 +95,7 @@ export async function executeCommand(
       ),
     };
   }
+  const { spec } = matched;
   if (
     (spec.admin && !commandOptions?.allowAdminCommands) ||
     commandOptions?.allowCommand?.(spec.name) === false

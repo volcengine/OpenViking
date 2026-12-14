@@ -10,9 +10,11 @@ test('grep preserves regex backslashes in quoted patterns', async () => {
   });
   try {
     const phonePattern = String.raw`\d{3}-\d{3}-\d{4}`;
-    await host.execute(`ov grep "${phonePattern}"`);
-    await host.execute(`ov grep '${phonePattern}'`);
-    await host.execute(String.raw`ov grep "\"quoted\"\\\\path\s+\bword\b\."`);
+    await host.execute(`ov grep -u viking://resources "${phonePattern}"`);
+    await host.execute(`ov grep -u viking://resources '${phonePattern}'`);
+    await host.execute(
+      String.raw`ov grep -u viking://resources "\"quoted\"\\\\path\s+\bword\b\."`,
+    );
     assert.deepEqual(patterns, [
       phonePattern,
       phonePattern,

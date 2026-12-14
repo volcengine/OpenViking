@@ -77,7 +77,6 @@ const retrievalOptions: readonly Argument[] = [
     kind: 'boolean',
     valueKey: 'include_provenance',
   },
-  { name: 'telemetry', kind: 'boolean' },
 ];
 
 const mode: Argument = {
@@ -111,7 +110,7 @@ const readContent: Argument = {
   valueKey: 'read_content',
   kind: 'boolean',
 };
-const query: Argument = { name: 'query', optional: true, rest: true };
+const query: Argument = { name: 'query', optional: true };
 
 function retrievalRequest(name: 'find' | 'search', values: ArgumentValues) {
   const { context_type, tags, ...body } = values;

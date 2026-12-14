@@ -94,6 +94,10 @@ export function consoleCommands(
         spec.name,
         {
           name: spec.name,
+          aliases: spec.aliases?.filter(
+            (alias) =>
+              !options?.hostCommands?.some((host) => host.name === alias),
+          ),
           inputText: `ov ${spec.name}`,
           description,
           summary: text.commands[spec.name],

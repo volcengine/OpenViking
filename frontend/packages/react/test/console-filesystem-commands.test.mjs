@@ -152,7 +152,10 @@ test('filesystem parser supports leading boolean flags, short clusters, attached
     assert.equal(calls.at(-1).query.recursive, 'true');
     assert.equal(calls.at(-1).query.wait, 'true');
 
-    await host.execute('ov delete -r viking://resources/dir');
+    await host.execute('ov delete -r viking://resources/other');
+    assert.equal(calls.length, 3);
+    assert.equal(calls.at(-1).method, 'DELETE');
+    assert.equal(calls.at(-1).query.uri, 'viking://resources/other');
     assert.equal(calls.at(-1).query.recursive, 'true');
 
     await host.execute('ov list -ra -n10 viking://resources');
@@ -162,6 +165,12 @@ test('filesystem parser supports leading boolean flags, short clusters, attached
     assert.equal(calls.at(-1).query.node_limit, '10');
     assert.equal(calls.at(-1).query.uri, 'viking://resources');
 
+    await host.execute('ov ls -ran=11');
+    assert.equal(calls.at(-1).query.node_limit, '11');
+    assert.equal(calls.at(-1).query.show_all_hidden, 'true');
+    await host.execute('ov ls -rn= 12');
+    assert.equal(host.records.at(-1).dataset.status, 'error');
+    assert.equal(calls.length, 5);
     await host.execute('ov rename viking://resources/a viking://resources/b');
     assert.equal(calls.at(-1).path, '/gateway/api/v1/fs/mv');
     assert.deepEqual(calls.at(-1).body, {

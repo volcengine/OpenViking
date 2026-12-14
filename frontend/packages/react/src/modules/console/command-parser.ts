@@ -41,7 +41,15 @@ export type ArgumentValue =
 
 export type ArgumentValues = Record<string, ArgumentValue>;
 
-function isOption(token: CommandToken) {
+function isOption(token: CommandToken, flags: readonly Argument[]) {
+  if (token.literal && token.shortPrefix !== undefined) {
+    // Only the value may be quoted. A quoted flag must stay positional.
+    for (let i = 1; i < token.shortPrefix; i++) {
+      const item = findFlag(flags, '-' + token.value[i]);
+      if (!item) return false;
+      if (item.kind !== 'boolean') return true;
+    }
+  }
   return !token.literal && /^(?:--|-[A-Za-z])/.test(token.value);
 }
 
@@ -59,15 +67,20 @@ function flagValue(
   inline: string | undefined,
   next: CommandToken | undefined,
   token: string,
+  flags: readonly Argument[],
 ): [value: string, consumed: number] {
-  if (inline !== undefined) return [inline, 0];
-  if (argument.kind === 'boolean') return ['true', 0];
-  if (argument.kind === 'boolean-or-json') {
-    if (next && /^(?:true|false)$/i.test(next.value)) return [next.value, 1];
-    if (next?.value.startsWith('{')) return [next.value, 1];
+  if (argument.kind === 'boolean') {
+    if (inline !== undefined)
+      throw new ConsoleCommandError('unexpectedArgument', token + '=' + inline);
     return ['true', 0];
   }
-  if (!next || isOption(next))
+  if (inline !== undefined) return [inline, 0];
+  if (argument.kind === 'boolean-or-json') {
+    if (next && /^(?:true|false)$/i.test(next.value)) return [next.value, 1];
+    if (next?.value.trimStart().startsWith('{')) return [next.value, 1];
+    return ['true', 0];
+  }
+  if (!next || isOption(next, flags))
     throw new ConsoleCommandError('missingValue', token);
   return [next.value, 1];
 }
@@ -94,36 +107,34 @@ export function parseArguments(
       options = false;
       continue;
     }
-    const flag = options && isOption(current);
-    const shortCluster =
-      flag && !token.startsWith('--') && token.length > 2 && token[2] !== '=';
-    if (shortCluster) {
+    const flag = options && isOption(current, flags);
+    let offset = flag ? token.indexOf('=') : -1;
+    let name = offset === -1 ? token : token.slice(0, offset);
+    if (offset !== -1) offset++;
+    if (flag && !token.startsWith('--')) {
+      // Consume leading switches, then parse the final option like a standalone flag.
       for (let i = 1; i < token.length; i++) {
-        const short = `-${token[i]}`;
-        const item = findFlag(flags, short);
+        name = '-' + token[i];
+        const item = findFlag(flags, name);
         if (!item) throw new ConsoleCommandError('unexpectedArgument', token);
+        const end = i + 1;
+        if (
+          item.kind !== 'boolean' ||
+          end === token.length ||
+          token[end] === '='
+        ) {
+          offset =
+            token[end] === '=' && current.shortPrefix !== end
+              ? end + 1
+              : end < token.length || current.shortPrefix === end
+                ? end
+                : -1;
+          break;
+        }
         const key = item.valueKey ?? item.name;
-        if (item.kind === 'boolean') {
-          result[key] = parseValue(item, 'true', result[key], short);
-          continue;
-        }
-        const attached = token.slice(i + 1);
-        const [raw, consumed] = attached
-          ? ([attached, 0] as const)
-          : flagValue(item, undefined, tokens[cursor + 1], short);
-        if (onArgument) {
-          const valTok = tokens[cursor + consumed];
-          const valStart = attached ? current.start + i + 1 : valTok.start;
-          onArgument(item, raw, valStart, valTok.end);
-        }
-        cursor += consumed;
-        result[key] = parseValue(item, raw, result[key], short);
-        break;
+        result[key] = parseValue(item, 'true', result[key], name);
       }
-      continue;
     }
-    const equals = flag ? token.indexOf('=') : -1;
-    const name = equals === -1 ? token : token.slice(0, equals);
     const argument = flag ? findFlag(flags, name) : positional[index];
     if (!argument) throw new ConsoleCommandError('unexpectedArgument', token);
     if (!flag) {
@@ -137,15 +148,16 @@ export function parseArguments(
     const [raw, consumed] = flag
       ? flagValue(
           argument,
-          equals === -1 ? undefined : token.slice(equals + 1),
+          offset === -1 ? undefined : token.slice(offset),
           tokens[cursor + 1],
           name,
+          flags,
         )
       : [token, 0];
     if (onArgument) {
       const valueToken = tokens[cursor + consumed];
       const valueStart =
-        equals === -1 ? valueToken.start : valueToken.start + equals + 1;
+        offset === -1 ? valueToken.start : valueToken.start + offset;
       onArgument(argument, raw, valueStart, valueToken.end);
     }
     cursor += consumed;

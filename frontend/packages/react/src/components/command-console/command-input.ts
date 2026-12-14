@@ -14,6 +14,14 @@ export function getCommandConsoleCommandInputText(
   return command.inputText?.trim() || command.name;
 }
 
+export function commandInputVariants(command: CommandConsoleCommandDefinition) {
+  const text = getCommandConsoleCommandInputText(command);
+  if (!command.aliases?.length || !text.endsWith(' ' + command.name))
+    return [text];
+  const prefix = text.slice(0, -command.name.length);
+  return [text, ...command.aliases.map((alias) => prefix + alias)];
+}
+
 export function matchCommandConsoleCommandInput(
   value: string,
   commands: readonly CommandConsoleCommandDefinition[],
@@ -23,7 +31,7 @@ export function matchCommandConsoleCommandInput(
   const matches = commands.flatMap((command) => {
     const names = [command.name, ...(command.aliases ?? [])];
     return [
-      getCommandConsoleCommandInputText(command),
+      ...commandInputVariants(command),
       ...names,
       ...names.map((name) => `/${name}`),
     ].flatMap((prefix) => {

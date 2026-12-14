@@ -22,10 +22,12 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       },
     });
 
-    await host.execute('ov grep readme --case_insensitive --node_limit 16');
+    await host.execute(
+      'ov grep readme -u viking://resources --case_insensitive --node_limit 16',
+    );
     assert.deepEqual(calls.at(-1).body, {
       pattern: 'readme',
-      uri: 'viking://',
+      uri: 'viking://resources',
       case_insensitive: true,
       node_limit: 16,
       level_limit: 10,
@@ -61,7 +63,7 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       extra_fields: ['size', 'tags'],
     });
     for (const word of ['true', 'false']) {
-      await host.execute(`ov grep -i ${word}`);
+      await host.execute(`ov grep -i ${word} -u viking://resources`);
       assert.equal(calls.at(-1).body.pattern, word);
       assert.equal(calls.at(-1).body.case_insensitive, true);
     }
@@ -73,8 +75,17 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       node_limit: 256,
       level_limit: 2,
     });
-    await host.execute('ov grep -u=viking://resources/a=b needle');
-    assert.equal(calls.at(-1).body.uri, 'viking://resources/a=b');
+    for (const [flag, uri] of [
+      ['-u=viking://resources/a=b', 'viking://resources/a=b'],
+      ['-iu=viking://resources/a=b', 'viking://resources/a=b'],
+      ['-iu"viking://resources/a b"', 'viking://resources/a b'],
+      ['-u"viking://resources/a b"', 'viking://resources/a b'],
+    ]) {
+      const before = calls.length;
+      await host.execute('ov grep ' + flag + ' needle');
+      assert.equal(calls.length, before + 1, flag);
+      assert.equal(calls.at(-1).body.uri, uri);
+    }
     const count = calls.length;
     await host.execute('ov grep readme --after-context -1');
     assert.equal(host.records.at(-1).dataset.status, 'error');
