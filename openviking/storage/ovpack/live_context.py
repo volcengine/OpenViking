@@ -4,17 +4,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import shutil
 import tempfile
 from contextlib import asynccontextmanager
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
+from functools import partial
 from pathlib import Path
 from typing import Any, AsyncIterator
 
 from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import relative_uri_path
 from openviking.resource.watch_storage import is_watch_task_control_uri
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
@@ -31,6 +35,7 @@ from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 class MountBackupSnapshot:
     records: dict[str, LiveContextMountRecord]
     files: dict[str, Path]
+    sizes: dict[str, int] = field(default_factory=dict)
 
     async def entries(self, source: AsyncIterator[dict[str, Any]]) -> AsyncIterator[dict[str, Any]]:
         """Keep captured nodes even if they are unmounted after the account lock is released."""
@@ -42,11 +47,11 @@ class MountBackupSnapshot:
         async for entry in source:
             uri = entry["uri"]
             if uri in self.files:
-                entry = {**entry, "isDir": False, "size": self.files[uri].stat().st_size}
+                entry = {**entry, "isDir": False, "size": self.sizes[uri]}
             if entry["rel_path"] in wanted:
                 seen.add(entry["rel_path"])
             yield entry
-        for uri, path in self.files.items():
+        for uri in self.files:
             rel = relative_uri_path("viking://", uri)
             if rel in seen:
                 continue
@@ -62,7 +67,7 @@ class MountBackupSnapshot:
                         "size": 0,
                     }
             seen.add(rel)
-            yield {"rel_path": rel, "uri": uri, "isDir": False, "size": path.stat().st_size}
+            yield {"rel_path": rel, "uri": uri, "isDir": False, "size": self.sizes[uri]}
 
 
 @asynccontextmanager
@@ -74,7 +79,16 @@ async def capture_mount_backup(
     if store is None:
         yield snapshot
         return
-    with tempfile.TemporaryDirectory(prefix="ovpack-mounts-") as directory:
+    directory = None
+
+    def create_directory():
+        nonlocal directory
+        directory = tempfile.mkdtemp(prefix="ovpack-mounts-")
+
+    try:
+        # Retain the path even if cancellation arrives while the worker creates it.
+        await run_to_completion(lambda: asyncio.to_thread(create_directory))
+        assert directory is not None
         async with store.lock(ctx):
             for record in await store.snapshot(ctx):
                 rel = relative_uri_path("viking://", record.node_uri)
@@ -93,11 +107,15 @@ async def capture_mount_backup(
                     continue
                 path = Path(directory) / str(len(snapshot.files))
                 # Spool one node at a time instead of retaining all node bytes in memory.
-                path.write_bytes(data)
+                await run_to_completion(partial(asyncio.to_thread, path.write_bytes, data))
+                snapshot.sizes[record.node_uri] = len(data)
                 del data
                 snapshot.records[record.node_uri] = record
                 snapshot.files[record.node_uri] = path
         yield snapshot
+    finally:
+        if directory is not None:
+            await run_to_completion(lambda: asyncio.to_thread(shutil.rmtree, directory))
 
 
 def validate_mount_record(value: Any, node_uri: str) -> LiveContextMountRecord:

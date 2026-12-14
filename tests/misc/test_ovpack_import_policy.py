@@ -30,7 +30,7 @@ from openviking.storage.live_context_mount_store import (
     LiveContextMountRecord,
     LiveContextMountStore,
 )
-from openviking.storage.ovpack import operations
+from openviking.storage.ovpack import live_context, operations
 from openviking.storage.ovpack.operations import (
     backup_ovpack,
     export_ovpack,
@@ -800,6 +800,79 @@ async def _backup_for_restore(tmp_path, ctx, bundle):
     else:
         await source.backup_ovpack(str(path), ctx)
     return path
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_mount_spooling_keeps_loop_responsive_and_waits_before_cleanup(
+    tmp_path, monkeypatch, live_mount_record, cancel
+):
+    ctx = RequestContext(user=UserIdentifier("acct", "admin"), role=Role.ADMIN)
+    store = LiveContextMountStore(tmp_path / "mounts.db")
+    await store.upsert(live_mount_record, ctx)
+    owner = threading.get_ident()
+    loop = asyncio.get_running_loop()
+    started, finish = asyncio.Event(), threading.Event()
+    directories, cleaned = [], []
+    mkdtemp, write, cleanup, stat = (
+        tempfile.mkdtemp,
+        Path.write_bytes,
+        live_context.shutil.rmtree,
+        Path.stat,
+    )
+
+    def create(*args, **kwargs):
+        assert threading.get_ident() != owner
+        directory = mkdtemp(*args, **kwargs)
+        directories.append(directory)
+        return directory
+
+    def spool(path, data):
+        assert threading.get_ident() != owner
+        loop.call_soon_threadsafe(started.set)
+        assert finish.wait(timeout=5)
+        return write(path, data)
+
+    def remove(directory):
+        assert threading.get_ident() != owner
+        cleanup(directory)
+        cleaned.append(directory)
+
+    def no_spool_stat(path, *args, **kwargs):
+        assert not directories or not str(path).startswith(directories[0])
+        return stat(path, *args, **kwargs)
+
+    async def capture():
+        async with live_context.capture_mount_backup(FakeBackupVikingFS(), store, ctx) as snapshot:
+
+            async def empty():
+                for entry in ():
+                    yield entry
+
+            return [entry async for entry in snapshot.entries(empty())]
+
+    monkeypatch.setattr(tempfile, "mkdtemp", create)
+    monkeypatch.setattr(Path, "write_bytes", spool)
+    monkeypatch.setattr(live_context.shutil, "rmtree", remove)
+    monkeypatch.setattr(Path, "stat", no_spool_stat)
+    task = asyncio.create_task(capture())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        if cancel:
+            task.cancel()
+        assert await asyncio.wait_for(store.snapshot(ctx), timeout=1) == [live_mount_record]
+        assert not task.done()
+        assert store._locks[ctx.account_id].locked()
+        assert not cleaned
+    finally:
+        finish.set()
+        if cancel:
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, timeout=2)
+        else:
+            entries = await asyncio.wait_for(task, timeout=2)
+            assert entries[-1]["size"] == len(b"hello")
+    assert cleaned == directories
+    assert not store._locks[ctx.account_id].locked()
 
 
 @pytest.mark.parametrize("bundle", [False, True])

@@ -7,6 +7,7 @@ import json
 import sqlite3
 import subprocess
 import sys
+import threading
 from contextlib import closing
 from dataclasses import astuple, replace
 from pathlib import Path
@@ -273,6 +274,60 @@ async def test_waiting_mutation_rechecks_restore_reservation(store):
     finally:
         finish.set()
         await restore_task
+
+
+@pytest.mark.parametrize("cancel", [False, True])
+async def test_restore_sqlite_wait_does_not_block_loop_or_release_reservation(
+    store, db_path, monkeypatch, cancel
+):
+    ctx = RequestContext(user=UserIdentifier("first", "alice"), role=Role.ROOT)
+    record = LiveContextMountRecord(
+        URI, "weather", "current", TOOL, "v1", "{}", "{}", "original", "alice"
+    )
+    await store.upsert(record, ctx)
+    loop = asyncio.get_running_loop()
+    owner = threading.get_ident()
+    started = asyncio.Event()
+    restore_sync = store._restore_snapshot_sync
+    connect = sqlite3.connect
+
+    def worker_connect(*args, **kwargs):
+        assert threading.get_ident() != owner
+        return connect(*args, **kwargs)
+
+    def restore(*args):
+        loop.call_soon_threadsafe(started.set)
+        restore_sync(*args)
+
+    async def restore_reserved():
+        async with store.reserve_restore(["resources"], ctx):
+            await store.restore_snapshot([], ["resources"], ctx)
+
+    with closing(connect(db_path)) as blocker:
+        blocker.execute("BEGIN IMMEDIATE")
+        monkeypatch.setattr(sqlite3, "connect", worker_connect)
+        monkeypatch.setattr(store, "_restore_snapshot_sync", restore)
+        task = asyncio.create_task(restore_reserved())
+        try:
+            await asyncio.wait_for(started.wait(), timeout=1)
+            if cancel:
+                task.cancel()
+            # A WAL reader and the event loop remain usable while a writer is blocked.
+            assert await asyncio.wait_for(store.snapshot(ctx), timeout=1) == [record]
+            assert not task.done()
+            with pytest.raises(ResourceBusyError):
+                async with store.lock(ctx, uris=(URI,)):
+                    pass
+        finally:
+            blocker.rollback()
+            if cancel:
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(task, timeout=2)
+            else:
+                await asyncio.wait_for(task, timeout=2)
+    assert await store.snapshot(ctx) == []
+    async with store.lock(ctx):
+        pass
 
 
 async def test_recursive_remove_is_scoped_to_account(store):
