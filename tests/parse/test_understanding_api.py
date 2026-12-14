@@ -845,3 +845,66 @@ async def test_create_response_for_url_without_parse_options(monkeypatch):
 
     payload = api._submit_response.await_args.args[0]
     assert payload["input"][0]["content"] == [{"type": "input_video", "video_url": url}]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_file_appends_instruction_input_text(monkeypatch):
+    instruction = "### 任务：视频智能切片\n步骤:\n1. 每个小片段60秒左右"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1", instruction=instruction)
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "file", "file": {"file_id": "file-1"}},
+        {"type": "input_text", "text": instruction},
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("blank_instruction", ["", "   "])
+async def test_create_response_for_file_blank_instruction_keeps_single_content(
+    monkeypatch, blank_instruction
+):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1", instruction=blank_instruction)
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "file", "file": {"file_id": "file-1"}}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_create_response_for_file_default_instruction_keeps_single_content(monkeypatch):
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+
+    await api._create_response_for_file(file_id="file-1")
+
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "file", "file": {"file_id": "file-1"}}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_submit_file_forwards_instruction_as_input_text(monkeypatch, tmp_path):
+    instruction = "### 任务：视频智能切片"
+    api = _api_with_transport(monkeypatch, lambda _: httpx.Response(200, json={"id": "r"}))
+    api.upload_file = AsyncMock(return_value="file-1")
+    api._submit_response = AsyncMock(return_value={"id": "response-1"})
+    source = tmp_path / "clip.mp4"
+    source.write_bytes(b"fake-video")
+
+    response_id = await api.submit_file(source, instruction=instruction)
+
+    assert response_id == "response-1"
+    payload = api._submit_response.await_args.args[0]
+    assert payload["input"][0]["content"] == [
+        {"type": "file", "file": {"file_id": "file-1"}},
+        {"type": "input_text", "text": instruction},
+    ]

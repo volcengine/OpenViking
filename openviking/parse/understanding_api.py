@@ -190,7 +190,9 @@ class UnderstandingAPI(BaseParser):
                 response_id = prepared_response_id
             elif prepared_file_id:
                 task_meta["file_id"] = prepared_file_id
-                response_obj = await self._create_response_for_file(file_id=prepared_file_id)
+                response_obj = await self._create_response_for_file(
+                    file_id=prepared_file_id, instruction=instruction
+                )
             elif url is None and local_path is not None:
                 file_obj = await self._create_file(
                     local_path=local_path,
@@ -204,7 +206,9 @@ class UnderstandingAPI(BaseParser):
                     )
                 file_id = str(file_id_value)
                 task_meta["file_id"] = file_id
-                response_obj = await self._create_response_for_file(file_id=file_id)
+                response_obj = await self._create_response_for_file(
+                    file_id=file_id, instruction=instruction
+                )
             else:
                 if url is None:
                     raise RuntimeError("missing url for url mode")
@@ -330,12 +334,15 @@ class UnderstandingAPI(BaseParser):
         *,
         source_name: Optional[str] = None,
         resolved_extension: str = "",
+        instruction: str = "",
     ) -> str:
         """Upload a local file and submit it without retaining the local artifact."""
         file_id = await self.upload_file(
             source, source_name=source_name, resolved_extension=resolved_extension
         )
-        response_obj = await self._create_response_for_file(file_id=str(file_id))
+        response_obj = await self._create_response_for_file(
+            file_id=str(file_id), instruction=instruction
+        )
         response_id = response_obj.get("id")
         if not response_id:
             raise RuntimeError(
@@ -560,10 +567,22 @@ class UnderstandingAPI(BaseParser):
                 )
         return self._read_api_response(rsp, context="files api error")
 
-    async def _create_response_for_file(self, *, file_id: str) -> Dict[str, Any]:
+    @staticmethod
+    def _build_user_content(
+        content: Dict[str, Any], instruction: str = ""
+    ) -> List[Dict[str, Any]]:
+        """Append the per-resource instruction as an input_text content part."""
+        messages: List[Dict[str, Any]] = [content]
+        if isinstance(instruction, str) and instruction.strip():
+            messages.append({"type": "input_text", "text": instruction})
+        return messages
+
+    async def _create_response_for_file(
+        self, *, file_id: str, instruction: str = ""
+    ) -> Dict[str, Any]:
         content: Dict[str, Any] = {"type": "file", "file": {"file_id": file_id}}
         payload = {
-            "input": [{"role": "user", "content": [content]}],
+            "input": [{"role": "user", "content": self._build_user_content(content, instruction)}],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
@@ -590,12 +609,10 @@ class UnderstandingAPI(BaseParser):
         if lark_file:
             content["lark_file"] = dict(lark_file)
 
-        messages: List[Dict[str, Any]] = [content]
-        if isinstance(instruction, str) and instruction.strip():
-            messages.append({"type": "input_text", "text": instruction})
-
         payload: Dict[str, Any] = {
-            "input": [{"role": "user", "content": messages}],
+            "input": [
+                {"role": "user", "content": self._build_user_content(content, instruction)}
+            ],
             "tools": [{"type": "understanding"}],
             "output_format": "zip",
             "store": True,
