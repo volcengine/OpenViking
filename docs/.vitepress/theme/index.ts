@@ -19,6 +19,7 @@ import type { EnhanceAppContext } from 'vitepress'
 import CopyMarkdownButton from './CopyMarkdownButton.vue'
 import OpenVikingSearch from './OpenVikingSearch.vue'
 import ApiExampleTabsEnhancer from './ApiExampleTabsEnhancer.vue'
+import DocImageLightbox from './DocImageLightbox.vue'
 import { initVikingBotWidget, syncVikingBotLocale } from './vikingbot-widget'
 import { trackEvent, trackPageView } from './track'
 import { startDocsAttribution } from './attribution'
@@ -264,7 +265,7 @@ export default {
         h(CopyMarkdownButton)
       ])],
       'sidebar-nav-after': () => h(SidebarFooter),
-      'doc-after': () => h(ApiExampleTabsEnhancer),
+      'doc-after': () => [h(ApiExampleTabsEnhancer), h(DocImageLightbox)],
       'nav-bar-content-after': () => [h(OpenVikingSearch), h(LocaleSwitch), h(ThemeToggle)],
       'nav-screen-content-after': () => h(NavScreenFooter)
     })
