@@ -49,6 +49,7 @@ from openviking_cli.exceptions import (
     NotFoundError,
     ResourceExhaustedError,
 )
+from openviking_cli.retrieve.types import FindResult
 from openviking_cli.utils import get_logger
 
 router = APIRouter(prefix="/api/v1/skills", tags=["skills"])
@@ -252,23 +253,15 @@ async def _skill_summary_from_hit(
     return summary
 
 
-async def _skill_summaries(result, service, ctx):
-    if hasattr(result, "skills") and hasattr(result, "_context_to_dict"):
-        return [
-            await _skill_summary_from_hit(
-                result._context_to_dict(hit), service, ctx, hit._skill_root_uri
-            )
-            for hit in result.skills
-        ]
-    result_dict = result.to_dict() if hasattr(result, "to_dict") else dict(result or {})
+async def _skill_summaries(
+    result: FindResult, service: Any, ctx: RequestContext
+) -> list[Dict[str, Any]]:
     return [
-        await _skill_summary_from_hit(hit, service, ctx) for hit in result_dict.get("skills", [])
+        await _skill_summary_from_hit(
+            result._context_to_dict(hit), service, ctx, hit._skill_root_uri
+        )
+        for hit in result.skills
     ]
-
-
-def _skill_root_from_hit_uri(hit_uri: str) -> str:
-    """Resolve the package root even when a hit is several directories deep."""
-    return skill_root_uri(hit_uri) or hit_uri.rstrip("/")
 
 
 async def _require_skill(

@@ -3,24 +3,60 @@
 """Skill vector metadata compatibility and package identity."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.core.context import Context
+from openviking.core.context import Context, ContextLevel
+from openviking.core.skill_vector_metadata import (
+    decode,
+    encode,
+    resolve_skill_root,
+    root_from_record,
+    validated_skill_root,
+)
+from openviking.privacy.sanitizer import PrivacySanitizer
+from openviking.privacy.skill_restore import get_skill_name_from_uri
+from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
-from openviking.retrieve.skill_results import SkillResultResolver, skill_root_uri
+from openviking.retrieve.skill_results import (
+    SkillResultResolver,
+    merge_skill_results,
+    skill_root_uri,
+)
 from openviking.server.identity import RequestContext, Role
-from openviking_cli.retrieve.types import ContextType, FindResult
+from openviking.server.routers.skills import (
+    _entry_looks_like_skill,
+    _list_skills_from_root,
+    _require_skill,
+    _skill_root_uri,
+)
+from openviking.service.compile_service import CompileInputs, CompileService
+from openviking.service.fs_service import FSService
+from openviking.service.reindex_executor import ReindexExecutor
+from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
+from openviking.storage.vector_migration import rewrite_vector_record
+from openviking.utils.embedding_utils import vectorize_directory_meta
+from openviking.utils.skill_processor import SkillProcessor
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
+from openviking_cli.retrieve.types import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
 
 ROOT = "viking://user/alice/skills/team/backend/review"
 CTX = RequestContext(UserIdentifier("acc", "alice"), Role.USER)
 
 
-def test_codec_preserves_legacy_and_rejects_unrelated_roots():
-    from openviking.core.skill_vector_metadata import decode, encode, validated_skill_root
+def _raw_read_service(uri: str, content: str, privacy, viking_fs) -> FSService:
+    service = object.__new__(FSService)
+    service._privacy_config_service = privacy
+    service._resolve_uri = AsyncMock(return_value=uri)
+    service._read_content = AsyncMock(return_value=(uri, content, None))
+    service._ensure_initialized = lambda: viking_fs
+    return service
 
+
+def test_codec_preserves_legacy_and_rejects_unrelated_roots():
     encoded = encode("审查代码", ROOT)
     assert json.loads(encoded) == {"description": "审查代码", "skill_root_uri": ROOT}
     assert decode(encoded) == ("审查代码", ROOT)
@@ -70,9 +106,6 @@ async def test_nested_hits_keep_root_internally_without_public_field():
 
 @pytest.mark.asyncio
 async def test_different_groups_with_same_name_do_not_merge():
-    from openviking.retrieve.skill_results import merge_skill_results
-    from openviking_cli.retrieve.types import MatchedContext
-
     other = ROOT.replace("backend", "frontend")
     hits = [
         MatchedContext(
@@ -84,9 +117,6 @@ async def test_different_groups_with_same_name_do_not_merge():
 
 
 def test_nested_target_keeps_group_path():
-    from openviking.server.routers.skills import _skill_root_uri
-    from openviking.utils.skill_processor import SkillProcessor
-
     parent = ROOT.rsplit("/", 1)[0]
     assert SkillProcessor._resolve_skill_root_uri(CTX, parent) == parent
     assert _skill_root_uri(CTX, "review", parent) == ROOT
@@ -98,9 +128,6 @@ def test_nested_target_keeps_group_path():
 
 @pytest.mark.asyncio
 async def test_nested_directory_vectorization_preserves_root_after_scalar_overrides(monkeypatch):
-    from openviking.core.skill_vector_metadata import decode
-    from openviking.utils.embedding_utils import vectorize_directory_meta
-
     monkeypatch.setattr(
         "openviking.utils.embedding_utils._resolve_context_timestamps",
         AsyncMock(return_value=(None, None)),
@@ -124,18 +151,12 @@ async def test_nested_directory_vectorization_preserves_root_after_scalar_overri
 
 
 def test_reindex_accepts_nested_skill_target():
-    from openviking.service.reindex_executor import ReindexExecutor
-
     executor = ReindexExecutor()
     assert executor._infer_target_type(ROOT) == "skill"
 
 
 @pytest.mark.asyncio
 async def test_namespace_reindex_recurses_groups_but_stops_at_packages(monkeypatch):
-    from types import SimpleNamespace
-
-    from openviking.service.reindex_executor import ReindexExecutor
-
     executor = ReindexExecutor()
     namespace = "viking://user/alice/skills"
     group = namespace + "/team"
@@ -143,8 +164,6 @@ async def test_namespace_reindex_recurses_groups_but_stops_at_packages(monkeypat
     fs = AsyncMock()
 
     async def stat(uri, **kwargs):
-        from openviking_cli.exceptions import NotFoundError
-
         if uri == package + "/SKILL.md":
             return {"isDir": False}
         raise NotFoundError(uri)
@@ -171,9 +190,6 @@ async def test_namespace_reindex_recurses_groups_but_stops_at_packages(monkeypat
 
 @pytest.mark.asyncio
 async def test_indexing_discovery_ignores_auxiliary_skill_definition():
-    from openviking.core.skill_vector_metadata import resolve_skill_root
-    from openviking_cli.exceptions import NotFoundError
-
     attachment = ROOT + "/references/helper"
     fs = AsyncMock()
 
@@ -187,16 +203,11 @@ async def test_indexing_discovery_ignores_auxiliary_skill_definition():
 
 
 def test_nested_skill_definition_restores_privacy_by_name():
-    from openviking.privacy.sanitizer import PrivacySanitizer
-    from openviking.privacy.skill_restore import get_skill_name_from_uri
-
     assert get_skill_name_from_uri(ROOT + "/SKILL.md") == "review"
     assert PrivacySanitizer.scope_from_uri(ROOT + "/SKILL.md", CTX) == ("skill", "review")
 
 
 def test_nested_skill_is_accepted_by_compile_uri_normalization():
-    from openviking.service.compile_service import CompileInputs, CompileService
-
     service = object.__new__(CompileService)
     inputs = CompileInputs(
         from_=["viking://resources/source"], to="viking://resources/out", skill=ROOT
@@ -205,9 +216,6 @@ def test_nested_skill_is_accepted_by_compile_uri_normalization():
 
 
 def test_vector_transfer_remaps_skill_owner():
-    from openviking.core.skill_vector_metadata import decode, encode
-    from openviking.storage.vector_migration import rewrite_vector_record
-
     target = ROOT.replace("alice", "bob").replace("backend", "frontend")
     record = {
         "uri": ROOT + "/scripts/a.py",
@@ -228,11 +236,6 @@ def test_vector_transfer_remaps_skill_owner():
 
 @pytest.mark.asyncio
 async def test_skill_crud_never_accepts_grouping_directory():
-    from types import SimpleNamespace
-
-    from openviking.server.routers.skills import _require_skill
-    from openviking_cli.exceptions import NotFoundError
-
     fs = AsyncMock()
 
     async def stat(uri, **kwargs):
@@ -247,9 +250,6 @@ async def test_skill_crud_never_accepts_grouping_directory():
 
 @pytest.mark.asyncio
 async def test_ovpack_snapshot_rewrites_owner_at_import():
-    from openviking.core.skill_vector_metadata import decode, encode
-    from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
-
     destination = ROOT.replace("backend", "frontend")
     store = AsyncMock()
     record = {"level": 2, "scalars": {"description": encode("", ROOT)}}
@@ -267,13 +267,6 @@ async def test_ovpack_snapshot_rewrites_owner_at_import():
 
 @pytest.mark.asyncio
 async def test_directory_marker_rebuild_preserves_package_description(monkeypatch):
-    from types import SimpleNamespace
-
-    from openviking.core.context import ContextLevel
-    from openviking.core.skill_vector_metadata import decode
-    from openviking.service.reindex_executor import ReindexExecutor
-    from openviking_cli.exceptions import NotFoundError
-
     fs = AsyncMock()
 
     async def stat(uri, **kwargs):
@@ -302,8 +295,6 @@ async def test_directory_marker_rebuild_preserves_package_description(monkeypatc
 
 @pytest.mark.parametrize("legacy", ["[" * 1000, "[" * 1024], ids=["depth-1000", "depth-1024"])
 def test_deep_legacy_description_remains_plain_text(legacy):
-    from openviking.core.skill_vector_metadata import decode, root_from_record
-
     assert decode(legacy) == (legacy, None)
     assert (
         root_from_record({"uri": ROOT + "/a.md", "context_type": "skill", "description": legacy})
@@ -315,9 +306,6 @@ def test_deep_legacy_description_remains_plain_text(legacy):
     "parent", ["viking://agent/skills/.team/backend", "viking://~/skills/team/.backend"]
 )
 def test_hidden_group_is_rejected_before_install(parent):
-    from openviking.utils.skill_processor import SkillProcessor
-    from openviking_cli.exceptions import InvalidArgumentError
-
     with pytest.raises(InvalidArgumentError, match="hidden"):
         SkillProcessor._resolve_skill_root_uri(CTX, parent)
 
@@ -325,12 +313,6 @@ def test_hidden_group_is_rejected_before_install(parent):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("native_error", [False, True], ids=["acl", "filesystem"])
 async def test_skill_list_skips_unreadable_definition_and_keeps_readable_package(native_error):
-    from types import SimpleNamespace
-
-    from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
-    from openviking.server.routers.skills import _list_skills_from_root
-    from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
-
     permission_error = AGFSPermissionDeniedError if native_error else PermissionDeniedError
     root = "viking://agent/skills"
 
@@ -362,10 +344,6 @@ async def test_skill_list_skips_unreadable_definition_and_keeps_readable_package
 
 @pytest.mark.asyncio
 async def test_skill_list_does_not_hide_storage_failure():
-    from types import SimpleNamespace
-
-    from openviking.server.routers.skills import _entry_looks_like_skill
-
     fs = SimpleNamespace(stat=AsyncMock(side_effect=RuntimeError("storage unavailable")))
     with pytest.raises(RuntimeError, match="storage unavailable"):
         await _entry_looks_like_skill(SimpleNamespace(fs=fs), CTX, {"uri": ROOT})
@@ -379,12 +357,6 @@ async def test_skill_list_does_not_hide_storage_failure():
 async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
     definition, indexed
 ):
-    from types import SimpleNamespace
-
-    from openviking.core.skill_vector_metadata import encode
-    from openviking.service.fs_service import FSService
-    from openviking_cli.exceptions import NotFoundError
-
     uri = ROOT + ("/SKILL.md" if definition else "/references/notes/SKILL.md")
     content = "# Review\nUse {{ov_privacy:skill:review:token}}."
 
@@ -426,11 +398,7 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
         _get_vector_store=lambda: vector_store,
         stat=AsyncMock(side_effect=stat),
     )
-    service = object.__new__(FSService)
-    service._privacy_config_service = privacy
-    service._resolve_uri = AsyncMock(return_value=uri)
-    service._read_content = AsyncMock(return_value=(uri, content, None))
-    service._ensure_initialized = lambda: vfs
+    service = _raw_read_service(uri, content, privacy, vfs)
     result = await service.read(uri, CTX)
     assert "REVIEW-SECRET" in result
     assert "NOTES-SECRET" not in result
@@ -442,12 +410,6 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
 
 @pytest.mark.asyncio
 async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_definition():
-    from types import SimpleNamespace
-
-    from openviking.core.skill_vector_metadata import encode
-    from openviking.service.fs_service import FSService
-    from openviking_cli.exceptions import NotFoundError
-
     attachment_root = ROOT + "/references/notes"
     uri = attachment_root + "/SKILL.md"
 
@@ -474,11 +436,7 @@ async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_defin
         get_settings=AsyncMock(return_value=SimpleNamespace(restore=True)),
         get_current=AsyncMock(return_value=SimpleNamespace(values={"api_key": "NOTES-SECRET"})),
     )
-    service = object.__new__(FSService)
-    service._ensure_initialized = lambda: vfs
-    service._privacy_config_service = privacy
-    service._resolve_uri = AsyncMock(return_value=uri)
-    service._read_content = AsyncMock(return_value=(uri, "# Ordinary attachment", None))
+    service = _raw_read_service(uri, "# Ordinary attachment", privacy, vfs)
     assert await service.read(uri, CTX) == "# Ordinary attachment"
     privacy.get_current.assert_not_awaited()
 
@@ -486,10 +444,6 @@ async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_defin
 @pytest.mark.asyncio
 @pytest.mark.parametrize("restore", [False, True], ids=["restoration-disabled", "flat-definition"])
 async def test_disabled_or_flat_privacy_read_does_not_query_ownership(restore):
-    from types import SimpleNamespace
-
-    from openviking.service.fs_service import FSService
-
     uri = (
         "viking://user/alice/skills/review/SKILL.md"
         if restore
@@ -500,11 +454,9 @@ async def test_disabled_or_flat_privacy_read_does_not_query_ownership(restore):
         get_settings=AsyncMock(return_value=SimpleNamespace(restore=restore)),
         get_current=AsyncMock(return_value=SimpleNamespace(values={"token": "REVIEW-TOKEN"})),
     )
-    service = object.__new__(FSService)
-    service._ensure_initialized = lambda: SimpleNamespace(authorize_read=lambda ctx, uris: ctx)
-    service._privacy_config_service = privacy
-    service._resolve_uri = AsyncMock(return_value=uri)
-    service._read_content = AsyncMock(return_value=(uri, content, None))
+    service = _raw_read_service(
+        uri, content, privacy, SimpleNamespace(authorize_read=lambda ctx, uris: ctx)
+    )
     result = await service.read(uri, CTX)
     assert result == ("Use REVIEW-TOKEN." if restore else content)
     if not restore:

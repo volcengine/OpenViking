@@ -1239,7 +1239,7 @@ class ReindexExecutor:
                     ctx=owner_ctx,
                     source_contents=dict(snapshot.source_contents),
                     source_metadata=snapshot.source_metadata,
-                    **({"skill_root_uri": skill_root_uri} if skill_root_uri else {}),
+                    skill_root_uri=skill_root_uri,
                 )
         if plan.semantic_plan is not None:
             await self._enqueue_reindex_semantic_plan(
