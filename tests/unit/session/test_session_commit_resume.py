@@ -356,7 +356,14 @@ async def test_resume_queued_commit_preserves_live_state_when_statistics_are_una
 
 
 @pytest.mark.asyncio
-async def test_done_marker_failure_keeps_delivery_retryable_through_queue_middleware(monkeypatch):
+@pytest.mark.parametrize(
+    "marker_written_before_redelivery",
+    [False, True],
+    ids=["retry-writes-done", "retry-preserves-result-with-done"],
+)
+async def test_done_marker_failure_keeps_delivery_retryable_through_queue_middleware(
+    monkeypatch, marker_written_before_redelivery
+):
     archive_uri, files, session, tracker, message, processor = _queued_commit_finalization_env()
     monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
     _patch_finalization_runtime(monkeypatch)
@@ -433,6 +440,20 @@ async def test_done_marker_failure_keeps_delivery_retryable_through_queue_middle
     assert outcomes == [ProcessOutcome.RETRY]
     assert phase2_calls == 1
     result_before = json.loads(json.dumps(task.result))
+
+    if marker_written_before_redelivery:
+        # Recreate a durable marker with Work still awaiting settlement.
+        archive_messages = await session._archives.read_messages(archive_uri)
+        await session._finalize_completed_archive(
+            archive_uri=archive_uri,
+            messages=archive_messages,
+            memory_policy=message.memory_policy,
+        )
+        assert f"{archive_uri}/.done" in files
+        assert (
+            await tracker.get_work_state(message.task_id, work_id, **owner)
+            is WorkState.PENDING
+        )
 
     second = await process_delivery()
     assert second.outcome is ProcessOutcome.SUCCESS

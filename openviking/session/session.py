@@ -2419,13 +2419,23 @@ class Session:
             )
             return True
 
+        result = task.result if isinstance(task.result, dict) else None
+        phase2_result_saved = (
+            task.status in (TaskStatus.RUNNING, TaskStatus.COMPLETED)
+            and not task.error
+            and result is not None
+            and result.get("archive_uri") == msg.archive_uri
+            and result.get("session_id", self.session_id) == self.session_id
+        )
+
         try:
             await self._viking_fs.read_file(f"{msg.archive_uri}/.done", ctx=self.ctx)
         except Exception as exc:
             if not _is_storage_not_found(exc):
                 raise
         else:
-            if task.status.value == "completed":
+            # The marker can survive an interruption before queue Work settles.
+            if task.status is TaskStatus.COMPLETED or phase2_result_saved:
                 return True
             await tracker.complete(
                 msg.task_id,
@@ -2451,14 +2461,6 @@ class Session:
             )
             return True
 
-        result = task.result if isinstance(task.result, dict) else None
-        phase2_result_saved = (
-            task.status in (TaskStatus.RUNNING, TaskStatus.COMPLETED)
-            and not task.error
-            and result is not None
-            and result.get("archive_uri") == msg.archive_uri
-            and result.get("session_id", self.session_id) == self.session_id
-        )
         if phase2_result_saved:
             # The result is already durable. The task may still be running
             # while QueueFS Work is open, so finish the missing marker from
