@@ -190,7 +190,7 @@ class Context:
         if self.context_type == "skill":
             data["name"] = self.meta.get("name", "")
             if self.skill_root_uri:
-                from openviking.core.skill_vector_metadata import encode
+                from openviking.utils.skill_ownership import encode
 
                 data["description"] = encode(self.meta.get("description", ""), self.skill_root_uri)
 

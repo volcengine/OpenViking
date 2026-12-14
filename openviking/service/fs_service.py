@@ -1330,7 +1330,7 @@ class FSService:
                         # A flat definition is unambiguous and needs no index lookup.
                         skill_root = parent
                     else:
-                        from openviking.core.skill_vector_metadata import (
+                        from openviking.utils.skill_ownership import (
                             resolve_skill_root,
                             root_from_record,
                         )

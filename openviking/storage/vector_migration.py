@@ -51,7 +51,7 @@ def rewrite_transfer_uri(uri: str, source_uri: str, target_uri: str) -> str:
 
 
 def rewrite_skill_description(raw, source_uri: str, target_uri: str, record_uri: str) -> str:
-    from openviking.core.skill_vector_metadata import decode, encode, validated_skill_root
+    from openviking.utils.skill_ownership import decode, encode, validated_skill_root
 
     description, root = decode(raw)
     if not root:

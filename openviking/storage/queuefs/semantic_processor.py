@@ -471,7 +471,7 @@ class SemanticProcessor(DequeueHandlerBase):
         ):
             return
         if msg.context_type == "skill":
-            from openviking.core.skill_vector_metadata import resolve_skill_root
+            from openviking.utils.skill_ownership import resolve_skill_root
 
             root = await resolve_skill_root(
                 get_viking_fs(), self._ctx_from_semantic_msg(msg), parent_uri
@@ -1573,7 +1573,7 @@ class SemanticProcessor(DequeueHandlerBase):
 
         active_ctx = ctx or self._default_ctx
         if context_type == "skill" and not skill_root_uri:
-            from openviking.core.skill_vector_metadata import resolve_skill_root
+            from openviking.utils.skill_ownership import resolve_skill_root
 
             skill_root_uri = await resolve_skill_root(get_viking_fs(), active_ctx, uri)
         skill_meta = None

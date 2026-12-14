@@ -665,7 +665,7 @@ class ReindexExecutor:
             child = children_by_uri.get(root)
             if child is not None and not child.get("isDir", child.get("is_dir")):
                 raise InvalidArgumentError(f"skill package must be a directory: {root}")
-            from openviking.core.skill_vector_metadata import is_skill_package
+            from openviking.utils.skill_ownership import is_skill_package
 
             package = child is None or await is_skill_package(
                 get_service().viking_fs, run.ctx, root
@@ -1005,7 +1005,7 @@ class ReindexExecutor:
                     resource_kwargs["recursive"] = False
                 await self._reindex_resource(**resource_kwargs)
             elif object_type == "skill":
-                from openviking.core.skill_vector_metadata import resolve_skill_root
+                from openviking.utils.skill_ownership import resolve_skill_root
 
                 if not root_is_dir:
                     raise InvalidArgumentError(f"skill reindex target must be a directory: {uri}")
@@ -1487,7 +1487,7 @@ class ReindexExecutor:
             meta = None
             if context_type_for_uri(dir_uri) == "skill":
                 from openviking.core.skill_loader import SkillLoader
-                from openviking.core.skill_vector_metadata import resolve_skill_root
+                from openviking.utils.skill_ownership import resolve_skill_root
 
                 skill_root_uri = await resolve_skill_root(viking_fs, owner_ctx, dir_uri)
                 if skill_root_uri == dir_uri.rstrip("/"):

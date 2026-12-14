@@ -9,13 +9,6 @@ from unittest.mock import AsyncMock
 import pytest
 
 from openviking.core.context import Context, ContextLevel
-from openviking.core.skill_vector_metadata import (
-    decode,
-    encode,
-    resolve_skill_root,
-    root_from_record,
-    validated_skill_root,
-)
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.skill_restore import get_skill_name_from_uri
 from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
@@ -38,6 +31,13 @@ from openviking.service.reindex_executor import ReindexExecutor
 from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
 from openviking.storage.vector_migration import rewrite_vector_record
 from openviking.utils.embedding_utils import vectorize_directory_meta
+from openviking.utils.skill_ownership import (
+    decode,
+    encode,
+    resolve_skill_root,
+    root_from_record,
+    validated_skill_root,
+)
 from openviking.utils.skill_processor import SkillProcessor
 from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, PermissionDeniedError
 from openviking_cli.retrieve.types import ContextType, FindResult, MatchedContext

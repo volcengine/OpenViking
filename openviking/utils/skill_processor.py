@@ -241,7 +241,7 @@ class SkillProcessor:
         try:
             effective_root_uri = self._resolve_skill_root_uri(ctx, target_uri)
             from openviking.core.namespace import classify_uri
-            from openviking.core.skill_vector_metadata import is_skill_package
+            from openviking.utils.skill_ownership import is_skill_package
 
             shape = classify_uri(effective_root_uri)
             namespace = "viking://" + "/".join(shape.parts[: shape.content_index + 1])
@@ -584,8 +584,8 @@ class SkillProcessor:
     @staticmethod
     async def validate_target(viking_fs, ctx: RequestContext, target_uri: str) -> None:
         from openviking.core.namespace import classify_uri
-        from openviking.core.skill_vector_metadata import is_skill_package
         from openviking.server.error_mapping import is_not_found_error
+        from openviking.utils.skill_ownership import is_skill_package
 
         shape = classify_uri(target_uri)
         for depth in range(len(shape.parts), shape.content_index + 1, -1):

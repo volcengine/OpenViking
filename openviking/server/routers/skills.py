@@ -131,7 +131,7 @@ async def _list_skills_from_root(
     exists under the entry; only then is the directory accepted.  This keeps
     nested directories like ``<skill>/scripts`` out of the listing.
     """
-    from openviking.core.skill_vector_metadata import resolve_skill_root
+    from openviking.utils.skill_ownership import resolve_skill_root
 
     if await resolve_skill_root(service.fs, ctx, root_uri):
         return []
@@ -167,8 +167,8 @@ async def _entry_looks_like_skill(service, ctx: RequestContext, entry: Dict[str,
     if not entry_uri:
         return False
 
-    from openviking.core.skill_vector_metadata import is_skill_package
     from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
+    from openviking.utils.skill_ownership import is_skill_package
     from openviking_cli.exceptions import PermissionDeniedError
 
     try:
@@ -267,7 +267,7 @@ async def _skill_summaries(
 async def _require_skill(
     service, ctx: RequestContext, skill_name: str, target_uri: Optional[str] = None
 ) -> str:
-    from openviking.core.skill_vector_metadata import is_skill_package, resolve_skill_root
+    from openviking.utils.skill_ownership import is_skill_package, resolve_skill_root
 
     roots = (
         [_skill_root_uri(ctx, skill_name, target_uri)]

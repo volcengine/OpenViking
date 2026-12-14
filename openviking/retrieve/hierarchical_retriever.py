@@ -323,7 +323,7 @@ class HierarchicalRetriever:
         ctx: RequestContext,
     ) -> List[MatchedContext]:
         """Convert candidates to contexts ordered by vector or rerank score."""
-        from openviking.core.skill_vector_metadata import root_from_record
+        from openviking.utils.skill_ownership import root_from_record
 
         results = []
         failed_abstracts = 0

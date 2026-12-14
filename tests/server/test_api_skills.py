@@ -1084,8 +1084,8 @@ async def test_nested_skill_directory_crud_and_package_boundary(client, service)
     )
     assert added.status_code == 200, added.text
     assert added.json()["result"]["root_uri"] == root
-    from openviking.core.skill_vector_metadata import decode
     from openviking.storage.expr import Eq
+    from openviking.utils.skill_ownership import decode
 
     records = await service.vikingdb_manager.filter(
         filter=Eq("uri", root),

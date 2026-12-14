@@ -18,7 +18,7 @@ ABSTRACT_NOT_READY = "[Directory abstract is not ready]"
 
 def skill_root_uri(uri: str, root_hint: str | None = None) -> str:
     """Return the enclosing Skill root, including its full owning namespace."""
-    from openviking.core.skill_vector_metadata import validated_skill_root
+    from openviking.utils.skill_ownership import validated_skill_root
 
     if root := validated_skill_root(uri, root_hint):
         return root

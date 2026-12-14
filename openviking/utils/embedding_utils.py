@@ -88,7 +88,7 @@ def _apply_scalar_overrides(embedding_msg, overrides: Optional[Dict[str, Any]]) 
 
 def _apply_skill_ownership(embedding_msg, root: str | None) -> None:
     if embedding_msg is not None and root:
-        from openviking.core.skill_vector_metadata import decode, encode
+        from openviking.utils.skill_ownership import decode, encode
 
         description, _ = decode(embedding_msg.context_data.get("description"))
         embedding_msg.context_data["description"] = encode(description, root)
@@ -533,7 +533,7 @@ async def vectorize_directory_meta(
             return enqueued_levels
 
         if context_type == "skill":
-            from openviking.core.skill_vector_metadata import (
+            from openviking.utils.skill_ownership import (
                 resolve_skill_root,
                 validated_skill_root,
             )
@@ -674,7 +674,7 @@ async def vectorize_file(
         resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
 
         if context_type == "skill":
-            from openviking.core.skill_vector_metadata import resolve_skill_root
+            from openviking.utils.skill_ownership import resolve_skill_root
 
             skill_root_uri = await resolve_skill_root(resolved_fs, ctx, parent_uri, skill_root_uri)
         file_name = summary_dict.get("name") or os.path.basename(file_path)

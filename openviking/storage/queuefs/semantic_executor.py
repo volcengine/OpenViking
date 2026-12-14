@@ -417,7 +417,7 @@ class SemanticTreeExecutor:
         """Run just this file in the caller, with no directory traversal or scheduler."""
         self._root_uri = parent
         if self._context_type == "skill":
-            from openviking.core.skill_vector_metadata import resolve_skill_root
+            from openviking.utils.skill_ownership import resolve_skill_root
 
             self._skill_root_uri = await resolve_skill_root(get_viking_fs(), self._ctx, parent)
         with (
@@ -430,7 +430,7 @@ class SemanticTreeExecutor:
         """Run DAG execution starting from root_uri."""
         self._root_uri = root_uri
         if self._context_type == "skill":
-            from openviking.core.skill_vector_metadata import resolve_skill_root
+            from openviking.utils.skill_ownership import resolve_skill_root
 
             self._skill_root_uri = await resolve_skill_root(get_viking_fs(), self._ctx, root_uri)
         if self._is_parent_aggregation():

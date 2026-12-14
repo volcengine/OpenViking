@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Skill ownership carried in the vector store's existing string field."""
+"""Encode Skill package ownership and resolve package roots."""
 
 import json
 
