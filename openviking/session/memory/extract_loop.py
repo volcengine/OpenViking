@@ -498,7 +498,7 @@ class ExtractLoop:
                 gate_errors = await self._validate_content_gates(final_operations)
                 patch_errors = await self._validate_patch_operations(final_operations)
                 if gate_errors:
-                    logger.info("Memory content gate rejected: %s", gate_errors)
+                    logger.warning("Memory content gate rejected: %s", gate_errors)
                 if gate_errors or patch_errors:
                     repaired = await self._try_edit_repair(
                         edit_repair, final_operations, [*gate_errors, *patch_errors]

@@ -302,7 +302,7 @@ class ExperienceUpdateGate:
                 continue  # ponytail: a new Experience has no old advice to compare against
             reports.append(await self.evaluate(item.target_uri, before, item.after_content))
             r = reports[-1]
-            logger.info(
+            logger.warning(
                 "Experience update gate %s: %s score=%s conflicts=%d reason=%s",
                 r.get("verdict"), item.target_uri, r.get("score"),
                 len(r.get("conflicts") or []), r.get("reason", ""),
