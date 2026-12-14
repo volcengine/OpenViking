@@ -60,6 +60,21 @@ test('grep and glob pass their flags and defaults to the native data plane', asy
       include_tags: true,
       extra_fields: ['size', 'tags'],
     });
+    for (const word of ['true', 'false']) {
+      await host.execute(`ov grep -i ${word}`);
+      assert.equal(calls.at(-1).body.pattern, word);
+      assert.equal(calls.at(-1).body.case_insensitive, true);
+    }
+    await host.execute('ov grep -L2 -uviking://resources/a=b needle');
+    assert.deepEqual(calls.at(-1).body, {
+      pattern: 'needle',
+      uri: 'viking://resources/a=b',
+      case_insensitive: false,
+      node_limit: 256,
+      level_limit: 2,
+    });
+    await host.execute('ov grep -u=viking://resources/a=b needle');
+    assert.equal(calls.at(-1).body.uri, 'viking://resources/a=b');
     const count = calls.length;
     await host.execute('ov grep readme --after-context -1');
     assert.equal(host.records.at(-1).dataset.status, 'error');

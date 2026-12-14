@@ -45,6 +45,15 @@ function isOption(token: CommandToken) {
   return !token.literal && /^(?:--|-[A-Za-z])/.test(token.value);
 }
 
+function findFlag(flags: readonly Argument[], name: string) {
+  return flags.find(
+    (item) =>
+      name === `--${item.name}` ||
+      name === item.alias ||
+      item.aliases?.includes(name),
+  );
+}
+
 function flagValue(
   argument: Argument,
   inline: string | undefined,
@@ -52,10 +61,10 @@ function flagValue(
   token: string,
 ): [value: string, consumed: number] {
   if (inline !== undefined) return [inline, 0];
-  if (argument.kind === 'boolean' || argument.kind === 'boolean-or-json') {
+  if (argument.kind === 'boolean') return ['true', 0];
+  if (argument.kind === 'boolean-or-json') {
     if (next && /^(?:true|false)$/i.test(next.value)) return [next.value, 1];
-    if (argument.kind === 'boolean-or-json' && next?.value.startsWith('{'))
-      return [next.value, 1];
+    if (next?.value.startsWith('{')) return [next.value, 1];
     return ['true', 0];
   }
   if (!next || isOption(next))
@@ -86,16 +95,36 @@ export function parseArguments(
       continue;
     }
     const flag = options && isOption(current);
+    const shortCluster =
+      flag && !token.startsWith('--') && token.length > 2 && token[2] !== '=';
+    if (shortCluster) {
+      for (let i = 1; i < token.length; i++) {
+        const short = `-${token[i]}`;
+        const item = findFlag(flags, short);
+        if (!item) throw new ConsoleCommandError('unexpectedArgument', token);
+        const key = item.valueKey ?? item.name;
+        if (item.kind === 'boolean') {
+          result[key] = parseValue(item, 'true', result[key], short);
+          continue;
+        }
+        const attached = token.slice(i + 1);
+        const [raw, consumed] = attached
+          ? ([attached, 0] as const)
+          : flagValue(item, undefined, tokens[cursor + 1], short);
+        if (onArgument) {
+          const valTok = tokens[cursor + consumed];
+          const valStart = attached ? current.start + i + 1 : valTok.start;
+          onArgument(item, raw, valStart, valTok.end);
+        }
+        cursor += consumed;
+        result[key] = parseValue(item, raw, result[key], short);
+        break;
+      }
+      continue;
+    }
     const equals = flag ? token.indexOf('=') : -1;
     const name = equals === -1 ? token : token.slice(0, equals);
-    const argument = flag
-      ? flags.find(
-          (item) =>
-            name === `--${item.name}` ||
-            name === item.alias ||
-            item.aliases?.includes(name),
-        )
-      : positional[index];
+    const argument = flag ? findFlag(flags, name) : positional[index];
     if (!argument) throw new ConsoleCommandError('unexpectedArgument', token);
     if (!flag) {
       if (argument.rest) {

@@ -13,6 +13,7 @@ import type { Argument, ArgumentValues } from './command-parser.js';
 
 export interface CommandSpec {
   name: keyof ReturnType<typeof getBuiltInLabels>['commands'];
+  aliases?: readonly string[];
   admin?: boolean;
   positional?: readonly Argument[];
   flags?: readonly Argument[];

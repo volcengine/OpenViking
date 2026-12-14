@@ -24,14 +24,30 @@ import { formatResult } from './results.js';
 import { browserCommandFiles, type CommandExecution } from './command-files.js';
 import type { ConsoleCommandOptions } from './types.js';
 
-const commandSpecsBySpecificity = [...COMMAND_SPECS].sort(
-  (a, b) => b.name.length - a.name.length,
+type MatchedSpec = { spec: (typeof COMMAND_SPECS)[number]; length: number };
+
+const commandPatterns = COMMAND_SPECS.flatMap((spec) =>
+  [spec.name, ...(spec.aliases ?? [])].map((label) => ({
+    spec,
+    parts: label.split(' '),
+  })),
+).sort(
+  (a, b) =>
+    b.parts.length - a.parts.length ||
+    b.parts.join(' ').length - a.parts.join(' ').length,
 );
 
-export function resolveCommandSpec(tokens: ReturnType<typeof tokenize>) {
-  return commandSpecsBySpecificity.find((spec) =>
-    spec.name.split(' ').every((part, index) => tokens[index]?.value === part),
+function matchCommandSpec(
+  tokens: ReturnType<typeof tokenize>,
+): MatchedSpec | undefined {
+  const hit = commandPatterns.find(({ parts }) =>
+    parts.every((part, index) => tokens[index]?.value === part),
   );
+  return hit ? { spec: hit.spec, length: hit.parts.length } : undefined;
+}
+
+export function resolveCommandSpec(tokens: ReturnType<typeof tokenize>) {
+  return matchCommandSpec(tokens)?.spec;
 }
 
 export async function executeCommand(
@@ -47,7 +63,8 @@ export async function executeCommand(
   resultNotice?: ConsoleResultNotice;
 }> {
   const tokens = tokenize(input);
-  const spec = resolveCommandSpec(tokens);
+  const matched = matchCommandSpec(tokens);
+  const spec = matched?.spec;
   if (!spec) {
     const command = commandOptions?.hostCommands
       ?.filter(({ name }) =>
@@ -78,7 +95,7 @@ export async function executeCommand(
   let values;
   try {
     values = parseArguments(
-      tokens.slice(spec.name.split(' ').length),
+      tokens.slice(matched.length),
       spec.positional ?? [],
       spec.flags,
     );

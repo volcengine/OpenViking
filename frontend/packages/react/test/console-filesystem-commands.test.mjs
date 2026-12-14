@@ -122,3 +122,53 @@ test('write and mkdir send parsed ACL JSON and the write content option', async 
     await host.dispose();
   }
 });
+
+test('filesystem parser supports leading boolean flags, short clusters, attached values, and aliases', async () => {
+  const calls = [];
+  const host = await mount(async (url, init) => {
+    const parsed = new URL(url);
+    calls.push({
+      method: init.method,
+      path: parsed.pathname,
+      query: Object.fromEntries(parsed.searchParams),
+      body: init.body ? JSON.parse(init.body) : undefined,
+    });
+    return ok([]);
+  });
+  try {
+    await host.execute('ov rm -r viking://resources/dir');
+    assert.deepEqual(calls.at(-1), {
+      method: 'DELETE',
+      path: '/gateway/api/v1/fs',
+      query: {
+        uri: 'viking://resources/dir',
+        recursive: 'true',
+        wait: 'false',
+      },
+      body: undefined,
+    });
+
+    await host.execute('ov del --wait viking://resources/dir -r');
+    assert.equal(calls.at(-1).query.recursive, 'true');
+    assert.equal(calls.at(-1).query.wait, 'true');
+
+    await host.execute('ov delete -r viking://resources/dir');
+    assert.equal(calls.at(-1).query.recursive, 'true');
+
+    await host.execute('ov list -ra -n10 viking://resources');
+    assert.equal(calls.at(-1).path, '/gateway/api/v1/fs/ls');
+    assert.equal(calls.at(-1).query.recursive, 'true');
+    assert.equal(calls.at(-1).query.show_all_hidden, 'true');
+    assert.equal(calls.at(-1).query.node_limit, '10');
+    assert.equal(calls.at(-1).query.uri, 'viking://resources');
+
+    await host.execute('ov rename viking://resources/a viking://resources/b');
+    assert.equal(calls.at(-1).path, '/gateway/api/v1/fs/mv');
+    assert.deepEqual(calls.at(-1).body, {
+      from_uri: 'viking://resources/a',
+      to_uri: 'viking://resources/b',
+    });
+  } finally {
+    await host.dispose();
+  }
+});

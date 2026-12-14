@@ -85,6 +85,7 @@ function listingQuery(values: ArgumentValues) {
 export const FILESYSTEM_COMMAND_SPECS: readonly CommandSpec[] = [
   {
     name: 'ls',
+    aliases: ['list'],
     positional: [{ ...uri, optional: true, defaultValue: 'viking://' }],
     flags: [...lsOptions, offset],
     preferredFlags: lsOptions,
@@ -133,6 +134,7 @@ export const FILESYSTEM_COMMAND_SPECS: readonly CommandSpec[] = [
   },
   {
     name: 'rm',
+    aliases: ['del', 'delete'],
     positional: [uri],
     flags: [recursive, wait],
     preferredFlags: [recursive],
@@ -149,6 +151,7 @@ export const FILESYSTEM_COMMAND_SPECS: readonly CommandSpec[] = [
   },
   {
     name: 'mv',
+    aliases: ['rename'],
     positional: moveUris,
     skeleton: 'write',
     request: (body) => ({ method: 'POST', path: OV_PATHS.fsMv, body }),
