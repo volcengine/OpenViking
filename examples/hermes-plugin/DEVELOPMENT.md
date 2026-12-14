@@ -23,8 +23,6 @@ The provider translates Hermes callbacks into the shared flow:
 
 `node/` is the source of the npm package `@openviking/hermes-plugin`: `run.mjs`, `host.mjs`, `decode.mjs` and the closure of `examples/agent-hook-plugin/lib` they import, copied into `node/shared/` by `examples/memory-plugin-shared/sync.mjs` at pack time and never committed. Hermes installs the plugin directory from git, so the bridge reaches users through `package.json`, which pins the package at the plugin's own version. One commit bumps `plugin.yaml`, `pyproject.toml`, that pin and `node/package.json` together; `.github/scripts/check-plugin-version-bumps.sh` fails when they differ, and `plugin-npm-release.yml` publishes the new version after merge.
 
-The plugin-root `package-lock.json` locks the published bridge archive so Hermes installs it with `npm ci`. Refresh it with `npm install --package-lock-only --ignore-scripts` in `examples/hermes-plugin` when the pinned bridge version changes; generate it after that version is available on npm. The version check rejects a stale lockfile. Coordinate publication and the Git pin update before releasing the plugin; this check does not automate that sequence. A lockfile under `node/` does not control Hermes's plugin installation.
-
 Local development and CI use this checkout's bridge instead of the registry. From the repository root:
 
 ```bash
