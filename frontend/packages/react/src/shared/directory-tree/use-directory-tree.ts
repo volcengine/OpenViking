@@ -67,6 +67,7 @@ export function useDirectoryTree({
     request,
     rootUri,
     cacheScopeKey,
+    defaultExpandedPathUri,
     defaultExpandedUris,
     defaultExpansionSnapshot,
   });
@@ -80,7 +81,6 @@ export function useDirectoryTree({
   } = useInitializeDirectoryTree({
     session,
     rootUri,
-    initialPath: expansion.savedExpansion ? undefined : defaultExpandedPathUri,
     expansion,
   });
   const scope = useRequestScope(

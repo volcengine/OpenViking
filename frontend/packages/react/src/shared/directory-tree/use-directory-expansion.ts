@@ -33,6 +33,7 @@ export function useDirectoryExpansion({
   request,
   rootUri,
   cacheScopeKey,
+  defaultExpandedPathUri,
   defaultExpandedUris,
   defaultExpansionSnapshot,
 }: {
@@ -41,6 +42,7 @@ export function useDirectoryExpansion({
   request: QueryRequest | undefined;
   rootUri: string;
   cacheScopeKey?: string;
+  defaultExpandedPathUri?: string;
   defaultExpandedUris?: readonly string[];
   defaultExpansionSnapshot?: DirectoryExpansionSnapshot;
 }) {
@@ -55,6 +57,7 @@ export function useDirectoryExpansion({
     session: DirectoryQueries | undefined;
     state: ExpansionState;
   }>();
+  const [initialPath] = useState(defaultExpandedPathUri);
   const [legacySnapshot] = useState(defaultExpandedUris);
   const [structuredSnapshot] = useState(defaultExpansionSnapshot);
   const seedSession = useRef<DirectoryQueries>(undefined);
@@ -183,6 +186,11 @@ export function useDirectoryExpansion({
     collapsed: state.collapsed,
     pendingEdits: state.pendingEdits,
     edited: state.edited,
+    initialPath:
+      !savedExpansion &&
+      (!seedSession.current || seedSession.current === session)
+        ? initialPath
+        : undefined,
     savedExpansion: savedExpansion === undefined ? undefined : initial.expanded,
     identifyUri,
     readHome,

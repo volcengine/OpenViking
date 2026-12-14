@@ -17,6 +17,14 @@ import '@openviking/react/components/command-console/style.css';
 
 ## Examples
 
+### Local input
+
+Pass `records` and `onSubmit` to enter a command. This example echoes the submitted text. Return a promise for asynchronous work. Local drafts clear on success and survive rejection. The host clears controlled text.
+
+```tsx file="../../_demos/command-console-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Shows command records with several result types and an input area with completion. Type `/` to see suggestions, then submit `ov compile --compile-name demo-wiki`, `ov task list`, `ov session get session_demo` or `ov help` to get a write result, a table, a status card and command help.
@@ -52,7 +60,7 @@ When host content fails to render, the component shows the default fallback: an 
 | Property         | Description                                                                                                                                                      | Type                                                                | Default                              |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
 | records          | Command records to display, in submission order                                                                                                                  | `readonly CommandConsoleRecord[]`                                   | Required                             |
-| value            | Text in the input area (controlled)                                                                                                                              | `string`                                                            | Required                             |
+| value            | Controlled input. Omit for a local draft.                                                                                                                        | `string`                                                            | -                                    |
 | history          | Commands recalled by the arrow keys, in submission order                                                                                                         | `readonly Pick<CommandConsoleRecord, 'command'>[]`                  | `records`                            |
 | inputDisabled    | Disables input and submission, and shows `labels.unavailableMessage` below the input area                                                                        | `boolean`                                                           | `false`                              |
 | busy             | Locks input and submission while result cards show progress, without an unavailable message                                                                      | `boolean`                                                           | `false`                              |
@@ -61,8 +69,8 @@ When host content fails to render, the component shows the default fallback: an 
 | commands         | Command catalogue used for suggestions, parameter help and pending skeletons; without it you can still type and submit, but get no suggestions or parameter help | `readonly CommandConsoleCommandDefinition[]`                        | `[]`                                 |
 | commandGroups    | Group names and order in the suggestion list; undeclared groups follow in order of appearance                                                                    | `readonly CommandConsoleCommandGroup[]`                             | `[]`                                 |
 | inputRef         | Ref to the command textarea for programmatic focus or access; accepts object and callback refs                                                                   | `Ref<HTMLTextAreaElement>`                                          | -                                    |
-| onChange         | Called when the input changes, including accepted suggestions and examples; the input is read-only when omitted                                                  | `(value: string) => void`                                           | -                                    |
-| onSubmit         | Called on Enter with the trimmed command text; submission is disabled when omitted                                                                               | `(command: string) => void`                                         | -                                    |
+| onChange         | Controlled input is read-only when omitted.                                                                                                                      | `(value: string) => void`                                           | -                                    |
+| onSubmit         | Receives a trimmed command. A pending promise prevents duplicate submissions.                                                                                    | `(command: string) => void \| Promise<void>`                        | -                                    |
 | onOpenUri        | Called when a resource link is clicked, with the link target; links navigate natively through `href` when omitted                                                | `(uri: string) => void`                                             | -                                    |
 | onCopy           | Called after a successful copy, with the copied text                                                                                                             | `(text: string) => void`                                            | -                                    |
 | slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                       | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
@@ -316,7 +324,7 @@ Defaults are the copy used when `locale` is `'en-US'`.
 
 ## Notes
 
-- `onSubmit` only reports the command text and your app runs it: add a record with `status: 'pending'`, then update it to `'success'` or `'error'`. A pending record does not block further submissions; set `inputDisabled` if you need that.
+- Run the command in the host and update `records`. Return the asynchronous operation to preserve input on failure.
 - Report a failure with `status: 'error'` and put the message in a `text` result. The component does not parse command output, so convert the response into a `CommandConsoleRecordContent` yourself.
 - `'success'` only means the command itself succeeded; a task it started may still be running.
 - Session creation, history panels and toolbars are yours to compose around the component, which has no slots for them. After you switch sessions or history, update `records` and `value`.

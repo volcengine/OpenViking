@@ -91,7 +91,7 @@ export function Tree() {
 
 ## 使用一个区块
 
-FileBrowser 和 Console 自己读取 OpenViking 原生 API，需要放在 `OpenVikingProvider` 内，由 Provider 提供服务地址和凭证。下面以 FileBrowser 为例：
+FileBrowser 与 Console 访问原生服务时，在 `OpenVikingProvider` 统一配置地址和身份。同源可省略地址，自定义网关参考[离线示例](../modules/file-browser) 传入 `fetch`。凭证由宿主管理。
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';

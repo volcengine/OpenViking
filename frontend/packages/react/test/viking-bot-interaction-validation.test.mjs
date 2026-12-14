@@ -46,6 +46,7 @@ test('text is required by default, optional text stays empty, and validation nev
 test('invalid schedules and absent targets disable submission; valid schedules can submit', async () => {
   const view = await mount(
     h(VikingBotInteraction, {
+      onSubmit: () => assert.fail('invalid answer submitted'),
       request: {
         kind: 'schedule',
         defaultValue: { mode: 'daily', time: '25:00' },

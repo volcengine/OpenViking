@@ -7,7 +7,7 @@ export function SessionHistoryList(
 ) {
   const { sessions, labels } = props;
   const historyList = useRef<HTMLDivElement>(null);
-  const visibleCurrentId = sessions.items.find(
+  const visibleCurrentId = sessions.items?.find(
     (session) => session.id === sessions.activeKey,
   )?.id;
   // Effect necessity: center the current row using committed browser geometry.
@@ -22,7 +22,7 @@ export function SessionHistoryList(
     if (!row) return;
     list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
   }, [visibleCurrentId]);
-  const hasSessions = sessions.items.length > 0;
+  const hasSessions = Boolean(sessions.items?.length);
   return (
     <div
       ref={historyList}

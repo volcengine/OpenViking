@@ -5,7 +5,7 @@ import type {
   FileBrowserProps,
 } from '@openviking/react/modules/file-browser'
 import '@openviking/react/modules/file-browser/style.css'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 import type { RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -29,7 +29,6 @@ export function WorkbenchFileBrowser({
       connection.baseUrl,
       connection.serviceSelection,
     ) === 'volcengine' || serverMode === 'api_key'
-  const [initialUri] = useState(props.defaultExpandedPathUri)
   const request = useCallback<typeof fetch>(
     async (input, init) => {
       const response = await requestStudioModule(input, init)
@@ -56,7 +55,6 @@ export function WorkbenchFileBrowser({
         <FileBrowser
           {...props}
           ref={ref}
-          defaultExpandedPathUri={initialUri}
           className={styles.fileBrowser}
           agentConnect={
             showAgentConnect

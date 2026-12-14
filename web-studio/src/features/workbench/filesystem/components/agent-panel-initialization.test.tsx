@@ -42,7 +42,8 @@ it('reflects a server-created ID and external route selection without creating a
   const view = render(
     <AgentPanel onSessionChange={changed}>{child}</AgentPanel>,
   )
-  act(() => conversation.sessions!.onActiveChange('server-created'))
+  expect(conversation.sessions?.onActiveChange).toBeTypeOf('function')
+  act(() => conversation.sessions!.onActiveChange!('server-created'))
   expect(conversation.sessions!.activeKey).toBe('server-created')
   expect(changed).toHaveBeenLastCalledWith('server-created')
   view.rerender(

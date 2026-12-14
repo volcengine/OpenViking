@@ -47,14 +47,17 @@ export interface ContextPickerSlots extends Pick<
   confirm?: import('react').ComponentType<ContextPickerConfirmSlotProps>;
 }
 
-/** 受控的文件与目录选择弹窗；宿主提供数据并处理请求。Controlled presentation only. */
+/** 文件与目录选择弹窗；宿主提供数据并处理请求。The host owns requests and the confirmed value. */
 export interface ContextPickerProps extends Pick<
   FileTreeProps,
   'rows' | 'treeLoading' | 'rootOrder'
 > {
   title?: string;
   open: boolean;
-  value: readonly ContextPickerEntry[];
+  /** Controlled selection. Without value the dialog keeps a draft until it closes. */
+  value?: readonly ContextPickerEntry[];
+  /** Initial selection read once each time the dialog opens. */
+  defaultValue?: readonly ContextPickerEntry[];
   onChange?: (value: readonly ContextPickerEntry[]) => void;
   query?: string;
   onQueryChange?: (query: string) => void;
@@ -80,3 +83,8 @@ export interface ContextPickerProps extends Pick<
   triggerRef?: RefObject<HTMLElement | null>;
   className?: string;
 }
+
+/** Resolved by the public dialog or supplied by an embedded, controlled panel. */
+export type PickerPanelProps = ContextPickerProps & {
+  value: readonly ContextPickerEntry[];
+};

@@ -147,3 +147,9 @@ Rslint 插件位于 `rslint-plugins/props-contracts.mjs`。公开声明按身份
 - `ov-ui/props-boolean` 检查布尔构词，`ov-ui/props-naming` 检查词形、缩写和事件，`ov-ui/props-slots` 检查渲染入口。
 - 新组件按约定在 `types.ts` 声明 Props，新增独立声明文件同时更新 `rslint.config.mjs` 的匹配范围。检查本文件中可解析的继承与联合分支。跨文件类型、布尔默认值、是否属于派生通知和业务必要性由类型用例与评审确认。
 - 接收上下文的区域使用稳定组件并导出对应 SlotProps，列表重复项使用 `renderItem`。树的 `slots.rowTooltip` 是同步内容解析函数，返回 null 表示不创建浮层及触发器。
+
+## 最小接入与导出边界
+
+- 维护独立入口时验证完成任务所需的最少参数、缺少动作时的反馈和异步重试。静态目录与选择弹窗共享 toFileTreeRows，分页和远端请求归宿主。
+- 文件树加载环、权限弹窗、激活卡和状态播报由对应组件或区块内部管理。公开激活入口使用 ConsoleActivationPanel。
+- 自定义 Console 服务和受控消息或发送回调分属不同分支。保留宿主的权限、身份和数据请求边界。

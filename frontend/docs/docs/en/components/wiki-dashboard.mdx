@@ -17,6 +17,14 @@ import '@openviking/react/components/wiki-dashboard/style.css';
 
 ## Examples
 
+### Open a file from a directory
+
+Use `data.files` for a directory and read the chosen name in `onOpenDashboard`. In the file view pass `onOpenFile`. The host supplies repair actions when permitted.
+
+```tsx file="../../_demos/wiki-dashboard-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Switch between the directory, file and no-conflict samples. Hover a conflict row to highlight it and replace the Pending label with an expand icon without shifting the layout. Click the row to expand its reason, times, fix plan and basis, separated from the header by a divider. File views combine severity and conflict status filters, with All, Pending and Fixed status options.

@@ -9,6 +9,7 @@ import {
 
 const trigger = { label: 'Current library' };
 const data = {
+  onSelectionChange() {},
   selectedKey: 'one',
   options: [
     { id: 'one', label: 'One' },

@@ -24,6 +24,14 @@ The stylesheet includes the styles of FileTree, FilePreview, the built-in action
 
 ## Examples
 
+### Read-only browsing
+
+Import the stylesheet and give the container a height. The example supplies offline responses through the provider. Same-origin requests can use the default address. Configure the endpoint and identity once for a separate service. Add navigation and editing callbacks as needed.
+
+```tsx file="../../_demos/file-browser-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Shows how the directory tree, search and preview work together, plus the Wiki and experience dashboards. The buttons below switch the previewed resource type, and the drop-down switches the preview actions mode. Dashboard actions stay pinned to the visible right edge of the tree during horizontal scrolling.
@@ -481,7 +489,7 @@ All fields are optional. Omitted text uses the current i18next language.
 ### Requests and layout
 
 - FileBrowser is `100%` of its parent's height, so the parent needs an explicit height. The component has no border or background; your app decides its frame.
-- Changes to `rootUri` or `requestOptions` reload the tree from the root and abort in-flight requests. A `requestOptions` change also reloads the preview. A structured snapshot applies to the initial query scope only. After the client, identity, root or cache scope changes, it is discarded. If `defaultExpandedUris` was omitted, `defaultExpandedPathUri` controls initialization again and its changes reload that new tree.
+- Changing the query scope aborts earlier requests. The initial path and structured snapshot apply to the first scope only. Use controlled `uri` or `openResource` to navigate after mount.
 - An inline `requestOptions` object is new on every render, so define it outside the component or keep it stable with `useMemo`.
 - The same goes for `acl.resolvePermission` and `acl.listPrincipals`: a new reference requests permissions and members again, so define them outside the component or keep them stable with `useCallback`.
 - Types are exported from `@openviking/react/modules/file-browser`; the package root exports only `FileBrowser` and `FileBrowserProps`.

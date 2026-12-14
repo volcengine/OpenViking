@@ -17,6 +17,14 @@ import '@openviking/react/components/experience-dashboard/style.css';
 
 ## Examples
 
+### One page of experiences
+
+Supply `data.experiences` for a directory. Selecting an entry reports its full URI through `onOpenUri`. Add pagination or incremental loading when needed.
+
+```tsx file="../../_demos/experience-dashboard-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Switch between "Experience directory", "Experience file", "Host data" and "Error state"; the tabs support arrow keys and Home/End. "Host data" adds the impact metrics and test materials: the metrics show "—" without `effect`, and the Test tab appears only when `testMaterials` is provided.

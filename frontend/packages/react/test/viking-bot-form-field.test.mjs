@@ -134,7 +134,12 @@ test('schedule errors belong to the invalid field and clear on any value change'
     timezone: 'Asia/Shanghai',
     defaultValue: { mode: 'weekly', time: '25:70', weekday: 9 },
   };
-  const render = (locale) => h(VikingBotInteraction, { request, locale });
+  const render = (locale) =>
+    h(VikingBotInteraction, {
+      request,
+      locale,
+      onSubmit: () => assert.fail('invalid answer submitted'),
+    });
   const view = await mount(render('en-US'));
   try {
     const time = view.container.querySelector('[name=schedule-time]');

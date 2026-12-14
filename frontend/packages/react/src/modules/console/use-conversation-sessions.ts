@@ -48,9 +48,14 @@ export function useConversationSessions({
   setDraft: Dispatch<SetStateAction<string>>;
 }) {
   const hostSessions = conversation?.sessions;
+  const { service } = options;
+  const canRead =
+    !service || Boolean(service.loadMessages || service.watchMessages);
+  const historyEnabled =
+    canRead && Boolean(hostSessions || !service || service.listSessions);
   const sessions = useVikingBotSessions({
     ...options,
-    enabled: enabled && !hostSessions,
+    enabled: enabled && !hostSessions && historyEnabled,
   });
   const sessionScope = useSessionActionScope(sessions.refresh, hostSessions);
   const submission = useRef(0);
@@ -64,6 +69,7 @@ export function useConversationSessions({
   const { activeId, select, switching } = useSessionSelection({
     chat,
     host: hostSessions,
+    canRead,
     enabled,
     resetInput,
   });
@@ -89,6 +95,7 @@ export function useConversationSessions({
     refreshSessions: sessions.refresh,
     /** The session controls, assembled for the caller's props. */
     sessionProps: conversationSessions({
+      historyEnabled,
       host: hostSessions,
       sessions,
       scopeKey: sessionScope,

@@ -82,3 +82,7 @@ The workspace inherits the repository's AGPL-3.0-only license. See [LICENSE](../
 ## Public Props checks
 
 The UI workspace lint command enables five Rslint rules under `ov-ui/`. They check field order, boolean names, controlled groups, slots and naming. See [the contributor guide](./AGENTS.md) for scope and the checks that require review. Run the React package tests after building to verify the public contracts.
+
+## Minimal examples
+
+The [React package guide](./packages/react/README.md#minimal-integration) covers local drafts, static trees and selection. The [component examples](./docs/docs/en/components/index.mdx) and [module examples](./docs/docs/en/modules/index.mdx) use public package entries.

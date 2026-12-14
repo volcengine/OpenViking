@@ -47,7 +47,7 @@ export function renderSessionHistoryRows({
   };
   return (
     <ul role="none">
-      {sessions.items.map((session) => {
+      {sessions.items?.map((session) => {
         const date = new Date(session.updatedAt ?? '');
         const current = sessions.activeKey === session.id || undefined;
         const content = (

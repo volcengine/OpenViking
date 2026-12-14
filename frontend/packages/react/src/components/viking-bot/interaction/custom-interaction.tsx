@@ -53,16 +53,17 @@ export function CustomInteraction({
         <request.slots.content
           {...{
             previous: onPrevious,
-            disabled: blocked,
+            disabled: blocked || !onSubmit,
             submitting: busy,
             clearError: () => setFailure(undefined),
             submit: async (value) => {
-              if (blocked || locked.current || !lifetime.current) return;
+              if (!onSubmit || blocked || locked.current || !lifetime.current)
+                return;
               locked.current = true;
               setPending(true);
               setFailure(undefined);
               try {
-                await onSubmit?.({ kind: 'custom', value });
+                await onSubmit({ kind: 'custom', value });
               } catch (cause) {
                 if (lifetime.current) setFailure({ cause });
               } finally {

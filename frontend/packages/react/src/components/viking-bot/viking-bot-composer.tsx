@@ -34,7 +34,7 @@ import type { VikingBotComposerProps, VikingBotComposerRef } from './types.js';
  */
 export const VikingBotComposerView = forwardRef<
   VikingBotComposerRef,
-  VikingBotComposerProps
+  VikingBotComposerProps & { value: string }
 >(function VikingBotComposerView(
   {
     value,

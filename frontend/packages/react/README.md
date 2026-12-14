@@ -118,3 +118,12 @@ Use `ScopeSelector` for a standalone switcher. For an existing popup or a panel 
 ## Selection and slots
 
 Pass `options`, `selectedKey` and `onSelectionChange` to ScopeSelector. The callback receives the ID first and the option second. Use `activeKey/onActiveChange` for navigation and `value/onChange` for inputs. Pass stable component references for contextual slots. The Provider accepts `baseUrl` and request overrides use `requestOptions.baseURL`.
+
+## Minimal integration
+
+- Start with VikingBot messages. Add onSend to enable a local draft. Return a promise for asynchronous delivery. A successful send clears only the submitted text. Your app owns messages and transport.
+- Console uses the native service or a custom chatOptions.service with createSession and stream. Add history and deletion as needed.
+- ContextPicker takes rows, open, onConfirm and onCancel. Use defaultValue on each opening or control selection with value.
+- A local CommandConsole needs records and onSubmit. A standalone VikingBotComposer needs onSend. Return a promise for asynchronous submissions.
+- Use toFileTreeRows from the file-tree entry for static trees and ContextPicker. FileBrowser reads the initial directory path once per mount.
+- Use FileBrowser for permissions and ConsoleActivationPanel for activation. The tree owns its loading indicator. A selectable scope requires onSelectionChange.

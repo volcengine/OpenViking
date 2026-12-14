@@ -13,7 +13,9 @@ export function PreviewCompilePicker({
   field: 'from' | 'skill';
   requestOptions?: OvRequestOptions;
 }) {
-  const [initialExpandedUri] = useState(() => props.value[0]?.uri);
+  const [initialExpandedUri] = useState(
+    () => (props.value ?? props.defaultValue)?.[0]?.uri,
+  );
   const tree = useFsTree({
     client: useOvClient(),
     rootUri: 'viking://',

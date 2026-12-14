@@ -91,25 +91,33 @@ export function InteractionSteps({
                       }
                     : undefined
                 }
-                onSubmit={async (answer) => {
-                  if (blocked || inFlight.current || answer.kind === 'steps')
-                    return;
-                  const value = [...answers.slice(0, stepIndex), answer];
-                  setAnswers(value);
-                  if (stepIndex < request.steps.length - 1) {
-                    setVisited((count) => Math.max(count, stepIndex + 2));
-                    setIndex(stepIndex + 1);
-                    return;
-                  }
-                  inFlight.current = true;
-                  setPending(true);
-                  try {
-                    await onSubmit?.({ kind: 'steps', value });
-                  } finally {
-                    inFlight.current = false;
-                    setPending(false);
-                  }
-                }}
+                onSubmit={
+                  stepIndex === request.steps.length - 1 && !onSubmit
+                    ? undefined
+                    : async (answer) => {
+                        if (
+                          blocked ||
+                          inFlight.current ||
+                          answer.kind === 'steps'
+                        )
+                          return;
+                        const value = [...answers.slice(0, stepIndex), answer];
+                        setAnswers(value);
+                        if (stepIndex < request.steps.length - 1) {
+                          setVisited((count) => Math.max(count, stepIndex + 2));
+                          setIndex(stepIndex + 1);
+                          return;
+                        }
+                        inFlight.current = true;
+                        setPending(true);
+                        try {
+                          await onSubmit?.({ kind: 'steps', value });
+                        } finally {
+                          inFlight.current = false;
+                          setPending(false);
+                        }
+                      }
+                }
               />
             </NotificationScope>
           </ViewActivity>

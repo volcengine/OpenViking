@@ -26,6 +26,18 @@ import '@openviking/react/modules/console/style.css';
 
 ## 代码演示
 
+使用托管服务时，省略 `conversation.messages` 和 `conversation.onSend`，仍可传入插槽和复制回调。宿主自行控制消息或发送时，省略 `chatOptions.service`。
+
+### 仅接入文本对话
+
+对接原生服务时可直接使用 `OpenVikingProvider` 和 `<Console />`。若自定义服务仅用于当前对话，实现 `createSession` 和 `stream` 即可。下例回显本地文本，限定对话模式以免显示命令行。
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+要打开历史，需要 `listSessions` 和 `loadMessages` 或 `watchMessages`。宿主也可通过 `conversation.sessions` 提供列表，仍需读取能力才能跟随外部历史 ID。仅提供 `removeSession` 时才显示删除操作。传入 `conversation.messages` 或 `conversation.onSend` 会退出内置会话管理。
+
 ### 等待可用模式
 
 宿主确认可用模式期间，可渲染 `ConsoleSkeleton`。通过 `aria-label` 提供加载状态说明，并把骨架放在与 Console 相同的、有明确高度的面板中。
@@ -151,6 +163,22 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ```
 
+### 独立激活面板
+
+只需启用服务时，用 `ConsoleActivationPanel`。宿主检查资格、查询状态并执行启用。未传 `activation` 时视为已就绪。示例仅在本地模拟状态。
+
+```tsx file="../../_demos/activation-local.tsx" preview
+
+```
+
+### 普通通知
+
+仅展示通知时，`StackedNotification` 接收 `notices` 和 `onRemove`，语言与折叠文案可沿用默认值。已有 `TaskNoticeCenter` 时使用 `extraNotices` 和 `onRemoveExtraNotice`。两种样式均支持，省略移除回调时由宿主控制显示时长和移除。操作区传 `btn`。
+
+```tsx file="../../_demos/notice-local.tsx" preview
+
+```
+
 ## API
 
 ### Console
@@ -267,7 +295,7 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | -------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ------ |
 | stream               | 流式请求；必须发出终止事件                                               | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | 必填   |
 | createSession        | 新建会话                                                                 | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                             | 必填   |
-| loadMessages         | 读取完整会话历史                                                         | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | 必填   |
+| loadMessages         | 读取完整会话历史                                                         | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | -      |
 | attachmentUpload     | 启用添加资源按钮；发送时将 `upload` 返回的标识传给 `attachment.uploadId` | `VikingBotAttachmentUpload`                                                                                                      | 可选   |
 | saveMessage          | 逐条保存；后端自动持久化时省略，避免重复                                 | `(id: string, message: VikingBotMessage, signal: AbortSignal) => Promise<void>`                                                  | 可选   |
 | getSessionCommitTask | 查询覆盖最近已加载消息的会话提交任务                                     | `(id: string, signal: AbortSignal) => Promise<TaskReference \| undefined>`                                                       | 可选   |
@@ -281,9 +309,9 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 | 参数          | 说明                                   | 类型                                                                | 默认值 |
 | ------------- | -------------------------------------- | ------------------------------------------------------------------- | ------ |
-| listSessions  | 读取会话列表                           | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | 必填   |
+| listSessions  | 读取会话列表                           | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | -      |
 | createSession | 新建会话                               | `(signal: AbortSignal) => Promise<VikingBotSession>`                | 必填   |
-| removeSession | 删除会话                               | `(id: string, signal: AbortSignal) => Promise<void>`                | 必填   |
+| removeSession | 删除会话                               | `(id: string, signal: AbortSignal) => Promise<void>`                | -      |
 | renameSession | 保存会话标题，提供后可从历史列表重命名 | `(id: string, title: string, signal: AbortSignal) => Promise<void>` | 可选   |
 
 ### VikingBotChatEvent

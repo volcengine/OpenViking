@@ -44,8 +44,16 @@ export interface VikingBotSession {
 }
 
 /** Session persistence and requests belong to the host. */
-export interface VikingBotSessions {
-  items: readonly VikingBotSession[];
+export type VikingBotSessions = SessionActions &
+  (
+    | {
+        items: readonly VikingBotSession[];
+        onActiveChange: (id: string) => void;
+      }
+    | { items?: undefined; onActiveChange?: (id: string) => void }
+  );
+
+interface SessionActions {
   /** Change this stable key or object reference when the host's account or session service changes. */
   scopeKey?: string | object;
   activeKey?: string;
@@ -57,7 +65,6 @@ export interface VikingBotSessions {
   onOpenHistory?: () => void;
   /** Abort pending pagination when the panel closes or the session changes. */
   onLoadMore?: (signal: AbortSignal) => unknown;
-  onActiveChange: (id: string) => void;
   onNew: () => void;
   /** Called after the user enters a title. Return false if the change fails. */
   onRename?: (

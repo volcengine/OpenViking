@@ -65,7 +65,7 @@ export function TargetInteraction({
     request.directoryPicker.permission,
   );
   const submit = async () => {
-    if (blocked || busy.current) return;
+    if (!onSubmit || blocked || busy.current) return;
     if (!uri.trim()) {
       showMessage('error', {
         id: 'target-directory-required',
@@ -95,7 +95,7 @@ export function TargetInteraction({
         window.requestAnimationFrame(() => focusError(formRef.current));
         return;
       }
-      await onSubmit?.(answer);
+      await onSubmit(answer);
     } catch (cause) {
       if (mounted.current) setError({ code: 'submitFailed', cause });
     } finally {
@@ -192,7 +192,7 @@ export function TargetInteraction({
         <InteractionActions
           labels={labels}
           onPrevious={onPrevious}
-          submitDisabled={!uri.trim()}
+          submitDisabled={!onSubmit || !uri.trim()}
           disabled={blocked}
           submitting={Boolean(pending || submitting)}
         />

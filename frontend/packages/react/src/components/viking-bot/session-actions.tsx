@@ -35,7 +35,7 @@ export function VikingBotSessionActions({
   const labels = resolveVikingBotLabels(overrides);
   const select = (id: string) => {
     track('viking_bot_session_select');
-    sessions?.onActiveChange(id);
+    sessions?.onActiveChange?.(id);
   };
   return (
     <LocaleProvider locale={locale}>
@@ -52,13 +52,15 @@ export function VikingBotSessionActions({
         {extra}
         {sessions ? (
           <>
-            <SessionHistory
-              sessions={sessions}
-              labels={labels}
-              locale={locale}
-              onCopy={onCopy}
-              onSelect={select}
-            />
+            {sessions.items && (
+              <SessionHistory
+                sessions={sessions}
+                labels={labels}
+                locale={locale}
+                onCopy={onCopy}
+                onSelect={select}
+              />
+            )}
             <Tooltip
               trigger={['hover', 'focus']}
               escToClose

@@ -1,7 +1,7 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useI18nRevision, useLocale } from '../../shared/locale-context.js';
 
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
@@ -12,10 +12,10 @@ import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import { PickerTree } from './picker-tree.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
 import { normalizeUri, useContextReveal } from './use-context-reveal.js';
-import type { ContextPickerProps } from './types.js';
+import type { ContextPickerProps, PickerPanelProps } from './types.js';
 
 /** Private panel content for flows that retain one modal across several views. */
-export function ContextPickerPanel(props: ContextPickerProps) {
+export function ContextPickerPanel(props: PickerPanelProps) {
   const {
     rows,
     value,
@@ -164,18 +164,26 @@ export function ContextPickerPanel(props: ContextPickerProps) {
 }
 
 function Picker(props: ContextPickerProps) {
-  const locale = useLocale(props.locale);
-  const text = getBuiltInLabels();
+  const [draft, setDraft] = useState(() => props.defaultValue ?? []);
+  const change: PickerPanelProps['onChange'] = (next) => {
+    setDraft(next);
+    props.onChange?.(next);
+  };
   const anchor = useRef<HTMLElement>(null);
+  const content = {
+    ...props,
+    value: props.value ?? draft,
+    onChange: props.value === undefined ? change : props.onChange,
+  };
   return (
     <ScopedModal
       open
-      title={props.title ?? text.title}
+      title={props.title ?? getBuiltInLabels().title}
       style={{
         width: 'var(--ov-ui-modal-width)',
         maxWidth: 'calc(100vw - 48px)',
       }}
-      locale={locale}
+      locale={useLocale(props.locale)}
       triggerRef={props.triggerRef ?? anchor}
       onClose={props.disabled || props.confirming ? undefined : props.onCancel}
       className={[
@@ -186,12 +194,12 @@ function Picker(props: ContextPickerProps) {
         .filter(Boolean)
         .join(' ')}
     >
-      <ContextPickerPanel {...props} />
+      <ContextPickerPanel {...content} />
     </ScopedModal>
   );
 }
 
-/** Closing unmounts presentation state; the host retains all selection and query data. */
+/** Closing discards the local selection. The next opening reads defaultValue again. */
 function ContextPickerView(props: ContextPickerProps) {
   return props.open ? <Picker {...props} /> : null;
 }

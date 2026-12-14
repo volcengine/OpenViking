@@ -17,6 +17,14 @@ import '@openviking/react/components/command-console/style.css';
 
 ## 代码演示
 
+### 本地输入
+
+只传 `records` 和 `onSubmit` 即可输入命令。这个示例只回显命令。异步执行请返回 Promise，成功清空已发文本，失败保留草稿。受控时由宿主清空。
+
+```tsx file="../../_demos/command-console-local.tsx" preview
+
+```
+
 ### 基础用法
 
 演示带多种结果类型的命令记录和带补全的输入区。输入 `/` 查看候选，提交 `ov compile --compile-name demo-wiki`、`ov task list`、`ov session get session_demo` 或 `ov help`，分别得到写入结果、表格、状态和命令帮助。
@@ -52,7 +60,7 @@ import '@openviking/react/components/command-console/style.css';
 | 参数             | 说明                                                                                       | 类型                                                                | 默认值                     |
 | ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------- |
 | records          | 要展示的命令记录，按提交顺序排列                                                           | `readonly CommandConsoleRecord[]`                                   | 必填                       |
-| value            | 输入区的文本，受控                                                                         | `string`                                                            | 必填                       |
+| value            | 受控输入。省略时使用本地草稿。                                                             | `string`                                                            | -                          |
 | history          | 方向键可回填的命令，按提交顺序排列                                                         | `readonly Pick<CommandConsoleRecord, 'command'>[]`                  | 同 `records`               |
 | inputDisabled    | 禁用输入和提交，并在输入区下方显示 `labels.unavailableMessage`                             | `boolean`                                                           | `false`                    |
 | busy             | 执行中锁定输入与提交，由结果卡片展示进度，不显示不可用提示                                 | `boolean`                                                           | `false`                    |
@@ -61,8 +69,8 @@ import '@openviking/react/components/command-console/style.css';
 | commands         | 命令目录，用于补全、参数帮助和执行中记录的骨架；省略时仍可输入和提交，但没有候选和参数帮助 | `readonly CommandConsoleCommandDefinition[]`                        | `[]`                       |
 | commandGroups    | 候选列表的分组名称和顺序，没有声明的分组按出现顺序排在后面                                 | `readonly CommandConsoleCommandGroup[]`                             | `[]`                       |
 | inputRef         | 命令输入框的 ref，用于程序聚焦或访问 textarea，支持对象和回调 ref                          | `Ref<HTMLTextAreaElement>`                                          | -                          |
-| onChange         | 输入变化时触发，包括接受补全和示例；省略时输入区只读                                       | `(value: string) => void`                                           | -                          |
-| onSubmit         | 按 Enter 提交时触发，参数是去掉首尾空白的命令文本；省略时不能提交                          | `(command: string) => void`                                         | -                          |
+| onChange         | 输入变化时触发。受控时省略此项只读。                                                       | `(value: string) => void`                                           | -                          |
+| onSubmit         | 接收去掉首尾空白的命令，Promise 完成前阻止重复提交。                                       | `(command: string) => void \| Promise<void>`                        | -                          |
 | onOpenUri        | 点击资源链接时触发，参数是链接地址；省略时链接按 `href` 原生跳转                           | `(uri: string) => void`                                             | -                          |
 | onCopy           | 复制成功后触发，参数是已复制的文本                                                         | `(text: string) => void`                                            | -                          |
 | slots            | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)          | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
@@ -316,7 +324,7 @@ import '@openviking/react/components/command-console/style.css';
 
 ## 注意
 
-- `onSubmit` 只上报命令文本，由宿主执行：追加一条 `status: 'pending'` 的记录，完成后更新为 `'success'` 或 `'error'`。执行中的记录不阻止继续提交，需要限制时传 `inputDisabled`。
+- 宿主执行命令并更新 `records`。异步操作返回 Promise，失败时保留输入。
 - 失败时把 `status` 设为 `'error'`，错误信息使用 `text` 结果。组件不解析命令输出，宿主需要把执行结果转换成 `CommandConsoleRecordContent`。
 - `'success'` 只表示命令本身执行成功，不代表它启动的任务已经完成。
 - 新建会话、历史记录面板和外层工具栏由宿主自行组合，组件没有对应的插槽。宿主切换会话或历史后，更新 `records` 和 `value`。

@@ -23,10 +23,12 @@ export function VikingBotInteractionView({
 }: VikingBotInteractionProps) {
   const track = useTrack();
   const events = {
-    onSubmit: (answer: VikingBotInteractionAnswer) => {
-      track('viking_bot_interaction_submit');
-      return props.onSubmit?.(answer);
-    },
+    onSubmit:
+      props.onSubmit &&
+      ((answer: VikingBotInteractionAnswer) => {
+        track('viking_bot_interaction_submit');
+        return props.onSubmit?.(answer);
+      }),
     onCancel: props.onCancel
       ? () => {
           track('viking_bot_interaction_cancel');

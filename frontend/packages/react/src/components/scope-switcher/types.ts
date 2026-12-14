@@ -302,7 +302,7 @@ export interface ScopeSelectorFixedProps extends ScopeSelectorBaseProps {
   trigger: ScopeSwitcherTrigger & { label: string };
 }
 
-/** 传入选项和选中 ID 即可切换。An empty array is still a selectable level. */
+/** 传入选项、选中 ID 和回写回调。An empty array is still a selectable level. */
 export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
   /** 所有已加载的选项。All loaded options. */
   options: readonly ScopeSwitcherOption[];
@@ -316,7 +316,7 @@ export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
    * 选中时触发；组件关闭本级面板，不改变搜索词和业务选中值。
    * Invoked on selection. Closes this panel; selection and search remain host-owned.
    */
-  onSelectionChange?: (key: string, option: ScopeSwitcherOption) => void;
+  onSelectionChange: (key: string, option: ScopeSwitcherOption) => void;
   /**
    * 可选受控展开状态；不传时由本级选择器独立维护。
    * Optional controlled visibility; otherwise local to this selector.

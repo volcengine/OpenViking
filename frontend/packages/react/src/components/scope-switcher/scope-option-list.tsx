@@ -8,7 +8,7 @@ export interface ScopeOptionListProps<
 > {
   options: readonly T[];
   selectedKey: string;
-  onSelectionChange?: (key: string, option: T) => void;
+  onSelectionChange: (key: string, option: T) => void;
   query?: string;
   busy?: boolean;
   renderItem?: (option: T, highlightedLabel: ReactNode) => ReactNode;
@@ -42,7 +42,7 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
       onKeyDown={moveScopeFocus}
     >
       {options.map((option) => {
-        const disabled = option.disabled || busy;
+        const disabled = option.disabled || busy || !onSelectionChange;
         const text = <Highlight text={option.label} keyword={query} />;
         return (
           <div
@@ -65,7 +65,7 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
                 )
               )
                 return;
-              onSelectionChange?.(option.id, option);
+              onSelectionChange(option.id, option);
             }}
             onKeyDown={(event) => {
               if (
@@ -77,7 +77,7 @@ export function ScopeOptionList<T extends ScopeSwitcherOption>({
                 return;
               if (event.key === 'Enter' || event.key === ' ') {
                 event.preventDefault();
-                onSelectionChange?.(option.id, option);
+                onSelectionChange(option.id, option);
               }
             }}
           >

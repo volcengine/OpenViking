@@ -26,6 +26,18 @@ Conversation mode uses the built-in [VikingBot](../components/viking-bot) compon
 
 ## Examples
 
+For a managed service, leave `conversation.messages` and `conversation.onSend` unset. You can still supply slots and copy callbacks. For a host-owned conversation, omit `chatOptions.service`.
+
+### Minimal chat service
+
+Use `OpenVikingProvider` and `<Console />` with the native service. For a custom single-session backend, implement only `createSession` and `stream`. This local echo example limits the display to conversation mode.
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+History needs a list from `listSessions` or `conversation.sessions` and a reader via `loadMessages` or `watchMessages`. External selection requires a reader. Provide `removeSession` for built-in deletion. Setting `conversation.messages` or `conversation.onSend` opts out of managed chat.
+
 ### Waiting for available modes
 
 Render `ConsoleSkeleton` while the host determines which Console modes are available. Give its live status an accessible label and place it in the same explicitly sized panel as the Console.
@@ -149,6 +161,22 @@ When host content fails to render, the block shows the default fallback: an illu
 
 ```
 
+### Standalone activation panel
+
+Use `ConsoleActivationPanel` for activation alone. The host supplies eligibility, status and start operations. Omitting `activation` implies readiness. This demo keeps its own local status.
+
+```tsx file="../../_demos/activation-local.tsx" preview
+
+```
+
+### Standalone notifications
+
+Pass `notices` and `onRemove` to StackedNotification. Locale and stack labels have defaults. When a TaskNoticeCenter is mounted, use `extraNotices` and `onRemoveExtraNotice` with either style. Without the removal callback the host controls dismissal and lifetime. Pass actions via `btn`.
+
+```tsx file="../../_demos/notice-local.tsx" preview
+
+```
+
 ## API
 
 ### Console
@@ -265,7 +293,7 @@ An adapter with `watchMessages` can yield successive history snapshots for an ex
 | -------------------- | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------- |
 | stream               | Streaming request; must emit a terminal event                                                           | `(input: VikingBotChatInput, signal: AbortSignal) => AsyncIterable<VikingBotChatEvent>`                                          | Required |
 | createSession        | Create a session                                                                                        | `(signal: AbortSignal) => Promise<VikingBotSession>`                                                                             | Required |
-| loadMessages         | Read complete session history                                                                           | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | Required |
+| loadMessages         | Read complete session history                                                                           | `(id: string, signal: AbortSignal) => Promise<readonly VikingBotMessage[]>`                                                      | -        |
 | attachmentUpload     | Enables the add-resource button; `upload` returns the ID provided as `attachment.uploadId` when sending | `VikingBotAttachmentUpload`                                                                                                      | Optional |
 | saveMessage          | Save a message; omit when the backend persists automatically                                            | `(id: string, message: VikingBotMessage, signal: AbortSignal) => Promise<void>`                                                  | Optional |
 | getSessionCommitTask | Read the submission task that covers the latest loaded messages                                         | `(id: string, signal: AbortSignal) => Promise<TaskReference \| undefined>`                                                       | Optional |
@@ -279,9 +307,9 @@ An adapter with `watchMessages` can yield successive history snapshots for an ex
 
 | Property      | Description                                              | Type                                                                | Default  |
 | ------------- | -------------------------------------------------------- | ------------------------------------------------------------------- | -------- |
-| listSessions  | List sessions                                            | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | Required |
+| listSessions  | List sessions                                            | `(signal: AbortSignal) => Promise<readonly VikingBotSession[]>`     | -        |
 | createSession | Create a session                                         | `(signal: AbortSignal) => Promise<VikingBotSession>`                | Required |
-| removeSession | Delete a session                                         | `(id: string, signal: AbortSignal) => Promise<void>`                | Required |
+| removeSession | Delete a session                                         | `(id: string, signal: AbortSignal) => Promise<void>`                | -        |
 | renameSession | Persist a session title and enable renaming from history | `(id: string, title: string, signal: AbortSignal) => Promise<void>` | Optional |
 
 ### VikingBotChatEvent

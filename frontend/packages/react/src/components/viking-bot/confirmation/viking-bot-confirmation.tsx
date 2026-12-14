@@ -41,7 +41,7 @@ function ConfirmationForm({
       aria-busy={context.submitting || undefined}
       onSubmit={(event) => {
         event.preventDefault();
-        void context.submit(undefined);
+        if (onConfirm) void context.submit(undefined);
       }}
     >
       <InteractionHeader
@@ -109,7 +109,15 @@ export function confirmationInteraction({
       slots: {
         content: (context) => (
           <ConfirmationForm
-            {...{ context, title, rows, labels, onEdit, onConfirm, onCancel }}
+            {...{ title, rows, labels, onEdit, onConfirm, onCancel }}
+            context={
+              onConfirm
+                ? context
+                : {
+                    ...context,
+                    disabled: Boolean(props.disabled || props.submitting),
+                  }
+            }
           />
         ),
       },

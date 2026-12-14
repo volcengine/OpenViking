@@ -20,6 +20,14 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ## Examples
 
+### Fixed and selectable levels
+
+Use a single `ScopeSelector` for one level. Pass `trigger` for a fixed label or `options`, `selectedKey` and `onSelectionChange` for selection. Wrap adjacent levels in `ScopeSwitcher`.
+
+```tsx file="../../_demos/scope-selector-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Open the three selectors in turn: changing the library clears the data space and user, and a level stays disabled until the level before it has a selection.
@@ -94,7 +102,7 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 | visibleOptions    | Options actually rendered in the panel; search filtering and appended pages go here and never affect whether the selection is valid                          | `readonly ScopeSwitcherOption[]`                                 | `options`              |
 | selectedKey       | `id` of the selected option; pass `''` before anything is selected                                                                                           | `string`                                                         | Required for selection |
 | total             | Total number of entries at this level, used to decide whether to show the search box                                                                         | `number`                                                         | Count of `options`     |
-| onSelectionChange | Receives the selected ID and the full option, including reselection.                                                                                         | `(key: string, option: ScopeSwitcherOption) => void`             | -                      |
+| onSelectionChange | Receives the selected ID and the full option, including reselection.                                                                                         | `(key: string, option: ScopeSwitcherOption) => void`             | Required               |
 | open              | Controlled panel visibility                                                                                                                                  | `boolean`                                                        | -                      |
 | query             | Host-controlled search text                                                                                                                                  | `string`                                                         | -                      |
 | renderItem        | Receives the option and the default row                                                                                                                      | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                      |
@@ -120,7 +128,7 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 | query             | Highlight matches in labels. The parent filters the list             | `string`                                   | -        |
 | className         | List class                                                           | `string`                                   | -        |
 | optionClassName   | Option class                                                         | `string`                                   | -        |
-| onSelectionChange | Receives the selected ID and the full option, including reselection. | `(key: string, option: T) => void`         | -        |
+| onSelectionChange | Receives the selected ID and the full option, including reselection. | `(key: string, option: T) => void`         | Required |
 | onScroll          | Handle list scrolling, for example to fetch another page             | `UIEventHandler<HTMLDivElement>`           | -        |
 | renderItem        | Render option content with its highlighted label                     | `(item: T, label: ReactNode) => ReactNode` | -        |
 

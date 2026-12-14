@@ -10,7 +10,7 @@ export function useBotAnalytics(onSend: VikingBotProps['onSend']) {
     send: onSend
       ? (draft: Parameters<NonNullable<VikingBotProps['onSend']>>[0]) => {
           track('viking_bot_send_click');
-          return onSend(draft);
+          void onSend(draft);
         }
       : undefined,
   };

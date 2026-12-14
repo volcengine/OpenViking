@@ -207,7 +207,22 @@ export interface ConsoleOptions {
   requestOptions?: OvRequestOptions;
 }
 
-export interface ConsoleProps
+export type ConsoleProps = ConsoleBaseProps &
+  (
+    | {
+        chatOptions?: ConsoleChatOptions;
+        conversation?: Omit<Partial<VikingBotProps>, 'messages' | 'onSend'> & {
+          messages?: never;
+          onSend?: never;
+        };
+      }
+    | {
+        chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
+        conversation?: Partial<VikingBotProps>;
+      }
+  );
+
+interface ConsoleBaseProps
   extends
     ConsoleOptions,
     Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'children'> {
@@ -236,10 +251,6 @@ export interface ConsoleProps
   locale?: Locale;
   /** Suppress notifications for tasks first registered by a CLI command. */
   commandTaskNotificationsDisabled?: boolean;
-  /** Native chat by default. Supply a stable service to adapt a non-native backend. */
-  chatOptions?: ConsoleChatOptions;
-  /** Host-owned conversation state/capabilities. Omit draft callbacks to use Console's local draft. */
-  conversation?: Partial<VikingBotProps>;
   /** 命令模式的覆盖项；省略时命令模式使用 Console 的 `onOpenUri`。 */
   command?: ConsoleCommandProps;
   /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */

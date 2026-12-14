@@ -17,6 +17,14 @@ import '@openviking/react/components/wiki-dashboard/style.css';
 
 ## 代码演示
 
+### 打开目录中的文件
+
+目录视图传入 `data.files`，选择文件后通过 `onOpenDashboard` 获取名称。文件视图可传 `onOpenFile`，修复操作由宿主按权限提供。
+
+```tsx file="../../_demos/wiki-dashboard-local.tsx" preview
+
+```
+
 ### 基础用法
 
 切换「Wiki 目录」「Wiki 文件」「无冲突示例」查看三种状态。悬停冲突行时显示底色反馈，「待确认」原位切换为展开图标；点击整行展开原因、时间、方案和依据，详情与行头之间显示分割线。文件视图支持按严重程度和冲突状态组合筛选，冲突状态包括全部、待确认和已修复。

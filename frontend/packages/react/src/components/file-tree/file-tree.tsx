@@ -19,7 +19,6 @@ import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
 import { useFileTreeTrailingFade } from './use-file-tree-trailing-fade.js';
 
-export { FileTreeSpinner } from './file-tree-spinner.js';
 export { splitVikingUri } from '../../shared/viking-uri.js';
 export {
   resolveFileTreeInfoKey,

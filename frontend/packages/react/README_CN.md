@@ -118,3 +118,12 @@ export function Browser({ apiKey }: { apiKey: string }) {
 ## 选项与插槽
 
 作用域单选传 `options`、`selectedKey` 和 `onSelectionChange`。回调先给选中 ID，再给完整选项。导航使用 `activeKey/onActiveChange`，输入框使用 `value/onChange`。需要组件上下文的插槽请使用稳定的组件引用。Provider 使用 `baseUrl`，请求配置保留 `requestOptions.baseURL`。
+
+## 最小接入
+
+- VikingBot 只显示消息时传 `messages`。加上 `onSend` 即可启用本地草稿。异步发送请返回 Promise，成功后清空已发送的文本。消息与服务由宿主管理。
+- Console 使用原生服务，或通过 `chatOptions.service` 提供 `createSession` 和 `stream`。历史与删除按能力接入。
+- ContextPicker 接收 `rows`、`open`、`onConfirm`、`onCancel`。每次打开以 `defaultValue` 初始化，传入 `value` 可持续控制选择。
+- CommandConsole 传 records 和 onSubmit，独立 VikingBotComposer 传 onSend 即可托管文本。异步提交需返回 Promise。
+- 静态 FileTree 和 ContextPicker 共用 file-tree 子路径的 toFileTreeRows。FileBrowser 挂载时读取初始展开路径。
+- 权限管理由 FileBrowser 承载，独立激活使用 ConsoleActivationPanel。文件树管理加载图标。可切换作用域需传 onSelectionChange。

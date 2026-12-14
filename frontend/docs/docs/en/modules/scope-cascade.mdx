@@ -17,6 +17,14 @@ import '@openviking/react/modules/scope-cascade/style.css';
 
 ## Examples
 
+### Three loaders and an empty list
+
+Forward each loader’s abort signal to fetch. Automatic selection also reports a complete result. Beta has no users, so switching to it clears the selection. Use ScopeSelector for a fixed level.
+
+```tsx file="../../_demos/scope-cascade-local.tsx" preview
+
+```
+
 ### Basic usage
 
 Switch the library to see the space and user levels clear and reload. The example uses mock APIs with a 450 ms delay, and after mounting each level selects its first option.

@@ -75,7 +75,7 @@ export function InteractionForm({
       ? interactionError(submitError.cause, labels, 'submitFailed')
       : undefined);
   const submit = async () => {
-    if (blocked || inFlight.current || composing.current) return;
+    if (!onSubmit || blocked || inFlight.current || composing.current) return;
     const invalid = validateAnswer(request, answer);
     setValidation(invalid);
     if (invalid || !answer) {
@@ -102,7 +102,7 @@ export function InteractionForm({
         window.requestAnimationFrame(() => focusError(formRef.current));
         return;
       }
-      await onSubmit?.(answer);
+      await onSubmit(answer);
     } catch (cause) {
       if (mounted.current) setSubmitError({ cause });
     } finally {
@@ -190,7 +190,7 @@ export function InteractionForm({
       <InteractionActions
         labels={labels}
         onPrevious={onPrevious}
-        submitDisabled={Boolean(validateAnswer(request, answer))}
+        submitDisabled={!onSubmit || Boolean(validateAnswer(request, answer))}
         disabled={blocked}
         submitting={busy}
       />

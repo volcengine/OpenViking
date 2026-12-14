@@ -70,7 +70,7 @@ export function useSessionHistoryPaging(
   );
 
   const visibleIds = useMemo(() => {
-    if (!open || !activeKey || !canLoad) return;
+    if (!open || !activeKey || !canLoad || !items) return;
     if (!items.some(({ id }) => id === activeKey))
       return items.map(({ id }) => id);
   }, [open, activeKey, canLoad, items]);

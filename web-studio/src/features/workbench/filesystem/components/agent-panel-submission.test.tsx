@@ -62,7 +62,7 @@ vi.mock('#/features/workbench/sessions/lib/use-sessions', () => ({
 vi.mock('@openviking/react/components/viking-bot', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   VikingBotComposer: ({
-    value,
+    value = '',
     onChange,
     onSend,
     disabled,

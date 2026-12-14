@@ -1,10 +1,5 @@
 export * from './console.js';
 export {
-  ConsoleActivationCard,
-  ConsoleActivationStatus,
-  type ConsoleActivationCardProps,
-} from './activation-card/activation-card.js';
-export {
   ConsoleActivationPanel,
   type ConsoleActivationErrorPhase,
   type ConsoleActivationPanelProps,

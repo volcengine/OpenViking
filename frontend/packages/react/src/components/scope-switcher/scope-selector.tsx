@@ -24,14 +24,13 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   const trigger = useRef<HTMLButtonElement>(null);
   const restoreSelectionFocus = useRef(false);
   const panelId = useId();
+  const disabled = state?.disabled || !selectable?.onSelectionChange;
   const open =
-    selectable !== undefined &&
-    (selectable?.open ?? localVisible) &&
-    !state?.disabled;
+    selectable !== undefined && (selectable?.open ?? localVisible) && !disabled;
   // Returning from a fixed or disabled level must not reopen an earlier local panel.
   if (
     localVisible &&
-    (!selectable || state?.disabled || selectable?.open !== undefined)
+    (!selectable || disabled || selectable?.open !== undefined)
   ) {
     setLocalVisible(false);
   }
@@ -140,7 +139,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
           className="ov-scope-switcher__trigger"
           aria-label={identity.ariaLabel}
           title={label}
-          disabled={state?.disabled}
+          disabled={disabled}
           aria-expanded={open}
           aria-haspopup="dialog"
           aria-controls={open ? panelId : undefined}
@@ -183,7 +182,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
               track('scope_switcher_option_select');
               restoreSelectionFocus.current = true;
               changeVisible(false);
-              selectable.onSelectionChange?.(option.id, option);
+              selectable.onSelectionChange(option.id, option);
             }}
             labels={labels}
           />

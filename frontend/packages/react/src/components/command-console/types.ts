@@ -567,16 +567,11 @@ export interface CommandConsoleProps extends Omit<
   /** 宿主提供的分组名称与顺序；未声明的组按目录顺序追加。 */
   commandGroups?: readonly CommandConsoleCommandGroup[];
   /**
-   * 受控的输入值。
-   * Controlled input value.
+   * 传入时受控。省略时组件在提交成功后清空本地输入。
+   * Omit to manage the draft locally and clear it on successful submission.
    */
-  value: string;
-  /**
-   * 输入值变化时触发，包括接受命令或示例；行内占位不改变值，也不提交。省略时输入框
-   * 只读，用于展示历史记录。
-   * Invoked when the input changes, including accepted commands and examples; filling the input does not submit a command. Omission makes the input
-   * read-only, for showing history.
-   */
+  value?: string;
+  /** 受控时省略此项只读。Controlled input is read-only without this callback. */
   onChange?: (value: string) => void;
   /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
   locale?: Locale;
@@ -616,7 +611,7 @@ export interface CommandConsoleProps extends Omit<
    * Reports an explicit submission intent. The host owns requests, permissions
    * and execution, and supplies subsequent status through records. Omission disables submission.
    */
-  onSubmit?: (command: string) => void;
+  onSubmit?: (command: string) => void | Promise<void>;
   /**
    * 点击资源 URI 时触发，由宿主接管打开；覆盖输入区、命令记录和结果中的链接。
    * Called when a resource URI is activated in the input, command echo or results;

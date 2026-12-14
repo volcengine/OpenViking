@@ -114,6 +114,7 @@ test('ScopeSwitcher and its selectors use the shared language for errors and mar
   const selector = (key) =>
     h(ScopeSelector, {
       key,
+      onSelectionChange() {},
       selectedKey: '',
       options: [],
       open: true,

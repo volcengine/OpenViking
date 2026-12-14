@@ -17,6 +17,16 @@ import '@openviking/react/components/context-picker/style.css';
 
 ## 代码演示
 
+静态目录可复用 [toFileTreeRows](./file-tree) 准备行数据。需要重开回显时再保存已确认的选择。
+
+### 确认后保存
+
+只需传入目录行、打开状态及确认与取消回调。需要带回上次的选择时再传 `defaultValue`。每次打开读取一次，翻页、搜索和失败重试保留选择，关闭后丢弃未确认改动。
+
+```tsx file="../../_demos/context-picker-local.tsx" preview
+
+```
+
 ### 受控选择
 
 切换源目录多选、输出目录单选和 Skill 单选，检查异步加载后的选中回显、搜索、禁用和失败重试；新建与添加操作为离线模拟。
@@ -41,7 +51,8 @@ import '@openviking/react/components/context-picker/style.css';
 | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- |
 | open                  | 控制弹窗是否展示                                        | `boolean`                                                           | 必填                       |
 | rows                  | 当前可见的树行，由宿主处理展开和分页                    | `readonly FileTreeRow[]`                                            | 必填                       |
-| value                 | 当前选中条目，按 URI 匹配可见树行                       | `readonly ContextPickerEntry[]`                                     | 必填                       |
+| value                 | 受控选择，按 URI 匹配；省略时由组件暂存。               | `readonly ContextPickerEntry[]`                                     | -                          |
+| defaultValue          | 本次打开的初始选择。有 value 时忽略。                   | `readonly ContextPickerEntry[]`                                     | []                         |
 | multiple              | 使用独立多选，父子目录互不关联                          | `boolean`                                                           | `false`                    |
 | query                 | 受控搜索词                                              | `string`                                                            | `''`                       |
 | loading               | 表达搜索或刷新状态                                      | `boolean`                                                           | `false`                    |
@@ -61,7 +72,7 @@ import '@openviking/react/components/context-picker/style.css';
 | triggerRef            | 主题锚点，关闭后恢复触发元素焦点                        | `RefObject<HTMLElement \| null>`                                    | -                          |
 | className             | 附加到弹窗根节点的类名                                  | `string`                                                            | -                          |
 | locale                | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n) | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
-| onChange              | 点击条目后上报完整选择                                  | `(value: ContextPickerEntry[]) => void`                             | -                          |
+| onChange              | 上报选择变化。受控模式下省略此回调保持只读。            | `(value: readonly ContextPickerEntry[]) => void`                    | -                          |
 | onQueryChange         | 输入搜索词时触发，提供后显示搜索框                      | `(query: string) => void`                                           | -                          |
 | onConfirm             | 确认当前选择，由宿主完成保存和关闭                      | `(value: readonly ContextPickerEntry[]) => void`                    | -                          |
 | onCancel              | 宿主处理取消和关闭。省略时取消按钮禁用。                | `() => void`                                                        | -                          |
@@ -105,7 +116,7 @@ import '@openviking/react/components/context-picker/style.css';
 
 ## 注意
 
-- `value`、`query`、`open` 均由宿主维护。取消时由宿主恢复草稿，确认成功后由宿主关闭；异步保存期间传入 `confirming`，失败时保留草稿并提供 `error`。
+- 宿主控制开合和搜索。异步确认期间传入 `confirming`，失败时保持弹窗打开并传入 `error`。
 - 条目的 `selectable: false` 禁止选择但允许展开，`disabled: true` 同时禁用选择和展开。权限判断和提交前复核由宿主完成。
 - 已选项独立于当前行列表，搜索和分页不会自动清空选择。首次打开的自动定位在手动搜索、选择、展开或翻页后停止。
 - 首次定位会调用 `operations.toggleExpand` 和 `operations.loadMore`；宿主更新 `rows` 并提供错误与重试状态，组件不发起请求。

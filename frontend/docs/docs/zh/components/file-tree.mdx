@@ -17,6 +17,14 @@ import '@openviking/react/components/file-tree/style.css';
 
 ## 代码演示
 
+### 静态目录
+
+`toFileTreeRows` 按 URI 生成行 ID、名称和层级。文件只需唯一的 `uri`，目录加 `children`，空目录传空数组。可传 `name` 覆盖名称。第二个参数是展开的 URI 集合，省略时展开全部。分页或异步加载沿用完整行模型。
+
+```tsx file="../../_demos/file-tree-local.tsx" preview
+
+```
+
 ### 基础用法
 
 宿主自己维护展开集合和分页状态，把树展平成 `FileTreeRow[]` 传入，演示异步加载、分页、空目录、内置目录说明、行尾图标和刷新。展开 `resources` 下的 `archive` 和 `empty-notes` 查看分页与空目录，选择刷新结果后点击刷新查看成功和失败状态。
@@ -257,7 +265,6 @@ import '@openviking/react/components/file-tree/style.css';
 | `resolveInfoCopy`         | 返回该键的说明和触发行为：先取传入的 `labels`，没有时读取当前语言的内置文案，空字符串返回 `undefined` | `(key: FileTreeInfoKey, labels?: FileTreeInfoLabels) => { description?: string; triggerBehavior?: string }` |
 | `splitVikingUri`          | 把 URI 拆成小写的路径段，忽略 `viking://` 前缀、查询串和末尾斜杠                                      | `(uri: string) => string[]`                                                                                 |
 | `FILE_TREE_ROW_ATTRIBUTE` | 行元素上保存行 `id` 的属性名                                                                          | `'data-file-tree-row-id'`                                                                                   |
-| `FileTreeSpinner`         | 与内置转圈相同的 CSS 圆环，接收 `span` 的 HTML 属性                                                   | `(props: HTMLAttributes<HTMLSpanElement>) => JSX.Element`                                                   |
 
 ## 注意
 

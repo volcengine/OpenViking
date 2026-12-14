@@ -17,6 +17,14 @@ import '@openviking/react/components/experience-dashboard/style.css';
 
 ## 代码演示
 
+### 单页经验列表
+
+目录视图由 `data.experiences` 提供数据。单击文件名时 `onOpenUri` 返回完整 URI。需要更多数据时再接分页或追加加载。
+
+```tsx file="../../_demos/experience-dashboard-local.tsx" preview
+
+```
+
 ### 基础用法
 
 切换「经验目录」「经验文件」「宿主数据」「失败状态」查看四种状态，页签支持方向键和 Home/End。「宿主数据」补充了应用效果指标和测试材料：未提供 `effect` 时指标显示「—」，提供 `testMaterials` 后才出现「测试」页签。

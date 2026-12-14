@@ -17,6 +17,14 @@ import '@openviking/react/modules/scope-cascade/style.css';
 
 ## 代码演示
 
+### 三级加载和空列表
+
+三个加载器分别接收取消信号，真实请求将信号传给 fetch。自动选中也会回传完整结果。切换到 Beta 后没有用户，结果重置为空。只有固定层级时使用 ScopeSelector。
+
+```tsx file="../../_demos/scope-cascade-local.tsx" preview
+
+```
+
 ### 基础用法
 
 切换知识库，数据空间和用户会清空并重新加载。示例使用延迟 450 ms 的模拟接口，挂载后每一级自动选中第一个选项。

@@ -1,12 +1,12 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import type { FileTreeHandle } from '../file-tree/types.js';
-import type { ContextPickerProps } from './types.js';
+import type { PickerPanelProps } from './types.js';
 
 export const normalizeUri = (uri: string) => uri.replace(/\/+$/, '');
 
 /** 只发出树导航意图；目录数据、权限与请求均由宿主维护。 */
 export function useContextReveal(
-  props: ContextPickerProps,
+  props: PickerPanelProps,
   tree: RefObject<FileTreeHandle | null>,
 ) {
   // A directory to open when nothing is selected yet. Captured once, like the selection.

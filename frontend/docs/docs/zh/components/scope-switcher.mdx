@@ -20,6 +20,14 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ## 代码演示
 
+### 固定和可切换的层级
+
+只切换一级时直接使用 `ScopeSelector`。固定项传 `trigger`，可切换项传 `options`、`selectedKey` 和 `onSelectionChange`。并排时再用 `ScopeSwitcher` 包裹。
+
+```tsx file="../../_demos/scope-selector-local.tsx" preview
+
+```
+
 ### 基础用法
 
 依次点开三级选择器：切换库会清空数据空间和用户，上级未选定时下级保持禁用。
@@ -94,7 +102,7 @@ import '@openviking/react/components/scope-switcher/style.css';
 | visibleOptions    | 面板里实际显示的选项；搜索过滤和分页追加走这里，不影响选中值的有效性判断                   | `readonly ScopeSwitcherOption[]`                                 | `options`        |
 | selectedKey       | 当前选中项的 `id`，未选择时传 `''`                                                         | `string`                                                         | 可切换时必填     |
 | total             | 该层级的总条数，用于判断是否显示搜索框                                                     | `number`                                                         | `options` 的条数 |
-| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。                                            | `(key: string, option: ScopeSwitcherOption) => void`             | -                |
+| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。                                            | `(key: string, option: ScopeSwitcherOption) => void`             | 必填             |
 | open              | 受控展开状态                                                                               | `boolean`                                                        | -                |
 | query             | 宿主提供的搜索词                                                                           | `string`                                                         | -                |
 | renderItem        | 接收选项及默认行内容                                                                       | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                |
@@ -120,7 +128,7 @@ import '@openviking/react/components/scope-switcher/style.css';
 | query             | 高亮命中的标签片段，过滤由宿主负责              | `string`                                   | -      |
 | className         | 列表样式类                                      | `string`                                   | -      |
 | optionClassName   | 选项样式类                                      | `string`                                   | -      |
-| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。 | `(key: string, option: T) => void`         | -      |
+| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。 | `(key: string, option: T) => void`         | 必填   |
 | onScroll          | 列表滚动事件，按需触发分页                      | `UIEventHandler<HTMLDivElement>`           | -      |
 | renderItem        | 渲染选项内容，第二个参数为已高亮的标签          | `(item: T, label: ReactNode) => ReactNode` | -      |
 

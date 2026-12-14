@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useLocale } from '../../locale-context.js';
+import { getStackLabels } from './built-in-labels.js';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import type { NoticeListRenderInput } from '../notice/notice-stack.js';
 import type { Locale } from '../../locale.js';
@@ -11,22 +12,32 @@ import { ChevronRightIcon } from '../../../icons/index.js';
 export type { NotificationItem } from './types.js';
 
 export function StackedNotification({
-  locale,
+  locale: localeProp,
   notices,
   onRemove,
-  labels: { more: moreLabel, collapse: collapseLabel, close: closeLabel },
+  labels,
   container,
 }: {
   notices: NotificationItem[];
-  locale: Locale;
+  locale?: Locale;
   container?: HTMLElement | null;
-  labels: { more: (_count: number) => string; collapse: string; close: string };
+  labels?: {
+    more?: (_count: number) => string;
+    collapse?: string;
+    close?: string;
+  };
   onRemove: (_id: string) => void;
 }) {
+  const locale = useLocale(localeProp);
+  const text = getStackLabels();
+  const moreLabel =
+    labels?.more ??
+    ((count: number) => text.moreNotices.replace('{count}', String(count)));
+  const collapseLabel = labels?.collapse ?? text.collapseAll;
   return (
     <Notification
       locale={locale}
-      labels={{ close: closeLabel }}
+      labels={{ close: labels?.close ?? text.closeNotification }}
       notices={notices}
       onRemove={onRemove}
       container={container}

@@ -66,9 +66,9 @@ export interface VikingBotComposerRef {
 export interface VikingBotComposerProps extends VikingBotInputFeatures {
   /** 宿主已选中的附件。Attachments already selected by the host. */
   attachments?: readonly VikingBotAttachment[];
-  /** 受控的草稿文本。Controlled draft text. */
-  value: string;
-  /** 输入值变化时触发。省略时输入框只读。Invoked when the input changes. */
+  /** 传入时受控，省略时由输入区托管。Omit for a local draft. */
+  value?: string;
+  /** 输入值变化时触发。受控时省略此项只读。Invoked when the input changes. */
   onChange?: (value: string) => void;
   /** 是否禁用发送；原因与提示由宿主决定。Disables sending; the host owns the reason. */
   disabled?: boolean;
@@ -98,8 +98,8 @@ export interface VikingBotComposerProps extends VikingBotInputFeatures {
   onRemoveAttachment?: (attachment: VikingBotAttachment) => void;
   /** 打开已选中的文件或目录引用。Opens a selected file or directory reference. */
   onOpenUri?: (uri: string) => void;
-  /** 上报发送意图；由宿主发送并清空草稿。省略时不能发送。Reports the send intent. */
-  onSend?: (draft: VikingBotDraft) => void;
+  /** 发送成功后清除本地文本。Return a promise for asynchronous sends. */
+  onSend?: (draft: VikingBotDraft) => void | Promise<void>;
   /** 停止正在进行的回复。省略时不展示停止动作。Stops the streaming reply. */
   onCancel?: () => void;
   /** 附加到根元素的类名。Class name applied to the root element. */
@@ -119,7 +119,7 @@ export interface VikingBotProps
   sessions?: VikingBotSessions;
   /** 宿主已选中的附件。Attachments already selected by the host. */
   attachments?: readonly VikingBotAttachment[];
-  /** 受控的草稿文本；不传则不展示输入区。Controlled draft text; omit to hide the composer. */
+  /** 提供后由宿主管理草稿。仅提供 onSend 时使用本地草稿。Controlled text. Omit with onSend to use local state. */
   draft?: string;
   /** 草稿变化时触发。Invoked when the draft changes. */
   onDraftChange?: (value: string) => void;
@@ -155,8 +155,8 @@ export interface VikingBotProps
   onAddFiles?: (files: readonly File[]) => void;
   /** 移除一个附件。Removes an attachment. */
   onRemoveAttachment?: (attachment: VikingBotAttachment) => void;
-  /** 上报发送意图。Reports the send intent. */
-  onSend?: (draft: VikingBotDraft) => void;
+  /** 本地草稿在成功后清空，抛错或 Promise 拒绝时保留。Local drafts clear on success and survive rejection. */
+  onSend?: (draft: VikingBotDraft) => void | Promise<void>;
   /** 停止正在进行的回复。Stops the streaming reply. */
   onCancel?: () => void;
   /** 打开消息资源或输入区引用。Opens a message resource or composer reference. */

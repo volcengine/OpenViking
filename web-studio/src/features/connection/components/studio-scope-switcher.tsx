@@ -397,12 +397,12 @@ export function StudioScopeSwitcher({
             query={search}
             onOpenChange={changeOpen('connection')}
             onQueryChange={setSearch}
-            onSelectionChange={(_, option) => {
+            onSelectionChange={(key) => {
               if (
-                !services.find((service) => service.profile.id === option.id)
+                !services.find((service) => service.profile.id === key)
                   ?.selected
               )
-                activateProfile(option.id)
+                activateProfile(key)
             }}
             labels={{
               searchPlaceholder: t('scope.searchConnections'),
@@ -513,17 +513,17 @@ export function StudioScopeSwitcher({
                   }}
                   onOpenChange={changeOpen('account')}
                   onQueryChange={setSearch}
-                  onSelectionChange={(_, option) => {
-                    if (canListAccounts) void chooseAccount(option.id)
-                    else if (isDev && option.id !== connection.accountId) {
+                  onSelectionChange={(key) => {
+                    if (canListAccounts) void chooseAccount(key)
+                    else if (isDev && key !== connection.accountId) {
                       void chooseSavedIdentity({
-                        accountId: option.id,
+                        accountId: key,
                         userId: connection.userId || 'default',
                         apiKey: '',
                       })
-                    } else if (option.id !== connection.accountId) {
+                    } else if (key !== connection.accountId) {
                       const identity = identities.find(
-                        (entry) => entry.accountId === option.id,
+                        (entry) => entry.accountId === key,
                       )
                       if (identity) void chooseSavedIdentity(identity)
                     }
@@ -641,17 +641,17 @@ export function StudioScopeSwitcher({
                     }}
                     onOpenChange={changeOpen('user')}
                     onQueryChange={setSearch}
-                    onSelectionChange={(_, option) => {
+                    onSelectionChange={(key) => {
                       if (isDev) {
                         void chooseSavedIdentity({
                           accountId: connection.accountId || 'default',
-                          userId: option.id,
+                          userId: key,
                           apiKey: '',
                         })
                         return
                       }
                       const identity = savedUsers.find(
-                        (item) => item.userId === option.id,
+                        (item) => item.userId === key,
                       )
                       if (identity) void chooseSavedIdentity(identity)
                     }}

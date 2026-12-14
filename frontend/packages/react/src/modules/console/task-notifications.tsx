@@ -9,8 +9,7 @@ import { useTaskNotices } from './use-task-notices.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { getI18nRevision } from '../../i18n/instance.js';
 import { resolveConsoleLocale } from './labels.js';
-import { TaskNoticeStack } from './task-notice-stack.js';
-import { StackedNotification } from './workbench-task-notice-stack.js';
+import { TaskNotificationStackView } from './task-notification-stack-view.js';
 import type { ConsoleTaskNoticeContent } from './types.js';
 import { defaultNotice } from './default-task-notice.js';
 import { renderTaskNotice } from './render-task-notice.js';
@@ -195,33 +194,19 @@ export function ConsoleTaskNotifications({
     onOpenMemoryUri,
     commandTaskNotificationsDisabled,
   ]);
-  const extraIds = new Set(extraNotices?.map((item) => item.id));
-  const stackProps = {
-    notices: [
-      ...(extraNotices ?? []),
-      ...taskNotices.map((notice) => ({ ...notice, duration: 0 })),
-    ],
-    onRemove: (id: string) => {
-      if (extraIds.has(id)) onRemoveExtraNotice?.(id);
-      else api.remove(id);
-    },
-    moreLabel: (count: number) =>
-      taskNotice.moreNotices.replace('{count}', String(count)),
-    collapseLabel: taskNotice.collapseAll,
-    closeLabel: taskNotice.closeNotification,
-  };
-  return notificationStyle === 'workbench' ? (
-    <StackedNotification
-      notices={stackProps.notices}
-      onRemove={stackProps.onRemove}
-      labels={{
-        more: stackProps.moreLabel,
-        collapse: stackProps.collapseLabel,
-        close: stackProps.closeLabel,
-      }}
+  return (
+    <TaskNotificationStackView
+      notificationStyle={notificationStyle}
       locale={locale}
+      taskNotices={taskNotices}
+      extraNotices={extraNotices}
+      onRemove={api.remove}
+      onRemoveExtraNotice={onRemoveExtraNotice}
+      moreLabel={(count) =>
+        taskNotice.moreNotices.replace('{count}', String(count))
+      }
+      collapseLabel={taskNotice.collapseAll}
+      closeLabel={taskNotice.closeNotification}
     />
-  ) : (
-    <TaskNoticeStack {...stackProps} />
   );
 }

@@ -43,7 +43,7 @@ export function CommandConsoleContent({
   labels,
   className,
   ...rest
-}: CommandConsoleProps) {
+}: CommandConsoleProps & { value: string }) {
   const track = useTrack();
   const exposure = useExposure('console_command_panel_show');
   const locale = useLocale(localeProp);
@@ -203,7 +203,7 @@ export function CommandConsoleContent({
             if (inputDisabled || readOnly) return;
             track('command_console_command_submit');
             followOutput.current = true;
-            onSubmit?.(command);
+            void onSubmit?.(command);
           }}
           onOpenUri={onOpenUri}
         />

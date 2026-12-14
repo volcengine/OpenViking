@@ -11,7 +11,8 @@ export function submitComposerDraft({
   senderRef,
   attachments,
   references,
-}: Pick<VikingBotComposerProps, 'onSend' | 'value' | 'references'> & {
+}: Pick<VikingBotComposerProps, 'onSend' | 'references'> & {
+  value: string;
   locked: boolean;
   canSubmit: boolean;
   senderRef: RefObject<SenderInstance | null>;
@@ -21,7 +22,7 @@ export function submitComposerDraft({
   const text = toPlainText(
     senderRef.current?.getValue() ?? toRichText(value),
   ).trim();
-  onSend({
+  void onSend({
     text,
     attachments,
     ...(references ? { references: references.value } : {}),

@@ -50,16 +50,16 @@ export function PreviewCompileEdit({
   });
   const [invalidWeekday, setInvalidWeekday] = useState(false);
   const [instruction, setInstruction] = useState(initial.instruction ?? '');
-  const [selection, setSelection] = useState<readonly ContextPickerEntry[]>(
-    (field === 'from' ? initial.from : [initial.skill]).map((uri) => ({
-      uri,
-      name: displayNameFromUri(uri),
-      type: 'directory',
-    })),
-  );
+  const initialSelection: readonly ContextPickerEntry[] = (
+    field === 'from' ? initial.from : [initial.skill]
+  ).map((uri) => ({
+    uri,
+    name: displayNameFromUri(uri),
+    type: 'directory',
+  }));
   const anchor = useRef<HTMLElement>(null);
   const mutation = usePreviewMutation(props.uri, props.requestOptions);
-  const save = (items = selection) => {
+  const save = (items = initialSelection) => {
     if (!props.canWrite) return;
     const next = {
       ...initial,
@@ -183,18 +183,15 @@ export function PreviewCompileEdit({
           slots={{ loadingFallback }}
           title={title}
           locale={props.locale}
-          value={selection}
+          defaultValue={initialSelection}
           multiple={field === 'from'}
           field={field}
           requestOptions={props.requestOptions}
           error={error}
           confirming={mutation.pending}
-          onChange={(items) => {
-            setSelection([...items]);
-            mutation.reset();
-          }}
+          onChange={mutation.reset}
           onCancel={onCancel}
-          onConfirm={(items) => save([...items])}
+          onConfirm={save}
         />
       )}
     </>

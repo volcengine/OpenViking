@@ -44,6 +44,7 @@ const cases = [
   [
     ScopeSelector,
     {
+      onSelectionChange() {},
       selectedKey: '',
       options: [],
       open: true,

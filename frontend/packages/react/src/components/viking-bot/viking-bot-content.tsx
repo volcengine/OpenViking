@@ -178,7 +178,7 @@ export function VikingBotContent(props: VikingBotProps) {
               >
                 <ViewActivity active={!interaction}>
                   {composer ??
-                    // 省略 draft 表示只读会话，此时不渲染默认输入区。
+                    // 未提供草稿或发送操作时只展示消息。
                     (draft !== undefined ? (
                       <VikingBotComposer
                         ref={inputRef}

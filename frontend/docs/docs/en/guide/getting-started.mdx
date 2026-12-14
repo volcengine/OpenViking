@@ -91,7 +91,7 @@ Import rules:
 
 ## Use a block
 
-FileBrowser and Console read the OpenViking native API themselves, so place them inside `OpenVikingProvider`, which supplies the service address and credentials. This example uses FileBrowser:
+Configure the endpoint and identity once in `OpenVikingProvider` for native FileBrowser and Console requests. For same-origin requests, omit the endpoint. To adapt a gateway, pass a custom `fetch` as in the [offline example](../modules/file-browser). The host owns credentials.
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';

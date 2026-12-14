@@ -57,7 +57,8 @@ export interface VikingBotChatService {
     onAccepted?: () => void,
   ) => AsyncIterable<VikingBotChatEvent>;
   createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
-  loadMessages: (
+  /** Omit for a single conversation without history. watchMessages also supplies history. */
+  loadMessages?: (
     id: string,
     signal: AbortSignal,
   ) => Promise<readonly VikingBotMessage[]>;
@@ -105,10 +106,12 @@ export interface VikingBotChatService {
 }
 
 export interface VikingBotSessionService {
-  listSessions: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
+  /** Optional history list. Console also requires loadMessages or watchMessages for navigation. */
+  listSessions?: (signal: AbortSignal) => Promise<readonly VikingBotSession[]>;
   createSession: (signal: AbortSignal) => Promise<VikingBotSession>;
-  removeSession: (id: string, signal: AbortSignal) => Promise<void>;
-  /** Omit when the service cannot persistenceDisabled a session title. */
+  /** Omit to hide deletion. */
+  removeSession?: (id: string, signal: AbortSignal) => Promise<void>;
+  /** Omit when the service cannot persist a session title. */
   renameSession?: (
     id: string,
     title: string,
@@ -130,7 +133,7 @@ export interface UseVikingBotChatOptions extends VikingBotHookOptions {
   taskService?: TaskService;
   sessionId?: string;
   initialMessages?: readonly VikingBotMessage[];
-  /** Defaults to true. Native session persistence does not store reasoning. */
+  /** Defaults to false. Persistence also requires service.saveMessage. */
   persistenceDisabled?: boolean;
   service?: VikingBotChatService;
   /** Opt in to session lifecycle commits with a stable, credential-free scope for page-exit recovery. */
@@ -197,6 +200,6 @@ export interface VikingBotSessionsState {
 export interface VikingBotSessionsResult extends VikingBotSessionsState {
   refresh: () => Promise<void>;
   create: () => Promise<VikingBotSession | undefined>;
-  remove: (id: string) => Promise<boolean>;
+  remove?: (id: string) => Promise<boolean>;
   rename?: (id: string, title: string) => Promise<boolean>;
 }

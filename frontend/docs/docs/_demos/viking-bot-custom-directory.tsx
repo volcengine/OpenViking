@@ -1,9 +1,6 @@
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
-import {
-  ContextPicker,
-  type ContextPickerEntry,
-} from '@openviking/react/components/context-picker';
+import { ContextPicker } from '@openviking/react/components/context-picker';
 import {
   VikingBotInteraction,
   type VikingBotInteractionCustomInputContext,
@@ -17,7 +14,6 @@ export default function VikingBotCustomDirectory() {
   const data = useContextPickerDemo('target', isZh);
   const [context, setContext] =
     useState<VikingBotInteractionCustomInputContext>();
-  const [value, setValue] = useState<readonly ContextPickerEntry[]>([]);
   const [answer, setAnswer] = useState('');
   const locale = isZh ? 'zh-CN' : 'en-US';
   return (
@@ -38,11 +34,6 @@ export default function VikingBotCustomDirectory() {
           customOption: {
             open: Boolean(context),
             onOpen: (next) => {
-              setValue(
-                next.value
-                  ? [{ uri: next.value, name: next.value, type: 'directory' }]
-                  : [],
-              );
               data.onQueryChange('');
               setContext(next);
             },
@@ -54,8 +45,11 @@ export default function VikingBotCustomDirectory() {
       <ContextPicker
         {...data}
         open={Boolean(context)}
-        value={value}
-        onChange={setValue}
+        defaultValue={
+          context?.value
+            ? [{ uri: context.value, name: context.value, type: 'directory' }]
+            : []
+        }
         locale={locale}
         onCancel={() => setContext(undefined)}
         onConfirm={(entries) => {

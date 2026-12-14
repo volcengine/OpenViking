@@ -30,13 +30,23 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### 基础用法
 
-示例包含推理与工具调用时间线、检索结果卡片、Markdown 回复、消息动作按钮和系统提示；展开工具调用查看检索结果，点击回复里的 `viking://` 地址或结果卡片，打开的 URI 显示在示例下方。
+发送文本只需要 `messages` 和 `onSend`。这里用本地回复演示，组件仅维护输入文本。消息列表、请求、鉴权和附件由宿主负责。
 
 ```tsx file="../../_demos/viking-bot-basic.tsx" preview
 
 ```
 
-示例使用固定数据：发送只清空草稿，选择的文件不会上传。
+只展示消息时省略 `onSend` 和 `draft`。需要恢复草稿或外部写入时传入 `draft`、`onDraftChange`，由宿主在成功后清空。复用组件切换会话时更新 `listKey` 或 `sessions.activeKey`，切换账号时更新 `sessions.scopeKey`。
+
+### 消息时间线
+
+示例包含推理与工具调用时间线、检索结果卡片、Markdown 回复、消息动作按钮和系统提示；展开工具调用查看检索结果，点击回复里的 `viking://` 地址或结果卡片，打开的 URI 显示在示例下方。
+
+```tsx file="../../_demos/viking-bot-timeline.tsx" preview
+
+```
+
+这是只读示例，使用固定数据。
 
 ### 附件数量上限
 
@@ -98,6 +108,14 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ```
 
+### 独立输入框与新建会话
+
+独立输入框只需 `onSend`。只提供新建入口时，`sessions` 只需 `onNew`。更换会话时用 React 的 `key` 隔离独立输入框的本地文本。完整对话优先使用下方的 VikingBot。
+
+```tsx file="../../_demos/composer-local.tsx" preview
+
+```
+
 ## API
 
 ### VikingBot
@@ -106,7 +124,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------- |
 | messages                | 当前会话的消息                                                                                                                 | `readonly VikingBotMessage[]`                        | 必填                       |
 | streaming               | 助手仍在生成时已产生的片段，显示在 `insertIndex` 处；回复结束后由宿主并入 `messages` 并清除                                    | `VikingBotStreamingState`                            | -                          |
-| draft                   | 输入框的草稿文本，受控；省略时不显示输入区，适用于只读会话                                                                     | `string`                                             | -                          |
+| draft                   | 受控草稿。省略且提供 onSend 时组件管理文本。                                                                                   | `string`                                             | -                          |
 | attachments             | 已选中的附件，显示在输入框上方                                                                                                 | `readonly VikingBotAttachment[]`                     | -                          |
 | accept                  | 文件选择器接受的类型                                                                                                           | `string`                                             | -                          |
 | sending                 | 正在回复；停止与追加输入入口由 `onCancel` 和 `canSendWhileStreaming` 控制                                                      | `boolean`                                            | `false`                    |
@@ -114,7 +132,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | canSendWhileStreaming   | 生成中允许追加输入；由宿主映射服务的 `canSteer`                                                                                | `boolean`                                            | `false`                    |
 | unavailable             | 禁用会话输入和快捷项，仍可阅读历史。                                                                                           | `boolean`                                            | false                      |
 | unavailableMessage      | 不可用说明，显示在输入区上方，没有内置输入区时显示在头部下方；省略时使用内置文案                                               | `string`                                             | -                          |
-| sessions                | 会话数据和操作，设置后头部显示会话标识、历史会话和新建会话入口                                                                 | `VikingBotSessions`                                  | -                          |
+| sessions                | 可选会话操作。省略 items 后保留会话标识与新建入口。                                                                            | `VikingBotSessions`                                  | -                          |
 | slots.quickInputTooltip | 包装快捷输入按钮                                                                                                               | `ComponentType<VikingBotQuickInputTooltipSlotProps>` | -                          |
 | quickInputs             | 快捷输入，常驻在内置输入框上方，宿主自带输入区时显示在欢迎页；点击后填入草稿，不自动发送                                       | `readonly VikingBotQuickInput[]`                     | -                          |
 | references              | 文件和目录引用的候选与已选项，省略时不显示引用入口                                                                             | `VikingBotReferences`                                | -                          |
@@ -122,8 +140,8 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | listKey                 | 消息列表的身份标识，值变化时重置展示状态                                                                                       | `string`                                             | `'viking-bot'`             |
 | debugContext            | 双击消息日期复制的可选排查标识                                                                                                 | `VikingBotDebugContext`                              | -                          |
 | composerRef             | 输入区的命令式入口，用于设置文本、聚焦和添加文件                                                                               | `RefObject<VikingBotComposerRef \| null>`            | -                          |
-| onDraftChange           | 草稿变化时触发；省略时输入内容不会上报，也不能发送                                                                             | `(value: string) => void`                            | -                          |
-| onSend                  | 发送时触发，参数为文本、附件和引用；草稿和附件由宿主清空，省略时不能发送                                                       | `(draft: VikingBotDraft) => void`                    | -                          |
+| onDraftChange           | 编辑时上报文本。受控草稿需要此回调才可编辑。                                                                                   | `(text: string) => void`                             | -                          |
+| onSend                  | 本地模式下，正常返回或 Promise 完成后清空已发送文本。抛错或拒绝时保留草稿并提示。等待期间可继续编辑，新输入不会被旧结果清除。  | `(draft: VikingBotDraft) => void \| Promise<void>`   | -                          |
 | onCancel                | 点击停止时触发；省略时回复期间不显示停止按钮                                                                                   | `() => void`                                         | -                          |
 | onAddFiles              | 用户选择或拖入文件时触发，上传由宿主完成；设置后显示添加文件按钮                                                               | `(files: readonly File[]) => void`                   | -                          |
 | onRemoveAttachment      | 点击附件的移除按钮时触发；省略时不显示移除按钮                                                                                 | `(attachment: VikingBotAttachment) => void`          | -                          |
@@ -322,8 +340,8 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 | 参数           | 说明                                                                              | 类型                                                                         | 默认值  |
 | -------------- | --------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | ------- |
-| items          | 会话列表                                                                          | `readonly VikingBotSession[]`                                                | 必填    |
-| onActiveChange | 选择历史会话时触发，参数为会话 ID                                                 | `(id: string) => void`                                                       | 必填    |
+| items          | 会话列表。省略隐藏历史入口，空数组仍显示可打开的空列表。                          | `readonly VikingBotSession[]`                                                | -       |
+| onActiveChange | 提供 items 时必填。仅新建会话时可省略。                                           | `(id: string) => void`                                                       | -       |
 | onNew          | 点击新建会话时触发                                                                | `() => void`                                                                 | 必填    |
 | scopeKey       | 会话作用域的稳定标识或对象引用。切换账号或服务时更新，关闭确认框。                | `string \| object`                                                           | -       |
 | activeKey      | 当前会话 ID；设置后头部显示可复制的会话标识（过长时中间省略），历史列表中高亮该项 | `string`                                                                     | -       |
@@ -387,7 +405,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 | 参数                    | 说明                                                                                   | 类型                                                 | 默认值      |
 | ----------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------- |
-| value                   | 输入框的草稿文本，受控                                                                 | `string`                                             | 必填        |
+| value                   | 受控文本。省略时使用本地草稿。                                                         | `string`                                             | -           |
 | attachments             | 已选中的附件，显示在输入框上方                                                         | `readonly VikingBotAttachment[]`                     | `[]`        |
 | references              | 文件和目录引用的候选与已选项，省略时不显示引用入口                                     | `VikingBotReferences`                                | -           |
 | slots.quickInputTooltip | 包装快捷输入按钮                                                                       | `ComponentType<VikingBotQuickInputTooltipSlotProps>` | -           |
@@ -400,8 +418,8 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | variant                 | 输入区的布局形态                                                                       | `'default' \| 'compact'`                             | `'default'` |
 | accept                  | 文件选择器接受的文件类型，传给 `<input type="file">` 的 `accept`                       | `string`                                             | -           |
 | maxAttachments          | 附件数量上限；达到上限后添加文件按钮禁用，悬停显示数量限制；超出剩余数量的文件不会上报 | `number`                                             | `10`        |
-| onChange                | 输入变化时触发；省略时输入内容不会上报，也不能发送                                     | `(value: string) => void`                            | -           |
-| onSend                  | 发送时触发，参数为文本、附件和引用；草稿和附件由宿主清空，省略时不能发送               | `(draft: VikingBotDraft) => void`                    | -           |
+| onChange                | 受控时省略此项只读。                                                                   | `(value: string) => void`                            | -           |
+| onSend                  | 异步发送返回 Promise。成功后清空已发本地文本，附件由宿主管理。                         | `(draft: VikingBotDraft) => void \| Promise<void>`   | -           |
 | onCancel                | 点击停止时触发；省略时回复期间不显示停止按钮                                           | `() => void`                                         | -           |
 | onAddFiles              | 用户选择或拖入文件时触发，上传由宿主完成；设置后显示添加文件按钮                       | `(files: readonly File[]) => void`                   | -           |
 | onRemoveAttachment      | 点击附件的移除按钮时触发；省略时不显示移除按钮                                         | `(attachment: VikingBotAttachment) => void`          | -           |
@@ -511,7 +529,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | disabled   | 是否禁用表单                                                                                                                                     | `boolean`                                                           | `false`                    |
 | submitting | 是否正在提交，提交期间禁用表单                                                                                                                   | `boolean`                                                           | `false`                    |
 | error      | 上一次提交失败的原因，显示在表单内                                                                                                               | `ReactNode`                                                         | -                          |
-| onSubmit   | 提交答案时触发；返回 Promise 时，提交按钮在其完成前保持禁用                                                                                      | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -                          |
+| onSubmit   | 省略时禁用提交。返回 Promise 时等待完成再允许提交。                                                                                              | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -                          |
 | onCancel   | 放弃本次交互时触发；省略时不显示取消按钮                                                                                                         | `() => void`                                                        | -                          |
 | slots      | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                                                                | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
 | labels     | 覆盖界面文案，全部键见 `DEFAULT_INTERACTION_LABELS`；`answer` 是文本答案的无障碍名称，`progress` 接收当前序号和总数，`weekdays` 按周一至周日排列 | `VikingBotInteractionLabels`                                        | -                          |
