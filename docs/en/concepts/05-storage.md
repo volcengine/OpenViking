@@ -59,7 +59,7 @@ By default, AGFS uses a single backend for content storage. Once `storage.agfs.b
 - The Python SDK, HTTP API, and CLI filesystem interfaces stay unchanged.
 - V2 metadata is partitioned and stored only on the primary.
 
-For the conceptual model, see [Multi-Write Storage](./14-multi-write-storage.md). For examples, see the [Multi-Write Storage Guide](../guides/13-multi-write-storage.md).
+For the conceptual model, see [Multi-Write Storage](../guides/13-multi-write-storage.md). For examples, see the [Multi-Write Storage Guide](../guides/13-multi-write-storage.md).
 
 ### Backend Types
 
@@ -163,5 +163,5 @@ client.mv(
 - [Architecture Overview](./01-architecture.md) - System architecture
 - [Context Layers](./03-context-layers.md) - L0/L1/L2 model
 - [Viking URI](./04-viking-uri.md) - URI specification
-- [Multi-Write Storage](./14-multi-write-storage.md) - V2 primary and backup consistency
+- [Multi-Write Storage](../guides/13-multi-write-storage.md) - V2 primary and backup consistency
 - [Retrieval Mechanism](./07-retrieval.md) - Retrieval process details

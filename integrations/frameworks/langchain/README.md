@@ -78,7 +78,7 @@ treated as no applicable Rules.
 Starting with the next server release after v0.5.0, the legacy
 `openviking.integrations.langchain` namespace is removed without a compatibility
 shim. v0.5.0 still provides it. Install the standalone package and import from
-`langchain_openviking` instead; see the [Unreleased migration notes](https://github.com/volcengine/OpenViking/blob/main/docs/en/about/02-changelog.md#unreleased).
+`langchain_openviking` instead; see [GitHub Releases](https://github.com/volcengine/OpenViking/releases).
 
 ```python
 from langchain_openviking import OpenVikingRetriever

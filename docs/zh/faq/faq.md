@@ -126,7 +126,7 @@ pip install openviking --upgrade --force-reinstall
 }
 ```
 
-配置文件放在默认路径 `~/.openviking/ov.conf` 时自动加载；也可通过环境变量 `OPENVIKING_CONFIG_FILE` 或命令行 `--config` 指定其他路径。详见 [配置指南](../guides/01-configuration.md)。
+配置文件放在默认路径 `~/.openviking/ov.conf` 时自动加载；也可通过环境变量 `OPENVIKING_CONFIG_FILE` 或命令行 `--config` 指定其他路径。详见 [配置指南](../configuration/01-server.md)。
 
 ### 支持哪些 Embedding Provider？
 
@@ -289,7 +289,7 @@ overview = client.overview(uri="viking://resources")
 2. **组织目录结构**：导入时用 `parent` 指定现有父目录，或用 `to` 指定最终 URI
 3. **使用会话上下文**：保持 `retrieval.enable_intent` 开启（默认），并向 `search()` 传入有内容的会话
 4. **选择合适的 Embedding 模式**：多模态内容使用 `multimodal` 输入
-5. **评估 Rerank 模型**：对代表性查询比较启用前后的排序结果，再决定是否启用。可以尝试用 Jev（TypeSafe System One）做 rerank：它对每个候选单独判断与查询的相关性，各候选分数互不竞争；配置见[配置指南](../guides/01-configuration.md#rerank)
+5. **评估 Rerank 模型**：对代表性查询比较启用前后的排序结果，再决定是否启用。可以尝试用 Jev（TypeSafe System One）做 rerank：它对每个候选单独判断与查询的相关性，各候选分数互不竞争；配置见[配置指南](../configuration/01-server.md)
 
 ### 检索结果的分数是如何计算的？
 
@@ -393,4 +393,4 @@ OpenViking 主体（服务端、前端、VikingBot）采用 AGPLv3，SDK、CLI�
 - [快速开始](../getting-started/02-quickstart.md) - 5 分钟上手教程
 - [架构概述](../concepts/01-architecture.md) - 深入理解系统设计
 - [检索机制](../concepts/07-retrieval.md) - 检索流程详解
-- [配置指南](../guides/01-configuration.md) - 完整配置参考
+- [配置指南](../configuration/01-server.md) - 完整配置参考

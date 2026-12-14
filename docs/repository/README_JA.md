@@ -134,7 +134,7 @@ viking://resources/my_project/
 ```text
 このガイドに従って、OpenViking Server をインストールして起動すること：
 
-https://docs.openviking.ai/en/getting-started/04-setup-for-agent
+https://docs.openviking.ai/en/getting-started/07-agent-onboarding
 
 モデルプロバイダー、モデル、workspace ディレクトリ、
 ほかのマシンからサーバーに接続する必要があるかは、
@@ -157,7 +157,7 @@ OpenViking をインストールしてセットアップウィザードを実行
 uv tool install openviking --upgrade && openviking-server init
 ```
 
-`init` は `~/.openviking/ov.conf` に設定を書き込みます。Volcengine、OpenAI、Codex OAuth、Kimi、GLM、ローカルの Ollama などに対応しています。詳しくは[設定ガイド](https://docs.openviking.ai/en/guides/01-configuration)を参照してください。サーバーはフォアグラウンドで動くので、このターミナルは閉じないでください。
+`init` は `~/.openviking/ov.conf` に設定を書き込みます。Volcengine、OpenAI、Codex OAuth、Kimi、GLM、ローカルの Ollama などに対応しています。詳しくは[設定ガイド](https://docs.openviking.ai/en/configuration/01-server)を参照してください。サーバーはフォアグラウンドで動くので、このターミナルは閉じないでください。
 
 </details>
 
@@ -353,7 +353,7 @@ ov chat   # 別のターミナルで実行
 
 ## 本番環境へのデプロイ
 
-オープンソースのサーバーは [AGPLv3](../../LICENSE) のもとで自分の環境にデプロイでき、アクティベーションキーは不要です。[サーバー設定](https://docs.openviking.ai/en/getting-started/03-quickstart-server) · [Docker とデプロイのガイド](https://docs.openviking.ai/en/guides/03-deployment)
+オープンソースのサーバーは [AGPLv3](../../LICENSE) のもとで自分の環境にデプロイでき、アクティベーションキーは不要です。[サーバー設定](https://docs.openviking.ai/en/getting-started/02-quickstart) · [Docker とデプロイのガイド](https://docs.openviking.ai/en/guides/03-deployment)
 
 サーバーは[アカウントとユーザーの分離](https://docs.openviking.ai/en/concepts/11-multi-tenant)に対応し、[リソース ACL](https://docs.openviking.ai/en/concepts/15-acl)を必要に応じて有効にできます。localhost 以外から接続する前に[認証](https://docs.openviking.ai/en/guides/04-authentication)を設定してください。
 

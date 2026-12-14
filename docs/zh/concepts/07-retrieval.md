@@ -45,7 +45,7 @@ results = client.search(
 
 ## 意图分析
 
-当 `retrieval.enable_intent=true` 且会话包含摘要或消息时，IntentAnalyzer 使用 LLM 分析查询意图，生成零个或多个 TypedQuery。该阶段使用的模型可通过 [`query_planner`](../guides/01-configuration.md#query-planner) 配置项单独指定，未设置时回退到 `vlm`。
+当 `retrieval.enable_intent=true` 且会话包含摘要或消息时，IntentAnalyzer 使用 LLM 分析查询意图，生成零个或多个 TypedQuery。该阶段使用的模型可通过 [`query_planner`](../configuration/01-server.md) 配置项单独指定，未设置时回退到 `vlm`。
 
 ### 输入
 
@@ -103,7 +103,7 @@ Rerank 只处理本次全局召回的候选，不会触发下一轮检索。例�
 - Rerank 请求失败或返回无效结果时，保留已有的向量分数回退行为。
 - 不再使用目录优先队列、父子分数传播或多轮收敛判断。
 
-支持的 provider 和配置见 [Rerank 配置](../guides/01-configuration.md#rerank)。
+支持的 provider 和配置见 [Rerank 配置](../configuration/01-server.md)。
 
 ## 检索结果
 

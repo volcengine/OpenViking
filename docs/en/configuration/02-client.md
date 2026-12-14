@@ -1,5 +1,7 @@
 # Client configuration fields
 
+> **Complete JSON Schema**: [`ovcli.conf.schema.json`](/schemas/ovcli.conf.schema.json) (auto-exported from `OVCLIConfig` and verified in CI). Map it via editor `json.schemas` settings for autocomplete and validation — do **not** add an inline `"$schema"` key to `ovcli.conf`, as unknown top-level keys are rejected.
+
 `ovcli.conf` is the client configuration file for the `ov` CLI. It stores the server connection, authentication identity, and command defaults.
 
 Agent plugins using the shared configuration loader also read the `plugin` section, workspace settings, and `OPENVIKING_*` environment variables for recall, conversation capture, and diagnostics. This page distinguishes CLI settings from plugin settings. See [Agent Integrations](../agent-integrations/01-overview.md) for host-specific support.
@@ -329,7 +331,7 @@ The `ov` CLI directly uses only a small set of environment variables:
 
 The `--api-key-env <name>` and `--root-api-key-env <name>` options for `ov config add` and `ov config edit` read keys from a named environment variable and write them to the configuration.
 
-Agent plugins read environment variables such as `OPENVIKING_AUTO_RECALL`, `OPENVIKING_RECALL_LIMIT`, `OPENVIKING_AUTO_CAPTURE`, and `OPENVIKING_DEBUG`. Do not use the environment-variable names as JSON keys; supported file settings use their corresponding fields under `plugin`.
+Agent plugins read high-frequency environment overrides such as `OPENVIKING_AUTO_RECALL` (`1`/`0`, default `1`, toggle per-prompt recall), `OPENVIKING_AUTO_CAPTURE` (`1`/`0`, default `1`, toggle turn capture), `OPENVIKING_DEBUG_LOG` (path to plugin diagnostic log file, used with `ov-memory-doctor`), `OPENVIKING_RECALL_LIMIT`, and `OPENVIKING_DEBUG`. Do not use the environment-variable names as JSON keys; supported file settings use their corresponding fields under `plugin`.
 
 ## Multiple Servers
 

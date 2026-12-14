@@ -32,10 +32,10 @@ Install `ov` with npm:
 npm install -g @openviking/cli
 ```
 
-Save a display language for subsequent interactive and agent commands. Use `en` for English or `zh-CN` for Chinese:
+Save a display language for subsequent interactive and agent commands (`ov lang` is a short alias). Use `en` for English or `zh-CN` for Chinese:
 
 ```bash
-ov language en
+ov language en   # or: ov lang en
 ```
 
 For scripts or agents, you can instead set `OPENVIKING_LANG=en` or `OPENVIKING_LANG=zh-CN`

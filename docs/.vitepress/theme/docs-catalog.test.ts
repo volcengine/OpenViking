@@ -38,7 +38,7 @@ for (const locale of ['en', 'zh'] as Locale[]) {
       .filter(file => file.endsWith('.md')).map(file => `/${locale}/concepts/${file.slice(0, -3)}`)
     assert.deepEqual(conceptPages.map(page => page.href).sort(), files.sort())
     for (const href of files) assert.equal(sectionForPage(`${href.slice(1)}.md`)?.id, 'concepts')
-    assert.equal(conceptPages[0].href, `/${locale}/concepts/00-overview`)
+    assert.equal(conceptPages[0].href, `/${locale}/concepts/02-context-types`)
   })
 
   test(`${locale}: onboarding groups tutorials and references existing integration guides`, () => {
@@ -59,12 +59,12 @@ for (const locale of ['en', 'zh'] as Locale[]) {
     assert.deepEqual(start.groups.map(group => group.zh), ['开始', 'Studio', '功能', '集成', '数据管理', '团队管理'])
     assert.deepEqual(start.groups[1].pages.map(page => page.path), ['getting-started/23-studio'])
     assert.deepEqual(start.groups[3].pages.map(page => page.path), [
-      'agent-integrations/01-overview', 'workflows/01-overview',
+      'agent-integrations/01-overview', 'guides/23-data-organize',
       'getting-started/11-vikingbot', 'getting-started/12-gateway'
     ])
     for (const [path, title, owner] of [
       ['agent-integrations/01-overview', locale === 'zh' ? 'Agent 接入' : 'Agent integration', 'agent-integrations'],
-      ['workflows/01-overview', locale === 'zh' ? '应用开发' : 'Application development', 'build']
+      ['guides/23-data-organize', locale === 'zh' ? '应用开发' : 'Application development', 'build']
     ]) {
       const item = links.find(item => item.link === `/${locale}/${path}`)!
       assert.ok(item.text?.startsWith(title))
@@ -107,7 +107,7 @@ for (const locale of ['en', 'zh'] as Locale[]) {
     assert.ok(!pages.some(page => page.href.includes('/migration/') || page.href.includes('/design/')))
     assert.equal(sectionForPage(`${locale}/guides/20-private-deployment.md`)?.id, 'operate')
     assert.equal(sectionForPage(`${locale}/guides/09-ovpack.md`)?.id, 'build')
-    assert.equal(sectionForPage(`${locale}/api/99-api-doc-writing-guide.md`)?.id, 'project')
+    assert.equal(sectionForPage(`${locale}/about/01-about-us.md`)?.id, 'project')
     assert.equal(sectionForPage(`${locale}/configuration/01-server.md`)?.id, 'reference')
   })
 }

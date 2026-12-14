@@ -119,4 +119,4 @@ Skills provide operational and behavioral instructions; the Agent still needs ca
 - [Rules (Beta)](../concepts/17-rule-scenarios.md)
 - [Rules API (Beta)](../api/26-rules.md)
 - [Background Tasks](../api/17-tasks.md)
-- [Application workflows](./01-overview.md)
+- [Application workflows](../guides/23-data-organize.md)

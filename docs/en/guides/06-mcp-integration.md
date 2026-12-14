@@ -333,7 +333,7 @@ curl http://localhost:1933/health
 ## References
 
 - [MCP Specification](https://modelcontextprotocol.io/)
-- [OpenViking Configuration](01-configuration.md)
+- [OpenViking Configuration](../configuration/01-server.md)
 - [OpenViking Deployment](03-deployment.md)
 
 Client configuration references: [Claude Code MCP](https://code.claude.com/docs/en/mcp), [OpenCode MCP servers](https://opencode.ai/docs/mcp-servers/).

@@ -39,7 +39,7 @@ export const sections: DocSection[] = [
       ]),
       g('Integrations', '集成', [
         reference('agent-integrations/01-overview', 'Agent integration', 'Agent 接入'),
-        reference('workflows/01-overview', 'Application development', '应用开发'),
+        reference('guides/23-data-organize', 'Application development', '应用开发'),
         p('getting-started/11-vikingbot'),
         p('getting-started/12-gateway')
       ]),
@@ -61,10 +61,9 @@ export const sections: DocSection[] = [
   {
     id: 'concepts', en: 'Concepts', zh: '概念与原理',
     enNote: 'Learn the context model, processing flow, architecture and governance.', zhNote: '从上下文模型到处理机制、系统架构与治理。',
-    entry: 'concepts/00-overview', aliases: [],
+    entry: 'concepts/02-context-types', aliases: [],
     groups: [
       g('Context model', '基础模型', [
-        p('concepts/00-overview'),
         p('concepts/02-context-types'),
         p('concepts/04-viking-uri'),
         p('concepts/03-context-layers')
@@ -80,7 +79,6 @@ export const sections: DocSection[] = [
         p('concepts/05-storage'),
         p('concepts/16-queue-lifecycle'),
         p('concepts/09-transaction'),
-        p('concepts/14-multi-write-storage'),
         p('concepts/12-metrics')
       ]),
       g('Identity and governance', '身份与治理', [
@@ -134,8 +132,7 @@ export const sections: DocSection[] = [
         p('guides/working-memory-default-off')
       ]),
       g('VikingBot', 'VikingBot', [
-        p('guides/17-vikingbot'),
-        p('guides/12-vikingbot-metrics-validation')
+        p('guides/17-vikingbot')
       ])
     ],
     nextSteps: [
@@ -231,20 +228,17 @@ export const sections: DocSection[] = [
   {
     id: 'build', en: 'Develop', zh: '开发应用',
     enNote: 'Turn resources and sessions into reusable context and outputs.', zhNote: '把资源和会话用于检索、记忆与内容产出。',
-    entry: 'workflows/01-overview', aliases: ['context-compilation'],
+    entry: 'guides/23-data-organize', aliases: ['context-compilation'],
     groups: [
-      g('Choose a workflow', '选择开发任务', [
-        p('workflows/01-overview')
-      ]),
-      g('Rule validation (Beta)', '规则校验（Beta）', [
-        p('workflows/02-rule-validation')
-      ]),
       g('Manage context', '组织与维护上下文', [
         p('guides/23-data-organize'),
         p('guides/18-openviking-assets'),
         p('guides/09-ovpack'),
         p('guides/15-snapshot'),
         p('guides/10-prompt-guide')
+      ]),
+      g('Rule validation (Beta)', '规则校验（Beta）', [
+        p('workflows/02-rule-validation')
       ]),
       g('Compile context into outputs', '编译上下文', [
         p('context-compilation/01-overview'),
@@ -262,13 +256,11 @@ export const sections: DocSection[] = [
   {
     id: 'operate', en: 'Deploy', zh: '部署运维',
     enNote: 'Deploy a service, control access, monitor it, and upgrade it.', zhNote: '部署服务，配置访问控制，监控与升级。',
-    entry: 'guides/00-overview', aliases: ['guides', 'faq'],
+    entry: 'guides/03-deployment', aliases: ['guides', 'faq'],
     groups: [
       g('Deploy a service', '部署服务', [
-        p('guides/00-overview'),
         p('guides/03-deployment'),
-        p('getting-started/04-setup-for-agent'),
-        p('guides/01-configuration'),
+        reference('configuration/01-server', 'Server configuration', '服务端配置'),
         p('guides/02-volcengine-purchase-guide'),
         p('guides/27-byteplus-setup'),
         p('guides/28-byteplus-vikingdb')
@@ -304,13 +296,11 @@ export const sections: DocSection[] = [
   {
     id: 'reference', en: 'Reference', zh: '参考',
     enNote: 'Look up API contracts, protocol details and configuration fields.', zhNote: '查接口约定、协议和配置字段。',
-    entry: 'reference/01-overview', aliases: ['api', 'configuration'],
+    entry: 'api/01-overview', aliases: ['api', 'configuration'],
     groups: [
       g('Reference and configuration', '参考入口与配置', [
-        p('reference/01-overview'),
         p('api/01-overview'),
         p('configuration/01-server'),
-        p('configuration/03-server-roles'),
         p('configuration/02-client'),
         p('guides/06-mcp-integration')
       ]),
@@ -358,21 +348,14 @@ export const sections: DocSection[] = [
     entry: 'about/01-about-us', aliases: ['about'],
     groups: [
       g('Community and releases', '社区与版本', [
-        p('about/01-about-us'),
-        p('about/02-changelog'),
-        p('about/03-roadmap')
-      ]),
-      g('Contribute documentation', '参与文档维护', [
-        p('api/99-api-doc-writing-guide')
+        p('about/01-about-us')
       ])
     ]
   }
 ]
 
-// This retired page is kept for inbound links, but is not a second tutorial.
-export const legacyPages: Record<string, string> = {
-  'getting-started/03-quickstart-server': 'getting-started'
-}
+// Retired pages are redirected via docs/redirects.json.
+export const legacyPages: Record<string, string> = {}
 
 export function sectionForPage(relativePath: string): DocSection | undefined {
   const path = relativePath.replace(/^(en|zh)\//, '').replace(/\.md$/, '')

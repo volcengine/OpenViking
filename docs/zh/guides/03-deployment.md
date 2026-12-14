@@ -63,7 +63,7 @@ openviking-server --config /path/to/ov.conf --host 127.0.0.1 --port 8000
 
 ## 配置
 
-服务端从 `ov.conf` 读取配置，也支持相应环境变量和启动参数覆盖。配置文件各段详情见 [配置指南](01-configuration.md)。
+服务端从 `ov.conf` 读取配置，也支持相应环境变量和启动参数覆盖。配置文件各段详情见 [配置指南](../configuration/01-server.md)。
 
 以下是服务监听、认证和存储的配置片段，需要与已有 Embedding/VLM 配置合并：
 

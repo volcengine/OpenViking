@@ -65,6 +65,32 @@ for (const [index, files] of localized.entries()) {
     }
   }
 }
+const redirectsPath = path.join(root, 'redirects.json')
+if (fs.existsSync(redirectsPath)) {
+  let redirects
+  try {
+    redirects = JSON.parse(fs.readFileSync(redirectsPath, 'utf8'))
+  } catch (error) {
+    errors.push(`redirects.json: invalid JSON: ${error.message}`)
+  }
+  if (redirects && typeof redirects === 'object') {
+    for (const [fromPath, toSpec] of Object.entries(redirects)) {
+      if (typeof toSpec !== 'string' || !toSpec) {
+        errors.push(`redirects.json: invalid target for "${fromPath}"`)
+        continue
+      }
+      const toPath = toSpec.split('#')[0]
+      for (const locale of ['en', 'zh']) {
+        if (fs.existsSync(path.join(root, locale, `${fromPath}.md`))) {
+          errors.push(`redirects.json: source "${fromPath}" still exists at ${locale}/${fromPath}.md`)
+        }
+        if (!fs.existsSync(path.join(root, locale, `${toPath}.md`))) {
+          errors.push(`redirects.json: target "${toSpec}" missing at ${locale}/${toPath}.md`)
+        }
+      }
+    }
+  }
+}
 console.log(`Checked ${localized[0].length} English and ${localized[1].length} Chinese pages, ${jsonCount} strict JSON blocks, ${linkCount} local links.`)
 console.log(`Skipped strict JSON parsing for ${skipped.length} JSONC / illustrative blocks (use --verbose to list).`)
 for (const reason of [...new Set(skipped.map((item) => item.reason))]) {

@@ -32,10 +32,10 @@ CLI 通过 HTTP 连接服务。仅安装 CLI 时，无需在本机安装 Python 
 npm install -g @openviking/cli
 ```
 
-安装后设置显示语言，便于后续交互和 Agent 调用。中文使用 `zh-CN`，英文使用 `en`：
+安装后设置显示语言，便于后续交互和 Agent 调用（`ov lang` 为简写别名）。中文使用 `zh-CN`，英文使用 `en`：
 
 ```bash
-ov language zh-CN
+ov language zh-CN   # 或：ov lang zh-CN
 ```
 
 脚本或 Agent 也可以在命令环境中设置 `OPENVIKING_LANG=en` 或 `OPENVIKING_LANG=zh-CN`，

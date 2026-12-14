@@ -1,5 +1,7 @@
 # 客户端配置字段
 
+> **完整 JSON Schema**：[`ovcli.conf.schema.json`](/schemas/ovcli.conf.schema.json)（由 `OVCLIConfig` 自动导出并受 CI 校验）。请在编辑器的 `json.schemas` 中关联以获得补全与校验——**不要**在 `ovcli.conf` 内联写入 `"$schema"` 字段，客户端严格校验会拒绝未知顶层键。
+
 `ovcli.conf` 是 `ov` CLI 的客户端配置文件，用于保存服务端连接、鉴权身份和命令默认行为。
 
 采用共享配置加载器的 Agent 插件还会读取本文件的 `plugin` 段、工作区配置和 `OPENVIKING_*` 环境变量，控制召回、对话捕获和调试。下文分别说明 CLI 与插件的配置；各宿主的支持范围见 [Agent 集成](../agent-integrations/01-overview.md)。
@@ -326,7 +328,7 @@ hook 是非交互进程，因此这些文件不经确认即被信任；被拒绝
 
 `ov config add` 和 `ov config edit` 的 `--api-key-env <变量名>`、`--root-api-key-env <变量名>` 可以从指定环境变量读取密钥，并写入配置文件。
 
-Agent 插件读取 `OPENVIKING_AUTO_RECALL`、`OPENVIKING_RECALL_LIMIT`、`OPENVIKING_AUTO_CAPTURE`、`OPENVIKING_DEBUG` 等环境变量。不要把环境变量名直接写成 JSON 键；支持的文件配置使用 `plugin` 段中的对应字段。
+Agent 插件读取高频环境变量覆盖项，如 `OPENVIKING_AUTO_RECALL`（`1`/`0`，默认 `1`，开关每轮自动召回）、`OPENVIKING_AUTO_CAPTURE`（`1`/`0`，默认 `1`，开关自动捕获）、`OPENVIKING_DEBUG_LOG`（调试日志文件路径，排查插件不生效时配合 `ov-memory-doctor` 使用）、`OPENVIKING_RECALL_LIMIT` 与 `OPENVIKING_DEBUG`。不要把环境变量名直接写成 JSON 键；支持的文件配置使用 `plugin` 段中的对应字段。
 
 ## 多服务配置
 

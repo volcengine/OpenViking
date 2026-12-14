@@ -1,742 +1,388 @@
 # MCP and Live Context API
 
-This module registers Streamable HTTP MCP servers, synchronizes and searches their tool catalogs, invokes tools through OpenViking, and mounts tools as live context nodes. Read-only mounted tools execute transparently on `read`; tools explicitly marked non-read-only or destructive require explicit invocation. Every REST path starts with `/api/v1/mcps` and uses the [standard response envelope](01-overview.md#response-format).
+Register Streamable HTTP MCP servers, synchronize and semantically search their tool catalogs, invoke tools through OpenViking, and mount tools as live context nodes. Read-only mounted tools execute transparently on `read`; tools marked non-read-only or destructive require explicit invocation. All endpoints use the [standard response envelope](01-overview.md#response-format).
 
-> **Scope**
->
-> This page describes **OpenViking-registered MCP Servers**: MCP servers registered
-> in OpenViking for tool discovery, proxied invocation, and Live Context mounts. It does not
-> describe the **OpenViking MCP Interface** that OpenViking exposes to external MCP clients,
-> or **VikingBot-connected MCP Servers** configured directly under
-> `bot.tools.mcp_servers`.
+> **Scope**: Covers **OpenViking-registered MCP Servers** (tool discovery, proxied invocation, and Live Context mounts). Does not cover the **OpenViking MCP Interface** exposed to external MCP clients, nor **VikingBot-connected MCP Servers** configured under `bot.tools.mcp_servers`.
 
-## Prerequisites and constraints
+## Prerequisites & Space Rules
 
-- MCP servers must use Streamable HTTP. Endpoint URLs support both HTTP and HTTPS.
-- The proxy automatically discovers MCP `2026-07-28` support and falls back to the legacy initialization handshake for older servers. Existing registrations do not need to change. `protocol_version` reports the negotiated revision; a server that does not provide its identity returns `server_info: null` in validation results.
-- Server names may contain only letters, numbers, `_`, and `-`, up to 64 characters. Tool names must be valid OpenViking filenames.
-- Secret HTTP header and URL query parameter values submitted at registration are stored in the caller's Privacy. The registry and API contain ordinary values and relative Privacy references, never plaintext secrets.
-- Tool definitions can live in the user space at `viking://~/tools/<server>/<tool>.json` or in the account-shared space at `viking://agent/tools/<server>/<tool>.json`. Invocation and mount arguments are validated against the tool's `inputSchema`.
-- `target_uri` accepts only `viking://~/tools` or `viking://agent/tools`. Registration defaults to the user space. When omitted, `show`, `status`, `sync`, `remove`, and `mounts` with an `mcp` filter look in the private space first and fall back to the shared space only when the name is absent. Private servers take precedence when both spaces contain the name. An explicit target restricts the operation to that space without fallback. List and search merge both spaces and retain same-named servers.
-- Name-based responses identify the selected space through `root_uri`. Once a private server is found, permission errors, missing credentials, or connection failures do not cause fallback to a shared server.
-- Both tools roots are managed directories. Do not mutate them with ordinary `mkdir`, `rm`, `cp`, or `mv`; use the MCP management APIs.
-- A live context node URI must be a Viking URI available to the current account and end in `.md`.
-- `wait` controls whether catalog or node writes wait for background processing. It is not a tool-call timeout. `timeout_seconds` is the timeout for each live tool invocation.
+- **Transport & protocol**: Streamable HTTP (`http://` / `https://`). The proxy auto-discovers MCP `2026-07-28` and falls back to the legacy initialization handshake; `protocol_version` reports the negotiated revision and `server_info` is `null` if omitted upstream.
+- **Naming & URIs**: Server names match `[A-Za-z0-9_-]` (`<= 64` chars); tool names must be valid OpenViking filenames; live context `node_uri` must be an account-accessible Viking URI ending in `.md`.
+- **Managed tools roots (`target_uri`)**: Accepts only `viking://~/tools` (personal, default for registration) or `viking://agent/tools` (account-shared). Never mutate tools roots with `mkdir`, `rm`, `cp`, or `mv`.
+  - Name-based lookups (`GET /{name}`, `GET /status`, `POST /{name}/sync`, `DELETE /{name}`, and `GET /mounts` with `mcp`) search personal first and fall back to shared only when absent (never on permission, credential, or connection errors). Explicit `target_uri` disables fallback.
+  - `GET /mcps`, `POST /mcps/find`, and `GET /mcps/mounts` (without `mcp`) merge both spaces by default and retain same-named servers; responses identify spaces via `root_uri` (single) or `root_uris` (both).
+- **Timeouts**: `wait` controls whether catalog/node writes wait for background indexing; `timeout_seconds` bounds each upstream tool call.
 
-## Endpoint summary
+## Endpoint Overview
 
 | Method | Path | Purpose |
-|--------|------|---------|
-| POST | `/api/v1/mcps/validate` | Check connectivity and discover tools without saving |
-| POST | `/api/v1/mcps` | Register a server and publish its tool catalog |
-| GET | `/api/v1/mcps` | List registered servers |
-| GET | `/api/v1/mcps/{name}` | Read a server and its current tool definitions |
-| GET | `/api/v1/mcps/status?name=...` | Check whether a server is reachable |
-| POST | `/api/v1/mcps/{name}/sync` | Synchronize tools and report affected mounts |
-| DELETE | `/api/v1/mcps/{name}` | Remove a server and its tool catalog |
-| POST | `/api/v1/mcps/find` | Search tools semantically |
-| POST | `/api/v1/mcps/invoke` | Invoke a tool |
-| POST | `/api/v1/mcps/mount` | Create or replace one live context node |
-| POST | `/api/v1/mcps/batch-mount` | Create or replace live context nodes in a batch |
-| DELETE | `/api/v1/mcps/mount` | Remove one mount and its node |
-| POST | `/api/v1/mcps/batch-unmount` | Remove mounts and nodes in a batch |
-| GET | `/api/v1/mcps/mounts` | List mounts for a server or tool |
+|---|---|---|
+| `POST` | `/api/v1/mcps/validate` | Validate connectivity and discover tools without saving |
+| `POST` | `/api/v1/mcps` | Register a server and publish its tool catalog |
+| `GET` | `/api/v1/mcps` | List registered servers |
+| `GET` | `/api/v1/mcps/{name}` | Get a server and its current tool definitions |
+| `GET` | `/api/v1/mcps/status?name={name}` | Check whether a server is reachable |
+| `POST` | `/api/v1/mcps/{name}/sync` | Synchronize tools and report affected mounts |
+| `DELETE` | `/api/v1/mcps/{name}` | Remove a server and its tool catalog |
+| `POST` | `/api/v1/mcps/find` | Search tools semantically |
+| `POST` | `/api/v1/mcps/invoke` | Invoke a registered tool |
+| `POST` | `/api/v1/mcps/mount` | Create or replace one live context node |
+| `POST` | `/api/v1/mcps/batch-mount` | Create or replace live context nodes in a batch |
+| `GET` | `/api/v1/mcps/mounts` | List live context mounts with computed statuses |
+| `DELETE` | `/api/v1/mcps/mount?node_uri={node_uri}` | Remove one mount and its node |
+| `POST` | `/api/v1/mcps/batch-unmount` | Remove mounts and nodes in a batch |
 
-## MCP server lifecycle
+## Automatic Credential Extraction and Public MCPs
 
-### Validate and register
+Secret HTTP headers (`Authorization`, `X-API-Key`, `Cookie`, and values matching Skills secret rules) and secret URL query parameters (non-empty `key`, names containing `api_key`/`token`/`secret`/`password`, or secret-detected values) submitted on `POST /api/v1/mcps` are extracted into the caller's [Privacy](10-privacy.md) store. Ordinary headers/params stay in the registry; secret values are stored as relative references (e.g. <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}</code>) and resolved per caller at connection time.
 
-`POST /api/v1/mcps/validate` accepts only native connection information: `name`, `url`, and `headers`. It connects to the server, negotiates the MCP version, and discovers tools without reading or writing Privacy, the registry, or the tool catalog. The table below describes registration parameters for `POST /api/v1/mcps`, which resolves or extracts Privacy credentials, checks connectivity, and publishes definitions. It defaults to `viking://~/tools/<name>/`; set `target_uri` to publish under `viking://agent/tools/<name>/`. Registration fails when the name already exists in the selected space.
+- **Privacy targets**: Personal MCPs (`viking://~/tools`) use `credential/mcp.user.<name>` (headers) and `credential/mcp.user.<name>.query` (query params); public MCPs (`viking://agent/tools`) use `credential/mcp.agent.<name>` and `credential/mcp.agent.<name>.query`, with field names matching header/parameter names. Stored `url` strips query strings; `query_params` is response-only and rebuilt at connection time.
+- **Explicit references**: Headers/query params may pass <code v-pre>{{ov_privacy:&lt;current-user&gt;:viking://~/privacy/&lt;category&gt;/&lt;target&gt;#/values/&lt;field&gt;}}</code> (optionally prefixed with `Bearer `); registration verifies caller ownership and stores a relative reference.
+- **Public MCP per-caller isolation**: Other users configure their own Privacy entries without re-registering (e.g. `ov privacy upsert credential mcp.agent.weather --field "Authorization=Bearer $WEATHER_MCP_TOKEN"` or `mcp.agent.weather.query --field "key=$WEATHER_MCP_TOKEN"`). Missing targets/fields return `NOT_FOUND` with no credential sharing. Legacy plaintext public MCPs must be removed and re-registered.
+- **Rotation & revocation**: Follows Skills Privacy rules (preserves unrelated fields, deduplicates equal values, rejects rotated historical values with `CONFLICT`). Privacy updates apply on the next connection without `sync`; deleting Privacy fails subsequent calls. Removing an MCP retains Privacy entries and live context nodes. Invocation validates arguments locally and calls upstream directly without an extra `list_tools` precheck; directory/tool ACLs and upstream auth still apply.
 
-**Request body**
+## MCP Server Lifecycle
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `name` | string | Yes | - | Server name |
-| `url` | string | Yes | - | Streamable HTTP endpoint; may include query parameters whose credentials are extracted during registration |
-| `headers` | object | No | `{}` | Native headers; values containing secrets are automatically extracted to the caller's Privacy |
-| `target_uri` | string | No | `viking://~/tools` | User or shared tools root |
-| `wait` | boolean | No | `false` | Registration only; wait for tool catalog processing |
+### Validate MCP Server
 
-Unknown fields return `INVALID_ARGUMENT`. Inject credentials from environment variables or a secret manager; do not put them in resource files or commit them to source control.
+`POST /api/v1/mcps/validate` · Auth: `USER / ADMIN / ROOT` — Tests connectivity, negotiates protocol version, and discovers tools using native connection details without touching Privacy, the registry, or the catalog.
 
-### Automatic credential extraction and public MCPs
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Body | `string` | Yes | - | Server name (`[A-Za-z0-9_-]`, `<= 64` chars) |
+| `url` | Body | `string` | Yes | - | Streamable HTTP endpoint (`http://` or `https://`) |
+| `headers` | Body | `object` | No | `{}` | Native HTTP headers sent directly for discovery |
 
-`ov mcps add` keeps its native `mcpServers` configuration with no additional credential options. Authentication headers such as `Authorization`, `X-API-Key`, and `Cookie`, as well as headers containing secrets detected by the same rules used for Skills, have their complete values saved in the current user's Privacy. Ordinary headers such as `Accept` and region settings remain in the registry.
-
-Personal MCPs default to `viking://~/tools` and use `credential/mcp.user.<name>`. Public MCPs are published to `viking://agent/tools` and use each caller's own `credential/mcp.agent.<name>`. Privacy field names match header names. The registry stores relative references for secret headers, resolved against the caller's active Privacy version on each connection.
-
-For example, Alice registers a public MCP using her own token:
-
+**Request**
 ```bash
-ov mcps add -p viking://agent/tools --wait "{
-  \"mcpServers\": {
-    \"weather\": {
-      \"url\": \"https://mcp.example.com/mcp\",
-      \"headers\": {
-        \"Authorization\": \"Bearer $WEATHER_MCP_TOKEN\",
-        \"Accept\": \"application/json\"
-      }
-    }
-  }
-}"
+curl -X POST http://localhost:1933/api/v1/mcps/validate -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"name":"weather","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"}}'
 ```
-
-Before using this public MCP, Bob configures the matching credential under his own identity, without registering the MCP again:
-
-```bash
-ov privacy upsert credential mcp.agent.weather \
-  --field "Authorization=Bearer $WEATHER_MCP_TOKEN"
-```
-
-Missing targets or fields return `NOT_FOUND`, with no fallback to Alice's credentials. This version does not support sharing user credentials. Public tool invocations still enforce tool ACLs, and unauthenticated MCPs need no Privacy configuration. `sync` and `remove` check write access according to directory ACLs.
-
-Automatic extraction follows the Skills Privacy write flow: unrelated fields are retained, equal values do not create a new version, and historical values cannot overwrite rotated credentials. Headers may also use the same <code v-pre>{{ov_privacy:&lt;current-user&gt;:viking://~/privacy/&lt;category&gt;/&lt;target&gt;#/values/&lt;field&gt;}}</code> references as Skills, optionally preceded by `Bearer `. Registration checks reference ownership, then stores a relative reference. Other callers of a public MCP must still configure the matching target and field in their own Privacy.
-
-All headers are stored together in `headers`: secret values become references such as <code v-pre>{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}</code>, while ordinary values remain unchanged. `mcps show` returns these safe values and references. Connections resolve references for the caller and preserve the surrounding text.
-
-Public MCPs previously registered with plaintext `headers` must be removed and registered again to enable Privacy credential isolation per caller.
-
-URL query parameters also support automatic credential extraction. Nonempty `key` parameters, authentication names containing `api_key`, `token`, `secret`, or `password`, and values detected as secrets are saved under `credential/mcp.user.<name>.query` for personal MCPs or `credential/mcp.agent.<name>.query` for public MCPs, using the parameter name as the field. The stored `url` has no query string; `query_params` contains ordinary values and relative Privacy references. Connections resolve these values and rebuild the URL. `query_params` is a response field, not a registration parameter; submit query parameters through `url`.
-
-For example, after registering a public MCP at `https://mcp.example.com/mcp?key=<token>&region=cn`, other users configure their own credential with `ov privacy upsert credential mcp.agent.weather.query --field "key=$WEATHER_MCP_TOKEN"`. Explicit Privacy references in query parameters follow the same caller ownership checks, resolution, rotation, and revocation rules as headers.
-
-Python, TypeScript, and Go SDK registration methods retain their existing arguments and accept native `headers`. CLI `add` supports `-p` and a per-server `target_uri`. `validate` continues testing native URLs and headers directly without involving Privacy.
-
-**Rotation and revocation**
-
-Updating or activating your own Privacy version affects the next connection without `mcps sync`. Deleting your credential target or field makes subsequent calls fail; requests already sent are not canceled.
-
-Removing an MCP retains Privacy and separate live context nodes; use `ov privacy delete` to explicitly delete credentials.
-
-Calls validate arguments against the registered tool definition; live reads also check its read-only annotations. After resolving the caller's credentials, invocation calls the upstream tool directly without an extra `list_tools` precheck. The upstream MCP server enforces final authorization. Update changed tool definitions with `mcps sync`.
-
-**Python SDK**
-
-```python
-import os
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-
-headers = {"Authorization": f"Bearer {os.environ['WEATHER_MCP_TOKEN']}"}
-client.validate_mcp("weather", "https://mcp.example.com/mcp", headers=headers)
-result = client.add_mcp(
-    "weather",
-    "https://mcp.example.com/mcp",
-    headers=headers,
-    target_uri="viking://agent/tools",
-    wait=True,
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-const headers = { Authorization: `Bearer ${process.env.WEATHER_MCP_TOKEN}` };
-await client.validateMCP("weather", "https://mcp.example.com/mcp", headers);
-const result = await client.addMCP(
-  "weather",
-  "https://mcp.example.com/mcp",
-  headers,
-  { wait: true, targetUri: "viking://agent/tools" },
-);
-```
-
-**Go SDK**
-
-```go
-headers := map[string]string{
-    "Authorization": "Bearer " + os.Getenv("WEATHER_MCP_TOKEN"),
-}
-_, err := client.ValidateMCP(ctx, "weather", "https://mcp.example.com/mcp", headers)
-if err != nil {
-    return err
-}
-result, err := client.AddMCP(
-    ctx,
-    "weather",
-    "https://mcp.example.com/mcp",
-    headers,
-    &openviking.WaitOptions{Wait: true, TargetURI: "viking://agent/tools"},
-)
-```
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/mcps/validate \
-  -H "X-API-Key: your-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "weather",
-    "url": "https://mcp.example.com/mcp",
-    "headers": {"Authorization": "Bearer <token>"}
-  }'
-
-curl -X POST http://localhost:1933/api/v1/mcps \
-  -H "X-API-Key: your-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "weather",
-    "url": "https://mcp.example.com/mcp",
-    "headers": {"Authorization": "Bearer <token>"},
-    "target_uri": "viking://agent/tools",
-    "wait": true
-  }'
-```
-
-**CLI**
-
-```bash
-ov mcps validate '{"mcpServers":{"weather":{"url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}'
-ov mcps add -p viking://agent/tools --wait '{"mcpServers":{"weather":{"url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"}}}}'
-```
-
-**Validation response**
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "name": "weather",
-    "root_uri": "viking://agent/tools",
-    "valid": true,
-    "protocol_version": "2025-03-26",
-    "server_info": {"name": "weather-server", "version": "1.0.0"},
-    "tool_count": 1
-  }
-}
+{"status": "ok", "result": {"name": "weather", "valid": true, "protocol_version": "2026-07-28", "server_info": {"name": "weather-server", "version": "1.0.0"}, "tool_count": 1}}
 ```
+**Response fields**: `name`, `valid`, `protocol_version`, `server_info` (`null` if omitted upstream), `tool_count`. Errors: `400 INVALID_ARGUMENT` (invalid name/URL or unknown fields), `503 UNAVAILABLE`.
+**SDK**: Python `client.validate_mcp(name, url, headers=...)` · TypeScript `client.validateMCP(name, url, headers)` · Go `client.ValidateMCP(ctx, name, serverURL, headers)`
 
-**Registration response**
+### Register MCP Server
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "name": "weather",
-    "url": "https://mcp.example.com/mcp",
-    "created_at": "2026-10-21T08:00:00+00:00",
-    "updated_at": "2026-10-21T08:00:00+00:00",
-    "header_names": ["Authorization"],
-    "tool_count": 1,
-    "protocol_version": "2025-03-26"
-  }
-}
-```
+`POST /api/v1/mcps` · Auth: `USER / ADMIN / ROOT` — Extracts or resolves Privacy credentials, validates connectivity, registers the server, and publishes its tool catalog under `<target_uri>/<name>/`. Fails if `name` already exists in the selected space.
 
-With `wait=false`, the registration result may also contain the underlying catalog write's `processing` object.
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Body | `string` | Yes | - | Server name (`[A-Za-z0-9_-]`, `<= 64` chars) |
+| `url` | Body | `string` | Yes | - | Streamable HTTP endpoint (secret query params extracted to Privacy) |
+| `headers` | Body | `object` | No | `{}` | Native headers or explicit Privacy references |
+| `target_uri` | Body | `string` | No | `"viking://~/tools"` | `"viking://~/tools"` (personal) or `"viking://agent/tools"` (shared) |
+| `wait` | Body | `boolean` | No | `false` | Wait for catalog background processing |
 
-### List, inspect, and check status
-
-Without `target_uri`, `GET /api/v1/mcps` merges user and shared servers and identifies each entry with `root_uri`. `GET /api/v1/mcps/{name}` and `GET /api/v1/mcps/status?name=...` look in the user space first and fall back to the shared space when absent, so `ov mcps show weather` needs no extra parameter for a shared-only server. Private servers take precedence for duplicate names; pass `target_uri=viking://agent/tools` to select the shared server explicitly. A connection failure still has a successful HTTP envelope, but `result.status` is `error`.
-
-**SDK and CLI**
-
-```python
-servers = client.list_mcps()
-server = client.get_mcp("weather", target_uri="viking://agent/tools")
-status = client.get_mcp_status("weather", target_uri="viking://agent/tools")
-```
-
-```typescript
-const servers = await client.listMCPs();
-const server = await client.getMCP("weather", "viking://agent/tools");
-const status = await client.getMCPStatus("weather", "viking://agent/tools");
-```
-
+**Request**
 ```bash
-ov mcps list
-ov mcps show -p viking://agent/tools weather
-ov mcps status -p viking://agent/tools weather
+curl -X POST http://localhost:1933/api/v1/mcps -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"name":"weather","url":"https://mcp.example.com/mcp","headers":{"Authorization":"Bearer <token>"},"target_uri":"viking://agent/tools","wait":true}'
 ```
-
-**HTTP API**
-
-```bash
-curl -H "X-API-Key: your-key" http://localhost:1933/api/v1/mcps
-curl -H "X-API-Key: your-key" \
-  "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools"
-curl -H "X-API-Key: your-key" \
-  "http://localhost:1933/api/v1/mcps/status?name=weather&target_uri=viking%3A%2F%2Fagent%2Ftools"
-```
-
-**List response**
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "servers": [{
-      "name": "weather",
-      "root_uri": "viking://agent/tools",
-      "url": "https://mcp.example.com/mcp",
-      "created_at": "2026-10-21T08:00:00+00:00",
-      "updated_at": "2026-10-21T08:00:00+00:00",
-      "header_names": ["Authorization"],
-      "tool_count": 1
-    }],
-    "total": 1
-  }
-}
+{"status": "ok", "result": {"name": "weather", "root_uri": "viking://agent/tools", "url": "https://mcp.example.com/mcp", "created_at": "2026-10-21T08:00:00+00:00", "updated_at": "2026-10-21T08:00:00+00:00", "header_names": ["Authorization"], "tool_count": 1, "protocol_version": "2026-07-28"}}
 ```
+**Response fields**: `name`, `root_uri`, `url` (query stripped), `query_params`, `headers` (safe values/references), `created_at`, `updated_at`, `header_names`, `tool_count`, `protocol_version`, plus `processing` when `wait=false`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `409 ALREADY_EXISTS`, `409 CONFLICT`, `503 UNAVAILABLE`.
+**SDK**: Python `client.add_mcp(name, url, headers=..., target_uri=..., wait=...)` · TypeScript `client.addMCP(name, url, headers, { targetUri, wait })` · Go `client.AddMCP(ctx, name, serverURL, headers, &WaitOptions{TargetURI, Wait})`
 
-The inspect response adds `tools` to the same server object. Each item contains `uri`, `server`, `address`, `revision`, `input_revision`, and the upstream MCP `tool` definition. `revision` tracks the complete Tool definition; `input_revision` tracks the tool name and `inputSchema` for mount compatibility.
+### List MCP Servers
 
-**Status response**
+`GET /api/v1/mcps` · Auth: `USER / ADMIN / ROOT` — Lists registered MCP servers. Without `target_uri`, merges personal and shared spaces and identifies each entry via `root_uri`.
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "name": "weather",
-    "status": "running",
-    "protocol_version": "2025-03-26",
-    "tool_count": 1
-  }
-}
-```
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `target_uri` | Query | `string` | No | Both spaces | Restrict to `"viking://~/tools"` or `"viking://agent/tools"` |
 
-On a connection failure, `result` is `{"name":"weather","status":"error","error":"...","tool_count":1}`. Clients should check both the HTTP envelope and this domain status.
-
-### Synchronize the tool catalog
-
-`POST /api/v1/mcps/{name}/sync` discovers upstream tools again, rewrites only added tools or tools whose `revision` changed, and removes tools that disappeared upstream. The `changed` and `unchanged` classifications use `input_revision`, so a description, annotations, or output-schema-only update refreshes the catalog while remaining `unchanged`. Sync does not rewrite or delete existing live context nodes. Instead, `affected_mounts` reports:
-
-| Status | Meaning |
-|--------|---------|
-| `REVIEW` | The tool input revision changed and preset arguments still satisfy the new schema; review behavior |
-| `INVALID` | The tool input revision changed and preset arguments no longer satisfy the new schema |
-| `REMOVED` | The upstream server no longer provides the tool |
-
-**Request body**
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `wait` | boolean | No | `false` | Wait for tool catalog processing; the whole body may be omitted |
-| `target_uri` | string | No | Private first, then shared | Restrict the operation to this tools root when specified |
-
-**SDK, HTTP, and CLI**
-
-```python
-result = client.sync_mcp("weather", target_uri="viking://agent/tools", wait=True)
-```
-
-```typescript
-const result = await client.syncMCP("weather", {
-  targetUri: "viking://agent/tools",
-  wait: true,
-});
-```
-
+**Request**
 ```bash
-curl -X POST http://localhost:1933/api/v1/mcps/weather/sync \
-  -H "X-API-Key: your-key" \
-  -H "Content-Type: application/json" \
+curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps"
+```
+**Response**
+```json
+{"status": "ok", "result": {"servers": [{"name": "weather", "root_uri": "viking://agent/tools", "url": "https://mcp.example.com/mcp", "created_at": "2026-10-21T08:00:00+00:00", "updated_at": "2026-10-21T08:00:00+00:00", "header_names": ["Authorization"], "tool_count": 1}], "total": 1}}
+```
+**Response fields**: `servers[]` (server metadata with `root_uri`, `url`, `header_names`, `tool_count`), `total`.
+**SDK**: Python `client.list_mcps(target_uri=...)` · TypeScript `client.listMCPs(targetUri)` · Go `client.ListMCPs(ctx, targetURI...)`
+
+### Get MCP Server
+
+`GET /api/v1/mcps/{name}` · Auth: `USER / ADMIN / ROOT` — Returns one registered server (safe `headers`/`query_params` with Privacy references) and its current `tools` catalog. Looks up personal first, falling back to shared only when absent.
+
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | Yes | - | Registered server name |
+| `target_uri` | Query | `string` | No | Personal then shared | Restrict lookup to one tools root |
+
+**Request**
+```bash
+curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools"
+```
+**Response**
+```json
+{"status": "ok", "result": {"name": "weather", "root_uri": "viking://agent/tools", "url": "https://mcp.example.com/mcp", "headers": {"Authorization": "{{ov_privacy:viking://~/privacy/credential/mcp.agent.weather#/values/Authorization}}"}, "query_params": {}, "header_names": ["Authorization"], "tool_count": 1, "tools": [{"uri": "viking://agent/tools/weather/current.json", "server": "weather", "address": "https://mcp.example.com/mcp", "revision": "sha256-rev", "input_revision": "sha256-input-rev", "tool": {"name": "current", "description": "Get current weather"}}]}}
+```
+**Response fields**: Server metadata plus `tools[]` (`uri`, `server`, `address`, `revision` for complete definition, `input_revision` for tool name + `inputSchema`, upstream `tool`). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**SDK**: Python `client.get_mcp(name, target_uri=...)` · TypeScript `client.getMCP(name, targetUri)` · Go `client.GetMCP(ctx, name, targetURI...)`
+
+### Check MCP Server Status
+
+`GET /api/v1/mcps/status?name={name}` · Auth: `USER / ADMIN / ROOT` — Probes reachability using the caller's resolved credentials. Connection failures still return HTTP 200 with `result.status="error"`, so inspect both envelope and domain status.
+
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Query | `string` | Yes | - | Registered server name |
+| `target_uri` | Query | `string` | No | Personal then shared | Restrict lookup to one tools root |
+
+**Request**
+```bash
+curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/status?name=weather&target_uri=viking%3A%2F%2Fagent%2Ftools"
+```
+**Response**
+```json
+{"status": "ok", "result": {"name": "weather", "root_uri": "viking://agent/tools", "status": "running", "protocol_version": "2026-07-28", "tool_count": 1}}
+```
+**Response fields**: `name`, `root_uri`, `status` (`"running"` or `"error"`), `protocol_version`, `tool_count`, and `error` when `status="error"`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND` (server or caller Privacy missing).
+**SDK**: Python `client.get_mcp_status(name, target_uri=...)` · TypeScript `client.getMCPStatus(name, targetUri)` · Go `client.GetMCPStatus(ctx, name, targetURI...)`
+
+### Synchronize MCP Tool Catalog
+
+`POST /api/v1/mcps/{name}/sync` · Auth: `USER / ADMIN / ROOT` (write ACL on target directory) — Re-discovers upstream tools, rewrites only added or `revision`-changed tools, and removes disappeared tools without altering existing live context nodes. `changed`/`unchanged` tracks `input_revision` (description/annotation/output-schema-only updates refresh the catalog while remaining `unchanged`).
+
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | Yes | - | Registered server name |
+| `target_uri` | Body | `string` | No | Personal then shared | Restrict sync to one tools root (whole body optional) |
+| `wait` | Body | `boolean` | No | `false` | Wait for catalog background processing |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/weather/sync -H "X-API-Key: your-key" -H "Content-Type: application/json" \
   -d '{"target_uri":"viking://agent/tools","wait":true}'
-
-ov mcps sync -p viking://agent/tools --wait weather
 ```
-
-**Response contract**
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "name": "weather",
-    "synced": true,
-    "protocol_version": "2025-03-26",
-    "tool_count": 1,
-    "changes": {
-      "added": [],
-      "changed": ["current"],
-      "unchanged": [],
-      "removed": ["forecast"]
-    },
-    "affected_mounts": [{
-      "node_uri": "viking://resources/weather/current.md",
-      "tool_uri": "viking://agent/tools/weather/current.json",
-      "tool": "current",
-      "mounted_input_revision": "old-input-revision",
-      "current_input_revision": "new-input-revision",
-      "status": "REVIEW",
-      "reason": "Tool input revision changed; mounted arguments remain valid under the current input schema"
-    }]
-  }
-}
+{"status": "ok", "result": {"name": "weather", "synced": true, "protocol_version": "2026-07-28", "tool_count": 1, "changes": {"added": [], "changed": ["current"], "unchanged": [], "removed": ["forecast"]}, "affected_mounts": [{"node_uri": "viking://resources/weather/current.md", "tool_uri": "viking://agent/tools/weather/current.json", "tool": "current", "mounted_input_revision": "old-rev", "current_input_revision": "new-rev", "status": "REVIEW", "reason": "Tool input revision changed; mounted arguments remain valid under the current input schema"}]}}
 ```
+**Response fields**: `name`, `synced`, `protocol_version`, `tool_count`, `changes` (`added`, `changed`, `unchanged`, `removed`), `affected_mounts[]` with `status`: `REVIEW` (`input_revision` changed, preset args still valid), `INVALID` (preset args invalid under new schema), or `REMOVED` (tool removed upstream). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `503 UNAVAILABLE`.
+**SDK**: Python `client.sync_mcp(name, target_uri=..., wait=...)` · TypeScript `client.syncMCP(name, { targetUri, wait })` · Go `client.SyncMCP(ctx, name, &WaitOptions{TargetURI, Wait})`
 
-### Remove a server
+### Remove MCP Server
 
-`DELETE /api/v1/mcps/{name}` removes the registry entry and catalog from the selected space. Without `target_uri`, it selects the private server first and removes the shared server only when the private name is absent. An explicit target restricts deletion to that space. It does not remove mounted live context nodes. Those nodes can no longer execute, so list and unmount them first.
+`DELETE /api/v1/mcps/{name}` · Auth: `USER / ADMIN / ROOT` (write ACL on target directory) — Removes the registry entry and tool catalog from the selected space. Retains Privacy credentials and mounted live context nodes (unmount affected nodes first).
 
-```python
-result = client.remove_mcp("weather", target_uri="viking://agent/tools")
-```
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `name` | Path | `string` | Yes | - | Registered server name |
+| `target_uri` | Query | `string` | No | Personal then shared | Restrict deletion to one tools root |
 
+**Request**
 ```bash
-ov mcps mounts -p viking://agent/tools --mcp weather
-ov mcps remove -p viking://agent/tools weather
+curl -X DELETE -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/weather?target_uri=viking%3A%2F%2Fagent%2Ftools"
 ```
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {"name": "weather", "removed": true}
-}
+{"status": "ok", "result": {"name": "weather", "removed": true}}
 ```
+**Response fields**: `name`, `removed`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**SDK**: Python `client.remove_mcp(name, target_uri=...)` · TypeScript `client.removeMCP(name, targetUri)` · Go `client.RemoveMCP(ctx, name, targetURI...)`
 
-## Tool discovery and invocation
+## Tool Discovery & Invocation
 
-### Search tools semantically
+### Search MCP Tools
 
-Without `target_uri`, `POST /api/v1/mcps/find` searches both the user and shared spaces and merges the results. Set it to restrict search to one tools root. REST and SDK responses include the complete `tool` definition, allowing callers to supply only parameters required by its `inputSchema`.
+`POST /api/v1/mcps/find` · Auth: `USER / ADMIN / ROOT` — Semantically searches registered tool catalogs across both personal and shared spaces (unless `target_uri` restricts to one) and returns complete `tool` definitions including `inputSchema`.
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `query` | string | Yes | - | Non-empty natural-language query |
-| `limit` | integer | No | `10` | Result limit, from 1 to 100 |
-| `target_uri` | string | No | Both spaces | Restrict search to the user or shared tools root |
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `query` | Body | `string` | Yes | - | Non-empty natural-language query |
+| `limit` | Body | `integer` | No | `10` | Maximum results (`1`–`100`) |
+| `target_uri` | Body | `string` | No | Both spaces | Restrict search to `"viking://~/tools"` or `"viking://agent/tools"` |
 
-```python
-result = client.find_mcp_tools("current weather for a city", limit=5)
-```
-
-```typescript
-const result = await client.findMCPTools("current weather for a city", 5);
-```
-
+**Request**
 ```bash
-ov mcps find --limit 5 "current weather for a city"
+curl -X POST http://localhost:1933/api/v1/mcps/find -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"query":"current weather for a city","limit":5}'
 ```
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "tools": [{
-      "uri": "viking://agent/tools/weather/current.json",
-      "server": "weather",
-      "name": "current",
-      "description": "Get current weather",
-      "revision": "sha256-revision",
-      "input_revision": "sha256-input-revision",
-      "score": 0.87,
-      "tool": {
-        "name": "current",
-        "description": "Get current weather",
-        "inputSchema": {
-          "type": "object",
-          "properties": {"city": {"type": "string"}},
-          "required": ["city"]
-        }
-      }
-    }],
-    "total": 1
-  }
-}
+{"status": "ok", "result": {"tools": [{"uri": "viking://agent/tools/weather/current.json", "server": "weather", "name": "current", "description": "Get current weather", "revision": "sha256-rev", "input_revision": "sha256-input-rev", "score": 0.87, "tool": {"name": "current", "description": "Get current weather", "inputSchema": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}], "total": 1}}
 ```
+**Response fields**: `tools[]` (`uri`, `server`, `name`, `description`, `revision`, `input_revision`, `score`, `tool`), `total`. Errors: `400 INVALID_ARGUMENT`.
+**SDK**: Python `client.find_mcp_tools(query, limit=..., target_uri=...)` · TypeScript `client.findMCPTools(query, limit, targetUri)` · Go `client.FindMCPTools(ctx, queryText, limit, targetURI...)`
 
-### Invoke a tool
+### Invoke MCP Tool
 
-`POST /api/v1/mcps/invoke` invokes a tool through its registered server. OpenViking injects stored upstream headers without exposing credentials to the caller. Calls are not retried automatically. A disconnect or timeout reports that the outcome may be unknown.
+`POST /api/v1/mcps/invoke` · Auth: `USER / ADMIN / ROOT` (enforces tool ACL) — Validates `arguments` against `inputSchema`, injects the caller's resolved credentials without exposing them, and calls upstream directly (no automatic retries; disconnects/timeouts leave side-effect outcome unknown).
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `uri` | string | Yes | - | `viking://agent/tools/<server>/<tool>.json` |
-| `arguments` | object | No | `{}` | Values satisfying the tool's `inputSchema` |
-| `timeout_seconds` | number | No | `60` | Timeout per tool call; must be finite and positive, and is independent of the client's HTTP request timeout |
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `uri` | Body | `string` | Yes | - | Tool URI (`viking://~/tools/...` or `viking://agent/tools/<server>/<tool>.json`) |
+| `arguments` | Body | `object` | No | `{}` | Tool arguments satisfying `inputSchema` |
+| `timeout_seconds` | Body | `number` | No | `60` | Finite positive per-call timeout, independent of HTTP client timeout |
 
-```python
-result = client.invoke_mcp_tool(
-    "viking://agent/tools/weather/current.json",
-    {"city": "Beijing"},
-    timeout_seconds=120,
-)
-```
-
-```typescript
-const result = await client.invokeMCPTool(
-  "viking://agent/tools/weather/current.json",
-  { city: "Beijing" },
-  120,
-);
-```
-
+**Request**
 ```bash
-ov mcps invoke viking://agent/tools/weather/current.json \
-  --args '{"city":"Beijing"}' --timeout-seconds 120
+curl -X POST http://localhost:1933/api/v1/mcps/invoke -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"uri":"viking://agent/tools/weather/current.json","arguments":{"city":"Beijing"},"timeout_seconds":120}'
 ```
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "content": [{"type": "text", "text": "Beijing: 18 C, clear"}],
-    "isError": false
-  }
-}
+{"status": "ok", "result": {"content": [{"type": "text", "text": "Beijing: 18 C, clear"}], "isError": false}}
 ```
+**Response fields**: Native MCP `CallToolResult` (`content`, optional `structuredContent`, `isError`). Upstream `isError=true` still returns HTTP 200; inspect `result.isError`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `503 UNAVAILABLE`.
+**SDK**: Python `client.invoke_mcp_tool(tool_uri, arguments=..., timeout_seconds=...)` · TypeScript `client.invokeMCPTool(toolUri, toolArguments, timeoutSeconds)` · Go `client.InvokeMCPTool(ctx, toolURI, arguments, timeoutSeconds...)`
 
-`result` preserves the MCP `CallToolResult` and may contain `content`, `structuredContent`, and `isError`. An upstream `isError=true` still has a successful HTTP envelope, so callers must inspect the field.
+## Live Context Mounts
 
-## Live context mounts
+### Create or Replace Mount
 
-### Create or replace mounts
+`POST /api/v1/mcps/mount` · Auth: `USER / ADMIN / ROOT` — Creates or replaces one Markdown live context node backed by a registered tool. Automatically adds retrieval tag `node_type=live_context` (overrides caller value; filter via `--tags node_type=live_context`). Any tool can be mounted; missing annotations default to read-only.
 
-`POST /api/v1/mcps/mount` creates or replaces one Markdown live context node. `POST /api/v1/mcps/batch-mount` validates each item's arguments and target write permissions, skips invalid items, then writes valid nodes in request order and immediately persists each mount record. Empty batches and duplicate `node_uri` values reject the entire request before any mutation.
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `tool_uri` | Body | `string` | Yes | - | Registered tool URI |
+| `node_uri` | Body | `string` | Yes | - | Target Viking URI ending in `.md` |
+| `title` | Body | `string` | Yes | - | Non-empty node title |
+| `description` | Body | `string` | No | `null` | Node description |
+| `timeout_seconds` | Body | `integer` | No | `60` | Positive per-call timeout |
+| `arguments` | Body | `object` | No | `{}` | Preset arguments validated against `inputSchema` |
+| `tags` | Body | `string[]` | No | `null` | Retrieval tags; omission or `[]` preserves existing tags (use `set_tags` clear mode to remove; CLI `mount` has no `--tags`) |
+| `wait` | Body | `boolean` | No | `false` | Wait for node background processing |
 
-Any tool can be mounted. Missing or empty annotations are treated as read-only for compatibility. A complete read refuses to execute tools with `annotations.readOnlyHint: false` or `destructiveHint: true`; the error returns the `tool_uri` and stored arguments needed by the integration's explicit invocation mechanism.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `tool_uri` | string | Yes | - | Registered tool URI |
-| `node_uri` | string | Yes | - | Target URI ending in `.md` |
-| `title` | string | Yes | - | Non-empty node title |
-| `description` | string/null | No | `null` | Node description |
-| `timeout_seconds` | integer | No | `60` | Per-call timeout; must be positive |
-| `arguments` | object | No | `{}` | Preset arguments validated against the tool schema |
-| `tags` | string[]/null | No | `null` | Retrieval tags; omission or `[]` preserves existing tags. Use `set_tags` with clear mode to remove tags |
-| `wait` | boolean | No | `false` | Wait for node processing; at the outer level for a batch |
-
-Single and batch mounts automatically add the retrieval tag `node_type=live_context`, overriding any supplied value for the same key. After indexing completes, search only live context files with:
-
+**Request**
 ```bash
-ov search "Slow request distribution for an account" --tags node_type=live_context --level 2
+curl -X POST http://localhost:1933/api/v1/mcps/mount -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"tool_uri":"viking://agent/tools/weather/current.json","node_uri":"viking://resources/live/weather-beijing.md","title":"Beijing live weather","description":"Query current weather in Beijing","arguments":{"city":"Beijing"},"tags":["source=mcp"],"wait":true}'
 ```
-
-Existing nodes must be remounted or tagged through `set_tags` in append mode; updating tags alone does not regenerate summaries or vectors. Manually replacing or clearing tags can remove this marker; the next mount restores it.
-
-**Python SDK**
-
-```python
-result = client.mount_mcp_tool(
-    "viking://agent/tools/weather/current.json",
-    "viking://resources/live/weather-beijing.md",
-    "Beijing live weather",
-    description="Query current weather in Beijing",
-    arguments={"city": "Beijing"},
-    tags=["source=mcp"],
-    wait=True,
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-const result = await client.mountMCPTool(
-  "viking://agent/tools/weather/current.json",
-  "viking://resources/live/weather-beijing.md",
-  "Beijing live weather",
-  {
-    description: "Query current weather in Beijing",
-    arguments: { city: "Beijing" },
-    tags: ["source=mcp"],
-    wait: true,
-  },
-);
-```
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/mcps/mount \
-  -H "X-API-Key: your-key" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "tool_uri": "viking://agent/tools/weather/current.json",
-    "node_uri": "viking://resources/live/weather-beijing.md",
-    "title": "Beijing live weather",
-    "description": "Query current weather in Beijing",
-    "arguments": {"city": "Beijing"},
-    "tags": ["source=mcp"],
-    "wait": true
-  }'
-```
-
-**CLI**
-
-```bash
-ov mcps mount \
-  viking://agent/tools/weather/current.json \
-  viking://resources/live/weather-beijing.md \
-  --title "Beijing live weather" \
-  --description "Query current weather in Beijing" \
-  --args '{"city":"Beijing"}' \
-  --wait
-```
-
-The current CLI `mount` command has no `--tags` option. Use an SDK or HTTP when tags are needed.
-
-**Response contract**
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "node_uri": "viking://resources/live/weather-beijing.md",
-    "mcp": "weather",
-    "tool": "current",
-    "tool_uri": "viking://agent/tools/weather/current.json",
-    "input_revision": "sha256-input-revision",
-    "title": "Beijing live weather",
-    "description": "Query current weather in Beijing",
-    "timeout_seconds": 60,
-    "arguments": {"city": "Beijing"},
-    "created_at": "2026-10-21T08:30:00+00:00",
-    "mounted": true
-  }
-}
+{"status": "ok", "result": {"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "tool_uri": "viking://agent/tools/weather/current.json", "input_revision": "sha256-input-rev", "title": "Beijing live weather", "description": "Query current weather in Beijing", "timeout_seconds": 60, "arguments": {"city": "Beijing"}, "created_at": "2026-10-21T08:30:00+00:00", "mounted": true}}
 ```
+**Response fields**: `node_uri`, `mcp`, `tool`, `tool_uri`, `input_revision`, `title`, `description`, `timeout_seconds`, `arguments`, `created_at`, `mounted`. `tags` is omitted (async indexing); read tags via `GET /api/v1/mcps/mounts`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**SDK**: Python `client.mount_mcp_tool(tool_uri, node_uri, title, description=..., timeout_seconds=..., arguments=..., tags=..., wait=...)` · TypeScript `client.mountMCPTool(toolUri, nodeUri, title, { description, timeoutSeconds, arguments, tags, wait })` · Go `client.MountMCPTool(ctx, toolURI, nodeURI, title, &MountMCPToolOptions{Description, TimeoutSeconds, Arguments, Tags, Wait})`
 
-A batch body is `{"mounts":[<single-item parameters without wait>],"wait":false}` and must contain at least one item. The Python, TypeScript, and Go SDKs expose `batch_mount_mcp_tools`, `batchMountMCPTools`, and `BatchMountMCPTools`, respectively. The response is:
+### Batch Mount
 
+`POST /api/v1/mcps/batch-mount` · Auth: `USER / ADMIN / ROOT` — Creates or replaces multiple live context nodes in order, persisting each mount record immediately. Empty batches or duplicate `node_uri` values reject the whole request (`INVALID_ARGUMENT`) before mutating files; per-item validation/permission errors are skipped while valid nodes proceed (HTTP 200).
+
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `mounts` | Body | `object[]` | Yes | - | Non-empty array of single-mount objects (without `wait`); unique `node_uri` values |
+| `wait` | Body | `boolean` | No | `false` | Wait for background processing across the batch |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/batch-mount -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"mounts":[{"tool_uri":"viking://agent/tools/weather/current.json","node_uri":"viking://resources/live/weather-beijing.md","title":"Beijing live weather","arguments":{"city":"Beijing"}}],"wait":false}'
+```
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "mounts": [{"node_uri": "viking://resources/live/weather-beijing.md", "mounted": true}],
-    "total": 1,
-    "succeeded": ["viking://resources/live/weather-beijing.md"],
-    "failed": [],
-    "not_attempted": []
-  }
-}
+{"status": "ok", "result": {"mounts": [{"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "mounted": true}], "total": 1, "succeeded": ["viking://resources/live/weather-beijing.md"], "failed": [], "not_attempted": []}}
 ```
+**Response fields**: `mounts[]` (full single-mount items for applied mutations), `total`, `succeeded[]`, `failed[]` (`node_uri`, `code`, `message`, `applied` — `true` if file+record persisted before downstream failure), `not_attempted[]`. Repeated mount-record save failure stops the batch with `PROCESSING_ERROR` (`node_uri`, `reconciliation_required=true`, `succeeded`, `failed`, `not_attempted`).
+**SDK**: Python `client.batch_mount_mcp_tools(mounts, wait=...)` · TypeScript `client.batchMountMCPTools(mounts, { wait })` · Go `client.BatchMountMCPTools(ctx, mounts, &WaitOptions{Wait})`
 
-Each `mounts` item has the full set of fields shown in the single-mount response.
-Mount responses do not include `tags` because vector indexing may still be asynchronous. Use the list-mounts API to read the current vector-backed tags.
+### List Mounts
 
-### List mounts
+`GET /api/v1/mcps/mounts` · Auth: `USER / ADMIN / ROOT` — Lists readable mounts, reads vector-backed `tags`, and computes status locally without contacting upstream MCP servers. Without `mcp`, merges both spaces (including nodes kept after server removal); with `mcp`, applies personal-first lookup unless `target_uri` is explicit (which requires the server to remain registered).
 
-`GET /api/v1/mcps/mounts` accepts optional `mcp` and `tool` filters. Without `mcp`, it lists all readable mounts from the current user's private space and the shared space, including nodes retained after server removal. Set `target_uri` to restrict the query to one space. The `tool` filter can be used independently.
-When `mcp` is provided without a target, lookup selects the private server first and falls back to the shared server only when absent; duplicate names return only the private server's mounts. An explicit target restricts lookup to that space, and the selected server must still be registered. Responses use `root_uris` for both spaces and `root_uri` for a single space.
-Returned `tags` are read from the vector index; the mount database does not keep a separate copy.
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `mcp` | Query | `string` | No | `null` | Filter by server name |
+| `tool` | Query | `string` | No | `null` | Filter by tool name (can be used independently) |
+| `target_uri` | Query | `string` | No | Both / personal-first | Restrict to `"viking://~/tools"` or `"viking://agent/tools"` |
+| `status` | Query | `string` | No | All statuses | Comma-separated, case-insensitive filter: `VALID`, `REVIEW`, `INVALID`, `REMOVED`, `UNKNOWN` |
 
-Mount status is computed from local tool definitions without contacting the upstream MCP or persisting a status file. Each tool definition is read once per request. Preset arguments are validated only when the input revision changes, using the same classification as `sync`. Status reflects the most recently synchronized local definitions.
-
-| Status | Meaning |
-|--------|---------|
-| `VALID` | The local tool input revision matches the mounted revision |
-| `REVIEW` | The input revision changed and preset arguments still match the new schema |
-| `INVALID` | The input revision changed and preset arguments no longer match the new schema |
-| `REMOVED` | The local tool definition no longer exists |
-| `UNKNOWN` | The local definition cannot be read or is corrupt, so its status cannot be determined |
-
-Set `status=INVALID` (CLI: `--status INVALID`) to filter by status. Multiple values are comma-separated, for example `status=INVALID,REMOVED,UNKNOWN`; omitting the parameter returns all statuses. Supported values are `VALID`, `REVIEW`, `INVALID`, `REMOVED`, and `UNKNOWN`, case-insensitively. Each item includes `status` and `reason`. `total` counts returned nodes, `matched_total` counts readable nodes matching the MCP, tool, and space filters, and `counts` summarizes their statuses. Status filtering does not change `matched_total` or `counts`.
-
-The CLI shows the total, counts by status, and displayed count. It omits `status` and `reason` for `VALID` nodes, while retaining reasons for other statuses. JSON responses retain all status fields.
-
-```python
-result = client.list_mcp_mounts()
-result = client.list_mcp_mounts("weather", tool="current")
-```
-
+**Request**
 ```bash
-ov mcps mounts
-ov mcps mounts -p viking://agent/tools
-ov mcps mounts --mcp weather --tool current
-ov mcps mounts --status INVALID
-ov mcps mounts --status INVALID,REMOVED,UNKNOWN
+curl -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/mounts?mcp=weather&tool=current&status=VALID,REVIEW"
 ```
-
-TypeScript callers can use `client.listMCPMounts()` to list all mounts. Go callers can use `client.ListMCPMounts(ctx, "", "")` to omit the MCP and tool filters.
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "mounts": [{
-      "node_uri": "viking://resources/live/weather-beijing.md",
-      "mcp": "weather",
-      "tool": "current",
-      "tool_uri": "viking://agent/tools/weather/current.json",
-      "input_revision": "sha256-input-revision",
-      "arguments": {"city": "Beijing"},
-      "title": "Beijing live weather",
-      "description": "Query current weather in Beijing",
-      "timeout_seconds": 60,
-      "status": "VALID",
-      "reason": "Tool input revision matches the mounted definition",
-      "tags": ["source=mcp"],
-      "created_at": "2026-10-21T08:30:00+00:00"
-    }],
-    "total": 1,
-    "matched_total": 1,
-    "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0}
-  }
-}
+{"status": "ok", "result": {"mounts": [{"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "tool_uri": "viking://agent/tools/weather/current.json", "input_revision": "sha256-input-rev", "arguments": {"city": "Beijing"}, "title": "Beijing live weather", "description": "Query current weather in Beijing", "timeout_seconds": 60, "status": "VALID", "reason": "Tool input revision matches the mounted definition", "tags": ["node_type=live_context", "source=mcp"], "created_at": "2026-10-21T08:30:00+00:00"}], "total": 1, "matched_total": 1, "counts": {"VALID": 1, "REVIEW": 0, "INVALID": 0, "REMOVED": 0, "UNKNOWN": 0}}}
 ```
+**Response fields**: `mounts[]` (computed `status`: `VALID`, `REVIEW`, `INVALID`, `REMOVED`, or `UNKNOWN` for unreadable/corrupt local definition, plus `reason` and vector-backed `tags`), `total` (returned count), `matched_total` (pre-`status` count), `counts` (totals unaffected by `status` filter), plus `root_uri` (single) or `root_uris` (both).
+**SDK**: Python `client.list_mcp_mounts(mcp=..., tool=..., target_uri=...)` · TypeScript `client.listMCPMounts(mcp, tool, targetUri)` · Go `client.ListMCPMounts(ctx, mcp, tool, targetURI...)` (`status` filter is HTTP/CLI-only)
 
-### Read live context
+### Remove Mount
 
-After mounting, use the regular content read API or `ov read`. OpenViking recognizes the node's `OpenViking Live Context` metadata and, for tools allowed by the read-only policy, calls the tool with its stored `tool_uri`, `arguments`, and `timeout_seconds`.
+`DELETE /api/v1/mcps/mount?node_uri={node_uri}` · Auth: `USER / ADMIN / ROOT` — Removes one mount record and its Markdown live context node.
 
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `node_uri` | Query | `string` | Yes | - | Mounted live context node URI |
+| `wait` | Query | `boolean` | No | `false` | Wait for background cleanup |
+
+**Request**
 ```bash
-ov read viking://resources/live/weather-beijing.md
+curl -X DELETE -H "X-API-Key: your-key" "http://localhost:1933/api/v1/mcps/mount?node_uri=viking%3A%2F%2Fresources%2Flive%2Fweather-beijing.md&wait=true"
 ```
-
-Live reads preserve the node definition (YAML frontmatter, preset arguments, and any body guidance), then append the evaluated result under `## Live Result`. They support MCP text results and `structuredContent`. Multiple text blocks are joined with newlines. A structured-only result becomes formatted JSON. REST `read?raw=true` and MCP `read(raw=true)` return only the stored definition without calling the tool; paginated reads also skip execution. An upstream `isError=true`, image/audio-only content, or a tool explicitly marked non-read-only or destructive causes a `PROCESSING_ERROR` on read. Direct `/invoke` calls can execute write-capable tools and still preserve native MCP content blocks.
-
-### Remove mounts
-
-`DELETE /api/v1/mcps/mount` removes one mount record and its Markdown node. The batch endpoint `POST /api/v1/mcps/batch-unmount` takes at least one unique `node_uris` value. Missing mounts or denied deletion permissions are reported per item; other nodes continue. Each completed deletion immediately persists its record removal.
-
-Both batch endpoints skip failed items and continue processing independent nodes, retaining completed changes. Results use HTTP 200: callers must inspect `failed`, including item validation and permission errors. `succeeded` lists successful node URIs and `failed` contains `node_uri`, `code`, `message`, and `applied`; both lists follow request order. `not_attempted` is empty after normal completion. Empty batches and duplicate URIs return `INVALID_ARGUMENT` without modifying files.
-
-`failed[].applied=true` means the file mutation and corresponding record update completed but downstream processing failed. These items also appear in `mounts` or `unmounts`; `total` counts applied mutations. Later nodes still execute. Batch unmount never recreates deleted content, preserving the access boundaries of remaining nodes. A failed record save retries only the current database snapshot once, without repeating file mutations. A second failure stops the batch and returns `PROCESSING_ERROR` with `node_uri`, `reconciliation_required=true`, and `succeeded`, `failed`, and `not_attempted` in the error details. That node and its record require reconciliation; `not_attempted` lists remaining valid nodes whose file operations never started.
-
-```python
-client.unmount_mcp_tool(
-    "viking://resources/live/weather-beijing.md",
-    wait=True,
-)
-```
-
-```bash
-ov mcps unmount viking://resources/live/weather-beijing.md --wait
-```
-
-```bash
-curl -X DELETE \
-  "http://localhost:1933/api/v1/mcps/mount?node_uri=viking%3A%2F%2Fresources%2Flive%2Fweather-beijing.md&wait=true" \
-  -H "X-API-Key: your-key"
-```
-
+**Response**
 ```json
-{
-  "status": "ok",
-  "result": {
-    "node_uri": "viking://resources/live/weather-beijing.md",
-    "mcp": "weather",
-    "tool": "current",
-    "tool_uri": "viking://agent/tools/weather/current.json",
-    "unmounted": true
-  }
-}
+{"status": "ok", "result": {"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "tool_uri": "viking://agent/tools/weather/current.json", "unmounted": true}}
 ```
+**Response fields**: `node_uri`, `mcp`, `tool`, `tool_uri`, `unmounted`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+**SDK**: Python `client.unmount_mcp_tool(node_uri, wait=...)` · TypeScript `client.unmountMCPTool(nodeUri, { wait })` · Go `client.UnmountMCPTool(ctx, nodeURI, &WaitOptions{Wait})`
 
-The batch body is `{"node_uris":["viking://resources/live/weather-beijing.md"],"wait":true}`. Its response contains `unmounts` and `total`; each `unmounts` item has the same fields as the single-item response.
+### Batch Remove Mounts
 
-## Common errors
+`POST /api/v1/mcps/batch-unmount` · Auth: `USER / ADMIN / ROOT` — Removes multiple mount records and Markdown nodes in order, persisting each removal immediately without recreating deleted content on partial failure. Shares the `batch-mount` HTTP 200 partial-failure and `PROCESSING_ERROR` reconciliation contract.
+
+**Parameters**
+| Parameter | In | Type | Required | Default | Description |
+|---|---|---|---|---|---|
+| `node_uris` | Body | `string[]` | Yes | - | Non-empty array of unique mounted node URIs |
+| `wait` | Body | `boolean` | No | `false` | Wait for background cleanup |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/mcps/batch-unmount -H "X-API-Key: your-key" -H "Content-Type: application/json" \
+  -d '{"node_uris":["viking://resources/live/weather-beijing.md"],"wait":true}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"unmounts": [{"node_uri": "viking://resources/live/weather-beijing.md", "mcp": "weather", "tool": "current", "tool_uri": "viking://agent/tools/weather/current.json", "unmounted": true}], "total": 1, "succeeded": ["viking://resources/live/weather-beijing.md"], "failed": [], "not_attempted": []}}
+```
+**Response fields**: `unmounts[]` (single-unmount items), `total`, `succeeded[]`, `failed[]`, `not_attempted[]`. Errors: `400 INVALID_ARGUMENT` (empty/duplicate URIs), `500 PROCESSING_ERROR` (`reconciliation_required=true` on repeated record save failure).
+**SDK**: Python `client.batch_unmount_mcp_tools(node_uris, wait=...)` · TypeScript `client.batchUnmountMCPTools(nodeUris, { wait })` · Go `client.BatchUnmountMCPTools(ctx, nodeURIs, &WaitOptions{Wait})`
+
+### Reading Live Context Nodes
+
+Read mounted nodes via the [Content API](12-content.md) (`GET /api/v1/content/read?uri={node_uri}`) or `ov read <node_uri>`. OpenViking detects `OpenViking Live Context` metadata, invokes read-only tools with stored `tool_uri`/`arguments`/`timeout_seconds`, keeps the stored Markdown definition (YAML frontmatter, arguments, guidance), and appends `## Live Result` (joining text blocks with newlines, or formatting JSON for structured-only results). `read?raw=true` and paginated reads skip execution. Upstream `isError=true`, image/audio-only content, or tools marked `annotations.readOnlyHint: false` or `destructiveHint: true` return `PROCESSING_ERROR` (with `tool_uri` and stored arguments for explicit `/invoke`).
+
+## Common Errors
 
 | Error code | Common causes |
-|------------|---------------|
-| `INVALID_ARGUMENT` | Invalid name or URL, empty search, malformed URI, non-`.md` node, schema-invalid arguments, duplicate batch URI |
-| `ALREADY_EXISTS` | A server with the same name is already registered |
-| `CONFLICT` | Re-registration supplied a historical value of a rotated credential field |
-| `NOT_FOUND` | Server, tool, or mount does not exist |
-| `PERMISSION_DENIED` | Directory or tool ACL denies access, a Privacy reference has another owner, or the current credential cannot use the tool |
-| `UNAVAILABLE` | MCP connection, protocol negotiation, or tool call failed or timed out |
+|---|---|
+| `INVALID_ARGUMENT` | Invalid server name/URL, empty query, malformed or non-`.md` URI, schema-invalid arguments, unknown fields, empty or duplicate batch URIs |
+| `ALREADY_EXISTS` | Server name already registered in the selected space |
+| `CONFLICT` | Re-registration submitted a historical value of a rotated Privacy credential field |
+| `NOT_FOUND` | Server, tool, mount, or caller Privacy target/field not found |
+| `PERMISSION_DENIED` | Directory or tool ACL denies access, Privacy reference owned by another user, or credential lacks upstream permission |
+| `PROCESSING_ERROR` | Live read on non-read-only/destructive tool, upstream `isError=true`, non-text-only output, or repeated batch mount-record save failure |
+| `UNAVAILABLE` | Upstream MCP connection, protocol negotiation, or tool invocation failed or timed out (never retried automatically; do not assume side effects did not run) |
 
-Tool calls are not retried automatically. After `UNAVAILABLE` or a timeout, do not assume that an upstream operation with side effects did not execute.
+## Related Documentation
 
-## Related documentation
-
-- [Live context integration and arrangement](../guides/24-live-context-arrangement.md)
-- [MCP integration](../guides/06-mcp-integration.md)
+- [Live Context Integration and Arrangement](../guides/24-live-context-arrangement.md)
+- [MCP Integration](../guides/06-mcp-integration.md)
 - [Privacy API](10-privacy.md)
 - [Content API](12-content.md)
-- [SDK, HTTP and CLI conventions](01-overview.md)
+- [API Overview](01-overview.md)

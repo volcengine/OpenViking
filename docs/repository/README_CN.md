@@ -134,7 +134,7 @@ viking://resources/my_project/
 ```text
 按这份文档，帮我安装并启动 OpenViking Server：
 
-https://docs.openviking.ai/zh/getting-started/04-setup-for-agent
+https://docs.openviking.ai/zh/getting-started/07-agent-onboarding
 
 模型提供商、模型、workspace 目录，以及服务要不要对其他机器开放，都先问我，
 不要猜。向我要模型的 API key 时，告诉我不想把它贴进对话的话可以怎么给你；
@@ -156,7 +156,7 @@ agent 会先问你用哪家模型服务，以及它的 API key。
 uv tool install openviking --upgrade && openviking-server init
 ```
 
-`init` 将配置写入 `~/.openviking/ov.conf`，支持火山引擎、OpenAI、Codex OAuth、Kimi、GLM 和本地 Ollama 等选项，详见[配置指南](https://docs.openviking.ai/zh/guides/01-configuration)。服务在前台运行，终端不要关。
+`init` 将配置写入 `~/.openviking/ov.conf`，支持火山引擎、OpenAI、Codex OAuth、Kimi、GLM 和本地 Ollama 等选项，详见[配置指南](https://docs.openviking.ai/zh/configuration/01-server)。服务在前台运行，终端不要关。
 
 </details>
 
@@ -352,7 +352,7 @@ ov chat   # 在另一个终端运行
 
 ## 生产部署
 
-开源服务器采用 [AGPLv3](../../LICENSE)，可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/03-quickstart-server)和 [Docker 与部署指南](https://docs.openviking.ai/zh/guides/03-deployment)。
+开源服务器采用 [AGPLv3](../../LICENSE)，可在自己的环境部署，无需激活码。见[服务器配置](https://docs.openviking.ai/zh/getting-started/02-quickstart)和 [Docker 与部署指南](https://docs.openviking.ai/zh/guides/03-deployment)。
 
 服务器支持[账号与用户隔离](https://docs.openviking.ai/zh/concepts/11-multi-tenant)，并可按需启用[资源 ACL](https://docs.openviking.ai/zh/concepts/15-acl)。开放非本机访问前，需配置[身份认证](https://docs.openviking.ai/zh/guides/04-authentication)。
 

@@ -19,7 +19,7 @@ description: 区分托管、自建和私有交付，准备集群、镜像、存�
 | 项目 | 部署前应有的答案 | 参考 |
 | --- | --- | --- |
 | 工作负载 | 文档数量与大小、向量维度、并发请求、导入频率、保留周期 | [可观测性](05-observability.md) |
-| 模型服务 | provider、模型名、API Base、密钥、输出维度、限流与超时；从运行环境可访问 | [配置指南](01-configuration.md) |
+| 模型服务 | provider、模型名、API Base、密钥、输出维度、限流与超时；从运行环境可访问 | [配置指南](../configuration/01-server.md) |
 | 存储 | workspace 的持久化位置、容量、权限、备份位置和恢复方式 | [存储架构](../concepts/05-storage.md)、[快照](15-snapshot.md) |
 | 网络与身份 | 客户端入口、TLS、DNS、反向代理、管理员与业务用户密钥 | [公网访问](12-public-access.md)、[认证](04-authentication.md) |
 | 运维责任 | 谁接收告警、执行升级、保管密钥和恢复数据 | [可观测性与排障](05-observability.md) |

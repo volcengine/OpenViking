@@ -279,7 +279,7 @@ Error: Connection timeout
 1. 检查网络连接
 2. 确认 `api_base` 配置正确
 3. 如在海外，确认可访问火山引擎服务
-4. 服务可达但处理较慢时，再按[配置指南](01-configuration.md)调整相应超时
+4. 服务可达但处理较慢时，再按[配置指南](../configuration/01-server.md)调整相应超时
 
 ### 获取帮助
 
@@ -289,7 +289,7 @@ Error: Connection timeout
 
 ## 相关文档
 
-- [配置指南](./01-configuration.md) - 完整配置参考
+- [配置指南](../configuration/01-server.md) - 完整配置参考
 - [快速开始](../getting-started/02-quickstart.md) - 开始使用 OpenViking
 
 ## 附录

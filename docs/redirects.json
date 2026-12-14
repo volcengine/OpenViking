@@ -1,0 +1,15 @@
+{
+  "about/02-changelog": "about/01-about-us",
+  "about/03-roadmap": "about/01-about-us",
+  "api/99-api-doc-writing-guide": "api/01-overview",
+  "concepts/00-overview": "concepts/02-context-types",
+  "concepts/14-multi-write-storage": "guides/13-multi-write-storage",
+  "configuration/03-server-roles": "configuration/01-server#server-roles",
+  "getting-started/03-quickstart-server": "getting-started/02-quickstart",
+  "getting-started/04-setup-for-agent": "getting-started/07-agent-onboarding",
+  "guides/00-overview": "guides/03-deployment",
+  "guides/01-configuration": "configuration/01-server",
+  "guides/12-vikingbot-metrics-validation": "guides/05-observability",
+  "reference/01-overview": "api/01-overview",
+  "workflows/01-overview": "guides/23-data-organize"
+}

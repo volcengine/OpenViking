@@ -69,6 +69,8 @@ event. Rebuild an affected backup from the primary.
 
 ## Partition Count
 
+Each account has a fixed set of metadata partitions. Events are routed to one partition, appended to a segment log, and consumed independently by each backup; checkpoints compact older history and garbage collection removes obsolete metadata.
+
 `initial_partitions` applies only when an account's partition manifest is first
 created. Existing accounts continue to use their persisted partition count and
 routes after configuration changes. Partition expansion and shrinking are not
@@ -114,6 +116,6 @@ backup lag, protocol version, and protocol status.
 
 ## Related Documents
 
-- [Multi-Write Storage](../concepts/14-multi-write-storage.md)
-- [Configuration Guide](./01-configuration.md)
+- [Storage Architecture](../concepts/05-storage.md)
+- [Server Configuration](../configuration/01-server.md)
 - [OVPack Import and Export](./09-ovpack.md)

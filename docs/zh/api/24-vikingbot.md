@@ -245,4 +245,4 @@ curl -X POST http://localhost:1933/bot/v1/sessions/session-id/steer \
 ## 相关文档
 
 - [VikingBot 概念](../concepts/15-vikingbot.md) - 架构和交互流程
-- [VikingBot 指标验证](../guides/12-vikingbot-metrics-validation.md) - Chat、Feedback 和指标链路
+- [VikingBot 指标验证](../guides/05-observability.md) - Chat、Feedback 和指标链路

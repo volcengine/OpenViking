@@ -1,32 +1,44 @@
 # Authentication
 
-OpenViking Server supports multiple built-in authentication modes with role-based access control. The mode is auto-detected if not explicitly configured. In addition, custom authentication plugins can be registered to support arbitrary identity sources.
-
-API Key mode is recommended for most deployments; it is auto-selected when no mode is specified and a nonempty root key is configured. Use API Key mode when OpenViking should manage credentials, OIDC or LDAP for an existing identity service, and Trusted mode behind a gateway that validates callers.
+OpenViking Server supports five built-in authentication modes with role-based access control, plus custom `AuthPlugin` extensions for arbitrary identity sources. API Key mode is recommended for most self-hosted deployments; use OIDC or LDAP for existing enterprise identity providers, and Trusted mode behind an identity-injecting gateway.
 
 ## Authentication Modes Overview
 
 | Mode | `server.auth_mode` | Identity Source | Typical Use |
-|------|--------------------|-----------------|-------------|
-| **API Key Mode** | `api_key` | API key. Data ownership is resolved from the user/admin key. | Standard multi-tenant deployment |
-| **OIDC Mode** | `oidc` | JWT tokens from external identity providers | Enterprise SSO integration with Okta/Auth0/Keycloak |
-| **LDAP Mode** | `ldap` | Enterprise LDAP/AD directory services | Integrate with existing enterprise user directory |
-| **Trusted Mode** | `trusted` | `X-OpenViking-Account` / `X-OpenViking-User`, plus `root_api_key` on every deployment. Role is looked up from APIKeyManager if the user exists. | Behind a trusted gateway or internal network boundary |
-| **Dev Mode** | `dev` | No authentication, always ROOT | Local development only |
+| --- | --- | --- | --- |
+| **API Key** | `api_key` | Root key + three-segment User/Admin keys | Standard multi-tenant deployments |
+| **OIDC** | `oidc` | Signed JWT tokens (Okta, Auth0, Keycloak, Azure AD) | Enterprise SSO integration |
+| **LDAP** | `ldap` | Enterprise LDAP / Active Directory (Basic Auth) | Existing corporate user directory |
+| **Trusted** | `trusted` | `X-OpenViking-Account` / `X-OpenViking-User` + `root_api_key` | Behind a trusted gateway or private network boundary |
+| **Dev** | `dev` | None (always `ROOT`, `default` / `default`) | Local development on loopback only |
 
-If `auth_mode` is not explicitly configured:
-- If `root_api_key` is set (non-empty): auto-selects `api_key` mode
-- If `root_api_key` is not set: auto-selects `dev` mode
+When `server.auth_mode` is omitted, a non-empty `root_api_key` auto-selects `api_key`; omitting `root_api_key` auto-selects `dev`. Setting `root_api_key` to `""` is invalid—either provide a non-empty value or remove the field.
 
-> **Note:** Setting `root_api_key` to an empty string `""` is invalid. Either set a non-empty value or remove the setting entirely.
+Anonymous `GET /health` requires no credentials in any mode for liveness checks; supplying credentials or complete trusted identity headers triggers authentication.
 
-## Quick Start: API Key Mode (Recommended)
+## Roles and Permissions
 
-API Key mode uses a root key for account administration and user/admin keys for tenant data access.
+| Role | Scope | Capabilities |
+| --- | --- | --- |
+| `ROOT` | Deployment | Admin API and selected system/monitoring operations; a root API key cannot access tenant data APIs in `api_key` mode |
+| `ADMIN` | Own account | Regular data operations + manage users, roles (`USER`/`ADMIN`), and groups in own account |
+| `USER` | Own account | Regular data operations (`ls`, `read`, `find`, `sessions`, etc.); may rotate only its own key via personal API key auth |
+| `GLOBAL` | Own account (agent identity) | Account-scoped data-plane identity created, modified, rotated, and destroyed only by `ROOT`; cannot convert to or from other roles (must destroy and recreate). `ADMIN`/`USER` can observe it but cannot manage it |
 
-### Configuration
+Regular data operations remain subject to [Resource Access Control (ACL)](../concepts/15-acl.md). Account roles govern identity administration and implicit management of public resources, while ACLs govern `read`/`write`/`manage` on individual files and directories.
 
-Configure the authentication mode in the `server` section of `ov.conf`:
+ACL groups and memberships are managed through the [Admin API](../api/08-admin.md#groups), and members must be registered users in the current account. Clients cannot assert groups via headers or token claims; after authentication, the server resolves `RequestContext.group_ids` from the group registry so membership changes take effect on the next request without re-issuing API keys or editing resource ACLs.
+
+## API Key Mode (Recommended)
+
+API Key mode uses a two-layer key system:
+
+| Key Type | Source | Role | Purpose |
+| --- | --- | --- | --- |
+| Root Key | Server config (`root_api_key`) | `ROOT` | Account management + selected system/monitoring operations |
+| User Key | Admin API | `ADMIN` or `USER` | Per-account data access; `ADMIN` also manages users in its account |
+
+Configure `ov.conf` and start `openviking-server`:
 
 ```json
 {
@@ -37,96 +49,36 @@ Configure the authentication mode in the `server` section of `ov.conf`:
 }
 ```
 
-### Start the Server
-
-```bash
-openviking-server
-```
-
-### Two-Layer API Key System
-
-| Key Type | Created By | Role | Purpose |
-|----------|-----------|------|---------|
-| Root Key | Server config (`root_api_key`) | ROOT | Account management + selected system/monitoring operations |
-| User Key | Admin API | ADMIN or USER | Per-account data access; ADMIN can also manage users in its account |
-
-User keys are generated by the Admin API. By default they use random secret material; Admin API callers may also provide a `seed` to derive a predictable key secret from `sha256(user_id + "\0" + seed)`. The server still verifies the resulting key against the stored key or key hash.
-
-User keys use the three-segment format `base64url(account).base64url(user).base64url(secret)`. Only this format is accepted; bare or otherwise malformed keys are rejected with `401 Invalid API key`.
+User keys use the strict three-segment format `base64url(account).base64url(user).base64url(secret)`. Bare or malformed keys are rejected with `401 Invalid API key`. By default keys use random secret material; Admin API callers may pass a `seed` to derive a predictable secret via `sha256(user_id + "\0" + seed)`, which the server still verifies against stored keys or hashes.
 
 ### Managing Accounts and Users
 
-Use the root key to create accounts (workspaces) and users via the Admin API:
+Use the root key to create an account with its first admin, then register regular users as `ROOT` or account `ADMIN`. See the [Admin API](../api/08-admin.md) for all endpoints (list/delete accounts, list/remove users, change roles, rotate keys, and manage groups).
 
 ```bash
-# Create account with first admin
+# Create account with first admin (save result.user_key)
 curl -X POST http://localhost:1933/api/v1/admin/accounts \
   -H "X-API-Key: your-secret-root-key" \
   -H "Content-Type: application/json" \
   -d '{"account_id": "acme", "admin_user_id": "alice"}'
-# Returns: {"result": {"account_id": "acme", "admin_user_id": "alice", "user_key": "..."}}
 
-# Register a regular user (as ROOT or ADMIN)
+# Register a regular user (as ROOT or account ADMIN)
 curl -X POST http://localhost:1933/api/v1/admin/accounts/acme/users \
   -H "X-API-Key: your-secret-root-key" \
   -H "Content-Type: application/json" \
   -d '{"user_id": "bob", "role": "user"}'
-# Returns: {"result": {"account_id": "acme", "user_id": "bob", "user_key": "..."}}
 ```
 
-ACL groups are the exception: groups and memberships are maintained through the [Admin API](../api/08-admin.md#groups), and members must be registered users in the current account. Clients cannot assert groups through headers or token claims. After authentication, the server resolves the group registry into `RequestContext.group_ids` for that request.
+### Client Usage and `--sudo`
 
-For gateway deployments, see [Trusted Mode](#trusted-mode) for identity headers and Admin API access.
-
-### Client Usage
-
-OpenViking accepts API keys via two headers:
-
-**X-API-Key header**
+Pass the user or admin key via either `X-API-Key: <user-key>` or `Authorization: Bearer <user-key>`:
 
 ```bash
 curl http://localhost:1933/api/v1/fs/ls?uri=viking:// \
   -H "X-API-Key: <user-key>"
 ```
 
-**Authorization: Bearer header**
-
-```bash
-curl http://localhost:1933/api/v1/fs/ls?uri=viking:// \
-  -H "Authorization: Bearer <user-key>"
-```
-
-**Python SDK (HTTP)**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(
-    url="http://localhost:1933",
-    api_key="<user-key>",
-)
-```
-
-**CLI (via ovcli.conf)**
-
-```json
-{
-  "url": "http://localhost:1933",
-  "api_key": "<user-key>"
-}
-```
-
-When you use a user key or admin key, the server derives `account` and `user` from the key. Do not send `X-OpenViking-Account` / `X-OpenViking-User` in `api_key` mode; those identity headers are accepted only in `trusted` mode.
-
-**CLI request**
-
-```bash
-ov ls viking://
-```
-
-### Using --sudo with Root API Key
-
-The CLI supports configuring both `api_key` (for regular user operations) and `root_api_key` (for admin operations) in `ovcli.conf`:
+In Python, pass `api_key="<user-key>"` to `openviking_sdk.SyncHTTPClient(url=..., api_key=...)` (see [Client Configuration](../configuration/02-client.md)). For the CLI (`~/.openviking/ovcli.conf`), configure `api_key` for daily operations and optionally `root_api_key` for `--sudo`:
 
 ```json
 {
@@ -136,55 +88,74 @@ The CLI supports configuring both `api_key` (for regular user operations) and `r
 }
 ```
 
-When you need to perform admin commands (`admin`, `system`, `reindex`), use the `--sudo` flag to elevate privileges:
-
 ```bash
-# List all accounts (requires root privileges)
-ov --sudo admin list-accounts
-
-# Reindex content
+ov ls viking://                     # Uses api_key
+ov --sudo admin list-accounts       # Uses root_api_key
 ov --sudo reindex viking://
-
-# System commands
 ov --sudo system status
 ```
 
-The `--sudo` flag:
-- Only works with management/system commands: `admin`, `system`, `reindex`
-- Will error if used with non-admin commands
-- Will error if `root_api_key` is not configured in `ovcli.conf`
-- Uses `root_api_key` instead of `api_key` for the request
+`--sudo` only works with `admin`, `system`, and `reindex`; it errors on other commands or if `root_api_key` is missing in `ovcli.conf`.
 
-### Tenant Data Access
+**Tenant data access rules:**
+- Tenant-scoped data APIs (`ls`, `find`, resources, sessions, etc.) require a tenant-bound `USER` or `ADMIN` key.
+- The server derives `account` and `user` from the key; `X-OpenViking-Account` and `X-OpenViking-User` are rejected in `api_key` mode. An `ADMIN` key accesses data as its own user and cannot impersonate others.
+- A `ROOT` key is not bound to a tenant user and cannot access tenant data APIs in `api_key` mode. Use [Trusted Mode](#trusted-mode) when an upstream gateway asserts caller identities.
 
-Tenant-scoped data APIs (for example `ls`, `find`, resources, and sessions) must use a key that is bound to an account/user in `api_key` mode. That can be a `USER` key or an `ADMIN` key; an `ADMIN` key accesses data as its own user and cannot switch identity with `X-OpenViking-Account` / `X-OpenViking-User`.
+## Trusted Mode
 
-ACL checks also use account groups resolved by the server. Membership changes take effect on the next request without issuing a new API key or modifying resource ACLs.
+Trusted mode manages user identities and roles without personal credentials behind a trusted gateway or private network boundary:
 
-A `ROOT` key is not bound to a tenant user, so it cannot access tenant-scoped
-data APIs in `api_key` mode. If a deployment needs an upstream gateway to assert
-`account` / `user`, use `trusted` mode instead of passing identity headers with a
-root key.
+```json
+{
+  "server": {
+    "auth_mode": "trusted",
+    "root_api_key": "your-secret-root-key",
+    "host": "127.0.0.1"
+  }
+}
+```
+
+A missing, empty, or whitespace-only `server.root_api_key` prevents startup, including on localhost.
+
+**Rules in Trusted Mode:**
+- **No personal keys**: Creating accounts (including the first admin) or users generates no personal key, hash, or key index. Resetting a personal key returns HTTP 412 (`FAILED_PRECONDITION`). Existing personal keys are not deleted and are not used for trusted auth. Studio selects users without personal keys; Bot authenticates with the deployment root key and sends user identity separately.
+- **Required credentials & headers**: Every authenticated request must present the matching `root_api_key` (including on localhost). Tenant-scoped requests require `X-OpenViking-Account` and `X-OpenViking-User`; prior user registration is not required.
+- **Role resolution**: On data APIs, a trusted upstream presenting `root_api_key` may send `X-OpenViking-Role: user` or `admin` (`root` is rejected). Otherwise the server looks up the user in `APIKeyManager` and defaults to `USER` if unregistered.
+- **Admin API (`/api/v1/admin/*`)**: Presenting the valid `root_api_key` grants `ROOT` directly—no need to switch modes or pre-register a gateway user. Optional `X-OpenViking-Account` and `X-OpenViking-User` headers are allowed only when both are provided and match the target URL; authorization still comes from `root_api_key`.
+- **Async identity registration**: Data-plane identities are asynchronously registered in batches (every 5 minutes by default) so they appear in account/user APIs without generating keys or changing existing roles/groups. Set `server.trusted_identity_flush_interval_seconds` to `0` to disable; `/api/v1/admin/*` requests are never registered.
+- **Network boundary**: Expose Trusted mode only behind a trusted network boundary or identity-injecting gateway.
+
+**Client configuration (`ovcli.conf`) and request example:**
+
+```json
+{
+  "url": "http://localhost:1933",
+  "auth_mode": "trusted",
+  "api_key": "your-secret-root-key",
+  "account": "acme",
+  "user": "alice"
+}
+```
+
+```bash
+curl http://localhost:1933/api/v1/fs/ls?uri=viking:// \
+  -H "X-API-Key: your-secret-root-key" \
+  -H "X-OpenViking-Account: acme" \
+  -H "X-OpenViking-User: alice"
+```
+
+In Python, pass `api_key`, `account`, and `user` to `SyncHTTPClient(...)`.
 
 ## OIDC Authentication
 
-OIDC (OpenID Connect) authentication allows using JWT tokens from external identity providers (Okta, Auth0, Keycloak, Azure AD, etc.) for authentication.
-
-### Install Dependencies
-
-OIDC and LDAP authentication require optional dependencies. You can install them as:
+OIDC authenticates callers with signed JWT tokens from external identity providers (Okta, Auth0, Keycloak, Azure AD, etc.). Install the optional auth dependencies in the server Python environment first:
 
 ```bash
-# Install auth features only
 uv pip install "openviking[auth]"
-
-# Or install with all features (including bot)
-uv pip install "openviking[bot]"
 ```
 
-### Configure OIDC
-
-Configure OIDC in `ov.conf`:
+Configure `server.oidc` in `ov.conf`:
 
 ```json
 {
@@ -223,118 +194,20 @@ Configure OIDC in `ov.conf`:
 }
 ```
 
-### OIDC Configuration Options
+When `identity` is omitted, defaults map `account_id` to `"default"`, `user_id` to `sub`, and `role` to `"user"`. Send tokens via `Authorization: Bearer <jwt>` (verify with a data request after startup—anonymous `/health` does not test token verification).
+
+### OIDC Options and Identity Mapping
 
 | Option | Description |
-|--------|-------------|
-| `issuer` | OIDC provider issuer URL (required); must exactly match the token's `iss`, including any trailing `/` |
-| `client_id` | OIDC client ID (optional) |
-| `client_secret` | OIDC client secret (optional) |
-| `audience` | Audience to validate (optional) |
-| `jwks_uri` | JWKS URL, auto-discovered from issuer by default |
-| `token_location` | Token location: `header` (default) or `query` |
-| `token_header_name` | Header name, default `Authorization` |
-| `token_header_prefix` | Header prefix, default `Bearer ` |
+| --- | --- |
+| `issuer` | Provider issuer URL (required); must exactly match the token's `iss`, including any trailing `/` |
+| `client_id` / `client_secret` | OIDC client ID and secret (optional; supports `${ENV_VAR}`) |
+| `audience` | Expected token audience (optional) |
+| `jwks_uri` | JWKS URL (auto-discovered from `issuer` by default) |
+| `token_location` | `header` (default) or `query` |
+| `token_header_name` / `token_header_prefix` | Header name (default `Authorization`) and prefix (default `Bearer `) |
 
-### Identity Mapping Configuration
-
-#### Account ID Mapping
-
-Two modes are supported:
-
-1. **Organization mode** (`mode: "organization"`) - entire organization shares one account
-
-```json
-{
-  "account_id": {
-    "mode": "organization",
-    "source": "claim",
-    "claim": "tenant_id"
-  }
-}
-```
-
-2. **Team mode** (`mode: "team"`) - isolation by team
-
-```json
-{
-  "account_id": {
-    "mode": "team",
-    "source": "claim",
-    "claim": "department",
-    "prefix": "team-"
-  }
-}
-```
-
-#### User ID Mapping
-
-```json
-{
-  "user_id": {
-    "source": "claim",
-    "claim": "sub",
-    "prefix": "user-"
-  }
-}
-```
-
-#### Identity validation and providers with special characters
-
-After applying the administrator's mapping, OpenViking validates `account_id` and `user_id` without changing them. IDs must be nonempty, contain only letters `a-z`/`A-Z`, digits, `_`, `.`, `@`, or `-`, and must not be `.` or `..`. Each ID may contain at most one `@`; an account ID must not start with `_`. Invalid results return HTTP 401 (`UNAUTHENTICATED`) with an identity-mapping error.
-
-For example, `sub=alice_prod` remains `user_id=alice_prod` with the default mapping; `sub=alice|prod` is rejected instead of being rewritten to `alice_prod`.
-
-Subjects such as Auth0's `auth0|123` cannot be used directly as OpenViking user IDs. The deployment administrator can have the login system provide a separate ID that meets the rules, then configure OpenViking to read that field. For example, consider a user named Alice.
-
-**Configure the login system first.** Assign Alice the stable, unique ID `u_1001` and include it in the signed login credential (token). The relevant token fields would be:
-
-```json
-{
-  "sub": "auth0|123",
-  "openviking_user_id": "u_1001"
-}
-```
-
-Here, `openviking_user_id` is an example field name and `u_1001` is Alice's user ID. Other users must have their own distinct IDs.
-
-**Then configure OpenViking.** Set `server.oidc.identity.user_id` in `ov.conf` to:
-
-```json
-{
-  "source": "claim",
-  "claim": "openviking_user_id"
-}
-```
-
-`source: claim` means to read a field from the login token; `claim: openviking_user_id` selects the field named `openviking_user_id`. Use the actual field name issued by your login system in both places. Changing `ov.conf` does not create the field; authentication fails if it is missing.
-
-After Alice logs in, the client sends the original token to OpenViking. OpenViking verifies its signature, reads `u_1001`, and handles the request as that user. The client cannot change signed claims or select its identity through request headers.
-
-The selected user claim must not be editable by end users, and the administrator must ensure that it is stable and unique within each OpenViking account. OpenViking validates ID format; it does not check custom mappings for uniqueness. Lowercasing, regex extraction, and shared user fallbacks can merge different users. Account mappings may intentionally group users into one account, but must preserve the intended tenant boundaries.
-
-**Upgrading:** Automatic replacement of unsupported characters with `_` has been removed. Existing valid IDs retain their data paths. Users who relied on replacement must have their ownership verified by the administrator before a dedicated claim is mapped to an existing local ID. Changing the mapped ID changes the data namespace; OpenViking does not automatically rename or migrate existing data.
-
-#### Role Mapping
-
-```json
-{
-  "role": {
-    "source": "claim",
-    "claim": "role",
-    "mapping": {
-      "administrator": "admin",
-      "developer": "user",
-      "viewer": "user"
-    },
-    "default": "user"
-  }
-}
-```
-
-### Advanced Mapping Features
-
-#### Composite Mapping
+`account_id.mode` supports `organization` (shared account) or `team` (isolated by department/team claim). Advanced claim mapping supports composite parts, regex extraction, and multi-claim fallback:
 
 ```json
 {
@@ -345,28 +218,14 @@ The selected user claim must not be editable by end users, and the administrator
       {"literal": "-"},
       {"source": "claim", "claim": "department"}
     ]
-  }
-}
-```
-
-#### Regex Extraction
-
-```json
-{
+  },
   "user_id": {
     "source": "claim",
     "claim": "email",
     "regex": "^([^@]+)@",
     "regex_group": 1
-  }
-}
-```
-
-#### Multiple Field Fallback
-
-```json
-{
-  "account_id": {
+  },
+  "fallback_example": {
     "source": "claim",
     "claims": ["department", "team", "organization"],
     "fallback": "default"
@@ -374,22 +233,26 @@ The selected user claim must not be editable by end users, and the administrator
 }
 ```
 
-### Using OIDC Authentication
+Do not configure a shared `fallback` (such as `guest`) for `user_id`—reject authentication when all user claims are missing.
 
-Clients carry the JWT token in requests:
+### Identity Validation and Special Characters
 
-```bash
-curl https://openviking.example.com/api/v1/fs/ls?uri=viking:// \
-  -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
-```
+After applying mapping rules, OpenViking validates `account_id` and `user_id` **without rewriting them**:
+- Must be non-empty, contain only `a-z`, `A-Z`, `0-9`, `_`, `.`, `@`, or `-`, and must not be `.` or `..`.
+- At most one `@`; `account_id` must not start with `_`.
+- Invalid results return HTTP 401 (`UNAUTHENTICATED`). For example, `sub=alice_prod` is valid, while `sub=alice|prod` is rejected rather than rewritten to `alice_prod`.
+
+Providers whose `sub` contains unsupported characters (such as Auth0's `auth0|123`) must issue a dedicated, immutable, unique claim (e.g., `"openviking_user_id": "u_1001"`) in the signed token and map `server.oidc.identity.user_id` to `{"source": "claim", "claim": "openviking_user_id"}`. Changing `ov.conf` does not create the claim; missing claims fail authentication, and clients cannot alter signed claims or override identity via headers.
+
+Ensure the mapped user claim cannot be edited by end users and stays unique per account—lowercasing, regex extraction, or shared fallbacks can collide distinct users.
+
+> **Upgrading:** Automatic replacement of unsupported characters with `_` has been removed. Existing valid IDs retain their data paths. For users who previously relied on character replacement, verify ownership before mapping a dedicated claim to an existing local ID; changing a mapped ID changes the data namespace without migrating existing data.
 
 ## LDAP Authentication
 
-LDAP authentication allows using enterprise LDAP servers (Active Directory, OpenLDAP, etc.) for authentication.
+LDAP authenticates callers via Basic Auth against Active Directory or OpenLDAP. Install `uv pip install "openviking[auth]"` first.
 
-### Configure LDAP
-
-#### Using Search Bind (Recommended)
+**Search Bind (recommended):**
 
 ```json
 {
@@ -434,210 +297,47 @@ LDAP authentication allows using enterprise LDAP servers (Active Directory, Open
 }
 ```
 
-#### Using Direct Bind
+For **Direct Bind** (without a service `bind_dn`), set `user_dn_pattern` (e.g., `"uid=%s,ou=users,dc=example,dc=com"`) and optionally `use_starttls: true` on port `389`. `identity` also supports `source: "fixed"` (with `"value"`) and `source: "attribute"` with `"mapping"`. When `identity` is omitted, defaults map `account_id` to `"default"`, `user_id` to `uid`, and `role` to `"user"`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `host` / `port` | Required / `389` | LDAP server host and port (`636` for LDAPS) |
+| `use_ssl` / `use_starttls` | `false` / `false` | Enable LDAPS or StartTLS |
+| `bind_dn` / `bind_password` | Optional | Service bind credentials for Search Bind (`bind_password` supports `${ENV_VAR}`) |
+| `base_dn` / `user_search_base` | Required / `base_dn` | Base DN and optional user search base |
+| `user_search_filter` | `(uid=%s)` | Search filter matching the login username |
+| `username_attribute` / `email_attribute` / `name_attribute` | `uid` / `mail` / `cn` | Directory attribute names |
+| `user_dn_pattern` | Optional | DN pattern for Direct Bind |
+
+### LDAP Client & CLI Usage
+
+HTTP clients submit Basic Auth (`curl https://openviking.example.com/api/v1/fs/ls?uri=viking:// -u alice`). For the `ov` CLI, edit `~/.openviking/ovcli.conf`:
 
 ```json
 {
-  "server": {
-    "auth_mode": "ldap",
-    "ldap": {
-      "host": "ldap.example.com",
-      "port": 389,
-      "use_ssl": false,
-      "use_starttls": true,
-      "base_dn": "dc=example,dc=com",
-      "user_dn_pattern": "uid=%s,ou=users,dc=example,dc=com",
-      "identity": {
-        "account_id": {
-          "mode": "organization",
-          "source": "fixed",
-          "value": "my-company"
-        },
-        "user_id": {
-          "source": "attribute",
-          "attribute": "uid"
-        },
-        "role": {
-          "source": "fixed",
-          "value": "user"
-        }
-      }
-    }
-  }
+  "url": "https://openviking.example.com",
+  "auth_mode": "ldap",
+  "ldap_username": "alice",
+  "ldap_password": "your-ldap-password"
 }
 ```
 
-### LDAP Configuration Options
+All four fields are required (without `ldap_password`, the CLI omits Basic Auth). Use `OPENVIKING_CLI_CONFIG_FILE` to point to an alternate config file; `ov` does not use `OPENVIKING_URL` or `OPENVIKING_ACCOUNT` as connection overrides (except `ov chat`, which derives the bot endpoint from `OPENVIKING_URL`). Switch back to API Key mode by changing or removing `auth_mode`.
 
-| Option | Description |
-|--------|-------------|
-| `host` | LDAP server address (required) |
-| `port` | LDAP server port, default 389 |
-| `use_ssl` | Whether to use LDAPS (SSL), default false |
-| `use_starttls` | Whether to use StartTLS, default false |
-| `bind_dn` | Bind DN for user searches (recommended) |
-| `bind_password` | Bind password, supports environment variables |
-| `base_dn` | Base DN for searches (required) |
-| `user_search_filter` | User search filter, default `(uid=%s)` |
-| `user_search_base` | User search base DN, defaults to `base_dn` |
-| `username_attribute` | Username attribute, default `uid` |
-| `email_attribute` | Email attribute, default `mail` |
-| `name_attribute` | Name attribute, default `cn` |
-| `user_dn_pattern` | User DN pattern for direct bind |
+**Security notes:** Restrict `ovcli.conf` permissions to the current user (it holds plaintext LDAP credentials—never commit it or log it), always use HTTPS in production, follow least privilege, and rotate passwords regularly.
 
-### LDAP Identity Mapping
+### Troubleshooting OIDC & LDAP
 
-#### Extract Organizational Unit from DN
-
-```json
-{
-  "account_id": {
-    "mode": "team",
-    "source": "dn_attribute",
-    "attribute": "ou",
-    "prefix": "team-"
-  }
-}
-```
-
-#### Map from Attribute
-
-```json
-{
-  "account_id": {
-    "mode": "team",
-    "source": "attribute",
-    "attribute": "department",
-    "mapping": {
-      "Engineering": "eng-team",
-      "Sales": "sales-team"
-    }
-  }
-}
-```
-
-#### Role Mapping based on Group Membership
-
-```json
-{
-  "role": {
-    "source": "group_membership",
-    "group_mapping": {
-      "cn=admins,ou=groups,dc=example,dc=com": "admin",
-      "cn=users,ou=groups,dc=example,dc=com": "user"
-    },
-    "default": "user"
-  }
-}
-```
-
-### Using LDAP Authentication
-
-Clients submit credentials using Basic Auth:
-
-```bash
-curl https://openviking.example.com/api/v1/fs/ls?uri=viking:// \
-  -u alice
-```
-
-## Trusted Mode
-
-Trusted mode manages user identities and roles without personal credentials. Creating accounts (including the first administrator) or users generates no personal key, hash, or key index. Resetting a personal key returns HTTP 412 (`FAILED_PRECONDITION`). Studio can select users without personal keys; Bot authenticates with the deployment root key and sends user identity separately. Existing personal keys are not automatically deleted and are not used for trusted authentication.
-
-Trusted mode skips user-key lookup and instead trusts explicit identity headers on each request:
-
-```json
-{
-  "server": {
-    "auth_mode": "trusted",
-    "root_api_key": "your-secret-root-key",
-    "host": "127.0.0.1"
-  }
-}
-```
-
-A missing, empty, or whitespace-only `server.root_api_key` prevents startup, including on localhost.
-
-### Rules in Trusted Mode
-
-- Normal data access does not require user registration or user-key provisioning first.
-- `X-OpenViking-Account` and `X-OpenViking-User` are required on tenant-scoped requests.
-- A trusted upstream may also send `X-OpenViking-Role: user` or `X-OpenViking-Role: admin` to assert the request role. This header is accepted only when `root_api_key` is configured and the request presents the matching API key. `root` is not an allowed asserted value; ROOT is reserved for validated Admin API fallback.
-- `/api/v1/admin/*` is special: when a configured `root_api_key` is presented, trusted mode treats the request as ROOT. Explicit account/user headers are allowed only when they are complete and match the target URL.
-- For ordinary trusted data APIs, role is determined by `X-OpenViking-Role` when present and authorized; otherwise by looking up the account/user in APIKeyManager. If the user exists, their configured role is used; otherwise it defaults to `USER`.
-- Trusted identity comes from the headers, not from a user key. The required `root_api_key` authenticates the trusted upstream.
-- Trusted data-plane identities are asynchronously registered in batches (five minutes by default) so they eventually appear in the existing account/user management APIs. Registration creates no user API key and never changes groups or an existing user's role. Set `server.trusted_identity_flush_interval_seconds` to `0` to disable registration entirely; `/api/v1/admin/*` requests are never registered.
-- Every authenticated request must provide the matching root API key. Anonymous `/health` probes remain available for liveness checks.
-- Only expose this mode behind a trusted network boundary or an identity-injecting gateway.
-
-### Trusted Deployment Admin API
-
-Trusted deployments can also call Admin API through a trusted gateway. There are two supported patterns:
-
-1. Present the trusted deployment's `root_api_key`. For `/api/v1/admin/*`, the server treats the request as ROOT after validating that key.
-2. Optionally also present `X-OpenViking-Account` + `X-OpenViking-User` when the admin route targets a specific account/user. Those headers must match the target URL and are kept as the request identity, but authorization still comes from the trusted `root_api_key`.
-
-A trusted deployment with a configured root key can create an account directly; switching to API key mode or registering a gateway user first is unnecessary.
-
-```bash
-curl -X POST http://localhost:1933/api/v1/admin/accounts \
-  -H "X-API-Key: your-secret-root-key" \
-  -H "Content-Type: application/json" \
-  -d '{"account_id": "acme", "admin_user_id": "alice"}'
-```
-
-### Trusted Mode Client Configuration
-
-**ovcli.conf**
-
-```json
-{
-  "url": "http://localhost:1933",
-  "auth_mode": "trusted",
-  "api_key": "your-trusted-server-key",
-  "account": "acme",
-  "user": "alice"
-}
-```
-
-Provide the configured root key as `X-API-Key` or SDK `api_key`, including when connecting to localhost.
-
-**curl Example**
-
-```bash
-curl http://localhost:1933/api/v1/fs/ls?uri=viking:// \
-  -H "X-API-Key: your-secret-root-key" \
-  -H "X-OpenViking-Account: acme" \
-  -H "X-OpenViking-User: alice"
-```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(
-    url="http://localhost:1933",
-    api_key="your-secret-root-key",
-    account="acme",
-    user="alice",
-)
-```
+| Symptom | Check |
+| --- | --- |
+| `oidc_issuer_configured` / JWKS fetch error | Verify `https://` URL, reachability of `{issuer}/.well-known/openid-configuration`, firewall rules, or set `jwks_uri` explicitly |
+| OIDC token validation failed | Verify token format, exact `iss` match (including trailing `/`), expiration, and mapped ID character rules |
+| LDAP connection / bind failed | Verify `host`, `port` (`636` LDAPS vs `389` LDAP/StartTLS), `bind_dn`/`bind_password`, and test with `ldapsearch` |
+| LDAP user not found / CLI errors | Verify `base_dn` and `user_search_filter`; check `ovcli.conf` (`ov config validate`, `RUST_LOG=debug ov ls viking://`) and LDAP group-to-role mapping |
 
 ## Dev Mode
 
-When `auth_mode = "dev"` (or auto-detected when no `root_api_key` is configured), authentication is disabled. Requests are accepted as ROOT; account/user default to `default` when identity headers are absent. **This is only allowed when the server binds to localhost** (`127.0.0.1`, `localhost`, or `::1`). If `host` is set to a non-loopback address (e.g. `0.0.0.0`) in `dev` mode, the server will refuse to start.
-
-```json
-{
-  "server": {
-    "host": "127.0.0.1",
-    "port": 1933
-  }
-}
-```
-
-Or explicitly:
+When `auth_mode` is `"dev"` (or auto-selected when `root_api_key` is unset), authentication is disabled: requests run as `ROOT`, defaulting `account` and `user` to `default` when headers are absent.
 
 ```json
 {
@@ -649,57 +349,19 @@ Or explicitly:
 }
 ```
 
-> The default `host` is `127.0.0.1`. Before binding to a network address, choose and configure API Key, OIDC, LDAP, or a protected Trusted deployment. Dev mode refuses non-loopback addresses.
-
-## Roles and Permissions
-
-| Role | Scope | Capabilities |
-|------|-------|-------------|
-| ROOT | Deployment administration | Admin API and selected system operations; a root API key cannot access tenant data in API key mode |
-| ADMIN | Own account | Regular operations + manage users in own account |
-| USER | Own account | Regular operations (ls, read, find, sessions, etc.) |
-| GLOBAL | Own account (agent identity) | Account-scoped data-plane identity created and managed only by ROOT; other roles may observe its existence but cannot manage it |
-
-Regular resource operations in this table are still subject to resource ACLs. Account roles determine identity administration and implicit management of public resources; [Resource Access Control (ACL)](../concepts/15-acl.md) determines `read/write/manage` permissions on individual directories and files.
-
-In `trusted` mode, ordinary tenant requests default to `USER` unless the account/user is registered with a higher role or the gateway asserts `X-OpenViking-Role: admin` with the configured root API key. `X-OpenViking-Role: root` is rejected. Admin routes grant ROOT only after validating the root key, with or without explicit identity headers.
-
-## Unauthenticated Endpoints
-
-Anonymous `/health` requests require no credentials, allowing load balancers and monitoring tools to check server health. Supplying credentials or complete trusted identity headers triggers authentication.
-
-```bash
-curl http://localhost:1933/health
-```
-
-## Admin API Reference
-
-| Method | Endpoint | Role | Description |
-|--------|----------|------|-------------|
-| POST | `/api/v1/admin/accounts` | ROOT | Create account with first admin |
-| GET | `/api/v1/admin/accounts` | ROOT | List all accounts |
-| DELETE | `/api/v1/admin/accounts/{id}` | ROOT | Delete account |
-| POST | `/api/v1/admin/accounts/{id}/users` | ROOT, ADMIN | Register user |
-| GET | `/api/v1/admin/accounts/{id}/users` | ROOT, ADMIN, USER | List users; ADMIN/USER are limited to their own account |
-| DELETE | `/api/v1/admin/accounts/{id}/users/{uid}` | ROOT, ADMIN | Remove user |
-| PUT | `/api/v1/admin/accounts/{id}/users/{uid}/role` | ROOT, ADMIN | Change USER/ADMIN roles for identity management; ADMIN is limited to its own account |
-| POST | `/api/v1/admin/accounts/{id}/users/{uid}/key` | ROOT, ADMIN, USER | Regenerate user key; USER may rotate only its own key using personal API key authentication |
+`dev` mode is **only allowed on loopback addresses** (`127.0.0.1`, `localhost`, `::1`). The server refuses to start if `host` is a non-loopback address such as `0.0.0.0`. Configure `api_key`, `oidc`, `ldap`, or a protected `trusted` deployment before binding to a network interface.
 
 ## Custom Authentication Plugins
 
-The server uses a plugin-based auth architecture. Each `auth_mode` maps to an `AuthPlugin` implementation. Built-in plugins (`dev`, `api_key`, `trusted`, `oidc`, `ldap`) are auto-registered; third-party plugins can be added by subclassing `AuthPlugin` and registering it before startup.
+Each `auth_mode` maps to an `AuthPlugin` implementation. Built-in plugins (`dev`, `api_key`, `trusted`, `oidc`, `ldap`) auto-register; third-party plugins subclass `openviking.server.auth.plugin.AuthPlugin` and register before startup.
 
-### Plugin Interface (`openviking.server.auth.plugin.AuthPlugin`)
-
-| Method | Purpose |
-|--------|---------|
-| `resolve_identity(request, api_key, x_openviking_account, x_openviking_user)` | Resolve credentials to a `ResolvedIdentity`. |
-| `validate_config(config)` | Validate `ServerConfig` at startup; should `sys.exit(1)` on fatal misconfiguration. |
-| `initialize(app, service, config)` | Initialize runtime state (e.g., `APIKeyManager`) on `app.state`. |
-| `get_request_context_checks(path, identity)` | Optional post-auth path/identity checks. |
-| `can_skip_api_key_for_bot_proxy()` | Whether the bot proxy may skip API key validation (e.g., `dev` mode). |
-
-### Register a Custom Plugin
+| `AuthPlugin` Method | Purpose |
+| --- | --- |
+| `resolve_identity(request, api_key, x_openviking_account, x_openviking_user)` | Resolve request credentials into a `ResolvedIdentity` |
+| `validate_config(config)` | Validate `ServerConfig` at startup (`sys.exit(1)` on fatal error) |
+| `initialize(app, service, config)` | Initialize runtime state (e.g., `APIKeyManager`) on `app.state` |
+| `get_request_context_checks(path, identity)` | Optional post-auth path/identity checks |
+| `can_skip_api_key_for_bot_proxy()` | Whether the bot proxy may skip API key validation (e.g., `dev`) |
 
 ```python
 from openviking.server.auth.plugin import AuthPlugin
@@ -711,7 +373,6 @@ class CustomAuthPlugin(AuthPlugin):
     auth_mode = "custom"
 
     async def resolve_identity(self, request, *, api_key=None, x_openviking_account=None, x_openviking_user=None):
-        # ... Custom identity resolution logic ...
         return ResolvedIdentity(role=Role.USER, account_id="...", user_id="...")
 
     def validate_config(self, config):
@@ -721,125 +382,16 @@ class CustomAuthPlugin(AuthPlugin):
         pass
 ```
 
-Then set `server.auth_mode = "custom"` in `ov.conf`.
+Then set `"auth_mode": "custom"` under `server` in `ov.conf`.
 
-### Custom Roles
-
-The built-in `Role` class supports dynamic registration of custom roles, with token downgrade checks maintained through an explicit allowlist:
-
-```python
-from openviking.server.identity import Role
-
-# This role accepts only tokens authorized as its own role
-Role.register("reviewer")
-
-# Declare a wider allowlist explicitly when the custom role must accept lower roles
-Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})
-```
-
-A registered role is always allowed to present its own token; `allowed_token_roles` only widens that set. Downgrade checks use the allowlist and no longer compare numeric ranks, so a custom role does not inherit ADMIN permissions. `require_role()` and `require_auth_role()` check explicit role names, so a route must list the custom role to accept it. The `rank` parameter remains only for call compatibility and no longer participates in authorization.
-
----
-
-## CLI LDAP Authentication Configuration
-
-The OpenViking CLI (`ov`) supports LDAP authentication. Once configured, all CLI commands automatically use LDAP credentials.
-
-### Configuration Methods
-
-#### 1. Config File (Recommended)
-
-Edit `~/.openviking/ovcli.conf` to add LDAP authentication settings:
-
-```json
-{
-    "url": "http://localhost:1933",
-    "auth_mode": "ldap",
-    "ldap_username": "alice",
-    "ldap_password": "your-ldap-password"
-}
-```
-
-**Configuration Fields:**
-
-| Field | Required | Description |
-|-------|----------|-------------|
-| `url` | Yes | OpenViking server URL |
-| `auth_mode` | Yes | Authentication mode, set to `"ldap"` to enable LDAP |
-| `ldap_username` | Yes | LDAP username (UID) |
-| `ldap_password` | Yes | LDAP password; without it the CLI does not send Basic Auth |
-
-#### 2. Mixed Configuration
-
-Use `OPENVIKING_CLI_CONFIG_FILE` to select another complete configuration file. The `ov` CLI does not use `OPENVIKING_URL` or `OPENVIKING_ACCOUNT` as connection overrides (except `ov chat`, which derives the bot endpoint from `OPENVIKING_URL`); those variables configure Agent plugins.
-
-### Using the CLI
-
-Once configured, all CLI commands automatically use LDAP authentication:
-
-```bash
-# List resources
-ov ls viking://
-
-# Read a resource
-ov read viking://resources/example.md
-
-# Write a resource
-ov write viking://resources/test.md --content "Hello LDAP!"
-```
-
-### Building the Rust CLI (if updated)
-
-If you modify the Rust CLI source code, rebuild it:
-
-```bash
-make build-cli
-```
-
-The built binary is located at `openviking/bin/ov`.
-
-### Switching Authentication Modes
-
-You can switch between LDAP and API Key authentication by editing `~/.openviking/ovcli.conf` and changing `auth_mode` to `"api_key"` or removing the field.
-
-### Security Recommendations
-
-1. **Restrict config-file access**: The current CLI reads the LDAP password from its config file. Limit read access to the current user and keep the file out of repositories and shared logs
-2. **Use HTTPS**: Always use HTTPS in production environments
-3. **Least privilege**: Use regular user accounts for daily operations, admin accounts only for management tasks
-4. **Rotate passwords regularly**: Follow your organization's password security policy
-
-### Troubleshooting
-
-**"Missing LDAP credentials" error:**
-- Check that `auth_mode` is set to `"ldap"`
-- Verify `ldap_username` and `ldap_password` are configured correctly
-
-**"LDAP authentication failed" error:**
-- Verify LDAP username and password are correct
-- Check that the LDAP server is reachable
-- Review server logs for detailed error messages
-
-**"Permission denied" error:**
-- Confirm the user's LDAP groups map to the correct OpenViking role
-- Check if the operation requires admin privileges
-- Contact your system administrator to verify permissions
-
-**Debug mode:**
-```bash
-# Enable verbose logging
-RUST_LOG=debug ov ls viking://
-
-# Check configuration
-ov config validate
-```
-
----
+**Custom roles:** Register custom roles dynamically with an explicit token-downgrade allowlist (`Role.register("reviewer")` accepts only its own role; `Role.register("operator", allowed_token_roles={Role.ADMIN, Role.USER})` widens the set). Downgrade checks use the allowlist rather than numeric `rank` (kept only for call compatibility), so custom roles never inherit `ADMIN` permissions and routes must list them explicitly in `require_role()` / `require_auth_role()`.
 
 ## Related Documentation
 
-- [Multi-Tenant](../concepts/11-multi-tenant.md) - Multi-tenant capabilities, sharing boundaries, and integration patterns
-- [Resource Access Control (ACL)](../concepts/15-acl.md) - Resource permissions inside an account
-- [Configuration](01-configuration.md) - Configuration file reference
-- [Deployment](03-deployment.md) - Server deployment
-- [API Overview](../api/01-overview.md) - API reference
+- [Admin API](../api/08-admin.md) — full account, user, role, key, and group endpoints
+- [Server Configuration](../configuration/01-server.md) — `ov.conf` reference
+- [Client Configuration](../configuration/02-client.md) — `ovcli.conf` and SDK connection options
+- [Multi-Tenant](../concepts/11-multi-tenant.md) — account, user, and sharing boundaries
+- [Resource Access Control (ACL)](../concepts/15-acl.md) — per-resource permissions inside an account
+- [Deployment](03-deployment.md) — server deployment
+- [API Overview](../api/01-overview.md) — headers, response envelope, and SDK setup

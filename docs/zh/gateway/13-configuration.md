@@ -4,6 +4,8 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 
 # OpenViking 网关配置参考
 
+> **完整 JSON Schema**：独立部署见 [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json)（内嵌模式见 [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) 的 `gateway` 字段），由 Pydantic 模型自动导出并受 CI 校验。请在编辑器 `json.schemas` 中关联，不要在 `gateway.conf` 内联写入 `"$schema"` 键。
+
 本页供修改 `ov.conf`、`gateway.conf` 或环境变量的运维人员查阅，也方便把 Studio 中的名称对应到管理 API 的字段名。每张表都列出名称、默认值和可选值；设置的作用和什么时候需要改，见各节链接的功能页面。
 
 ## 配置放在哪里 {#configuration-reference}
@@ -46,7 +48,7 @@ description: 查询 OpenViking 网关的配置字段、环境变量、上下文�
 | `response_ttl_seconds` | 两者 | `2592000`（30 天） | 60 及以上 | Responses 响应与上游的对应关系保留多少秒 |
 | `request_log_sink` | 两者 | `store` | `store`, `stdout`, `file` | 将请求记录写入存储，或以每条一行 JSON 写到 stdout 并立即刷新，或由后台线程把同样的行写入 `request_log_path`；见[观测](../guides/22-gateway-operations.md#monitoring)。`file` 输出需要单个 worker 进程：独立网关设 `workers: 1`，嵌入式网关需要服务端只有一个 worker |
 | `request_log_path` | 两者 | 空 | 文件路径 | `file` 输出写入的文件；使用 `file` 时必填 |
-| `request_log_rotation_interval_hours` | 两者 | `1` | 1 及以上 | `file` 输出每隔这么多小时轮转一次文件，与服务端的[用量日志](../guides/01-configuration.md#usage-reporter)相同；旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`。父目录不存在时自动创建 |
+| `request_log_rotation_interval_hours` | 两者 | `1` | 1 及以上 | `file` 输出每隔这么多小时轮转一次文件，与服务端的[用量日志](../configuration/01-server.md)相同；旧文件以开始时的 UTC 小时命名，如 `requests.jsonl.2026-01-31_13`。父目录不存在时自动创建 |
 | `request_log_backup_count` | 两者 | `168` | 0 及以上 | `file` 输出保留的旧文件数；`0` 表示全部保留 |
 | `request_log_limit` | 两者 | `10000` | 1 及以上 | 概览读取的记录上限，也是 Redis 每个账号保留的请求日志条数；SQLite 写入不按此条数裁剪。每次读取概览都会扫描已加载记录。容量规划可先按 Redis 每 10,000 条约 10 MB 估计，实际大小取决于逐次调用元数据。不负责 stdout/file 日志的保留 |
 | `snapshot_interval_seconds` | 两者 | `0` | 0 及以上 | 写一行本进程计数的[状态行](../guides/22-gateway-operations.md#status-line)的间隔秒数。`0` 表示不写 |
@@ -126,6 +128,7 @@ Cluster 还需授予 `'+cluster|slots' '+cluster|shards'`。Lua 脚本需要 `+t
 每个网关字段都能用环境变量设置，变量名是 `OPENVIKING_GATEWAY_` 加上大写的字段名，两种部署形态都适用：
 
 ```bash
+OPENVIKING_GATEWAY_OPENVIKING_URL=http://openviking:1933
 OPENVIKING_GATEWAY_PUBLIC_URL=https://ov.example.com
 OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 ```

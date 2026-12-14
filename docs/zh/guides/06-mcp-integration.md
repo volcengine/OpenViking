@@ -318,7 +318,7 @@ curl http://localhost:1933/health
 ## 参考
 
 - [MCP 规范](https://modelcontextprotocol.io/)
-- [OpenViking 配置](01-configuration.md)
+- [OpenViking 配置](../configuration/01-server.md)
 - [OpenViking 部署](03-deployment.md)
 
 客户端配置参考：[Claude Code MCP](https://code.claude.com/docs/en/mcp)、[OpenCode MCP servers](https://opencode.ai/docs/mcp-servers/)。

@@ -1,855 +1,555 @@
+---
+description: Complete field reference, provider snippets, storage backends, roles, and lifecycle rules for OpenViking server configuration (ov.conf).
+---
+
 # Server configuration fields
 
-For initial setup, run `openviking-server init`, then run `openviking-server doctor` after saving the configuration.
+OpenViking server loads JSON configuration from `ov.conf` at startup. Run `openviking-server init` for initial setup and `openviking-server doctor` to verify environment and model connectivity.
 
-The OpenViking server reads `ov.conf`. The default path is:
+> **Complete JSON Schema**: [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) (auto-exported from the `OpenVikingConfig` Pydantic model and verified in CI). Diff this file across releases to inspect added, changed, or default-updated fields, or map it in your editor (such as VS Code `json.schemas`) for autocomplete and validation.
 
-```text
-~/.openviking/ov.conf
-```
+## File Loading, Substitution, and Scope
 
-Use an environment variable or startup option to select another file:
+`openviking-server` resolves `ov.conf` in order: `--config /path/to/ov.conf` → `OPENVIKING_CONFIG_FILE` → `~/.openviking/ov.conf` → `/etc/openviking/ov.conf`.
 
-```bash
-export OPENVIKING_CONFIG_FILE=/path/to/ov.conf
-openviking-server --config /path/to/ov.conf
-```
+- **Environment substitution**: `${NAME}` tokens are expanded from process environment variables on load. Unset variables abort startup and report variable names and config keys (never values). Bare `$NAME` and `${NAME:-default}` are left unchanged.
+- **Reload boundary & Studio restart**: `ov.conf` is read only at startup; changes to `embedding`, `vlm`, `query_planner`, `rerank`, `retrieval`, `storage`, `parsers`, `log`, or `server` require restart (in-flight queue jobs are not migrated). Single-worker `openviking-server` supports Studio **Save and restart** via ROOT-only `GET /api/v1/admin/configuration?source=file` and `POST /api/v1/admin/restart` (`{"revision":"<saved file revision>"}`), returning HTTP `202`, draining active requests, stopping managed VikingBot, and replacing itself in place. Multi-worker and embedded ASGI deployments must restart via their platform. Files containing `${NAME}`, `%VAR%`, or `$`/`%` literals (including `\u0024`/`\u0025`) are read-only in Studio's form editor; edit them in Studio's file mode.
+- **Startup vs runtime settings**: Runtime Admin API calls never edit `ov.conf`. Dynamic Cluster/Account overrides are persisted via `runtime_config` and updated through `GET/PATCH /api/v1/admin/configuration` and `GET/PATCH /api/v1/admin/accounts/{account_id}/configuration` using `{"settings": {...}}` three-state semantics (omitted = unchanged, value = set/replace, `null` = clear override; objects merge recursively, arrays replace wholesale). See [Admin API](../api/08-admin.md).
 
-The server reads the file at startup. Restart the server after changing models, retrieval, storage, or `server` settings, then run `openviking-server doctor`.
-
-`${NAME}` in the file is replaced with the value of environment variable `NAME` when the file is read. If a referenced variable is not set, startup stops with an error that lists the variable names and their config keys; the error never includes values. `$NAME` without braces is left unchanged, and `${NAME:-default}` is not supported, so it is also left unchanged.
-
-Studio's **Server configuration** page offers **Save and restart** for a single-worker `openviking-server` process. The existing ROOT-only `GET /api/v1/admin/configuration?source=file` includes restart capability and instance identity. Only ROOT can request a restart (`POST /api/v1/admin/restart`, body `{"revision":"<saved file revision>"}`). The server validates the current file and its revision, returns HTTP 202, drains active requests, stops its managed Bot, then replaces itself using the original interpreter, arguments, environment and working directory. Studio waits for a new service instance before reporting success. **Save configuration** alone continues to save without restarting.
-
-Multi-worker or embedded ASGI applications report restart as unsupported; restart these through the deployment platform. Startup can still fail because of external dependencies even after schema validation. If the address, port or ROOT credential changes, update Studio's connection settings to reconnect. Account and cluster overrides continue to take precedence over file defaults.
-
-Configurations containing environment references are read-only in the Studio form. Use file mode to edit the original text; quoted/unquoted references, escapes and formatting are saved as submitted. Windows `%VAR%` references and dollar/percent literals (including `\u0024` and `\u0025`) also use file mode to avoid introducing new references during form serialization.
-
-## Configuration Structure
-
-This outline shows common top-level groups, not a runnable configuration. For a first deployment, start with the [minimal example](#minimal-example) and supply your models and credentials. Merge later snippets into the same `ov.conf`.
-
-```json
-{
-  "embedding": {},
-  "vlm": {},
-  "query_planner": {},
-  "rerank": {},
-  "rules": {},
-  "retrieval": {},
-  "storage": {},
-  "server": {},
-  "memory": {},
-  "parsers": {},
-  "encryption": {},
-  "log": {},
-  "telemetry": {}
-}
-```
-
-Optional sections use their defaults when omitted. Unknown fields in `ov.conf` and persisted account settings are ignored for upgrade compatibility, except in the `gateway` section. Known fields still validate types and values. Misspelled field names are also ignored, but the server logs a warning listing every field it did not apply.
-
-## Top-Level Settings
-
-| Setting | Type / values | Default | Purpose |
+| Scope | Configuration | Lifecycle | Effective Behavior |
 |---|---|---|---|
-| `default_account` | string | `"default"` | Default account for the service context |
-| `default_user` | string | `"default"` | Default user for the service context |
-| `enable_default_resources` | boolean | `true` | Supply omitted local Embedding/VectorDB and preset default Account directories; see [resource configuration](../guides/01-configuration.md) |
-| `embedding` | object | built-in local dense model | Dense, sparse, and hybrid embedding; defaults to `local` / `bge-small-zh-v1.5-f16` |
-| `vlm` | object | empty config | Content understanding, summaries, and memory extraction; configure a working model before using these capabilities |
-| `query_planner` | object / `null` | `null` | Model for retrieval intent analysis and recall rewriting. Falls back to `vlm` when omitted or empty; recall rewrite in `auto` mode requires a configured cluster `query_planner` or an account-level `query_planner` or `vlm` override |
-| `rerank` | object | disabled | Retrieval result reranking |
-| `rules` | object | empty config | Optional dedicated models for rule compilation and applicability matching |
-| `retrieval` | object | see below | Ranking and intent-analysis behavior |
-| `grep` | object | built-in defaults | Text search engine |
-| `glob` | object | built-in defaults | Path glob engine |
-| `storage` | object | local | Workspace, file system, and vector database |
-| `queue_workers` | object | see below | Runtime concurrency for QueueFS consumer workers |
-| `server` | object | local development | HTTP, authentication, uploads, and observability |
-| `memory` | object | see below | Memory and skill extraction on session commit |
-| `parsers` | object | parser defaults | PDF, code, image, audio, video, and text parsing |
-| `semantic` | object | built-in defaults | Abstract and overview generation limits |
-| `parser_api` | object | disabled | Third-party file parser API |
-| `compile_api` | object | disabled | External Compile task API |
-| `connector` | object | disabled | External Connector ingestion service |
-| `encryption` | object | disabled | File and secret encryption |
-| `git` | object | local | Version backend: `local` or `s3` |
-| `log` | object | console | Log level, format, and file output |
-| `telemetry` | object | disabled | OpenTelemetry tracing |
-| `oauth` | object | disabled | MCP OAuth 2.1 |
-| `gateway` | object | disabled | OpenViking Gateway, the model API gateway that adds OpenViking memory to API-key clients. Unknown keys in this section are errors. See the [configuration reference](../gateway/13-configuration.md#configuration-reference) |
-| `prompts` | object | built-in templates | Custom prompt template directory |
-| `ingest` | object | built-in defaults | Conversation-log ingestion |
-| `output_language_override` | string | `""` | Force summary/memory language; empty means auto-detect |
-| `allow_private_networks` | boolean | `false` | Allow fetching private-network resources |
+| Cluster | `agent_evolution` | Dynamic | ROOT-only; cluster default. |
+| Account | `feishu`, `agent_evolution` | Dynamic | ROOT or Account ADMIN. Unset Account `feishu` uses Cluster; configured `feishu` inherits only `domain`. |
+| Account | `github`, `acl` | Dynamic | ROOT or Account ADMIN; no Cluster fallback. |
+| Account | `output_language_override`, `memory.extraction_enabled` | Dynamic | ROOT or Account ADMIN. Unset/`null` uses Cluster default; explicit `""` language enables auto-detection. |
+| Account | `vlm`, `query_planner` | Dynamic | ROOT-only; requires `model` + non-empty `credentials` (`timeout` optional). Planner order: Account `query_planner` → Account `vlm` → Cluster `query_planner` → Cluster `vlm`. |
+| Account | `parser_api.api_key` | Dynamic | ROOT-only; never falls back to Cluster key on auth failure. |
+| Account | `embedding` | Mixed | ROOT-only. Credentials, retries, concurrency, failback, and circuit breaker are dynamic; model identity, vector-space fields, `text_source`, and `max_input_tokens` are create-only. |
+| Account | `vectordb` | Create-only | ROOT-only at Account creation; remote `http`, `volcengine`, `vikingdb` only with pre-provisioned collections/indexes. |
 
-`auto_generate_l0`, `auto_generate_l1`, `default_search_mode`, and `default_search_limit` are deprecated compatibility fields. They are accepted when loading older configuration files but have no runtime effect.
+## Minimal Example
 
-## Model Settings
-
-API-based `embedding`, `vlm`, `query_planner`, and `rerank` configurations reuse some field names, but each module has its own schema. Use only fields supported by the applicable module below.
+Merge snippets from sections below into one `ov.conf`. Unknown keys in `ov.conf` and persisted Account settings are ignored with a startup warning, **except inside `gateway`**, where unknown keys fail validation.
 
 ```json
 {
+  "service_name": "openviking-server",
   "embedding": {
     "dense": {
       "provider": "volcengine",
       "model": "doubao-embedding-vision-251215",
       "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-      "api_key": "<your-ark-api-key>",
+      "api_key": "${ARK_API_KEY}",
       "dimension": 1024,
       "input": "multimodal"
     }
   },
   "vlm": {
     "provider": "volcengine",
-    "model": "doubao-seed-2-0-code-preview-260215",
+    "model": "doubao-seed-2-1-lite-260915",
     "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-    "api_key": "<your-ark-api-key>",
-    "temperature": 0,
-    "max_retries": 3,
+    "api_key": "${ARK_API_KEY}",
     "thinking": false
   },
-  "query_planner": {
-    "provider": "volcengine",
-    "model": "doubao-seed-2-0-code-preview-260215",
-    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-    "api_key": "<your-ark-api-key>",
-    "thinking": false
-  },
-  "rerank": {
-    "provider": "vikingdb",
-    "ak": "<your-volcengine-ak>",
-    "sk": "<your-volcengine-sk>",
-    "host": "api-vikingdb.vikingdb.cn-beijing.volces.com",
-    "model_name": "doubao-seed-rerank",
-    "model_version": "251028",
-    "threshold": 0.1,
-    "max_input_tokens": 0
-  }
+  "storage": { "workspace": "./data" },
+  "server": { "host": "127.0.0.1", "port": 1933 }
 }
 ```
 
-| Field / path | Applies to | Purpose |
-|---|---|---|
-| `provider`, `model`, `api_base`, `api_key` | Embedding, VLM, Query Planner, Rerank | Model service, endpoint, and credential |
-| `api_version` | Embedding, VLM, Query Planner | API version for providers such as Azure |
-| `extra_headers` | Embedding, VLM, Query Planner, Rerank | Additional request headers |
-| `extra_request_body` | VLM, Query Planner | Additional completion request fields |
-| `extra_body` | `embedding.dense` / `sparse` / `hybrid` | Additional embedding request fields |
-| `timeout` | VLM, Query Planner, Rerank | Per-request timeout in seconds |
-| `embedding.max_retries`, `vlm.max_retries`, `query_planner.max_retries` | Embedding, VLM, Query Planner | Retry count; Rerank has no `max_retries` field |
+## Top-Level Settings
 
-### `embedding.dense`
+Sections detailed below: `embedding`, `vlm`, `query_planner`, `rerank`, `rules`, `retrieval`, `grep`, `glob`, `cache`, `storage`, `queue_workers`, `server`, `memory`, `expiry`, `parsers`, `parser_api`, `compile_api`, `bot`, `encryption`, `log`, `runtime_config`. Other top-level keys:
 
-| Field | Type / values | Purpose |
-|---|---|---|
-| `provider` | `openai`, `volcengine`, `azure`, `ollama`, `local`, etc. | Dense embedding service |
-| `dimension` | integer, `> 0` | Vector dimension; must match model output and existing collections |
-| `input` | `"text"` / `"multimodal"` | Input type |
-| `encoding_format` | `"float"` / `"base64"` | OpenAI-compatible vector encoding |
+| Setting | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `service_name` | string | `"openviking-server"` | Isolates coordination, relational stores, and Redis namespaces; inherited by OTel when unset |
+| `default_account`, `default_user` | string | `"default"` | Default account and user for service context |
+| `enable_default_resources` | boolean | `true` | Supply omitted local Embedding/VectorDB and preset default Account dirs; when `false`, `api_key` mode can start without Cluster resources (`dev`/`trusted` still require valid Cluster VLM, Embedding, VectorDB) |
+| `output_language_override` | string | `""` | Force summary/memory output language (`""` = auto-detect) |
+| `allow_private_networks` | boolean | `false` | Allow fetching private-network URLs (loopback, link-local, multicast, reserved, and cloud metadata remain blocked) |
+| `semantic` | object | built-in defaults | Abstract (L0) and overview (L1) generation limits |
+| `connector` | object | disabled | External Connector ingestion service |
+| `git` | object | local | Snapshot version backend (`local` or `s3`) |
+| `telemetry` | object | disabled | OpenTelemetry tracing |
+| `oauth` | object | disabled | MCP OAuth 2.1; see [OAuth](../guides/11-oauth.md) |
+| `gateway` | object | disabled | Embedded Gateway (strict schema); see [Gateway Configuration](../gateway/13-configuration.md) |
+| `prompts` | object | built-in | Custom prompt template directory; see [Prompts](../guides/10-prompt-guide.md) |
+| `ingest` | object | built-in defaults | Conversation log ingestion; see [Log Ingestion](../agent-integrations/09-log-ingestion.md) |
 
-Changing the model or `dimension` can make existing vector collections incompatible and may require migration or reindexing.
+Deprecated no-op compatibility keys: `auto_generate_l0`, `auto_generate_l1`, `default_search_mode`, `default_search_limit`.
 
-### `rules`
+## Model Configuration
 
-Optional models and lifecycle settings for compiled Rules:
+API-based `embedding`, `vlm`, `query_planner`, and `rerank` share common fields (`provider`, `model`, `api_base`, `api_key`, `api_version`, `extra_headers`, `timeout`), while `extra_request_body` applies to VLM/Query Planner and `extra_body` applies to OpenAI/Azure Embedding. `max_retries` (exponential backoff `0.5s`–`8s` on `429`, `5xx`, timeouts, connection errors; `0` disables) applies to `embedding`, `vlm`, and `query_planner` (not `rerank`).
+
+**Ordered failover (`credentials`)**: `vlm`, `query_planner`, and `embedding.{dense,sparse,hybrid}` accept an ordered `credentials` array (index `0` highest priority; omitted `model` inherits parent; Embedding entries must match parent dimension and input mode). Rerank does not support `credentials`.
 
 ```json
 {
-  "rules": {
-    "jev_rule_matcher": {
-      "provider": "typesafe",
-      "api_key": "${JEV_API_KEY}"
-    },
-    "compiler": {
-      "provider": "openai",
-      "model": "gpt-4o"
-    },
-    "compiler_context_window": 0
+  "vlm": {
+    "model": "gpt-5.4",
+    "credentials": [
+      { "id": "primary", "provider": "openai", "api_key": "${PRIMARY_API_KEY}" },
+      { "id": "backup", "provider": "openai", "api_key": "${BACKUP_API_KEY}" }
+    ]
   }
 }
 ```
 
-| Field | Type / values | Default | Purpose |
+**Volcengine Ark / BytePlus ModelArk endpoints & default models by billing tier:**
+
+| Access mode | `api_base` | Default Embedding model | Default VLM model |
 |---|---|---|---|
-| `jev_rule_matcher` | Jev Noul config / `null` | `null` | Jev Noul matcher for Scenario filtering and Rule applicability |
-| `compiler` | VLM config / `null` | `null` | Dedicated Rule compiler |
-| `compiler_context_window` | `0` or integer `>= 2048` | `0` | Compiler context window; `0` auto-detects with a conservative fallback |
-| `scenario_irrelevance_threshold` | number, `0.5`-`1.0` | `0.9` | Skip a Scenario only at or above this irrelevance probability |
-| `archived_retention_days` | integer, `>= 1` | `30` | Days before archived Rules are permanently removed |
-| `archived_cleanup_interval_seconds` | integer, `>= 60` | `2592000` | Archived-Rule cleanup interval |
-| `archived_cleanup_enabled` | boolean | `true` | Enable periodic archived-Rule cleanup |
+| Volcengine Pay-as-you-go | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-embedding-vision-251215` | `doubao-seed-2-1-lite-260915` |
+| Volcengine Agent Plan | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| Volcengine Coding Plan | `https://ark.cn-beijing.volces.com/api/coding/v3` | `doubao-embedding-vision` | `doubao-seed-2.1-lite` |
+| BytePlus ModelArk Pay-as-you-go | `https://ark.ap-southeast.bytepluses.com/api/v3` | `skylark-embedding-vision-251215` | `seed-2-0-lite-260428` |
+| BytePlus Coding Plan | `https://ark.ap-southeast.bytepluses.com/api/coding/v3` | `skylark-embedding-vision` | `dola-seed-2.0-lite` |
 
-Rule compilation always calls the dedicated compiler, or the account VLM fallback,
-with `thinking=true`, overriding its configured default. Use a model that supports
-thinking mode, or compilation may fail.
+> Subscription plans must use their dedicated plan endpoint and undated model names; calling `/api/v3` bills as pay-as-you-go instead of plan quota.
 
-#### `rules.jev_rule_matcher`
+### `embedding`
 
-This block configures the independent Jev System One judgments used for Scenario
-filtering and Rule applicability. It does not configure retrieval reranking.
+Controls dense, sparse, and hybrid vectorization. Defaults to built-in `dense` (`provider: "local"`, `bge-small-zh-v1.5-f16`, fixed dimension `512`). Changing `model` or `dimension` may require reindexing. Hybrid search requires `volcengine` or `vikingdb` `sparse`/`hybrid` plus `storage.vectordb.sparse_weight > 0` (no automatic BM25 fallback).
 
-| Field | Type / values | Default | Purpose |
+| Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `provider` | `typesafe`, `vercel`, `openrouter`, `custom` | `typesafe` | Select endpoint and model defaults |
-| `api_key` | string | required | API key for the selected provider |
-| `api_base` | URL / `null` | provider default | Complete System One request URL; an explicit value is used unchanged |
-| `model` | string / `null` | provider default | Model name or endpoint ID; required for `custom` |
-| `timeout` | number | `30` | HTTP request timeout in seconds |
-| `extra_headers` | object / `null` | `null` | Additional HTTP request headers |
-| `log_payloads` | boolean | `false` | Log safe request and response summaries when `log.level=DEBUG`; task, Rule and response content are omitted |
+| `max_concurrent` | integer (`>= 1`) | `10` | Max concurrent document embedding calls (query embeddings bypass this) |
+| `max_retries` | integer (`>= 0`) | `3` | Retry count for transient errors |
+| `text_source` | `"content_only"`, `"summary_first"` | `"content_only"` | Text vectorization source (`summary_only` deprecated alias → `summary_first`) |
+| `max_input_tokens` | integer | `4096` | Max estimated raw text tokens for `content_only` or fallback content |
+| `circuit_breaker.{failure_threshold, reset_timeout, max_reset_timeout}` | int / float / float | `5` / `60` / `600` | Consecutive transient failures to open & re-enqueue; base and max probe backoff (s) |
+| `<channel>.provider` | `volcengine`, `openai`, `azure`, `vikingdb`, `jina`, `ollama`, `gemini`, `voyage`, `dashscope`, `minimax`, `cohere`, `litellm`, `local` | `"local"` | Channel (`dense`, `sparse`, or `hybrid`). Only `volcengine` & `vikingdb` support `sparse`/`hybrid` |
+| `<channel>.model`, `api_key`, `api_base`, `api_version` | string | — | Model/deployment name and endpoint (`vikingdb` uses `ak`, `sk`, `region`, optional `session_token`) |
+| `<channel>.dimension` | integer (`> 0`) | provider default | Vector dimension (Voyage maps to `output_dimension`; `local` fixed `512`) |
+| `<channel>.input`, `batch_size` | `"text"` / `"multimodal"`, int | `"text"` | `"multimodal"` enables text/image/image-to-image search; batch size per call |
+| `<channel>.encoding_format`, `extra_body` | `"float"`/`"base64"`, object | — | OpenAI/Azure only (`"float"` for gateways without base64 decode; `extra_body` e.g. OpenRouter routing) |
+| `<channel>.extra_headers`, `query_param`, `document_param` | object / string | — | Custom headers (e.g. MiniMax `GroupId`) and asymmetric retrieval params (MiniMax, Gemini) |
+| `<channel>.enable_fusion`, `res_level`, `max_video_frames` | bool / int / int | `false` / `2` / `16` | DashScope multimodal controls |
+| `<channel>.cache_dir`, `model_path` | path | `~/.cache/openviking/models` | `local` GGUF provider only (`pip install "openviking[local-embed]"`) |
 
-| Provider | Default request URL | Default model | Notes |
+<details>
+<summary><b>Embedding provider examples (DashScope, Volcengine Hybrid, OpenAI, Azure, Gemini, Ollama, Jina, Voyage, VikingDB)</b></summary>
+
+**Alibaba Cloud DashScope** — set `api_base` to your workspace root domain only (`https://<workspace-id>.<region>.maas.aliyuncs.com`; regions: `cn-beijing`, `ap-southeast-1`, `us-east-1`, `ap-northeast-1`; legacy `https://dashscope.aliyuncs.com` and `https://dashscope-intl.aliyuncs.com` remain supported). OpenViking appends `/compatible-mode/v1` or the multimodal path automatically:
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "dashscope",
+      "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com",
+      "api_key": "${DASHSCOPE_API_KEY}",
+      "model": "text-embedding-v4",
+      "dimension": 1024,
+      "input": "text"
+    }
+  }
+}
+```
+
+**Volcengine Hybrid:**
+
+```json
+{
+  "embedding": {
+    "hybrid": {
+      "provider": "volcengine",
+      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+      "api_key": "${ARK_API_KEY}",
+      "model": "doubao-embedding-vision-251215",
+      "dimension": 1024
+    }
+  }
+}
+```
+
+**Other dense providers (`embedding.dense`):**
+
+| Provider | `api_base` / Auth | Example `model` | `dimension` | Key Extra Fields |
+|---|---|---|---|---|
+| `openai` | `https://api.openai.com/v1`, `api_key` | `text-embedding-3-small` | `1536` | `encoding_format: "float"`, `extra_body` |
+| `azure` | `https://<res>.openai.azure.com`, `api_key` | `<deployment>` | `3072` | `api_version: "2025-01-01-preview"`, `encoding_format: "float"` |
+| `gemini` | `api_key` (needs `google-genai>=1.39.0`) | `gemini-embedding-2` | `3072` | `query_param: "RETRIEVAL_QUERY"`, `document_param: "RETRIEVAL_DOCUMENT"` |
+| `ollama` | `http://127.0.0.1:11434/v1`, `api_key: "ollama"` | `nomic-embed-text` | `768` | — |
+| `jina` | default, `api_key` | `jina-embeddings-v5-text-small` | `1024` | — |
+| `voyage` | `https://api.voyageai.com/v1`, `api_key` | `voyage-4-lite` | `1024` | — |
+| `vikingdb` | `ak`, `sk`, `region: "cn-beijing"` | `bge_large_zh` | `1024` | optional `session_token` |
+
+</details>
+
+### `vlm`
+
+Vision Language Model for L0/L1 summaries, memory extraction, and optional audio/video understanding.
+
+| Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `typesafe` | `https://api.typesafe.ai/v1/systemone` | `jev-latest` | Direct TypeSafe access |
-| `vercel` | `https://ai-gateway.vercel.sh/typesafe/v1/systemone` | `typesafe-ai/jev` | Vercel AI Gateway TypeSafe-compatible API |
-| `openrouter` | `https://openrouter.ai/api/v1/systemone` | `jev-latest` | OpenRouter System One API |
-| `custom` | none | none | Requires both `api_base` and `model` |
+| `provider` | `volcengine`, `openai`, `openai-codex`, `kimi`, `glm`, `litellm` | — | Backend (`openai-codex` uses Responses API via Codex OAuth or OpenAI API key + `api_base`) |
+| `model`, `api_key`, `api_base` | string / URL | — | Model/endpoint (`api_key` optional for Codex OAuth and IAM/ADC LiteLLM routes; Codex with API key uses `https://api.openai.com/v1`) |
+| `forward_api_key` | boolean | auto | LiteLLM only: `true` explicitly forwards `api_key` on native routes (e.g. Bedrock bearer auth) |
+| `temperature` | float / `null` | `null` | Sampling temperature (`null` omits field) |
+| `thinking` | boolean | `false` | Thinking mode for Volcengine models |
+| `reasoning_effort` | string | unset (`"low"` on GPT-5/o-series) | Reasoning effort for `openai`, `azure`, `kimi`, `glm`, `openai-codex` |
+| `max_concurrent`, `max_retries` | integer | `32` / `3` | Concurrent semantic LLM calls; transient retries (`0` disables) |
+| `timeout`, `keepalive_expiry` | float (s) | `600.0` / SDK default | Per-request timeout; idle keep-alive for OpenAI-compatible clients (`0` disables reuse) |
+| `extra_headers`, `extra_request_body` | object | `{}` | Custom headers (OpenRouter `HTTP-Referer`, OpenCode Go `x-opencode-session`) and extra JSON body (e.g. Ollama `{"think": false}`; Anthropic LiteLLM rejects control/call-owned keys) |
+| `credentials`, `failback_timeout_seconds`, `failback_request_count` | array / float / int | `[]` / `600` / `50` | Ordered failover entries (overrides provider/model/endpoint/headers/body/`reasoning_effort`/`keepalive_expiry`) and failback thresholds |
+| `backup` | object / `null` | `null` | Single-level backup VLM config for retryable failover (no nested `backup`) |
+| `media.{enabled, max_concurrent, file_processing_timeout, file_poll_interval, video_fps}` | bool / int / float / float / float | `false` / `2` / `1800` / `3` / `1.0` | Audio/video understanding (reuses credentials/retries/tokens; `video_fps` `0.2`–`5.0`). Ark supports `MP3`/`WAV`/`AAC`/`M4A` and `MP4`/`AVI`/`MOV` (`store: false`, best-effort delete); other parsed formats (`OGG`, `FLAC`, `OPUS`, `AC3`, `MKV`, `WEBM`, `FLV`, `WMV`, `TS`) index by filename without transcoding |
 
-`api_base` and `model` override provider defaults independently. An explicit
-`api_base` is the complete POST URL and is never modified, including for `custom`.
-`extra_headers` extends provider headers and can override a provider default.
-Rule matching always uses independent Noul judgments, so it has no `mode`,
-`threshold`, or `max_input_tokens` setting. Configure Scenario filtering with
-`rules.scenario_irrelevance_threshold`; Rule applicability uses the threshold supplied
-as `rule_probability_threshold` in the Rule search request (default `0.65`).
+<details>
+<summary><b>VLM provider examples (DashScope, Volcengine Media, OpenAI Codex, Kimi, GLM, Ollama)</b></summary>
 
-Rule status is `active`, `paused`, or `archived`. `PAUSE` suspends retrieval without
-expiry; `ARCHIVE` starts retention from `archived_at`. `RESTORE` reactivates a paused
-Rule. Compilation considers active and paused Rules; archived Rules are logically
-deleted, are not compiler candidates, and cannot be restored through Rule compilation.
-`ARCHIVE` requires explicit deletion, discard, or recycle-bin intent in the user's
-instruction; non-deletion deactivation requests use `PAUSE`.
+**Alibaba Cloud DashScope** (workspace-scoped endpoint; legacy `https://dashscope.aliyuncs.com/compatible-mode/v1` remains supported):
 
-Rules live directly in `memories/rules/<scenario_id>/`: `abstract.md` stores Scenario
-metadata and `<atomic_id>.md` stores each Rule. See
-[Rules (Beta)](../concepts/17-rule-scenarios.md) for the storage format.
+```json
+{
+  "vlm": {
+    "provider": "openai",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-mode/v1",
+    "api_key": "${DASHSCOPE_API_KEY}",
+    "model": "qwen3.5-plus"
+  }
+}
+```
 
-When `jev_rule_matcher` is unconfigured, unavailable, fails, or returns invalid
-results, Scenario and Rule judgments pass the candidates without calling a VLM.
-Scenario diagnostics record `decision=pass`.
-Rules return `judge=pass`, a warning, and score `1.0` to pass the threshold; this score
-is not a model-estimated applicability probability. Agents still check applicability
-and exceptions against task facts. Compilation falls back from `compiler` to the
-account VLM. The former `rule_matcher` setting has been removed and is no longer read.
+**Volcengine with media understanding enabled** (use the tier table above for subscription plans):
 
-Rule `applies_when` may be empty and defaults to an empty string. Empty means
-applicable in every situation unless `exception` holds. Candidates with neither an
-applicability condition nor an exception receive probability `1.0` directly.
-The Compiler prefers faithful, non-empty, decidable conditions derived from source
-objects, operations, prerequisites, and scenarios. It must not invent triggers or
-discard source restrictions. Empty does not mean unknown or inapplicable.
+```json
+{
+  "vlm": {
+    "provider": "volcengine",
+    "api_key": "${ARK_API_KEY}",
+    "model": "doubao-seed-2-1-lite-260915",
+    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
+    "timeout": 1200,
+    "media": { "enabled": true, "max_concurrent": 2, "video_fps": 1.0 }
+  }
+}
+```
+
+**Other VLM providers (`vlm`):**
+
+| Scenario | `provider` | `api_base` | Example `model` | Notable Fields |
+|---|---|---|---|---|
+| OpenAI Codex (OAuth via `init`) | `openai-codex` | `https://chatgpt.com/backend-api/codex` | `gpt-5.6-terra` | `reasoning_effort: "xhigh"` (no `api_key`) |
+| OpenAI Responses API (API key) | `openai-codex` | `https://api.openai.com/v1` | `gpt-5.4` | `api_key`, `reasoning_effort: "medium"` |
+| Kimi Coding subscription | `kimi` | `https://api.kimi.com/coding` | `kimi-code` | `api_key: "${KIMI_API_KEY}"` |
+| GLM Coding Plan (vision) | `glm` | `https://api.z.ai/api/coding/paas/v4` | `glm-4.6v` / `glm-5v-turbo` | `api_key: "${ZAI_API_KEY}"` |
+| Ollama via LiteLLM | `litellm` | `http://127.0.0.1:11434` | `ollama/llama3.1` | `api_key: "ollama"`, `extra_request_body: {"think": false}` |
+
+</details>
+
+### `query_planner`
+
+Optional lightweight model for `search()` intent analysis, query expansion, and recall-digest rewriting (same schema as `vlm`, default `temperature: null`). Falls back to `vlm` when omitted; `auto` recall rewriting requires a Cluster `query_planner` or Account `query_planner`/`vlm`. For local Ollama (`ollama pull guoxuter/ov_intent_analysis_sft:v7_q8` or `v4_q8`), OpenViking auto-selects the bundled prompt:
+
+```json
+{
+  "query_planner": {
+    "provider": "litellm",
+    "model": "ollama/guoxuter/ov_intent_analysis_sft:v7_q8",
+    "api_base": "http://127.0.0.1:11434",
+    "temperature": 0.0,
+    "timeout": 60,
+    "extra_request_body": { "think": false }
+  }
+}
+```
 
 ### `rerank`
 
-| Field | Type / values | Default | Purpose |
+No `enabled` flag; activates when the chosen provider has valid credentials.
+
+| Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Rerank service; inferred from credentials when omitted |
-| `api_url` | string / `null` | `null` | Jev only: complete request URL, used unchanged and taking precedence over `api_base`; `null` retains the existing suffix behavior |
-| `model` | string / `null` | `null` | OpenAI-compatible, LiteLLM, or Jev rerank model |
-| `mode` | `noul`, `choice`, or `null` | `noul` | Jev rerank mode; `null` also uses `noul` |
-| `threshold` | number | `0.1` | Minimum rerank score considered relevant; filters only model rerank scores, never vector scores, and a request `score_threshold` overrides it |
-| `max_input_tokens` | integer; `0` or `>= 128` | `0` | Maximum estimated tokens per query-document pair; `0` disables truncation |
-| `log_payloads` | boolean | `false` | Jev only: log safe request and response summaries when `log.level=DEBUG`; query, document and response content are omitted |
+| `provider` | `vikingdb`, `cohere`, `openai`, `litellm`, `jev` / `null` | `null` | Auto-detected if omitted; explicit provider validates required credentials (`vikingdb`: `ak`+`sk`; `cohere`/`jev`: `api_key`; `openai`: `api_key`+`api_base`; `litellm`: `model`) |
+| `ak`, `sk`, `host`, `model_name`, `model_version` | string | `doubao-seed-rerank` | VikingDB Rerank credentials and model |
+| `api_key`, `api_base`, `model`, `extra_headers` | string / object | — | Credentials and endpoint (`jev` appends `/v1/systemone` if absent) |
+| `api_url` | string / `null` | `null` | Jev only: full URL used verbatim over `api_base` (e.g. `https://openrouter.ai/api/alpha/decisions`) |
+| `mode`, `candidates_visible` | `"noul"`/`"choice"`, bool | `"noul"` / `false` | Jev mode (`choice` returns relative probabilities — set `threshold: 0`; Noul `candidates_visible: true` shares candidates in state) |
+| `threshold`, `max_input_tokens`, `timeout`, `log_payloads` | float / int / float / bool | `0.1` / `0` / `30.0` / `false` | Min rerank score (`0.0`–`1.0`, never filters vector scores; request `score_threshold` overrides); token cap (`0` or `>= 128`); HTTP timeout (s); Jev `DEBUG` metadata logs |
 
-Rerank has no separate `enabled` field. It becomes available when the required provider credentials are configured.
-
-`jev` supports direct TypeSafe access (`https://api.typesafe.ai/v1/systemone`, model `jev-latest`) and Vercel AI Gateway's TypeSafe-compatible endpoint (`https://ai-gateway.vercel.sh/typesafe/v1/systemone`, model `typesafe-ai/jev`) through the existing `api_base` and `model` fields; both speak the same protocol. For rerank, `api_base` may be either the service root or the complete System One URL; `/v1/systemone` is appended when absent. Its default `noul` mode scores each candidate independently. The optional `choice` mode compares all candidates and returns relative probabilities; set `threshold` to `0` when using it. Setting `provider` explicitly requires the credentials that provider needs: `ak` and `sk` for `vikingdb`, `api_key` for `cohere` and `jev`, `api_key` and `api_base` for `openai`, `model` for `litellm`. An incomplete block is rejected when the configuration loads.
-
-For other System One-compatible paths, such as OpenRouter Decisions, explicitly
-set `"provider": "jev"` and use
-`"api_url": "https://openrouter.ai/api/alpha/decisions"` with the desired model.
-This avoids appending `/v1/systemone` to that endpoint.
-
-## Retrieval Settings
+DashScope workspace-scoped example (legacy `https://dashscope.aliyuncs.com/compatible-api/v1/reranks` remains supported):
 
 ```json
 {
-  "retrieval": {
-    "enable_intent": true,
-    "apply_rerank_to_context": false
+  "rerank": {
+    "provider": "openai",
+    "api_key": "${RERANK_API_KEY}",
+    "api_base": "https://your-workspace-id.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks",
+    "model": "qwen3-rerank",
+    "timeout": 120,
+    "max_input_tokens": 2048,
+    "threshold": 0.1
   }
 }
 ```
 
-### `retrieval`
+### `rules`
 
-| Field | Type / values | Default | Purpose |
+Compiled Rules (Beta) models and retention controls; see [Rules](../workflows/02-rule-validation.md). When `jev_rule_matcher` is unset, unavailable, or fails, judgments pass without calling a VLM (`decision=pass`/`judge=pass`, score `1.0`). Rule statuses are `active`, `paused` (`PAUSE` suspends retrieval without expiry), and `archived` (`ARCHIVE` starts retention); empty `applies_when` applies everywhere unless `exception` holds. Legacy `rule_matcher` is removed.
+
+| Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `enable_intent` | boolean | `true` | Run intent analysis/query planning when `session_id` is present |
-| `apply_rerank_to_context` | boolean | `false` | Rerank `search(mode="context")` candidates with the configured `rerank` model |
+| `compiler`, `compiler_context_window` | VLM config / `0` or `>= 2048` | `null` / `0` | Dedicated compiler (falls back to account VLM; always runs `thinking=true`); `0` auto-detects context window |
+| `scenario_irrelevance_threshold` | number (`0.5`–`1.0`) | `0.9` | Skip Scenario at or above this irrelevance probability |
+| `archived_retention_days`, `archived_cleanup_interval_seconds`, `archived_cleanup_enabled` | int (`>= 1`) / int (`>= 60`) / bool | `30` / `2592000` / `true` | Retention days, cleanup scan interval, and periodic cleanup switch |
+| `jev_rule_matcher.provider` | `typesafe`, `vercel`, `openrouter`, `custom` | `"typesafe"` | Jev Noul matcher (independent of `rerank`). Default URLs: `https://api.typesafe.ai/v1/systemone`, `https://ai-gateway.vercel.sh/typesafe/v1/systemone`, `https://openrouter.ai/api/v1/systemone`; default model `jev-latest` / `typesafe-ai/jev` |
+| `jev_rule_matcher.{api_key, api_base, model, timeout, extra_headers, log_payloads}` | string / URL / string / num / obj / bool | `timeout: 30`, `log_payloads: false` | `api_key` required; `api_base` (used verbatim) and `model` required for `custom`; `log_payloads` logs safe metadata at `DEBUG` |
 
-Search and Find requests default to `limit: 10`; override the limit on each API or SDK request. `retrieval.enable_intent` controls LLM query planning for session-aware Search, while result reranking is enabled only when `rerank` has a usable provider configuration. Context mode recalls with Find's vector scores; with `retrieval.apply_rerank_to_context` and a usable `rerank`, it also reranks its merged candidates once against the original query and its expansions before quotas and the token budget apply, which adds one rerank call per request.
+## Retrieval, Grep, and Glob
 
-## Storage Settings
+- **`retrieval`**: `enable_intent` (`true`: run intent analysis/planning when `search()` gets `session_id`), `apply_rerank_to_context` (`false`: rerank `search(mode="context")` once before quotas/token budget; image queries keep vector scores), `recall_intent_timeout_s` (`5.0`, falls back to original query), `recall_rewrite_timeout_s` (`30.0`, returns empty `digest` and intact `rendered`).
+- **`grep`** (server-side only, not overridable per request):
+
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `engine` | `"auto"`, `"fulltext"`, `"fs"` | `"auto"` | `"fs"` uses filesystem search. `"auto"` uses full-text recall when scoped record count reaches `switch_to_remote_threshold`. `"fulltext"` tries available full-text recall regardless of count. Both `"auto"` and `"fulltext"` fall back to filesystem search if unavailable or failed |
+| `switch_to_remote_threshold` | integer (`>= 0`) | `10000` | Record-count threshold for `"auto"` scoped to current account + search URI subtree (not restricted to L2; `0` skips counting; ignored in `"fs"`/`"fulltext"`) |
 
 ```json
-{
-  "storage": {
-    "workspace": "./data",
-    "skip_process_lock": false,
-    "agfs": {
-      "backend": "local"
-    },
-    "vectordb": {
-      "backend": "local"
-    },
-    "parse_output": {
-      "mode": "agfs"
-    }
-  },
-  "parsers": {
-    "download_temp_dir": "/data/openviking/parser-tmp"
-  }
-}
+{ "grep": { "engine": "fulltext" } }
 ```
 
-### `storage`
+Session searches, projected content, and delegated data-access scopes still use filesystem search; full-text recall only selects candidate files, and grep still applies the regex to original files. Custom `CollectionAdapter` classes can opt in via `supports_fulltext_grep = True`, store `content` independently via `USE_CONTENT_FIELD = True`, report readiness via `fulltext_available()` (returns `True`/`False`; default `None` uses collection metadata/cache), bound candidate recall with `fulltext_candidate_limit` (default `100000`, setting `candidate_limit_reached`), and transform payloads via `prepare_content_for_write()`. VikingDB / Volcengine FullText grep truncates the stored `content` field to **1 MB** at the adapter boundary (source files stay intact); `opengauss`/`pgvector` also store `content` (`pgvector` grep falls back to filesystem); `local`, `cuvs`, and `http` do not write `content`.
 
-| Field | Type / common values | Default | Purpose |
-|---|---|---|---|
-| `workspace` | path | `"./data"` | OpenViking workspace |
-| `agfs.backend` | `local`, `local_to_nas`, `memory`, `s3` | `local` | File and metadata backend; `local_to_nas` mounts like `local` and enables parallel grep for NAS-backed volumes |
-| `cache.instances` | object | required when a cache consumer is enabled | Named CacheRuntime providers; must include `default` |
-| `agfs.cachefs.instance` | instance name | `"default"` | Runtime used when `cachefs.backend="cache"` |
-| `agfs.queuefs.instance` | instance name | `"default"` | Runtime used when `queuefs.backend="cache"` |
-| `agfs.pathlock.provider` | `filesystem`, `memory`, `sqlite`, `postgres`, `cache` | `filesystem` | Path lock storage; `postgres` uses PostgreSQL directly, `cache` uses Redis |
-| `agfs.pathlock.instance` | instance name | `"default"` | Runtime used when `pathlock.provider="cache"`; it must use Redis |
-| `agfs.pathlock.sqlite_path` | absolute local file path | `{workspace}/_system/pathlock/pathlock.db` for `sqlite` | Shared SQLite lock database; optional override |
-| `agfs.pathlock.postgres_dsn_env` | environment variable name / `null` | `null` | Required for `postgres`; names the server environment variable containing the PostgreSQL DSN |
-| `vectordb.backend` | `local`, `cuvs`, `http`, `volcengine`, `vikingdb`, `opengauss`, `pgvector` | `local` | Vector database backend; see [pgvector setup](../guides/25-pgvector.md) |
-| `vectordb.dimension` | integer | follows Embedding | Vector collection dimension |
-| `parse_output.mode` | `agfs`, `local` | `agfs` | Backend for intermediate parser artifacts |
-| `parse_output.local_root` | path or `null` | system temp directory | Root directory used by local parser artifacts |
-| `skip_process_lock` | boolean | `false` | Skip the workspace process lock; use only when accepting concurrent-write risk |
-| `watch_store.provider` | `file`, `mysql`, `postgres` | `file` | Watch metadata and run occupancy; relational providers share persistent rows |
+- **`glob`** (server-side only): `engine` (`"fs"` default, or `"auto"` using remote `path_glob` when `storage.vectordb.enable_path_glob` / backend default permits and count reaches threshold, with filesystem fallback) and `switch_to_remote_threshold` (`100`; `0` always uses remote).
 
-PostgreSQL Watch storage requires `openviking[postgres]` and the provisioned
-`openviking/service/sql/001_watch_tasks_postgres.sql` schema. Configure
-`storage.watch_store.params` with connection fields and a shared
-`credential_encryption_key` (base64-encoded 32 bytes). It is independent of
-Task/Work, Account, PathLock and vector storage. See
-[Watch store configuration](../guides/01-configuration.md#watch-store) for the
-complete example, TLS settings and deployment requirements.
+## Cache and Storage
 
-For same-machine path locking on a local disk without recursive business-directory scans, set
-`storage.agfs.pathlock` to `{"provider":"sqlite"}`. The database defaults to
-`{storage.workspace}/_system/pathlock/pathlock.db`, resolved to an absolute path
-from the final workspace when initializing the runtime binding. An explicit absolute
-`sqlite_path` takes precedence. The database parent directory is created automatically.
-Omitting `sqlite_path` or setting it to `null` also uses this default when constructing
-`RAGFSBindingClient(config_path=..., config={"service_name": ...})` directly.
-Every participating process must access the same actual local database file,
-with the same top-level `service_name` and lock expiry setting. Containers on the
-same host must share that local file; identical paths in separate container
-filesystems refer to independent databases and do not coordinate locks.
-SQLite stores authoritative lock tokens and atomically checks Exact/Tree conflicts
-using its path index. Blocking database work runs off the async executor.
-SQLite waits up to 100 ms per attempt for transient database writer contention,
-including when the logical lock wait timeout is zero. The provider retries only
-Busy, with three total attempts and 1 ms / 4 ms backoff. Database waits can total
-about 300 ms, plus 5 ms backoff and execution/scheduling overhead. Exhausted
-retries still report Busy to the manager; logical lock Conflict is not retried. WAL uses
-`synchronous=FULL` to preserve committed lock tokens after a crash, at the cost of
-additional synchronization I/O compared with `NORMAL`.
-Lease heartbeats refresh owned paths in one SQLite transaction (bounded batches
-for large leases). `stale_locks_removed` includes tokens recovered by committed
-atomic SQLite/PostgreSQL/Redis acquisitions; failed transactions do not increment the count.
+### `cache`
 
-SQLite acquisitions completely delete expired tokens belonging to other owners
-that conflict with the request: the target path, ancestor Tree locks, and all
-descendants of a requested Tree lock. Cleanup and acquisition share one transaction,
-so a previous owner cannot revive these tokens by refreshing them after takeover.
-Opportunistic global cleanup is limited to 256 tokens per acquisition; conflicting
-cleanup can exceed that limit and costs more for large expired subtrees.
+Defines named `CacheRuntime` instances shared by CacheFS, QueueFS (`backend="cache"`), PathLock (`provider="cache"`), AGFS coordination (`provider="cache"`), multi-write metadata (`backups.provider="cache"`), distributed `expiry`, and `redis_mysql` account store. No connection opens unless selected by a consumer.
 
-Do not place the database on EFS, NFS, or SMB. SQLite WAL requires participants
-on the same machine and is not supported on network filesystems; frequent lock
-updates also add synchronization I/O. If `storage.workspace` is on EFS, the
-default database path is on EFS too. Moving it to each container's local disk
-creates independent lock authorities and cannot coordinate replicas.
-
-#### PostgreSQL PathLock
-
-For multiple containers or hosts sharing EFS, use PostgreSQL PathLock or shared Redis PathLock.
-PostgreSQL coordinates participating processes directly without Redis or a top-level
-`cache` configuration. Merge this minimal fragment into your server's `ov.conf`:
+- `instances` (object, must include `default`): each entry has `provider` (`"redis"` or `"dynamic"`; `pathlock`, `expiry`, and `redis_mysql` require `"redis"`) and `params` (Redis: `mode` `standalone`/`cluster`/`sentinel`, `endpoints` `redis://` or `rediss://`, `username`, `password_env` preferred over `password`, `db` `0` for Cluster, `master_name`, `sentinel_username`, `sentinel_password_env`, `pool_size`, `connect_timeout_ms`, `command_timeout_ms`, `default_ttl_seconds`, `tls_insecure_skip_verify`).
 
 ```json
 {
   "service_name": "production",
+  "cache": {
+    "instances": {
+      "default": {
+        "provider": "redis",
+        "params": {
+          "mode": "sentinel",
+          "endpoints": ["redis://sentinel-1:26379", "redis://sentinel-2:26379"],
+          "master_name": "mymaster",
+          "password_env": "OPENVIKING_REDIS_PASSWORD",
+          "connect_timeout_ms": 1000,
+          "command_timeout_ms": 1000
+        }
+      }
+    }
+  },
   "storage": {
     "agfs": {
-      "pathlock": {
-        "provider": "postgres",
-        "postgres_dsn_env": "OV_POSTGRES_DSN",
-        "lock_expire_secs": 30.0
+      "cachefs": { "backend": "cache", "instance": "default" },
+      "queuefs": { "backend": "cache", "instance": "default" },
+      "coordination": { "provider": "cache", "instance": "default" },
+      "pathlock": { "provider": "cache", "instance": "default", "lock_expire_secs": 30.0 }
+    }
+  }
+}
+```
+
+### `storage` Root and `storage.agfs` (RAGFS) {#storage}
+
+**`storage` root**: `workspace` (`"./data"`), `skip_process_lock` (`false`; skips `.openviking.lock` on embedded `local`/`cuvs` without making them multi-process safe), `parse_output.mode` (`"agfs"`/`"local"`), `parse_output.local_root` (`null` → system temp dir, cleaned after commit), plus `agfs`, `vectordb`, `task_store`, `compile_store`, `watch_store`.
+
+AGFS runs in-process via Rust binding (`RAGFSBindingClient`); legacy HTTP AGFS client settings are removed.
+
+| `storage.agfs` Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `backend`, `timeout` | `"local"`, `"local_to_nas"`, `"s3"`, `"memory"` / float (s) | `"local"` / `10.0` | Primary file/metadata store; `"local_to_nas"` mounts the same local dir as `"local"` and enables parallel directory walk for grep on locally-mounted NAS volumes |
+| `cachefs.{backend, instance, shared_redis_ttl_seconds}` | `"local"`/`"cache"`, string, int | `"local"`, `"default"`, `0` | CacheFS wrapper; TTL override when sharing Redis with QueueFS/PathLock/Expiry (`0` = provider default). See [Storage and Cache](../guides/14-ragfs-cache.md) |
+| `coordination.provider` | `"memory"`, `"sqlite"`, `"cache"` | `"memory"` | Watch leadership & semantic revisions (`sqlite` needs local `sqlite_path`, never EFS/NFS; `cache` uses `operation_timeout_ms`, default `5000`). Replaces deprecated `watch_leader_provider` |
+| `pathlock.{provider, instance, sqlite_path, postgres_dsn_env, lock_expire_secs}` | `"filesystem"`, `"memory"`, `"sqlite"`, `"postgres"`, `"cache"` | `"filesystem"`, `"default"`, `{workspace}/_system/pathlock/pathlock.db`, `null`, `30.0` | Lock authority (`lock_expire_secs >= 1.0`; `lock_timeout_secs` deprecated/ignored). Legacy `storage.transaction` is deprecated (`lock_expire` auto-maps if unset; `lock_timeout`/`redo_recovery_enabled` ignored with warning) |
+| `queuefs.{mode, backend, instance, db_path, recover_stale_sec, busy_timeout_ms, postgres_dsn_env, postgres_lease_seconds}` | `mode`: `"shared"`/`"worker"`; `backend`: `"memory"`, `"sqlite"`, `"sqlite3"`, `"cache"`, `"postgres"` | `"shared"`, `"sqlite"`, `"default"`, `{workspace}/_system/queue/queue.db`, `0`, `5000`, `null`, `60` | Defaults to `sqlite` even when `agfs.backend` is `local`, `local_to_nas`, `s3`, or `memory` (changing PathLock alone does not move QueueFS off SQLite). `db_path` overrides legacy `queue_db_path`; `postgres_lease_seconds` `10`–`86400` |
+| `backups` | object / `null` | `null` | Async V2 multi-write backups (`initial_partitions: 16`, `checkpoint_interval_secs: 86400` min `60`, `reconcile_existing_data: false`, `provider`: `"filesystem"`/`"cache"`, `items[]` with `name`, `backend`, `params`, optional `encryption`) |
+| `s3.{bucket, region, access_key, secret_key, endpoint, prefix, use_ssl, use_path_style, directory_marker_mode, normalize_encoding_chars, auto_detect_content_type, cache_enabled}` | S3 settings | `use_ssl: true`, `use_path_style: true`, `directory_marker_mode: "empty"`, `normalize_encoding_chars: "?#%+@"` , `auto_detect_content_type: false`, `cache_enabled: true` | Used when `agfs.backend = "s3"`. `use_path_style: false` for TOS VirtualHostStyle; `directory_marker_mode`: `"empty"`/`"nonempty"` (TOS)/`"none"`; set `cache_enabled: false` for immediate cross-process visibility |
+
+Copy-ready object storage (`storage.agfs.backend = "s3"`) example (Volcengine TOS; for MinIO/AWS S3 keep `use_path_style: true` and `directory_marker_mode: "empty"`; for Alibaba Cloud OSS add `"disable_batch_delete": true` and set `"use_path_style": false`):
+
+```json
+{
+  "storage": {
+    "agfs": {
+      "backend": "s3",
+      "s3": {
+        "bucket": "my-openviking-bucket",
+        "region": "cn-beijing",
+        "endpoint": "https://tos-s3-cn-beijing.volces.com",
+        "access_key": "${TOS_ACCESS_KEY}",
+        "secret_key": "${TOS_SECRET_KEY}",
+        "prefix": "openviking",
+        "use_ssl": true,
+        "use_path_style": false,
+        "directory_marker_mode": "nonempty",
+        "cache_enabled": false
       }
     }
   }
 }
 ```
 
-Set the DSN in every server and worker environment before startup:
+<a id="postgresql-pathlock"></a>
+**PathLock notes**: SQLite (`provider: "sqlite"`) uses WAL + `synchronous=FULL`, 100 ms busy wait (up to 3 retries with 1 ms/4 ms backoff), atomic expired-conflict cleanup (plus up to 256 global cleanups); all participants must share one local file and `service_name` (never EFS/NFS/SMB). PostgreSQL (`provider: "postgres"`) requires PG 13+, UTF8, writable primary (`sslmode=require` remotely), and auto-creates `public.ov_pathlock_tokens` + `public.path_prefix_2048(text)` (needs `CONNECT` + `public` `USAGE`/`CREATE`; runtime needs `SELECT`/`INSERT`/`UPDATE`/`DELETE` + `EXECUTE`; separate migration helper: `CREATE FUNCTION public.path_prefix_2048(text) RETURNS bytea LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE AS 'SELECT pg_catalog.substring(pg_catalog.convert_to($1, ''UTF8''), 1, 2048)';`). Stop all processes before switching PathLock providers or upgrading holder leases.
 
-```sh
-export OV_POSTGRES_DSN='host=pg.example.com port=5432 dbname=openviking user=openviking password=YOUR_PASSWORD sslmode=require'
-```
+### `storage.vectordb`
 
-Use PostgreSQL 13+ with UTF8 server encoding. All participants protecting the same
-files must use the same writable primary, database, top-level `service_name`, provider,
-and expiry duration. Different service names create independent lock namespaces;
-read replicas cannot coordinate lock operations. No PostgreSQL extension is required.
-`lock_expire_secs` must be at least `1.0` second and defaults to `30.0`.
-
-`postgres_dsn_env` is a nonempty environment variable name, not the DSN itself.
-Both PostgreSQL URLs and key/value DSNs are accepted. Credentials are read at
-initialization; restart every server and worker after rotating them.
-For remote connections, use `sslmode=require`; the native TLS connector verifies
-the certificate and hostname using the system trust store. Use `sslmode=disable`
-only for a disposable local test database.
-
-On first startup, the provider creates `public.ov_pathlock_tokens`,
-`public.path_prefix_2048(text)`, and lookup, expiry, and subtree indexes.
-The initialization role needs CONNECT to the database and USAGE/CREATE on the
-`public` schema. The runtime role needs SELECT, INSERT, UPDATE, DELETE on the
-table and EXECUTE on the helper. A migration role can pre-provision these objects
-and grant runtime permissions before startup. Pre-provision the helper with:
-
-```sql
-CREATE FUNCTION public.path_prefix_2048(text) RETURNS bytea
-LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
-AS 'SELECT pg_catalog.substring(pg_catalog.convert_to($1, ''UTF8''), 1, 2048)';
-```
-
-Initialization creates the helper only when absent; an existing helper must use
-this definition. Upgrading the earlier `(namespace,path)` primary key requires
-the table owner and all old provider instances to be stopped. Index creation
-is transactional and subject to DDL timeouts; pre-provision indexes for large tables.
-Source installations must rebuild the Python native binding when upgrading its
-PostgreSQL support. Rust integrations enable `ragfs/postgres`.
-
-To verify coordination, start two processes with the same settings. Hold a Tree
-lease in one and request an Exact lease below that root in the other; the second
-acquisition must conflict until release or expiry takeover. PostgreSQL can lock
-nonexistent logical paths without creating business directories. Explicit-path
-snapshot commits use the runtime provider's handle mode to select Tree locks for
-missing PostgreSQL targets; see [snapshot semantics](../guides/15-snapshot.md).
-The primary's clock determines lock timestamps and expiry; batches commit in full
-or roll back, and holders renew and release independently.
-
-Operations within one namespace are serialized; measure acquisition and renewal
-at the intended concurrency. Prevent split brain and account for committed-lock
-loss during failover with asynchronous replication. PathLock does not provide
-storage-side fencing after lease loss or change CachedFileSystem's single-writer
-requirement, local vector storage's process lock, or other backend concurrency limits.
-
-| Symptom | Check |
-| --- | --- |
-| Unknown `postgres` provider | Rebuild or upgrade the native binding |
-| Missing DSN | Export the configured variable in every server and worker environment |
-| Schema initialization fails | Check UTF8 encoding, permissions, object ownership, and migration duration |
-| Participants do not conflict | Check primary, database, service name, provider, and expiry settings |
-| Database `Busy` | Check database contention and load; distinguish it from a logical path conflict |
-
-#### Redis PathLock
-
-For Redis coordination,
-set `storage.agfs.pathlock.provider="cache"` and select a Redis entry from
-`cache.instances` with `storage.agfs.pathlock.instance`.
-All replicas must use the same Redis deployment, top-level `service_name`, and
-lock expiry setting. See the [shared Redis configuration example](../guides/01-configuration.md).
-With either PathLock provider, shared QueueFS must also use a backend suitable for that deployment, such as
-`storage.agfs.queuefs.backend="cache"`; changing PathLock alone does not change
-the default SQLite queue backend.
-
-#### Provider switches and upgrades
-
-Stop all participating processes and renewal tasks before switching providers:
-Filesystem, SQLite, PostgreSQL, and Redis maintain independent lock authorities.
-Do not mix providers for processes writing the same files. Do not delete the SQLite database,
-WAL, or SHM files while participants are running. Crashed owners' tokens become
-eligible for takeover after `lock_expire_secs` (default 30 seconds). This setting
-does not change the workspace process lock or other backend concurrency constraints.
-
-Holder-lease upgrades also require stopping all lock participants, including queue
-workers, before deploying the new native binding. The SQLite provider adds a
-`holders` column automatically. New code reads legacy owner tokens, but old
-processes cannot maintain holder records; do not mix versions against the same
-database, filesystem locks, or Redis namespace. Retain durable queued handoffs.
-Each lease renews and releases its own holder. Native adoption transfers only a
-live source holder. A missing or expired source, a historic payload without a
-holder, or a provider change requires recovery through `adopt_or_reacquire`,
-which validates account and coverage and acquires a fresh holder under the
-payload's original owner after a full conflict check.
-Replaying a payload through recovery may create multiple holders, so consumers must make
-business writes idempotent. With a crashed sole holder, foreign acquisitions wait
-until its configured expiry; the recovery helper can recover its delivery after expiry.
-
-Remote backends also require endpoint, bucket/collection, credentials, and timeout fields. See [Configuration](../guides/01-configuration.md#storage) for complete examples.
-
-`parse_output.mode=local` avoids writing parser intermediates to shared AGFS.
-The same worker must commit the required bytes to the formal resource tree before
-enqueueing downstream work. Artifacts are temporary and are removed after the
-content commit; provision `local_root` with enough space for concurrent imports.
-
-### `parsers`
-
-| Field | Type / common values | Default | Purpose |
+| Field | Type / Values | Default | Purpose |
 |---|---|---|---|
-| `download_temp_dir` | path or `null` | system temp directory | Temporary directory for built-in parser downloads, Git checkouts, and archive extraction |
+| `backend` | `local`, `cuvs`, `http`, `volcengine`, `vikingdb`, `opengauss`, `pgvector` | `"local"` | Vector backend; see [Vector Backends](../guides/25-pgvector.md) |
+| `name`, `project_name`, `url` | string / URL | `"context"`, `"default"`, `null` | Collection name, project (`project` alias), remote URL (`http`) |
+| `distance_metric`, `dimension`, `sparse_weight`, `enable_path_glob` | `"cosine"`/`"l2"`/`"ip"`, int, float, bool/`null` | `"cosine"`, `0` (follows Embedding), `0.0`, backend default | Similarity metric, dimension, hybrid sparse weight (`> 0`), remote `path_glob` (`null` enables on `vikingdb`/`volcengine` only) |
+| `volcengine` / `vikingdb` / `cuvs` / `pgvector` | object | — | Backend-specific connection and index params |
 
-When configured, parsers create temporary directories with prefixes such as `ov_git_` and `ov_zip_` below this directory. When unset, the system temporary directory is used.
+`volcengine` serves both **Volcengine VikingDB** (Mainland China) and **BytePlus VikingDB** (Global — set `console_host` and `data_host` to BytePlus hosts such as `vikingdb.ap-southeast-1.byteplusapi.com` and `api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com`; see [Vector Backends](../guides/25-pgvector.md)). Remote collections require pre-provisioned ACL scalar fields (`acl_mode` string; scalar-indexed `list<string>` `acl_direct_grants` and `acl_inherited_grants` defaulting to `["none"]`); local backends add them automatically.
 
-## Queue Worker Settings
+### Relational Stores (`task_store`, `compile_store`, `watch_store`)
 
-### `queue_workers.external_parse`
+All three default to `{"provider": "file"}` and support `sqlite`, `mysql` (`openviking[mysql]`), and `postgres` (`openviking[postgres]`). Shared instances must match database, table prefix, and `service_name`; switching providers does not migrate rows.
 
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `max_concurrent` | integer | `4` | Number of complete ExternalParse jobs consumed concurrently; must be greater than `0`; requires a server restart after changes |
+| Store | Provisioning SQL (MySQL / PostgreSQL) | Required / Notable `params` |
+|---|---|---|
+| `task_store` | `openviking/service/sql/task_store_init.sql` + `changes/` / `task_store_postgres_init.sql` | `host`, `port` (`3306`/`5432`), `user`, `password`, `database`, `table` prefix (default `ov_tasks`, max 38 MySQL / 37 PG), PG `maxsize`/`connect_timeout`/`sslmode`/`sslrootcert`/`sslcert`/`sslkey` |
+| `compile_store` | `openviking/service/sql/compile_store_init.sql` / `compile_store_postgres_init.sql` | Same connection params; `table` default `ov_compile` (max 51 MySQL / 47 PG); SQLite `path` default `<workspace>/compile_store/compile.db` |
+| `watch_store` | `openviking/service/sql/001_watch_tasks.sql` / `001_watch_tasks_postgres.sql` (PG 14+) | Requires `credential_encryption_key` (base64 32-byte key, identical across nodes) for `sqlite`/`mysql`/`postgres`; `table` default `ov_watch_tasks`; SQLite `path` `{workspace}/_system/watch/watch.db`, `busy_timeout_ms: 5000` |
 
-This setting controls queue-job concurrency. It is separate from `vlm.media.max_concurrent`, which limits audio/video VLM calls, and does not limit individual Understanding API HTTP requests.
+> Async task state (`add_resource`, `add_skill`, `session_commit`, `admin_reindex`) is stored in AGFS at `/local/{account_id}/_system/tasks/{user_id}/{task_id}.json`. Legacy `storage.task_tracker` fields are ignored with a warning.
 
-### `queue_workers.add_resource`
+## HTTP Server, Roles, and Lifecycle (`server`)
 
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `max_concurrent` | integer | `4` | Number of complete AddResource jobs consumed concurrently; must be greater than `0`; requires a server restart after changes |
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `host`, `port`, `workers` | IP / int / int (`>= 1`) | `"127.0.0.1"`, `1933`, `1` | Listen address, port, Uvicorn worker count (all workers share `roles`) |
+| `roles` | array of `api`, `queue_worker`, `scheduler` | `["api", "queue_worker", "scheduler"]` | Composable responsibilities; overridden by `--roles` |
+| `executor_threads`, `timeout_keep_alive` | int (`>= 0`) / int (s) | `64` / `5` | Asyncio executor threads/worker (`0` = Python default); idle keep-alive (> upstream LB timeout) |
+| `auth_mode`, `root_api_key` | `"dev"`, `"api_key"`, `"trusted"`, `"oidc"`, `"ldap"` / string | `null` / `null` | `null` infers `api_key` if `root_api_key` is non-empty, else `dev`; `root_api_key` required for `api_key`/`trusted`. See [Authentication](../guides/04-authentication.md) |
+| `cors_origins`, `profile_enabled` | string[] / bool | `["*"]` / `false` | Allowed CORS origins; allow request `profile=1` cProfile output |
+| `with_bot`, `bot_api_url` | bool / URL | `false` / `"http://localhost:18790"` | Managed VikingBot gateway/proxy and OpenAPI target URL |
+| `public_base_url`, `upload_signed_ttl_seconds` | URL / int (s) | `null` / `600` | Public base URL for MCP upload/download (`OPENVIKING_PUBLIC_BASE_URL` takes precedence) and one-shot signed token TTL |
+| `enable_task_history_cleanup`, `gc_freeze_on_startup` | bool / bool | `true` / `true` | Clean expired Task/Compile history every 5 min (`false` on read replicas, keep on >= 1 writer); run `gc.freeze()` after startup |
+| `temp_upload.{default_mode, shared_max_size_bytes, ttl_seconds}` | `"local"`/`"shared"`, int, int | `"local"`, `536870912` (512 MiB), `43200` (12 h) | Temp upload mode, shared size cap, retention (`0` disables cleanup) |
+| `agent_evolution.enabled`, `user_config_defaults` | bool / object | `false` / defaults | Cluster default for case/trajectory/experience extraction; defaults for `add_targets.{resource_uri, skill_uri}`, `memory_policy`, `auto_commit_policy`, `privacy` (`mode: "off"`, `restore: true`) |
 
-`max_concurrent` controls independent AddResource jobs. File-level work within each job uses an internal bounded concurrency limit.
+### Composable Roles & Lifecycle {#server-roles}
 
-### `queue_workers.reindex`
+```bash
+openviking-server --config ov.conf --roles api
+openviking-server --config ov.conf --roles queue_worker --workers 2
+openviking-server --config ov.conf --roles scheduler
+```
 
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `max_concurrent` | integer | `4` | Number of complete Reindex root jobs consumed concurrently; must be greater than `0`; requires a server restart after changes |
+- **`api`**: Business HTTP/MCP endpoints, plus Studio, OAuth, and embedded Gateway when enabled.
+- **`queue_worker`**: QueueFS consumers and distributed expiry callbacks.
+- **`scheduler`**: Watch, Compile, Session idle, and archived-Rule cleanup scans; distributed expiry publishing.
+- **Constraints & lifecycle**: Every node serves `/health`, `/ready`, and authenticated `/api/v1/system/{status,wait,consistency}` (plus `/metrics` when enabled); business routes, MCP, and `--with-bot` require `api`. OAuth and embedded Gateway require **all three roles** in one process. Built-in VikingBot Skill Compile requires `api` + `queue_worker` together (when split, set `compile_api.base_url` on both). Multi-process setups need shared stores; schedulers coordinate per module with no global leader. Startup: init storage/accounts → recover tasks → start roles. `SIGINT`/`SIGTERM`: stop producers → drain consumers/writes → close dependencies. Embedded Core: `initialize()` → wire deps → `recover()` → `start_background()` (lifespan enter/exit in same task).
 
-This setting limits independent asynchronous reindex requests. URI-overlapping requests remain protected by path locks, while VLM and embedding work continue to use their respective concurrency limits.
+### Account Store, Tool Output, Audit, and `runtime_config`
 
-### `queue_workers.session_commit`
+- **`server.account_store`**:
+  - `file` (default): AGFS JSON + process-local indexes; supports `params.read_only: true` for replicas (pair with read-only mount, `reconcile_system_assets_on_startup: false`, `api_key_watch_enabled`).
+  - `mysql` / `postgres`: require `openviking[mysql]` or `openviking[postgres]`, top-level `service_name`, and pre-provisioned SQL (`openviking/server/account_stores/sql/init.sql` + `changes/` for MySQL; `sql/postgres/init.sql` + `changes/0002_user_frozen_files.sql` for PG, with `maxsize: 10`, `connect_timeout: 10`, `sslmode: "prefer"`, `sslrootcert`, `sslcert`, `sslkey`). Default `credential_storage: "hash"` (versioned SHA-256); `"encrypted"` uses AES-GCM and requires base64 32-byte `credential_encryption_key`.
+  - `redis_mysql`: authoritative `params.mysql` + Redis `params.cache.instance` (positive `default_ttl_seconds`, fixed prefix `ov:account-cache`).
+- **`server.tool_output_externalization`**: moves oversized tool outputs to `tool-results/` with a preview stub and `tool_output_ref`. Defaults: `enabled: true`, `threshold_chars: 20000`, `preview_chars: 2000`, `assistant_turn_inline_budget_chars: 100000`, `assistant_turn_preview_budget_chars: 10000`, `min_preview_chars: 1000`, `aggregate_selection_strategy: "largest_first"`, `failure_mode: "preserve_raw"` (`"preserve_raw"` / `"reject"` / `"preview_only"`).
+- **`server.observability.usage_audit`**: `backend` `"sqlite"` (default) or `"postgres"` (requires `openviking[postgres]` and `openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql`, v1 upgrade `002_usage_audit_deletion_fence.sql`; params: `host`, `port`, `user`, `password`, `database`, `schema`, `maxsize: 10`, `connect_timeout: 10`, `lock_timeout_ms: 1000` `1..60000`, SSL fields).
+- **`server.usage_reporter`**: extracts `experience.recall.count` / `experience.inject.count` from committed sessions to built-in `file_log` (`path`, `resource_id_env`, `rotation_interval_hours: 1`, `backup_count: 168`) or `custom` (`class_path`, `config` implementing `async def write(self, *, events)`); deduplicate by `(tenant_id, object_id)`.
+- **`runtime_config`** (top-level): `source` (`"file"` default — AGFS `/local/{account_id}/_system/setting.json` and `/local/_system/runtime_config/cluster.json`, `"memory"`, or custom), `module` (`null`), `params` (`{}`). Polls every 30 s; evicts idle accounts after 24 h.
 
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `max_concurrent` | integer | `8` | Number of SessionCommit jobs consumed concurrently; must be greater than `0`; requires a server restart after changes |
+## Memory, Auto-Commit, and Distributed Expiry
 
-### `queue_workers.external_task`
+### `memory`
 
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `max_concurrent` | integer | `10` | Number of external asynchronous tasks consumed concurrently; must be greater than `0`; requires a server restart after changes |
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `custom_templates_dir`, `experimental_memory_switch` | path / bool | `""` / `false` | Custom memory schema dir (overrides matching `memory_type`); experimental templates |
+| `eager_prefetch`, `prefetch_search_topn` | bool / int (`>= 1`) | `true` / `5` | Prefetch existing memories before extraction and result count |
+| `extraction_enabled`, `session_skill_extraction_enabled`, `link_enabled` | bool | `true` / `false` / `false` | Extract memories/skills on commit; write/resolve memory links (`from_uri`, `to_uri`, `link_type`, `weight` `0`–`1`, `match_text`, `description`; metadata-only today) |
+| `session_auto_commit.{enabled, idle_backend, check_interval_seconds, scan_rate_limit_files_per_second}` | bool / `"local"`\|`"redis"` / float / float | `false` / `"local"` / `600.0` / `2.0` | Auto-commit master switch, local scanner vs Redis `expiry`, scan interval (`> 0`), max `.meta.json` reads/sec (`> 0`) |
 
-## Logging configuration
+**Per-session `auto_commit_policy`** (via `POST /api/v1/sessions`, `PATCH /api/v1/sessions/{id}/config`, or `server.user_config_defaults.auto_commit_policy`): `pending_token_threshold` (`150000`, `0`–`1000000`), `message_count_threshold` (`100`, `0`–`1000`), `idle_timeout_seconds` (`86400`, `0` off or `300`–`604800`; commits full backlog ignoring `keep_recent_count`), `keep_recent_count` (`0`, `0`–`500`), `min_commit_interval_seconds` (`0`, `0`–`604800`).
 
-`log` controls Python, Rust, and C++ output in the standalone server. The default
-level is `INFO` so fallbacks and retries remain visible; business progress uses
-`DEBUG`. Third-party logs retain their original level semantics. Bootstrap startup
-results and failure diagnostics print directly to stdout/stderr and remain visible
-even with a high log threshold or file output.
+### `expiry`
 
-| Field | Type / values | Default | Purpose |
-| --- | --- | --- | --- |
-| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `INFO` | Output threshold; case-insensitive, with `WARN` and `FATAL` aliases |
-| `format` | Common format string | See below | The same header across Python, Rust, and C++ |
-| `output` | `stdout`, `stderr`, `file`, or a file path | `stdout` | `file` writes to `storage.workspace/log/openviking.log` |
-| `rotation` | boolean | `true` | Rotate Python file output and ask Rust to reopen the file |
-| `rotation_days` | integer | `3` | Number of rotated files retained by Python |
-| `rotation_interval` | `midnight`, `H`, `D`, `W0`–`W6` | `midnight` | Python rotation interval; the C++ file sink does not participate in rotation |
+Top-level distributed expiry scheduling (required when `memory.session_auto_commit.idle_backend = "redis"`). Referenced `cache.instances.<instance>` must use `provider: "redis"` with `default_ttl_seconds: 0`. Legacy `expiry.redis` is unsupported.
 
-The exact common `format` value is:
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `service_name`, `cache.instance` | string / string | `""` / required | Shared deployment namespace (required when enabled) and Redis instance name |
+| `publisher_separate_process`, `shard_count` | bool / int (`1`–`512`) | `true` / `128` | Run publisher as managed child on `scheduler` (`false` in-process); logical shards (must match across nodes) |
+| `session_consumer_concurrency`, `request_budget_seconds`, `max_inflight_requests` | int / num / int | `8` / `5` / `128` | Concurrent callbacks per `queue_worker`; per-op budget (< owner renewal); max inflight store ops |
+
+## Queue Workers, Parsers, and External Services
+
+- **`queue_workers`** (positive integers; restart required): `external_parse.max_concurrent` (`4`, separate from `vlm.media.max_concurrent`), `add_resource.max_concurrent` (`4`), `reindex.max_concurrent` (`4`), `session_commit.max_concurrent` (`8`), `external_task.max_concurrent` (`10`).
+- **`parsers`**:
+  - `download_temp_dir` (`null` → system temp dir for downloads, `ov_git_*`, `ov_zip_*`)
+  - `pdf`: `strategy` (`"auto"`/`"local"`/`"mineru"`), `mineru_endpoint` (`/file_parse` self-hosted or `https://mineru.net/api/v4` with `mineru_token`), `mineru_timeout` (`300.0`), `mineru_bodys`
+  - `code`: `code_summary_mode` (`"ast"`), `extract_functions` (`true`), `extract_classes` (`true`), `max_token_limit` (`50000`), host allowlists `github_domains`, `gitlab_domains`, `azure_devops_domains`, `code_hosting_domains` (also accepted at top-level `code`)
+  - `directory`: `preserve_structure` (`true`), `max_files` (`null`), `max_depth` (`10`), `max_concurrent` (`4`, shared across event loop; `max_files`/`max_depth` apply with Understanding directory routing)
+  - `feishu` <a id="feishu"></a>: `app_id` (`FEISHU_APP_ID`), `app_secret` (`FEISHU_APP_SECRET`), `domain` (`"https://open.feishu.cn"` or `"https://open.larksuite.com"`), `max_rows_per_sheet` (`1000`), `max_records_per_table` (`1000`), `download_images` (`true`)
+  - `anydoc`: `enabled` (`true`; `false` rejects Office/EPUB); built-in format parsers: `image`, `audio`, `video`, `markdown`, `html`, `text`, `webfeed`
+- **`parser_api`** (external Understanding parser): `enable` (`false`), `extensions` (`[]`, lowercase without dot), `host` (required when enabled), `api_key` (cluster fallback; use per-account `settings.parser_api.api_key` in shared deployments), `enable_feishu_url` (`false`), `enable_resumable_upload` (`false`), `upload_simple_max_bytes` (`536870912`), `upload_part_size_bytes` (`8388608`), `http_timeout_seconds` (`10.0`), `response_timeout_seconds` (`1800`), `poll_interval_ms` (`3000`); sends `X-OpenViking-Resource-Id` when `OV_RESOURCE_ID` (or `server.ttl_adapter.config.resource_id`) is set.
+- **`compile_api`**: `base_url` (`""`; non-empty enables external Compile), `gateway_token` (`""`; sent as `X-Gateway-Token`), `http_timeout_seconds` (`10`), `poll_interval_ms` (`30000`).
+- **`bot.compile`**: `map_concurrency`, `shuffle_concurrency`, `reduce_concurrency` (default `vlm.max_concurrent`, positive ints), `shuffle_batch_size` (`4`, positive int, non-null). All Compile tasks share `vlm.max_concurrent`.
+
+## Encryption and Logging
+
+### `encryption`
+
+At-rest encryption protects newly written files with per-account keys (existing plaintext is not auto-encrypted). See [Encryption and Proxy](../guides/08-encryption.md).
+
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `enabled`, `provider` | bool / `"local"`, `"vault"`, `"volcengine_kms"` | `false` / — | Enable file-level AES encryption and root key provider |
+| `api_key_hashing.enabled` | bool | `false` | File account-store only: Argon2id API key hashing (independent of file encryption) |
+| `local.{key_file, root_key}` | path / 64-hex string | `~/.openviking/master.key` | Local root key file or inline 32-byte hex key (mutually exclusive) |
+| `vault.{address, token, mount_point, key_name}` | string | `mount_point: "transit"`, `key_name: "openviking-root"` | HashiCorp Vault Transit settings |
+| `volcengine_kms.{key_id, region, access_key, secret_key}` | string | `region: "cn-beijing"` | Volcengine KMS settings |
+
+```json
+{
+  "encryption": {
+    "enabled": true,
+    "provider": "local",
+    "local": { "key_file": "~/.openviking/master.key" },
+    "api_key_hashing": { "enabled": true }
+  }
+}
+```
+
+### `log`
+
+Unified Python, Rust, and C++ logging (UTC ms, single-line JSON-escaped messages, no colors, `-` for missing correlation IDs; native changes require restart).
+
+| Field | Type / Values | Default | Purpose |
+|---|---|---|---|
+| `level` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` | `"INFO"` | Case-insensitive (`WARN`/`FATAL` aliases; Rust maps `CRITICAL` → `ERROR`) |
+| `format` | common format string | exact string below | Uniform header; custom formats fail validation (legacy auto-normalizes) |
+| `output` | `"stdout"`, `"stderr"`, `"file"`, or path | `"stdout"` | `"file"` writes `{storage.workspace}/log/openviking.log` |
+| `rotation`, `rotation_days`, `rotation_interval` | bool / int / `"midnight"`, `"H"`, `"D"`, `"W0"`–`"W6"` | `true` / `3` / `"midnight"` | Python file rotation + Rust reopen signal (C++ file sink does not rotate) |
 
 ```text
 %(asctime)s %(levelname)s %(name)s pid=%(process)d request_id=%(request_id)s trace_id=%(trace_id)s message=%(message)s
 ```
 
-Timestamps use UTC milliseconds. Messages and appended strings use JSON escaping,
-one event occupies one line, and output has no terminal colors. Missing correlation
-fields appear as `-`. The former built-in format,
-`%(asctime)s - %(name)s - %(levelname)s - %(message)s`, is normalized on load;
-other custom formats and unknown levels fail configuration validation.
+## Troubleshooting
 
-Native output changes require a server restart; reconfiguring Python does not update
-native components. Rust has no `CRITICAL` level, so that threshold still maps to
-`ERROR` and emitted events remain `ERROR`. The existing
-`server.observability.usage_audit` settings manage usage and HTTP request records;
-security-operation audit persistence remains a separate feature backlog. SDK imports do not take ownership of
-the host root logger. See the [logging policy](https://github.com/volcengine/OpenViking/blob/main/docs/repository/LOGGING.md) for content rules.
-
-## Usage/Audit PostgreSQL Settings
-
-`server.observability.usage_audit.backend` accepts `sqlite` (default) and `postgres`.
-PostgreSQL shares Token, retrieval, context-write and HTTP audit projections across
-server instances, preserving the Console API and viewer timezone behavior.
-
-```json
-{
-  "server": {
-    "observability": {
-      "usage_audit": {
-        "backend": "postgres",
-        "postgres": {
-          "host": "localhost",
-          "port": 5432,
-          "user": "openviking_runtime",
-          "password": "<password>",
-          "database": "openviking",
-          "schema": "openviking_usage_audit",
-          "maxsize": 10,
-          "connect_timeout": 10,
-          "lock_timeout_ms": 1000,
-          "sslmode": "prefer"
-        }
-      }
-    }
-  }
-}
-```
-
-Install `openviking[postgres]`. An administrator must provision
-`openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql` once.
-Startup validates the schema; it never creates or migrates tables. For a custom
-schema, replace the schema name throughout the SQL script. Names must be lowercase
-SQL identifiers of 1–63 characters. The runtime role needs schema `USAGE`,
-table `SELECT/INSERT/UPDATE/DELETE`, and sequence `USAGE/SELECT`.
-Connection settings also accept `sslrootcert`, `sslcert`, and `sslkey`; DSNs are
-not accepted. Set `verify-ca` or `verify-full` according to production TLS requirements.
-
-The schema is now v2. For a preview v1 schema, stop all writers, have an administrator
-run `openviking/observability/usage_audit/sql/002_usage_audit_deletion_fence.sql`,
-then restart all instances with the new code; do not mix old writers.
-`lock_timeout_ms` defaults to `1000` (range `1..60000`) and bounds each database lock
-wait in write/delete transactions. Timeout rolls back the batch; the best-effort
-worker drops that batch. Deletion persists account/user generation fences to reject
-older events queued on other instances. Events admitted for that scope before a
-remote writer refreshes its generation are also conservatively dropped. Each write
-refreshes the generation; subsequently admitted events, including recreated identity
-IDs, can be stored normally. This decision does not depend on machine clocks.
-
-Retention settings match SQLite; `0` disables the corresponding limit. Changing
-backends does not migrate historical data. Events still use an in-process queue,
-without restart recovery or exactly-once delivery. This setting only shares
-Usage/Audit projections; configure other storage and distributed locks separately.
-See the [module guide](https://github.com/volcengine/OpenViking/blob/main/openviking/observability/usage_audit/README.md).
-
-## Compile API Settings
-
-| Field | Type | Default | Description |
-|---|---|---:|---|
-| `base_url` | string | `""` | External service base URL, including `http://` or `https://`; a non-empty value enables external Compile |
-| `gateway_token` | string | `""` | Optional service credential used by OV to call the Compile Gateway |
-| `http_timeout_seconds` | number | `10` | Timeout for one HTTP request |
-| `poll_interval_ms` | integer | `30000` | External task polling interval |
-
-When `base_url` is configured, OV sends the current user's OV API key in `X-API-Key`. It sends `X-Gateway-Token` only when `gateway_token` is configured.
-
-## HTTP Server Settings
-
-```json
-{
-  "server": {
-    "host": "127.0.0.1",
-    "port": 1933,
-    "workers": 1,
-    "executor_threads": 64,
-    "auth_mode": "dev",
-    "cors_origins": ["http://localhost:5173"],
-    "profile_enabled": false,
-    "temp_upload": {
-      "default_mode": "local"
-    }
-  }
-}
-```
-
-### `server`
-
-| Field | Type / values | Default | Purpose |
-|---|---|---|---|
-| `host` | IP / hostname | `"127.0.0.1"` | Listen address |
-| `port` | integer | `1933` | Listen port |
-| `workers` | integer | `1` | Worker process count |
-| `executor_threads` | non-negative integer | `64` | Maximum threads in each worker process's default asyncio executor; `0` uses Python's default sizing policy |
-| `timeout_keep_alive` | integer (seconds) | `5` | Idle HTTP keep-alive timeout; raise it above the upstream's idle-connection lifetime |
-| `auth_mode` | `dev`, `api_key`, `trusted` / `null` | `null` | Auth mode; null is inferred from `root_api_key` |
-| `root_api_key` | string / `null` | `null` | Root key; setting it defaults auth to `api_key` |
-| `cors_origins` | string[] | `["*"]` | Allowed origins |
-| `profile_enabled` | boolean | `false` | Allow performance profiles |
-| `with_bot` | boolean | `false` | Enable the VikingBot API proxy |
-| `bot_api_url` | URL | `http://localhost:18790` | VikingBot OpenAPI endpoint |
-| `public_base_url` | URL / `null` | `null` | Externally visible base URL |
-| `upload_signed_ttl_seconds` | integer | `600` | Signed upload and download URL lifetime |
-| `temp_upload.default_mode` | `"local"` / `"shared"` | `"local"` | Temporary upload storage |
-
-### Encryption and API Key Hashing
-
-File encryption and API key hashing are configured in the top-level `encryption` section, not under `server`:
-
-```json
-{
-  "encryption": {
-    "enabled": false,
-    "api_key_hashing": {
-      "enabled": false
-    }
-  }
-}
-```
-
-| Field | Type / values | Default | Purpose |
-|---|---|---|---|
-| `encryption.enabled` | boolean | `false` | Enable file-level AES encryption |
-| `encryption.api_key_hashing.enabled` | boolean | `false` | Store API keys with Argon2id |
-
-See [Encryption](../guides/08-encryption.md) for provider and key-management settings.
-
-### Authentication Modes
-
-| Value | Use case |
+| Symptom | Check |
 |---|---|
-| `dev` | Local-only development without API keys |
-| `api_key` | Validate root/user/admin keys |
-| `trusted` | Trust an upstream gateway to inject account/user identity |
+| `Invalid API key` | Verify `api_key`, `api_base`, provider permissions, and exported `${NAME}` env vars |
+| `Vector dimension mismatch` | Match `embedding.*.dimension` and `storage.vectordb.dimension` to model output and existing collection |
+| `VLM request timeout` | Check network access, raise `vlm.timeout`, tune `vlm.max_retries`, or lower `vlm.max_concurrent` |
+| `Rate limit exceeded` (`429`) | Lower `embedding.max_concurrent` / `vlm.max_concurrent`, keep small `max_retries` (or `0`), or raise quota |
+| PostgreSQL PathLock errors | Verify native binding (`ragfs/postgres`), exported `postgres_dsn_env`, UTF8 DB, role privileges, and matching `service_name` |
 
-## Memory Settings
+## Related Pages
 
-```json
-{
-  "memory": {
-    "custom_templates_dir": "",
-    "experimental_memory_switch": false,
-    "eager_prefetch": true,
-    "prefetch_search_topn": 5,
-    "extraction_enabled": true,
-    "session_skill_extraction_enabled": false,
-    "link_enabled": false
-  }
-}
-```
-
-### `memory`
-
-| Field | Type / values | Default | Purpose |
-|---|---|---|---|
-| `custom_templates_dir` | path | `""` | Custom memory template directory; a matching `memory_type` overrides the loaded template |
-| `experimental_memory_switch` | boolean | `false` | Enable experimental templates |
-| `eager_prefetch` | boolean | `true` | Search and read memories before extraction |
-| `prefetch_search_topn` | integer, `>= 1` | `5` | Results read during prefetch |
-| `extraction_enabled` | boolean | `true` | Extract long-term memories on session commit |
-| `session_skill_extraction_enabled` | boolean | `false` | Also extract reusable skills |
-| `link_enabled` | boolean | `false` | Generate and resolve memory links |
-
-Automatic commits require a separate policy; enabling memory extraction does not make sessions commit automatically. See `memory.session_auto_commit` in [Configuration](../guides/01-configuration.md) and the [Sessions API](../api/05-sessions.md). For template loading order and when changes take effect, see the [Prompt Guide](../guides/10-prompt-guide.md).
-
-## Parser Settings
-
-Parsers live under `parsers`:
-
-```json
-{
-  "parsers": {
-    "pdf": {},
-    "code": {
-      "code_summary_mode": "ast",
-      "extract_functions": true,
-      "extract_classes": true,
-      "max_token_limit": 50000
-    },
-    "image": {},
-    "audio": {},
-    "video": {},
-    "markdown": {},
-    "anydoc": {
-      "enabled": true
-    },
-    "html": {},
-    "text": {},
-    "directory": {
-      "preserve_structure": true,
-      "max_files": null,
-      "max_depth": 10,
-      "max_concurrent": 4
-    },
-    "feishu": {
-      "domain": "https://open.feishu.cn",
-      "max_rows_per_sheet": 1000,
-      "max_records_per_table": 1000,
-      "download_images": true
-    },
-    "webfeed": {}
-  }
-}
-```
-
-`parsers.directory.max_files` defaults to `null`, meaning no file-count limit.
-Set it to a positive integer to limit the number of files per directory import.
-
-`parsers.directory.max_concurrent` is shared by all directory imports in the
-server event loop. With the default value `4`, one directory can run four
-Understanding jobs concurrently, while multiple concurrent directories still
-run at most four in total.
-
-`max_files` and `max_depth` apply when Understanding directory routing is enabled.
-Each `DirectoryParser` scan applies these limits independently before submitting its
-own Understanding requests. A nested ZIP starts a new directory scan and does not
-share the outer scan's file-count or depth budget.
-When Understanding is disabled, native OpenViking directory parsing does not apply
-these two limits.
-
-When a local directory is added through the client, the complete directory ZIP is
-subject to the `/resources/temp_upload` size limit. After extraction,
-`DirectoryParser` does not impose a common per-file byte limit. Each selected file
-follows the limits and upload behavior of its assigned built-in parser or
-Understanding API backend.
-
-| Setting | Purpose |
-|---|---|
-| `pdf` | PDF text, image, and layout parsing |
-| `code` | Repository file types, ignore rules, and network safety |
-| `image` | Image understanding and OCR |
-| `audio`, `video` | Audio/video parsing |
-| `markdown`, `html`, `text` | Text document chunking |
-| `anydoc` | Office and EPUB conversion; `enabled=false` rejects those formats |
-| `directory` | Directory scanning and ignore rules |
-| `feishu` | Feishu/Lark access and parsing |
-| `webfeed` | Sitemap, RSS, and Atom ingestion |
-
-Provider-, parser-, storage-, and encryption-specific fields are documented in [Configuration](../guides/01-configuration.md).
-
-## Minimal Example
-
-```json
-{
-  "embedding": {
-    "dense": {
-      "provider": "volcengine",
-      "model": "doubao-embedding-vision-251215",
-      "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-      "api_key": "<your-ark-api-key>",
-      "dimension": 1024,
-      "input": "multimodal"
-    }
-  },
-  "vlm": {
-    "provider": "volcengine",
-    "model": "doubao-seed-2-0-code-preview-260215",
-    "api_base": "https://ark.cn-beijing.volces.com/api/v3",
-    "api_key": "<your-ark-api-key>",
-    "thinking": false
-  },
-  "storage": {
-    "workspace": "./data"
-  },
-  "server": {
-    "host": "127.0.0.1",
-    "port": 1933
-  }
-}
-```
-
-## Startup GC freeze
-
-`server.gc_freeze_on_startup` defaults to `true`. The server collects and freezes surviving initialization objects immediately before the application lifespan begins serving requests. Automatic GC and its thresholds are unchanged; new allocations still participate in collection. The server unfreezes on lifespan exit, including exceptional exit, before closing runtime resources. Set this option to `false` to disable startup freezing.
-
-GC freezing is process-global. If another enabled lifespan owns the freeze or frozen objects already exist, the server logs a warning and skips startup freezing while continuing startup. A skipped lifespan does not unfreeze the existing generation on exit. Do not combine it with external code that freezes or unfreezes GC while the owning lifespan is active. Frozen cycles, including transient startup objects, can retain objects until shutdown; their retained memory has not been quantified. Five-minute read-only measurements do not establish long-term memory safety or write/background-work behavior. Validate those workloads and restart with this option disabled to roll back.
+- [Client Configuration (`ovcli.conf`)](./02-client.md)
+- [Gateway Configuration](../gateway/13-configuration.md)
+- [Deployment Guide](../guides/03-deployment.md)
+- [RAGFS Cache & PathLock](../guides/14-ragfs-cache.md)
+- [Multi-Write Storage](../guides/13-multi-write-storage.md)
+- [pgvector & Vector Backends](../guides/25-pgvector.md)

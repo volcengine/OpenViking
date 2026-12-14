@@ -76,7 +76,7 @@ OpenViking 自启动起就与高校和研究机构合作，共同探索面向 AI
 
 ### 项目发展阶段
 
-项目围绕上下文存储与检索、Agent 集成和部署能力持续迭代。已实现的能力与后续方向见[路线图](03-roadmap.md)，已发布的变更见[更新日志](02-changelog.md)。
+项目围绕上下文存储与检索、Agent 集成和部署能力持续迭代。已发布版本的变更见 [GitHub Releases](https://github.com/volcengine/OpenViking/releases)，后续规划讨论见 [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions)，文档编写规范见 [docs/CONTRIBUTING.md](https://github.com/volcengine/OpenViking/blob/main/docs/CONTRIBUTING.md)。
 
 ### 治理架构与决策机制
 

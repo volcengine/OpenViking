@@ -67,6 +67,8 @@ redirects 字段，输出 warning 后会在调用 Rust 前删除，字段不生�
 
 ## Partition 数量
 
+每个账号拥有固定数量的 metadata partition。事件路由到单个 partition、追加到 segment log，并由各 backup 独立消费；checkpoint 负责压缩历史记录，GC 回收不再需要的元数据。
+
 `initial_partitions` 仅在 account 的 partition manifest 首次创建时生效。
 已有 account 在配置变化后继续使用持久化的 partition 数量和 routes。
 本期不支持扩容或缩容。
@@ -105,6 +107,6 @@ reset + full import 只枚举 primary 当前仍存在的文件，不会保留旧
 
 ## 相关文档
 
-- [多写存储](../concepts/14-multi-write-storage.md)
-- [配置指南](./01-configuration.md)
+- [存储架构](../concepts/05-storage.md)
+- [服务端配置](../configuration/01-server.md)
 - [OVPack 导入导出](./09-ovpack.md)

@@ -161,10 +161,10 @@ This protects file backends where encryption is enabled. It does not automatical
 
 ## Configuration Example
 
-See [Configuration Guide](../guides/01-configuration.md#encryption) for detailed configuration.
+See [Configuration Guide](../configuration/01-server.md) for detailed configuration.
 
 ## Related Documentation
 
 - [Storage Architecture](./05-storage.md) - VikingFS and AGFS architecture
-- [Configuration Guide](../guides/01-configuration.md) - Encryption configuration details
+- [Configuration Guide](../configuration/01-server.md) - Encryption configuration details
 - [Multi-Tenant](./11-multi-tenant.md) - Account, user, and agent isolation model

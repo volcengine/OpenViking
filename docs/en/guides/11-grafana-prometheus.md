@@ -1,39 +1,16 @@
 # Using Prometheus and Grafana to View OpenViking Metrics
 
-Connect the metric endpoint to a dashboard in four steps:
-
-1. Start OpenViking and verify that `/metrics` is accessible
-2. Start Prometheus to scrape OpenViking metrics
-3. Start Grafana and connect the Prometheus data source
-4. Import the OpenViking built-in dashboard or query directly in Explore
-
-If you can already access `http://<host>:<port>/metrics`, you can skip ahead to the "Start Prometheus" section of this document.
-
-## Architecture Overview
-
-OpenViking does not directly provide a Grafana page. The standard pipeline is:
+Connect OpenViking's `/metrics` endpoint to Prometheus and Grafana:
 
 ```text
 OpenViking -> /metrics -> Prometheus -> Grafana
 ```
 
-Where:
+**Prerequisites:** OpenViking Server installed, Docker with Compose available, and the server's listening port known. Examples below use port `30300` (OpenViking defaults to `1933`); align your scrape target with your actual port.
 
-- OpenViking is responsible for exposing Prometheus exposition text
-- Prometheus is responsible for periodically scraping `/metrics`
-- Grafana is responsible for reading from Prometheus and displaying dashboards
+## 1. Enable and verify `/metrics`
 
-## Prerequisites
-
-Before starting, please confirm:
-
-- OpenViking Server is installed and can start normally
-- Docker is installed and can be used to quickly start Prometheus and Grafana
-- You know the HTTP address that OpenViking is currently listening on, for example `http://localhost:30300`
-
-## Step 1: Confirm OpenViking Exposes `/metrics`
-
-OpenViking must have metrics enabled first. Minimal configuration reference:
+Merge the minimal metrics block into `~/.openviking/ov.conf` and restart OpenViking Server:
 
 ```json
 {
@@ -47,22 +24,15 @@ OpenViking must have metrics enabled first. Minimal configuration reference:
 }
 ```
 
-Merge the metrics section into `~/.openviking/ov.conf`, then restart OpenViking Server.
-
-If you have not started the service yet, you can refer to:
+Start (or restart) the server and verify that `openviking_*` series are exposed:
 
 ```bash
 openviking-server doctor
 openviking-server --port 30300
+curl http://localhost:30300/metrics | head -n 10
 ```
 
-Then verify:
-
-```bash
-curl http://localhost:30300/metrics
-```
-
-If the response includes text with the `openviking_` prefix, metrics are enabled. For example:
+Expected output includes lines such as:
 
 ```text
 # HELP openviking_http_requests_total OpenViking metric.
@@ -70,96 +40,35 @@ If the response includes text with the `openviking_` prefix, metrics are enabled
 openviking_http_requests_total{method="POST",route="/api/v1/search/find",status="200"} 12
 ```
 
-If the response returns `Prometheus metrics are disabled.`, the configuration has not taken effect or the service has not been restarted.
+If `/metrics` returns `Prometheus metrics are disabled.`, confirm `ov.conf` was saved and the server restarted.
 
-The examples use port 30300; OpenViking defaults to 1933. Keep the scrape target aligned with the port you actually start.
+## 2. Quickstart with Docker Compose
 
-## Step 2: Deploy Using the Repository's Built-in Compose Files
+Run one of the two Compose setups from the repository root (both use host ports `30909` and `13000`, so pick only one):
 
-The repository already provides a set of ready-to-run observability examples, located at:
-
-- `examples/grafana/docker-compose.yml`
-- `examples/grafana/prometheus.yml`
-- `examples/grafana/grafana/provisioning/datasources/prometheus.yml`
-- `examples/grafana/grafana/provisioning/dashboards/openviking.yml`
-
-In addition, for the scenario where OpenViking continues to listen on `127.0.0.1` / `localhost` on Linux, the repository also provides a localhost-specific set of examples:
-
-- `examples/grafana/docker-compose.localhost.yml`
-- `examples/grafana/prometheus.localhost.yml`
-- `examples/grafana/grafana/provisioning-localhost/datasources/prometheus.yml`
-- `examples/grafana/grafana/provisioning-localhost/dashboards/openviking.yml`
-
-The difference between the two approaches is:
-
-- `docker-compose.yml`: the general-purpose approach, where Prometheus accesses the host from the container network, suitable when OpenViking listens on `0.0.0.0`
-- `docker-compose.localhost.yml`: the Linux localhost approach, where Prometheus and Grafana directly use the host network, suitable when OpenViking continues to listen on `127.0.0.1`
-
-If you do not currently want to expose OpenViking on `0.0.0.0`, it is recommended to use `docker-compose.localhost.yml` first.
-
-By default, this configuration does several things:
-
-- Starts Prometheus and maps the host port to `30909`
-- Starts Grafana and maps the host port to `13000`
-- Configures the Grafana data source as `http://prometheus:9090` in the general setup, or `http://127.0.0.1:30909` in the host-network setup
-- Automatically loads the OpenViking demo dashboard from the repository
-- Automatically loads `OpenViking - Feedback Baseline`, making it easy to directly view the baseline metrics for `openviking_feedback_*` and `openviking_feedback_channel_*`
-
-These are local demonstration configurations with `admin/admin` credentials. The host-network variant still binds Prometheus to `0.0.0.0`; its name describes how it reaches OpenViking, not restricted dashboard exposure. For local use, bind the dashboard services to loopback (Prometheus `--web.listen-address=127.0.0.1:30909`, Grafana `GF_SERVER_HTTP_ADDR=127.0.0.1`) or restrict their network access.
-
-### Approach A: General-Purpose
-
-Run from the OpenViking repository root. Choose one Compose setup, since both use the same host ports:
+| Setup | Compose & scrape files | Best for | Prometheus target / Grafana datasource |
+| --- | --- | --- | --- |
+| **General** | `examples/grafana/docker-compose.yml`, `prometheus.yml`, `grafana/provisioning/*` | OpenViking listening on `0.0.0.0` | `host.docker.internal:30300` / `http://prometheus:9090` |
+| **Linux localhost** | `examples/grafana/docker-compose.localhost.yml`, `prometheus.localhost.yml`, `grafana/provisioning-localhost/*` | OpenViking staying bound to `127.0.0.1` on Linux | `127.0.0.1:30300` (host network) / `http://127.0.0.1:30909` |
 
 ```bash
+# Approach A: General (OpenViking listens on 0.0.0.0)
 docker compose -f examples/grafana/docker-compose.yml up -d
-```
 
-After startup completes, you can access:
-
-```text
-Prometheus: http://localhost:30909
-Grafana:    http://localhost:13000
-```
-
-In this example, the default Grafana credentials are fixed as:
-
-- Username: `admin`
-- Password: `admin`
-
-### Approach B: Linux localhost
-
-If your OpenViking continues to listen on `127.0.0.1:30300`, and you do not want to change OpenViking to `0.0.0.0` just for Prometheus scraping, use the following compose setup:
-
-```bash
+# Approach B: Linux localhost (keep OpenViking bound to 127.0.0.1)
 docker compose -f examples/grafana/docker-compose.localhost.yml up -d
 ```
 
-The characteristics of this approach are:
+- **Endpoints**: Prometheus at `http://localhost:30909`, Grafana at `http://localhost:13000` (demo credentials `admin` / `admin`).
+- **Auto-provisioning**: both setups configure the Prometheus datasource and load the OpenViking demo dashboard plus `OpenViking - Feedback Baseline` into Grafana's `OpenViking` folder.
+- **Security note**: these are local demo setups with default `admin/admin` credentials, and the localhost variant still binds Prometheus to `0.0.0.0`. For local-only use, bind loopback (`--web.listen-address=127.0.0.1:30909`, `GF_SERVER_HTTP_ADDR=127.0.0.1`) or restrict network access. Keep dev-mode OpenViking bound to loopback; see [Authentication](04-authentication.md) before binding `0.0.0.0`.
+- **Port overrides** (Linux localhost): if `30909` or `13000` is in use, update `--web.listen-address` and `GF_SERVER_HTTP_PORT` in `docker-compose.localhost.yml`, and update the URL in `examples/grafana/grafana/provisioning-localhost/datasources/prometheus.yml` to match.
 
-- Prometheus uses the host network and directly scrapes `127.0.0.1:30300/metrics`
-- Grafana also uses the host network and directly connects to `http://127.0.0.1:30909`
-- There is no need to change OpenViking to `0.0.0.0`
-- Dev mode can remain bound to loopback; see [Authentication](04-authentication.md) before changing the OpenViking bind address
+Using an existing Prometheus and Grafana stack? Add the scrape job below to your Prometheus config, connect Prometheus as a Grafana datasource, and import the JSON dashboards manually.
 
-The access addresses are still:
+## 3. Prometheus scrape configuration
 
-```text
-Prometheus: http://localhost:30909
-Grafana:    http://localhost:13000
-```
-
-If `30909` or `13000` on the host is already occupied:
-
-- For the Prometheus port, change `--web.listen-address=0.0.0.0:30909` in `examples/grafana/docker-compose.localhost.yml`
-- For the Grafana port, change `GF_SERVER_HTTP_PORT=13000` in `examples/grafana/docker-compose.localhost.yml`
-- At the same time, change `http://127.0.0.1:30909` in `examples/grafana/grafana/provisioning-localhost/datasources/prometheus.yml` to the new port
-
-If you only want a quick deployment, once you reach this point you can jump ahead to "How to Verify the Entire Pipeline Is Working".
-
-## Step 3: Understanding the Prometheus Scrape Configuration
-
-The contents of `examples/grafana/prometheus.yml` used in the compose example are as follows:
+`examples/grafana/prometheus.yml` (general Compose setup):
 
 ```yaml
 global:
@@ -172,299 +81,113 @@ scrape_configs:
       - targets: ["host.docker.internal:30300"]
 ```
 
-Explanation:
+`examples/grafana/prometheus.localhost.yml` (Linux localhost setup; switch `30300` to `1933` for the default port):
 
-- If Prometheus runs inside a Docker container while OpenViking runs on the host, it is recommended to write `targets` as `host.docker.internal:30300`
-- If Prometheus also runs on the host, change it to `localhost:30300`
-- If `host.docker.internal` is not available in your Linux Docker environment, change it to the actual host IP, for example `192.168.1.10:30300`
+```yaml
+global:
+  scrape_interval: 15s
 
-If your OpenViking is not listening on `30300`, change the target address in this file to your actual port, then re-run:
+scrape_configs:
+  - job_name: openviking
+    metrics_path: /metrics
+    static_configs:
+      - targets: ["127.0.0.1:30300"]
+```
+
+- Use `host.docker.internal:<port>` when Prometheus runs in a container and OpenViking runs on the host (or the host's LAN IP if `host.docker.internal` is unavailable on Linux).
+- Use `localhost:<port>` when both run on the host.
+
+After editing the target, restart Prometheus (or stop the stack with `down` when finished):
 
 ```bash
 docker compose -f examples/grafana/docker-compose.yml restart prometheus
-```
-
-If you are using the Linux localhost approach, the corresponding file to modify is:
-
-- `examples/grafana/prometheus.localhost.yml`
-
-For example, if OpenViking is actually listening on `127.0.0.1:1933`, change it to:
-
-```yaml
-targets: ["127.0.0.1:1933"]
-```
-
-Then re-run:
-
-```bash
+# or for Linux localhost:
 docker compose -f examples/grafana/docker-compose.localhost.yml restart prometheus
 ```
 
-## Step 4: Optional - Create a Docker Network for Manual Deployment
+## 4. Built-in dashboards and verification
 
-If you are using the compose files above, you do not need to perform this step manually, because Compose automatically creates the default network.
+The repository provides ready-to-import Grafana dashboards under `examples/grafana/`:
 
-For separate `docker run` commands, create a shared network first:
+- `examples/grafana/openviking_demo_dashboard.json`: overview of HTTP (`openviking_http_*`), operations (`openviking_operation_*`), queues (`openviking_queue_*`), readiness probes (`openviking_*_readiness`), and models.
+- `examples/grafana/openviking_feedback_baseline_dashboard.json`: `OpenViking - Feedback Baseline` for `openviking_feedback_*` and `openviking_feedback_channel_*` gauges (auto-loaded by Compose).
+- `examples/grafana/openviking_token_demo_dashboard.json`: token analytics dashboard (requires installing the `tim012432-calendarheatmap-panel` Grafana plugin first).
 
-```bash
-docker network create openviking-observability
-```
+![OpenViking Grafana Demo Dashboard](/grafana-demo-dashboard.png)
 
-If it reports that the network already exists, you can ignore it.
+**Manual import (if not using Compose auto-provisioning):**
 
-## Step 5: Optional - Manually Start Prometheus
+1. Open Grafana → **Dashboards** → **New** / **Import**.
+2. Upload the dashboard JSON file.
+3. Select your Prometheus datasource and click **Import**.
 
-If you have already used `docker compose -f examples/grafana/docker-compose.yml up -d`, you can skip this section.
+**Recommended triage order:** check readiness/probe panels first, then HTTP and operation error/latency trends, then queue backlog, and finally filter by `account_id`, `route`, or `status`.
 
-On many machines, `9090` is already occupied by another service. To reduce conflicts, it is recommended here to map the host port to `30909`:
+**End-to-end verification checklist:**
 
-```bash
-docker run -d \
-  --name prometheus \
-  --network openviking-observability \
-  -p 127.0.0.1:30909:9090 \
-  --add-host host.docker.internal:host-gateway \
-  -v "$PWD/examples/grafana/prometheus.yml:/etc/prometheus/prometheus.yml:ro" \
-  prom/prometheus
-```
+1. `curl http://localhost:30300/metrics` returns `openviking_*` text.
+2. In Prometheus (`http://localhost:30909`), `openviking_http_requests_total` or `openviking_service_readiness` returns series.
+3. In Grafana (`http://localhost:13000`), the `Prometheus` datasource passes **Save & test**.
+4. Running `rate(openviking_http_requests_total[5m])` in **Explore** plots data.
+5. Dashboards in the `OpenViking` folder render panels with live data.
 
-After startup, open in your browser:
+## 5. Starter PromQL queries
 
-```text
-http://localhost:30909
-```
-
-Once in the Prometheus UI, enter the following in the query box:
+Test these queries in Grafana **Explore**:
 
 ```promql
-openviking_http_requests_total
-```
-
-Or:
-
-```promql
-openviking_service_readiness
-```
-
-If you can find time series, it means Prometheus has successfully scraped OpenViking metrics.
-
-### If the Prometheus Container Fails to Start
-
-Common cause: the host port is occupied, for example:
-
-```text
-Bind for 0.0.0.0:9090 failed: port is already allocated
-```
-
-How to handle:
-
-- Change the host port, for example continue using `30909:9090`
-- Do not change the container-internal port `9090`
-- Use the new host port when accessing, for example `http://localhost:30909`
-
-## Step 6: Optional - Manually Start Grafana
-
-If you have already used `docker compose -f examples/grafana/docker-compose.yml up -d`, you can skip this section.
-
-Similarly, `3000` on many machines is also often occupied. It is recommended to map Grafana to host port `13000`:
-
-```bash
-docker run -d \
-  --name grafana \
-  --network openviking-observability \
-  -p 127.0.0.1:13000:3000 \
-  grafana/grafana
-```
-
-After startup, open:
-
-```text
-http://localhost:13000
-```
-
-The default initial Grafana credentials are usually:
-
-- Username: `admin`
-- Password: `admin`
-
-If your environment has changed the default credentials, use the actual values.
-
-## Step 7: Optional - Manually Add the Prometheus Data Source in Grafana
-
-If you are using the repository's built-in compose files, you can usually skip this step as well, because the data source is automatically provisioned.
-
-In the Grafana UI:
-
-1. Open `Connections` or `Data sources` in the left sidebar
-2. Click `Add data source`
-3. Select `Prometheus`
-4. In the `URL` field, enter: `http://prometheus:9090`
-5. Click `Save & test`
-
-The reason for entering `http://prometheus:9090` here is:
-
-- Grafana and Prometheus run in the same Docker network `openviking-observability`
-- The two containers can communicate directly via the container name
-
-If `Save & test` fails, first run:
-
-```bash
-docker ps
-```
-
-Confirm that both the `prometheus` and `grafana` containers are running.
-
-## Step 8: First Query Directly in Grafana Explore
-
-After adding the data source, verify these queries in `Explore`:
-
-Requests per second:
-
-```promql
+# Requests per second
 rate(openviking_http_requests_total[5m])
-```
 
-View request volume and status codes by route:
-
-```promql
+# Request volume by route and HTTP status
 sum by (route, status) (rate(openviking_http_requests_total[5m]))
-```
 
-P95 latency:
+# P95 HTTP latency (always preserve bucket_schema!)
+histogram_quantile(0.95,
+  sum by (le, route, bucket_schema) (
+    rate(openviking_http_request_duration_seconds_bucket[5m])
+  )
+)
 
-```promql
-histogram_quantile(0.95, sum by (le, route, bucket_schema) (rate(openviking_http_request_duration_seconds_bucket[5m])))
-```
-
-Queue backlog:
-
-```promql
+# Queue backlog
 openviking_queue_pending
-```
 
-Model call volume:
-
-```promql
+# Model calls/s and operation tokens/s
 rate(openviking_model_calls_total[5m])
-```
-
-Tokens per second:
-
-```promql
 rate(openviking_operation_tokens_total[5m])
-```
 
-If you are not yet sure which metric names exist, you can first query:
-
-```promql
+# Discover all active OpenViking metric series
 {__name__=~"openviking_.*"}
 ```
 
-`rate()` needs multiple samples in the selected window. Feedback snapshot gauges, even those named `_total`, should be queried as current values; see [Vikingbot metrics validation](12-vikingbot-metrics-validation.md).
-
-## Step 9: Import the OpenViking Built-in Dashboards
-
-If you are using the repository's built-in compose files, these two dashboards will be automatically loaded into the `OpenViking` folder after Grafana starts.
-
-If you want to import them manually, just follow the steps below.
-
-The repository already provides Grafana dashboards that can be imported directly:
-
-- `examples/grafana/openviking_demo_dashboard.json`
-- `examples/grafana/openviking_token_demo_dashboard.json`
-
-Import steps:
-
-1. Go to `Dashboards` in the left sidebar of Grafana
-2. Click `New` or `Import` in the top right corner
-3. Upload `examples/grafana/openviking_demo_dashboard.json`
-4. On the import page, select the Prometheus data source you just created
-5. Click `Import`
-
-Notes:
-
-- `openviking_demo_dashboard.json` is suitable as a basic overview dashboard
-- `openviking_token_demo_dashboard.json` depends on the `tim012432-calendarheatmap-panel` plugin; before it is installed, some panels may not display properly
-
-## Step 10: How to Verify the Entire Pipeline Is Working
-
-You can verify in the following order:
-
-1. `curl http://localhost:30300/metrics` returns metric text
-2. Open `http://localhost:30909` and you can find `openviking_http_requests_total` in Prometheus
-3. Open `http://localhost:13000` and see that the `Prometheus` data source already exists, or that a manual `Save & test` succeeds
-4. Running `rate(openviking_http_requests_total[5m])` in Grafana Explore produces a graph
-5. After importing the demo dashboard, the panels begin to display data
-
-As long as all five steps pass, the entire pipeline is working.
+`rate()` requires multiple samples within the selected window. Feedback snapshot gauges (even those ending in `_total`) must be queried as current values rather than wrapped in `rate()`; see [Metrics](../concepts/12-metrics.md).
 
 ## FAQ
 
-### 1. `/metrics` is accessible, but Prometheus cannot find any data
+### `/metrics` works, but Prometheus shows no data
 
-First check:
-
-- Whether `targets` in `prometheus.yml` is written correctly
-- Whether Prometheus has actually reloaded the new configuration
-- Whether the Docker container can access port `30300` on the host
-
-If you are using the repository's built-in compose files, first check:
+Verify `targets` in `prometheus.yml`, restart Prometheus after edits, and inspect container scrape errors:
 
 ```bash
 docker compose -f examples/grafana/docker-compose.yml logs prometheus
 ```
 
-If you suspect a container-to-host access issue, you can change `host.docker.internal` to the actual host IP.
+If container-to-host networking fails on Linux, replace `host.docker.internal` with the host IP or switch to `docker-compose.localhost.yml`.
 
-### 2. The Prometheus Host Port Is Occupied
+### Host port conflict (`9090` / `3000` / `30909` / `13000`)
 
-Example error:
+Keep container ports `9090` (Prometheus) and `3000` (Grafana) unchanged and remap only the host port (for example `-p 30909:9090` / `-p 13000:3000`, or adjust the host-network flags in `docker-compose.localhost.yml`).
 
-```text
-Bind for 0.0.0.0:9090 failed: port is already allocated
-```
+### Grafana shows no OpenViking metrics or empty panels
 
-How to handle: change to a different host port, for example:
+1. Confirm Grafana points to the right Prometheus datasource and Prometheus itself has `openviking_*` series.
+2. Check **Dashboards** → `OpenViking` folder to verify auto-provisioning loaded the dashboards.
+3. Widen the time range and check dashboard filters; empty individual panels usually mean the corresponding feature has not produced samples yet. Confirm basic PromQL works in **Explore** first.
 
-```bash
-  -p 30909:9090
-```
+## Related Documentation
 
-### 3. The Grafana Host Port Is Occupied
-
-How to handle: change to a different host port, for example:
-
-```bash
--p 13000:3000
-```
-
-### 4. There Are No OpenViking Metrics in Grafana
-
-First check:
-
-- Whether the Grafana data source is actually connected to Prometheus
-- Whether `openviking_*` metrics already exist in Prometheus
-- Whether the time range is too short, resulting in no recent samples
-
-If you are using the compose auto-import approach, you can also first confirm whether the dashboard has been loaded:
-
-- Go to `Dashboards` in the left sidebar
-- Check whether the `OpenViking` folder exists
-
-### 5. The Dashboard Imports Successfully but the Panels Are Empty
-
-Check these causes before changing the dashboard:
-
-- The corresponding metric samples do not yet exist in Prometheus
-- The filter conditions do not match the current environment
-- The wrong data source was selected
-
-It is recommended to first go back to Explore and manually run PromQL to confirm that the basic queries do have data.
-
-## Related Documents
-
-- [Observability and Troubleshooting](05-observability.md)
-- [Metrics](../concepts/12-metrics.md)
-- [Metrics API](../api/09-metrics.md)
-- [Server Deployment](03-deployment.md)
-- [Quick Start](../getting-started/02-quickstart.md)
+- [Observability & Diagnostics](05-observability.md) - health probes, `server.observability`, JSONL reporting, and offline traces
+- [Metrics](../concepts/12-metrics.md) - 4-layer architecture, labels, `bucket_schema`, and full metric catalog
+- [Metrics API](../api/09-metrics.md) - `/metrics` endpoint reference
+- [Deployment](03-deployment.md) - server deployment guide
+- [Quick Start](../getting-started/02-quickstart.md) - getting started with OpenViking

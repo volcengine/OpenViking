@@ -1,854 +1,328 @@
 # Snapshots (Multi-Version Management)
 
-Snapshots save immutable versions of a selected file tree. Use `commit` to save a version, `log` to browse history, `show` to read an older file, `diff` to compare file contents, `diff-paths` to list changed files, and `restore` to recover saved content. Uncommitted or excluded files are outside the recovery scope; ACLs and vector indexes are not versioned.
+Snapshots store immutable versions of a selected file tree in a logical per-`account_id` Git repository powered by embedded [gitoxide](https://github.com/Byron/gitoxide) in Rust RAGFS. Commits are identified by 40-hex SHA-1 `commit_oid`s (abbreviated prefixes or branch names such as `main` are accepted where noted). Restores use **forward-commit semantics**—writing the diff back to the workspace and creating a new commit on top of current `HEAD` without rewriting history. Uncommitted or excluded files are outside recovery scope; ACLs and vector indexes are not versioned.
 
-Snapshots are powered by [gitoxide](https://github.com/Byron/gitoxide) embedded in the Rust RAGFS layer, maintaining one logical Git repository per `account_id`. Use the snapshot APIs to manage versions; direct edits to the underlying repository are not part of this workflow.
+For authentication and error envelopes, see [API Overview](01-overview.md). For operational guidance, see the [Snapshots Guide](../guides/15-snapshot.md).
 
-The core commands:
+## ACL Permissions & Scope
 
-| Command | Purpose |
-|---------|---------|
-| `commit` | Save the current workspace state as a new snapshot |
-| `log` | Walk commit history starting from the newest |
-| `show` | View a commit's metadata, or read a file's content from that commit |
-| `diff` | Compare one file between two snapshots as a unified diff |
-| `diff-paths` | Page changed source files under selected directories |
-| `restore` | Restore a directory (or the whole account tree) to a past snapshot |
+Snapshots evaluate the current ACL at operation time (never historical ACLs). Public resources without ACLs keep legacy visibility; once ACL is enabled:
 
-In addition, account-level `.ovgitignore` exclusion rules can be managed (`get`/`set`/`delete`) to exclude matching files from `commit`. See [Ignore management](#ignore-management).
+| Operation | Required Permission & Scope |
+|-----------|-----------------------------|
+| `commit` / `log` / `show` / `diff` | `read` (`commit` recursively checks all descendants and fails atomically on any denial). `USER`/`ADMIN` must supply `paths` (`commit`/`log`) or `path` (`show`); account-wide omission is local `ROOT` only |
+| `diff-paths` | `read` on requested directories and every changed file; any denied descendant rejects the whole query without exposing its URI |
+| `restore` | `write` on each overwritten/deleted file and parent directory of each created file (authorized before mutation). `USER`/`ADMIN` must supply `project_dir` or `path`; restored existing nodes keep current ACLs, new nodes inherit parent ACL without granting `manage`, and background vector rebuild is not blocked by parent ACL |
+| `.ovgitignore` (`GET`/`PUT`/`DELETE`) | `ADMIN` or `ROOT` |
 
-## Core Concepts
+## Endpoints
 
-- **Commit**: A snapshot is a commit, uniquely identified by a 40-hex SHA-1 `commit_oid`. Most commands also accept an abbreviated OID prefix or a branch name (e.g. `main`).
-- **Branch**: The default branch is `main`. Unless you pass one explicitly, every command operates on `main`.
-- **Forward-commit restore**: `restore` does **not** rewind or rewrite history. It reads the content at `source_commit`, writes the diff back into the workspace, and creates a **new commit on top of the current HEAD**. The new commit's parent is therefore the HEAD that existed before the restore — **not** `source_commit`. The restore preserves prior commits; when the selected source tree matches HEAD, it returns `noop` without creating a commit. This comparison does not inspect uncommitted workspace changes.
-- **Scope**: `commit` can be limited to specific URIs via `paths`; `restore` can be limited to a subtree via `project_dir`, leaving files outside it untouched.
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/v1/snapshot/commit` | `USER / ADMIN / ROOT` | Create a snapshot of selected paths or account tree |
+| `POST` | `/api/v1/snapshot/restore` | `USER / ADMIN / ROOT` | Forward-commit restore of a directory subtree or single file |
+| `GET` | `/api/v1/snapshot/log` | `USER / ADMIN / ROOT` | Walk first-parent commit history newest-first |
+| `GET` | `/api/v1/snapshot/versions?uri={uri}` | `USER / ADMIN / ROOT` | List native snapshot history for one file |
+| `GET` | `/api/v1/snapshot/show?target_ref={ref}` | `USER / ADMIN / ROOT` | Inspect commit metadata or download a file snapshot |
+| `GET` | `/api/v1/snapshot/diff?path={uri}&to={new_ref}` | `USER / ADMIN / ROOT` | Unified diff of one UTF-8 file between two snapshots |
+| `GET` | `/api/v1/snapshot/diff-paths?paths={uri}&to={new_ref}` | `USER / ADMIN / ROOT` | Page changed source files under selected directories |
+| `GET` | `/api/v1/snapshot/ignore` | `ADMIN / ROOT` | Read account `.ovgitignore` exclusion rules |
+| `PUT` | `/api/v1/snapshot/ignore` | `ADMIN / ROOT` | Replace account `.ovgitignore` rules |
+| `DELETE` | `/api/v1/snapshot/ignore` | `ADMIN / ROOT` | Delete account `.ovgitignore` rules (idempotent) |
 
-## ACL permissions
+## Snapshots & Restore
 
-Snapshots use the current ACL at operation time. ACLs are not stored in snapshots, read from historical versions, or rolled back. Public resources without ACLs keep their legacy visibility; once ACL is enabled, these permissions apply:
+### Commit Snapshot
 
-| Operation | Required permission |
-|-----------|---------------------|
-| `show(path=...)` / `diff` / `log` | `read` |
-| `diff_paths` | `read` on requested directories and every changed file; any denied descendant rejects the whole query without exposing its URI |
-| `commit` | `read`; directories recursively check every current descendant and fail as a whole if any node is denied |
-| `restore` overwriting a file | `write` on the file |
-| `restore` creating a file | `write` on the parent directory |
-| `restore` deleting a file | `write` on the file |
-| Read/write/delete `.ovgitignore` | ADMIN or ROOT |
+`POST /api/v1/snapshot/commit` · Auth: `USER / ADMIN / ROOT` (`read` on `paths`)
 
-USER and ADMIN callers must provide `paths` for `commit` and `log`, `project_dir` for `restore`, and `path` for `show`; account-wide commit metadata lookup without `path` is reserved for local ROOT mode. A user can operate on accessible shared resources and their own `viking://user/{user_id}/...` space, but not another user's space. Directory operations preflight the complete scope instead of silently skipping denied descendants. `restore` authorizes every planned write and deletion before it mutates the workspace.
-
-Existing nodes keep their current ACL after restore. Newly restored nodes inherit the current parent ACL; the user who runs `restore` is not granted `manage`. The background vector rebuild is system work for an already-authorized operation, so parent ACLs do not block it again.
-
-## Implementation
-
-- HTTP routes: [snapshot.py](https://github.com/volcengine/OpenViking/blob/main/openviking/server/routers/snapshot.py), prefix `/api/v1/snapshot`.
-- SDK namespace: [client.py](https://github.com/volcengine/OpenViking/blob/main/sdk/python/openviking_sdk/client.py), exposed as `client.snapshot.*`.
-- Underlying semantics: `commit` / `restore` / `show` / `log` / `diff` in [_snapshot.py](https://github.com/volcengine/OpenViking/blob/main/openviking/storage/viking_fs/_snapshot.py).
-- CLI: the `SnapshotCmd` in [main.rs](https://github.com/volcengine/OpenViking/blob/main/crates/ov_cli/src/main.rs), subcommands in [snapshot.rs](https://github.com/volcengine/OpenViking/blob/main/crates/ov_cli/src/commands/snapshot.rs).
-
-## API Reference
-
-### commit()
-
-Save the current workspace state as a new snapshot.
-
-Partial commits preserve the previous snapshot outside the requested scope. After deleting a file or directory, include that URI or its parent in `paths` to record the deletion. A trailing `/` does not declare its type. Non-ROOT commits use Exact for existing files and Tree for existing directories; missing targets are unlocked with the filesystem lock provider and use Tree with the cache provider. Concurrent recreation of a missing target is not guaranteed to be fully captured; see [commit scope and concurrency](../guides/15-snapshot.md#commit-scope-and-concurrency).
+Saves the current workspace state as a new snapshot. Partial commits preserve the previous snapshot outside `paths`; include a deleted path or its parent in `paths` to record deletions. Non-`ROOT` commits lock existing files (`Exact`) and directories (`Tree`); see [commit scope and concurrency](../guides/15-snapshot.md#commit-scope-and-concurrency).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| message | str | Yes | - | Commit message |
-| paths | List[str] | No | null | `viking://` URIs to scope the snapshot to; entries may be files or directories. Directories are expanded recursively with the snapshot pruning rules applied. USER/ADMIN callers must provide this field; `null` account-wide snapshots are reserved for local ROOT mode. An empty list `[]` selects no files. A path that exists in neither the VFS nor the previous snapshot logs a warning and is treated as a no-op deletion |
-| branch | str | No | `main` | Branch to advance |
-| author_name | str | No | null | Override the default author name (default `viking-bot`) |
-| author_email | str | No | null | Override the default author email |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `message` | Body | string | Yes | — | Commit message |
+| `paths` | Body | string[] \| null | Conditional | `null` | `viking://` file or directory URIs (directories expand recursively with pruning). Required for `USER`/`ADMIN`; `null` (account-wide) is local `ROOT` only; `[]` selects no files |
+| `branch` | Body | string | No | `"main"` | Branch to advance |
+| `author_name` | Body | string \| null | No | `null` | Override author name (defaults to `viking-bot`) |
+| `author_email` | Body | string \| null | No | `null` | Override author email |
 
-**Python SDK (HTTP)**
-
-```python
-result = client.snapshot.commit(
-    message="v1 initial import",
-    paths=["viking://resources/my_md.md"],
-)
-print(result["commit_oid"])
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.gitCommit({ message: "Update docs", paths: ["resources/docs"] }));
-```
-
-**HTTP API**
-
-```
-POST /api/v1/snapshot/commit
-```
-
+**Request**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/snapshot/commit" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "message": "v1 initial import",
-    "paths": ["viking://resources/my_md.md"]
-  }'
+curl -X POST http://localhost:1933/api/v1/snapshot/commit -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"message": "v1 initial import", "paths": ["viking://resources/my_md.md"]}'
 ```
-
-**CLI**
-
-```bash
-ov snapshot commit -m "v1 initial import" --paths viking://resources/my_md.md -o json
-```
-
 **Response**
-
-When a new snapshot is created:
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "result": "created",
-    "commit_oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
-    "changed": 3,
-    "ignored": 1
-  }
-}
+{"status": "ok", "result": {"result": "created", "commit_oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "changed": 3, "ignored": 1}}
 ```
 
-`changed` is the number of paths added/updated/removed in this commit; `ignored` is the number of candidate paths skipped by the account `.ovgitignore` rules (built-in system pruning is not counted). The first commit on a branch creates a valid snapshot even when no files are selected or all selected files are excluded; it returns `created` with `changed=0`. Empty directories themselves are not recorded. When the workspace is unchanged relative to the last commit, the result is `noop` and `commit_oid` is the current HEAD (`noop` also returns `ignored` but has no `changed`):
+**Response fields**: `"created"` includes `commit_oid`, `changed` path count, and `.ovgitignore`-excluded `ignored` count (built-in pruning excluded; first commit on a branch always returns `"created"` even with `changed: 0`; empty directories are not recorded). Unchanged workspaces return `"noop"` with current HEAD `commit_oid` and `ignored` (omitting `changed`). `GLOBAL` callers receive `{}`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`.
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "result": "noop",
-    "commit_oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
-    "ignored": 0
-  }
-}
-```
+**SDK**: Python `client.snapshot.commit(message=..., paths=..., branch="main", author_name=..., author_email=...)` · TypeScript `client.gitCommit({ message, paths, branch, authorName, authorEmail })` · Go `—`
 
----
+### Restore Snapshot
 
-### log()
+`POST /api/v1/snapshot/restore` · Auth: `USER / ADMIN / ROOT` (`write` on affected files or parent dir)
 
-Starting from a branch's HEAD, walk history along the first parent (`parents[0]`) and return commits newest-first.
+Forward-commit restore in one of two mutually exclusive modes: **directory mode** (`source_commit` + `project_dir`) or **single-file mode** (`path` + `restore_commit_id`). Both modes preserve history by committing on top of pre-restore `HEAD`, require no Compile config, and never write Compile state/run records; files outside the target scope stay untouched.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| branch | str | No | `main` | Branch or commit ID to start from |
-| limit | int | No | 20 | Max commits to return. The HTTP endpoint accepts values from 1 to 500 |
-| offset | int | No | 0 | Number of matching commits to skip; must be a non-negative integer. For pages of 10, use `offset=10` for the second page |
-| paths | List[str] | No | null | Return only commits that changed any specified `viking://` URI; USER/ADMIN callers must provide it, while local ROOT mode may omit it for account-wide history. At most 32 paths are accepted, and each account-relative path may contain at most 64 components. Pass multiple URIs to HTTP as repeated `paths` query parameters |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `source_commit` | Body | string | Conditional | `null` | Directory mode: source commit OID (or prefix), branch, or tag |
+| `project_dir` | Body | string \| null | Conditional | `null` | Directory mode: subtree `viking://` URI; required for `USER`/`ADMIN` (`null` = whole account, local `ROOT` only) |
+| `branch` | Body | string | No | `"main"` | Directory mode: branch to advance |
+| `message` | Body | string \| null | No | `null` | Directory mode: commit message (auto-generated when omitted) |
+| `author_name` | Body | string \| null | No | `null` | Directory mode: override author name |
+| `author_email` | Body | string \| null | No | `null` | Directory mode: override author email |
+| `path` | Body | string | Conditional | `null` | Single-file mode: file `viking://` URI (also historical snapshot path; does not follow renames; cannot combine with `project_dir`/`source_commit`) |
+| `restore_commit_id` | Body | string | Conditional | `null` | Single-file mode: 40-char lowercase hex source commit OID |
+| `current_commit_id` | Body | string \| null | No | `null` | Single-file mode: expected last commit OID on `main` (checked before read and under write lock); mismatch or uncommitted edits return `409 CONFLICT` (`VERSION_CONFLICT`); omit to restore unconditionally |
+| `dry_run` | Body | bool | No | `false` | Both modes: validate and return planned diff without modifying content or committing |
 
-For each supplied `paths` URI, the server compares the tree entry at that exact path with the entry at the same path in `parents[0]`. Merge commits use only the first parent. A commit without parents is compared with an empty tree.
-
-Path filtering and commit de-duplication happen before `offset` and `limit` are applied. With `paths=[X]`, `offset=10`, and `limit=10`, the result contains matches 11–20 for X. Unrelated commits do not advance the offset; a commit touching multiple requested paths counts once. Once traversal reaches the end of history, an offset beyond the matching commits returns an empty list.
-
-When `paths` is provided, the server can use the optional path history index
-configured by `git.snapshot.log` in `ov.conf`. The index is derived from
-snapshot commits and does not change the response format:
-
-- With a current index, the server queries matching commits directly.
-- With an index behind HEAD, the server scans the newer commits and combines their matches with indexed history. This tail scan has no 1,000-commit cap.
-- When no usable index is available, the legacy filtered scan still inspects at most 1,000 candidate commits, including unrelated commits and matches skipped by `offset`. If the requested page is incomplete and older uninspected history remains, it returns `INVALID_ARGUMENT` without partial results.
-
-Without `paths`, queries are not subject to the 1,000-commit scan limit above.
-
-For pages of 10, omit `offset` for the first page and use `offset=10` for the next page, as shown below. Each request starts from the current branch HEAD; new commits between requests can shift page boundaries.
-
-**Python SDK (HTTP)**
-
-```python
-history = client.snapshot.log(
-    limit=10,
-    offset=10,
-    paths=["viking://resources/a.md", "viking://resources/docs"],
-)
-for commit in history:
-    print(commit["oid"], commit["message"])
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(
-  await client.gitLog("main", 10, [
-    "viking://resources/a.md",
-    "viking://resources/docs",
-  ], 10),
-);
-```
-
-**HTTP API**
-
-```
-GET /api/v1/snapshot/log?branch={branch}&limit={limit}&offset={offset}&paths={uri1}&paths={uri2}
-```
-
+**Request**
 ```bash
-curl --get "http://localhost:1933/api/v1/snapshot/log" \
-  --data-urlencode "branch=main" \
-  --data-urlencode "limit=10" \
-  --data-urlencode "offset=10" \
-  --data-urlencode "paths=viking://resources/a.md" \
-  --data-urlencode "paths=viking://resources/docs" \
-  -H "X-API-Key: your-key"
+curl -X POST http://localhost:1933/api/v1/snapshot/restore -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"project_dir": "viking://resources/my_project", "source_commit": "3f2a1b9c", "message": "restore to v1"}'
 ```
-
-**CLI**
-
-```bash
-ov snapshot log --limit 10 --offset 10 \
-  --paths viking://resources/a.md,viking://resources/docs \
-  -o json
-```
-
 **Response**
-
-`result` is a list of commit metadata, each element having the same shape as the metadata returned by [show()](#show):
-
 ```json
 {
   "status": "ok",
-  "result": [
-    {
-      "oid": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
-      "tree": "11223344556677889900aabbccddeeff00112233",
-      "parents": ["3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"],
-      "author": {
-        "name": "viking-bot",
-        "email": "bot@openviking.local",
-        "time_seconds": 1750300000,
-        "tz_offset_seconds": 28800
-      },
-      "committer": {
-        "name": "viking-bot",
-        "email": "bot@openviking.local",
-        "time_seconds": 1750300000,
-        "tz_offset_seconds": 28800
-      },
-      "message": "v2 modify delete add"
-    }
-  ]
+  "result": {
+    "result": "applied", "new_commit_oid": "c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50",
+    "source_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "parent_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
+    "written": 1, "deleted": 1, "unchanged": 1,
+    "written_paths": ["resources/my_project/guide.md"], "deleted_paths": ["resources/my_project/changelog.md"],
+    "task_id": "snapshot_restore_reindex-001"
+  }
 }
 ```
 
-> When the branch has no commits yet, the HTTP endpoint returns `404 NOT_FOUND`.
+**Response fields**: Directory mode returns `"applied"` (poll `task_id` via `GET /api/v1/tasks/{task_id}` for background vector rebuild), `"noop"` (`head`, `source` when source matches HEAD without inspecting uncommitted edits), or `"dry_run"` (`head`, `source`, `diff.{to_write,to_delete,unchanged}` relative to `project_dir`). Single-file mode returns `{"uri", "snapshot_id", "result"}` (`"created"`, `"noop"`, or `"dry_run"`; `snapshot_id` is `null` on dry-run without `current_commit_id`). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`, `RESTORE_WRITEBACK_PARTIAL`.
 
----
+**SDK**: Python `client.snapshot.restore(source_commit=..., project_dir=..., branch="main", dry_run=False, message=..., author_name=..., author_email=...)` (directory mode) · TypeScript `client.gitRestore({ sourceCommit, projectDir, branch, dryRun, message, authorName, authorEmail })` (directory mode) · Go `—`
 
-### show()
+## History & Inspection
 
-View a commit's metadata; if `path` is given, return that file's content from the commit instead.
+### List Commit Log
+
+`GET /api/v1/snapshot/log` · Auth: `USER / ADMIN / ROOT` (`read` on `paths`)
+
+Walks first-parent (`parents[0]`) history newest-first without re-sorting by timestamp. Path filtering (comparing each URI against `parents[0]`, or an empty tree for root commits) and deduplication run before `offset`/`limit`. Uses the optional `git.snapshot.log` path history index in `ov.conf` when available (tail scans ahead of the index have no 1,000-commit cap); otherwise legacy filtered scans inspect at most 1,000 candidate commits and return `400 INVALID_ARGUMENT` without partial results if older uninspected history remains.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| target_ref | str | Yes | - | Commit OID (abbreviated prefix allowed), branch name, or tag |
-| path | str | No | null | `viking://` URI of a single file; omitting it returns commit metadata only in local ROOT mode |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `branch` | Query | string | No | `"main"` | Starting branch or commit ID |
+| `limit` | Query | int | No | `20` | Max commits returned (`1`–`500`) |
+| `offset` | Query | int | No | `0` | Matching commits to skip (`>= 0`) |
+| `paths` | Query | string[] | Conditional | `null` | Repeat `paths` query param (max `32` URIs, max `64` components each); required for `USER`/`ADMIN`, omit for account-wide history in local `ROOT` mode |
 
-**Python SDK (HTTP)**
-
-```python
-# View commit metadata (local ROOT mode only)
-meta = client.snapshot.show("3f2a1b9c")
-print(meta["message"], meta["parents"])
-
-# Read a file's content from the commit
-blob = client.snapshot.show("3f2a1b9c", path="viking://resources/my_project/guide.md")
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.gitShow("main", "viking://resources/docs/api.md"));
-```
-
-> Note: when reading a file (`path` given), the Python client returns a `{"oid": str, "size": int, "bytes": bytes}` dict.
-
-**HTTP API**
-
-```
-GET /api/v1/snapshot/show?target_ref={ref}[&path={uri}]
-```
-
+**Request**
 ```bash
-# Commit metadata (returns JSON; local ROOT mode only)
-curl -X GET "http://localhost:1933/api/v1/snapshot/show?target_ref=3f2a1b9c" \
-  -H "X-API-Key: your-key"
-
-# File content (returns a binary stream)
-curl -X GET "http://localhost:1933/api/v1/snapshot/show?target_ref=3f2a1b9c&path=viking://resources/my_project/guide.md" \
-  -H "X-API-Key: your-key"
+curl --get http://localhost:1933/api/v1/snapshot/log -H "X-API-Key: your-key" \
+  --data-urlencode "branch=main" --data-urlencode "limit=10" --data-urlencode "offset=10" --data-urlencode "paths=viking://resources/a.md"
 ```
-
-Without `path`, the response is commit metadata JSON. With `path`, the response is a raw byte stream (`Content-Type: application/octet-stream`) with these headers:
-
-- `X-Snapshot-Oid`: the blob object's OID
-- `X-Snapshot-Size`: the returned body size in bytes
-- `X-Snapshot-Commit-Oid`: the full commit OID resolved from `target_ref`, distinct from the blob OID
-- `X-Snapshot-Time-Seconds`: the resolved commit's `committer.time_seconds`, an integer Unix timestamp in seconds
-
-The timestamp describes the requested snapshot, not the file's last modification or the run's completion time. Branches and tags are resolved once so the body and commit headers refer to the same snapshot. The commit headers also apply to `raw=false`; stripping memory fields only changes the body and its size.
-
-When the commit tree has no entry for the requested file path, the server returns HTTP 404 with `error.code: "NOT_FOUND"`, `error.details.type: "git_blob"`, and `error.details.reason: "path_not_found"`. The boolean `error.details.deleted_file` is `true` when the first parent (`parents[0]`) has a file at that exact path. It is `false` if the first parent has a directory or no entry there, or the commit has no parent. A missing backing object for the requested file has no `path_not_found` reason. Gateways can preserve these distinctions by forwarding the error details.
-
-**CLI**
-
-```bash
-# Commit metadata (local ROOT mode only)
-ov snapshot show 3f2a1b9c -o json
-
-# Read file content (defaults to stdout; use --out-file to write to a local file)
-ov snapshot show 3f2a1b9c --path viking://resources/my_project/guide.md --out-file ./guide.md
-```
-
-**Response (commit metadata)**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
-    "tree": "00112233445566778899aabbccddeeff00112233",
-    "parents": [],
-    "author": {
-      "name": "viking-bot",
-      "email": "bot@openviking.local",
-      "time_seconds": 1750299000,
-      "tz_offset_seconds": 28800
-    },
-    "committer": {
-      "name": "viking-bot",
-      "email": "bot@openviking.local",
-      "time_seconds": 1750299000,
-      "tz_offset_seconds": 28800
-    },
-    "message": "v1 initial import"
-  }
-}
-```
-
----
-
-### diff()
-
-Compare one UTF-8 file between two snapshot refs and return a unified diff. `to_ref` is required. When `from_ref` is omitted, the older side is treated as an empty file, which is useful for displaying the initial version.
-
-**Python SDK (HTTP)**
-
-```python
-result = client.snapshot.diff(
-    "viking://resources/my_project/guide.md",
-    from_ref="3f2a1b9c",
-    to_ref="9a0b1c2d",
-)
-print(result["diff_text"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const result = await client.gitDiff(
-  "viking://resources/my_project/guide.md",
-  "9a0b1c2d",
-  "3f2a1b9c",
-);
-console.log(result.diff_text);
-```
-
-**HTTP API**
-
-```
-GET /api/v1/snapshot/diff?path={uri}&from={old_ref}&to={new_ref}
-```
-
-```bash
-curl --get "http://localhost:1933/api/v1/snapshot/diff" \
-  --data-urlencode "path=viking://resources/my_project/guide.md" \
-  --data-urlencode "from=3f2a1b9c" \
-  --data-urlencode "to=9a0b1c2d" \
-  -H "X-API-Key: your-key"
-```
-
-**CLI**
-
-```bash
-ov snapshot diff viking://resources/my_project/guide.md \
-  --from 3f2a1b9c \
-  --to 9a0b1c2d
-```
-
 **Response**
-
 ```json
 {
   "status": "ok",
-  "result": {
-    "path": "viking://resources/my_project/guide.md",
-    "from_commit": "3f2a1b9c...",
-    "to_commit": "9a0b1c2d...",
-    "change_type": "modified",
-    "diff_text": "--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old line\n+new line\n"
-  }
+  "result": [{"oid": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3", "tree": "11223344556677889900aabbccddeeff00112233", "parents": ["3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"], "author": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750300000, "tz_offset_seconds": 28800}, "committer": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750300000, "tz_offset_seconds": 28800}, "message": "v2 modify delete add"}]
 }
 ```
 
-`change_type` is `added`, `deleted`, `modified`, or `unchanged`. Each side is limited to 10 MiB and 100,000 lines, and the generated diff is limited to 20 MiB; larger requests return `RESOURCE_EXHAUSTED` rather than a truncated diff.
+**Response fields**: Array of commit metadata objects. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND` (branch has no commits).
 
----
+**SDK**: Python `client.snapshot.log(branch="main", limit=20, offset=0, paths=...)` · TypeScript `client.gitLog(branch, limit, paths, offset)` · Go `—`
 
-### diff_paths()
+### List File Versions
 
-List source files added, modified, or deleted under one or more directories between snapshots. Derived summaries (`.abstract.md`, `.overview.md`, `.relations.json`) are excluded. Overlapping directory scopes produce one entry per file, ordered by URI.
+`GET /api/v1/snapshot/versions?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
-| HTTP parameter | Required | Default | Description |
-|----------------|----------|---------|-------------|
-| `paths` | Yes | - | Directory URIs; repeat the query parameter for each directory |
-| `from` | No | null | Base snapshot ref; omit it (SDK `from_ref=None`) to compare against an empty tree and list target files as `added` |
-| `to` | Yes | - | Valid target snapshot ref; cannot be empty or null |
-| `offset` | No | 0 | Non-negative starting position |
-| `limit` | No | 100 | Page size, from 1 to 1000 |
-
-**HTTP API**
-
-```http
-GET /api/v1/snapshot/diff-paths?paths={uri1}&paths={uri2}&from={base}&to={head}&offset=0&limit=100
-```
-
-**CLI**
-
-```bash
-ov snapshot diff-paths \
-  --paths viking://resources/research,viking://resources/notes \
-  --from 3f2a1b9c --to 9a0b1c2d --offset 0 --limit 100 -o json
-```
-
-**Python SDK (HTTP)**
-
-```python
-page = client.snapshot.diff_paths(
-    ["viking://resources/research", "viking://resources/notes"],
-    from_ref="3f2a1b9c", to_ref="9a0b1c2d", offset=0, limit=100,
-)
-```
-
-**Response**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "changes": [{"uri": "viking://resources/research/guide.md", "change_type": "modified"}],
-    "offset": 0,
-    "limit": 100,
-    "total": 1,
-    "has_more": false,
-    "next_offset": null
-  }
-}
-```
-
-`change_type` is `added`, `modified`, or `deleted`. While `has_more` is true, query `next_offset` with the same paths and snapshot IDs; only the final page has `next_offset=null`. Pagination limits the response size; the underlying comparison still computes the complete change list. Use [diff()](#diff) or [show()](#show) to read file contents.
-
----
-
-### restore()
-
-Restore a directory (or the whole account tree) to its state at `source_commit`.
-
-This is a **forward-commit restore**: it computes the diff between `source_commit` and the current HEAD, writes it back into the workspace, and creates a **new commit on top of the current HEAD**. The new commit's parent is the pre-restore HEAD (not `source_commit`), so history is never rewritten. Files outside `project_dir` are left untouched.
+Lists native Git commits touching one file, newest-first, without requiring Compile configuration or maintaining separate version IDs.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| source_commit | str | Yes | - | What to restore from: commit OID (abbreviated prefix allowed), branch name, or tag |
-| project_dir | str | No | null | `viking://` URI of the subtree to restore. USER/ADMIN callers must provide it; omitting it for a whole-account restore is reserved for local ROOT mode |
-| branch | str | No | `main` | Branch to advance |
-| dry_run | bool | No | false | Compute and return the diff only; write nothing |
-| message | str | No | null | Message for the new commit; auto-generated when omitted |
-| author_name | str | No | null | Override the default author name |
-| author_email | str | No | null | Override the default author email |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | string | Yes | — | File `viking://` URI |
+| `limit` | Query | int | No | `20` | Max versions per page (`1`–`100`) |
+| `before_snapshot` | Query | string \| null | No | `null` | 40-char lowercase hex commit OID from previous `next_before_snapshot` |
 
-**Python SDK (HTTP)**
-
-```python
-# Preview which files would change first
-plan = client.snapshot.restore(
-    project_dir="viking://resources/my_project",
-    source_commit="3f2a1b9c",
-    dry_run=True,
-)
-print(plan["diff"])
-```
-
-```python
-# Apply after reviewing the plan
-result = client.snapshot.restore(
-    project_dir="viking://resources/my_project",
-    source_commit="3f2a1b9c",
-    message="restore to v1",
-)
-print(result["result"])
-if result["result"] == "applied":
-    print(result["new_commit_oid"])
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.gitRestore({
-  projectDir: "viking://resources/docs",
-  sourceCommit: "3f2a1b9c",
-}));
-```
-
-**HTTP API**
-
-```
-POST /api/v1/snapshot/restore
-```
-
+**Request**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/snapshot/restore" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "project_dir": "viking://resources/my_project",
-    "source_commit": "3f2a1b9c",
-    "message": "restore to v1"
-  }'
+curl --get http://localhost:1933/api/v1/snapshot/versions -H "X-API-Key: your-key" --data-urlencode "uri=viking://resources/wiki/entity/project.md" --data-urlencode "limit=20"
 ```
-
-**CLI**
-
-```bash
-# Positional args are <source_commit> then <project_dir>
-# Preview first
-ov snapshot restore 3f2a1b9c viking://resources/my_project --dry-run -o json
-
-# Apply after reviewing the plan
-ov snapshot restore 3f2a1b9c viking://resources/my_project -m "restore to v1" -o json
-```
-
-**Response (applied)**
-
-On a successful write that produces a new commit, `result` is `applied`. Note `parent_commit` equals the old (pre-restore) HEAD, confirming the forward-commit semantics:
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "result": "applied",
-    "new_commit_oid": "c3d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f50",
-    "source_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
-    "parent_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
-    "written": 1,
-    "deleted": 1,
-    "unchanged": 1,
-    "written_paths": ["resources/my_project/guide.md"],
-    "deleted_paths": ["resources/my_project/changelog.md"],
-    "task_id": "snapshot_restore_reindex-..."
-  }
-}
-```
-
-When the restore has vector side effects (files written/deleted), the response carries a `task_id` you can poll via `GET /api/v1/tasks/{task_id}` to track the background vector rebuild.
-
-**Response (noop)**
-
-When the source is byte-identical to the current state, the result is `noop` and no new commit is created:
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "result": "noop",
-    "head": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
-    "source": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2"
-  }
-}
-```
-
-**Response (dry_run)**
-
-With `dry_run=true`, only the planned diff is returned and nothing is written. Diff paths are relative to `project_dir`:
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "result": "dry_run",
-    "head": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3",
-    "source": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2",
-    "diff": {
-      "to_write": [{"path": "guide.md", "oid": "..."}],
-      "to_delete": ["changelog.md"],
-      "unchanged": ["notes/todo.md"]
-    }
-  }
-}
-```
-
----
-
-### Single-file version restore
-
-`POST /api/v1/snapshot/restore` restores historical content at any permitted file path. No Compile configuration or output ownership is required. This mode accepts the following fields and cannot be combined with `project_dir` or `source_commit`:
-
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| path | str | File URI, also used as the historical snapshot path |
-| restore_commit_id | str | Source commit ID, 40 lowercase hexadecimal characters |
-| current_commit_id | str | Optional. Omit to restore unconditionally, or pass the last commit observed for this file on `main`. A mismatch returns `409 CONFLICT` with resource `VERSION_CONFLICT` |
-| dry_run | bool | Optional; checks the request without changing content or creating a snapshot |
-
-```bash
-ov snapshot restore <restore_commit_id> --file viking://resources/wiki/entity/project.md
-ov snapshot restore <restore_commit_id> --file viking://resources/wiki/entity/project.md --current-commit-id <current_commit_id>
-```
-
-`GET /api/v1/snapshot/versions?uri=<file URI>&limit=20` returns native Git history, newest first:
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/wiki/entity/project.md",
-    "versions": [{"oid": "54c71fb7bf134b71a9b7ed604c21f5b412345678", "message": "content write"}],
-    "next_before_snapshot": null
-  }
-}
-```
-
-Each history entry is native commit metadata, including its `oid`; no separate version index, UUID or version number is maintained. `limit` is 1–100, default 20. Pass `next_before_snapshot` as `before_snapshot` to continue after that commit; null marks the end. History does not depend on a Compile run or configuration.
-
-```bash
-curl -X POST "http://localhost:1933/api/v1/snapshot/restore" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "path": "viking://resources/wiki/entity/project.md",
-    "restore_commit_id": "0334d9abe4ac4f25a3e59d0b401bb01c12345678",
-    "current_commit_id": "54c71fb7bf134b71a9b7ed604c21f5b412345678"
-  }'
-```
-
-The response contains `uri`, `snapshot_id`, and `result` (`created`, `noop`, or `dry_run`). Changed content produces a forward snapshot and normal index maintenance. Identical content may return the existing snapshot as `noop`. Dry runs do not write content or create a snapshot. The dry-run `snapshot_id` is null when `current_commit_id` is omitted.
-
-When `current_commit_id` is supplied, the last file commit is checked before reading historical content and again under the content write lock. Uncommitted edits also return `409`; omit `current_commit_id` to restore unconditionally. Stale requests return `409`; missing history or paths return `404`. ACL checks and index maintenance still apply. Restore uses the same path and does not follow renames. Neither file nor directory restore writes Compile state or run history; directory restore already produces its own forward commit.
-
----
-
-## Ignore management
-
-The `.ovgitignore` file at the account root is an account-level exclusion file. At `commit` time, files matching the rules are excluded from the snapshot; the rules file itself is never ignored by `.ovgitignore` rules (a rule matching `.ovgitignore` does not exclude it) and never enters vector indexing. Rules affect only `commit`, not `restore`/`show`/`log`.
-
-The syntax is a common glob subset: blank lines are ignored, `#`-prefixed lines are comments, leading/trailing whitespace is trimmed; `!` negation and backslash escaping are **unsupported**; the file is capped at 64 KiB (validated on write). Matching uses account-relative Git tree paths (`/`-separated).
-
-Three methods are provided: `get_gitignore` (read, empty string when absent), `set_gitignore` (write), and `delete_gitignore` (delete, missing is success and idempotent). All three require ADMIN or ROOT permission, use the account from the request context, and take no path argument.
-
-### get_gitignore()
-
-Reads the account `.ovgitignore` content; returns an empty string when the file is absent.
-
-**Python SDK (HTTP)**
-
-```python
-content = client.snapshot.get_gitignore()
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.gitGetIgnore());
-```
-
-**HTTP API**
-
-```
-GET /api/v1/snapshot/ignore
-```
-
-```bash
-curl -X GET "http://localhost:1933/api/v1/snapshot/ignore" \
-  -H "X-API-Key: your-key"
-```
-
-**CLI**
-
-```bash
-ov snapshot ignore-get -o json
-```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": "*.log\n"
-}
+{"status": "ok", "result": {"uri": "viking://resources/wiki/entity/project.md", "versions": [{"oid": "54c71fb7bf134b71a9b7ed604c21f5b412345678", "message": "content write"}], "next_before_snapshot": null}}
 ```
 
-> Without `-o json`, the CLI prints the raw content to stdout (so it can be redirected to a file).
+**Response fields**: `uri`, native commit entries in `versions[]`, and cursor `next_before_snapshot` (`null` at end). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-### set_gitignore()
+**SDK**: HTTP only (no Python, TypeScript, or Go wrapper)
 
-Writes the account `.ovgitignore` content (overwrites). The size limit (64 KiB) is validated up front; syntax (negation, escaping) is validated at `commit` time by the Rust layer.
+### Show Commit or File
+
+`GET /api/v1/snapshot/show?target_ref={ref}` · Auth: `USER / ADMIN / ROOT` (`read` on `path`)
+
+Without `path` (local `ROOT` mode only), returns commit metadata JSON; with `path`, returns the raw file byte stream (`application/octet-stream`) plus response headers `X-Snapshot-Oid` (blob OID), `X-Snapshot-Size` (body bytes), `X-Snapshot-Commit-Oid` (resolved commit OID), and `X-Snapshot-Time-Seconds` (commit's `committer.time_seconds`, preserved even when `raw=false`).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| content | str | Yes | - | The `.ovgitignore` content (UTF-8) |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `target_ref` | Query | string | Yes | — | Commit OID (prefix allowed), branch name, or tag |
+| `path` | Query | string \| null | Conditional | `null` | Single-file `viking://` URI; required for `USER`/`ADMIN` |
+| `raw` | Query | bool | No | `true` | `true` returns stored bytes; `false` strips memory fields from UTF-8 content |
 
-**Python SDK (HTTP)**
-
-```python
-client.snapshot.set_gitignore(content="*.log\n")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.gitSetIgnore("*.tmp\n.cache/\n");
-```
-
-**HTTP API**
-
-```
-PUT /api/v1/snapshot/ignore
-```
-
+**Request**
 ```bash
-curl -X PUT "http://localhost:1933/api/v1/snapshot/ignore" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"content": "*.log\n"}'
+curl --get http://localhost:1933/api/v1/snapshot/show -H "X-API-Key: your-key" --data-urlencode "target_ref=3f2a1b9c" --data-urlencode "path=viking://resources/my_project/guide.md"
 ```
-
-**CLI**
-
-```bash
-# Pass content inline with --content, or read from a file with --file
-ov snapshot ignore-set --content "*.log" -o json
-ov snapshot ignore-set --file ./my-rules -o json
-```
-
 **Response**
-
 ```json
 {
   "status": "ok",
-  "result": null
+  "result": {"oid": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "tree": "00112233445566778899aabbccddeeff00112233", "parents": [], "author": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750299000, "tz_offset_seconds": 28800}, "committer": {"name": "viking-bot", "email": "bot@openviking.local", "time_seconds": 1750299000, "tz_offset_seconds": 28800}, "message": "v1 initial import"}
 }
 ```
 
-### delete_gitignore()
+**Response fields**: Commit JSON without `path`; binary body with `X-Snapshot-*` headers with `path` (Python SDK returns `{"oid", "size", "bytes"}`). Missing file path in the commit tree returns `404 NOT_FOUND` with `error.details`: `type: "git_blob"`, `reason: "path_not_found"`, and `deleted_file` (`true` iff `parents[0]` had a file at that exact path; missing backing object omits `path_not_found`). Errors: `400 INVALID_ARGUMENT` (`raw=false` on non-UTF-8), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-Deletes the account `.ovgitignore`. Missing is success (idempotent).
+**SDK**: Python `client.snapshot.show(target_ref, path=...)` · TypeScript `client.gitShow(targetRef, path)` · Go `—`
 
-**Python SDK (HTTP)**
+### Diff File
 
-```python
-client.snapshot.delete_gitignore()
-```
+`GET /api/v1/snapshot/diff?path={uri}&to={new_ref}` · Auth: `USER / ADMIN / ROOT` (`read` on `path`)
 
-**TypeScript SDK**
+Compares one UTF-8 file between two snapshot refs and returns a unified diff (omitting `from` diffs against an empty file). Enforces 10 MiB and 100,000 lines per side and 20 MiB max diff output, returning `RESOURCE_EXHAUSTED` rather than truncating.
 
-```typescript
-await client.gitDeleteIgnore();
-```
+**Parameters**
 
-**HTTP API**
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `path` | Query | string | Yes | — | File `viking://` URI |
+| `to` | Query | string | Yes | — | Target commit OID, branch, or tag |
+| `from` | Query | string \| null | No | `null` | Base commit OID, branch, or tag (omitted = empty file) |
+| `raw` | Query | bool | No | `true` | Compare raw stored content including memory fields |
 
-```
-DELETE /api/v1/snapshot/ignore
-```
-
+**Request**
 ```bash
-curl -X DELETE "http://localhost:1933/api/v1/snapshot/ignore" \
-  -H "X-API-Key: your-key"
+curl --get http://localhost:1933/api/v1/snapshot/diff -H "X-API-Key: your-key" \
+  --data-urlencode "path=viking://resources/my_project/guide.md" --data-urlencode "from=3f2a1b9c" --data-urlencode "to=9a0b1c2d"
 ```
-
-**CLI**
-
-```bash
-ov snapshot ignore-delete -o json
-```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": null
-}
+{"status": "ok", "result": {"path": "viking://resources/my_project/guide.md", "from_commit": "3f2a1b9c4d5e6f70819293a4b5c6d7e8f9a0b1c2", "to_commit": "9a0b1c2d3e4f5061728394a5b6c7d8e9f0a1b2c3", "change_type": "modified", "diff_text": "--- a/guide.md\n+++ b/guide.md\n@@ -1 +1 @@\n-old line\n+new line\n"}}
 ```
 
-## A Typical Flow
+**Response fields**: `path`, `from_commit`, `to_commit`, `change_type` (`"added"`, `"deleted"`, `"modified"`, or `"unchanged"`), and `diff_text`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `429 RESOURCE_EXHAUSTED`.
 
-A complete "commit → modify → restore" flow (Python SDK):
+**SDK**: Python `client.snapshot.diff(path, to_ref=..., from_ref=...)` · TypeScript `client.gitDiff(path, toRef, fromRef)` · Go `—`
 
-```python
-from openviking_sdk import SyncHTTPClient
+### Diff Changed Paths
 
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
+`GET /api/v1/snapshot/diff-paths?paths={uri}&to={new_ref}` · Auth: `USER / ADMIN / ROOT` (`read` on directories and all changed files)
 
-root = "viking://resources/my_project"
+Pages added, modified, or deleted source files under one or more directories (excluding `.abstract.md`, `.overview.md`, and `.relations.json`). Overlapping scopes are deduplicated and sorted by URI; pagination limits response size while computing the full change set.
 
-# 1. Write initial content and commit v1
-client.write(
-    uri=f"{root}/guide.md",
-    content="# Guide\n\nv1 content\n",
-    mode="create",
-)
-v1 = client.snapshot.commit(message="v1 initial import", paths=[root])
+**Parameters**
 
-# 2. Modify and commit v2
-client.write(
-    uri=f"{root}/guide.md",
-    content="# Guide\n\nv2 content\n",
-    mode="replace",
-)
-v2 = client.snapshot.commit(message="v2 update", paths=[root])
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `paths` | Query | string[] | Yes | — | Directory `viking://` URIs (repeat query param for multiple) |
+| `to` | Query | string | Yes | — | Target snapshot ref (non-empty) |
+| `from` | Query | string \| null | No | `null` | Base snapshot ref (omitted = empty tree, all target files `added`) |
+| `offset` | Query | int | No | `0` | Starting index (`>= 0`) |
+| `limit` | Query | int | No | `100` | Page size (`1`–`1000`) |
 
-# 3. Walk history
-for c in client.snapshot.log(limit=10, paths=[root]):
-    print(c["oid"][:8], c["message"])
-
-# 4. Restore the workspace to v1 (creates a new commit on top of v2)
-client.snapshot.restore(project_dir=root, source_commit=v1["commit_oid"], message="restore to v1")
-
-client.close()
+**Request**
+```bash
+curl --get http://localhost:1933/api/v1/snapshot/diff-paths -H "X-API-Key: your-key" \
+  --data-urlencode "paths=viking://resources/research" --data-urlencode "from=3f2a1b9c" --data-urlencode "to=9a0b1c2d" --data-urlencode "offset=0" --data-urlencode "limit=100"
+```
+**Response**
+```json
+{"status": "ok", "result": {"changes": [{"uri": "viking://resources/research/guide.md", "change_type": "modified"}], "offset": 0, "limit": 100, "total": 1, "has_more": false, "next_offset": null}}
 ```
 
-For more end-to-end examples, see the [examples/snapshot/](https://github.com/volcengine/OpenViking/tree/main/examples/snapshot) directory in the repository, covering the SDK, HTTP, and CLI surfaces.
+**Response fields**: `changes[]` (`uri`, `change_type`: `"added"` | `"modified"` | `"deleted"`), `offset`, `limit`, `total`, `has_more`, `next_offset` (`null` on last page). Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
+
+**SDK**: Python `client.snapshot.diff_paths(paths, to_ref=..., from_ref=..., offset=0, limit=100)` · TypeScript `—` · Go `—`
+
+## Ignore Management
+
+Account-level `.ovgitignore` rules exclude matching account-relative paths from `commit` only (never affecting `restore`/`show`/`log`, never ignoring `.ovgitignore` itself or entering vector indexes). Supports a common glob subset (blank lines and `#` comments ignored, whitespace trimmed; `!` negation and `\` escaping are unsupported and rejected at `commit` time; max `64 KiB` UTF-8 validated on write).
+
+### Get Ignore Rules
+
+`GET /api/v1/snapshot/ignore` · Auth: `ADMIN / ROOT`
+
+Reads the account's `.ovgitignore` file (returns `""` when absent).
+
+**Request**
+```bash
+curl -X GET http://localhost:1933/api/v1/snapshot/ignore -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": "*.log\n"}
+```
+**Response fields**: Raw UTF-8 rules string (`""` if absent). Errors: `403 PERMISSION_DENIED`. **SDK**: Python `client.snapshot.get_gitignore()` · TypeScript `client.gitGetIgnore()` · Go `—`
+
+### Set Ignore Rules
+
+`PUT /api/v1/snapshot/ignore` · Auth: `ADMIN / ROOT`
+
+Overwrites the account's `.ovgitignore` file (validates UTF-8 and 64 KiB cap up front; glob syntax validated at `commit` time).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `content` | Body | string | Yes | — | UTF-8 `.ovgitignore` content (max `64 KiB`) |
+
+**Request**
+```bash
+curl -X PUT http://localhost:1933/api/v1/snapshot/ignore -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"content": "*.log\n"}'
+```
+**Response**
+```json
+{"status": "ok", "result": null}
+```
+**Response fields**: `result: null`. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`. **SDK**: Python `client.snapshot.set_gitignore(content=...)` · TypeScript `client.gitSetIgnore(content)` · Go `—`
+
+### Delete Ignore Rules
+
+`DELETE /api/v1/snapshot/ignore` · Auth: `ADMIN / ROOT`
+
+Deletes the account's `.ovgitignore` file (idempotent when absent).
+
+**Request**
+```bash
+curl -X DELETE http://localhost:1933/api/v1/snapshot/ignore -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": null}
+```
+**Response fields**: `result: null`. Errors: `403 PERMISSION_DENIED`. **SDK**: Python `client.snapshot.delete_gitignore()` · TypeScript `client.gitDeleteIgnore()` · Go `—`
 
 ## Error Handling
 
-| Scenario | HTTP Status | Error Code |
-|----------|-------------|------------|
-| Branch/commit not found, or `show`'s `path` does not exist in that commit | 404 | `NOT_FOUND` |
-| A required operation scope is omitted, or the caller lacks the corresponding ACL permission | 403 | `PERMISSION_DENIED` |
-| Branch concurrently advanced during restore (CAS conflict) | 409 | `CONFLICT` |
-| `.ovgitignore` too large, non-UTF-8, or containing unsupported `!` negation/backslash escaping (validated at `commit` time) | 400 | `INVALID_ARGUMENT` |
-| Request body contains an unknown field (request model is `extra="forbid"`) | 400 | `INVALID_ARGUMENT` |
+| Scenario | HTTP | Error Code |
+|----------|------|------------|
+| Unknown request field (`extra="forbid"`), or oversized/non-UTF-8/unsupported-syntax `.ovgitignore` | 400 | `INVALID_ARGUMENT` |
+| Required scope omitted (`paths`/`project_dir`/`path`) or insufficient ACL / role | 403 | `PERMISSION_DENIED` |
+| Branch, commit, or `show` `path` not found | 404 | `NOT_FOUND` |
+| Concurrent branch advance (CAS) or single-file `current_commit_id` / uncommitted edit mismatch | 409 | `CONFLICT` |
+| Diff file exceeds 10 MiB / 100,000 lines or output exceeds 20 MiB | 429 | `RESOURCE_EXHAUSTED` |
+| Restore advanced HEAD but some workspace writes/deletes failed (inspect `error.details`) | 500 | `RESTORE_WRITEBACK_PARTIAL` |
 
 ## Related Documentation
 
-- [File System](03-filesystem.md): snapshots build on filesystem resources
-- [Background Tasks](17-tasks.md): track the background vector rebuild triggered by restore via `GET /api/v1/tasks/{task_id}`
-- [API Overview](01-overview.md): full endpoint reference
+- [Snapshots Guide](../guides/15-snapshot.md) · [File System](03-filesystem.md) · [Background Tasks](17-tasks.md) · [API Overview](01-overview.md)

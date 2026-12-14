@@ -119,4 +119,4 @@ Skill 提供操作与行为要求；Agent 仍需具备可调用的接口。当�
 - [规则（Beta）](../concepts/17-rule-scenarios.md)
 - [规则 API（Beta）](../api/26-rules.md)
 - [后台任务](../api/17-tasks.md)
-- [应用开发路径](./01-overview.md)
+- [应用开发路径](../guides/23-data-organize.md)

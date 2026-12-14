@@ -56,7 +56,7 @@ client = SyncHTTPClient(url="http://localhost:1933")
 client.initialize()
 ```
 
-See the dedicated [Server Mode Quick Start](../../docs/en/getting-started/03-quickstart-server.md) for the recommended shared-service setup.
+See the dedicated [Server Mode Quick Start](../../docs/en/getting-started/02-quickstart.md) for the recommended shared-service setup.
 
 ### 2. What the Script Demonstrates
 
@@ -95,7 +95,7 @@ client = SyncHTTPClient(
 
 `root_key` is for administrative access. It does not directly work with tenant-scoped APIs such as
 `add_resource`, `find`, or `ls` unless you also pass `account` and `user`.
-See [Authentication](../../docs/en/guides/04-authentication.md) and [Server Mode Quick Start](../../docs/en/getting-started/03-quickstart-server.md).
+See [Authentication](../../docs/en/guides/04-authentication.md) and [Server Mode Quick Start](../../docs/en/getting-started/02-quickstart.md).
 
 ### Resource Ingestion
 
@@ -230,12 +230,12 @@ Create `~/.openviking/ov.conf` with storage, embedding, and VLM settings. A mini
 }
 ```
 
-You can also use Volcengine or Azure OpenAI. For current provider-specific examples, check the main [README](../../README.md) and the [Configuration Guide](../../docs/en/guides/01-configuration.md).
+You can also use Volcengine or Azure OpenAI. For current provider-specific examples, check the main [README](../../README.md) and the [Configuration Guide](../../docs/en/configuration/01-server.md).
 
 ## Recommended Next Steps
 
-- [Configuration Guide](../../docs/en/guides/01-configuration.md): review the current config model before moving to shared deployments.
-- [Server Mode Quick Start](../../docs/en/getting-started/03-quickstart-server.md): set up `openviking-server` properly.
+- [Configuration Guide](../../docs/en/configuration/01-server.md): review the current config model before moving to shared deployments.
+- [Server Mode Quick Start](../../docs/en/getting-started/02-quickstart.md): set up `openviking-server` properly.
 - [MCP Integration Guide](../../docs/en/guides/06-mcp-integration.md): connect OpenViking to Claude Code, Cursor, Claude Desktop, or OpenClaw.
 - [Claude Code Plugin](../agent-hook-plugin/hosts/claude-code/README.md): use OpenViking as persistent context inside Claude Code.
 - [OpenCode Plugin](../opencode-plugin/README.md): use OpenViking repository context and memory tools inside OpenCode.

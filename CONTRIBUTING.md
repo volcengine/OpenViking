@@ -2,7 +2,7 @@
 
 English / [中文](docs/repository/CONTRIBUTING_CN.md) / [日本語](docs/repository/CONTRIBUTING_JA.md)
 
-Maintainer release guides: [English](docs/repository/RELEASE.md) / [中文](docs/repository/RELEASE_CN.md).
+Maintainer release guides: [English](docs/repository/RELEASE.md) / [中文](docs/repository/RELEASE_CN.md). Documentation authoring conventions: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 Thank you for contributing to OpenViking. This guide exists to help contributors
 submit changes that are clear, focused, and practical to review.
@@ -142,7 +142,7 @@ uv run openviking-server doctor
 ```
 
 Configuration details and provider examples are in the
-[configuration guide](https://docs.openviking.ai/en/guides/01-configuration).
+[configuration guide](https://docs.openviking.ai/en/configuration/01-server).
 
 If you modify the RAGFS Rust binding, bundled Rust CLI, or C++ extensions, rebuild
 the native components:

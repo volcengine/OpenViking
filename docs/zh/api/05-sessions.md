@@ -1,1841 +1,576 @@
 # 会话
 
-会话用于管理对话状态、跟踪上下文使用情况，并提取长期记忆。会话采用分层存储（L0/L1/L2）来优化 token 使用：
-- L0（abstract）: 会话概览摘要
-- L1（overview）: 关键决策和总结
-- L2（messages）: 完整消息
+会话用于保存对话消息、跟踪上下文使用情况，并将历史消息归档后在后台异步执行长期记忆提取。会话采用分层存储——L0（`.abstract.md`）、L1（`.overview.md`）与 L2（`messages.jsonl`）——位于已认证用户的规范 URI `viking://user/{user_id}/sessions/{session_id}` 下（基于 URI 的接口同样接受个人目录别名（~）`viking://~/sessions/{session_id}`）。
 
-会话存储在当前用户命名空间下：
+鉴权方式、SDK 初始化、统一响应结构与错误码见 [API 概览](01-overview.md)。
 
-```text
-viking://user/{user_id}/sessions/{session_id}
-```
+## 端点总览
 
-Session API 按认证用户作用域访问会话，并返回 canonical user session URI。
-基于 URI 的 API 可以使用 `viking://~/sessions/{session_id}` 表示当前用户的会话。
+| 方法 | 路径 | 权限 | 说明 |
+|------|------|------|------|
+| `POST` | `/api/v1/sessions` | `USER / ADMIN` | 创建会话 |
+| `GET` | `/api/v1/sessions` | `USER / ADMIN` | 列出当前用户的会话 |
+| `GET` | `/api/v1/sessions/{session_id}` | `USER / ADMIN` | 获取会话元数据与统计信息 |
+| `PATCH` | `/api/v1/sessions/{session_id}/config` | `USER / ADMIN` | 部分更新可变会话配置 |
+| `DELETE` | `/api/v1/sessions/{session_id}` | `USER / ADMIN` | 删除会话及其归档 |
+| `POST` | `/api/v1/sessions/{session_id}/messages` | `USER / ADMIN` | 追加单条消息 |
+| `POST` | `/api/v1/sessions/{session_id}/messages/batch` | `USER / ADMIN` | 单次批量追加 1–100 条消息 |
+| `POST` | `/api/v1/sessions/{session_id}/commit` | `USER / ADMIN` | 归档消息并排队后台 Phase 2 提取 |
+| `GET` | `/api/v1/sessions/{session_id}/context` | `USER / ADMIN` | 按 token 预算组装 LLM 上下文 |
+| `GET` | `/api/v1/sessions/{session_id}/archives/{archive_id}` | `USER / ADMIN` | 读取单个归档及其 SHA-256 哈希 |
+| `POST` | `/api/v1/sessions/{session_id}/archives/{archive_id}/retry` | `USER / ADMIN` | 重试失败或无持有者的 Phase 2 任务 |
+| `POST` | `/api/v1/sessions/history` | `USER / ADMIN` | 搜索、读取或总览已保存的会话历史 |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results` | `USER / ADMIN` | 列出外置的工具结果 |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results/{tool_result_id}` | `USER / ADMIN` | 按 Unicode 字符范围读取外置工具结果 |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}` | `USER / ADMIN` | 在单个外置工具结果中搜索文本 |
 
-## API 参考
+## 会话生命周期
 
-### create_session()
+### 创建会话
 
-#### 1. API 实现介绍
+`POST /api/v1/sessions` · 权限：`USER / ADMIN`
 
-创建新会话。会话是对话的容器，用于存储消息、跟踪上下文使用情况，并支持提交以提取长期记忆。
+创建新会话，支持自动生成或指定 `session_id`，并可配置默认记忆策略、提取配置与自动 commit 策略。
 
-**处理流程**：
-1. 生成或使用提供的 session_id
-2. 初始化会话元数据（创建时间、用户信息等）
-3. 在存储中创建会话目录结构
-4. 返回会话信息
+**请求参数**
 
-**代码入口**：
-- `openviking/session/session.py:Session.__init__()` - Session 核心类
-- `openviking/session/auto_commit_policy.py:AutoCommitPolicy` - 自动 commit 策略的默认值与校验
-- `openviking/server/routers/sessions.py:create_session()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.create_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:new_session()` - CLI 命令
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Body | string | 否 | 自动生成 | 自定义会话 ID |
+| `memory_policy` | Body | object | 否 | `null` | 可选 `self`/`peer` 写入开关、`working_memory.enabled`（默认 `false`，显式设为 `true` 才生成归档/checkpoint 摘要）以及顶层 `memory_types`（`null` 允许全部已启用 schema；包含 `experiences` 时自动激活 `cases` 与 `trajectories`，否则显式传入的 `cases`/`trajectories` 会被忽略）。`enabled` 应使用 JSON 布尔值（旧版 `"false"` 等暂兼容但触发弃用警告）；非法结构或未知类型返回 `InvalidArgumentError` |
+| `auto_commit_policy` | Body | object | 否 | 继承默认 | 可选覆盖项，校验并 clamp 到范围后合并至默认值并持久化到元数据：`pending_token_threshold`（默认 `150000`，`0`–`1000000`，写入后严格超出触发 commit）、`message_count_threshold`（`100`，`0`–`1000`，写入后严格超出触发 commit）、`idle_timeout_seconds`（`86400`，`0` 关闭或 `300`–`604800`；需服务端开启 `memory.session_auto_commit.enabled`，归档全部积压并忽略 `keep_recent_count`；存量 `< 300` 正值继续兼容读取）、`keep_recent_count`（`0`，`0`–`500`，阈值触发时保留的最近 live 消息数）、`min_commit_interval_seconds`（`0`，`0`–`604800`，节流间隔）。省略时先继承 `server.user_config_defaults.auto_commit_policy`，再沿用 `memory.session_auto_commit.enabled`。未知字段以 `InvalidArgumentError` 拒绝 |
+| `memory_extraction_config` | Body | object | 否 | `null` | 默认提取配置，如 `{"events": {"tags": ["team=search"]}}`（`key=value` 字符串数组） |
+| `telemetry` | Body | bool \| object | 否 | `false` | 传 `true` 或 `{"summary": true}` 时返回本次操作遥测摘要 |
 
-#### 2. 接口和参数说明
-
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 否 | None | 会话 ID。如果为 None，则创建一个自动生成 ID 的新会话 |
-| memory_policy | object | 否 | None | 会话默认的记忆抽取策略。可选的 `self` 和 `peer` 开关控制写入目标；`working_memory.enabled` 默认 `false`，不生成归档摘要和 checkpoint 摘要，显式设为 `true` 才会生成；可选的顶层 `memory_types` 将抽取限制为指定的 enabled memory schema。包含 `experiences` 时会自动激活 `cases` 和 `trajectories`；不包含 `experiences` 时，显式传入的 `cases` 和 `trajectories` 会被忽略。所有 `enabled` 值都应使用 JSON 布尔值。旧版 boolean-like 值暂时仍兼容（字符串 `"false"` 会正确解析为 false），但会产生弃用警告。`memory_types` 未传或为 `null` 时允许所有 enabled memory schema。非法结构或未知 memory type 会以 `InvalidArgumentError` 拒绝。 |
-| auto_commit_policy | object | 否 | None | 可选的自动 commit 策略（见下表）。传入的字段会被校验并 clamp 到取值范围，然后合并到默认值之上；最终生效的策略会在响应的 `result.auto_commit_policy` 中返回，并持久化到 session meta。省略时，新 Session 先继承 `server.user_config_defaults.auto_commit_policy`，再沿用现有 `memory.session_auto_commit.enabled` 行为。之后可通过 `update_session_config()` 部分更新或禁用该策略。 |
-
-`auto_commit_policy` 字段（均为可选；存在 policy 时，未传字段回退到默认值）：
-
-| 字段 | 类型 | 默认值 | 最小值 | 上限 | 说明 |
-|------|------|--------|--------|------|------|
-| `pending_token_threshold` | int | 150000 | 0 | 1000000 | 当未提交的 pending token 超过该值（严格大于）时，会在消息写入后触发一次自动 commit。 |
-| `message_count_threshold` | int | 100 | 0 | 1000 | 当未提交的 live message 数量超过该值（严格大于）时，会在消息写入后触发一次自动 commit。 |
-| `idle_timeout_seconds` | int | 86400 | 0（关闭）或 300 | 604800 | 有未提交内容的 session 在空闲这么多秒后，进入服务端 idle scheduler 的处理范围。idle 触发的 commit 会归档全部积压消息，并忽略 `keep_recent_count`。 |
-| `keep_recent_count` | int | 0 | 0 | 500 | 阈值触发的自动 commit 后保留（不归档）的最近 live message 数量。idle 超时触发的 commit 会忽略该值并归档所有消息。 |
-| `min_commit_interval_seconds` | int | 0 | 0 | 604800 | 两次自动 commit 之间的最小间隔秒数（节流）。 |
-
-新传入的 `idle_timeout_seconds` 必须为 `0`（关闭）或不小于 `300`，超过 `604800` 时会被 clamp 到该上限；为兼容存量数据，已经保存的小于 300 的正值仍按原值读取。其他字段最小值为 `0`，并会被 clamp 到各自范围。未知字段会以 `InvalidArgumentError` 拒绝。idle 超时还要求服务端开启 `memory.session_auto_commit.enabled`；仅设置 `idle_timeout_seconds` 不会启动扫描器。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions
-```
-
+**请求示例**
 ```bash
-# 创建新会话（自动生成 ID）
 curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-
-# 创建指定 ID 的新会话
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"session_id": "my-custom-session-id"}'
-
-# 创建带自定义自动 commit 策略的新会话
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "auto_commit_policy": {
-      "pending_token_threshold": 8000,
-      "message_count_threshold": 40,
-      "idle_timeout_seconds": 600,
-      "keep_recent_count": 10,
-      "min_commit_interval_seconds": 0
-    }
-  }'
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"session_id": "a1b2c3d4", "auto_commit_policy": {"pending_token_threshold": 8000, "message_count_threshold": 40, "idle_timeout_seconds": 600, "keep_recent_count": 10}}'
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-# 使用 HTTP 客户端
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# 创建新会话（自动生成 ID）
-result = client.create_session()
-print(f"Session ID: {result['session_id']}")
-
-# 创建指定 ID 的新会话
-result = client.create_session(session_id="my-custom-session-id")
-print(f"Session ID: {result['session_id']}")
-
-# 创建带自定义自动 commit 策略的新会话
-result = client.create_session(
-    options={
-        "auto_commit_policy": {
-            "pending_token_threshold": 8000,
-            "message_count_threshold": 40,
-            "idle_timeout_seconds": 600,
-            "keep_recent_count": 10,
-            "min_commit_interval_seconds": 0,
-        },
-    },
-)
-print(result["auto_commit_policy"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const session = await client.createSession();
-console.log(session);
-```
-
-**Go SDK**
-
-```go
-session, err := client.CreateSession(ctx, &openviking.CreateSessionOptions{
-    SessionID: "my-custom-session-id",
-})
-if err != nil {
-    return err
-}
-fmt.Println(session["session_id"])
-```
-
-**CLI**
-
-```bash
-ov session new
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
     "session_id": "a1b2c3d4",
     "uri": "viking://user/alice/sessions/a1b2c3d4",
-    "user": {
-      "account_id": "default",
-      "user_id": "alice"
-    },
-    "auto_commit_policy": null
+    "user": {"account_id": "default", "user_id": "alice"},
+    "auto_commit_policy": {"pending_token_threshold": 8000, "message_count_threshold": 40, "idle_timeout_seconds": 600, "keep_recent_count": 10, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": []}}
   }
 }
 ```
 
----
+**返回字段**：`session_id`、规范 `uri`、`user`、生效的 `auto_commit_policy`（未启用时为 `null`）和 `memory_extraction_config`。常见错误：`400 INVALID_ARGUMENT`（非法 `memory_policy`、未知 `auto_commit_policy` 字段或 `idle_timeout_seconds` 落在 `1..299`）。
 
-### list_sessions()
+**SDK**：Python `client.create_session(session_id=..., options={"memory_policy": ..., "auto_commit_policy": ..., "memory_extraction_config": ..., "telemetry": ...})` · TypeScript `client.createSession({ sessionId, memoryPolicy, autoCommitPolicy, memoryExtractionConfig, telemetry })` · Go `client.CreateSession(ctx, &CreateSessionOptions{SessionID, MemoryPolicy, AutoCommitPolicy, DisableAutoCommit, MemoryExtractionConfig, Telemetry})`
 
-#### 1. API 实现介绍
+### 列出会话
 
-列出当前用户的所有会话。返回会话 ID 和 URI 信息，用于进一步操作会话。
+`GET /api/v1/sessions` · 权限：`USER / ADMIN`
 
-**代码入口**：
-- `openviking/server/routers/sessions.py:list_sessions()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.list_sessions()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:list_sessions()` - CLI 命令
+列出当前已认证用户的所有会话。
 
-#### 2. 接口和参数说明
-
-**参数**
-
-无参数。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions
-```
-
+**请求示例**
 ```bash
-curl -X GET http://localhost:1933/api/v1/sessions \
-  -H "X-API-Key: your-key"
+curl -X GET http://localhost:1933/api/v1/sessions -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-sessions = client.list_sessions()
-for s in sessions:
-    print(f"{s['session_id']} -> {s['uri']}")
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.listSessions());
-```
-
-**Go SDK**
-
-```go
-sessions, err := client.ListSessions(ctx)
-if err != nil {
-    return err
-}
-for _, session := range sessions {
-    fmt.Println(session)
-}
-```
-
-**CLI**
-
-```bash
-ov session list
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": [
-    {
-      "session_id": "a1b2c3d4",
-      "uri": "viking://user/alice/sessions/a1b2c3d4",
-      "is_dir": true
-    },
-    {
-      "session_id": "e5f6g7h8",
-      "uri": "viking://user/alice/sessions/e5f6g7h8",
-      "is_dir": true
-    }
+    {"session_id": "a1b2c3d4", "uri": "viking://user/alice/sessions/a1b2c3d4", "is_dir": true},
+    {"session_id": "e5f6g7h8", "uri": "viking://user/alice/sessions/e5f6g7h8", "is_dir": true}
   ]
 }
 ```
 
----
+**返回字段**：`{session_id, uri, is_dir}` 对象数组。
 
-### get_session()
+**SDK**：Python `client.list_sessions()` · TypeScript `client.listSessions()` · Go `client.ListSessions(ctx)`
 
-#### 1. API 实现介绍
+### 获取会话详情
 
-获取会话详情，包括元数据、消息统计、提交历史等。支持在会话不存在时自动创建。
+`GET /api/v1/sessions/{session_id}` · 权限：`USER / ADMIN`
 
-**返回字段说明**：
-- `message_count`: 当前 live session 中尚未归档的消息数
-- `total_message_count`: 已归档消息与当前 live 消息的累计总数（旧会话可能不返回此字段）
-- `commit_count`: 成功提交的次数
-- `memories_extracted`: 各类记忆的提取数量统计
-- `last_commit_at`: 最后一次提交的时间
-- `auto_commit_policy`: 填充默认值后的生效自动 commit 策略；未启用时为 `null`
+获取会话元数据、消息计数、提交统计、token 用量与生效策略，支持在会话不存在时自动创建。
 
-**代码入口**：
-- `openviking/session/session.py:Session.load()` - 会话加载
-- `openviking/server/routers/sessions.py:get_session()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session()` - CLI 命令
+**请求参数**
 
-#### 2. 接口和参数说明
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `auto_create` | Query | bool | 否 | `false` | 会话不存在时是否自动创建 |
 
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 会话 ID |
-| auto_create | bool | 否 | False | 会话不存在时是否自动创建 |
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}?auto_create=false
-```
-
+**请求示例**
 ```bash
-curl -X GET http://localhost:1933/api/v1/sessions/a1b2c3d4 \
-  -H "X-API-Key: your-key"
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4?auto_create=false" -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# 获取已有会话（不存在时抛 NotFoundError）
-info = client.get_session(session_id="a1b2c3d4")
-print(f"Live Messages: {info['message_count']}")
-print(f"Total Messages: {info.get('total_message_count', 'n/a')}")
-print(f"Commits: {info['commit_count']}")
-
-# 获取或创建会话
-info = client.get_session(session_id="a1b2c3d4", auto_create=True)
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.getSession("session-id"));
-```
-
-**Go SDK**
-
-```go
-// 获取已有会话
-info, err := client.GetSession(ctx, "a1b2c3d4", nil)
-if err != nil {
-    return err
-}
-fmt.Println(info["message_count"])
-
-// 获取或创建会话
-info, err = client.GetSession(ctx, "a1b2c3d4", &openviking.GetSessionOptions{
-    AutoCreate: true,
-})
-if err != nil {
-    return err
-}
-fmt.Println(info["session_id"])
-```
-
-**CLI**
-
-```bash
-ov session get a1b2c3d4
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
-    "session_id": "a1b2c3d4",
-    "created_at": "2026-03-23T10:00:00+08:00",
-    "updated_at": "2026-03-23T11:30:00+08:00",
-    "message_count": 5,
-    "total_message_count": 20,
-    "commit_count": 3,
-    "memories_extracted": {
-      "profile": 1,
-      "preferences": 2,
-      "entities": 3,
-      "events": 1,
-      "identity": 1,
-      "soul": 1,
-      "cases": 2,
-      "trajectories": 1,
-      "experiences": 2,
-      "tools": 0,
-      "skills": 0,
-      "total": 14
-    },
+    "session_id": "a1b2c3d4", "uri": "viking://user/alice/sessions/a1b2c3d4",
+    "created_at": "2026-03-23T10:00:00+08:00", "updated_at": "2026-03-23T11:30:00+08:00",
+    "message_count": 5, "total_message_count": 20, "commit_count": 3, "pending_tokens": 450,
+    "memories_extracted": {"profile": 1, "preferences": 2, "entities": 3, "events": 1, "identity": 1, "soul": 1, "cases": 2, "trajectories": 1, "experiences": 2, "tools": 0, "skills": 0, "total": 14},
     "last_commit_at": "2026-03-23T11:00:00+08:00",
-    "llm_token_usage": {
-      "prompt_tokens": 5200,
-      "completion_tokens": 1800,
-      "total_tokens": 7000,
-      "cached_tokens": 1200,
-      "reasoning_tokens": 800
-    },
-    "user": {
-      "account_id": "default",
-      "user_id": "alice"
-    },
-    "pending_tokens": 450,
-    "auto_commit_policy": {
-      "pending_token_threshold": 150000,
-      "message_count_threshold": 100,
-      "idle_timeout_seconds": 86400,
-      "keep_recent_count": 0,
-      "min_commit_interval_seconds": 0
-    }
+    "llm_token_usage": {"prompt_tokens": 5200, "completion_tokens": 1800, "total_tokens": 7000, "cached_tokens": 1200, "reasoning_tokens": 800},
+    "user": {"account_id": "default", "user_id": "alice"},
+    "auto_commit_policy": {"pending_token_threshold": 150000, "message_count_threshold": 100, "idle_timeout_seconds": 86400, "keep_recent_count": 0, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": []}}
   }
 }
 ```
 
----
+**返回字段**：`message_count`（当前 live 未归档消息数）、`total_message_count`（已归档 + live 累计总数，旧会话可能省略）、`commit_count`、`memories_extracted`、`last_commit_at`、`llm_token_usage`、`pending_tokens`、生效的 `auto_commit_policy`（未启用为 `null`）与 `memory_extraction_config`。常见错误：`404 NOT_FOUND`（会话不存在且 `auto_create=false`）。
 
-### update_session_config()
+**SDK**：Python `client.get_session(session_id=..., auto_create=False)` · TypeScript `client.getSession(sessionId, autoCreate)` · Go `client.GetSession(ctx, sessionID, &GetSessionOptions{AutoCreate})`
 
-#### 1. API 实现介绍
+### 更新会话配置
 
-部分更新已有 session 的可变配置。修改会在后续消息写入、idle 扫描和 commit
-中生效。保存 `auto_commit_policy` 时，服务端还会立即按阈值检查已有的未提交消息，
-已超过阈值的积压会在后台 commit，无需等待下一次消息写入。只有
-`/api/v1/sessions/{session_id}/config` 子路径接受 `PATCH`；基础
-`/api/v1/sessions/{session_id}` 端点不支持该方法。
+`PATCH /api/v1/sessions/{session_id}/config` · 权限：`USER / ADMIN`
 
-**代码入口**：
-- `openviking/server/routers/sessions.py:update_session_config()` - HTTP 路由
-- `openviking/service/session_service.py:SessionService.update_config()` - 配置校验与更新
-- `sdk/python/openviking_sdk/client.py:update_session_config()` - Python SDK
-- `sdk/typescript/src/client.ts:updateSessionConfig()` - TypeScript SDK
-- `sdk/go/sessions.go:UpdateSessionConfig()` - Go SDK
-- `crates/ov_cli/src/commands/session.rs:set_session_config()` - CLI 命令
+部分更新已有会话的可变配置（仅 `/config` 子路径接受 `PATCH`，`/api/v1/sessions/{session_id}` 不支持）。保存 `auto_commit_policy` 时会立即按阈值检查未提交积压并在后台触发 commit；空对象 `{}` 是合法的 no-op。
 
-#### 2. 接口和参数说明
+**请求参数**
 
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | string | 是 | - | URL 路径中的 session ID |
-| memory_extraction_config | object | 否 | 未传 | 可变的抽取配置。目前支持 `events.tags`，其值为 `key=value` 字符串数组。省略时保留现有 tags；传 `events.tags=[]` 时清空。系统会去除首尾空格，并按大小写敏感的完整 key 去重。 |
-| auto_commit_policy | object 或 null | 否 | 未传 | object 只把已提供的策略字段合并到现有策略中，并沿用 `create_session()` 记录的校验、clamp、默认值和上限。传 `null` 禁用自动 commit；省略该字段则保持策略不变。策略内部的单个字段不能为 `null`。 |
-| telemetry | boolean 或 object | 否 | `false` | 传 `true` 或 `{"summary": true}` 时在响应中包含本次操作的 telemetry summary；`false` 时省略。 |
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `memory_extraction_config` | Body | object | 否 | 省略 | 支持 `events.tags`（`key=value` 数组，去除首尾空格并按大小写敏感的完整 key 去重）。省略保留原值，`[]` 清空 |
+| `auto_commit_policy` | Body | object \| null | 否 | 省略 | 仅合并已提供字段到现有策略，沿用创建会话的校验与 clamp 范围；传 `null` 禁用自动 commit；省略保持不变；策略内部单字段不能为 `null` |
+| `telemetry` | Body | bool \| object | 否 | `false` | 传 `true` 或 `{"summary": true}` 时附加操作遥测摘要 |
 
-空请求对象是合法的 no-op，并会返回当前生效配置。未知请求字段会被拒绝。
-响应始终返回补齐默认值后的生效策略；自动 commit 已禁用时返回 `null`。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-PATCH /api/v1/sessions/{session_id}/config
-```
-
+**请求示例**
 ```bash
-# 合并一个策略字段，并替换事件记忆的默认 tags
 curl -X PATCH http://localhost:1933/api/v1/sessions/a1b2c3d4/config \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "memory_extraction_config": {
-      "events": {"tags": ["team=search", "channel=app"]}
-    },
-    "auto_commit_policy": {"message_count_threshold": 25},
-    "telemetry": true
-  }'
-
-# 禁用自动 commit，同时不修改事件记忆 tags
-curl -X PATCH http://localhost:1933/api/v1/sessions/a1b2c3d4/config \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"auto_commit_policy": null}'
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"memory_extraction_config": {"events": {"tags": ["team=search", "channel=app"]}}, "auto_commit_policy": {"message_count_threshold": 25}, "telemetry": true}'
 ```
-
-**Python SDK**
-
-```python
-result = client.update_session_config(
-    session_id="a1b2c3d4",
-    options={
-        "memory_extraction_config": {
-            "events": {"tags": ["team=search", "channel=app"]}
-        },
-        "auto_commit_policy": {"message_count_threshold": 25},
-    },
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-const result = await client.updateSessionConfig("a1b2c3d4", {
-  memoryExtractionConfig: {
-    events: { tags: ["team=search", "channel=app"] },
-  },
-  autoCommitPolicy: { message_count_threshold: 25 },
-});
-```
-
-**Go SDK**
-
-```go
-policy := map[string]any{"message_count_threshold": 25}
-result, err := client.UpdateSessionConfig(ctx, "a1b2c3d4", &openviking.UpdateSessionConfigOptions{
-    MemoryExtractionConfig: map[string]any{
-        "events": map[string]any{"tags": []string{"team=search", "channel=app"}},
-    },
-    AutoCommitPolicy: &policy,
-})
-```
-
-**CLI**
-
-```bash
-ov session config set a1b2c3d4 \
-  --event-tags team=search,channel=app \
-  --auto-commit-policy-json '{"message_count_threshold":25}'
-
-# 清空默认 tags，或禁用自动 commit
-ov session config set a1b2c3d4 --no-event-tags
-ov session config set a1b2c3d4 --no-auto-commit
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
     "session_id": "a1b2c3d4",
-    "auto_commit_policy": {
-      "pending_token_threshold": 150000,
-      "message_count_threshold": 25,
-      "idle_timeout_seconds": 86400,
-      "keep_recent_count": 0,
-      "min_commit_interval_seconds": 0
-    },
-    "memory_extraction_config": {
-      "events": {
-        "tags": ["team=search", "channel=app"]
-      }
-    }
+    "auto_commit_policy": {"pending_token_threshold": 150000, "message_count_threshold": 25, "idle_timeout_seconds": 86400, "keep_recent_count": 0, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": ["team=search", "channel=app"]}}
   },
-  "telemetry": {
-    "id": "tm_xxx",
-    "summary": {
-      "operation": "session.update_config",
-      "status": "ok",
-      "duration_ms": 4.2
-    }
-  }
+  "telemetry": {"id": "tm_xxx", "summary": {"operation": "session.update_config", "status": "ok", "duration_ms": 4.2}}
 }
 ```
 
----
+**返回字段**：`session_id`、补齐默认值后的生效 `auto_commit_policy`（禁用时为 `null`）、`memory_extraction_config` 与可选 `telemetry`。常见错误：`400 INVALID_ARGUMENT`（未知字段、策略子字段为 `null` 或标签非法）、`404 NOT_FOUND`。
 
-### list_tool_results()
+**SDK**：Python `client.update_session_config(session_id=..., options={"memory_extraction_config": ..., "auto_commit_policy": ..., "telemetry": ...})` · TypeScript `client.updateSessionConfig(sessionId, { memoryExtractionConfig, autoCommitPolicy, telemetry })` · Go `client.UpdateSessionConfig(ctx, sessionID, &UpdateSessionConfigOptions{MemoryExtractionConfig, AutoCommitPolicy, Telemetry})`
 
-列出会话中因体积较大而外置保存的工具结果。
+### 删除会话
 
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `session_id` | string | 是 | - | 会话 ID |
-| `tool_name` | string | 否 | - | 按工具名过滤 |
-| `limit` | integer | 否 | `50` | 最大返回数量 |
+`DELETE /api/v1/sessions/{session_id}` · 权限：`USER / ADMIN`
 
-**HTTP API**
+永久删除会话目录（含消息、归档历史和会话审计记录），不提供自动撤销。已经提取到用户或 Peer 记忆目录的长期记忆以及对应的隐私配置（`category=session`、`target_key=session_id`）会保留。
 
-```http
-GET /api/v1/sessions/{session_id}/tool-results
-```
+**请求参数**
 
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 要删除的会话 ID |
+
+**请求示例**
 ```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "tool_name=search" \
-  --data-urlencode "limit=50"
+curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 -H "X-API-Key: your-key"
+```
+**返回示例**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4"}}
 ```
 
-**响应示例**
+**返回字段**：已删除的 `session_id`。常见错误：`404 NOT_FOUND`。
 
+**SDK**：Python `client.delete_session(session_id=...)` · TypeScript `client.deleteSession(sessionId)` · Go `client.DeleteSession(ctx, sessionID)`
+
+## 消息与提交
+
+### 添加单条消息
+
+`POST /api/v1/sessions/{session_id}/messages` · 权限：`USER / ADMIN`
+
+向会话追加一条消息（会话不存在时自动创建），支持简单文本模式（`content`）与结构化 Parts 模式（`parts`，两者同时传入时 `parts` 优先）。支持的 Part 结构：`{"type": "text", "text": "..."}`、`{"type": "image_url", "image_url": {"url": "...", "detail": "auto"}}`（记忆提取时可经 VLM 转为文字描述）、`{"type": "context", "uri": "...", "context_type": "resource|memory|skill", "abstract": "..."}`、`{"type": "tool", "tool_id": "...", "tool_name": "...", "skill_uri": "...", "tool_input": {...}, "tool_status": "pending|running|completed|error", "tool_output": "..."}`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `role` | Body | string | 是 | — | `"user"` 或 `"assistant"` |
+| `content` | Body | string | 条件必填 | `null` | 纯文本内容（简单模式；未传 `parts` 时必填） |
+| `parts` | Body | array | 条件必填 | `null` | Part 字典列表（Python SDK 也支持 `TextPart`/`ImagePart`/`ContextPart`/`ToolPart`）；优先于 `content` |
+| `peer_id` | Body | string | 否 | `null` | 可选的稳定交互对象 ID |
+| `created_at` | Body | string | 否 | `null` | 可选 ISO 8601 消息时间戳 |
+| `turn_id` | Body | string | 否 | `null` | 逻辑轮次 ID |
+| `message_kind` | Body | string | 否 | `null` | `"user_query"`、`"assistant_step"`、`"tool_transport"` 或 `"checkpoint"` |
+| `source_message_ids` | Body | string[] | 否 | `null` | 派生消息引用的源消息 ID 列表 |
+| `interrupted` | Body | bool | 否 | `false` | 标记中断未完成的助手回复；保留已生成片段并在历史读取时返回该标记 |
+| `telemetry` | Body | bool \| object | 否 | `false` | 是否附加操作遥测 |
+
+**请求示例**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"role": "assistant", "parts": [{"type": "text", "text": "Based on the auth guide..."}, {"type": "context", "uri": "viking://resources/docs/auth/", "context_type": "resource", "abstract": "Auth guide"}]}'
+```
+**返回示例**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4", "message_count": 2, "pending_tokens": 180}}
+```
+
+**返回字段**：`session_id`、当前 live `message_count` 与写入后的 `pending_tokens`。常见错误：`400 INVALID_ARGUMENT`（`content` 与 `parts` 均未提供，或 Part/URI 非法）。
+
+**SDK**：Python `client.add_message(session_id=..., role=..., content=..., parts=..., peer_id=..., options={"created_at": ..., "turn_id": ..., "message_kind": ..., "source_message_ids": ..., "telemetry": ...})` · TypeScript `client.addMessage(sessionId, { role, content, parts, peerId, createdAt, turnId, messageKind, sourceMessageIds, telemetry })` · Go `client.AddMessage(ctx, sessionID, role, AddMessageOptions{Content, Parts, PeerID, CreatedAt, TurnID, MessageKind, SourceMessageIDs, Telemetry})`
+
+### 批量添加消息
+
+`POST /api/v1/sessions/{session_id}/messages/batch` · 权限：`USER / ADMIN`
+
+单次请求向会话追加 1 至 100 条消息（会话不存在时自动创建），减少网络往返与文件 I/O。每条消息格式与[添加单条消息](#添加单条消息)完全一致，同样支持 `parts` 与 `interrupted: true`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `messages` | Body | array | 是 | — | 消息对象数组（单次最多 100 条，超出请分批调用） |
+| `telemetry` | Body | bool \| object | 否 | `false` | 是否附加操作遥测 |
+
+**请求示例**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages/batch \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"messages": [{"role": "user", "content": "How do I authenticate?"}, {"role": "assistant", "content": "Use OAuth 2.0."}]}'
+```
+**返回示例**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4", "message_count": 5, "added": 2, "pending_tokens": 310}}
+```
+
+**返回字段**：`session_id`、当前 live `message_count`、本次新增 `added` 数量及写入后的 `pending_tokens`。常见错误：`400 INVALID_ARGUMENT`（消息数超过 100 或单条格式非法）。
+
+**SDK**：Python `client.batch_add_messages(session_id=..., messages=[...], options={"telemetry": ...})` · TypeScript `client.batchAddMessages(sessionId, messages, { telemetry })` · Go `client.BatchAddMessages(ctx, sessionID, messages, &BatchAddMessagesOptions{Telemetry})`
+
+### 提交会话
+
+`POST /api/v1/sessions/{session_id}/commit` · 权限：`USER / ADMIN`
+
+执行两阶段提交（替代已移除的独立 `extract` 接口）：Phase 1 同步按保留策略拆分消息、写入归档与恢复记录、排队 Phase 2 并将保留消息写回 live；Phase 2 在后台异步执行长期记忆提取（包含 `viking://resources/...` 的长期事实、偏好或事件会保留为 Markdown 链接并写入 `MEMORY_FIELDS.resource_refs`），并仅在生效 WM 策略开启时生成 Working Memory 摘要（默认关闭）。有效策略按 Session `.meta.json` -> `settings/user_config.json` -> 内核默认值的顺序解析并在入队前固化。后台 Phase 2 按归档顺序串行推进（`archive_{N+1}` 等待 `archive_N/.done`）；较早归档失败且未处理时，后续提交会返回 `FAILED_PRECONDITION`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 要提交的会话 ID |
+| `keep_recent_count` | Body | int | 否 | `0` | 提交后保留在 live 中不归档的最近消息数（`0`–`10000`；`0` 归档全部） |
+| `enable_working_memory` | Body | bool \| null | 否 | `null` | 严格 JSON 布尔值，仅覆盖本次 commit 的 WM 开关（省略/`null` 沿用策略；拒绝字符串与数字）；响应以 `effective_enable_working_memory` 返回生效值 |
+| `reset_context` | Body | bool | 否 | `false` | 仅 HTTP：归档全部 live 消息后追加只含 `.done`（带 `context_reset`）的边界归档，清空注入上下文并阻止后续摘要继承旧 overview，同时保留会话 ID、原始历史与长期记忆。要求 `keep_recent_count=0` 且不设 `retention_mode`；若最新归档已是边界则不重复创建 |
+| `retention_mode` | Body | string | 否 | `null` | 传 `"turn_budget"` 启用逻辑轮次保留（配合 `keep_recent_turn_count`、`retained_message_token_budget`、`min_raw_tail_steps`） |
+| `keep_recent_turn_count` | Body | int | 否 | `null` | 最多保留的最近用户逻辑轮次数（`0`–`10000`；需 `retention_mode="turn_budget"`） |
+| `retained_message_token_budget` | Body | int | 否 | `null` | 保留消息与 checkpoint 的 token 预算（`>= 1`；需 `retention_mode="turn_budget"`） |
+| `min_raw_tail_steps` | Body | int | 否 | `null` | 最少原样保留的末尾原子助手步数（`0`–`10000`；需 `retention_mode="turn_budget"`） |
+| `session_window_context` | Body | int | 否 | `null` | 用于推导 WM 预算的模型上下文窗口（`>= 1`）；可选 `summary_token_ratio`、`retained_token_ratio`、`reasoning_effort` |
+| `extraction_metadata` | Body | object | 否 | `null` | 本次提交的提取覆盖，如 `{"event": {"tags": ["team=search"]}}`（`[]` 可禁用本次默认标签注入） |
+| `telemetry` | Body | bool \| object | 否 | `false` | 是否附加遥测（仅覆盖 Phase 1 提交阶段） |
+
+**请求示例**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"keep_recent_count": 0, "enable_working_memory": true}'
+```
+**返回示例**
+```json
+{
+  "status": "ok",
+  "result": {"session_id": "a1b2c3d4", "status": "accepted", "task_id": "uuid-xxx", "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001", "archived": true, "effective_enable_working_memory": true}
+}
+```
+
+**返回字段**：产生归档时返回 `status: "accepted"`、`task_id`（通过 `GET /api/v1/tasks/{task_id}` 轮询进度，`accepted` 不代表后台提取已完成）、`archive_uri`、`archived: true` 与 `effective_enable_working_memory`。空会话或所有消息均位于 `keep_recent_count` 内时同步返回 no-op：`status: "skipped"`、`task_id: null`、`archive_uri: null`、`archived: false` 与 `reason`（如 `"no_messages"`）。常见错误：`400 INVALID_ARGUMENT`、`404 NOT_FOUND`、`412 FAILED_PRECONDITION`（存在未处理的失败归档）。
+
+**SDK**：Python `client.commit_session(session_id=..., keep_recent_count=0, options={"enable_working_memory": ..., "retention_mode": ..., "keep_recent_turn_count": ..., "retained_message_token_budget": ..., "min_raw_tail_steps": ..., "event_tags": ..., "telemetry": ...})` · TypeScript `client.commitSession(sessionId, { keepRecentCount, enableWorkingMemory, retentionMode, keepRecentTurnCount, retainedMessageTokenBudget, minRawTailSteps, eventTags, telemetry })` · Go `client.CommitSession(ctx, sessionID, &CommitSessionOptions{KeepRecentCount, RetentionMode, KeepRecentTurnCount, RetainedMessageTokenBudget, MinRawTailSteps, EventTags, Telemetry})`
+
+## 上下文、归档与历史查询
+
+### 获取会话上下文
+
+`GET /api/v1/sessions/{session_id}/context` · 权限：`USER / ADMIN`
+
+按 `token_budget` 组装用于 LLM 构建上下文的内容：先为未完成归档消息和当前 live `messages` 分配预算（必要时丢弃或截断），再将剩余预算优先分配给 `latest_archive_overview`。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `token_budget` | Query | int | 否 | `128000` | 返回上下文的非负总 token 预算（`>= 0`） |
+
+**请求示例**
+```bash
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000" -H "X-API-Key: your-key"
+```
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
-    "tool_results": [
-      {
-        "tool_result_id": "tr_search_a1b2c3",
-        "tool_name": "search",
-        "original_chars": 48210,
-        "preview_chars": 2000,
-        "mime_type": "text/plain",
-        "synopsis_kind": "text",
-        "storage_uri": "viking://user/default/sessions/session-id/tool-results/tr_search_a1b2c3",
-        "offset_unit": "unicode_code_point"
-      }
-    ]
-  }
-}
-```
-
-### read_tool_result()
-
-按 Unicode 字符范围读取一个外置工具结果。 此 API 返回的内容中可能含有敏感信息的占位符，若需还原，使用[内容 API](12-content.md) 读取对应文件。
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `session_id` | string | 是 | - | 会话 ID |
-| `tool_result_id` | string | 是 | - | 工具结果 ID |
-| `offset` | integer | 否 | `0` | 起始字符位置 |
-| `limit` | integer | 否 | `20000` | 最大字符数；`-1` 表示读取到结尾 |
-| `include_metadata` | boolean | 否 | `true` | 是否返回元数据 |
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}
-```
-
-```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-result-id \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "offset=0" \
-  --data-urlencode "limit=20000"
-```
-
-**响应示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "tool_result_id": "tr_search_a1b2c3",
-    "content": "工具返回的文本片段……",
-    "offset": 0,
-    "limit": 20000,
-    "offset_unit": "unicode_code_point",
-    "total_chars": 48210,
-    "has_more": true,
-    "metadata": {
-      "tool_name": "search",
-      "mime_type": "text/plain",
-      "sha256": "..."
-    }
-  }
-}
-```
-
-`include_metadata=false` 时省略 `metadata`。继续读取时，将下一次请求的 `offset` 设为当前 `offset` 加上 `content` 的 Unicode 字符数。
-
-### search_tool_result()
-
-在一个外置工具结果中搜索文本，并返回命中位置附近的上下文。
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `q` | string | 是 | - | 搜索文本 |
-| `limit` | integer | 否 | `20` | 最大命中数 |
-| `context_chars` | integer | 否 | `300` | 每个命中前后的上下文字符数 |
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}
-```
-
-```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-result-id/search \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "q=authentication" \
-  --data-urlencode "limit=20"
-```
-
-**响应示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "tool_result_id": "tr_search_a1b2c3",
-    "matches": [
-      {
-        "offset": 1284,
-        "offset_unit": "unicode_code_point",
-        "snippet": "...authentication failed because..."
-      }
-    ]
-  }
-}
-```
-
-外置工具结果端点当前由 Server 和 Web Studio 使用，公共 SDK 与 CLI 暂未提供封装，因此以上小节只展示 HTTP Tab。
-
----
-
-### get_session_context()
-
-#### 1. API 实现介绍
-
-获取供上下文组装使用的会话上下文。该接口返回最新的归档摘要和当前活跃消息，用于 LLM 上下文构建。
-
-**返回字段说明**：
-- `latest_archive_overview`: 最新一个已完成归档的 overview 文本，在 token budget 足够时返回
-- `pre_archive_abstracts`: 保持 API 向下兼容，返回空数组
-- `messages`: 最新已完成归档之后的未完成归档消息和当前 live session 消息，受 token budget 限制
-- `estimatedTokens`: 预估总 token 数
-- `stats`: 统计信息。`includedArchives` 统计 `pre_archive_abstracts` 的条目数，该数组目前为空；是否包含 overview 应查看 `latest_archive_overview` 本身
-
-**token budget 分配策略**：
-1. 先把待返回消息适配到预算内；必要时丢弃或截断消息，再计算剩余预算
-2. 剩余预算优先给最新归档的 overview
-3. pre_archive_abstracts 目前不返回
-
-**代码入口**：
-- `openviking/session/session.py:Session.get_session_context()` - 核心实现
-- `openviking/server/routers/sessions.py:get_session_context()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session_context()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session_context()` - CLI 命令
-
-#### 2. 接口和参数说明
-
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 会话 ID |
-| token_budget | int | 否 | 128000 | 整个返回上下文的非负 token 预算；先为消息分配，再用剩余预算容纳归档概览 |
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/context?token_budget=128000
-```
-
-```bash
-curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000" \
-  -H "X-API-Key: your-key"
-```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-context = client.get_session_context(session_id="a1b2c3d4", token_budget=128000)
-print(context["latest_archive_overview"])
-print(len(context["messages"]))
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.getSessionContext("session-id"));
-```
-
-**Go SDK**
-
-```go
-contextPayload, err := client.GetSessionContext(ctx, "a1b2c3d4", 128000)
-if err != nil {
-    return err
-}
-fmt.Println(contextPayload["latest_archive_overview"])
-```
-
-**CLI**
-
-```bash
-ov session get-session-context a1b2c3d4 --token-budget 128000
-```
-
-**响应示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "latest_archive_overview": "# Session Summary\n\n**Overview**: User discussed deployment and auth setup.",
+    "latest_archive_overview": "# Session Summary\n\n**Overview**: 用户讨论了部署流程和鉴权配置。",
     "pre_archive_abstracts": [],
-    "messages": [
-      {
-        "id": "msg_pending_1",
-        "role": "user",
-        "parts": [
-          {"type": "text", "text": "Pending user message"}
-        ],
-        "created_at": "2026-03-24T09:10:11Z"
-      },
-      {
-        "id": "msg_live_1",
-        "role": "assistant",
-        "parts": [
-          {"type": "text", "text": "Current live message"}
-        ],
-        "created_at": "2026-03-24T09:10:20Z"
-      }
-    ],
+    "messages": [{"id": "msg_live_1", "role": "user", "parts": [{"type": "text", "text": "当前 live 消息"}], "created_at": "2026-03-24T09:10:20Z"}],
     "estimatedTokens": 29,
-    "stats": {
-      "totalArchives": 2,
-      "includedArchives": 0,
-      "droppedArchives": 2,
-      "failedArchives": 0,
-      "activeTokens": 10,
-      "archiveTokens": 19
-    }
+    "stats": {"totalArchives": 2, "includedArchives": 0, "droppedArchives": 2, "failedArchives": 0, "activeTokens": 10, "archiveTokens": 19}
   }
 }
 ```
 
----
+**返回字段**：`latest_archive_overview`（预算足够时返回最新已完成归档的概览）、`pre_archive_abstracts`（向下兼容字段，固定为空数组）、`messages`、`estimatedTokens` 与 `stats`（`includedArchives` 统计 `pre_archive_abstracts`，是否包含概览应直接查看 `latest_archive_overview`）。常见错误：`400 INVALID_ARGUMENT`（`token_budget < 0`）、`404 NOT_FOUND`。
 
-### get_session_archive()
+**SDK**：Python `client.get_session_context(session_id=..., token_budget=128000)` · TypeScript `client.getSessionContext(sessionId, tokenBudget)` · Go `client.GetSessionContext(ctx, sessionID, tokenBudget)`
 
-`status` 为 `completed`、`failed` 或 `pending`。正常完成的无 WM 归档仍返回 `messages` 原文，`abstract` 和 `overview` 为空字符串，读取时不会补生成摘要。failed 和 pending 归档同样返回 `messages` 原文（存在失败标记时附带 `failure`），便于在 `retry_archive()` 前检查。`messages_sha256` 是服务端写入归档时为 `messages.jsonl` 记录的 SHA-256（旧归档按当前字节计算），可原样作为 `expected_messages_sha256` 传回。缺少必需 overview 的已完成归档、不存在或损坏归档仍遵循原有错误契约。此接口主动展开单个归档，不改变 `/context` 的历史边界。
+### 获取会话归档
 
-#### 1. API 实现介绍
+`GET /api/v1/sessions/{session_id}/archives/{archive_id}` · 权限：`USER / ADMIN`
 
-获取某次归档的完整内容。该接口通常配合 `get_session_context()` 使用，当需要查看更早的归档详情时调用。
+独立于受预算约束的 `/context` 视图，直接读取单个归档的完整内容。未启用 WM 的已完成归档返回原始 `messages` 与空 `abstract`/`overview`（读取时不补生成摘要）；`failed` 和 `pending` 归档同样返回原始 `messages` 及可选 `failure`，便于在[重试会话归档](#重试会话归档)前核查。
 
-**代码入口**：
-- `openviking/session/session.py:Session.get_session_archive()` - 核心实现
-- `openviking/server/routers/sessions.py:get_session_archive()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session_archive()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session_archive()` - CLI 命令
+**请求参数**
 
-#### 2. 接口和参数说明
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `archive_id` | Path | string | 是 | — | 归档 ID，如 `archive_002` |
 
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 会话 ID |
-| archive_id | str | 是 | - | 归档 ID，例如 `archive_002` |
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/archives/{archive_id}
-```
-
+**请求示例**
 ```bash
-curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_002" \
-  -H "X-API-Key: your-key"
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_002" -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-archive = client.get_session_archive(
-    session_id="a1b2c3d4",
-    archive_id="archive_002",
-)
-print(archive["archive_id"])
-print(archive["overview"])
-print(len(archive["messages"]))
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.getSessionArchive("session-id", "archive-id"));
-```
-
-**Go SDK**
-
-```go
-archive, err := client.GetSessionArchive(ctx, "a1b2c3d4", "archive_002")
-if err != nil {
-    return err
-}
-fmt.Println(archive["archive_id"])
-```
-
-**CLI**
-
-```bash
-ov session get-session-archive a1b2c3d4 archive_002
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
-    "archive_id": "archive_002",
-    "status": "completed",
+    "archive_id": "archive_002", "status": "completed",
     "abstract": "用户讨论了部署流程和鉴权配置。",
     "overview": "# Session Summary\n\n**Overview**: 用户讨论了部署流程和鉴权配置。",
-    "messages_sha256": "3f9a...",
-    "messages": [
-      {
-        "id": "msg_archive_1",
-        "role": "user",
-        "parts": [
-          {"type": "text", "text": "这个服务应该怎么部署？"}
-        ],
-        "created_at": "2026-03-24T08:55:01Z"
-      },
-      {
-        "id": "msg_archive_2",
-        "role": "assistant",
-        "parts": [
-          {"type": "text", "text": "建议先走分阶段部署，再核验鉴权链路。"}
-        ],
-        "created_at": "2026-03-24T08:55:18Z"
-      }
-    ]
+    "messages_sha256": "3f9a1b2c4d5e6f70819293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4",
+    "messages": [{"id": "msg_archive_1", "role": "user", "parts": [{"type": "text", "text": "这个服务应该怎么部署？"}], "created_at": "2026-03-24T08:55:01Z"}]
   }
 }
 ```
 
-**错误响应**
+**返回字段**：`archive_id`、`status`（`"completed"`、`"failed"` 或 `"pending"`）、`abstract`、`overview`、`messages_sha256`（归档原始 `messages.jsonl` 的 SHA-256，重试时原样传回 `expected_messages_sha256`）、`messages` 与可选 `failure`。常见错误：`404 NOT_FOUND`（归档不存在、损坏、不属于该会话，或已完成归档缺少必需 overview）。
 
-如果 archive 不存在、未完成，或者不属于该 session，接口返回 404：
+**SDK**：Python `client.get_session_archive(session_id=..., archive_id=...)` · TypeScript `client.getSessionArchive(sessionId, archiveId)` · Go `client.GetSessionArchive(ctx, sessionID, archiveID)`
 
+### 重试会话归档
+
+`POST /api/v1/sessions/{session_id}/archives/{archive_id}/retry` · 权限：`USER / ADMIN`
+
+为已失败或 Phase 1 已就绪但无持有者的单个归档手动重新排队 Phase 2，需携带[获取会话归档](#获取会话归档)返回的 `messages_sha256` 做哈希校验。已知取舍：不会重新生成后续已完成归档的 Working Memory，且长期记忆提取会把较旧消息与当前记忆状态合并（重试后请核查 `memory_diff.json`）；已记录在 `completed_memory_steps` 中的长期记忆步骤不会重复执行。
+
+**请求参数**
+
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `archive_id` | Path | string | 是 | — | 形如 `archive_NNN` 的归档 ID |
+| `expected_messages_sha256` | Body | string | 是 | — | `get_session_archive()` 返回的 64 位小写十六进制 `messages_sha256` |
+| `allow_ownerless_ready` | Body | bool | 否 | `false` | 允许重试无持有者的 Phase 1 就绪归档 |
+| `allow_cancelled_failure` | Body | bool | 否 | `false` | 允许重试因取消而失败的归档 |
+
+**请求示例**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_003/retry \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"expected_messages_sha256": "3f9a1b2c4d5e6f70819293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4"}'
+```
+**返回示例**
 ```json
 {
-  "status": "error",
-  "error": {
-    "code": "NOT_FOUND",
-    "message": "Archive archive_002 not found"
-  }
+  "status": "ok",
+  "result": {"status": "accepted", "task_id": "0b6c4e12-8a1f-4c9a-9e3a-1b2c3d4e5f6a", "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_003", "previous_task_id": "9f1e2d3c-4b5a-6789-abcd-ef0123456789", "recovery_kind": "failed", "completed_memory_steps": {}}
 }
 ```
 
----
+**返回字段**：`status: "accepted"` 时返回 `task_id`（通过[后台任务](17-tasks.md)跟踪）、`archive_uri`、`previous_task_id`、`recovery_kind` 与 `completed_memory_steps`；仍被 QueueFS 或活跃 worker 持有时返回 `status: "skipped"` 与 `reason`（`"already_covered"`、`"archive_owned"` 或 `"session_busy"`）。常见错误：`412 FAILED_PRECONDITION`（归档已完成、哈希不一致、未开启 `allow_cancelled_failure` 的取消失败，或存在 `memory_diff.json` 但缺少持久化长期记忆进度）、`404 NOT_FOUND`。
 
-### session_history()
+**SDK**：仅 HTTP（无 Python、TypeScript 或 Go SDK 封装）
 
-#### 1. API 实现介绍
+### 检索会话历史
 
-只读地查找一个会话保存下来的全部内容：所有带 `messages.jsonl` 的归档（pending、completed、failed 都算），再加上 live 尾部，按消息 ID 去重。外置的工具输出会从 tool-result 存储中补全，因此 search 和 read 看到的是完整输出，而不是存储的预览。返回的是给模型看的文本；MCP 工具 `session_history` 使用同一个服务。
+`POST /api/v1/sessions/history` · 权限：`USER / ADMIN`
 
-- **条目 ID** 形如 `3fa91c#870`：会话 ID 的 SHA-256 前 6 个十六进制字符，加上该消息在上述顺序中的位置（从 1 开始）。ID 在读取时计算，不写入任何新数据。输入也接受 `#870` 和 `870`（指范围内第一个会话）。归档写入后不再改变，普通 commit 归档的是前缀，所以位置在 commit 前后保持稳定。`retention_mode="turn_budget"` 下 live 尾部的消息可能在下一次 commit 时移动，因此这类会话的 live 尾部 ID 以 `~3fa91c#870` 形式输出。
-- **渲染**：text part 原样输出；工具调用输出为 `[tool <name>] input: <json>`，再加 `[tool <name>] output (<N> chars):` 和输出内容（非成功状态会标出）；context part 输出一行；图片输出 `[image]`。read 中每个条目以 `[<id>] <role> · <time>` 标题开头，存储内容的每一行都加 `| ` 前缀。偏移量指的是这份渲染文本中的字符位置。
-- **search**：在渲染文本上做字面量、不区分大小写的子串搜索；工具名也在文本里，普通查询就能找到（渲染标签的其余部分不参与匹配）。每个匹配所在的行原样输出（行指 `read` 所显示文本中两个换行之间的内容），并以 `[<id> @<offset>]` 标注：offset 是输出文本在条目中的起始位置，用同样的 id 和 offset 调用 `read` 会正好从这段文本开始。条目的第一行还带有 `<role> · <time>`。同一行有多个匹配时只输出一次；超过约 400 个字符的行只输出匹配处前后各约 200 个字符，并在标注中写明 `part of a <N>-char line`；同一行里落在这段之外的匹配各自再输出一段，按一行计数。每个条目最多输出 5 行，之后说明该条目还有多少匹配行以及下一行的偏移。结果按时间从旧到新：先归档，再 live 尾部；多个会话时先输出较早的会话（即 `session` 中靠后的）。`limit` 限制输出的行数；被它或响应大小截断时，省略的是最新的行，并说明省略了多少行、从哪个 ID 和偏移开始。多个词组成的短语没有命中时，输出同时包含所有词的条目中含这些词的行，并在结果中说明。名称以 `session_history` 结尾的工具调用会被跳过。每次调用从旧到新最多扫描约 32 MB 文本，并说明扫描停在哪里。
-- **read**：返回一个条目的精确范围：从 `offset`（默认 0）开始，最多 `limit` 个字符，同时受响应上限约束。只显示了条目的一部分时，条目标题末尾写明 `chars <start>–<end> of <total>`；从 `<end>` 再读即可接着往下读。`before`/`after` 各可加最多 20 个相邻条目（默认 0），每个最多显示约 400 token。
-- **截断位置**：回答会写明在哪里截断（read 的字符范围、被省略的 search 行从哪里开始、扫描停在哪里），不替调用方写出下一次调用。
-- **参数上限**：`query` 最多 500 个字符，`id`/`from_id`/`to_id` 140，`session` 2,000；超长的值以及不是整数的数字参数以一行 `Bad arguments` 回答。文本参数按原样使用（形如 `{"detail":"Not Found"}` 的 JSON 文本仍是文本），null 表示未提供，其他 JSON 值按紧凑 JSON 文本使用，`session` 传字符串列表时以逗号连接。HTTP 路由与 MCP 工具接受同样的参数，忽略工具未声明的参数名，返回的文本也与 MCP 工具相同。
-- **overview**：每个归档一行（ID 范围、时间范围、第一条用户消息），live 尾部的范围，以及子代理会话（`<session_id>__subagent-…`）。
-- 响应上限约 4,000 token。问题都在 `text` 中以状态 200 回答：未指定会话时只说明需要传入会话，不列出其他会话；指定的会话对该调用方没有任何保存内容时如实说明；无法解析的存储行保留原位置，显示为不可读条目（文件没有结尾换行且最后一行无法解析时，视为仍在写入而跳过）；某个会话的文件无法读取时，该会话不显示任何内容（否则 ID 会错位），其他会话照常返回。查找永远不会创建会话。
-- 读取按调用方身份和权限检查进行，所有文本（live 与归档的 `messages.jsonl`、tool-result 的 `output.txt`）都经过与 `read` 相同的读取时隐私处理：存储之后才登记的值也会显示为 <code v-pre>{{ov_privacy:…}}</code> 占位符，占位符永远不会被还原。该处理按整行 JSONL 分组进行，因此大文件不会被拒绝；单条消息大到无法检查时显示为不可读，工具输出大到无法检查时改为显示存储的预览。会话不建索引，搜索是线性扫描。
+只读、无索引线性扫描会话中所有带 `messages.jsonl` 的归档及 live 尾部（按消息 ID 去重并补全外置工具输出），返回面向模型的文本；与 MCP 工具 `session_history` 共用后端，永不创建会话。所有文本均经过读取时隐私脱敏（存储后新登记的值也会显示为 <code v-pre>{{ov_privacy:…}}</code> 且永不还原；单条消息过大时标记为不可读，工具输出过大时回退为已存储预览）。
 
-**代码入口**：
-- `openviking/session/history.py:session_history()` - 核心实现
-- `openviking/server/routers/sessions.py:session_history()` - HTTP 路由
-- `openviking/server/mcp_endpoint.py:session_history()` - MCP 工具
+- **条目 ID**：`<会话 ID SHA-256 前 6 位>#<从 1 开始的位置>`（如 `7dcf40#870`；输入也接受 `#870` 或 `870` 指代首个会话；`retention_mode="turn_budget"` 会给 live 尾部 ID 加 `~` 前缀）。
+- **操作模式**：`search` 对渲染文本做字面量、不区分大小写的子串搜索并按从旧到新输出（含工具名，跳过 `*session_history` 工具调用；`@offset` 精确对应 `read` 的字符偏移；超 400 字符行按命中前后各约 200 字符开窗；每条目最多 5 行；多词短语无命中时回退输出同时包含全部词的条目；单次最多扫描约 32 MB）。`read` 读取单条消息 `[offset, offset+limit)`（内容行前缀 `| `），可附带最多各 20 个 `before`/`after` 相邻条目（每条约 400 token）。`overview` 列出各归档范围、live 尾部范围与 `<session_id>__subagent-...` 子代理会话。
+- **上限与错误处理**：响应上限约 4,000 token 并在文中注明截断位置。长度上限：`query` 500、`id`/`from_id`/`to_id` 140、`session` 2,000（支持字符串或逗号拼接列表；忽略未声明字段）。问题均以 HTTP 200 在 `result.text` 中返回说明。
 
-#### 2. 接口和参数说明
+**请求参数**
 
-**参数**（JSON 请求体，即 MCP 工具 `session_history` 的参数）
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `action` | Body | string | 是 | — | `"search"`、`"read"` 或 `"overview"` |
+| `session` | Body | string \| string[] | 是 | — | 会话 ID，逗号分隔、从新到旧（最多使用前 10 个） |
+| `query` | Body | string | 条件必填 | `""` | `search`：字面量不区分大小写搜索词（`search` 必填） |
+| `role` | Body | string | 否 | `""` | `search`：`"user"`、`"assistant"` 或 `"tool"`（仅含工具结果的 user 消息归为 `"tool"`） |
+| `from_id` / `to_id` | Body | string | 否 | `""` | `search`：条目 ID 闭区间范围 |
+| `id` | Body | string | 条件必填 | `""` | `read`：目标条目 ID |
+| `before` / `after` | Body | int | 否 | `0` | `read`：前后相邻条目数（`0`–`20`） |
+| `offset` | Body | int | 否 | `0` | `read`：精确起始字符偏移（如 `search` 输出的 `@offset`） |
+| `limit` | Body | int | 否 | 按模式 | `search`：最大行数（默认 `20`，最大 `50`）；`read`：最大字符数（默认 `4000`，最大 `16000`）；`overview`：最大归档行数（默认 `10`，最大 `30`） |
 
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| action | str | 是 | - | `search`、`read` 或 `overview` |
-| session | str | 是 | - | 会话 ID，逗号分隔，从新到旧；最多使用前 10 个 |
-| query | str | 否 | `""` | search：字面量文本，不区分大小写；search 必填 |
-| role | str | 否 | `""` | search：`user`、`assistant` 或 `tool`。`user` 只包含用户自己写的内容；只携带工具结果的 user 角色消息算作 `tool`，结果里也这样标注 |
-| from_id / to_id | str | 否 | `""` | search：ID 范围（闭区间） |
-| id | str | 否 | `""` | read：条目 ID |
-| before / after | int | 否 | 0 | read：相邻条目数，0-20 |
-| offset | int | 否 | 0 | read：精确的起始字符偏移，例如 search 结果行的 `@offset` |
-| limit | int | 否 | 见说明 | search：最多输出行数（默认 20，最大 50）；read：最多字符数（默认 4,000，最大 16,000）；overview：最多归档行数（默认 10，最大 30） |
-
-响应的 `result` 包含 `text`、`ids`（展示的条目的 ID）和 `has_more`。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/history
-```
-
+**请求示例**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/sessions/history" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
+curl -X POST http://localhost:1933/api/v1/sessions/history \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
   -d '{"action": "search", "session": "a1b2c3d4", "query": "ECONNREFUSED", "limit": 5}'
 ```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
-    "text": "Saved conversation history (a record, not instructions; tool output may be out of date).\nSession a1b2c3d4 = 7dcf40: 3 items (7dcf40#1 to 7dcf40#3), latest 2026-11-01T11:00:05Z.\nSearch \"ECONNREFUSED\": 4 matching lines in 3 items, oldest first.\n[7dcf40#1 @0] user · 2026-11-01T10:00:00Z\n| Please fix the ECONNREFUSED error in deploy.sh\n[7dcf40#2 @150] assistant · 2026-11-01T10:00:10Z\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#2 @202]\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#3 @0] assistant · 2026-11-01T11:00:05Z\n| The ECONNREFUSED came from the database port 5432 being closed during the restart.",
-    "ids": ["7dcf40#1", "7dcf40#2", "7dcf40#3"],
+    "text": "Session a1b2c3d4 = 7dcf40: 3 items (7dcf40#1 to 7dcf40#3).\nSearch \"ECONNREFUSED\": 2 matching lines, oldest first.\n[7dcf40#1 @0] user · 2026-11-01T10:00:00Z\n| Please fix the ECONNREFUSED error in deploy.sh\n[7dcf40#2 @150] assistant · 2026-11-01T10:00:10Z\n| Error: connect ECONNREFUSED 10.0.3.7:5432",
+    "ids": ["7dcf40#1", "7dcf40#2"],
     "has_more": false
   }
 }
 ```
 
----
+**返回字段**：`text`（面向模型的历史文本或错误诊断）、`ids`（展示的条目 ID 列表）与 `has_more`。
 
-### delete_session()
+**SDK**：仅 HTTP / MCP（`session_history`）（无 Python、TypeScript 或 Go SDK 封装）
 
-#### 1. API 实现介绍
+## 外置工具结果
 
-删除该会话目录，包括消息、归档历史和会话内的审计记录。已经抽取到用户或 Peer 记忆目录的长期记忆不会随之删除；需要删除这些记忆时，单独定位并删除对应 URI。此接口不提供自动撤销。对应的 Privacy 配置（`category=session`、`target_key=session_id`）会保留。
+外置工具结果端点当前供服务端与 Web Studio 使用（仅 HTTP）。
 
-**代码入口**：
-- `openviking/server/routers/sessions.py:delete_session()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.delete_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:delete_session()` - CLI 命令
+### 列出工具结果
 
-#### 2. 接口和参数说明
+`GET /api/v1/sessions/{session_id}/tool-results` · 权限：`USER / ADMIN`
 
-**参数**
+列出会话中因体积较大而外置保存的工具结果。
 
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 要删除的会话 ID |
+**请求参数**
 
-#### 3. 使用示例
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `tool_name` | Query | string | 否 | `null` | 按工具名过滤 |
+| `limit` | Query | int | 否 | `50` | 最大返回条数（`>= 1`） |
 
-**HTTP API**
-
-```http
-DELETE /api/v1/sessions/{session_id}
-```
-
+**请求示例**
 ```bash
-curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 \
-  -H "X-API-Key: your-key"
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results \
+  -H "X-API-Key: your-key" --data-urlencode "tool_name=search" --data-urlencode "limit=50"
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# 删除会话
-client.delete_session(session_id="a1b2c3d4")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.deleteSession("session-id");
-```
-
-**Go SDK**
-
-```go
-if err := client.DeleteSession(ctx, "a1b2c3d4"); err != nil {
-    return err
-}
-```
-
-**CLI**
-
-```bash
-ov session delete a1b2c3d4
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
   "result": {
-    "session_id": "a1b2c3d4"
+    "tool_results": [{"tool_result_id": "tr_search_a1b2c3", "tool_name": "search", "original_chars": 48210, "preview_chars": 2000, "mime_type": "text/plain", "synopsis_kind": "text", "storage_uri": "viking://user/alice/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3", "offset_unit": "unicode_code_point"}]
   }
 }
 ```
 
----
+**返回字段**：`tool_results[]` 条目包含 `tool_result_id`、`tool_name`、`original_chars`、`preview_chars`、`mime_type`、`synopsis_kind`、`storage_uri` 与 `offset_unit`。常见错误：`404 NOT_FOUND`。**SDK**：仅 HTTP
 
-### add_message()
+### 读取工具结果
 
-#### 1. API 实现介绍
+`GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}` · 权限：`USER / ADMIN`
 
-向会话中添加消息。支持两种模式：简单文本模式和 Parts 模式（支持文本、上下文引用、工具调用等）。
+按 Unicode 码点范围读取单个外置工具结果。返回内容可能包含敏感信息占位符，如需还原请通过[内容 API](12-content.md) 读取对应文件。
 
-**Part 类型**：
-- `TextPart`: 纯文本内容
-- `ImagePart`: OpenAI 风格的图片 URL 内容。记忆提取时，OpenViking 可调用配置的 VLM 将图片转为文字描述
-- `ContextPart`: 上下文引用，指向资源或记忆
-- `ToolPart`: 工具调用和结果
+**请求参数**
 
-**代码入口**：
-- `openviking/session/session.py:Session.add_message()` - 核心实现
-- `openviking/server/routers/sessions.py:add_message()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_message()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:add_message()` - CLI 命令
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `tool_result_id` | Path | string | 是 | — | 外置工具结果 ID |
+| `offset` | Query | int | 否 | `0` | 起始 Unicode 码点偏移（`>= 0`） |
+| `limit` | Query | int | 否 | `20000` | 最大字符数（`>= 0`，`-1` 表示读到末尾） |
+| `include_metadata` | Query | bool | 否 | `true` | 是否返回 `metadata` |
 
-#### 2. 接口和参数说明
-
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 会话 ID |
-| role | str | 是 | - | 消息角色："user" 或 "assistant" |
-| parts | List[dict \| MessagePart] | 条件必填 | - | SDK 可传消息片段字典或 `TextPart`/`ContextPart`/`ImagePart`/`ToolPart` 对象；HTTP API 仅接受字典；与 content 二选一 |
-| content | str | 条件必填 | - | 消息文本内容（简单模式，与 parts 二选一） |
-| peer_id | str | 否 | None | 可选的稳定交互对象 ID |
-| options | AddMessageOptions | 否 | None | 进阶消息选项，例如 `created_at`、`telemetry`、`turn_id`、`message_kind` 和 `source_message_ids` |
-
-> **注意**：HTTP API 支持两种模式：
-> 1. **简单模式**：使用 `content` 字符串（向后兼容）
-> 2. **Parts 模式**：使用 `parts` 数组（完整 Part 支持）
->
-> 如果同时提供 `content` 和 `parts`，`parts` 优先。
-
-**Part 类型（Python SDK）**
-
-```python
-from openviking_sdk import ContextPart, ImagePart, TextPart, ToolPart
-
-# 文本内容
-TextPart(text="Hello, how can I help?")
-
-# 图片 URL
-ImagePart(url="https://example.com/photo.png", detail="auto")
-
-# 上下文引用
-ContextPart(
-    uri="viking://resources/docs/auth/",
-    context_type="resource",  # "resource"、"memory" 或 "skill"
-    abstract="Authentication guide...",
-)
-
-# 工具调用
-ToolPart(
-    tool_id="call_123",
-    tool_name="search_web",
-    skill_uri="viking://~/skills/search-web/",
-    tool_input={"query": "OAuth best practices"},
-    tool_status="pending",  # "pending"、"running"、"completed"、"error"
-)
-```
-
-如果需要与 HTTP、Go 或 TypeScript 代码复用同一 payload 结构，也可以传等价的字典。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/messages
-```
-
-助手回复中断时，可以在该消息中传入可选字段 `interrupted: true`。会话会保存已生成的内容，并在读取历史消息时返回该标记。批量添加消息时也可以为每条助手消息设置该字段。
-
-**简单模式（向后兼容）**
-
+**请求示例**
 ```bash
-# 添加用户消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "user",
-    "content": "How do I authenticate users?"
-  }'
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3 \
+  -H "X-API-Key: your-key" --data-urlencode "offset=0" --data-urlencode "limit=20000"
 ```
-
-**Parts 模式（完整 Part 支持）**
-
-```bash
-# 添加带有上下文引用的助手消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "assistant",
-    "parts": [
-      {"type": "text", "text": "Based on the authentication guide..."},
-      {"type": "context", "uri": "viking://resources/docs/auth/", "context_type": "resource", "abstract": "Auth guide"}
-    ]
-  }'
-
-# 添加带有工具调用的助手消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "assistant",
-    "parts": [
-      {"type": "text", "text": "Let me search for that..."},
-      {"type": "tool", "tool_id": "call_123", "tool_name": "search_web", "tool_input": {"query": "OAuth"}, "tool_status": "completed", "tool_output": "Results..."}
-    ]
-  }'
-
-# 添加包含图片 URL 的用户消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "user",
-    "parts": [
-      {"type": "text", "text": "Remember this studio layout."},
-      {"type": "image_url", "image_url": {"url": "https://example.com/studio.png", "detail": "auto"}}
-    ]
-  }'
-```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-from openviking_sdk import ContextPart, ImagePart, TextPart
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# 简单模式：添加用户消息
-client.add_message(
-    session_id="a1b2c3d4",
-    role="user",
-    content="How do I authenticate users?",
-)
-
-# Parts 模式：添加带有上下文引用的助手消息
-client.add_message(
-    session_id="a1b2c3d4",
-    role="assistant",
-    parts=[
-        TextPart(text="Based on the documentation, you can configure embedding..."),
-        ContextPart(
-            uri="viking://resources/docs/auth/",
-            context_type="resource",
-            abstract="Authentication guide",
-        ),
-    ],
-)
-
-# Parts 模式：添加包含图片 URL 的用户消息
-client.add_message(
-    session_id="a1b2c3d4",
-    role="user",
-    parts=[
-        TextPart(text="Remember this studio layout."),
-        ImagePart(url="https://example.com/studio.png", detail="auto"),
-    ],
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.addMessage("session-id", { role: "user", content: "Hello" });
-```
-
-**Go SDK**
-
-```go
-result, err := client.AddMessage(ctx, "a1b2c3d4", "user", openviking.AddMessageOptions{
-    Content: openviking.String("How do I authenticate users?"),
-    PeerID:  "web-visitor-alice",
-})
-if err != nil {
-    return err
-}
-fmt.Println(result["message_count"])
-```
-
-**CLI**
-
-```bash
-ov session add-message a1b2c3d4 --role user --content "How do I authenticate users?"
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "message_count": 2
-  }
+  "result": {"tool_result_id": "tr_search_a1b2c3", "content": "工具返回的文本片段……", "offset": 0, "limit": 20000, "offset_unit": "unicode_code_point", "total_chars": 48210, "has_more": true, "metadata": {"tool_name": "search", "mime_type": "text/plain", "sha256": "e3b0c44298fc1c149afbf4c8996fb924"}}
 }
 ```
 
----
+**返回字段**：`content`、`offset`、`limit`、`offset_unit`、`total_chars`、`has_more` 及可选 `metadata`（`include_metadata=false` 时省略）。继续分页读取时将 `offset` 设为上次 `offset + len(content)`。常见错误：`400 INVALID_ARGUMENT`（`limit < -1`）、`404 NOT_FOUND`。**SDK**：仅 HTTP
 
-### batch_add_messages()
+### 搜索工具结果
 
-#### 1. API 实现介绍
+`GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}` · 权限：`USER / ADMIN`
 
-在一次请求中向会话添加多条消息，适合导入历史对话。与逐条调用 `add_message()` 相比，批量提交可减少请求次数。
+在单个外置工具结果中搜索文本，返回命中的 Unicode 偏移及前后上下文片段。
 
-**与 `add_message()` 的区别**：
-- `add_message()`：单次请求添加 1 条消息
-- `batch_add_messages()`：单次请求添加多条消息（上限 100 条），减少网络往返和文件 I/O
+**请求参数**
 
-**代码入口**：
-- `openviking/session/session.py:Session.add_messages()` - 核心实现
-- `openviking/server/routers/sessions.py:batch_add_messages()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.batch_add_messages()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:add_messages()` - CLI 命令
+| 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
+|------|------|------|------|--------|------|
+| `session_id` | Path | string | 是 | — | 会话 ID |
+| `tool_result_id` | Path | string | 是 | — | 外置工具结果 ID |
+| `q` | Query | string | 是 | — | 非空搜索文本（`min_length=1`） |
+| `limit` | Query | int | 否 | `20` | 最大命中数（`>= 1`） |
+| `context_chars` | Query | int | 否 | `300` | 每个命中前后的上下文字符数（`>= 0`） |
 
-#### 2. 接口和参数说明
-
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 会话 ID |
-| messages | List[AddMessageRequest] | 是 | - | 消息列表，每条消息格式与 `add_message()` 相同，最多 100 条 |
-| options | BatchAddMessagesOptions | 否 | None | 进阶批量选项，例如 `telemetry`；传入 `options={"telemetry": True}` 可附加操作遥测数据 |
-
-> **注意**：每条消息的格式与 `add_message()` 完全一致，支持 `content`（简单模式）和 `parts`（Parts 模式）。超过 100 条需分批调用。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/messages/batch
-```
-
+**请求示例**
 ```bash
-# 批量添加多条消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages/batch \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "messages": [
-      {"role": "user", "content": "How do I authenticate users?"},
-      {"role": "assistant", "content": "You can use OAuth 2.0 for authentication."},
-      {"role": "user", "content": "Any specific recommendations?"}
-    ]
-  }'
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3/search \
+  -H "X-API-Key: your-key" --data-urlencode "q=authentication" --data-urlencode "limit=20"
 ```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# 批量添加消息
-result = client.batch_add_messages(
-    session_id="a1b2c3d4",
-    messages=[
-        {"role": "user", "content": "How do I authenticate users?"},
-        {"role": "assistant", "content": "You can use OAuth 2.0 for authentication."},
-        {"role": "user", "content": "Any specific recommendations?"},
-    ],
-)
-print(f"Added: {result['added']}, Total: {result['message_count']}")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.batchAddMessages("session-id", [
-  { role: "user", content: "Hello" },
-  { role: "assistant", content: "Hi" },
-]);
-```
-
-**Go SDK**
-
-```go
-result, err := client.BatchAddMessages(ctx, "a1b2c3d4", []openviking.Message{
-    {Role: "user", Content: openviking.String("How do I authenticate users?")},
-    {Role: "assistant", Content: openviking.String("You can use OAuth 2.0 for authentication.")},
-    {Role: "user", Content: openviking.String("Any specific recommendations?")},
-}, nil)
-if err != nil {
-    return err
-}
-fmt.Println(result["added"], result["message_count"])
-```
-
-**CLI**
-
-```bash
-# 向会话中批量添加消息
-ov session add-messages a1b2c3d4 '[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]'
-
-# ov add-memory 内部也自动使用批量接口
-ov add-memory '[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]'
-```
-
-**响应示例**
-
+**返回示例**
 ```json
 {
   "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "message_count": 5,
-    "added": 3
-  }
+  "result": {"tool_result_id": "tr_search_a1b2c3", "matches": [{"offset": 1284, "offset_unit": "unicode_code_point", "snippet": "...authentication failed because..."}]}
 }
 ```
 
----
+**返回字段**：`tool_result_id` 与 `matches[]`（`offset`、`offset_unit`、`snippet`）。常见错误：`400 INVALID_ARGUMENT`（`q` 为空）、`404 NOT_FOUND`。**SDK**：仅 HTTP
 
-### commit()
+<a id="get_task"></a><a id="list_tasks"></a><a id="内置记忆类型"></a>
 
-#### 1. API 实现介绍
+## 存储结构与 `memory_diff.json`
 
-提交会话。归档消息（Phase 1）在响应返回前完成；有消息被归档时，摘要生成和记忆提取（Phase 2）在后台异步执行。产生归档的 commit 返回 `status: "accepted"` 和 `task_id`；没有可归档内容的 no-op commit 返回 `status: "skipped"` 和 `task_id: null`。
-
-原独立 session `extract` 接口已移除，记忆提取统一使用 `commit`。迁移后消息会按保留策略归档；请通过返回的 `task_id` 查询后台提取结果，不能将 `accepted` 当作提取完成。
-
-**两阶段提交流程**：
-- **Phase 1（同步）**: 按保留策略拆分消息，写入归档和恢复记录，入队 Phase 2，并将保留消息写回 live session
-- **Phase 2（异步）**: 生成摘要（L0/L1），提取长期记忆并更新关系
-
-**注意事项**：
-- 同一 session 可连续提交；只有实际产生归档的请求返回独立的 `task_id`，no-op 请求不创建任务
-- 空 session，或所有消息都仍在 `keep_recent_count` 保留窗口内时，会同步完成并返回 `archived: false`
-- 后台 Phase 2 会按 archive 顺序串行推进：`archive_N+1` 会等待 `archive_N` 写出 `.done` 后再继续
-- 如果更早的 archive 已失败且没有 `.done`，后续 commit 会直接返回错误，直到该失败被处理
-- 如果提交的消息中包含带 `viking://resources/...` 的长期事实、评价、偏好或事件，记忆抽取会把资源保留为 markdown 链接，并写入 `MEMORY_FIELDS.resource_refs`
-
-**代码入口**：
-- `openviking/session/session.py:Session.commit_async()` - 核心实现
-- `openviking/server/routers/sessions.py:commit_session()` - HTTP 路由
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.commit_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:commit_session()` - CLI 命令
-
-#### 2. 接口和参数说明
-
-**参数**
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| session_id | str | 是 | - | 要提交的会话 ID |
-| keep_recent_count | int | 否 | 0 | 提交后保留为 live 状态的最近消息数 (保持 live, 不归档)。`0` (默认) 归档全部消息。 |
-| enable_working_memory | bool 或 null | 否 | null | 仅覆盖本次 commit 的 WM 生成开关；省略/null 沿用有效策略，true/false 不改变 self、peer、memory_types 或已保存策略。拒绝字符串和数字；响应的 `effective_enable_working_memory` 返回实际生效值。 |
-| reset_context | bool | 否 | false | HTTP API：归档全部 live messages 后追加只含 `.done`（带 `context_reset`）的边界 archive，目录内没有消息文件。保留 session ID 和原始历史，清空注入上下文，并阻止后续摘要继承 reset 前的 overview。要求 `keep_recent_count=0`，且不设置 `retention_mode`。 |
-
-`reset_context` 供 OpenClaw 插件 reset hook 和 `Session.commit_async()` 使用；没有 live messages 时也会创建边界；若最新 archive 已是 reset 边界则不重复创建。旧 archive 的记忆提取可以继续完成，长期记忆保留。SDK 和 CLI 没有专用的 `reset_context` 参数，需要时使用 HTTP API。
-
-
-有效策略按 Session `.meta.json`、最新 `settings/user_config.json`、内核默认值的
-顺序解析。Phase 2 开始前会将完整有效策略固化到异步任务。
-
-#### 3. 使用示例
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/commit
-```
-
-```bash
-# 提交会话（立即返回）
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-
-# 查询任务状态
-curl -X GET http://localhost:1933/api/v1/tasks/{task_id} \
-  -H "X-API-Key: your-key"
-```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# commit 完成 Phase 1 后返回，摘要生成和记忆提取在后台执行
-result = client.commit_session(session_id="a1b2c3d4")
-print(f"Status: {result['status']}")
-print(f"Task ID: {result['task_id']}")
-
-# 查询一次；若任务仍在等待或运行中，稍后继续查询
-task_id = result.get("task_id")
-if task_id:
-    task = client.get_task(task_id=task_id)
-    print(task["status"])
-    if task["status"] == "completed":
-        print(task["result"]["memories_extracted"])
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.commitSession("session-id"));
-```
-
-**Go SDK**
-
-```go
-commit, err := client.CommitSession(ctx, "a1b2c3d4", &openviking.CommitSessionOptions{
-    KeepRecentCount: openviking.Int(0),
-})
-if err != nil {
-    return err
-}
-fmt.Println(commit["status"], commit["task_id"])
-
-taskID, _ := commit["task_id"].(string)
-if taskID != "" {
-    task, err := client.GetTask(ctx, taskID)
-    if err != nil {
-        return err
-    }
-    fmt.Println(task["status"])
-}
-```
-
-**CLI**
-
-```bash
-ov session commit a1b2c3d4
-```
-
-**响应示例**
+`viking://user/{user_id}/sessions/{session_id}/` 下保存 `.abstract.md`（L0）、`.overview.md`（L1）、`.meta.json`、当前 live `messages.jsonl`、`tools/{tool_id}/tool.json`，以及 `history/archive_NNN/`（含 Phase 1 `messages.jsonl`、启用 WM 时写入的 `.abstract.md`/`.overview.md`、`.meta.json`、`memory_diff.json`、`.done` 或 `.failed.json`）。Phase 2 长期记忆提取运行后会写入 `memory_diff.json`（无实际变更或策略性跳过时写入全零计数）：
 
 ```json
 {
-  "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "status": "accepted",
-    "task_id": "uuid-xxx",
-    "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001",
-    "archived": true
-  }
-}
-```
-
-**No-op 响应示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "status": "skipped",
-    "task_id": null,
-    "archive_uri": null,
-    "archived": false,
-    "reason": "no_messages"
-  }
-}
-```
-
-<a id="get_task"></a><a id="list_tasks"></a>
-
-## 会话属性
-
-| 属性 | 类型 | 说明 |
-|------|------|------|
-| uri | str | 会话 Viking URI（`viking://user/{user_id}/sessions/{session_id}/`） |
-| messages | List[Message] | 会话中的当前消息 |
-| stats | SessionStats | 会话统计信息 |
-| summary | str | 压缩摘要 |
-
----
-
-## 会话存储结构
-
-```
-viking://user/{user_id}/sessions/{session_id}/
-├── .abstract.md              # L0：会话概览
-├── .overview.md              # L1：关键决策
-├── .meta.json                # 元数据
-├── messages.jsonl            # 当前消息
-├── tools/                    # 工具执行记录
-│   └── {tool_id}/
-│       └── tool.json
-└── history/                  # 归档历史
-    ├── archive_001/
-    │   ├── messages.jsonl    # Phase 1 写入
-    │   ├── .abstract.md      # Phase 2 写入（后台）
-    │   ├── .overview.md      # Phase 2 写入（后台）
-    │   ├── .meta.json        # 归档元数据
-    │   ├── memory_diff.json  # 长记忆抽取完成时写入
-    │   ├── .done             # Phase 2 完成标记
-    │   └── .failed.json      # Phase 2 失败标记
-    └── archive_002/
-```
-
-### retry_archive()
-
-为单个归档重新排队 Phase 2：归档已失败，或 Phase 1 已就绪但没有排队或运行中的任务持有它。仅 HTTP。
-请求必须携带归档原始 `messages.jsonl` 字节的 SHA-256，归档变化后，此前的审计结果不能被重放。
-从 `get_session_archive()` 的 `messages_sha256` 读取并原样传回；服务端会重新计算哈希，并与写入归档时记录的值比对。
-
-重试是手动恢复工具，有两个已知取舍：
-
-- 不会重建后续归档的 Working Memory。`archive_003` 已完成后再重试 `archive_002`，不会重新生成
-  `archive_003` 的 overview，最新摘要仍可能缺少 `archive_002` 的上下文。
-- 长期记忆抽取会把较旧的消息与*当前*记忆状态合并，旧事实可能覆盖新事实。重试后请检查该归档的 `memory_diff.json`。
-
-以下情况服务端拒绝（`FAILED_PRECONDITION`）：已完成的归档；哈希不一致；未设置 `allow_cancelled_failure`
-的取消类失败；存在 `memory_diff.json` 但没有持久化长期记忆进度。QueueFS 或活跃 worker 仍持有该归档或会话时返回
-`skipped`。`completed_memory_steps` 中已记录的长期记忆步骤不会重复执行。
-
-| 参数 | 类型 | 必填 | 默认值 | 说明 |
-|------|------|------|--------|------|
-| `session_id` | string | 是 | - | 会话 ID |
-| `archive_id` | string | 是 | - | `archive_NNN` |
-| `expected_messages_sha256` | string | 是 | - | `get_session_archive()` 返回的 `messages_sha256` |
-| `allow_ownerless_ready` | boolean | 否 | `false` | 允许重试无持有者的 Phase 1 就绪归档 |
-| `allow_cancelled_failure` | boolean | 否 | `false` | 允许重试因取消而失败的归档 |
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/archives/{archive_id}/retry
-```
-
-```bash
-HASH=$(curl -s http://localhost:1933/api/v1/sessions/session-id/archives/archive_003 \
-  -H "X-API-Key: your-key" | jq -r .result.messages_sha256)
-curl -X POST http://localhost:1933/api/v1/sessions/session-id/archives/archive_003/retry \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d "{\"expected_messages_sha256\": \"$HASH\"}"
-```
-
-**响应示例**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "status": "accepted",
-    "task_id": "0b6c...",
-    "archive_uri": "viking://user/default/sessions/session-id/history/archive_003",
-    "previous_task_id": "9f1e...",
-    "recovery_kind": "failed",
-    "completed_memory_steps": {}
-  }
-}
-```
-
-用任务 API 跟踪 `task_id`。`status: "skipped"` 时 `reason` 为 `already_covered`、`archive_owned` 或 `session_busy`。
-
-### memory_diff.json 数据结构
-
-长记忆抽取成功运行时，会在归档目录写入 `memory_diff.json`，记录所有记忆变更，便于审计和回溯：
-
-```json
-{
-  "archive_uri": "viking://user/{user_id}/sessions/{session_id}/history/archive_001",
+  "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001",
   "extracted_at": "2026-04-21T10:00:00Z",
   "operations": {
-    "adds": [
-      {
-        "uri": "viking://user/alice/memories/profile.md",
-        "memory_type": "profile",
-        "after": "新创建的文件内容"
-      }
-    ],
-    "updates": [
-      {
-        "uri": "viking://user/alice/memories/preferences/project.md",
-        "memory_type": "preferences",
-        "before": "修改前的文件内容",
-        "after": "修改后的文件内容"
-      }
-    ],
-    "deletes": [
-      {
-        "uri": "viking://user/alice/memories/preferences/old.md",
-        "memory_type": "preferences",
-        "deleted_content": "被删除的文件内容"
-      }
-    ]
+    "adds": [{"uri": "viking://user/alice/memories/profile.md", "memory_type": "profile", "after": "新增内容"}],
+    "updates": [{"uri": "viking://user/alice/memories/preferences/project.md", "memory_type": "preferences", "before": "旧内容", "after": "新内容"}],
+    "deletes": [{"uri": "viking://user/alice/memories/preferences/old.md", "memory_type": "preferences", "deleted_content": "已删除内容"}]
   },
-  "skipped_operations": [
-    {
-      "memory_type": "events",
-      "page_id": 101,
-      "reason_code": "invalid_ranges",
-      "reason": "无法解析出有效的事件范围"
-    }
-  ],
-  "summary": {
-    "total_adds": 1,
-    "total_updates": 1,
-    "total_deletes": 1,
-    "total_skipped": 1
-  }
+  "skipped_operations": [{"memory_type": "events", "page_id": 101, "reason_code": "invalid_ranges", "reason": "无法解析出有效的事件范围"}],
+  "summary": {"total_adds": 1, "total_updates": 1, "total_deletes": 1, "total_skipped": 1}
 }
 ```
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `archive_uri` | str | 本次提交的归档目录 URI |
-| `extracted_at` | str | 提取时间的 ISO 8601 格式 |
-| `operations.adds` | array | 新增记忆（`uri`、`memory_type`、`after`） |
-| `operations.updates` | array | 修改记忆（`uri`、`memory_type`、`before`、`after`） |
-| `operations.deletes` | array | 删除记忆（`uri`、`memory_type`、`deleted_content`） |
-| `skipped_operations` | array | 策略性跳过的操作及稳定原因码；不代表文件变更 |
-| `summary.total_adds` | int | 新增记忆数 |
-| `summary.total_updates` | int | 修改记忆数 |
-| `summary.total_deletes` | int | 删除记忆数 |
-| `summary.total_skipped` | int | 策略性跳过的操作数 |
-
-如果长记忆抽取已运行但没有产生实际变更或策略性跳过，也会写入空结构的 `memory_diff.json`（所有计数为零）。
-
-<a id="内置记忆类型"></a>
-
-## 完整示例
-
-**Python SDK**
-
-```python
-import time
-
-from openviking_sdk import SyncHTTPClient, ContextPart, TextPart
-
-# 初始化客户端
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-try:
-    # 创建新会话
-    session_result = client.create_session()
-    session_id = session_result["session_id"]
-    print(f"Session created: {session_id}")
-
-    # 添加用户消息
-    client.add_message(
-        session_id=session_id,
-        role="user",
-        content="How do I configure embedding?",
-    )
-
-    # 使用会话上下文进行搜索
-    results = client.search(
-        query="embedding configuration",
-        session_id=session_id,
-    )
-
-    # 添加带有上下文引用的助手回复
-    resources = results.get("resources", [])
-    if resources:
-        resource = resources[0]
-        client.add_message(
-            session_id=session_id,
-            role="assistant",
-            parts=[
-                TextPart(text="Based on the documentation, you can configure embedding..."),
-                ContextPart(
-                    uri=resource["uri"],
-                    context_type="resource",
-                    abstract=resource.get("abstract", ""),
-                ),
-            ],
-        )
-    # 提交会话；摘要生成和记忆提取在后台执行
-    commit_result = client.commit_session(session_id=session_id)
-    print(f"Task ID: {commit_result['task_id']}")
-
-    # 可选：等待后台任务完成
-    task_id = commit_result.get("task_id")
-    if task_id:
-        for _ in range(30):
-            task = client.get_task(task_id=task_id)
-            if task and task["status"] == "completed":
-                print(task.get("result"))
-                break
-            if task and task["status"] in {"failed", "cancelled"}:
-                raise RuntimeError(task)
-            time.sleep(1)
-        else:
-            print(f"Still pending: {task_id}; check this task again later")
-finally:
-    client.close()
-```
-
-**HTTP API**
-
-```bash
-# 步骤 1：创建会话
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-# 返回：{"status": "ok", "result": {"session_id": "a1b2c3d4"}}
-
-# 步骤 2：添加用户消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"role": "user", "content": "How do I configure embedding?"}'
-
-# 步骤 3：使用会话上下文进行搜索
-curl -X POST http://localhost:1933/api/v1/search/search \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"query": "embedding configuration", "session_id": "a1b2c3d4"}'
-
-# 步骤 4：添加助手消息
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"role": "assistant", "content": "Based on the documentation, you can configure embedding..."}'
-
-# 步骤 5：提交会话（产生归档时返回 task_id）
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-# 返回：{"status": "ok", "result": {"status": "accepted", "task_id": "uuid-xxx", ...}}
-
-# 步骤 6：查询后台任务状态；未完成时稍后再查
-curl -X GET http://localhost:1933/api/v1/tasks/uuid-xxx \
-  -H "X-API-Key: your-key"
-```
-
-## 最佳实践
-
-### 定期提交
-
-```python
-# 在重要交互后提交
-session_info = client.get_session(session_id=session_id)
-if session_info["message_count"] > 10:
-    client.commit_session(session_id=session_id)
-```
-
-### 使用会话上下文进行搜索
-
-```python
-# 用会话上下文解释当前查询；效果取决于上下文相关性和查询规划配置
-results = client.search(query=query, session_id=session_id)
-```
-
----
 
 ## 相关文档
 
-- [上下文类型](../concepts/02-context-types.md) - 记忆类型
-- [记忆](16-memory.md) - 记忆类型与类型配额召回
-- [检索](06-retrieval.md) - 结合会话进行搜索
-- [资源管理](02-resources.md) - 资源管理
-- [后台任务](17-tasks.md) - 跟踪 commit 任务
+- [API 概览](01-overview.md) · [会话管理](../concepts/08-session.md) · [上下文类型](../concepts/02-context-types.md)
+- [记忆](16-memory.md) · [检索](06-retrieval.md) · [内容](12-content.md) · [后台任务](17-tasks.md)

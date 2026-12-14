@@ -1,1852 +1,576 @@
 # Sessions
 
-Sessions manage conversation state, track context usage, and extract long-term memories. Sessions use tiered storage (L0/L1/L2) to optimize token usage:
-- L0 (abstract): Session overview summary
-- L1 (overview): Key decisions
-- L2 (messages): Complete messages
+Sessions store conversation messages, track context usage, and archive history for asynchronous long-term memory extraction. They use tiered storage—L0 (`.abstract.md`), L1 (`.overview.md`), and L2 (`messages.jsonl`)—under the authenticated user's canonical URI `viking://user/{user_id}/sessions/{session_id}` (URI-based APIs also accept the `viking://~/sessions/{session_id}` home alias).
 
-Sessions are stored under the current user's namespace:
+For authentication, SDK initialization, response envelopes, and error codes, see [API Overview](01-overview.md).
 
-```text
-viking://user/{user_id}/sessions/{session_id}
-```
+## Endpoints
 
-Session APIs are scoped to the authenticated user and return canonical user
-session URIs. URI-based APIs also accept the `viking://~/sessions/{session_id}`
-home alias for the authenticated user.
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/v1/sessions` | `USER / ADMIN` | Create a session |
+| `GET` | `/api/v1/sessions` | `USER / ADMIN` | List sessions for the current user |
+| `GET` | `/api/v1/sessions/{session_id}` | `USER / ADMIN` | Get session metadata and usage stats |
+| `PATCH` | `/api/v1/sessions/{session_id}/config` | `USER / ADMIN` | Partially update mutable session config |
+| `DELETE` | `/api/v1/sessions/{session_id}` | `USER / ADMIN` | Delete a session and its archives |
+| `POST` | `/api/v1/sessions/{session_id}/messages` | `USER / ADMIN` | Append one message |
+| `POST` | `/api/v1/sessions/{session_id}/messages/batch` | `USER / ADMIN` | Append 1–100 messages in one request |
+| `POST` | `/api/v1/sessions/{session_id}/commit` | `USER / ADMIN` | Archive messages and queue Phase 2 extraction |
+| `GET` | `/api/v1/sessions/{session_id}/context` | `USER / ADMIN` | Assemble budgeted LLM context |
+| `GET` | `/api/v1/sessions/{session_id}/archives/{archive_id}` | `USER / ADMIN` | Read one archive and its SHA-256 hash |
+| `POST` | `/api/v1/sessions/{session_id}/archives/{archive_id}/retry` | `USER / ADMIN` | Retry failed or ownerless Phase 2 processing |
+| `POST` | `/api/v1/sessions/history` | `USER / ADMIN` | Search, read, or overview saved session history |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results` | `USER / ADMIN` | List externalized tool results |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results/{tool_result_id}` | `USER / ADMIN` | Read one tool result by Unicode range |
+| `GET` | `/api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}` | `USER / ADMIN` | Search within one externalized tool result |
 
-## API Reference
+## Session Lifecycle
 
-### create_session()
+### Create Session
 
-#### 1. API Implementation Introduction
+`POST /api/v1/sessions` · Auth: `USER / ADMIN`
 
-Create a new session. Sessions are containers for conversations, storing messages, tracking context usage, and supporting commits for long-term memory extraction.
-
-**Processing Flow:**
-1. Generate or use provided session_id
-2. Initialize session metadata (creation time, user info, etc.)
-3. Create session directory structure in storage
-4. Return session info
-
-**Code Entries:**
-- `openviking/session/session.py:Session.__init__()` - Core Session class
-- `openviking/session/auto_commit_policy.py:AutoCommitPolicy` - Auto-commit policy defaults and validation
-- `openviking/server/routers/sessions.py:create_session()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.create_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:new_session()` - CLI command
-
-#### 2. Interface and Parameter Description
+Creates a session with an auto-generated or caller-supplied ID and optional memory, extraction, and auto-commit policies.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | No | None | Session ID. Creates new session with auto-generated ID if None |
-| memory_policy | object | No | None | Default memory extraction policy for the session. Optional `self` and `peer` switches control write targets, `working_memory.enabled` defaults to `false` (no archive/checkpoint summaries); explicitly set it to `true` to generate summaries, and optional top-level `memory_types` limits extraction to specific enabled memory schemas. Including `experiences` automatically activates `cases` and `trajectories`; without `experiences`, explicitly supplied `cases` and `trajectories` are ignored. Use JSON booleans for every `enabled` value. Legacy boolean-like values remain accepted temporarily (including string `"false"`, which is parsed as false) but emit a deprecation warning. When `memory_types` is omitted or `null`, all enabled memory schemas are allowed. Invalid shapes or unknown memory types are rejected with `InvalidArgumentError`. |
-| auto_commit_policy | object | No | None | Optional auto-commit policy (see table below). Any provided fields are validated, clamped to their bounds, and merged over the defaults; the effective policy is returned in the response `result.auto_commit_policy` and persisted into session metadata. If omitted, the new Session inherits `server.user_config_defaults.auto_commit_policy`, then the existing `memory.session_auto_commit.enabled` behavior. The policy can later be partially updated or disabled through `update_session_config()`. |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Body | string | No | Auto-generated | Custom session ID |
+| `memory_policy` | Body | object | No | `null` | Optional `self`/`peer` write switches, `working_memory.enabled` (default `false`; set `true` for archive/checkpoint summaries), and top-level `memory_types` (`null` allows all enabled schemas; `experiences` activates `cases` and `trajectories`, otherwise explicit `cases`/`trajectories` are ignored). Use JSON booleans (legacy boolean-like values such as `"false"` emit a deprecation warning); invalid shapes or unknown types fail with `InvalidArgumentError` |
+| `auto_commit_policy` | Body | object | No | Inherited | Optional overrides merged onto defaults, clamped to bounds, and persisted to metadata: `pending_token_threshold` (default `150000`, `0`–`1000000`, strictly greater triggers post-write commit), `message_count_threshold` (`100`, `0`–`1000`, strictly greater triggers post-write commit), `idle_timeout_seconds` (`86400`, `0` off or `300`–`604800`; requires server `memory.session_auto_commit.enabled`, archives full backlog ignoring `keep_recent_count`; legacy stored `< 300` remains readable), `keep_recent_count` (`0`, `0`–`500`, retained on threshold commits), `min_commit_interval_seconds` (`0`, `0`–`604800`, throttle). Omitted inherits `server.user_config_defaults.auto_commit_policy`, then `memory.session_auto_commit.enabled`. Unknown keys fail with `InvalidArgumentError` |
+| `memory_extraction_config` | Body | object | No | `null` | Default extraction settings, e.g. `{"events": {"tags": ["team=search"]}}` (`key=value` strings) |
+| `telemetry` | Body | bool \| object | No | `false` | Pass `true` or `{"summary": true}` to include operation telemetry |
 
-`auto_commit_policy` fields (all optional; omitted fields fall back to the defaults when a policy is present):
-
-| Field | Type | Default | Min | Max | Description |
-|-------|------|---------|-----|-----|-------------|
-| `pending_token_threshold` | int | 150000 | 0 | 1000000 | When uncommitted pending tokens exceed this value (strictly greater-than), an auto commit is triggered after a message write. |
-| `message_count_threshold` | int | 100 | 0 | 1000 | When the uncommitted live message count exceeds this value (strictly greater-than), an auto commit is triggered after a message write. |
-| `idle_timeout_seconds` | int | 86400 | 0 (off) or 300 | 604800 | After this many idle seconds, a session with uncommitted content becomes eligible for the server-side idle scheduler. An idle-timeout commit archives the full backlog and ignores `keep_recent_count`. |
-| `keep_recent_count` | int | 0 | 0 | 500 | Number of recent live messages to keep (not archived) on a threshold-triggered auto commit. Idle-timeout commits ignore this and commit everything. |
-| `min_commit_interval_seconds` | int | 0 | 0 | 604800 | Minimum seconds between two automatic commits (throttle). |
-
-New `idle_timeout_seconds` inputs must be `0` (off) or at least `300`; values above `604800` are clamped to that maximum. For stored-data compatibility, existing positive values below 300 continue to be read unchanged. Other fields have a minimum of `0` and are clamped to their ranges. Unknown keys are rejected with `InvalidArgumentError`. Idle commits also require `memory.session_auto_commit.enabled` on the server; setting `idle_timeout_seconds` alone does not start the scanner.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions
-```
-
+**Request**
 ```bash
-# Create new session (auto-generated ID)
 curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-
-# Create new session with specified ID
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"session_id": "my-custom-session-id"}'
-
-# Create new session with a custom auto-commit policy
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "auto_commit_policy": {
-      "pending_token_threshold": 8000,
-      "message_count_threshold": 40,
-      "idle_timeout_seconds": 600,
-      "keep_recent_count": 10,
-      "min_commit_interval_seconds": 0
-    }
-  }'
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"session_id": "a1b2c3d4", "auto_commit_policy": {"pending_token_threshold": 8000, "message_count_threshold": 40, "idle_timeout_seconds": 600, "keep_recent_count": 10}}'
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-# Use HTTP client
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Create new session (auto-generated ID)
-result = client.create_session()
-print(f"Session ID: {result['session_id']}")
-
-# Create new session with specified ID
-result = client.create_session(session_id="my-custom-session-id")
-print(f"Session ID: {result['session_id']}")
-
-# Create new session with a custom auto-commit policy
-result = client.create_session(
-    options={
-        "auto_commit_policy": {
-            "pending_token_threshold": 8000,
-            "message_count_threshold": 40,
-            "idle_timeout_seconds": 600,
-            "keep_recent_count": 10,
-            "min_commit_interval_seconds": 0,
-        },
-    },
-)
-print(result["auto_commit_policy"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const session = await client.createSession();
-console.log(session);
-```
-
-**Go SDK**
-
-```go
-session, err := client.CreateSession(ctx, &openviking.CreateSessionOptions{
-    SessionID: "my-custom-session-id",
-})
-if err != nil {
-    return err
-}
-fmt.Println(session["session_id"])
-```
-
-**CLI**
-
-```bash
-ov session new
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
     "session_id": "a1b2c3d4",
     "uri": "viking://user/alice/sessions/a1b2c3d4",
-    "user": {
-      "account_id": "default",
-      "user_id": "alice"
-    },
-    "auto_commit_policy": null
+    "user": {"account_id": "default", "user_id": "alice"},
+    "auto_commit_policy": {"pending_token_threshold": 8000, "message_count_threshold": 40, "idle_timeout_seconds": 600, "keep_recent_count": 10, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": []}}
   }
 }
 ```
 
----
+**Response fields**: `session_id`, canonical `uri`, `user`, effective `auto_commit_policy` (`null` when disabled), and `memory_extraction_config`. Errors: `400 INVALID_ARGUMENT` (invalid `memory_policy`, unknown `auto_commit_policy` key, or `idle_timeout_seconds` in `1..299`).
 
-### list_sessions()
+**SDK**: Python `client.create_session(session_id=..., options={"memory_policy": ..., "auto_commit_policy": ..., "memory_extraction_config": ..., "telemetry": ...})` · TypeScript `client.createSession({ sessionId, memoryPolicy, autoCommitPolicy, memoryExtractionConfig, telemetry })` · Go `client.CreateSession(ctx, &CreateSessionOptions{SessionID, MemoryPolicy, AutoCommitPolicy, DisableAutoCommit, MemoryExtractionConfig, Telemetry})`
 
-#### 1. API Implementation Introduction
+### List Sessions
 
-List all sessions for the current user. Returns session IDs and URI info for further operations.
+`GET /api/v1/sessions` · Auth: `USER / ADMIN`
 
-**Code Entries:**
-- `openviking/server/routers/sessions.py:list_sessions()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.list_sessions()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:list_sessions()` - CLI command
+Lists all sessions belonging to the authenticated user.
 
-#### 2. Interface and Parameter Description
-
-**Parameters**
-
-None.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions
-```
-
+**Request**
 ```bash
-curl -X GET http://localhost:1933/api/v1/sessions \
-  -H "X-API-Key: your-key"
+curl -X GET http://localhost:1933/api/v1/sessions -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-sessions = client.list_sessions()
-for s in sessions:
-    print(f"{s['session_id']} -> {s['uri']}")
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.listSessions());
-```
-
-**Go SDK**
-
-```go
-sessions, err := client.ListSessions(ctx)
-if err != nil {
-    return err
-}
-for _, session := range sessions {
-    fmt.Println(session)
-}
-```
-
-**CLI**
-
-```bash
-ov session list
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": [
-    {
-      "session_id": "a1b2c3d4",
-      "uri": "viking://user/alice/sessions/a1b2c3d4",
-      "is_dir": true
-    },
-    {
-      "session_id": "e5f6g7h8",
-      "uri": "viking://user/alice/sessions/e5f6g7h8",
-      "is_dir": true
-    }
+    {"session_id": "a1b2c3d4", "uri": "viking://user/alice/sessions/a1b2c3d4", "is_dir": true},
+    {"session_id": "e5f6g7h8", "uri": "viking://user/alice/sessions/e5f6g7h8", "is_dir": true}
   ]
 }
 ```
 
----
+**Response fields**: Array of `{session_id, uri, is_dir}` objects.
 
-### get_session()
+**SDK**: Python `client.list_sessions()` · TypeScript `client.listSessions()` · Go `client.ListSessions(ctx)`
 
-#### 1. API Implementation Introduction
+### Get Session
 
-Get session details including metadata, message statistics, commit history, etc. Supports auto-creating sessions when they don't exist.
+`GET /api/v1/sessions/{session_id}` · Auth: `USER / ADMIN`
 
-**Return Fields Description:**
-- `message_count`: Number of current live, unarchived messages
-- `total_message_count`: Cumulative count of archived and current live messages (older sessions may omit this field)
-- `commit_count`: Number of successful commits
-- `memories_extracted`: Count statistics of extracted memories by category
-- `last_commit_at`: Time of last commit
-- `auto_commit_policy`: Effective auto-commit policy with defaults filled in; `null` when not enabled
-
-**Code Entries:**
-- `openviking/session/session.py:Session.load()` - Session loading
-- `openviking/server/routers/sessions.py:get_session()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session()` - CLI command
-
-#### 2. Interface and Parameter Description
+Returns session metadata, message counts, commit history, token usage, and effective policies, with optional auto-creation.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID |
-| auto_create | bool | No | False | Whether to auto-create the session if it does not exist |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `auto_create` | Query | bool | No | `false` | Create the session if it does not exist |
 
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}?auto_create=false
-```
-
+**Request**
 ```bash
-curl -X GET http://localhost:1933/api/v1/sessions/a1b2c3d4 \
-  -H "X-API-Key: your-key"
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4?auto_create=false" -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Get existing session (raises NotFoundError if not found)
-info = client.get_session(session_id="a1b2c3d4")
-print(f"Live Messages: {info['message_count']}")
-print(f"Total Messages: {info.get('total_message_count', 'n/a')}")
-print(f"Commits: {info['commit_count']}")
-
-# Get or create session
-info = client.get_session(session_id="a1b2c3d4", auto_create=True)
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.getSession("session-id"));
-```
-
-**Go SDK**
-
-```go
-// Get an existing session.
-info, err := client.GetSession(ctx, "a1b2c3d4", nil)
-if err != nil {
-    return err
-}
-fmt.Println(info["message_count"])
-
-// Get or create session.
-info, err = client.GetSession(ctx, "a1b2c3d4", &openviking.GetSessionOptions{
-    AutoCreate: true,
-})
-if err != nil {
-    return err
-}
-fmt.Println(info["session_id"])
-```
-
-**CLI**
-
-```bash
-ov session get a1b2c3d4
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
-    "session_id": "a1b2c3d4",
-    "created_at": "2026-03-23T10:00:00+08:00",
-    "updated_at": "2026-03-23T11:30:00+08:00",
-    "message_count": 5,
-    "total_message_count": 20,
-    "commit_count": 3,
-    "memories_extracted": {
-      "profile": 1,
-      "preferences": 2,
-      "entities": 3,
-      "events": 1,
-      "identity": 1,
-      "soul": 1,
-      "cases": 2,
-      "trajectories": 1,
-      "experiences": 2,
-      "tools": 0,
-      "skills": 0,
-      "total": 14
-    },
+    "session_id": "a1b2c3d4", "uri": "viking://user/alice/sessions/a1b2c3d4",
+    "created_at": "2026-03-23T10:00:00+08:00", "updated_at": "2026-03-23T11:30:00+08:00",
+    "message_count": 5, "total_message_count": 20, "commit_count": 3, "pending_tokens": 450,
+    "memories_extracted": {"profile": 1, "preferences": 2, "entities": 3, "events": 1, "identity": 1, "soul": 1, "cases": 2, "trajectories": 1, "experiences": 2, "tools": 0, "skills": 0, "total": 14},
     "last_commit_at": "2026-03-23T11:00:00+08:00",
-    "llm_token_usage": {
-      "prompt_tokens": 5200,
-      "completion_tokens": 1800,
-      "total_tokens": 7000,
-      "cached_tokens": 1200,
-      "reasoning_tokens": 800
-    },
-    "user": {
-      "account_id": "default",
-      "user_id": "alice"
-    },
-    "pending_tokens": 450,
-    "auto_commit_policy": {
-      "pending_token_threshold": 150000,
-      "message_count_threshold": 100,
-      "idle_timeout_seconds": 86400,
-      "keep_recent_count": 0,
-      "min_commit_interval_seconds": 0
-    }
+    "llm_token_usage": {"prompt_tokens": 5200, "completion_tokens": 1800, "total_tokens": 7000, "cached_tokens": 1200, "reasoning_tokens": 800},
+    "user": {"account_id": "default", "user_id": "alice"},
+    "auto_commit_policy": {"pending_token_threshold": 150000, "message_count_threshold": 100, "idle_timeout_seconds": 86400, "keep_recent_count": 0, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": []}}
   }
 }
 ```
 
----
+**Response fields**: `message_count` (current live unarchived messages), `total_message_count` (archived + live; older sessions may omit), `commit_count`, `memories_extracted`, `last_commit_at`, `llm_token_usage`, `pending_tokens`, effective `auto_commit_policy` (`null` when disabled), and `memory_extraction_config`. Errors: `404 NOT_FOUND` when missing and `auto_create=false`.
 
-### update_session_config()
+**SDK**: Python `client.get_session(session_id=..., auto_create=False)` · TypeScript `client.getSession(sessionId, autoCreate)` · Go `client.GetSession(ctx, sessionID, &GetSessionOptions{AutoCreate})`
 
-#### 1. API Implementation Introduction
+### Update Session Config
 
-Partially update the mutable configuration of an existing session. Changes take
-effect on subsequent message writes, idle scans, and commits. Saving an
-`auto_commit_policy` also checks the session's uncommitted messages against its
-thresholds right away, so a backlog already over a threshold is committed in
-the background without waiting for another write. Only the
-`/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`; the base
-`/api/v1/sessions/{session_id}` endpoint does not.
+`PATCH /api/v1/sessions/{session_id}/config` · Auth: `USER / ADMIN`
 
-**Code Entry Points**:
-- `openviking/server/routers/sessions.py:update_session_config()` - HTTP route
-- `openviking/service/session_service.py:SessionService.update_config()` - Config validation and update
-- `sdk/python/openviking_sdk/client.py:update_session_config()` - Python SDK
-- `sdk/typescript/src/client.ts:updateSessionConfig()` - TypeScript SDK
-- `sdk/go/sessions.go:UpdateSessionConfig()` - Go SDK
-- `crates/ov_cli/src/commands/session.rs:set_session_config()` - CLI command
+Partially updates mutable settings of an existing session (only `/config` accepts `PATCH`, not `/api/v1/sessions/{session_id}`). Saving an `auto_commit_policy` immediately checks the uncommitted backlog and triggers a background commit if already over threshold; an empty `{}` body is a valid no-op.
 
-#### 2. Interface and Parameter Description
+**Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | string | Yes | - | Session ID in the URL path |
-| memory_extraction_config | object | No | Omitted | Mutable extraction settings. Currently supports `events.tags`, an array of `key=value` strings. Omit it to preserve the current tags; pass `events.tags=[]` to clear them. Tags are trimmed and deduplicated by exact key. |
-| auto_commit_policy | object or null | No | Omitted | An object merges only the supplied policy fields into the current policy, with the same validation, clamping, defaults, and bounds documented under `create_session()`. Pass `null` to disable automatic commits; omit the field to leave the policy unchanged. Individual policy fields cannot be `null`. |
-| telemetry | boolean or object | No | `false` | Set to `true`, or pass `{"summary": true}`, to include the operation telemetry summary in the response. `false` omits it. |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `memory_extraction_config` | Body | object | No | Omitted | Supports `events.tags` (`key=value` array, trimmed and deduplicated by exact key). Omit to preserve; pass `[]` to clear |
+| `auto_commit_policy` | Body | object \| null | No | Omitted | Merges supplied fields onto current policy using Create Session bounds; pass `null` to disable auto-commit; omit to leave unchanged. Individual policy fields cannot be `null` |
+| `telemetry` | Body | bool \| object | No | `false` | Pass `true` or `{"summary": true}` to include operation telemetry |
 
-An empty request object is a valid no-op and returns the effective configuration.
-Unknown request fields are rejected. The response always returns the effective
-policy with defaults filled in, or `null` when automatic commits are disabled.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-PATCH /api/v1/sessions/{session_id}/config
-```
-
+**Request**
 ```bash
-# Merge one policy field and replace the default event-memory tags
 curl -X PATCH http://localhost:1933/api/v1/sessions/a1b2c3d4/config \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "memory_extraction_config": {
-      "events": {"tags": ["team=search", "channel=app"]}
-    },
-    "auto_commit_policy": {"message_count_threshold": 25},
-    "telemetry": true
-  }'
-
-# Disable automatic commits without changing event-memory tags
-curl -X PATCH http://localhost:1933/api/v1/sessions/a1b2c3d4/config \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"auto_commit_policy": null}'
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"memory_extraction_config": {"events": {"tags": ["team=search", "channel=app"]}}, "auto_commit_policy": {"message_count_threshold": 25}, "telemetry": true}'
 ```
-
-**Python SDK**
-
-```python
-result = client.update_session_config(
-    session_id="a1b2c3d4",
-    options={
-        "memory_extraction_config": {
-            "events": {"tags": ["team=search", "channel=app"]}
-        },
-        "auto_commit_policy": {"message_count_threshold": 25},
-    },
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-const result = await client.updateSessionConfig("a1b2c3d4", {
-  memoryExtractionConfig: {
-    events: { tags: ["team=search", "channel=app"] },
-  },
-  autoCommitPolicy: { message_count_threshold: 25 },
-});
-```
-
-**Go SDK**
-
-```go
-policy := map[string]any{"message_count_threshold": 25}
-result, err := client.UpdateSessionConfig(ctx, "a1b2c3d4", &openviking.UpdateSessionConfigOptions{
-    MemoryExtractionConfig: map[string]any{
-        "events": map[string]any{"tags": []string{"team=search", "channel=app"}},
-    },
-    AutoCommitPolicy: &policy,
-})
-```
-
-**CLI**
-
-```bash
-ov session config set a1b2c3d4 \
-  --event-tags team=search,channel=app \
-  --auto-commit-policy-json '{"message_count_threshold":25}'
-
-# Clear the default tags, or disable automatic commits
-ov session config set a1b2c3d4 --no-event-tags
-ov session config set a1b2c3d4 --no-auto-commit
-```
-
-**Response example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
     "session_id": "a1b2c3d4",
-    "auto_commit_policy": {
-      "pending_token_threshold": 150000,
-      "message_count_threshold": 25,
-      "idle_timeout_seconds": 86400,
-      "keep_recent_count": 0,
-      "min_commit_interval_seconds": 0
-    },
-    "memory_extraction_config": {
-      "events": {
-        "tags": ["team=search", "channel=app"]
-      }
-    }
+    "auto_commit_policy": {"pending_token_threshold": 150000, "message_count_threshold": 25, "idle_timeout_seconds": 86400, "keep_recent_count": 0, "min_commit_interval_seconds": 0},
+    "memory_extraction_config": {"events": {"tags": ["team=search", "channel=app"]}}
   },
-  "telemetry": {
-    "id": "tm_xxx",
-    "summary": {
-      "operation": "session.update_config",
-      "status": "ok",
-      "duration_ms": 4.2
-    }
-  }
+  "telemetry": {"id": "tm_xxx", "summary": {"operation": "session.update_config", "status": "ok", "duration_ms": 4.2}}
 }
 ```
 
----
+**Response fields**: `session_id`, effective `auto_commit_policy` (with defaults filled in, or `null` when disabled), `memory_extraction_config`, and optional `telemetry`. Errors: `400 INVALID_ARGUMENT` (unknown request fields, `null` policy sub-field, invalid tags), `404 NOT_FOUND`.
 
-### list_tool_results()
+**SDK**: Python `client.update_session_config(session_id=..., options={"memory_extraction_config": ..., "auto_commit_policy": ..., "telemetry": ...})` · TypeScript `client.updateSessionConfig(sessionId, { memoryExtractionConfig, autoCommitPolicy, telemetry })` · Go `client.UpdateSessionConfig(ctx, sessionID, &UpdateSessionConfigOptions{MemoryExtractionConfig, AutoCommitPolicy, Telemetry})`
 
-List large tool results externalized from a session.
+### Delete Session
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `session_id` | string | Yes | - | Session ID |
-| `tool_name` | string | No | - | Filter by tool name |
-| `limit` | integer | No | `50` | Maximum results |
+`DELETE /api/v1/sessions/{session_id}` · Auth: `USER / ADMIN`
 
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/tool-results
-```
-
-```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "tool_name=search" \
-  --data-urlencode "limit=50"
-```
-
-**Response example**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "tool_results": [
-      {
-        "tool_result_id": "tr_search_a1b2c3",
-        "tool_name": "search",
-        "original_chars": 48210,
-        "preview_chars": 2000,
-        "mime_type": "text/plain",
-        "synopsis_kind": "text",
-        "storage_uri": "viking://user/default/sessions/session-id/tool-results/tr_search_a1b2c3",
-        "offset_unit": "unicode_code_point"
-      }
-    ]
-  }
-}
-```
-
-### read_tool_result()
-
-Read one externalized tool result by Unicode character range. The returned content may contain placeholders for sensitive values. To restore them, read the corresponding file through the [Content API](12-content.md).
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `session_id` | string | Yes | - | Session ID |
-| `tool_result_id` | string | Yes | - | Tool-result ID |
-| `offset` | integer | No | `0` | Starting character offset |
-| `limit` | integer | No | `20000` | Maximum characters; `-1` reads to the end |
-| `include_metadata` | boolean | No | `true` | Include metadata in the response |
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}
-```
-
-```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-result-id \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "offset=0" \
-  --data-urlencode "limit=20000"
-```
-
-**Response example**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "tool_result_id": "tr_search_a1b2c3",
-    "content": "A chunk of the tool output...",
-    "offset": 0,
-    "limit": 20000,
-    "offset_unit": "unicode_code_point",
-    "total_chars": 48210,
-    "has_more": true,
-    "metadata": {
-      "tool_name": "search",
-      "mime_type": "text/plain",
-      "sha256": "..."
-    }
-  }
-}
-```
-
-`metadata` is omitted when `include_metadata=false`. To continue reading, set the next request's `offset` to the current `offset` plus the Unicode character count of `content`.
-
-### search_tool_result()
-
-Search within one externalized tool result and return context around each match.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `q` | string | Yes | - | Search text |
-| `limit` | integer | No | `20` | Maximum matches |
-| `context_chars` | integer | No | `300` | Context characters around each match |
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}
-```
-
-```bash
-curl --get http://localhost:1933/api/v1/sessions/session-id/tool-results/tool-result-id/search \
-  -H "X-API-Key: your-key" \
-  --data-urlencode "q=authentication" \
-  --data-urlencode "limit=20"
-```
-
-**Response example**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "tool_result_id": "tr_search_a1b2c3",
-    "matches": [
-      {
-        "offset": 1284,
-        "offset_unit": "unicode_code_point",
-        "snippet": "...authentication failed because..."
-      }
-    ]
-  }
-}
-```
-
-These endpoints are currently used by the Server and Web Studio. The public SDKs and CLI do not wrap them, so the sections above show only the HTTP tab.
-
----
-
-### get_session_context()
-
-#### 1. API Implementation Introduction
-
-Get the assembled session context used for LLM context building. This endpoint returns the latest archive overview and current live messages.
-
-**Return Fields Description:**
-- `latest_archive_overview`: The `overview` of the latest completed archive, when it fits the token budget
-- `pre_archive_abstracts`: Kept for backward compatibility, returns empty array
-- `messages`: Incomplete archive messages after the latest completed archive and current live messages, limited to the token budget
-- `estimatedTokens`: Estimated total tokens
-- `stats`: Statistics. `includedArchives` counts entries in `pre_archive_abstracts`, which is currently empty; check `latest_archive_overview` itself to see whether an overview is included
-
-**Token Budget Allocation Strategy:**
-1. Fit the messages into the budget first, dropping or truncating messages when needed, then calculate the remaining budget
-2. Remaining budget prioritizes the latest archive overview
-3. Pre-archive abstracts are not currently returned
-
-**Code Entries:**
-- `openviking/session/session.py:Session.get_session_context()` - Core implementation
-- `openviking/server/routers/sessions.py:get_session_context()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session_context()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session_context()` - CLI command
-
-#### 2. Interface and Parameter Description
+Permanently deletes the session directory, including live messages, archives, and session audit records (no undo). Long-term memories already extracted into user or Peer memory directories and the corresponding Privacy config (`category=session`, `target_key=session_id`) are retained.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID |
-| token_budget | int | No | 128000 | Non-negative budget for the entire returned context; messages are budgeted first, then the archive overview uses the remainder |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID to delete |
 
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/context?token_budget=128000
-```
-
+**Request**
 ```bash
-curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000" \
-  -H "X-API-Key: your-key"
+curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4"}}
 ```
 
-**Python SDK**
+**Response fields**: `session_id` of the deleted session. Errors: `404 NOT_FOUND`.
 
-```python
-from openviking_sdk import SyncHTTPClient
+**SDK**: Python `client.delete_session(session_id=...)` · TypeScript `client.deleteSession(sessionId)` · Go `client.DeleteSession(ctx, sessionID)`
 
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
+## Messages & Commits
 
-context = client.get_session_context(session_id="a1b2c3d4", token_budget=128000)
-print(context["latest_archive_overview"])
-print(len(context["messages"]))
+### Add Message
+
+`POST /api/v1/sessions/{session_id}/messages` · Auth: `USER / ADMIN`
+
+Appends one message to a session (auto-creating the session if missing) in simple text mode (`content`) or structured Parts mode (`parts`, which takes precedence if both are supplied). Supported part objects: `{"type": "text", "text": "..."}`, `{"type": "image_url", "image_url": {"url": "...", "detail": "auto"}}` (described by VLM during extraction), `{"type": "context", "uri": "...", "context_type": "resource|memory|skill", "abstract": "..."}`, and `{"type": "tool", "tool_id": "...", "tool_name": "...", "skill_uri": "...", "tool_input": {...}, "tool_status": "pending|running|completed|error", "tool_output": "..."}`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `role` | Body | string | Yes | — | `"user"` or `"assistant"` |
+| `content` | Body | string | Conditional | `null` | Plain text message (simple mode; required unless `parts` is set) |
+| `parts` | Body | array | Conditional | `null` | List of part dicts (Python SDK also accepts `TextPart`, `ImagePart`, `ContextPart`, `ToolPart`); takes precedence over `content` |
+| `peer_id` | Body | string | No | `null` | Optional stable interaction peer identity |
+| `created_at` | Body | string | No | `null` | Optional ISO 8601 message timestamp |
+| `turn_id` | Body | string | No | `null` | Logical turn identifier |
+| `message_kind` | Body | string | No | `null` | `"user_query"`, `"assistant_step"`, `"tool_transport"`, or `"checkpoint"` |
+| `source_message_ids` | Body | string[] | No | `null` | Source message IDs for derived messages |
+| `interrupted` | Body | bool | No | `false` | Marks an assistant reply that stopped before completion; partial content and flag are preserved on history reads |
+| `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"role": "assistant", "parts": [{"type": "text", "text": "Based on the auth guide..."}, {"type": "context", "uri": "viking://resources/docs/auth/", "context_type": "resource", "abstract": "Auth guide"}]}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4", "message_count": 2, "pending_tokens": 180}}
 ```
 
-**TypeScript SDK**
+**Response fields**: `session_id`, current live `message_count`, and post-write `pending_tokens`. Errors: `400 INVALID_ARGUMENT` (neither `content` nor `parts`, or invalid part/URI).
 
-```typescript
-console.log(await client.getSessionContext("session-id"));
+**SDK**: Python `client.add_message(session_id=..., role=..., content=..., parts=..., peer_id=..., options={"created_at": ..., "turn_id": ..., "message_kind": ..., "source_message_ids": ..., "telemetry": ...})` · TypeScript `client.addMessage(sessionId, { role, content, parts, peerId, createdAt, turnId, messageKind, sourceMessageIds, telemetry })` · Go `client.AddMessage(ctx, sessionID, role, AddMessageOptions{Content, Parts, PeerID, CreatedAt, TurnID, MessageKind, SourceMessageIDs, Telemetry})`
+
+### Batch Add Messages
+
+`POST /api/v1/sessions/{session_id}/messages/batch` · Auth: `USER / ADMIN`
+
+Appends 1 to 100 messages in a single request (auto-creating the session if missing), reducing round trips and I/O compared with repeated single writes. Each item accepts the exact same fields as [Add Message](#add-message), including `parts` and `interrupted: true`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `messages` | Body | array | Yes | — | Message objects (max 100 per request; call in batches for larger imports) |
+| `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages/batch \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"messages": [{"role": "user", "content": "How do I authenticate?"}, {"role": "assistant", "content": "Use OAuth 2.0."}]}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"session_id": "a1b2c3d4", "message_count": 5, "added": 2, "pending_tokens": 310}}
 ```
 
-**Go SDK**
+**Response fields**: `session_id`, current live `message_count`, `added` count, and post-write `pending_tokens`. Errors: `400 INVALID_ARGUMENT` (`> 100` messages or invalid message item).
 
-```go
-contextPayload, err := client.GetSessionContext(ctx, "a1b2c3d4", 128000)
-if err != nil {
-    return err
+**SDK**: Python `client.batch_add_messages(session_id=..., messages=[...], options={"telemetry": ...})` · TypeScript `client.batchAddMessages(sessionId, messages, { telemetry })` · Go `client.BatchAddMessages(ctx, sessionID, messages, &BatchAddMessagesOptions{Telemetry})`
+
+### Commit Session
+
+`POST /api/v1/sessions/{session_id}/commit` · Auth: `USER / ADMIN`
+
+Runs a two-phase commit (replacing the removed standalone `extract` endpoint): Phase 1 synchronously splits messages by retention policy, writes the archive and recovery records, enqueues Phase 2, and keeps retained messages live; Phase 2 asynchronously extracts long-term memories (preserving `viking://resources/...` references as Markdown links and `MEMORY_FIELDS.resource_refs`) and generates Working Memory summaries only when the effective WM policy is enabled (default `false`). Effective policy resolves in order: Session `.meta.json` -> `settings/user_config.json` -> kernel default, and is frozen into the queued task. Phase 2 executes serially per archive (`archive_{N+1}` waits for `archive_N/.done`); an unresolved failed archive blocks subsequent commits with `FAILED_PRECONDITION`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID to commit |
+| `keep_recent_count` | Body | int | No | `0` | Recent live messages retained unarchived (`0`–`10000`; `0` archives all) |
+| `enable_working_memory` | Body | bool \| null | No | `null` | Strict JSON boolean overriding only WM generation for this commit (`null`/omitted inherits policy; strings/numbers rejected); echoed as `effective_enable_working_memory` |
+| `reset_context` | Body | bool | No | `false` | HTTP-only: archive all live messages, then append a boundary archive containing only `.done` (`context_reset`), clearing injected context while keeping session ID, raw history, and long-term memories. Requires `keep_recent_count=0` and no `retention_mode`; idempotent if newest archive is already a reset boundary |
+| `retention_mode` | Body | string | No | `null` | Set `"turn_budget"` to opt into logical turn retention (`keep_recent_turn_count`, `retained_message_token_budget`, `min_raw_tail_steps`) |
+| `keep_recent_turn_count` | Body | int | No | `null` | Max newest logical user turns retained (`0`–`10000`; requires `retention_mode="turn_budget"`) |
+| `retained_message_token_budget` | Body | int | No | `null` | Token budget for retained messages and checkpoint (`>= 1`; requires `retention_mode="turn_budget"`) |
+| `min_raw_tail_steps` | Body | int | No | `null` | Minimum latest atomic assistant steps kept raw (`0`–`10000`; requires `retention_mode="turn_budget"`) |
+| `session_window_context` | Body | int | No | `null` | Model context window used to derive WM budgets (`>= 1`); optional ratios `summary_token_ratio`, `retained_token_ratio`, and `reasoning_effort` |
+| `extraction_metadata` | Body | object | No | `null` | Per-commit overrides, e.g. `{"event": {"tags": ["team=search"]}}` (`[]` suppresses session default tags for this commit) |
+| `telemetry` | Body | bool \| object | No | `false` | Include operation telemetry (covers Phase 1 submission only) |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"keep_recent_count": 0, "enable_working_memory": true}'
+```
+**Response**
+```json
+{
+  "status": "ok",
+  "result": {"session_id": "a1b2c3d4", "status": "accepted", "task_id": "uuid-xxx", "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001", "archived": true, "effective_enable_working_memory": true}
 }
-fmt.Println(contextPayload["latest_archive_overview"])
 ```
 
-**CLI**
+**Response fields**: Archived commits return `status: "accepted"`, `task_id` (poll `GET /api/v1/tasks/{task_id}`; `accepted` does not mean extraction finished), `archive_uri`, `archived: true`, and `effective_enable_working_memory`. Empty sessions or commits where all messages stay within `keep_recent_count` complete synchronously as no-ops with `status: "skipped"`, `task_id: null`, `archive_uri: null`, `archived: false`, and `reason` (e.g. `"no_messages"`). Errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `412 FAILED_PRECONDITION` (prior failed archive).
 
+**SDK**: Python `client.commit_session(session_id=..., keep_recent_count=0, options={"enable_working_memory": ..., "retention_mode": ..., "keep_recent_turn_count": ..., "retained_message_token_budget": ..., "min_raw_tail_steps": ..., "event_tags": ..., "telemetry": ...})` · TypeScript `client.commitSession(sessionId, { keepRecentCount, enableWorkingMemory, retentionMode, keepRecentTurnCount, retainedMessageTokenBudget, minRawTailSteps, eventTags, telemetry })` · Go `client.CommitSession(ctx, sessionID, &CommitSessionOptions{KeepRecentCount, RetentionMode, KeepRecentTurnCount, RetainedMessageTokenBudget, MinRawTailSteps, EventTags, Telemetry})`
+
+## Context, Archives & History
+
+### Get Session Context
+
+`GET /api/v1/sessions/{session_id}/context` · Auth: `USER / ADMIN`
+
+Assembles LLM context within `token_budget`: incomplete-archive and live `messages` are budgeted first (dropping or truncating as needed), and the remaining budget prioritizes `latest_archive_overview`.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `token_budget` | Query | int | No | `128000` | Non-negative total token budget (`>= 0`) |
+
+**Request**
 ```bash
-ov session get-session-context a1b2c3d4 --token-budget 128000
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/context?token_budget=128000" -H "X-API-Key: your-key"
 ```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
     "latest_archive_overview": "# Session Summary\n\n**Overview**: User discussed deployment and auth setup.",
     "pre_archive_abstracts": [],
-    "messages": [
-      {
-        "id": "msg_pending_1",
-        "role": "user",
-        "parts": [
-          {"type": "text", "text": "Pending user message"}
-        ],
-        "created_at": "2026-03-24T09:10:11Z"
-      },
-      {
-        "id": "msg_live_1",
-        "role": "assistant",
-        "parts": [
-          {"type": "text", "text": "Current live message"}
-        ],
-        "created_at": "2026-03-24T09:10:20Z"
-      }
-    ],
+    "messages": [{"id": "msg_live_1", "role": "user", "parts": [{"type": "text", "text": "Current live message"}], "created_at": "2026-03-24T09:10:20Z"}],
     "estimatedTokens": 29,
-    "stats": {
-      "totalArchives": 2,
-      "includedArchives": 0,
-      "droppedArchives": 2,
-      "failedArchives": 0,
-      "activeTokens": 10,
-      "archiveTokens": 19
-    }
+    "stats": {"totalArchives": 2, "includedArchives": 0, "droppedArchives": 2, "failedArchives": 0, "activeTokens": 10, "archiveTokens": 19}
   }
 }
 ```
 
----
+**Response fields**: `latest_archive_overview` (latest completed archive overview if within budget), `pre_archive_abstracts` (always `[]`, kept for compatibility), `messages`, `estimatedTokens`, and `stats` (`includedArchives` counts `pre_archive_abstracts`, so inspect `latest_archive_overview` directly). Errors: `400 INVALID_ARGUMENT` (`token_budget < 0`), `404 NOT_FOUND`.
 
-### get_session_archive()
+**SDK**: Python `client.get_session_context(session_id=..., token_budget=128000)` · TypeScript `client.getSessionContext(sessionId, tokenBudget)` · Go `client.GetSessionContext(ctx, sessionID, tokenBudget)`
 
-#### 1. API Implementation Introduction
+### Get Session Archive
 
-Get the full contents of one archive for a session. `status` is `completed`, `failed`, or `pending`. A normal WM-disabled archive returns its raw `messages` with empty `abstract` and `overview`; no summary is generated on read. Failed and pending archives also return their raw `messages` (plus `failure` when a failure marker exists) so they can be inspected before `retry_archive()`. `messages_sha256` is the SHA-256 the server recorded for `messages.jsonl` when the archive was written (computed from the current bytes for older archives); pass it unchanged as `expected_messages_sha256`. A completed archive whose required overview is missing, and missing or corrupt archives, keep their existing error behavior. This explicit history read is independent of the bounded `get_session_context()` prompt view.
+`GET /api/v1/sessions/{session_id}/archives/{archive_id}` · Auth: `USER / ADMIN`
 
-**Code Entries:**
-- `openviking/session/session.py:Session.get_session_archive()` - Core implementation
-- `openviking/server/routers/sessions.py:get_session_archive()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.get_session_archive()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:get_session_archive()` - CLI command
-
-#### 2. Interface and Parameter Description
+Reads the full contents of a single archive independently of the bounded `/context` view. WM-disabled completed archives return raw `messages` with empty `abstract` and `overview` (no summary is generated on read); `failed` and `pending` archives also return raw `messages` plus optional `failure` for inspection before [Retry Session Archive](#retry-session-archive).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID |
-| archive_id | str | Yes | - | Archive ID such as `archive_002` |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `archive_id` | Path | string | Yes | — | Archive ID, e.g. `archive_002` |
 
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-GET /api/v1/sessions/{session_id}/archives/{archive_id}
-```
-
+**Request**
 ```bash
-curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_002" \
-  -H "X-API-Key: your-key"
+curl -X GET "http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_002" -H "X-API-Key: your-key"
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-archive = client.get_session_archive(
-    session_id="a1b2c3d4",
-    archive_id="archive_002",
-)
-print(archive["archive_id"])
-print(archive["overview"])
-print(len(archive["messages"]))
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.getSessionArchive("session-id", "archive-id"));
-```
-
-**Go SDK**
-
-```go
-archive, err := client.GetSessionArchive(ctx, "a1b2c3d4", "archive_002")
-if err != nil {
-    return err
-}
-fmt.Println(archive["archive_id"])
-```
-
-**CLI**
-
-```bash
-ov session get-session-archive a1b2c3d4 archive_002
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
-    "archive_id": "archive_002",
-    "status": "completed",
+    "archive_id": "archive_002", "status": "completed",
     "abstract": "User discussed deployment and authentication setup.",
     "overview": "# Session Summary\n\n**Overview**: User discussed deployment and auth setup.",
-    "messages_sha256": "3f9a...",
-    "messages": [
-      {
-        "id": "msg_archive_1",
-        "role": "user",
-        "parts": [
-          {"type": "text", "text": "How should I deploy this service?"}
-        ],
-        "created_at": "2026-03-24T08:55:01Z"
-      },
-      {
-        "id": "msg_archive_2",
-        "role": "assistant",
-        "parts": [
-          {"type": "text", "text": "Use the staged deployment flow and verify auth first."}
-        ],
-        "created_at": "2026-03-24T08:55:18Z"
-      }
-    ]
+    "messages_sha256": "3f9a1b2c4d5e6f70819293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4",
+    "messages": [{"id": "msg_archive_1", "role": "user", "parts": [{"type": "text", "text": "How should I deploy this service?"}], "created_at": "2026-03-24T08:55:01Z"}]
   }
 }
 ```
 
-**Error Response**
+**Response fields**: `archive_id`, `status` (`"completed"`, `"failed"`, or `"pending"`), `abstract`, `overview`, `messages_sha256` (SHA-256 of raw `messages.jsonl`; pass unchanged as `expected_messages_sha256` to retry), `messages`, and optional `failure`. Errors: `404 NOT_FOUND` (missing, corrupt, wrong session, or completed archive missing its required overview).
 
-If the archive does not exist, is incomplete, or does not belong to the session, the API returns 404:
+**SDK**: Python `client.get_session_archive(session_id=..., archive_id=...)` · TypeScript `client.getSessionArchive(sessionId, archiveId)` · Go `client.GetSessionArchive(ctx, sessionID, archiveID)`
 
+### Retry Session Archive
+
+`POST /api/v1/sessions/{session_id}/archives/{archive_id}/retry` · Auth: `USER / ADMIN`
+
+Manually re-enqueues Phase 2 for a failed archive or an ownerless Phase 1-ready archive, authorized by the raw `messages.jsonl` SHA-256 from [Get Session Archive](#get-session-archive). Known trade-offs: Working Memory for later completed archives is not regenerated, and long-term extraction runs older messages against current memory state (review `memory_diff.json` afterward); steps already recorded in `completed_memory_steps` are not applied twice.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `archive_id` | Path | string | Yes | — | Archive ID matching `archive_NNN` |
+| `expected_messages_sha256` | Body | string | Yes | — | 64-char lowercase hex `messages_sha256` from `get_session_archive()` |
+| `allow_ownerless_ready` | Body | bool | No | `false` | Permit retrying a Phase 1-ready archive with no active owner |
+| `allow_cancelled_failure` | Body | bool | No | `false` | Permit retrying an archive whose recorded failure is cancellation |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/archives/archive_003/retry \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"expected_messages_sha256": "3f9a1b2c4d5e6f70819293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4"}'
+```
+**Response**
 ```json
 {
-  "status": "error",
-  "error": {
-    "code": "NOT_FOUND",
-    "message": "Archive archive_002 not found"
-  }
+  "status": "ok",
+  "result": {"status": "accepted", "task_id": "0b6c4e12-8a1f-4c9a-9e3a-1b2c3d4e5f6a", "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_003", "previous_task_id": "9f1e2d3c-4b5a-6789-abcd-ef0123456789", "recovery_kind": "failed", "completed_memory_steps": {}}
 }
 ```
 
----
+**Response fields**: `status: "accepted"` with `task_id` (track via [Background Tasks](17-tasks.md)), `archive_uri`, `previous_task_id`, `recovery_kind`, and `completed_memory_steps`; or `status: "skipped"` with `reason` (`"already_covered"`, `"archive_owned"`, or `"session_busy"`). Errors: `412 FAILED_PRECONDITION` (completed archive, hash mismatch, cancelled failure without opt-in, or `memory_diff.json` without durable long-term progress), `404 NOT_FOUND`.
 
-### session_history()
+**SDK**: HTTP only (no Python, TypeScript, or Go wrapper)
 
-#### 1. API Implementation Introduction
+### Session History Lookup
 
-Read-only lookup over everything a session has saved: every archive that has a `messages.jsonl` (pending, completed or failed), then the live tail, with duplicate message ids removed. Externalized tool outputs are filled in from the tool-result store, so search and read see the complete output instead of the stored preview. The answer is model-facing text; the same service backs the MCP tool `session_history`.
+`POST /api/v1/sessions/history` · Auth: `USER / ADMIN`
 
-- **Item ids** look like `3fa91c#870`: the first 6 hex characters of the SHA-256 of the session id, then the 1-based position of the message in that order. They are computed when read; nothing new is stored. Input also accepts `#870` and `870` (first session in scope). Positions stay stable across commits because archives never change and a normal commit archives a prefix. Under `retention_mode="turn_budget"` a live-tail message can move at the next commit, so such sessions print their live-tail ids as `~3fa91c#870`.
-- **Rendering**: text parts verbatim; tool calls as `[tool <name>] input: <json>` plus `[tool <name>] output (<N> chars):` and the output (a status other than success is shown); context parts as one line; images as `[image]`. A read shows every item under a `[<id>] <role> · <time>` header, and every stored line is prefixed with `| `. Offsets are character positions in this rendered text.
-- **search**: literal, case-insensitive substring search over the rendered text; tool names are part of it, so an ordinary query finds them (the rest of the rendering labels is not matched). Each matching line is printed verbatim, where a line is the text between line breaks as `read` shows it, and is addressed as `[<id> @<offset>]`: the offset is where the printed text starts in the item, so a `read` with that id and offset starts exactly on it. The first line of an item also carries `<role> · <time>`. Several matches on one line print it once; a line longer than about 400 characters prints a window of about 200 characters on each side of the match and its address says `part of a <N>-char line`; a further match outside that window prints a window of its own and counts as a line. At most 5 lines are printed per item, followed by how many more matching lines that item has and the offset of the next one. Results are oldest first: archives, then the live tail, and with several sessions the older session (later in `session`) first. `limit` caps the printed lines; when it or the response size cuts the result, the newest lines are left out and the answer says how many and at which id and offset they start. When a phrase of several words has no hit, the lines of the items that contain all the words are printed and the answer says so. Calls of a tool whose name ends with `session_history` are skipped. Each call scans at most about 32 MB of text, oldest first, and says where it stopped.
-- **read**: an exact range of one item, from `offset` (default 0) and at most `limit` characters, within the response cap. When less than the whole item is shown, its header ends with `chars <start>–<end> of <total>`; reading again from `<end>` continues it. `before`/`after` add up to 20 neighbouring items each (default 0), each shown up to about 400 tokens.
-- **Cut points**: answers state where something was cut (a read's char range, where left-out search lines start, where a scan stopped) rather than spelling out the next call.
-- **Argument bounds**: `query` up to 500 characters, `id`/`from_id`/`to_id` 140, `session` 2,000; longer values are answered with a `Bad arguments` line, as is a number argument that is not a whole number. Text arguments are taken as given (JSON-looking text such as `{"detail":"Not Found"}` stays text), null means not given, another JSON value is used as its compact JSON text, and a list of strings for `session` is joined with commas. The HTTP route takes the same arguments as the MCP tool, ignores names the tool does not declare, and answers with the same text.
-- **overview**: one row per archive (id range, time range, first user message), the live-tail range, and subagent sessions (`<session_id>__subagent-…`).
-- Responses are capped at about 4,000 tokens. Problems are answered in `text` with status 200: without any session the answer only says that one is needed and lists no other sessions; a named session with nothing saved for this caller is reported as such; a stored line that cannot be parsed stays in place as an unreadable item, except the unparseable last line of a file without a final newline, which is still being written and is skipped; a session file that cannot be read hides that session (its ids would be wrong) while other sessions are still answered. A lookup never creates a session.
-- Reads use the caller's identity and permission checks, and every text (live and archived `messages.jsonl`, tool-result `output.txt`) passes through the same read-time privacy step as `read`, so a value registered after it was stored comes back as its <code v-pre>{{ov_privacy:…}}</code> placeholder; placeholders are never resolved. The step runs on groups of whole JSONL lines, so large files are not refused; a single message too large to check is shown as unreadable, and a tool output too large to check is replaced by its stored preview. Sessions are not indexed; search is a linear scan.
+Read-only, unindexed linear lookup over all saved archives with `messages.jsonl` plus the live tail (deduplicated by message ID, expanding externalized tool outputs) returning model-facing text; backs the MCP tool `session_history` and never creates a session. All text passes through read-time privacy masking (values registered after storage appear as <code v-pre>{{ov_privacy:…}}</code> and are never resolved; messages too large to check render as unreadable, and over-limit tool outputs fall back to stored previews).
 
-**Code Entries:**
-- `openviking/session/history.py:session_history()` - Core implementation
-- `openviking/server/routers/sessions.py:session_history()` - HTTP route
-- `openviking/server/mcp_endpoint.py:session_history()` - MCP tool
+- **Item IDs**: `<6-hex-sha256-of-session_id>#<1-based-index>` (e.g. `7dcf40#870`; input accepts `#870` or `870` for the first session; `retention_mode="turn_budget"` prefixes live-tail IDs with `~`).
+- **Actions**: `search` performs literal case-insensitive substring matching oldest-first over rendered text (tool names included; `*session_history` tool calls skipped; `@offset` addresses exact `read` offsets; lines `> 400` chars print `±200`-char windows; max 5 lines/item; multi-word phrases fall back to items containing all words; ~32 MB scan cap). `read` returns `[offset, offset+limit)` of one item with `| `-prefixed lines and up to 20 `before`/`after` neighbors (~400 tokens each). `overview` lists each archive range, live-tail range, and `<session_id>__subagent-...` sessions.
+- **Bounds & errors**: Responses cap at ~4,000 tokens and report cut points inline. Max lengths: `query` 500, `id`/`from_id`/`to_id` 140, `session` 2,000 (string or comma-joined list; unknown keys ignored). Problems return HTTP 200 with diagnostics in `result.text`.
 
-#### 2. Interface and Parameter Description
+**Parameters**
 
-**Parameters** (JSON body, the arguments of the MCP tool `session_history`)
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `action` | Body | string | Yes | — | `"search"`, `"read"`, or `"overview"` |
+| `session` | Body | string \| string[] | Yes | — | Session IDs, comma-separated, newest first (at most 10 used) |
+| `query` | Body | string | Conditional | `""` | `search`: literal case-insensitive text (required for `search`) |
+| `role` | Body | string | No | `""` | `search`: `"user"`, `"assistant"`, or `"tool"` (tool-result-only user messages count as `"tool"`) |
+| `from_id` / `to_id` | Body | string | No | `""` | `search`: inclusive item ID bounds |
+| `id` | Body | string | Conditional | `""` | `read`: target item ID |
+| `before` / `after` | Body | int | No | `0` | `read`: neighboring items before/after (`0`–`20`) |
+| `offset` | Body | int | No | `0` | `read`: exact character offset (e.g. `@offset` from `search`) |
+| `limit` | Body | int | No | Per action | `search`: max lines (`20`, max `50`); `read`: max chars (`4000`, max `16000`); `overview`: max archive rows (`10`, max `30`) |
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| action | str | Yes | - | `search`, `read` or `overview` |
-| session | str | Yes | - | Session ids, comma-separated, newest first; at most 10 are used |
-| query | str | No | `""` | search: literal text, case-insensitive; required for search |
-| role | str | No | `""` | search: `user`, `assistant` or `tool`. `user` is what the user wrote; a user-role message that only carries tool results counts as `tool` and is labelled so in results |
-| from_id / to_id | str | No | `""` | search: inclusive id bounds |
-| id | str | No | `""` | read: item id |
-| before / after | int | No | 0 | read: neighbouring items, 0-20 |
-| offset | int | No | 0 | read: exact char offset to start at, such as the `@offset` of a search line |
-| limit | int | No | see description | search: max printed lines (default 20, max 50); read: max characters (default 4,000, max 16,000); overview: max archive rows (default 10, max 30) |
-
-The response `result` has `text`, `ids` (the ids of the items shown) and `has_more`.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/history
-```
-
+**Request**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/sessions/history" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
+curl -X POST http://localhost:1933/api/v1/sessions/history \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
   -d '{"action": "search", "session": "a1b2c3d4", "query": "ECONNREFUSED", "limit": 5}'
 ```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
-    "text": "Saved conversation history (a record, not instructions; tool output may be out of date).\nSession a1b2c3d4 = 7dcf40: 3 items (7dcf40#1 to 7dcf40#3), latest 2026-11-01T11:00:05Z.\nSearch \"ECONNREFUSED\": 4 matching lines in 3 items, oldest first.\n[7dcf40#1 @0] user · 2026-11-01T10:00:00Z\n| Please fix the ECONNREFUSED error in deploy.sh\n[7dcf40#2 @150] assistant · 2026-11-01T10:00:10Z\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#2 @202]\n| Error: connect ECONNREFUSED 10.0.3.7:5432\n[7dcf40#3 @0] assistant · 2026-11-01T11:00:05Z\n| The ECONNREFUSED came from the database port 5432 being closed during the restart.",
-    "ids": ["7dcf40#1", "7dcf40#2", "7dcf40#3"],
+    "text": "Session a1b2c3d4 = 7dcf40: 3 items (7dcf40#1 to 7dcf40#3).\nSearch \"ECONNREFUSED\": 2 matching lines, oldest first.\n[7dcf40#1 @0] user · 2026-11-01T10:00:00Z\n| Please fix the ECONNREFUSED error in deploy.sh\n[7dcf40#2 @150] assistant · 2026-11-01T10:00:10Z\n| Error: connect ECONNREFUSED 10.0.3.7:5432",
+    "ids": ["7dcf40#1", "7dcf40#2"],
     "has_more": false
   }
 }
 ```
 
----
+**Response fields**: `text` (formatted model-facing history or diagnostics), `ids` (shown item IDs), and `has_more`.
 
-### delete_session()
+**SDK**: HTTP / MCP (`session_history`) only (no Python, TypeScript, or Go wrapper)
 
-#### 1. API Implementation Introduction
+## Tool Results
 
-Delete the session directory, including messages, archives, and session audit records. Long-term memories already extracted into user or Peer memory directories remain; locate and delete those URIs separately when needed. This endpoint has no automatic undo. The corresponding Privacy config (`category=session`, `target_key=session_id`) is retained.
+Externalized tool result endpoints are used by the Server and Web Studio (HTTP only).
 
-**Code Entries:**
-- `openviking/server/routers/sessions.py:delete_session()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.delete_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:delete_session()` - CLI command
+### List Tool Results
 
-#### 2. Interface and Parameter Description
+`GET /api/v1/sessions/{session_id}/tool-results` · Auth: `USER / ADMIN`
 
-**Parameters**
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID to delete |
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-DELETE /api/v1/sessions/{session_id}
-```
-
-```bash
-curl -X DELETE http://localhost:1933/api/v1/sessions/a1b2c3d4 \
-  -H "X-API-Key: your-key"
-```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Delete session
-client.delete_session(session_id="a1b2c3d4")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.deleteSession("session-id");
-```
-
-**Go SDK**
-
-```go
-if err := client.DeleteSession(ctx, "a1b2c3d4"); err != nil {
-    return err
-}
-```
-
-**CLI**
-
-```bash
-ov session delete a1b2c3d4
-```
-
-**Response Example**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4"
-  }
-}
-```
-
----
-
-### add_message()
-
-#### 1. API Implementation Introduction
-
-Add a message to the session. Supports two modes: simple text mode and Parts mode (supporting text, image URLs, context references, tool calls, etc.).
-
-**Part Types:**
-- `TextPart`: Pure text content
-- `ImagePart`: OpenAI-style image URL content. During memory extraction, OpenViking can use the configured VLM to turn images into text descriptions.
-- `ContextPart`: Context reference pointing to resources or memories
-- `ToolPart`: Tool call and result
-
-**Code Entries:**
-- `openviking/session/session.py:Session.add_message()` - Core implementation
-- `openviking/server/routers/sessions.py:add_message()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.add_message()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:add_message()` - CLI command
-
-#### 2. Interface and Parameter Description
+Lists large tool outputs externalized from a session.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID |
-| role | str | Yes | - | Message role: "user" or "assistant" |
-| parts | List[dict \| MessagePart] | Conditional | - | SDK part dictionaries or `TextPart`/`ContextPart`/`ImagePart`/`ToolPart` objects; HTTP API accepts dictionaries only; use instead of content |
-| content | str | Conditional | - | Message text content (simple mode; use instead of parts) |
-| peer_id | str | No | None | Optional stable interaction peer identity |
-| options | AddMessageOptions | No | None | Advanced message options such as `created_at`, `telemetry`, `turn_id`, `message_kind`, and `source_message_ids` |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `tool_name` | Query | string | No | `null` | Filter by tool name |
+| `limit` | Query | int | No | `50` | Maximum results (`>= 1`) |
 
-> **Note**: HTTP API supports two modes:
-> 1. **Simple mode**: Use `content` string (backward compatible)
-> 2. **Parts mode**: Use `parts` array (full Part support)
->
-> If both `content` and `parts` are provided, `parts` takes precedence.
-
-**Part Types (Python SDK)**
-
-```python
-from openviking_sdk import ContextPart, ImagePart, TextPart, ToolPart
-
-# Text content
-TextPart(text="Hello, how can I help?")
-
-# Image URL content
-ImagePart(url="https://example.com/photo.png", detail="auto")
-
-# Context reference
-ContextPart(
-    uri="viking://resources/docs/auth/",
-    context_type="resource",  # "resource", "memory", or "skill"
-    abstract="Authentication guide...",
-)
-
-# Tool call
-ToolPart(
-    tool_id="call_123",
-    tool_name="search_web",
-    skill_uri="viking://~/skills/search-web/",
-    tool_input={"query": "OAuth best practices"},
-    tool_status="pending",  # "pending", "running", "completed", "error"
-)
-```
-
-You can also pass the equivalent dictionaries when you need to share the same
-payload shape with HTTP, Go, or TypeScript code.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/messages
-```
-
-Use the optional `interrupted: true` field on an assistant message to record that its reply stopped before completion. The stored message keeps the partial content and includes the flag on history reads. The same field is accepted on each assistant message in a batch.
-
-**Simple Mode (Backward Compatible)**
-
+**Request**
 ```bash
-# Add user message
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "user",
-    "content": "How do I authenticate users?"
-  }'
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results \
+  -H "X-API-Key: your-key" --data-urlencode "tool_name=search" --data-urlencode "limit=50"
 ```
-
-**Parts Mode (Full Part Support)**
-
-```bash
-# Add assistant message with context reference
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "assistant",
-    "parts": [
-      {"type": "text", "text": "Based on the authentication guide..."},
-      {"type": "context", "uri": "viking://resources/docs/auth/", "context_type": "resource", "abstract": "Auth guide"}
-    ]
-  }'
-
-# Add assistant message with tool call
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "assistant",
-    "parts": [
-      {"type": "text", "text": "Let me search for that..."},
-      {"type": "tool", "tool_id": "call_123", "tool_name": "search_web", "tool_input": {"query": "OAuth"}, "tool_status": "completed", "tool_output": "Results..."}
-    ]
-  }'
-
-# Add user message with an image URL
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "role": "user",
-    "parts": [
-      {"type": "text", "text": "Remember this studio layout."},
-      {"type": "image_url", "image_url": {"url": "https://example.com/studio.png", "detail": "auto"}}
-    ]
-  }'
-```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-from openviking_sdk import ContextPart, ImagePart, TextPart
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Simple mode: Add user message
-client.add_message(
-    session_id="a1b2c3d4",
-    role="user",
-    content="How do I authenticate users?",
-)
-
-# Parts mode: Add assistant message with context reference
-client.add_message(
-    session_id="a1b2c3d4",
-    role="assistant",
-    parts=[
-        TextPart(text="Based on the documentation, you can configure embedding..."),
-        ContextPart(
-            uri="viking://resources/docs/auth/",
-            context_type="resource",
-            abstract="Authentication guide",
-        ),
-    ],
-)
-
-# Parts mode: Add user message with an image URL
-client.add_message(
-    session_id="a1b2c3d4",
-    role="user",
-    parts=[
-        TextPart(text="Remember this studio layout."),
-        ImagePart(url="https://example.com/studio.png", detail="auto"),
-    ],
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.addMessage("session-id", { role: "user", content: "Hello" });
-```
-
-**Go SDK**
-
-```go
-result, err := client.AddMessage(ctx, "a1b2c3d4", "user", openviking.AddMessageOptions{
-    Content: openviking.String("How do I authenticate users?"),
-    PeerID:  "web-visitor-alice",
-})
-if err != nil {
-    return err
-}
-fmt.Println(result["message_count"])
-```
-
-**CLI**
-
-```bash
-ov session add-message a1b2c3d4 --role user --content "How do I authenticate users?"
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
   "result": {
-    "session_id": "a1b2c3d4",
-    "message_count": 2
+    "tool_results": [{"tool_result_id": "tr_search_a1b2c3", "tool_name": "search", "original_chars": 48210, "preview_chars": 2000, "mime_type": "text/plain", "synopsis_kind": "text", "storage_uri": "viking://user/alice/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3", "offset_unit": "unicode_code_point"}]
   }
 }
 ```
 
----
+**Response fields**: `tool_results[]` entries with `tool_result_id`, `tool_name`, `original_chars`, `preview_chars`, `mime_type`, `synopsis_kind`, `storage_uri`, and `offset_unit`. Errors: `404 NOT_FOUND`. **SDK**: HTTP only
 
-### batch_add_messages()
+### Read Tool Result
 
-#### 1. API Implementation Introduction
+`GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}` · Auth: `USER / ADMIN`
 
-Add multiple messages to a session in one request, for example when importing conversation history. Batching reduces the number of requests compared with calling `add_message()` for each message.
-
-**Difference from `add_message()`**:
-- `add_message()`: Add 1 message per request
-- `batch_add_messages()`: Add multiple messages per request (max 100), reducing network round trips and file I/O
-
-**Code Entry Points**:
-- `openviking/session/session.py:Session.add_messages()` - Core implementation
-- `openviking/server/routers/sessions.py:batch_add_messages()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.batch_add_messages()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:add_messages()` - CLI command
-
-#### 2. Interface and Parameter Description
+Reads a slice of an externalized tool result by Unicode code-point range. Returned content may contain privacy placeholders; restore sensitive values by reading the underlying file via the [Content API](12-content.md).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|------|------|------|--------|------|
-| session_id | str | Yes | - | Session ID |
-| messages | List[AddMessageRequest] | Yes | - | List of messages, each following the same format as `add_message()`, max 100 |
-| options | BatchAddMessagesOptions | No | None | Advanced batch options such as `telemetry`; pass `options={"telemetry": True}` to include operation telemetry data |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `tool_result_id` | Path | string | Yes | — | Externalized tool result ID |
+| `offset` | Query | int | No | `0` | Starting Unicode code-point offset (`>= 0`) |
+| `limit` | Query | int | No | `20000` | Maximum characters (`>= 0`, or `-1` to read to the end) |
+| `include_metadata` | Query | bool | No | `true` | Include `metadata` in response |
 
-> **Note**: Each message follows the exact same format as `add_message()`, supporting both `content` (simple mode) and `parts` (Parts mode). If you need to add more than 100 messages, call in batches.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/messages/batch
-```
-
+**Request**
 ```bash
-# Add multiple messages in batch
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages/batch \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "messages": [
-      {"role": "user", "content": "How do I authenticate users?"},
-      {"role": "assistant", "content": "You can use OAuth 2.0 for authentication."},
-      {"role": "user", "content": "Any specific recommendations?"}
-    ]
-  }'
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3 \
+  -H "X-API-Key: your-key" --data-urlencode "offset=0" --data-urlencode "limit=20000"
 ```
-
-**Python SDK**
-
-```python
-from openviking_sdk import SyncHTTPClient
-
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Add messages in batch
-result = client.batch_add_messages(
-    session_id="a1b2c3d4",
-    messages=[
-        {"role": "user", "content": "How do I authenticate users?"},
-        {"role": "assistant", "content": "You can use OAuth 2.0 for authentication."},
-        {"role": "user", "content": "Any specific recommendations?"},
-    ],
-)
-print(f"Added: {result['added']}, Total: {result['message_count']}")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.batchAddMessages("session-id", [
-  { role: "user", content: "Hello" },
-  { role: "assistant", content: "Hi" },
-]);
-```
-
-**Go SDK**
-
-```go
-result, err := client.BatchAddMessages(ctx, "a1b2c3d4", []openviking.Message{
-    {Role: "user", Content: openviking.String("How do I authenticate users?")},
-    {Role: "assistant", Content: openviking.String("You can use OAuth 2.0 for authentication.")},
-    {Role: "user", Content: openviking.String("Any specific recommendations?")},
-}, nil)
-if err != nil {
-    return err
-}
-fmt.Println(result["added"], result["message_count"])
-```
-
-**CLI**
-
-```bash
-# Add multiple messages to a session
-ov session add-messages a1b2c3d4 '[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]'
-
-# ov add-memory also uses the batch interface internally
-ov add-memory '[{"role":"user","content":"Hello"},{"role":"assistant","content":"Hi"}]'
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "message_count": 5,
-    "added": 3
-  }
+  "result": {"tool_result_id": "tr_search_a1b2c3", "content": "A chunk of the tool output...", "offset": 0, "limit": 20000, "offset_unit": "unicode_code_point", "total_chars": 48210, "has_more": true, "metadata": {"tool_name": "search", "mime_type": "text/plain", "sha256": "e3b0c44298fc1c149afbf4c8996fb924"}}
 }
 ```
 
----
+**Response fields**: `content`, `offset`, `limit`, `offset_unit`, `total_chars`, `has_more`, and optional `metadata` (omitted when `include_metadata=false`). Continue reading with `offset = previous_offset + len(content)`. Errors: `400 INVALID_ARGUMENT` (`limit < -1`), `404 NOT_FOUND`. **SDK**: HTTP only
 
-### commit()
+### Search Tool Result
 
-#### 1. API Implementation Introduction
+`GET /api/v1/sessions/{session_id}/tool-results/{tool_result_id}/search?q={query}` · Auth: `USER / ADMIN`
 
-Commit a session. Message archiving (Phase 1) completes before the response returns. Summary generation and memory extraction (Phase 2) run asynchronously in the background when messages are archived. Archived commits return `status: "accepted"` with a `task_id`; no-op commits return `status: "skipped"` with `task_id: null`.
-
-The former standalone session `extract` endpoint has been removed. Use `commit` for memory extraction. This archives messages according to the retention policy; use the returned `task_id` to check the background extraction result. An `accepted` response does not mean extraction is complete.
-
-**Two-Phase Commit Flow:**
-- **Phase 1 (Synchronous)**: Split messages according to the retention policy, persist the archive and recovery records, enqueue Phase 2, and write retained messages back to the live session
-- **Phase 2 (Asynchronous)**: Extract long-term memories; generate WM/checkpoint summaries only when the effective WM policy is enabled (default: disabled)
-
-**Notes:**
-- Consecutive commits are accepted; only requests that produce an archive return a separate `task_id`. No-op commits do not create tasks.
-- Empty sessions, or commits where all messages remain inside `keep_recent_count`, complete synchronously with `archived: false`.
-- Background Phase 2 work is serialized by archive order: archive `N+1` waits until archive `N` writes `.done`.
-- If an earlier archive failed and left no `.done`, later commit requests fail with `FAILED_PRECONDITION` until that failure is resolved.
-- If committed messages contain durable facts, judgments, preferences, or events that mention `viking://resources/...`, memory extraction preserves the resource as a markdown link and records it in `MEMORY_FIELDS.resource_refs`.
-
-**Code Entries:**
-- `openviking/session/session.py:Session.commit_async()` - Core implementation
-- `openviking/server/routers/sessions.py:commit_session()` - HTTP route
-- `sdk/python/openviking_sdk/client.py:AsyncHTTPClient.commit_session()` - Python SDK
-- `crates/ov_cli/src/commands/session.rs:commit_session()` - CLI command
-
-#### 2. Interface and Parameter Description
+Searches within one externalized tool result and returns matching Unicode offsets with surrounding context.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| session_id | str | Yes | - | Session ID to commit |
-| keep_recent_count | int | No | 0 | Number of recent live messages to retain (kept live, not archived) after commit. `0` (default) archives all messages. |
-| enable_working_memory | bool or null | No | null | Override only WM generation for this commit. Omitted/null inherits the resolved policy; true/false leaves self/peer/memory_types and saved policies unchanged. Strings/numbers are rejected. The response includes `effective_enable_working_memory`. |
-| reset_context | bool | No | false | HTTP API: archive all live messages, then append a boundary archive containing only a `.done` marker with `context_reset`. Keeps the session ID and raw history, clears injected context and stops future summaries from inheriting pre-reset overviews. Requires `keep_recent_count=0` and no `retention_mode`. |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `session_id` | Path | string | Yes | — | Session ID |
+| `tool_result_id` | Path | string | Yes | — | Externalized tool result ID |
+| `q` | Query | string | Yes | — | Non-empty search text (`min_length=1`) |
+| `limit` | Query | int | No | `20` | Maximum matches (`>= 1`) |
+| `context_chars` | Query | int | No | `300` | Context characters around each match (`>= 0`) |
 
-`reset_context` is used by the OpenClaw plugin reset hook and `Session.commit_async()`. It also creates a boundary when there are no live messages, unless the newest archive is already a reset boundary. Memory extraction for older archives can finish independently; long-term memories are preserved. The SDK and CLI do not expose a dedicated `reset_context` option; use the HTTP API when needed.
-
-
-The effective policy is resolved in this order: Session `.meta.json`, latest
-`settings/user_config.json`, then the kernel default. The fully resolved policy
-is stored in the queued task before Phase 2 starts.
-
-#### 3. Usage Examples
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/commit
-```
-
+**Request**
 ```bash
-# Commit session (returns immediately)
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-
-# Poll task status
-curl -X GET http://localhost:1933/api/v1/tasks/{task_id} \
-  -H "X-API-Key: your-key"
+curl --get http://localhost:1933/api/v1/sessions/a1b2c3d4/tool-results/tr_search_a1b2c3/search \
+  -H "X-API-Key: your-key" --data-urlencode "q=authentication" --data-urlencode "limit=20"
 ```
-
-**Python SDK**
-
-```python
-import openviking_sdk as ov
-
-client = ov.SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-# Commit finishes Phase 1; summary and memory extraction run in the background
-result = client.commit_session(session_id="a1b2c3d4")
-print(f"Status: {result['status']}")
-print(f"Task ID: {result['task_id']}")
-
-# Check once; poll again if the task is still pending or running
-task_id = result.get("task_id")
-if task_id:
-    task = client.get_task(task_id=task_id)
-    print(task["status"])
-    if task["status"] == "completed":
-        print(task["result"]["memories_extracted"])
-```
-
-**TypeScript SDK**
-
-```typescript
-console.log(await client.commitSession("session-id"));
-```
-
-**Go SDK**
-
-```go
-commit, err := client.CommitSession(ctx, "a1b2c3d4", &openviking.CommitSessionOptions{
-    KeepRecentCount: openviking.Int(0),
-})
-if err != nil {
-    return err
-}
-fmt.Println(commit["status"], commit["task_id"])
-
-taskID, _ := commit["task_id"].(string)
-if taskID != "" {
-    task, err := client.GetTask(ctx, taskID)
-    if err != nil {
-        return err
-    }
-    fmt.Println(task["status"])
-}
-```
-
-**CLI**
-
-```bash
-ov session commit a1b2c3d4
-```
-
-**Response Example**
-
+**Response**
 ```json
 {
   "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "status": "accepted",
-    "task_id": "uuid-xxx",
-    "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001",
-    "archived": true
-  }
+  "result": {"tool_result_id": "tr_search_a1b2c3", "matches": [{"offset": 1284, "offset_unit": "unicode_code_point", "snippet": "...authentication failed because..."}]}
 }
 ```
 
-**No-op Response Example**
+**Response fields**: `tool_result_id` and `matches[]` (`offset`, `offset_unit`, `snippet`). Errors: `400 INVALID_ARGUMENT` (empty `q`), `404 NOT_FOUND`. **SDK**: HTTP only
+
+<a id="get_task"></a><a id="list_tasks"></a><a id="built-in-memory-types"></a>
+
+## Storage Layout & `memory_diff.json`
+
+Each session under `viking://user/{user_id}/sessions/{session_id}/` stores `.abstract.md` (L0), `.overview.md` (L1), `.meta.json`, live `messages.jsonl`, `tools/{tool_id}/tool.json`, and `history/archive_NNN/` containing `messages.jsonl` (Phase 1), `.abstract.md`/`.overview.md` (Phase 2 when WM enabled), `.meta.json`, `memory_diff.json`, `.done`, or `.failed.json`. When Phase 2 long-term memory extraction runs, it writes `memory_diff.json` (all counts zero if no operations were applied or skipped):
 
 ```json
 {
-  "status": "ok",
-  "result": {
-    "session_id": "a1b2c3d4",
-    "status": "skipped",
-    "task_id": null,
-    "archive_uri": null,
-    "archived": false,
-    "reason": "no_messages"
-  }
-}
-```
-
-<a id="get_task"></a><a id="list_tasks"></a>
-
-## Session Properties
-
-| Property | Type | Description |
-|----------|------|-------------|
-| uri | str | Session Viking URI (`viking://user/{user_id}/sessions/{session_id}/`) |
-| messages | List[Message] | Current messages in the session |
-| stats | SessionStats | Session statistics |
-| summary | str | Compression summary |
-
----
-
-## Session Storage Structure
-
-```
-viking://user/{user_id}/sessions/{session_id}/
-+-- .abstract.md              # L0: Session overview
-+-- .overview.md              # L1: Key decisions
-+-- messages.jsonl            # Current messages
-+-- tools/                    # Tool executions
-|   +-- {tool_id}/
-|       +-- tool.json
-+-- .meta.json                # Metadata
-+-- history/                  # Archived history
-    +-- archive_001/
-    |   +-- messages.jsonl    # Written in Phase 1
-    |   +-- .abstract.md      # Written in Phase 2 (background)
-    |   +-- .overview.md      # Written in Phase 2 (background)
-    |   +-- .meta.json        # Archive metadata
-    |   +-- memory_diff.json  # Written when long-term memory extraction completes
-    |   +-- .done             # Phase 2 completion marker
-    |   +-- .failed.json      # Phase 2 failure marker
-    +-- archive_002/
-```
-
-### retry_archive()
-
-Re-enqueue Phase 2 for one archive that failed, or whose Phase 1 finished but no
-queued or running work owns it. HTTP only. The request must carry the SHA-256 of the
-archive's raw `messages.jsonl` bytes, so an audit cannot be replayed after the archive changes.
-Read it from `get_session_archive()` (`messages_sha256`) and pass it back unchanged; the server
-recomputes the hash and also checks it against the value recorded when the archive was written.
-
-Retry is a manual recovery tool with two known trade-offs:
-
-- Working Memory is not rebuilt for later archives. Retrying `archive_002` after `archive_003`
-  completed does not regenerate `archive_003`'s overview, so the latest summary can still miss
-  `archive_002`'s context.
-- Long-term memory extraction runs the older messages against the *current* memory state, so
-  older facts can overwrite newer ones. Review the archive's `memory_diff.json` afterwards.
-
-The server refuses (`FAILED_PRECONDITION`) completed archives, hash mismatches, cancelled
-failures without `allow_cancelled_failure`, and archives whose `memory_diff.json` exists without
-durable long-term progress. It returns `skipped` while QueueFS or an active worker still owns
-the archive or session. Long-term memory steps already recorded in `completed_memory_steps`
-are not applied twice.
-
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| `session_id` | string | Yes | - | Session ID |
-| `archive_id` | string | Yes | - | `archive_NNN` |
-| `expected_messages_sha256` | string | Yes | - | `messages_sha256` from `get_session_archive()` |
-| `allow_ownerless_ready` | boolean | No | `false` | Allow a Phase 1 ready archive with no owner |
-| `allow_cancelled_failure` | boolean | No | `false` | Allow an archive whose failure was a cancellation |
-
-**HTTP API**
-
-```http
-POST /api/v1/sessions/{session_id}/archives/{archive_id}/retry
-```
-
-```bash
-HASH=$(curl -s http://localhost:1933/api/v1/sessions/session-id/archives/archive_003 \
-  -H "X-API-Key: your-key" | jq -r .result.messages_sha256)
-curl -X POST http://localhost:1933/api/v1/sessions/session-id/archives/archive_003/retry \
-  -H "X-API-Key: your-key" -H "Content-Type: application/json" \
-  -d "{\"expected_messages_sha256\": \"$HASH\"}"
-```
-
-**Response example**
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "status": "accepted",
-    "task_id": "0b6c...",
-    "archive_uri": "viking://user/default/sessions/session-id/history/archive_003",
-    "previous_task_id": "9f1e...",
-    "recovery_kind": "failed",
-    "completed_memory_steps": {}
-  }
-}
-```
-
-Track `task_id` with the task API. `status: "skipped"` carries `reason`
-(`already_covered`, `archive_owned`, or `session_busy`).
-
-### memory_diff.json Structure
-
-When long-term memory extraction runs successfully, the commit writes a `memory_diff.json` to the archive directory, recording all memory changes for auditing and reviewing changes:
-
-```json
-{
-  "archive_uri": "viking://user/{user_id}/sessions/{session_id}/history/archive_001",
+  "archive_uri": "viking://user/alice/sessions/a1b2c3d4/history/archive_001",
   "extracted_at": "2026-04-21T10:00:00Z",
   "operations": {
-    "adds": [
-      {
-        "uri": "viking://user/alice/memories/profile.md",
-        "memory_type": "profile",
-        "after": "Newly created file content"
-      }
-    ],
-    "updates": [
-      {
-        "uri": "viking://user/alice/memories/preferences/project.md",
-        "memory_type": "preferences",
-        "before": "Content before modification",
-        "after": "Content after modification"
-      }
-    ],
-    "deletes": [
-      {
-        "uri": "viking://user/alice/memories/preferences/old.md",
-        "memory_type": "preferences",
-        "deleted_content": "Deleted file content"
-      }
-    ]
+    "adds": [{"uri": "viking://user/alice/memories/profile.md", "memory_type": "profile", "after": "New content"}],
+    "updates": [{"uri": "viking://user/alice/memories/preferences/project.md", "memory_type": "preferences", "before": "Old", "after": "New"}],
+    "deletes": [{"uri": "viking://user/alice/memories/preferences/old.md", "memory_type": "preferences", "deleted_content": "Removed"}]
   },
-  "skipped_operations": [
-    {
-      "memory_type": "events",
-      "page_id": 101,
-      "reason_code": "invalid_ranges",
-      "reason": "No valid event range could be resolved"
-    }
-  ],
-  "summary": {
-    "total_adds": 1,
-    "total_updates": 1,
-    "total_deletes": 1,
-    "total_skipped": 1
-  }
+  "skipped_operations": [{"memory_type": "events", "page_id": 101, "reason_code": "invalid_ranges", "reason": "No valid event range could be resolved"}],
+  "summary": {"total_adds": 1, "total_updates": 1, "total_deletes": 1, "total_skipped": 1}
 }
 ```
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `archive_uri` | str | Archive directory URI for this commit |
-| `extracted_at` | str | ISO 8601 timestamp of extraction |
-| `operations.adds` | array | New memories created (`uri`, `memory_type`, `after`) |
-| `operations.updates` | array | Modified memories (`uri`, `memory_type`, `before`, `after`) |
-| `operations.deletes` | array | Deleted memories (`uri`, `memory_type`, `deleted_content`) |
-| `skipped_operations` | array | Intentionally skipped operations and their stable reason codes; these do not represent file changes |
-| `summary.total_adds` | int | Number of new memories |
-| `summary.total_updates` | int | Number of modified memories |
-| `summary.total_deletes` | int | Number of deleted memories |
-| `summary.total_skipped` | int | Number of intentionally skipped operations |
-
-An empty `memory_diff.json` (all counts zero) is written when long-term memory extraction runs but produces no applied or intentionally skipped operations.
-
-<a id="built-in-memory-types"></a>
-
-## Full Example
-
-**Python SDK**
-
-```python
-import time
-
-from openviking_sdk import SyncHTTPClient, ContextPart, TextPart
-
-# Initialize client
-client = SyncHTTPClient(url="http://localhost:1933", api_key="your-key")
-client.initialize()
-
-try:
-    # Create new session
-    session_result = client.create_session()
-    session_id = session_result["session_id"]
-    print(f"Session created: {session_id}")
-
-    # Add user message
-    client.add_message(
-        session_id=session_id,
-        role="user",
-        content="How do I configure embedding?",
-    )
-
-    # Search with session context
-    results = client.search(
-        query="embedding configuration",
-        session_id=session_id,
-    )
-
-    # Add assistant message with context reference
-    resources = results.get("resources", [])
-    if resources:
-        resource = resources[0]
-        client.add_message(
-            session_id=session_id,
-            role="assistant",
-            parts=[
-                TextPart(text="Based on the documentation, you can configure embedding..."),
-                ContextPart(
-                    uri=resource["uri"],
-                    context_type="resource",
-                    abstract=resource.get("abstract", ""),
-                ),
-            ],
-        )
-    # Commit session; summary and memory extraction run in the background
-    commit_result = client.commit_session(session_id=session_id)
-    print(f"Task ID: {commit_result['task_id']}")
-
-    # Optional: poll for completion
-    task_id = commit_result.get("task_id")
-    if task_id:
-        for _ in range(30):
-            task = client.get_task(task_id=task_id)
-            if task and task["status"] == "completed":
-                print(task.get("result"))
-                break
-            if task and task["status"] in {"failed", "cancelled"}:
-                raise RuntimeError(task)
-            time.sleep(1)
-        else:
-            print(f"Still pending: {task_id}; check this task again later")
-finally:
-    client.close()
-```
-
-**HTTP API**
-
-```bash
-# Step 1: Create session
-curl -X POST http://localhost:1933/api/v1/sessions \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-# Returns: {"status": "ok", "result": {"session_id": "a1b2c3d4"}}
-
-# Step 2: Add user message
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"role": "user", "content": "How do I configure embedding?"}'
-
-# Step 3: Search with session context
-curl -X POST http://localhost:1933/api/v1/search/search \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"query": "embedding configuration", "session_id": "a1b2c3d4"}'
-
-# Step 4: Add assistant message
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/messages \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"role": "assistant", "content": "Based on the documentation, you can configure embedding..."}'
-
-# Step 5: Commit session (an archived commit returns a task_id)
-curl -X POST http://localhost:1933/api/v1/sessions/a1b2c3d4/commit \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key"
-# Returns: {"status": "ok", "result": {"status": "accepted", "task_id": "uuid-xxx", ...}}
-
-# Step 6: Check the background task; poll again if it has not finished
-curl -X GET http://localhost:1933/api/v1/tasks/uuid-xxx \
-  -H "X-API-Key: your-key"
-```
-
-## Best Practices
-
-### Commit Regularly
-
-```python
-# Commit after significant interactions
-session_info = client.get_session(session_id=session_id)
-if session_info["message_count"] > 10:
-    client.commit_session(session_id=session_id)
-```
-
-### Use Session Context for Search
-
-```python
-# Interpret the query using session context; results depend on relevance and query-planning settings
-results = client.search(query=query, session_id=session_id)
-```
-
----
 
 ## Related Documentation
 
-- [Context Types](../concepts/02-context-types.md) - Memory types
-- [Memory](16-memory.md) - memory types and type-quota recall
-- [Retrieval](06-retrieval.md) - Search with session
-- [Resources](02-resources.md) - Resource management
-- [Background Tasks](17-tasks.md) - track commit tasks
+- [API Overview](01-overview.md) · [Session Management](../concepts/08-session.md) · [Context Types](../concepts/02-context-types.md)
+- [Memory](16-memory.md) · [Retrieval](06-retrieval.md) · [Content](12-content.md) · [Background Tasks](17-tasks.md)

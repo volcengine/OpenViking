@@ -45,7 +45,7 @@ results = client.search(
 
 ## Intent Analysis
 
-When `retrieval.enable_intent=true` and the session contains a summary or messages, IntentAnalyzer uses an LLM to analyze query intent and generate zero or more TypedQueries. The model used for this stage is separately configurable via the [`query_planner`](../guides/01-configuration.md#query-planner) config, falling back to `vlm` when unset.
+When `retrieval.enable_intent=true` and the session contains a summary or messages, IntentAnalyzer uses an LLM to analyze query intent and generate zero or more TypedQueries. The model used for this stage is separately configurable via the [`query_planner`](../configuration/01-server.md) config, falling back to `vlm` when unset.
 
 ### Input
 
@@ -103,7 +103,7 @@ Rerank processes only the candidates from the completed global search; it never 
 - Failed requests or invalid rerank results retain the existing fallback to vector scores.
 - Directory priority queues, parent-to-child score propagation, and convergence rounds are removed.
 
-See [rerank configuration](../guides/01-configuration.md#rerank) for supported providers and settings.
+See [rerank configuration](../configuration/01-server.md) for supported providers and settings.
 
 ## Retrieval Results
 

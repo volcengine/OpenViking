@@ -59,7 +59,7 @@ AGFS 提供 POSIX 风格的文件操作，支持多种后端。
 - Python SDK、HTTP API 和 CLI 的文件系统接口保持不变。
 - V2 metadata 分区存储，并且只存储在 primary。
 
-更多概念说明见 [主备存储](./14-multi-write-storage.md)，配置示例见 [主备存储指南](../guides/13-multi-write-storage.md)。
+更多概念说明见 [主备存储](../guides/13-multi-write-storage.md)，配置示例见 [主备存储指南](../guides/13-multi-write-storage.md)。
 
 ### 后端类型
 
@@ -160,5 +160,5 @@ client.mv(
 - [架构概述](./01-architecture.md) - 系统整体架构
 - [上下文层级](./03-context-layers.md) - L0/L1/L2 模型
 - [Viking URI](./04-viking-uri.md) - URI 规范
-- [多写存储](./14-multi-write-storage.md) - V2 primary 与 backup 一致性
+- [多写存储](../guides/13-multi-write-storage.md) - V2 primary 与 backup 一致性
 - [检索机制](./07-retrieval.md) - 检索流程详解

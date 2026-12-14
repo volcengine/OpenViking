@@ -134,7 +134,7 @@ Set up an OpenViking server first; if you already have one, skip to [Use it with
 ```text
 Follow this guide to install and start an OpenViking Server for me:
 
-https://docs.openviking.ai/en/getting-started/04-setup-for-agent
+https://docs.openviking.ai/en/getting-started/07-agent-onboarding
 
 Ask me for the model provider, the models, the workspace directory and whether
 other machines need to reach the server; don't guess. When you ask for the model
@@ -157,7 +157,7 @@ Install OpenViking and run the setup wizard, which configures the models:
 uv tool install openviking --upgrade && openviking-server init
 ```
 
-`init` writes `~/.openviking/ov.conf` and supports Volcengine, OpenAI, Codex OAuth, Kimi, GLM and local Ollama; see the [configuration guide](https://docs.openviking.ai/en/guides/01-configuration). The server runs in the foreground, so keep this terminal open.
+`init` writes `~/.openviking/ov.conf` and supports Volcengine, OpenAI, Codex OAuth, Kimi, GLM and local Ollama; see the [configuration guide](https://docs.openviking.ai/en/configuration/01-server). The server runs in the foreground, so keep this terminal open.
 
 </details>
 
@@ -355,7 +355,7 @@ The official Docker image bundles VikingBot and starts it by default alongside t
 
 ## Deploy in production
 
-Run the open-source server in your own environment under [AGPLv3](LICENSE). It requires no activation key. Start with [server setup](https://docs.openviking.ai/en/getting-started/03-quickstart-server) or the [Docker and deployment guide](https://docs.openviking.ai/en/guides/03-deployment).
+Run the open-source server in your own environment under [AGPLv3](LICENSE). It requires no activation key. Start with [server setup](https://docs.openviking.ai/en/getting-started/02-quickstart) or the [Docker and deployment guide](https://docs.openviking.ai/en/guides/03-deployment).
 
 The server supports [accounts and user isolation](https://docs.openviking.ai/en/concepts/11-multi-tenant) and opt-in [resource ACLs](https://docs.openviking.ai/en/concepts/15-acl). Configure [authentication](https://docs.openviking.ai/en/guides/04-authentication) before exposing it beyond localhost.
 

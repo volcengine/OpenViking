@@ -63,7 +63,7 @@ openviking-server --config /path/to/ov.conf --host 127.0.0.1 --port 8000
 
 ## Configuration
 
-The server reads `ov.conf` and supports the corresponding environment-variable and startup-option overrides. See [Configuration Guide](./01-configuration.md) for full details on config file format.
+The server reads `ov.conf` and supports the corresponding environment-variable and startup-option overrides. See [Configuration Guide](../configuration/01-server.md) for full details on config file format.
 
 Merge this listener, authentication, and storage excerpt with your existing embedding/VLM configuration:
 

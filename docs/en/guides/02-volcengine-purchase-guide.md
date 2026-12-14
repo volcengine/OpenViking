@@ -277,7 +277,7 @@ Error: Connection timeout
 1. Check your network connection.
 2. Confirm that the `api_base` configuration is correct.
 3. If you are overseas, confirm that you can access Volcengine services.
-4. If the service is reachable but slow, adjust the relevant timeout using the [Configuration Guide](01-configuration.md).
+4. If the service is reachable but slow, adjust the relevant timeout using the [Configuration Guide](../configuration/01-server.md).
 
 ### Getting Help
 
@@ -287,7 +287,7 @@ Error: Connection timeout
 
 ## Related Documentation
 
-- [Configuration Guide](./01-configuration.md) - Complete configuration reference
+- [Configuration Guide](../configuration/01-server.md) - Complete configuration reference
 - [Quick Start](../getting-started/02-quickstart.md) - Start using OpenViking
 
 ## Appendix

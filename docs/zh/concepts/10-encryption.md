@@ -160,10 +160,10 @@ ov system crypto init-key --output-file ~/.openviking/master.key
 
 ## 配置示例
 
-详细配置说明请参考 [配置文档](../guides/01-configuration.md#encryption)。
+详细配置说明请参考 [配置文档](../configuration/01-server.md)。
 
 ## 相关文档
 
 - [存储架构](./05-storage.md) - VikingFS 和 AGFS 架构
-- [配置指南](../guides/01-configuration.md) - 加密配置详解
+- [配置指南](../configuration/01-server.md) - 加密配置详解
 - [多租户](./11-multi-tenant.md) - 账号、用户与 Agent 的隔离模型

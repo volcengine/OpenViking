@@ -19,7 +19,7 @@ Private delivery has its own components, licensing, and configuration lifecycle.
 | Area | Decide before deployment | Reference |
 | --- | --- | --- |
 | Workload | Document count and size, vector dimensions, concurrency, ingestion frequency, retention | [Observability](05-observability.md) |
-| Models | Provider, model name, API base, credentials, output dimensions, rate limits, timeouts, connectivity from the runtime | [Configuration](01-configuration.md) |
+| Models | Provider, model name, API base, credentials, output dimensions, rate limits, timeouts, connectivity from the runtime | [Configuration](../configuration/01-server.md) |
 | Storage | Persistent workspace location, capacity, permissions, backup destination, restore procedure | [Storage](../concepts/05-storage.md), [snapshots](15-snapshot.md) |
 | Network and identity | Client endpoint, TLS, DNS, proxy, administrator and application keys | [Public access](12-public-access.md), [authentication](04-authentication.md) |
 | Operations | Owners for alerts, upgrades, credentials, and recovery | [Diagnostics](05-observability.md) |

@@ -313,7 +313,7 @@ That is only dev mode:
 ## Related Documentation
 
 - [Authentication](../guides/04-authentication.md) - Auth modes, headers, and key rules
-- [Configuration](../guides/01-configuration.md) - `root_api_key` and `auth_mode`
+- [Configuration](../configuration/01-server.md) - `root_api_key` and `auth_mode`
 - [Admin API](../api/08-admin.md) - Admin API reference
 - [API Overview](../api/01-overview.md) - CLI and HTTP connection patterns
 - [Resource Access Control (ACL)](./15-acl.md) - In-account resource grants, inheritance, and retrieval filtering

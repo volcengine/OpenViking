@@ -76,7 +76,7 @@ The following papers come from this collaboration. Parts of their core mechanism
 
 ### Project Development Stages
 
-Development covers context storage and retrieval, agent integrations, and deployment. See the [roadmap](03-roadmap.md) for implemented capabilities and future directions, and the [changelog](02-changelog.md) for released changes.
+Development covers context storage and retrieval, agent integrations, and deployment. See [GitHub Releases](https://github.com/volcengine/OpenViking/releases) for released changes, [GitHub Discussions](https://github.com/volcengine/OpenViking/discussions) for planned directions, and the [documentation authoring guide](https://github.com/volcengine/OpenViking/blob/main/docs/CONTRIBUTING.md) when updating docs.
 
 ### Governance Structure and Decision-Making
 

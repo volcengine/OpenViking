@@ -1,218 +1,69 @@
 # File System
 
-OpenViking provides Unix-like file system operations for managing context.
+OpenViking provides Unix-like operations over the `viking://` virtual filesystem. All JSON responses follow [SDK, HTTP and CLI conventions](01-overview.md).
 
-<a id="webdav"></a><a id="webdav-phase-1"></a>
+<a id="webdav"></a><a id="webdav-phase-1"></a><a id="abstract"></a><a id="overview"></a><a id="read"></a><a id="write"></a><a id="grep"></a><a id="glob"></a><a id="export_ovpack"></a><a id="import_ovpack"></a><a id="backup_ovpack"></a><a id="restore_ovpack"></a>
 
-For reading and writing file contents, see [Content](12-content.md). [WebDAV](20-webdav.md) provides file access through WebDAV clients.
+For file content (`abstract`, `overview`, `read`, `write`) and batch tags, see [Content](12-content.md). For `grep` and `glob`, see [Retrieval](06-retrieval.md). For `.ovpack` export/import/backup/restore, see [OVPack](14-ovpack.md). For WebDAV access, see [WebDAV](20-webdav.md).
 
-The file system and content APIs allow every role to read `viking://system`.
-The service synchronizes builtin memory templates, the directory L0 and L1 templates in
-`viking://system/semantic/templates/builtin/`, and official examples in
-`viking://system/compile/example-skills/`. These assets are read-only to account roles,
-including ADMIN. The service ROOT role can manage the system namespace.
-Account administrators can publish custom memory templates under
-`viking://system/memory/memory_templates/custom/` or through the
-[template management API](08-admin.md).
+## Endpoints
 
-## API Reference
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/v1/fs/ls?uri={uri}` | `USER / ADMIN / ROOT` | List directory children or inspect a single file entry |
+| `GET` | `/api/v1/fs/tree?uri={uri}` | `USER / ADMIN / ROOT` | List directory descendants as a flat node array |
+| `GET` | `/api/v1/fs/stat?uri={uri}` | `USER / ADMIN / ROOT` | Get metadata, lock state, `access`, and vector `id` or `count` |
+| `GET` | `/api/v1/fs/attrs?uri={uri}` | `USER / ADMIN / ROOT` | Get logical extended attributes (`tags`, memory metadata) |
+| `POST` | `/api/v1/fs/attrs/set_tags` | `USER / ADMIN / ROOT` | Set explicit `k=v` retrieval tags (compatibility alias) |
+| `POST` | `/api/v1/fs/mkdir` | `USER / ADMIN / ROOT` | Create a directory with optional L0 description, ACL, or Item declaration |
+| `DELETE` | `/api/v1/fs?uri={uri}` | `USER / ADMIN / ROOT` | Idempotently delete a file or recursively remove a directory |
+| `POST` | `/api/v1/fs/cp` | `USER / ADMIN / ROOT` | Copy a file or directory together with its vector records |
+| `POST` | `/api/v1/fs/mv` | `USER / ADMIN / ROOT` | Move or rename a file or directory and migrate vector records |
 
-<a id="abstract"></a><a id="overview"></a><a id="read"></a><a id="write"></a>
+**Shared filesystem rules:**
+- **`viking://system` namespace**: Readable by all roles (builtin memory templates, directory L0/L1 templates in `viking://system/semantic/templates/builtin/`, official examples in `viking://system/compile/example-skills/`). Read-only to account roles including `ADMIN`; managed by `ROOT`. Account `ADMIN`s publish custom memory templates under `viking://system/memory/memory_templates/custom/` or via [Administration](08-admin.md).
+- **Effective `access` field**: Returned by `ls`, recursive `ls`, `tree`, and `stat` in `original` and `agent` outputs (omitted with `simple=true`): `denied` (name-only placeholder `{"name", "isDir", "uri", "access": "denied"}` for unreadable direct children under shared `viking://resources`; `stat`/`read` return `403`, recursive listing does not descend, search omits them; private/peer namespaces stay hidden), `container` (expand-only directory to reach authorized descendants), `read`, `write`, `manage`. Shared resources merge direct/inherited ACL grants, groups, and implicit admin access (missing ACL fields do not mean `denied`; vector records never grant access; `mode` is not caller permission). Operations still enforce path and format restrictions.
+- **Restricted paths & `localfs` case aliasing**: Direct mutations (`mkdir`, `rm`, `cp`, `mv`) reject managed MCP tools directories (`viking://agent/tools`, personal `tools`) and generic skill mutations (use [Skills](04-skills.md)). On case-insensitive `localfs`, case-only URI aliases (e.g. `BOB-PRIVATE` vs `bob-private`) may hit the same underlying entry across `ls`/`tree`/`stat`/`mkdir`/`rm`/`cp`/`mv`; on case-sensitive backends they are distinct paths.
 
-### ls()
+## Browse
 
-List a directory's children, or return the file itself as one entry when the URI
-points to a file. A directory listing does not include the requested directory
-itself.
+### List Directory or Entry {#ls}
 
-| Target | `ls` | `ls` with `recursive=true` / `tree` |
-|--------|------|-------------------------------------|
-| Directory URI | Direct children | Descendants with `rel_path` relative to the directory |
-| File URI | One file entry without `rel_path` | One file entry with `rel_path` set to the filename |
+`GET /api/v1/fs/ls?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
-File results use the same `original`, `agent`, and URI-only `simple` formats as
-directory listings. A file's abstract and overview are empty strings when
-requested; its parent directory's summaries are not loaded. File results have
-`has_more=false`; `offset>=1` or a nonmatching tag filter returns an empty array.
-Request `extra_fields=id,locked` to include `id` and `isLocked`; files never
-include `count`.
-Explicitly requested hidden files are returned without `show_all_hidden=true`;
-storage-internal names remain hidden. Errors explicitly raised by the directory
-read, including `NOT_FOUND` and `PERMISSION_DENIED`, retain their existing behavior.
-
-File target compatibility is provided by the filesystem service for HTTP, SDK,
-CLI, and MCP calls. Internal `VikingFS.ls/tree` retain their directory listing
-behavior, so synchronization and OVPack operations keep their existing contract
-and do not add file-target probes.
-
-Directory reads are attempted first. A Not-a-directory error falls back to file
-metadata. Empty directory results also check the target type because some object
-storage backends return an empty list for file targets. If a successful empty
-directory read is followed by missing metadata, its empty result is preserved.
-In particular, S3 non-recursive `ls` keeps its existing HTTP 200 and empty array
-for nonexistent prefixes. Metadata permission errors and other backend errors
-still propagate; missing metadata after Not-a-directory still returns `NOT_FOUND`.
-
-Nonempty public directory listings do not add a type-check request. Ordinary
-successful empty pages with `offset>0` return directly without a metadata probe.
-GLOBAL and scoped data views retain type validation because an authorized
-container must be a directory.
+Lists direct children of a directory (excluding self), or returns one entry when `uri` points to a file (`rel_path` omitted non-recursively, set to filename when `recursive=true`; `has_more=false`; empty `abstract`/`overview`; no `count`; `offset>=1` or nonmatching `tags` returns `[]`). Directory reads try first and fall back to file metadata on Not-a-directory or empty results (preserving S3 HTTP `200` `[]` on nonexistent prefixes; ordinary `offset>0` empty pages skip probing, while GLOBAL/scoped views retain directory validation; explicitly requested hidden files return without `show_all_hidden=true`, storage internals stay hidden).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | File or directory Viking URI |
-| simple | bool | No | False | Return only relative paths |
-| recursive | bool | No | False | List all subdirectories recursively |
-| output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
-| abs_limit | int | No | 256 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
-| include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
-| overview_limit | int | No | 4000 | Maximum returned overview length |
-| show_all_hidden | bool | No | False | Include hidden files like `-a` |
-| node_limit | int | No | 1000 | Maximum number of results |
-| offset | int | No | 0 | Number of visible results to skip |
-| limit | int | No | None | Alias for `node_limit` |
-| sort_by | str | No | None | Sort directories and files within their groups by `name` or `mtime` before pagination; directories remain first |
-| sort_order | str | No | `asc` | Sort direction: `asc` or `desc` |
-| extra_fields | list[str] | No | None | Extra fields to include: `locked`, `id`, `count` |
-| include_tags | bool | No | False | Return tags without requiring a tag filter |
-| tags | string[] | No | Unset | Return only entries matching every supplied `k=v` retrieval tag |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | `string` | Yes | — | File or directory Viking URI |
+| `simple` | Query | `boolean` | No | `false` | Return URI/relative-path strings only (omits `access` and metadata) |
+| `recursive` | Query | `boolean` | No | `false` | List subdirectories recursively (adds `rel_path`) |
+| `output` | Query | `string` | No | HTTP: `"agent"`; SDK: `"original"` | Output format: `"agent"` or `"original"` |
+| `include_abstract` | Query | `boolean` | No | Unset | Include dir `.abstract.md` and file L2 abstracts; unset follows `output` (`agent`: `true`, `original`: `false`) |
+| `abs_limit` | Query | `integer` | No | `256` | Maximum returned abstract length |
+| `include_overview` | Query | `boolean` | No | Unset | Include directory L1 `.overview.md` (empty for files; unset omits) |
+| `overview_limit` | Query | `integer` | No | `4000` | Maximum returned overview length (`>= 1`) |
+| `show_all_hidden` | Query | `boolean` | No | `false` | Include dot-prefixed hidden entries like `-a` |
+| `node_limit` | Query | `integer` | No | `1000` | Maximum entries per page |
+| `limit` | Query | `integer` | No | `null` | Alias for `node_limit` (`>= 1`; overrides `node_limit`) |
+| `offset` | Query | `integer` | No | `0` | Visible entries to skip before paging (`>= 0`) |
+| `sort_by` | Query | `string` | No | `null` | Sort dir and file groups by `"name"` or `"mtime"` before pagination (dirs first) |
+| `sort_order` | Query | `string` | No | `"asc"` | Sort direction: `"asc"` or `"desc"` |
+| `extra_fields` | Query | `string[]` | No | `null` | Repeated values to include: `"locked"`, `"id"`, `"count"` |
+| `tags` | Query | `string[]` | No | `null` | Repeated `k=v` AND filter before pagination (also includes `tags` in response) |
+| `include_tags` | Query | `boolean` | No | `false` | Return `tags` on entries without filtering |
 
-`tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. An explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
-
-**Entry Structure**
-
-```python
-{
-    "name": "docs",           # File/directory name
-    "size": 4096,             # Size in bytes
-    "mode": 16877,            # File mode
-    "modTime": "2024-01-01T00:00:00Z",  # ISO timestamp
-    "isDir": True,            # True if directory
-    "uri": "viking://resources/docs/",  # Viking URI
-    "meta": {}                # Optional metadata
-}
-```
-
-If the caller can read the parent directory but cannot read one of its direct
-children, `ls` still returns a name placeholder without size, modification
-time, abstract, or storage metadata:
-
-```python
-{
-    "name": "restricted",
-    "isDir": True,
-    "uri": "viking://resources/restricted",
-    "access": "denied"
-}
-```
-
-Content operations such as `stat` and `read` return HTTP 403 `PermissionDenied` for
-that URI. Recursive listing retains the inaccessible directory itself but does
-not descend into it, and search results omit unreadable content. This
-discoverable-name behavior applies only to the shared
-`viking://resources` namespace; private user and peer namespaces retain their
-existing hiding rules.
-
-On case-insensitive `localfs`, directory name aliases that differ only by case may affect what `ls`, `tree`, and `glob` can see. For example, if the real directory is `viking://resources/bob-private/`, a request for `viking://resources/BOB-PRIVATE/` may list the same directory; on case-sensitive systems, the alias directory returns `NOT_FOUND` when it does not exist.
-
-
-**Python SDK (HTTP)**
-
-```python
-page = client.ls_page(
-    uri="viking://resources/",
-    offset=100,
-    limit=100,
-    sort_by="mtime",
-    sort_order="desc",
-    include_abstract=True,
-    include_overview=True,
-)
-for entry in page["result"]:
-    type_str = "dir" if entry['isDir'] else "file"
-    print(f"{entry['name']} - {type_str}")
-print("has more nodes:", page["has_more"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const page = await client.listPage("viking://resources/docs/", {
-  includeAbstract: true,
-  includeOverview: true,
-});
-console.log(page.result);
-console.log("has more nodes:", page.hasMore);
-```
-
-**Go SDK**
-
-```go
-page, err := client.ListPage(ctx, "viking://resources/", &openviking.ListOptions{
-    IncludeAbstract: openviking.Bool(true),
-    AbsLimit:        512,
-    IncludeOverview: openviking.Bool(true),
-    OverviewLimit:   4000,
-})
-if err != nil {
-    return err
-}
-for _, entry := range page.Result {
-    fmt.Println(entry)
-}
-fmt.Println("has more nodes:", page.HasMore)
-```
-
-When only the entry array is needed, use the compatibility methods `ls` in
-Python, `list` in TypeScript, and `List` in Go. To detect whether `limit` or
-`node_limit` truncated the result, use `ls_page`, `listPage`, and `ListPage`,
-respectively.
-
-**HTTP API**
-
-```
-GET /api/v1/fs/ls?uri={uri}&offset={int}&limit={int}
-```
+**Request**
 
 ```bash
-# Basic listing
-curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/" \
-  -H "X-API-Key: your-key"
-
-# Simple path list
-curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&simple=true" \
-  -H "X-API-Key: your-key"
-
-# A single file, using the same listing response envelope
-curl -G "http://localhost:1933/api/v1/fs/ls" \
-  --data-urlencode "uri=viking://resources/project/readme.md" \
-  --data-urlencode "output=original" \
-  -H "X-API-Key: your-key"
-
-# Recursive listing
-curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&recursive=true" \
-  -H "X-API-Key: your-key"
+curl -G "http://localhost:1933/api/v1/fs/ls" -H "X-API-Key: your-key" \
+  --data-urlencode "uri=viking://resources/" --data-urlencode "output=original" \
+  --data-urlencode "limit=100" --data-urlencode "include_tags=true"
 ```
 
-**CLI**
-
-```bash
-ov ls viking://resources/ [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
-ov tree viking://resources/my-project/ [--simple] [--tags team=search,env=prod] [-f FIELDS]
-ov glob "**/*.md" [--uri viking://resources/] [--simple] [--tags team=search,env=prod] [-f FIELDS]
-
-# Show file and directory abstracts
-ov list viking://resources/ --fields name,abstract
-```
-
-`-f`/`--fields` accepts a comma-separated list of columns to display (ps `-o` style), producing a column-aligned table with a header row. Available fields: `name`, `uri`, `path`, `type`, `size`, `mode`, `mtime`, `locked`, `id`, `count`, `abstract`, `overview`, `tags`. Combining `--simple` with `-f` outputs comma-separated values (no header, no tree indentation), one entry per line — suitable for scripting pipelines. When `--simple` is used without `-f`, the previous behavior (bare URI per line) is preserved.
-
-The HTTP `result` remains an entry array. `has_more=true` means more matching nodes remain after visibility, tags, offset, and limit are applied. The Python, TypeScript, and Go SDKs continue to return the `result` array. When more nodes are available, the CLI appends a pagination hint to its output.
-
-**Response (`output=original`)**
+**Response** (`output=original`, `include_tags=true`)
 
 ```json
 {
@@ -225,219 +76,89 @@ The HTTP `result` remains an entry array. `has_more=true` means more matching no
       "modTime": "2024-01-01T00:00:00Z",
       "isDir": true,
       "uri": "viking://resources/docs/",
-      "access": "read"
+      "access": "read",
+      "tags": ["team=search"]
     }
   ],
   "has_more": true
 }
 ```
 
-Entries returned by `ls`, recursive listings, `tree`, and `stat` include `access`: the current caller's effective permission for that URI. Both `original` and `agent` outputs include it; the URI-only `simple=true` output is unchanged.
+**Response fields**: `result[]` carries `name`, `size`, `mode`, `modTime`, `isDir`, `uri`, `access`, plus optional `meta`, `rel_path` (`recursive=true`), `tags`, `abstract`/`overview` (attached only to the selected page without consuming `node_limit`; file abstracts come from vector index L2 `abstract` and are empty when unindexed without on-the-fly generation), `expires_at`, and `extra_fields` (`isLocked`, `id`, `count`). Top-level `has_more` flags remaining visible nodes after `tags`, `offset`, and `limit`. File-target fallback applies to HTTP/SDK/CLI/MCP only (internal `VikingFS.ls/tree` retain directory contracts). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-| access | Meaning |
-|------------|---------|
-| `denied` | No access; listings retain only a name placeholder that cannot be expanded; direct `stat` requests still return 403 |
-| `container` | A directory that can only be expanded to reach authorized descendants, without reading its own content or modifying it |
-| `read` | Read |
-| `write` | Read and write |
-| `manage` | Read, write, and manage |
+**SDK**: Python `client.ls(uri, simple=False, recursive=False, output="original", offset=0, limit=None, sort_by=None, sort_order="asc", include_abstract=None, include_overview=None, extra_fields=None, tags=None, include_tags=False)` / `client.ls_page(uri, ...)` · TypeScript `client.list(uri, { simple, recursive, output, offset, limit, sortBy, sortOrder, includeAbstract, includeOverview, extraFields, tags, includeTags })` / `client.listPage(uri, options)` · Go `client.List(ctx, uri, &openviking.ListOptions{Recursive, Offset, Limit, SortBy, SortOrder, IncludeAbstract, IncludeOverview, ExtraFields, Tags, IncludeTags})` / `client.ListPage(ctx, uri, opts)` (use `ls_page` / `listPage` / `ListPage` to read `has_more`)
 
-Shared resources combine direct and inherited grants, group membership, and implicit administrator access. Missing ACL fields or empty direct grants do not automatically mean `denied`: ancestor ACLs and shared defaults still apply. Restricted nodes without matching grants deny ordinary users. When ACL is disabled, or the URI is outside shared resources, existing identity and namespace rules apply, including read-only system files. Having a vector record does not itself grant permission.
+### List Directory Tree {#tree}
 
-Clients can reuse the listing `access` value to control editing without a per-item `stat` or manager-only ACL request. This field does not guarantee an editable format, permission to delete a namespace root, or access to every descendant; operations still enforce their path restrictions and current authorization. The underlying filesystem `mode` is not the caller's permission.
+`GET /api/v1/fs/tree?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
----
-
-### tree()
-
-Get a directory's descendants, or return a file as a single-node tree. The
-response remains a flat node array. For a file URI, `rel_path` is the filename
-(for example, `readme.md`) and `level_limit` does not expand any descendants.
-`directories_only=true` excludes the file and returns an empty array. File
-pagination, tags, metadata, and errors follow the `ls` rules above.
+Returns directory descendants as a flat node array with `rel_path`, or a single-node entry for a file (`rel_path` = filename; `directories_only=true` returns `[]`). Pagination, `tags`, abstract/overview loading, and error rules follow `ls`.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | File or directory Viking URI |
-| output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
-| abs_limit | int | No | HTTP: 256; SDKs: 128 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
-| include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
-| overview_limit | int | No | 4000 | Maximum returned overview length |
-| show_all_hidden | bool | No | False | Include hidden files like `-a` |
-| directories_only | bool | No | False | Return directory nodes only |
-| node_limit | int | No | 1000 | Maximum number of results |
-| offset | int | No | 0 | Number of visible results to skip |
-| limit | int | No | None | Alias for `node_limit` |
-| level_limit | int | No | 3 | Maximum directory depth to traverse |
-| extra_fields | list[str] | No | None | Extra fields to include: `locked`, `id`, `count` |
-| include_tags | bool | No | False | Return tags without requiring a tag filter |
-| tags | string[] | No | Unset | Retain only nodes matching every supplied `k=v` retrieval tag |
+Shares `ls` query parameters `output`, `include_abstract`, `include_overview`, `overview_limit`, `show_all_hidden`, `node_limit`, `limit`, `offset`, `extra_fields`, `tags`, and `include_tags` (excludes `simple`, `recursive`, `sort_by`, `sort_order`), plus:
 
-Directory filtering and `tags` are applied before `offset` and `limit`. Abstracts and overviews do not count toward `node_limit`. As with `ls`, file abstracts come from the vector index's L2 records and are empty when unavailable; overviews remain directory-only. Explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | `string` | Yes | — | File or directory Viking URI |
+| `directories_only` | Query | `boolean` | No | `false` | Return directory nodes only (applied before pagination) |
+| `level_limit` | Query | `integer` | No | `3` | Maximum directory depth to traverse |
+| `abs_limit` | Query | `integer` | No | HTTP: `256`; SDK: `128` | Maximum returned abstract length |
 
-
-**Python SDK (HTTP)**
-
-```python
-page = client.tree_page(
-    uri="viking://resources/",
-    offset=100,
-    limit=100,
-    include_abstract=True,
-    include_overview=True,
-    directories_only=True,
-)
-for entry in page["result"]:
-    type_str = "dir" if entry['isDir'] else "file"
-    print(f"{entry['rel_path']} - {type_str}")
-print("has more nodes:", page["has_more"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const page = await client.treePage("viking://resources/docs/", {
-  nodeLimit: 100,
-  includeAbstract: true,
-  includeOverview: true,
-});
-console.log(page.result);
-console.log("has more nodes:", page.hasMore);
-```
-
-**Go SDK**
-
-```go
-page, err := client.TreePage(ctx, "viking://resources/", &openviking.TreeOptions{
-    DirectoriesOnly: true,
-    IncludeAbstract: openviking.Bool(true),
-    IncludeOverview: openviking.Bool(true),
-})
-if err != nil {
-    return err
-}
-for _, entry := range page.Result {
-    fmt.Println(entry["rel_path"], entry["isDir"])
-}
-fmt.Println("has more nodes:", page.HasMore)
-```
-
-When only the node array is needed, use the compatibility method `tree` in
-Python and TypeScript or `Tree` in Go. To detect whether `limit` or
-`node_limit` truncated the result, use `tree_page`, `treePage`, and `TreePage`,
-respectively.
-
-**HTTP API**
-
-```
-GET /api/v1/fs/tree?uri={uri}&offset={int}&limit={int}
-```
+**Request**
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/fs/tree?uri=viking://resources/" \
-  -H "X-API-Key: your-key"
+curl -G "http://localhost:1933/api/v1/fs/tree" -H "X-API-Key: your-key" \
+  --data-urlencode "uri=viking://resources/" --data-urlencode "output=original" \
+  --data-urlencode "level_limit=3" --data-urlencode "include_tags=true"
 ```
 
-**CLI**
-
-```bash
-ov tree viking://resources/my-project/ \
-  --directories-only --include-abstract --include-overview
-```
-
-As with `ls`, the HTTP `result` remains a node array and `has_more` is returned at the top level. When `has_more=true`, the CLI appends a pagination hint to the tree output.
-
-**Response (`output=original`)**
+**Response** (`output=original`, `include_tags=true`)
 
 ```json
 {
   "status": "ok",
   "result": [
     {
-      "name": "docs",
-      "size": 4096,
-      "isDir": true,
-      "rel_path": "docs/",
-      "uri": "viking://resources/docs/"
-    },
-    {
       "name": "api.md",
       "size": 1024,
       "isDir": false,
       "rel_path": "docs/api.md",
-      "uri": "viking://resources/docs/api.md"
+      "uri": "viking://resources/docs/api.md",
+      "access": "read",
+      "tags": ["team=search", "env=prod"]
     }
   ],
   "has_more": true
 }
 ```
 
----
+**Response fields**: Same entry fields as [List Directory or Entry](#ls), plus `rel_path` relative to `uri` and top-level `has_more`. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-### stat()
+**SDK**: Python `client.tree(uri, directories_only=False, level_limit=3, offset=0, limit=None, include_abstract=None, include_overview=None, extra_fields=None, tags=None, include_tags=False)` / `client.tree_page(uri, ...)` · TypeScript `client.tree(uri, { directoriesOnly, levelLimit, nodeLimit, offset, limit, includeAbstract, includeOverview, extraFields, tags, includeTags })` / `client.treePage(uri, options)` · Go `client.Tree(ctx, uri, &openviking.TreeOptions{DirectoriesOnly, LevelLimit, NodeLimit, Offset, Limit, IncludeAbstract, IncludeOverview, ExtraFields, Tags, IncludeTags})` / `client.TreePage(ctx, uri, opts)`
 
-Get file or directory status information. For directories, returns the count of items under the directory.
+## Inspect & Tag
+
+### Stat Entry {#stat}
+
+`GET /api/v1/fs/stat?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
+
+Returns status metadata, advisory lock state, effective `access`, and either a file's L2 vector `id` or a directory's indexed item `count`. Accepts a `viking://` URI or a 32-character hex vector record `id`.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI (e.g. `viking://resources/docs/api.md`) or a 32-character hex vector record `id` |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | `string` | Yes | — | Viking URI (e.g. `viking://resources/docs/api.md`) or 32-char hex vector record `id` |
 
-
-**Python SDK (HTTP)**
-
-```python
-info = client.stat(uri="viking://resources/docs/api.md")
-print(f"Size: {info['size']}")
-print(f"Is directory: {info['isDir']}")
-
-# For directories, returns item count
-dir_info = client.stat(uri="viking://resources/docs")
-if dir_info.get('isDir'):
-    print(f"Item count: {dir_info.get('count')}")
-```
-
-**TypeScript SDK**
-
-```typescript
-const metadata = await client.stat("viking://resources/docs/api.md");
-console.log(metadata);
-```
-
-**Go SDK**
-
-```go
-info, err := client.Stat(ctx, "viking://resources/docs/api.md")
-if err != nil {
-    return err
-}
-fmt.Println(info["size"], info["isDir"])
-```
-
-**HTTP API**
-
-```
-GET /api/v1/fs/stat?uri={uri}
-```
+**Request**
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/fs/stat?uri=viking://resources/docs/api.md" \
-  -H "X-API-Key: your-key"
+curl -G "http://localhost:1933/api/v1/fs/stat" -H "X-API-Key: your-key" \
+  --data-urlencode "uri=viking://resources/docs/api.md"
 ```
 
-**CLI**
-
-```bash
-ov stat viking://resources/my-project/docs/api.md
-ov stat viking://resources/my-project/docs
-```
-
-
-**Response (File)**
+**Response** (file entry; directories omit `id` and include `"count": 42`)
 
 ```json
 {
@@ -456,107 +177,30 @@ ov stat viking://resources/my-project/docs
 }
 ```
 
-**Response (Directory)**
+**Response fields**: `isLocked` reports whether the path holds an Exact lock or an ancestor holds a TreeLock (`false` when LockManager is unavailable; advisory only—writes must still handle `ResourceBusyError`). `id` (files only) is the deterministic L2 VikingDB key `md5(f"{account_id}:{uri}")`; lookup by `id` returns `404 NOT_FOUND` if unindexed or deleted. `count` (directories only; also via `extra_fields=count` on `ls`/`tree`/`glob`) counts caller-visible `level=2` vector records under the subtree (**breaking change**: previously counted all levels; async-indexed, not physical file count). Optional `expires_at` appears when TTL is set. Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "name": "docs",
-    "size": 4096,
-    "mode": 16877,
-    "modTime": "2024-01-01T00:00:00Z",
-    "isDir": true,
-    "isLocked": false,
-    "access": "manage",
-    "uri": "viking://resources/docs",
-    "count": 42
-  }
-}
-```
+**SDK**: Python `client.stat(uri)` · TypeScript `client.stat(uri)` · Go `client.Stat(ctx, uri)`
 
-The `isLocked` field reports whether the path is currently held by a path lock: the path itself has a valid lock (including an exact-path lock for the target), or any ancestor directory holds a TreeLock. It returns `false` when the LockManager is unavailable or the lookup fails. This is an advisory check, not a lock reservation: another writer may acquire a lock after the check, so writes must still handle `ResourceBusyError`.
+### Get Extended Attributes {#attrs}
 
-The `id` field (files only) is the deterministic vector record primary key in VikingDB, computed as `md5(f"{account_id}:{uri}")` for level 2 (regular file) records. This value matches the `id` field in the vector collection schema and can be used to cross-reference vector records without an additional lookup. The field is omitted for directories because a directory may have multiple vector records across semantic levels (L0 abstract, L1 overview). Because indexing is asynchronous, a newly returned ID might not be resolvable immediately; lookup by ID can also fail after its vector record is deleted. In either case, `stat(id)` returns `NOT_FOUND` with a reason indicating that the data may not have been indexed yet or may have been deleted.
+`GET /api/v1/fs/attrs?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`read` on `uri`)
 
-The `count` field (directories only) is the number of visible `level=2` vector records under the directory URI subtree. It depends on asynchronous indexing and orphan cleanup, so it is not a physical filesystem entry count. `ls`, `tree`, and `glob` expose it through `extra_fields=count`.
-
-**Breaking change:** `count` previously included all indexed vector levels. It now counts only caller-visible `level=2` records.
-
-On case-insensitive `localfs`, `stat` may also return metadata for a real file or directory through a case-only alias. For example, `viking://resources/docs/REPORT.md` may hit the real `viking://resources/docs/report.md`; on case-sensitive systems, the alias target returns `NOT_FOUND` when it does not exist.
-
----
-
-### attrs()
-
-Get logical extended attributes for a file or directory.
+Returns logical extended attributes for a file or directory, including explicit retrieval `tags` and, for memory files, `attrs.memory` parsed from `MEMORY_FIELDS` with body content removed.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | `string` | Yes | — | File or directory Viking URI |
 
-
-**Python SDK (HTTP)**
-
-```python
-attrs = client.attrs(uri="viking://resources/docs/api.md")
-print(attrs["attrs"]["tags"])
-```
-
-**TypeScript SDK**
-
-```typescript
-const attributes = await client.attrs("viking://resources/docs/api.md");
-console.log(attributes);
-```
-
-**Go SDK**
-
-```go
-attrs, err := client.Attrs(ctx, "viking://resources/docs/api.md")
-if err != nil {
-    return err
-}
-metadata := attrs["attrs"].(map[string]any)
-fmt.Println(metadata["tags"])
-```
-
-**HTTP API**
-
-```
-GET /api/v1/fs/attrs?uri={uri}
-POST /api/v1/fs/attrs/set_tags
-```
+**Request**
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/fs/attrs?uri=viking://resources/docs/api.md" \
-  -H "X-API-Key: your-key"
-
-curl -X POST "http://localhost:1933/api/v1/fs/attrs/set_tags" \
-  -H "X-API-Key: your-key" \
-  -H "Content-Type: application/json" \
-  -d '{"uri":"viking://resources/docs","tags":["team=search"],"mode":"append","recursive":true}'
-
+curl -G "http://localhost:1933/api/v1/fs/attrs" -H "X-API-Key: your-key" \
+  --data-urlencode "uri=viking://resources/docs/api.md"
 ```
 
-**CLI**
-
-```bash
-ov attrs get viking://resources/docs/api.md
-ov attrs get viking://resources/docs/api.md tags
-ov attrs get viking://user/alice/memories/experiences/foo.md memory.resource_refs
-ov attrs set-tags viking://resources/docs/api.md --tags team=search,env=prod
-ov attrs set-tags viking://resources/docs --tags team=search --mode append --recursive
-ov attrs batch-set-tags viking://resources/docs/api.md viking://resources/docs/guide.md \
-  --tags count+=1 --mode append
-```
-
-For `set-tags`, directory targets update the directory semantic records; `recursive=true` also updates existing descendant files and directory semantic records.
-
-
-**Response (Resource)**
+**Response** (resource entry; memory entries also include `attrs.memory` with `memory_type`, `name`, `tags`, `resource_refs`)
 
 ```json
 {
@@ -564,100 +208,38 @@ For `set-tags`, directory targets update the directory semantic records; `recurs
   "result": {
     "uri": "viking://resources/docs/api.md",
     "context_type": "resource",
-    "attrs": {
-      "tags": ["team=search", "env=prod"]
-    }
+    "attrs": {"tags": ["team=search", "env=prod"]}
   }
 }
 ```
 
-**Response (Memory)**
+**Response fields**: `uri` (canonical URI), `context_type` (`"resource"`, `"memory"`, `"skill"`, etc.), `attrs.tags` (explicit retrieval tags used by `set_tags` and search filters), and optional `attrs.memory` (`MEMORY_FIELDS` metadata without content). Errors: `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://user/alice/memories/experiences/foo.md",
-    "context_type": "memory",
-    "attrs": {
-      "memory": {
-        "memory_type": "experiences",
-        "name": "foo",
-        "tags": ["ui"],
-        "resource_refs": ["viking://resources/docs/api.md"]
-      },
-      "tags": ["team=search"]
-    }
-  }
-}
-```
+**SDK**: Python `client.attrs(uri)` · TypeScript `client.attrs(uri)` · Go `client.Attrs(ctx, uri)`
 
-`attrs.memory` is parsed from `MEMORY_FIELDS` metadata with content removed. `attrs.tags` is the explicit retrieval tag list used by `attrs set-tags` and search filters.
+### Set Retrieval Tags (Alias) {#set-tags}
 
-Batch requests accept 1-50 URIs, deduplicate normalized URIs, and return `items` and `failed` in input order. Individual failures do not fail the whole HTTP request.
+`POST /api/v1/fs/attrs/set_tags` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`)
 
----
-
-### mkdir()
-
-Create a directory.
+Compatibility alias for `POST /api/v1/content/set_tags` updating explicit `k=v` retrieval tags on one file or directory (directory targets update directory semantic records; `recursive=true` updates existing descendants). For batch updates (1–50 deduplicated URIs returning `items` and `failed` in input order without failing the whole request on partial errors), use `POST /api/v1/content/batch_set_tags` in [Content](12-content.md).
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI for the new directory |
-| description | str | No | `null` | Initial directory description. When omitted, the directory name is used as the default L0; when provided, this description is used. Both forms write `.abstract.md` and queue L0 vectorization. |
-| as_item | bool | No | False | Declare a new directory as an [Item](06-retrieval.md#item-search-preview) or retry an existing declaration on commercial VikingDB |
-| item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Body | `string` | Yes | — | Target file or directory Viking URI |
+| `tags` | Body | `string[]` | No | `null` | Explicit `k=v` tags (`mode="append"` also accepts `k+=N`/`k-=N`; ignored for `"clear"`) |
+| `mode` | Body | `string` | No | `"replace"` | Update mode: `"replace"`, `"append"`, or `"clear"` |
+| `recursive` | Body | `boolean` | No | `false` | Also update existing descendant files and directory semantic records |
+| `telemetry` | Body | `boolean \| object` | No | `false` | Attach operation telemetry summary |
 
-
-With `as_item=true`, HTTP returns `item_uuid` and `item_attrs`. Python SDK `mkdir()` returns `None`.
-
-**Python SDK (HTTP)**
-
-```python
-client.mkdir(uri="viking://resources/new-project/")
-client.mkdir(uri="viking://resources/new-project/", description="API docs directory")
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.mkdir("viking://resources/docs/guides/", "Project guides");
-```
-
-**Go SDK**
-
-```go
-if err := client.Mkdir(ctx, "viking://resources/new-project/", "API docs directory"); err != nil {
-    return err
-}
-```
-
-**HTTP API**
-
-```
-POST /api/v1/fs/mkdir
-```
+**Request**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/fs/mkdir \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "uri": "viking://resources/new-project/",
-    "description": "API docs directory"
-  }'
+curl -X POST http://localhost:1933/api/v1/fs/attrs/set_tags \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"uri":"viking://resources/docs","tags":["team=search"],"mode":"append","recursive":true}'
 ```
-
-**CLI**
-
-```bash
-ov mkdir viking://resources/new-project/
-ov mkdir viking://resources/new-project/ --description "API docs directory"
-```
-
 
 **Response**
 
@@ -665,165 +247,118 @@ ov mkdir viking://resources/new-project/ --description "API docs directory"
 {
   "status": "ok",
   "result": {
-    "uri": "viking://resources/new-project/"
+    "uri": "viking://resources/docs",
+    "updated_uris": ["viking://resources/docs/api.md"],
+    "root_uri": "viking://resources/docs",
+    "context_type": "resource",
+    "tags": ["team=search"],
+    "mode": "append",
+    "success_count": 1,
+    "skipped_count": 0,
+    "failed_count": 0,
+    "tags_updated": true
   }
 }
 ```
 
-On case-insensitive `localfs`, creating a directory that differs only by case may hit an existing directory. For example, if `viking://resources/docs/` already exists, `ov mkdir viking://resources/DOCS/` may act on the same underlying directory; on case-sensitive systems, they are separate paths.
+**Response fields**: `updated_uris`, `tags`, `mode`, `success_count`/`skipped_count`/`failed_count`, and `tags_updated`. Errors: `400 INVALID_ARGUMENT` (unknown field, invalid mode/tag), `403 PERMISSION_DENIED`, `404 NOT_FOUND`.
 
----
+**SDK**: Python `client.set_tags(uri, tags, mode="replace", recursive=False, options=None)` · TypeScript `client.setTags(uri, tags, { mode, recursive, telemetry })` · Go `client.SetTags(ctx, uri, tags, &openviking.SetTagsOptions{Mode, Recursive, Telemetry})`
 
-### rm()
+## Mutate
 
-Remove a file or directory. Recursive removal cleans vector records by URI scope and sends one recursive delete request to the storage backend, without listing the filesystem subtree in Python.
+### Create Directory {#mkdir}
 
-`rm` is idempotent: removing a valid URI that does not exist still succeeds.
-Invalid URI formats, unsupported schemes, and internal scopes such as `temp` or `queue` return `INVALID_URI`.
+`POST /api/v1/fs/mkdir` · Auth: `USER / ADMIN / ROOT` (`write` on parent directory)
+
+Creates a directory, writes `.abstract.md` (using `description`, or defaulting L0 to the directory name when omitted), and queues L0 vectorization.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| uri | str | Yes | - | Viking URI to remove |
-| wait | bool | No | False | Confirm that the deletion task has completed |
-| timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
-| recursive | bool | No | False | Remove directory recursively |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Body | `string` | Yes | — | Viking URI for the new directory |
+| `description` | Body | `string` | No | `null` | Initial L0 directory description written to `.abstract.md` |
+| `acl` | Body | `object` | No | `null` | Optional inline [ACL specification](12-acl.md) |
+| `as_item` | Body | `boolean` | No | `false` | Declare as an [Item](06-retrieval.md#item-search-preview) or retry an existing declaration on commercial VikingDB |
+| `item_attrs` | Body | `object` | No | `null` | String map on the Item root; requires `as_item=true` (`item_uuid`/`item_uuids` are server-generated and rejected) |
 
+**Request**
 
-**Python SDK (HTTP)**
-
-```python
-# Remove single file
-client.rm(uri="viking://resources/docs/old.md")
-
-# Remove directory recursively
-client.rm(uri="viking://resources/old-project/", recursive=True)
+```bash
+curl -X POST http://localhost:1933/api/v1/fs/mkdir \
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"uri":"viking://resources/new-project/","description":"API docs directory"}'
 ```
 
-**TypeScript SDK**
+**Response**
 
-```typescript
-await client.remove("viking://resources/docs/old.md");
-```
-
-**Go SDK**
-
-```go
-err := client.Remove(ctx, "viking://resources/old-project/", &openviking.RemoveOptions{
-    Recursive: true,
-})
-if err != nil {
-    return err
+```json
+{
+  "status": "ok",
+  "result": {"uri": "viking://resources/new-project/"}
 }
 ```
 
-**HTTP API**
+**Response fields**: `uri` (canonical directory URI), plus `item_uuid` and `item_attrs` when `as_item=true`. Errors: `400 INVALID_ARGUMENT` (managed tools/skill URI or client-supplied `item_uuid`), `403 PERMISSION_DENIED`, `501 UNIMPLEMENTED` (`as_item=true` on local index).
 
-```
-DELETE /api/v1/fs?uri={uri}&recursive={bool}
-```
+**SDK**: Python `client.mkdir(uri, description=None, *, acl=None, as_item=False, item_attrs=None)` (returns `None`) · TypeScript `client.mkdir(uri, description, acl)` · Go `client.Mkdir(ctx, uri, description, acl...)`
+
+### Remove Entry {#rm}
+
+`DELETE /api/v1/fs?uri={uri}` · Auth: `USER / ADMIN / ROOT` (`write` on `uri`)
+
+Idempotently removes a file or recursively removes a directory (valid nonexistent URIs still succeed). Recursive removal cleans vector records by URI scope and sends one recursive delete to storage without traversing in Python; existing memories keep their content and `resource_refs` (no `memory_cleanup` field).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Query | `string` | Yes | — | Viking URI to remove |
+| `recursive` | Query | `boolean` | No | `false` | Required (`true`) to remove a directory |
+| `wait` | Query | `boolean` | No | `false` | Confirm that the deletion task has completed |
+| `timeout` | Query | `number` | No | `null` | Deprecated: accepted for compatibility and ignored; configure timeouts on the HTTP client |
+
+**Request**
 
 ```bash
-# Remove single file
-curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/docs/old.md" \
-  -H "X-API-Key: your-key"
-
-# Remove directory recursively
 curl -X DELETE "http://localhost:1933/api/v1/fs?uri=viking://resources/old-project/&recursive=true" \
   -H "X-API-Key: your-key"
 ```
 
-**CLI**
-
-```bash
-ov rm viking://resources/old.md [--recursive]
-```
-
-
-**Response (Single file)**
+**Response** (recursive delete; single-file delete omits `estimated_deleted_count`)
 
 ```json
 {
   "status": "ok",
-  "result": {
-    "uri": "viking://resources/docs/old.md"
-  }
+  "result": {"uri": "viking://resources/old-project/", "estimated_deleted_count": 42}
 }
 ```
 
-**Response (Recursive delete)**
+**Response fields**: `uri`, `estimated_deleted_count` (vector records submitted for deletion on recursive delete; unindexed content contributes `0`, vector-index visibility is eventual), plus optional `semantic_root_uri`/`semantic_status`/`queue_status`/`task_id`. Errors: `400 INVALID_URI` / `INVALID_ARGUMENT` (malformed URI, internal `temp`/`queue`, managed tools/skill path, or directory without `recursive=true`), `403 PERMISSION_DENIED`.
 
-```json
-{
-  "status": "ok",
-  "result": {
-    "uri": "viking://resources/old-project/",
-    "estimated_deleted_count": 42
-  }
-}
-```
+**SDK**: Python `client.rm(uri, recursive=False, wait=False, timeout=None)` · TypeScript `client.remove(uri, { recursive, wait })` · Go `client.Remove(ctx, uri, &openviking.RemoveOptions{Recursive, Wait})`
 
-The `estimated_deleted_count` field reports the number of vector records submitted for deletion. A file or directory may have multiple records, and unindexed content contributes zero. The count does not guarantee immediate vector-index visibility. The CLI displays this count in its output.
+### Copy Entry {#cp}
 
-Deleting a resource leaves existing memory content and `resource_refs` in place. The HTTP response no longer includes `memory_cleanup`.
+`POST /api/v1/fs/cp` · Auth: `USER / ADMIN / ROOT` (`read` on `from_uri`, `write` on destination)
 
-On case-insensitive `localfs`, case-only aliases may affect the delete target. For example, if the real file is `viking://resources/bob-private/private.md`, `ov rm viking://resources/BOB-PRIVATE/private.md` may delete the same file; on case-sensitive systems, deleting the missing alias path still succeeds because `rm` is idempotent, but it does not delete the real file.
-
----
-
-### cp()
-
-Copy a file or directory to a new Viking URI. The source remains unchanged. Existing vector records under the source URI are copied and rewritten for the destination, so the copied content does not need to be parsed, described by a VLM, or embedded again.
-
-The destination parent directory must already exist. Existing files are overwritten; existing directories are merged recursively, preserving destination-only files. `to_uri` is the exact destination, without appending the source directory name. File/directory type conflicts are rejected. Copying a directory requires `recursive=true` (or `-r` in the CLI). Source and destination must be distinct and neither may contain the other. Overwrite preserves the destination ACL; new entries inherit permissions from their destination parent.
-
-Files use Exact Locks on both paths; directories use Tree Locks on both subtrees, without locking their parent trees. A content-copy failure can leave a partial destination. A vector-copy failure attempts to remove copied vectors and destination data. Existing destination contents are not backed up: rollback after a merge can delete the entire destination, including its preexisting contents. This is not an atomic transaction.
+Copies a file or directory to exact destination `to_uri` (destination parent must exist; source name is not appended) and rewrites source vector records for the destination without re-parsing, VLM calls, or re-embedding. Existing files are overwritten (preserving destination ACL); existing directories merge recursively preserving destination-only entries (new entries inherit destination parent ACL). Uses dual Exact locks for files and dual Tree locks for directories (not parent trees); not atomic—copy failures can leave partial destinations and vector-copy rollback after a merge can delete the entire destination including preexisting contents.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| from_uri | str | Yes | - | Source Viking URI |
-| to_uri | str | Yes | - | Destination Viking URI, including the new file or directory name |
-| recursive | bool | No | False | Required when the source is a directory |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `from_uri` | Body | `string` | Yes | — | Source Viking URI |
+| `to_uri` | Body | `string` | Yes | — | Exact destination Viking URI (distinct from and non-overlapping with `from_uri`) |
+| `recursive` | Body | `boolean` | No | `false` | Required (`true`) when `from_uri` is a directory |
 
-**HTTP API**
-
-```
-POST /api/v1/fs/cp
-```
+**Request**
 
 ```bash
-# Copy one file
 curl -X POST http://localhost:1933/api/v1/fs/cp \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "from_uri": "viking://resources/docs/guide.md",
-    "to_uri": "viking://resources/archive/guide-copy.md",
-    "recursive": false
-  }'
-
-# Copy a directory recursively
-curl -X POST http://localhost:1933/api/v1/fs/cp \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "from_uri": "viking://resources/docs",
-    "to_uri": "viking://resources/docs-backup",
-    "recursive": true
-  }'
-```
-
-**CLI**
-
-```bash
-# Copy one file
-ov cp viking://resources/docs/guide.md viking://resources/archive/guide-copy.md
-
-# Copy a directory recursively
-ov cp -r viking://resources/docs viking://resources/docs-backup
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"from_uri":"viking://resources/docs","to_uri":"viking://resources/docs-backup","recursive":true}'
 ```
 
 **Response**
@@ -834,115 +369,62 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
   "result": {
     "operation_id": "61ec2a80bf5f46a28aa3497fbdcb56dd",
     "operation": "copy",
-    "from": "viking://resources/docs/guide.md",
-    "to": "viking://resources/archive/guide-copy.md",
-    "recursive": false,
+    "from": "viking://resources/docs",
+    "to": "viking://resources/docs-backup",
+    "recursive": true,
     "phase": "completed",
     "files_created": 1,
-    "vectors": {
-      "scanned": 3,
-      "written": 3,
-      "deleted": 0,
-      "restored": 0,
-      "batches": 1
-    },
-    "semantic_root_uri": "viking://resources/archive",
+    "vectors": {"scanned": 3, "written": 3, "deleted": 0, "restored": 0, "batches": 1},
+    "semantic_root_uri": "viking://resources",
     "semantic_status": "queued"
   }
 }
 ```
 
-`semantic_status: "queued"` means the copy has already committed and the destination parent's overview and abstract will be rebuilt asynchronously from summaries available at the destination. The API does not wait for that refresh. A refresh enqueue failure may return `semantic_status: "failed"` and `semantic_error`; it does not roll back the completed file and vector copy.
+**Response fields**: `vectors` reports rewritten vector counts; `semantic_status: "queued"` means destination parent L0/L1 summaries rebuild asynchronously (`"failed"` with `semantic_error` does not roll back the committed copy). Errors: `400 INVALID_ARGUMENT` (directory without `recursive=true`, file/dir type conflict, overlapping paths, managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
-Common errors include `NOT_FOUND` when the source or destination parent is missing, `CONFLICT` when a path lock is busy, and `INVALID_ARGUMENT` (HTTP 400) when a directory is copied or removed without `recursive=true`, a directory operation targets a file, or the source/destination relationship or file/directory types are invalid.
+**SDK**: HTTP and CLI (`ov cp [-r] <from_uri> <to_uri>`) only (no Python, TypeScript, or Go wrapper)
 
-On case-insensitive `localfs`, both `from_uri` and `to_uri` may be affected by case-only aliases. For example, `ov cp viking://resources/BOB-PRIVATE/private.md viking://resources/archive/copy.md` may copy from the real `bob-private/private.md`; a `to_uri` that differs only by case may also overwrite an existing target. On case-sensitive systems, a differently cased missing source returns `NOT_FOUND`, and a differently cased target is a separate path.
+### Move Entry {#mv}
 
----
+`POST /api/v1/fs/mv` · Auth: `USER / ADMIN / ROOT` (`write` on `from_uri` and destination)
 
-### mv()
-
-Move a file or directory. Existing files are overwritten; existing directories are merged recursively, preserving destination-only entries. `to_uri` is the exact destination without appending the source directory name. Type conflicts and overlapping source/destination paths are rejected.
-
-Files use two Exact Locks; directories use Tree Locks on the source and destination, not their parent trees. The operation copies destination data, moves vector records, then deletes source data. Content-copy failures leave partial destinations. Vector or ACL update failures attempt to restore source vectors and remove destination data. A final source-deletion failure leaves the destination and any remaining source data; it does not rebuild the source. Old destination contents are not backed up, and rollback may remove an entire merged destination, so failure does not guarantee restoration of the original state.
+Moves or renames a file or directory to exact destination `to_uri` (destination parent must exist; source name is not appended) by copying destination data, migrating vector records, and deleting the source. Existing files are overwritten and existing directories merge recursively preserving destination-only entries; rejects type conflicts and overlapping paths. Uses dual Exact locks (files) or dual Tree locks (directories); not atomic—copy failures leave partial destinations, vector/ACL rollback may remove an entire merged destination, and final source-deletion failures leave the destination plus remaining source data.
 
 **Parameters**
 
-| Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
-| from_uri | str | Yes | - | Source Viking URI |
-| to_uri | str | Yes | - | Destination Viking URI |
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `from_uri` | Body | `string` | Yes | — | Source Viking URI |
+| `to_uri` | Body | `string` | Yes | — | Exact destination Viking URI (distinct from and non-overlapping with `from_uri`) |
 
-
-**Python SDK (HTTP)**
-
-```python
-client.mv(
-    from_uri="viking://resources/old-name/",
-    to_uri="viking://resources/new-name/",
-)
-```
-
-**TypeScript SDK**
-
-```typescript
-await client.move(
-  "viking://resources/docs/old.md",
-  "viking://resources/docs/new.md",
-);
-```
-
-**Go SDK**
-
-```go
-if err := client.Move(ctx, "viking://resources/old-name/", "viking://resources/new-name/"); err != nil {
-    return err
-}
-```
-
-**HTTP API**
-
-```
-POST /api/v1/fs/mv
-```
+**Request**
 
 ```bash
 curl -X POST http://localhost:1933/api/v1/fs/mv \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "from_uri": "viking://resources/old-name/",
-    "to_uri": "viking://resources/new-name/"
-  }'
+  -H "Content-Type: application/json" -H "X-API-Key: your-key" \
+  -d '{"from_uri":"viking://resources/old-name/","to_uri":"viking://resources/new-name/"}'
 ```
-
-**CLI**
-
-```bash
-ov mv viking://resources/old-name/ viking://resources/new-name/
-```
-
 
 **Response**
 
 ```json
 {
   "status": "ok",
-  "result": {
-    "from": "viking://resources/old-name/",
-    "to": "viking://resources/new-name/"
-  }
+  "result": {"from": "viking://resources/old-name/", "to": "viking://resources/new-name/"}
 }
 ```
 
-On case-insensitive `localfs`, both `from_uri` and `to_uri` may be affected by case-only aliases. For example, `ov mv viking://resources/BOB-PRIVATE/private.md viking://resources/archive/private.md` may move the real `bob-private/private.md`; a `to_uri` that differs only by case may also overwrite or merge into an existing target. On case-sensitive systems, a differently cased missing source returns `NOT_FOUND`, and a differently cased target is a separate path.
+**Response fields**: `from` and `to` (canonical URIs). Errors: `400 INVALID_ARGUMENT` (type conflict, overlapping paths, managed tools/skill URI), `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT` (busy path lock).
 
-<a id="grep"></a><a id="glob"></a>
-
-<a id="export_ovpack"></a><a id="import_ovpack"></a><a id="backup_ovpack"></a><a id="restore_ovpack"></a>
+**SDK**: Python `client.mv(from_uri, to_uri)` · TypeScript `client.move(fromUri, toUri)` · Go `client.Move(ctx, fromURI, toURI)`
 
 ## Related Documentation
 
-- [Viking URI](../concepts/04-viking-uri.md) - URI specification
-- [Context Layers](../concepts/03-context-layers.md) - L0/L1/L2
-- [Resources](02-resources.md) - Resource management
+- [Content](12-content.md) — Reading and writing L0/L1/L2 file content and batch tags
+- [Retrieval](06-retrieval.md) — Semantic search, `grep`, and `glob`
+- [Resources](02-resources.md) — Resource import and shared resource operations
+- [OVPack](14-ovpack.md) — Package export, import, backup, and restore
+- [WebDAV](20-webdav.md) — WebDAV protocol access
+- [Viking URI](../concepts/04-viking-uri.md) — URI specification
+- [Context Layers](../concepts/03-context-layers.md) — L0/L1/L2

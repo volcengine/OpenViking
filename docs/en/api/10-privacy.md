@@ -1,760 +1,398 @@
 # Privacy Configs
 
-Privacy configs manage sensitive values in Skills and Sessions (such as `api_key` and `token`) by `category + target_key` in the current user's space. Changed values create a version snapshot. You can query history and switch the active version. Submitting the same values as the current version does not create a new version.
+Privacy configs store versioned sensitive values (such as `api_key` and `token`) by `category + target_key` in the authenticated user's namespace (`viking://~/privacy/{category}/{target_key}`). Submitting unchanged values reuses the active version; activating a version updates only OpenViking storage and does not rotate or revoke credentials at external providers. Managing configs works even when automatic processing is disabled in [User settings](08-admin.md#user-settings). Value-reading endpoints return stored plaintext (`***` below is only a placeholder); tree and field-metadata endpoints omit values. Mutations to the same `category + target_key` require the target write lock and fail immediately with HTTP `409` (`CONFLICT`) without waiting or retrying. For authentication and error envelopes, see [API Overview](01-overview.md).
 
-> You can manage Privacy configs and their versions even when automatic processing is disabled in [User settings](08-admin.md#user-settings).
+## Endpoints
 
-These examples use the current user’s API key. In trusted mode, supply the identity headers required by your deployment. Value-reading endpoints and CLI commands return stored values; tree and field-metadata endpoints omit them. `***` below is an example placeholder, not automatic redaction.
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/v1/privacy-configs` | `USER / ADMIN` | List categories with stored configs |
+| `GET` | `/api/v1/privacy-configs/tree` | `USER / ADMIN` | List active targets and field metadata without values |
+| `GET` | `/api/v1/privacy-configs/{category}` | `USER / ADMIN` | List target keys under a category |
+| `GET` | `/api/v1/privacy-configs/{category}/{target_key}` | `USER / ADMIN` | Get active config (`meta` + `current`) |
+| `GET` | `/api/v1/privacy-configs/{category}/{target_key}/fields` | `USER / ADMIN` | List safe active-field metadata without values |
+| `GET` | `/api/v1/privacy-configs/{category}/{target_key}/field?field={field}` | `USER / ADMIN` | Get a field reference; optionally reveal its value |
+| `POST` | `/api/v1/privacy-configs/resolve` | `USER / ADMIN` | Explicitly reveal a field by reference or URI |
+| `POST` | `/api/v1/privacy-configs/{category}/{target_key}` | `USER / ADMIN` | Upsert full values map and activate version |
+| `PATCH` | `/api/v1/privacy-configs/{category}/{target_key}` | `USER / ADMIN` | Atomically merge fields; create missing target |
+| `DELETE` | `/api/v1/privacy-configs/{category}/{target_key}` | `USER / ADMIN` | Delete target and complete version history |
+| `DELETE` | `/api/v1/privacy-configs/{category}/{target_key}/field?field={field}` | `USER / ADMIN` | Remove one field from active config |
+| `DELETE` | `/api/v1/privacy-configs/selector` | `USER / ADMIN` | Delete target or field by URI or reference |
+| `GET` | `/api/v1/privacy-configs/{category}/{target_key}/versions` | `USER / ADMIN` | List version numbers |
+| `GET` | `/api/v1/privacy-configs/{category}/{target_key}/versions/{version}` | `USER / ADMIN` | Get one version snapshot |
+| `POST` | `/api/v1/privacy-configs/{category}/{target_key}/activate` | `USER / ADMIN` | Switch active version |
+| `POST` | `/api/v1/privacy-configs/scan` | `USER / ADMIN` | Scan or repair registered values in stored content |
+| `POST` | `/api/v1/privacy-configs/seal` | `USER / ADMIN` | Replace registered secrets in texts; optionally enroll new ones |
 
-Activating a version changes only the values stored in OpenViking. It does not rotate, revoke, or restore credentials at the external provider.
+## Shared Path Parameters & Capacity Limits
 
-Mutations of the same `category + target_key` for the same user require the target's write lock. If another operation holds the lock, the endpoint returns HTTP 409 (`CONFLICT`) without waiting for release or automatically retrying the mutation.
-
-## Endpoint Summary
-
-| Method | Path | Description |
-|--------|------|-------------|
-| GET | `/api/v1/privacy-configs` | List privacy config categories |
-| GET | `/api/v1/privacy-configs/tree` | List current targets and field metadata as a tree without values |
-| POST | `/api/v1/privacy-configs/scan` | Scan or repair registered values in stored content |
-| POST | `/api/v1/privacy-configs/seal` | Replace registered secrets in caller-supplied texts; optionally enroll new ones |
-| GET | `/api/v1/privacy-configs/{category}` | List targets under a category |
-| GET | `/api/v1/privacy-configs/{category}/{target_key}` | Get active config (`meta + current`) |
-| GET | `/api/v1/privacy-configs/{category}/{target_key}/fields` | List safe active-field metadata without values |
-| GET | `/api/v1/privacy-configs/{category}/{target_key}/field?field={field}` | Get a field reference; optionally reveal its value |
-| POST | `/api/v1/privacy-configs/resolve` | Explicitly reveal a field by reference or URI |
-| POST | `/api/v1/privacy-configs/{category}/{target_key}` | Upsert and activate a new/current version |
-| PATCH | `/api/v1/privacy-configs/{category}/{target_key}` | Atomically merge fields; create a missing target |
-| DELETE | `/api/v1/privacy-configs/{category}/{target_key}` | Delete a target and every version |
-| DELETE | `/api/v1/privacy-configs/{category}/{target_key}/field?field={field}` | Remove a field from the active config |
-| DELETE | `/api/v1/privacy-configs/selector` | Delete by target URI or field reference/URI |
-| GET | `/api/v1/privacy-configs/{category}/{target_key}/versions` | List version numbers |
-| GET | `/api/v1/privacy-configs/{category}/{target_key}/versions/{version}` | Get a specific version snapshot |
-| POST | `/api/v1/privacy-configs/{category}/{target_key}/activate` | Activate a specific version |
-
----
-
-## Common Use Cases
-
-- Store sensitive settings for a Skill or Session
-- Rotate keys by writing a new version
-- Roll back to an old version
-- Restore values from placeholders when reading Skill or Session content
-- Keep secrets out of model requests (see [Seal Texts](#seal-texts))
-
----
-
-## Scan Stored Content
-
-Explicitly scan one persisted file or directory. The default is a dry run and never returns the matched value. With `fix=true`, matches are replaced and affected content is refreshed asynchronously.
-
-```text
-POST /api/v1/privacy-configs/scan
-```
-
-```json
-{
-  "uri": "viking://~/resources/project-a",
-  "fix": false,
-  "node_limit": 1000
-}
-```
-
-`uri` is required. Broad scope-based scans are intentionally unsupported. `node_limit` must be between 1 and 1000. The server also enforces one scan per process, 20 file reads per second, 1 MiB per file, 16 MiB total input, 1,000 replacements per file, at most 32 reference details per matched file, at most 100 repaired files, and a cooperative 60-second scan budget. A second concurrent request receives `RESOURCE_EXHAUSTED`. Repair never waits for semantic/vector refresh work. Responses report skipped files, truncation, the stop reason, and the effective limits. When one value maps to multiple Privacy fields, the result reports `ambiguous` and never chooses a reference arbitrarily.
-By default, a fixed order selects a restorable reference. Set `OPENVIKING_PRIVACY_AMBIGUOUS_STRICT=1` to reject such matching operations.
-
----
-
-## Seal Texts
-
-Replace the caller's registered values (in the `credential` and `auto` categories) in caller-supplied texts with their canonical references, and optionally store new tokens it recognizes, for example before the texts are sent to a model provider. The result does not depend on the user's privacy `mode`; it also works when `mode` is `off`. Intended for clients such as the gateway and agent plugins. For the gateway, see [Seal secrets](../gateway/14-seal-secrets.md).
-
-```text
-POST /api/v1/privacy-configs/seal
-```
-
-```json
-{
-  "texts": [
-    {"text": "My new GitHub token is ghp_..., use it from now on", "enroll": true},
-    {"text": "(tool output)"}
-  ]
-}
-```
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "revision": "4f0c...-9a1b...",
-    "texts": [
-      {
-        "text": "My new GitHub token is {{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}, use it from now on",
-        "replaced": [
-          {"start": 23, "end": 63, "reference": "{{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}", "created": true, "temporary": true}
-        ]
-      },
-      null
-    ]
-  }
-}
-```
-
-**Request**
-
-| Field | Type | Required | Meaning |
-|-------|------|----------|---------|
-| `texts` | array | Yes | 1 to 1024 items whose UTF-8 sizes sum to at most 16 MiB |
-| `texts[].text` | string | Yes | The text to seal |
-| `texts[].enroll` | bool | No (default `false`) | Also store unregistered tokens it recognizes; see **Enrollment** below |
-
-**Response**
-
-| Field | Meaning |
-|-------|---------|
-| `result.revision` | Opaque string that changes after every write to `credential` or `auto` and every change to `never_mask` or `custom_rules`. It already includes what the call enrolled. Compare it for equality only, for example as part of a cache key |
-| `result.texts[i]` | `null` when nothing in that text was replaced; keep the original text |
-| `result.texts[i].text` | The text with references in place of the values |
-| `result.texts[i].replaced[].start`, `end` | Unicode code point offsets into the original text; `end` is exclusive |
-| `result.texts[i].replaced[].reference` | The canonical reference that replaced the span |
-| `result.texts[i].replaced[].temporary` | True exactly when the reference is in the `auto` category, that is, the value has not been saved under a proper name yet. It depends only on the vault at the returned `revision`, so callers may cache it under that revision |
-| `result.texts[i].replaced[].created` | True for every occurrence, in any text of the request, of a value enrolled by this call. A statistic about this one call; do not cache it or base decisions on it |
-
-**What is matched**
-
-- Matching follows the storage-path rules: string values of at least 6 characters, `never_mask` excluded, existing <code v-pre>{{ov_privacy:...}}</code> spans skipped, and the same ambiguity handling.
-- Registered values are those of the `credential` category and of the `auto` category, which holds automatically enrolled values (see **Enrollment**). The storage-path sanitizer does not look at `auto`.
-- Unlike the storage paths, seal also matches the values of earlier stored versions of each target, so a rotated token that is still in a conversation's history keeps being replaced. An earlier value gets the reference of its field, the same one the current value gets. When a value is held by several fields, a `credential` field wins over an `auto` one, and within a category a current value wins over an earlier one. Deleting a target removes its history, and its values are no longer sealed.
-
-**Enrollment**
-
-- With `enroll: true`, tokens recognized by the built-in detectors and the user's `custom_rules` (minus `never_mask`) that are not registered yet are stored as one new target each in the `auto` category, named `<rule>-<random suffix>` with field `token` and label `{"ov.rule": "<rule>"}`. Their reference is <code v-pre>{{ov_privacy:&lt;owner&gt;:viking://~/privacy/auto/&lt;target&gt;#/values/token}}</code>.
-- The same value always yields the same reference, also across workers. Every occurrence of a value enrolled by this call, in any text of the request, reports `created: true`.
-- At most 1024 new values can be enrolled per call; a request with more returns `RESOURCE_EXHAUSTED` and enrolls none of them. Because enrollment is idempotent, a caller that timed out can simply retry.
-
-To give an enrolled entry a proper name, write its reference as a value (see [upsert_privacy_config()](#upsert-privacy-config)); the `auto` entry is then removed. Entries in `auto` otherwise stay and accumulate; they can be listed, resolved and deleted like any other target. Only the seal endpoint writes into `auto`: upsert and patch with `category=auto` are rejected with `INVALID_ARGUMENT`.
-
-**Errors**
-
-| Condition | Error |
-|-----------|-------|
-| `texts` has fewer than 1 or more than 1024 items | `INVALID_ARGUMENT` |
-| The texts' UTF-8 sizes sum to more than 16 MiB | `RESOURCE_EXHAUSTED` |
-| More than 1024 new values to enroll | `RESOURCE_EXHAUSTED`; none of them is enrolled |
-| More than 10,000 replacements in total | `RESOURCE_EXHAUSTED` |
-
-- An error never comes back as unchanged text.
-- Callers should treat any non-`ok` outcome, including HTTP 404 from an older server, as a failure and not forward the original text.
-
----
-
-## Data Structures
-
-### current (active version snapshot)
-
-```json
-{
-  "version": 3,
-  "category": "skill",
-  "target_key": "byted-viking-search-knowledgebase",
-  "values": {
-    "api_key": "***",
-    "base_url": "https://example.com"
-  },
-  "created_at": "2026-04-27T10:00:00+08:00",
-  "created_by": "alice",
-  "change_reason": "rotate key"
-}
-```
-
-### meta
-
-```json
-{
-  "category": "skill",
-  "target_key": "byted-viking-search-knowledgebase",
-  "active_version": 3,
-  "latest_version": 5,
-  "created_at": "2026-04-21T10:00:00+08:00",
-  "updated_at": "2026-04-27T10:00:00+08:00",
-  "updated_by": "alice",
-  "last_accessed_at": "2026-04-27T10:00:00+08:00",
-  "labels": {
-    "env": "prod"
-  }
-}
-```
-
-### Input format and capacity limits
-
-The server applies the same validation to HTTP, CLI, Embedded, and internal writes:
+Path parameters shared below: `category` (Path, string, required — e.g. `skill`, `session`, `credential`, `auto`), `target_key` (Path, string, required), and `version` (Path, int, required). Active configs return `meta` (`category`, `target_key`, `active_version`, `latest_version`, `created_at`, `updated_at`, `updated_by`, `last_accessed_at`, `labels`) and `current` (`version`, `category`, `target_key`, `values`, `created_at`, `created_by`, `change_reason`). Violations of the limits below return `400 INVALID_ARGUMENT` with field/reason/size/limit in `details`, never echoing secrets:
 
 | Item | Limit |
-|------|------|
-| `category` / `target_key` | Non-empty, at most 255 ASCII characters; only letters, digits, `_`, `-`, `.`, and `@`; `.` and `..` are forbidden and at most one `@` is allowed |
-| Session `target_key` | Use the Session ID when it meets the limits above; otherwise use `_` followed by the first 24 hexadecimal characters of its SHA-256 hash (the original Session ID is automatically recorded in `labels.session_id`) |
-| Top-level values fields | At most 1024 for `category=session`; at most 128 for other categories |
-| Field name | Non-empty, at most 255 UTF-8 bytes, no control characters |
-| Individual string | At most 64 KiB UTF-8 |
-| Serialized values | At most 1 MiB |
-| JSON nesting | At most 16 levels; at most 4096 items in an individual object or array |
-| labels | At most 64 entries and 64 KiB serialized |
-| `change_reason` | At most 1024 characters |
+|------|-------|
+| `category` / `target_key` | 1–255 ASCII chars (`[A-Za-z0-9_.-@]`, no `.`/`..`, max one `@`). Session targets use session ID if valid, else `_` + first 24 hex chars of SHA-256 (original saved in `labels.session_id`) |
+| `values` fields / names / strings | Max `1024` top-level fields (`session`) or `128` (others); field name 1–255 UTF-8 bytes, no control chars; string value max `64 KiB` UTF-8 |
+| Serialized size / nesting / meta | `values`: max `1 MiB`, `16` JSON nesting levels, `4096` items/object or array; `labels`: max `64` entries / `64 KiB`; `change_reason`: max `1024` chars |
 
-Violations return `INVALID_ARGUMENT`. Error `details` identify the field, reason, actual size, and limit without including the sensitive value itself.
+## Discovery & Read
 
----
+### List Privacy Categories
 
-## API Reference
+`GET /api/v1/privacy-configs` · Auth: `USER / ADMIN`
 
-### list_privacy_categories()
+Returns categories that contain stored configs for the current user (including `auto` once enrolled; sessions without extracted values create no config).
 
-List categories that have privacy configs for the current user.
-
-**HTTP API**
-
-```
-GET /api/v1/privacy-configs
-```
-
+**Request**
 ```bash
-curl -X GET http://localhost:1933/api/v1/privacy-configs \
-  -H "X-API-Key: your-key"
+curl -X GET http://localhost:1933/api/v1/privacy-configs -H "X-API-Key: your-key"
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": ["session", "skill"]
-}
+{"status": "ok", "result": ["session", "skill"]}
 ```
+**Response fields**: Array of category names. **SDK**: HTTP / CLI (`ov privacy categories`; no Python, TypeScript, or Go wrapper)
 
-Only categories with stored configs are returned, including `auto` once something was enrolled; a Session with no extracted values does not create a privacy config.
+### List Privacy Tree
 
----
+`GET /api/v1/privacy-configs/tree` · Auth: `USER / ADMIN`
 
-### list_privacy_tree()
+Returns active categories, targets (including `labels.description` if set; other labels omitted), active version numbers, and safe field metadata without historical versions or stored values; targets without a current snapshot are skipped. HTTP and `ov privacy tree` include `auto`; MCP `privacy_tree` hides `auto` unless `category="auto"`.
 
-List the current user's categories, targets, active version numbers and field metadata
-in one request. Historical versions and stored values are never returned. Targets
-without a current snapshot are skipped.
+**Parameters**
 
-**HTTP API**
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `category` | Query | string | No | `null` | Restrict output to one category (missing filtered category returns `targets: []`) |
 
-```text
-GET /api/v1/privacy-configs/tree
-```
-
-The optional `category` query parameter limits the tree to one category. An invalid
-identifier returns `INVALID_ARGUMENT`. An empty store returns `categories: []`;
-a missing filtered category returns that category with `targets: []`.
-The HTTP route and `ov privacy tree` list every category. The MCP `privacy_tree` tool
-leaves the `auto` category out unless it is called with `category="auto"`.
-
+**Request**
 ```bash
-curl "http://localhost:1933/api/v1/privacy-configs/tree?category=credential" \
-  -H "X-API-Key: your-key"
+curl -X GET "http://localhost:1933/api/v1/privacy-configs/tree?category=credential" -H "X-API-Key: your-key"
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "owner_user_id": "alice",
-    "categories": [{
-      "category": "credential",
-      "targets": [{
-        "target_key": "github",
-        "version": 3,
-        "fields": [{
-          "field": "pat",
-          "configured": true,
-          "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"
-        }]
-      }]
-    }]
-  }
-}
+{"status": "ok", "result": {"owner_user_id": "alice", "categories": [{"category": "credential", "targets": [{"target_key": "github", "version": 3, "fields": [{"field": "pat", "configured": true, "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"}]}]}]}}
 ```
+**Response fields**: `owner_user_id`, `categories[].targets[]` (`target_key`, `version`, optional `description`, `fields[]`). `configured` is `false` only for `null` or `""` (`false` and `0` are `true`). Errors: `400 INVALID_ARGUMENT`. **SDK**: HTTP / CLI (`ov privacy tree [--references]`) / MCP (`privacy_tree`)
 
-`configured` is false for `null` or an empty string; other values, including `false`
-and `0`, are configured. References are bound to the current owner and always
-included in the API response. The CLI shows them in table output only when
-`--references` is set; JSON output preserves all metadata.
+### List Privacy Targets
 
----
+`GET /api/v1/privacy-configs/{category}` · Auth: `USER / ADMIN`
 
-### list_privacy_targets()
+Lists target keys stored under `category`.
 
-List target keys under a category.
-
-**HTTP API**
-
-```
-GET /api/v1/privacy-configs/{category}
-```
-
+**Request**
 ```bash
-curl -X GET http://localhost:1933/api/v1/privacy-configs/skill \
-  -H "X-API-Key: your-key"
+curl -X GET http://localhost:1933/api/v1/privacy-configs/skill -H "X-API-Key: your-key"
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": ["byted-viking-search-knowledgebase"]
-}
+{"status": "ok", "result": ["byted-viking-search-knowledgebase"]}
 ```
+**Response fields**: Array of `target_key` strings. **SDK**: HTTP / CLI (`ov privacy list <category>`)
 
----
+### Get Active Config
 
-### get_privacy_current()
+`GET /api/v1/privacy-configs/{category}/{target_key}` · Auth: `USER / ADMIN`
 
-Get active config for a target (`meta + current`).
+Returns `meta` and active `current` snapshot (including stored values) for one target.
 
-**HTTP API**
-
-```
-GET /api/v1/privacy-configs/{category}/{target_key}
-```
-
+**Request**
 ```bash
-curl -X GET "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase" \
-  -H "X-API-Key: your-key"
+curl -X GET http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase -H "X-API-Key: your-key"
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "meta": {
-      "category": "skill",
-      "target_key": "byted-viking-search-knowledgebase",
-      "active_version": 3,
-      "latest_version": 5
-    },
-    "current": {
-      "version": 3,
-      "category": "skill",
-      "target_key": "byted-viking-search-knowledgebase",
-      "values": {
-        "api_key": "***",
-        "base_url": "https://example.com"
-      }
-    }
-  }
-}
+{"status": "ok", "result": {"meta": {"category": "skill", "target_key": "byted-viking-search-knowledgebase", "active_version": 3, "latest_version": 5}, "current": {"version": 3, "category": "skill", "target_key": "byted-viking-search-knowledgebase", "values": {"api_key": "***", "base_url": "https://example.com"}}}}
 ```
+**Response fields**: `meta` and `current`. Errors: `404 NOT_FOUND`. **SDK**: HTTP / CLI (`ov privacy get <category> <target_key>`)
 
-> Returns `NOT_FOUND` if the target does not exist.
+### List Active Fields
 
----
+`GET /api/v1/privacy-configs/{category}/{target_key}/fields` · Auth: `USER / ADMIN`
 
-### list_privacy_fields()
+Lists active field names, configuration status, and owner-bound references without returning plaintext values (used by CLI single-field inference).
 
-List active field names, configuration status, and owner-bound references without returning plaintext values. The CLI uses this endpoint when `reference` or the category form of `resolve` omits the field. It infers the field only when exactly one exists; multiple fields are listed to the user and require an explicit choice.
-
-```text
-GET /api/v1/privacy-configs/{category}/{target_key}/fields
-```
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "owner_user_id": "alice",
-    "category": "credential",
-    "target_key": "github-prod",
-    "version": 1,
-    "fields": [
-      {
-        "field": "pat",
-        "configured": true,
-        "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/pat}}"
-      }
-    ]
-  }
-}
-```
-
----
-
-### get_privacy_field()
-
-Get one field from the active version. By default the endpoint returns an owner-bound reference and configuration status without returning the value. Add `reveal=true` to explicitly read that one field for immediate use.
-
-```text
-GET /api/v1/privacy-configs/{category}/{target_key}/field?field={field}&reveal=false
-```
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "owner_user_id": "alice",
-    "category": "credential",
-    "target_key": "github-prod",
-    "field": "api_key",
-    "version": 1,
-    "configured": true,
-    "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}"
-  }
-}
-```
-
-With `reveal=true`, the response also contains that field's `value`. Sibling fields are never returned. A missing target or field returns `NOT_FOUND`.
-
-An owner-bound reference or field URI can instead be sent to the selector endpoint:
-
-```text
-POST /api/v1/privacy-configs/resolve
-```
-
-```json
-{"selector":"{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}"}
-```
-
-Field URIs may use `viking://~/privacy/...#/values/...` or an explicit `viking://user/{user_id}/privacy/...#/values/...`. An explicit owner that differs from the current identity returns `PERMISSION_DENIED`.
-
-References generated, stored, and returned by OpenViking always use the whitespace-free canonical form. The parser accepts spaces or tabs immediately inside the outer braces, such as <code>&#123;&#123; ov_privacy:alice:... &#125;&#125;</code>, then normalizes the result to <code>&#123;&#123;ov_privacy:alice:...&#125;&#125;</code>. Whitespace is not accepted inside the owner, URI, or path tokens.
-
----
-
-### upsert_privacy_config()
-
-Write a new version and set it as active.
-
-**Behavior**
-
-- `values` replaces the complete value map for that version; omitted keys are absent from the new snapshot
-- New keys are allowed and persisted
-- If `values` is identical to the current version, no new version is created
-- A top-level string value that is, as a whole, a reference to a field in the caller's own `credential` or `auto` category stores that field's current value instead of the reference text. Writing to a new target renames the credential; writing to an existing target rotates it to a new version. A source in `auto` is deleted after the write succeeds (if that cleanup fails, the write still stands); a source in `credential` is kept. The destination may not be in `auto`
-- When at least one value in the request was such a reference, the response's `values` holds each field's own canonical reference in place of every stored value, so the copied secret is never echoed (also by `ov privacy upsert`, in table and JSON output). Requests with only plain values get the stored values back as before
-- Any other top-level string value that contains a reference is rejected with `INVALID_ARGUMENT`: references to another category or user, to a missing target or field, and references inside a longer string. References nested inside object or array values are not inspected and are stored as written. This also applies to PATCH, the MCP `privacy_upsert` tool, and the CLI
-- A target can carry a short description in the label `description`. `list_privacy_tree()` returns it on each target that has one; other labels are not returned there. The MCP `privacy_upsert` tool takes an optional `description` (at most 500 characters) that sets this label and keeps the other labels; without it, labels stay as they are. From the CLI, pass `--labels-json '{"description":"..."}'`
-
-**HTTP API**
-
-```
-POST /api/v1/privacy-configs/{category}/{target_key}
-```
-
-**Request Body**
-
-| Field | Type | Required | Default | Description |
-|-------|------|----------|---------|-------------|
-| values | object | Yes | - | Privacy key-value pairs |
-| change_reason | string | No | "" | Reason for change |
-| labels | object | No | null | Labels stored in meta |
-
+**Request**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{
-    "values": {
-      "api_key": "secret-2",
-      "base_url": "https://example.com",
-      "region": "cn"
-    },
-    "change_reason": "rotate key",
-    "labels": {
-      "env": "prod"
-    }
-  }'
+curl -X GET http://localhost:1933/api/v1/privacy-configs/credential/github-prod/fields -H "X-API-Key: your-key"
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "version": 4,
-    "category": "skill",
-    "target_key": "byted-viking-search-knowledgebase",
-    "values": {
-      "api_key": "secret-2",
-      "base_url": "https://example.com",
-      "region": "cn"
-    },
-    "change_reason": "rotate key"
-  }
-}
+{"status": "ok", "result": {"owner_user_id": "alice", "category": "credential", "target_key": "github-prod", "version": 1, "fields": [{"field": "pat", "configured": true, "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/pat}}"}]}}
 ```
+**Response fields**: `owner_user_id`, `category`, `target_key`, `version`, `fields[]`. Errors: `404 NOT_FOUND`. **SDK**: HTTP / CLI
 
----
+### Get or Reveal Field
 
-### patch_privacy_config()
+`GET /api/v1/privacy-configs/{category}/{target_key}/field?field={field}` · Auth: `USER / ADMIN`
 
-Merge `values` into the current configuration while holding the server-side target lock. A missing target starts from an empty object and creates version 1. An existing target keeps untouched fields and creates a new version. Read, merge, and write happen under the same lock, so concurrent updates to distinct fields do not suffer from client-side read-modify-write loss.
+Returns one active field's metadata and owner-bound reference; set `reveal=true` to include that single field's plaintext `value` (sibling fields are never returned).
 
-```text
-PATCH /api/v1/privacy-configs/{category}/{target_key}
-```
+**Parameters**
 
-```json
-{
-  "values": {"pat": "github_pat_..."},
-  "change_reason": "configure GitHub PAT"
-}
-```
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `field` | Query | string | Yes | — | Field name in active `values` (`min_length=1`) |
+| `reveal` | Query | bool | No | `false` | Set `true` to include the plaintext `value` |
 
-A whole-value reference to a `credential` or `auto` field is copied the same way as for upsert, so a model that only holds a reference can rename or rotate a credential without seeing it. As with upsert, the response then shows every value as its field's reference. For example, this body saves an automatically enrolled token as `pat`:
-
-```json
-{"values": {"pat": "{{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}"}}
-```
-
-Canonical CLI `--field` and `--field-*` flags use this endpoint without reading current values in the CLI. `--key` and `--key-*` remain backward-compatible aliases:
-
+**Request**
 ```bash
-ov privacy upsert credential github --field-pat 'github_pat_...'
+curl --get http://localhost:1933/api/v1/privacy-configs/credential/github-prod/field -H "X-API-Key: your-key" --data-urlencode "field=api_key" --data-urlencode "reveal=false"
 ```
-
----
-
-### delete_privacy_config()
-
-Delete a target's current value, metadata, and complete version history. Repeated deletion is safe: a missing target returns `deleted: false`.
-
-```text
-DELETE /api/v1/privacy-configs/{category}/{target_key}
-```
-
-```json
-{
-  "status": "ok",
-  "result": {
-    "category": "credential",
-    "target_key": "github-prod",
-    "deleted": true
-  }
-}
-```
-
-Field deletion affects only the active configuration and does not expose a version parameter. If fields remain, it publishes a new active snapshot without that field and keeps historical snapshots. Removing the final field deletes the complete target, including current values, metadata, and all history, and returns `target_deleted: true`.
-
-```text
-DELETE /api/v1/privacy-configs/{category}/{target_key}/field?field={field}
-```
-
-Target URIs, field URIs, and owner-bound references can also be deleted through:
-
-```text
-DELETE /api/v1/privacy-configs/selector
-```
-
-```json
-{"selector":"viking://~/privacy/credential/github-prod#/values/api_key"}
-```
-
----
-
-### list_privacy_versions()
-
-List all version numbers for a target.
-
-**HTTP API**
-
-```
-GET /api/v1/privacy-configs/{category}/{target_key}/versions
-```
-
-```bash
-curl -X GET "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/versions" \
-  -H "X-API-Key: your-key"
-```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": [1, 2, 3, 4]
-}
+{"status": "ok", "result": {"owner_user_id": "alice", "category": "credential", "target_key": "github-prod", "field": "api_key", "version": 1, "configured": true, "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}"}}
 ```
+**Response fields**: Field metadata plus `value` when `reveal=true`. Errors: `404 NOT_FOUND`. **SDK**: HTTP / CLI (`ov privacy reference` / `ov privacy resolve`)
 
-> Returns `NOT_FOUND` if the target does not exist.
+### Resolve Reference or URI
 
----
+`POST /api/v1/privacy-configs/resolve` · Auth: `USER / ADMIN`
 
-### get_privacy_version()
+Explicitly reveals one field value from an owner-bound reference (<code v-pre>{{ov_privacy:alice:viking://~/privacy/...#/values/...}}</code>) or field URI (`viking://~/privacy/...#/values/...` or explicit `viking://user/{user_id}/privacy/...#/values/...`). Canonical references are whitespace-free; the parser accepts spaces/tabs immediately inside outer braces (e.g. <code v-pre>{{ ov_privacy:alice:... }}</code>) and normalizes them, rejecting internal whitespace.
 
-Get one version snapshot.
+**Parameters**
 
-**HTTP API**
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `selector` | Body | string | Yes | — | Owner-bound reference or field URI (`1`–`2048` chars) |
 
-```
-GET /api/v1/privacy-configs/{category}/{target_key}/versions/{version}
-```
-
+**Request**
 ```bash
-curl -X GET "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/versions/2" \
-  -H "X-API-Key: your-key"
+curl -X POST http://localhost:1933/api/v1/privacy-configs/resolve -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"selector": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}"}'
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "version": 2,
-    "category": "skill",
-    "target_key": "byted-viking-search-knowledgebase",
-    "values": {
-      "api_key": "secret-1",
-      "base_url": "https://example.com"
-    }
-  }
-}
+{"status": "ok", "result": {"owner_user_id": "alice", "category": "credential", "target_key": "github-prod", "field": "api_key", "version": 1, "configured": true, "reference": "{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}", "value": "***"}}
 ```
+**Response fields**: Same as revealed field response. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED` (explicit owner mismatch), `404 NOT_FOUND`. **SDK**: HTTP / CLI (`ov privacy resolve <selector>`)
 
-> Returns `NOT_FOUND` if target/version does not exist.
+## Write & Delete
 
----
+<a id="upsert-privacy-config"></a>
 
-### activate_privacy_version()
+### Upsert Privacy Config
 
-Switch active version.
+`POST /api/v1/privacy-configs/{category}/{target_key}` · Auth: `USER / ADMIN`
 
-**HTTP API**
+Replaces the complete `values` map (omitted keys are removed; identical values reuse the current version) and activates the snapshot. Direct writes to `category=auto` fail with `INVALID_ARGUMENT`. A top-level string equal to a whole reference in the caller's `credential` or `auto` category copies that field's current value (deleting an `auto` source afterward without rolling back if cleanup fails; keeping `credential` sources) and returns every field in `values` as its own canonical reference so secrets are never echoed; any other top-level reference (wrong category/user, missing target, or embedded in a longer string) fails with `INVALID_ARGUMENT` while nested object/array references are stored verbatim. Store a short summary in `labels.description` (surfaced by `list_privacy_tree()`; MCP `privacy_upsert` accepts optional `description` up to 500 chars while preserving other labels).
 
-```
-POST /api/v1/privacy-configs/{category}/{target_key}/activate
-```
+**Parameters**
 
-**Request Body**
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `values` | Body | object | Yes | — | Complete key-value map for the new snapshot |
+| `change_reason` | Body | string | No | `""` | Change audit reason (max `1024` chars) |
+| `labels` | Body | object | No | `null` | Metadata labels (e.g. `{"env": "prod", "description": "..."}`) |
 
-| Field | Type | Required | Description |
-|-------|------|----------|-------------|
-| version | int | Yes | Version number to activate |
-
+**Request**
 ```bash
-curl -X POST "http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/activate" \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: your-key" \
-  -d '{"version": 2}'
+curl -X POST http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"values": {"api_key": "secret-2", "base_url": "https://example.com"}, "change_reason": "rotate key", "labels": {"env": "prod"}}'
 ```
-
 **Response**
-
 ```json
-{
-  "status": "ok",
-  "result": {
-    "version": 2,
-    "category": "skill",
-    "target_key": "byted-viking-search-knowledgebase",
-    "values": {
-      "api_key": "secret-1",
-      "base_url": "https://example.com"
-    }
-  }
-}
+{"status": "ok", "result": {"version": 4, "category": "skill", "target_key": "byted-viking-search-knowledgebase", "values": {"api_key": "secret-2", "base_url": "https://example.com"}, "change_reason": "rotate key"}}
 ```
+**Response fields**: Saved snapshot (`version`, `category`, `target_key`, `values`, `change_reason`, optional `warnings`). Errors: `400 INVALID_ARGUMENT`, `409 CONFLICT` (target lock held). **SDK**: HTTP / CLI (`ov privacy upsert --values-json|--values-file`) / MCP (`privacy_upsert`)
 
-> Returns `NOT_FOUND` if target/version does not exist.
+### Patch Privacy Config
 
----
+`PATCH /api/v1/privacy-configs/{category}/{target_key}` · Auth: `USER / ADMIN`
 
-## CLI Quick Operations
+Atomically merges `values` into the active snapshot under the target write lock (creating version `1` if absent, preserving untouched fields otherwise). Applies the same whole-value reference copy, reference-echo protection, and `category=auto` rejection rules as [Upsert Privacy Config](#upsert-privacy-config).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `values` | Body | object | Yes | — | Fields to merge into the active snapshot |
+| `change_reason` | Body | string | No | `""` | Change audit reason |
+| `labels` | Body | object | No | `null` | Optional metadata labels |
+
+**Request**
+```bash
+curl -X PATCH http://localhost:1933/api/v1/privacy-configs/credential/github -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"values": {"pat": "{{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}"}, "change_reason": "name enrolled token"}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"version": 1, "category": "credential", "target_key": "github", "values": {"pat": "{{ov_privacy:alice:viking://~/privacy/credential/github#/values/pat}}"}, "change_reason": "name enrolled token"}}
+```
+**Response fields**: Saved snapshot (with references in `values` when any input was a reference). Errors: `400 INVALID_ARGUMENT`, `409 CONFLICT`. **SDK**: HTTP / CLI (`ov privacy upsert ... --field-<name>`)
+
+### Delete Privacy Config
+
+`DELETE /api/v1/privacy-configs/{category}/{target_key}` · Auth: `USER / ADMIN`
+
+Deletes a target's current values, metadata, and complete version history; idempotent (`deleted: false` if missing).
+
+**Request**
+```bash
+curl -X DELETE http://localhost:1933/api/v1/privacy-configs/credential/github-prod -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": {"category": "credential", "target_key": "github-prod", "deleted": true}}
+```
+**Response fields**: `category`, `target_key`, `deleted`. Errors: `409 CONFLICT`. **SDK**: HTTP / CLI (`ov privacy delete <category> <target_key> --yes`)
+
+### Delete Active Field
+
+`DELETE /api/v1/privacy-configs/{category}/{target_key}/field?field={field}` · Auth: `USER / ADMIN`
+
+Removes one field from the active config (publishes a new active version preserving history if fields remain; deletes the entire target and history with `target_deleted: true` when removing the final field).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `field` | Query | string | Yes | — | Field name to remove (`min_length=1`) |
+
+**Request**
+```bash
+curl -X DELETE "http://localhost:1933/api/v1/privacy-configs/credential/github-prod/field?field=api_key" -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": {"owner_user_id": "alice", "category": "credential", "target_key": "github-prod", "field": "api_key", "deleted": true, "scope": "field", "target_deleted": false, "active_version": 2}}
+```
+**Response fields**: `deleted`, `scope` (`"field"`), `target_deleted`, `active_version`. Errors: `400 INVALID_ARGUMENT`, `404 NOT_FOUND`, `409 CONFLICT`. **SDK**: HTTP / CLI (`ov privacy delete <category> <target_key> <field> --yes`)
+
+### Delete by Selector
+
+`DELETE /api/v1/privacy-configs/selector` · Auth: `USER / ADMIN`
+
+Deletes a target or active field identified by a target URI, field URI, or owner-bound reference.
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `selector` | Body | string | Yes | — | Target URI, field URI, or owner-bound reference (`1`–`2048` chars) |
+
+**Request**
+```bash
+curl -X DELETE http://localhost:1933/api/v1/privacy-configs/selector -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"selector": "viking://~/privacy/credential/github-prod#/values/api_key"}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"owner_user_id": "alice", "category": "credential", "target_key": "github-prod", "field": "api_key", "deleted": true, "scope": "field", "target_deleted": false, "active_version": 2}}
+```
+**Response fields**: `scope` (`"field"` or `"target"`), `deleted`, plus `target_deleted`/`active_version` for field deletions. Errors: `400 INVALID_ARGUMENT`, `403 PERMISSION_DENIED`, `404 NOT_FOUND`, `409 CONFLICT`. **SDK**: HTTP / CLI (`ov privacy delete <selector> --yes`)
+
+## Version Management
+
+### List Versions
+
+`GET /api/v1/privacy-configs/{category}/{target_key}/versions` · Auth: `USER / ADMIN`
+
+Lists all recorded version numbers for a target.
+
+**Request**
+```bash
+curl -X GET http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/versions -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": [1, 2, 3, 4]}
+```
+**Response fields**: Ascending integer version list. Errors: `404 NOT_FOUND`. **SDK**: HTTP / CLI (`ov privacy versions`)
+
+### Get Version Snapshot
+
+`GET /api/v1/privacy-configs/{category}/{target_key}/versions/{version}` · Auth: `USER / ADMIN`
+
+Returns one historical version snapshot, including stored values.
+
+**Request**
+```bash
+curl -X GET http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/versions/2 -H "X-API-Key: your-key"
+```
+**Response**
+```json
+{"status": "ok", "result": {"version": 2, "category": "skill", "target_key": "byted-viking-search-knowledgebase", "values": {"api_key": "secret-1", "base_url": "https://example.com"}}}
+```
+**Response fields**: Version snapshot (`version`, `category`, `target_key`, `values`). Errors: `404 NOT_FOUND`. **SDK**: HTTP / CLI (`ov privacy version`)
+
+### Activate Version
+
+`POST /api/v1/privacy-configs/{category}/{target_key}/activate` · Auth: `USER / ADMIN`
+
+Switches the active version pointer for a target (does not rotate or revoke credentials at external providers).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `version` | Body | int | Yes | — | Version number to activate |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/privacy-configs/skill/byted-viking-search-knowledgebase/activate -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"version": 2}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"version": 2, "category": "skill", "target_key": "byted-viking-search-knowledgebase", "values": {"api_key": "secret-1", "base_url": "https://example.com"}}}
+```
+**Response fields**: Newly activated version snapshot. Errors: `404 NOT_FOUND`, `409 CONFLICT`. **SDK**: HTTP / CLI (`ov privacy activate`)
+
+## Content Scanning & Sealing
+
+### Scan Stored Content
+
+`POST /api/v1/privacy-configs/scan` · Auth: `USER / ADMIN`
+
+Explicitly scans one persisted file or directory URI (scope-wide scans are unsupported). Dry-run by default without echoing matched plaintext; `fix=true` replaces matches and triggers async semantic/vector refresh without waiting. Enforces 1 scan/process (`RESOURCE_EXHAUSTED` on concurrency), 20 file reads/s, 1 MiB/file, 16 MiB total input, 1,000 replacements/file, 32 reference details/matched file, 100 repaired files, and a cooperative 60 s budget. Duplicate values mapped to multiple Privacy fields report `ambiguous` (fixed-order restorable reference by default; set `OPENVIKING_PRIVACY_AMBIGUOUS_STRICT=1` to reject).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `uri` | Body | string | Yes | — | Target file or directory URI (`1`–`2048` chars) |
+| `fix` | Body | bool | No | `false` | Replace matched values and refresh asynchronously |
+| `node_limit` | Body | int | No | `1000` | Maximum nodes to visit (`1`–`1000`) |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/privacy-configs/scan -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"uri": "viking://~/resources/project-a", "fix": false, "node_limit": 1000}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"matches": [], "matched_files": 0, "skipped_files": 0, "truncated": false, "stop_reason": null}}
+```
+**Response fields**: `matches`, `matched_files`, skipped counts, truncation flag, stop reason, and effective limits. Errors: `400 INVALID_ARGUMENT`, `429 RESOURCE_EXHAUSTED`. **SDK**: HTTP / CLI (`ov privacy scan --uri ... [--fix] [--node-limit N]`)
+
+### Seal Texts
+
+`POST /api/v1/privacy-configs/seal` · Auth: `USER / ADMIN`
+
+Replaces registered `credential` and `auto` values (including historical versions so rotated tokens stay sealed; priority `credential` > `auto` and current > earlier) in caller-supplied texts with canonical references, working even when privacy `mode` is `off`; see [Seal secrets](../gateway/14-seal-secrets.md). Matching requires strings `>= 6` chars, excludes `never_mask`, skips existing <code v-pre>{{ov_privacy:...}}</code> spans, and follows storage-path ambiguity rules (deleting a target removes its history from sealing). With `enroll: true`, unregistered tokens detected by built-in detectors or `custom_rules` are idempotently stored in `auto` as `<rule>-<suffix>` (field `token`, label `{"ov.rule": "<rule>"}`, reference <code v-pre>{{ov_privacy:&lt;owner&gt;:viking://~/privacy/auto/&lt;target&gt;#/values/token}}</code>); rename them via [Upsert Privacy Config](#upsert-privacy-config).
+
+**Parameters**
+
+| Parameter | In | Type | Required | Default | Description |
+|-----------|----|------|----------|---------|-------------|
+| `texts` | Body | array | Yes | — | `1`–`1024` items (`{text, enroll=false}`), total UTF-8 size `<= 16 MiB`; `enroll: true` stores up to `1024` new tokens/call |
+
+**Request**
+```bash
+curl -X POST http://localhost:1933/api/v1/privacy-configs/seal -H "Content-Type: application/json" -H "X-API-Key: your-key" -d '{"texts": [{"text": "My new GitHub token is ghp_exampletoken123456, use it", "enroll": true}, {"text": "(tool output)"}]}'
+```
+**Response**
+```json
+{"status": "ok", "result": {"revision": "4f0c812a-9a1b304d", "texts": [{"text": "My new GitHub token is {{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}, use it", "replaced": [{"start": 23, "end": 45, "reference": "{{ov_privacy:alice:viking://~/privacy/auto/github-k3j2m8#/values/token}}", "created": true, "temporary": true}]}, null]}}
+```
+**Response fields**: `revision` (opaque equality-only cache key changing on any `credential`/`auto`/`never_mask`/`custom_rules` write), `texts[i]` (`null` when unchanged; otherwise `{text, replaced[]}` with Unicode code-point `[start, end)`, `reference`, cacheable `temporary` for `auto` entries, and per-call-only `created` — never cache `created`). Errors: `400 INVALID_ARGUMENT` (count outside `1`–`1024`), `429 RESOURCE_EXHAUSTED` (`> 16 MiB`, `> 1024` enrollments with none saved, or `> 10,000` total replacements); never returns unchanged text on error — treat any non-`ok` (including HTTP `404` from older servers) as failure and do not forward plaintext. **SDK**: HTTP only
+
+## CLI Quick Reference & `ov privacy run`
+
+`ov privacy` wraps the endpoints above (`categories`, `list`, `tree [--references]`, `get`, `reference`, `resolve`, `upsert [--values-json|--values-file|--field-<name>]`, `versions`, `version`, `activate`, `delete --yes`, `scan --uri [--fix]`). Use `ov privacy run` to inject resolved <code v-pre>{{ov_privacy:...}}</code> references into local commands while re-sealing matching secrets in `stdout`/`stderr` (does not cover files written or network traffic). Prefer `--env` / `--env-file` so secrets stay out of process `argv`, and set `OPENVIKING_PRIVACY_RUN_STRICT=1` to reject references inside command arguments:
 
 ```bash
-# Categories and targets
-ov privacy categories
-ov privacy list skill
-ov privacy list session
-
-# Tree of current targets and fields, without values
-ov privacy tree
-ov privacy tree --category credential --references
-ov privacy tree --output json
-
-# Active config (shortcut supported)
-ov privacy get skill byted-viking-search-knowledgebase
-ov privacy skill byted-viking-search-knowledgebase
-
-# Get the owner-bound reference without returning the value.
-# The field may be omitted only when the target has exactly one field.
-ov privacy reference credential github-prod
-ov privacy reference credential github-prod api_key
-
-# Explicitly reveal one field in the active version (same inference rule)
-ov privacy resolve credential github-prod
-ov privacy resolve credential github-prod api_key
-ov privacy resolve '{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}'
-ov privacy resolve 'viking://~/privacy/credential/github-prod#/values/api_key'
-
-# Upsert with full JSON snapshot
-ov privacy upsert skill byted-viking-search-knowledgebase \
-  --values-json '{"api_key":"secret-2","base_url":"https://example.com"}'
-
-# Read values from a local JSON file instead of command arguments
-ov privacy upsert skill byted-viking-search-knowledgebase --values-file ./privacy-values.json
-
-# Update one field; creates a missing target, otherwise merges atomically on the server
-ov privacy upsert skill byted-viking-search-knowledgebase \
-  --field-api_key secret-3
-
-# Version query and activation
-ov privacy versions skill byted-viking-search-knowledgebase
-ov privacy version skill byted-viking-search-knowledgebase 2
-ov privacy activate skill byted-viking-search-knowledgebase 2
-
-# Delete the target and every version; non-interactive use requires --yes
-ov privacy delete credential github-prod --yes
-ov privacy delete 'viking://~/privacy/credential/github-prod' --yes
-
-# Remove the active field; historical snapshots remain
-ov privacy delete credential github-prod api_key --yes
-ov privacy delete '{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}' --yes
-
-# Stored-content scans require one URI and are dry-run unless --fix is passed
-ov privacy scan --uri viking://~/resources/project-a
-ov privacy scan --uri viking://~/resources/project-a --fix --node-limit 500
-```
-
-### Run external commands with Privacy references
-
-`ov privacy run` lets callers or Agents run local external commands (such as `gh` or `curl`) directly with Privacy references (<code v-pre>{{ov_privacy:...}}</code>, obtained via `ov privacy reference` or `ov privacy tree --references`). Before launching the external command, `ov privacy run` resolves references in environment variables or arguments and injects the sensitive values; in the command's `stdout`/`stderr` output, matching sensitive values are replaced back with their corresponding Privacy references in real time.
-
-> Output replacement applies only to the external command's `stdout` and `stderr`, not to files it writes or data it sends over the network.
-
-```bash
-# 1. Pass via environment variable (recommended to keep sensitive values out of argv)
 ov privacy run --env GITHUB_TOKEN='{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}' -- gh api user
-
-# 2. Load from a file (one NAME={{ov_privacy:...}} entry per line; supports matching quotes and # comments)
 ov privacy run --env-file ./privacy.env -- gh api user
-
-# 3. Embed directly inside an argument of the external command
-ov privacy run -- curl -H 'Authorization: Bearer {{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}' https://api.example.com
-
-# 4. Invoke sh -c explicitly for shell pipelines or redirections, passing references via --env
-ov privacy run --env GITHUB_TOKEN='{{ov_privacy:alice:viking://~/privacy/credential/github-prod#/values/api_key}}' -- \
-  sh -c 'curl -sS -H "Authorization: Bearer $GITHUB_TOKEN" https://api.example.com | jq .login'
 ```
-
-> In examples 3 and 4 above, the sensitive value still ends up in `curl`'s process arguments (via `ov privacy run` expanding the argument reference in example 3, or `sh` expanding `$GITHUB_TOKEN` in example 4), which may be visible to other local processes, other containers, or the host. Prefer `--env` / `--env-file` so the target program reads environment variables directly (as in examples 1 and 2), and set `OPENVIKING_PRIVACY_RUN_STRICT=1` to reject references in `ov privacy run` command arguments.
-
----
 
 ## Related Documentation
 
-- [Skills](04-skills.md) - Skill write/read APIs
-- [Sessions](05-sessions.md) - Session creation and privacy config
-- [Privacy Configs](../concepts/13-privacy.md) - Sensitive value extraction and restore
-- [File System](03-filesystem.md) - `read`/`write`/`ls`
-- [System](07-system.md) - System status and observability
-- [Secret sealing in the gateway](../gateway/14-seal-secrets.md) - Seal secrets in model requests
+- [API Overview](01-overview.md) · [Privacy Configs](../concepts/13-privacy.md) · [Secret sealing in the gateway](../gateway/14-seal-secrets.md)
+- [Skills](04-skills.md) · [Sessions](05-sessions.md) · [File System](03-filesystem.md) · [System](07-system.md)

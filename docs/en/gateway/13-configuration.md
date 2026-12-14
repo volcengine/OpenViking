@@ -4,6 +4,8 @@ description: Look up every OpenViking Gateway configuration field, environment v
 
 # OpenViking Gateway configuration reference
 
+> **Complete JSON Schema**: [`gateway.conf.schema.json`](/schemas/gateway.conf.schema.json) for standalone deployments (or the `gateway` section in [`ov.conf.schema.json`](/schemas/ov.conf.schema.json) for embedded mode), auto-exported from Pydantic models and verified in CI. Map it via editor `json.schemas` settings rather than adding an inline `"$schema"` key to `gateway.conf`.
+
 This page is for operators editing `ov.conf`, `gateway.conf` or environment variables, and for anyone mapping a Studio label to its management API name. Every table gives the name, default and accepted values; what a setting does and when to change it are on the feature page linked from each section.
 
 ## Where the settings live {#configuration-reference}
@@ -46,7 +48,7 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `response_ttl_seconds` | Both | `2592000` (30 days) | 60 or more | Seconds to remember which upstream created a Responses response |
 | `request_log_sink` | Both | `store` | `store`, `stdout`, `file` | Write request logs to storage, as one flushed JSON line per record on stdout, or as the same lines to `request_log_path` from a background thread; see [Monitoring](../guides/22-gateway-operations.md#monitoring). The `file` sink needs one worker process: `workers: 1` standalone, one server worker embedded |
 | `request_log_path` | Both | empty | File path | File for the `file` sink; required with it |
-| `request_log_rotation_interval_hours` | Both | `1` | 1 or more | Hours after which the `file` sink rotates its file, as the server's [usage log](../guides/01-configuration.md#usage-reporter) does; old files are named after the UTC hour they started, such as `requests.jsonl.2026-01-31_13`. The parent directory is created if missing |
+| `request_log_rotation_interval_hours` | Both | `1` | 1 or more | Hours after which the `file` sink rotates its file, as the server's [usage log](../configuration/01-server.md) does; old files are named after the UTC hour they started, such as `requests.jsonl.2026-01-31_13`. The parent directory is created if missing |
 | `request_log_backup_count` | Both | `168` | 0 or more | Old `file` sink files kept; `0` keeps all |
 | `request_log_limit` | Both | `10000` | 1 or more | Maximum records read for an overview; also Redis's retained request-log count per account. SQLite writes are not trimmed by this count. Each overview read scans the loaded records. For capacity planning, roughly 10 MB per 10,000 Redis records is a starting estimate; actual size depends on per-call metadata. Does not retain stdout/file logs |
 | `snapshot_interval_seconds` | Both | `0` | 0 or more | Seconds between [status lines](../guides/22-gateway-operations.md#status-line) with this process's counters. `0` writes none |
@@ -126,6 +128,7 @@ For Cluster also grant `'+cluster|slots' '+cluster|shards'`. `+time` is required
 Every gateway field can be set as an environment variable named `OPENVIKING_GATEWAY_` plus the field name in upper case, in both forms:
 
 ```bash
+OPENVIKING_GATEWAY_OPENVIKING_URL=http://openviking:1933
 OPENVIKING_GATEWAY_PUBLIC_URL=https://ov.example.com
 OPENVIKING_GATEWAY_MANAGEMENT_KEY='<management-key>'
 ```

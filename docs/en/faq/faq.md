@@ -128,7 +128,7 @@ Create `~/.openviking/ov.conf` under your home directory. Replace the example mo
 }
 ```
 
-Config files at the default path `~/.openviking/ov.conf` are loaded automatically; you can also specify a different path via the `OPENVIKING_CONFIG_FILE` environment variable or `--config` flag. See [Configuration Guide](../guides/01-configuration.md) for details.
+Config files at the default path `~/.openviking/ov.conf` are loaded automatically; you can also specify a different path via the `OPENVIKING_CONFIG_FILE` environment variable or `--config` flag. See [Configuration Guide](../configuration/01-server.md) for details.
 
 ### What Embedding providers are supported?
 
@@ -291,7 +291,7 @@ overview = client.overview(uri="viking://resources")
 2. **Organize directories**: Import with `parent` for an existing parent directory or `to` for an exact target URI
 3. **Use session context**: Keep `retrieval.enable_intent` on (default) and pass a session with content to `search()`
 4. **Choose appropriate Embedding mode**: Use `multimodal` input for multimodal content
-5. **Evaluate reranking**: Compare ranking results with and without reranking on representative queries before enabling it. You can try Jev (TypeSafe System One) as the rerank provider: it judges each candidate's relevance to the query independently, so candidate scores do not compete. See the [Configuration Guide](../guides/01-configuration.md#rerank) for setup
+5. **Evaluate reranking**: Compare ranking results with and without reranking on representative queries before enabling it. You can try Jev (TypeSafe System One) as the rerank provider: it judges each candidate's relevance to the query independently, so candidate scores do not compete. See the [Configuration Guide](../configuration/01-server.md) for setup
 
 ### How is the retrieval result score calculated?
 
@@ -395,4 +395,4 @@ The main project (server, frontend, and VikingBot) uses AGPLv3; the SDKs, CLI, p
 - [Quick Start](../getting-started/02-quickstart.md) - 5-minute tutorial
 - [Architecture Overview](../concepts/01-architecture.md) - Deep dive into system design
 - [Retrieval Mechanism](../concepts/07-retrieval.md) - Detailed retrieval process
-- [Configuration Guide](../guides/01-configuration.md) - Complete configuration reference
+- [Configuration Guide](../configuration/01-server.md) - Complete configuration reference
