@@ -450,10 +450,7 @@ async def test_done_marker_failure_keeps_delivery_retryable_through_queue_middle
             memory_policy=message.memory_policy,
         )
         assert f"{archive_uri}/.done" in files
-        assert (
-            await tracker.get_work_state(message.task_id, work_id, **owner)
-            is WorkState.PENDING
-        )
+        assert await tracker.get_work_state(message.task_id, work_id, **owner) is WorkState.PENDING
 
     second = await process_delivery()
     assert second.outcome is ProcessOutcome.SUCCESS
