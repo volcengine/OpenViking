@@ -694,7 +694,7 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
 ):
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
-    metadata = {"other": {"version": 1}, "file_info": {"file_size": stored_size}}
+    metadata = {"other": {"version": 1}, "file_info": {"size": stored_size}}
     record = {"description": json.dumps(metadata)}
     db = SimpleNamespace(
         is_closing=False,
@@ -714,7 +714,7 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
             "account_id": "acct",
             "level": 2,
             "abstract": "summary",
-            "description": '{"file_info":{"file_size":null}}',
+            "description": '{"file_info":{"size":null}}',
         },
     )
     _apply_file_info(msg, new_size)

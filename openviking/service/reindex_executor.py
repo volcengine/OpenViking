@@ -1155,11 +1155,7 @@ class ReindexExecutor:
             ):
                 continue
             size_patch = FieldPatch(
-                {
-                    "description": IndexMetadata(
-                        file_info=FileInfo(file_size=size)
-                    ).model_dump_json()
-                },
+                {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
             )
             if record_id in direct_actions:
                 action = direct_actions[record_id]

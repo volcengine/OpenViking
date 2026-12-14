@@ -82,31 +82,31 @@ def test_field_patch_roundtrip_and_resolution():
 )
 def test_index_metadata_accepts_legacy_descriptions(description):
     assert file_size_from_metadata(description) is None
-    metadata = IndexMetadata(file_info=FileInfo(file_size=0))
+    metadata = IndexMetadata(file_info=FileInfo(size=0))
     patch = FieldPatch({"description": metadata.model_dump_json()})
     assert file_size_from_metadata(patch.resolve({"description": description})["description"]) == 0
 
 
 @pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
 def test_index_metadata_rejects_invalid_sizes(size):
-    assert file_size_from_metadata(json.dumps({"file_info": {"file_size": size}})) is None
+    assert file_size_from_metadata(json.dumps({"file_info": {"size": size}})) is None
 
 
 def test_description_patch_preserves_unknown_metadata_and_tags():
-    metadata = IndexMetadata(file_info=FileInfo(file_size=123))
+    metadata = IndexMetadata(file_info=FileInfo(size=123))
     description = merge_index_metadata(
         metadata.model_dump_json(), '{"other":{"nested":{"change":2},"list":[2]}}'
     )
     patch = FieldPatch({"description": description})
     existing = {
         "description": '{"other":{"nested":{"keep":1,"change":1},"list":[1]},'
-        '"file_info":{"format":"md","file_size":5}}',
+        '"file_info":{"format":"md","size":5}}',
         "search_tags": ["team=search"],
     }
     updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
     assert deserialize_index_metadata(updated["description"]) == {
         "other": {"nested": {"keep": 1, "change": 2}, "list": [2]},
-        "file_info": {"format": "md", "file_size": 123},
+        "file_info": {"format": "md", "size": 123},
     }
     assert updated["search_tags"] == existing["search_tags"]
 

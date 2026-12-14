@@ -121,7 +121,7 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
                 "viking://resources/file-c",
                 0.2,
                 abstract="file C",
-                description='{"file_info":{"file_size":0}}',
+                description='{"file_info":{"size":0}}',
             ),
             _result(
                 "viking://resources/file-d",

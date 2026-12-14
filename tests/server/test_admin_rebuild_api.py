@@ -264,7 +264,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "description", [None, "legacy skill description", '{"file_info":{"file_size":9}}']
+    "description", [None, "legacy skill description", '{"file_info":{"size":9}}']
 )
 async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypatch, description):
     from unittest.mock import AsyncMock
@@ -323,7 +323,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    if description == '{"file_info":{"file_size":9}}':
+    if description == '{"file_info":{"size":9}}':
         executor._enqueue_reindex_embedding.assert_not_awaited()
         assert counters.rebuilt_records == 0
     else:

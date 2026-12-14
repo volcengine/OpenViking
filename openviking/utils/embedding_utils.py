@@ -155,8 +155,8 @@ async def _stat_source(uri: str, viking_fs: Any, ctx: RequestContext | None) -> 
 def _apply_file_info(embedding_msg, size: Any) -> None:
     if not embedding_msg:
         return
-    file_info = FileInfo(file_size=size)
-    if file_info.file_size is None:
+    file_info = FileInfo(size=size)
+    if file_info.size is None:
         embedding_msg.context_data["_preserve_file_size"] = True
         return
     description = IndexMetadata(file_info=file_info).model_dump_json()

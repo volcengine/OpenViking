@@ -148,7 +148,7 @@ class MatchedContext:
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
 
-List-mode `find`/`search` return `size` from indexed `description` metadata (`{"file_info":{"file_size":123}}`), without reading files during retrieval. L0/L1 sizes refer to the corresponding `.abstract.md`/`.overview.md`; Item roots return `null`. Legacy or invalid metadata returns `null`; zero is a valid size. Reindex backfills missing sizes for unchanged records using the bytes already read. Normal indexing uses storage stat sizes, while this backfill uses decoded file bytes (which can differ with encryption). Retrieval tags remain independent.
+List-mode `find`/`search` return `size` from indexed `description` metadata (`{"file_info":{"size":123}}`), without reading files during retrieval. L0/L1 sizes refer to the corresponding `.abstract.md`/`.overview.md`; Item roots return `null`. Legacy or invalid metadata returns `null`; zero is a valid size. Reindex backfills missing sizes for unchanged records using the bytes already read. Normal indexing uses storage stat sizes, while this backfill uses decoded file bytes (which can differ with encryption). Retrieval tags remain independent.
 
 #### 3. Usage Examples
 

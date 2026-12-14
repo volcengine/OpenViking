@@ -9,9 +9,9 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 
 
 class FileInfo(BaseModel):
-    file_size: int | None = None
+    size: int | None = None
 
-    @field_validator("file_size", mode="before")
+    @field_validator("size", mode="before")
     @classmethod
     def normalize_size(cls, value: Any) -> int | None:
         return value if type(value) is int and value >= 0 else None
@@ -52,8 +52,6 @@ def merge_index_metadata(existing: str | None, incoming: str | None) -> str:
 
 def file_size_from_metadata(description: str | None) -> int | None:
     try:
-        return IndexMetadata.model_validate(
-            deserialize_index_metadata(description)
-        ).file_info.file_size
+        return IndexMetadata.model_validate(deserialize_index_metadata(description)).file_info.size
     except ValidationError:
         return None

@@ -1334,7 +1334,7 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, 
     values, modes = {"search_tags": ["scope=new"]}, {"search_tags": "append"}
     if stat_available:
         values["description"] = IndexMetadata(
-            file_info=FileInfo(file_size=len(fs.content))
+            file_info=FileInfo(size=len(fs.content))
         ).model_dump_json()
         assert fs.stat_calls == 1
         assert file_size_from_metadata(values["description"]) == len(fs.content)
