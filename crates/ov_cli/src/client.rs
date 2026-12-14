@@ -2115,9 +2115,6 @@ impl HttpClient {
     ) -> Result<Value> {
         validate_pack_type(Some(backup_type))?;
         let mut body = serde_json::json!({});
-        if backup_type != "data" {
-            body["type"] = json!(backup_type);
-        }
         if let Some(include_vectors) = include_vectors {
             body["include_vectors"] = json!(include_vectors);
         }

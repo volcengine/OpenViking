@@ -909,7 +909,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack, inferring its type unless --type is supplied.",
+        purpose: "Restore a backup .ovpack using the default data type.",
         examples: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
             description: "Restore only if there are no conflicts.",
