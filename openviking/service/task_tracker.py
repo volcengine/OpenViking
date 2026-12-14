@@ -46,6 +46,7 @@ from openviking.service.task_domain import (
     WorkState,
     WorkSummary,
     project_work_error,
+    resolve_task_error_code,
     sanitize_error,
     sanitize_task_result,
     task_failure_to_error,
@@ -710,7 +711,7 @@ class TaskTracker:
         account_id: Optional[str],
         user_id: Optional[str],
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.record_outcome(
                 task_id,
                 result=result,
@@ -721,9 +722,25 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        self._emit_terminal(mutation)
 
-    async def _emit_terminal(self, task_id, account_id, user_id):
+    def _emit_terminal(self, mutation: StoreOperationResult) -> None:
+        # Store metadata carries the committed terminal snapshot, avoiding an
+        # extra store read on every work update.
+        task = mutation.terminal_task
+        if task is None or task.status not in TERMINAL_TASK_STATUSES:
+            return
+        from openviking.observability.events import try_publish_event
+
+        payload: Dict[str, Any] = {
+            "task_type": task.task_type,
+            "status": task.status.value,
+            "end_to_end_duration_seconds": max(0.0, task.updated_at - task.created_at),
+        }
+        if task.status == TaskStatus.FAILED:
+            payload["error_code"] = resolve_task_error_code(task, default="UNKNOWN")
+        try_publish_event("task.terminal", payload)
+
         from openviking.observability.reporting.runtime import is_reporting_enabled
 
         if not is_reporting_enabled():
@@ -731,16 +748,7 @@ class TaskTracker:
         try:
             from openviking.observability.reporting.facts import emit_terminal
 
-            if account_id and user_id:
-                # Work completion is a hot path. MySQL get_task also reads all
-                # started Work intervals to compute processing_seconds, which
-                # telemetry does not need while the Task is still running.
-                status = await self._store.get_task_status(
-                    task_id, account_id=account_id, user_id=user_id
-                )
-                if status not in TERMINAL_TASK_STATUSES:
-                    return
-            emit_terminal(await self.get(task_id, account_id=account_id, user_id=user_id))
+            emit_terminal(task)
         except Exception:
             logger.warning("Task terminal telemetry could not be projected")
 
@@ -802,7 +810,7 @@ class TaskTracker:
             )
         )
         if result.is_applied:
-            await self._emit_terminal(task_id, account_id, user_id)
+            self._emit_terminal(result)
         return result
 
     async def register_running_task(
@@ -1119,12 +1127,12 @@ class TaskTracker:
     async def discard_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.discard_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        self._emit_terminal(mutation)
 
     async def reconcile_delivery(
         self,
@@ -1214,14 +1222,14 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await self._store.requeue_work(
+        mutation = await self._store.requeue_work(
             task_id,
             work_id,
             delta=delta,
             account_id=account_id,
             user_id=user_id,
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        self._emit_terminal(mutation)
 
     async def _finish_work(
         self,
@@ -1235,7 +1243,7 @@ class TaskTracker:
         account_id: str,
         user_id: str,
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.finish_work(
                 task_id,
                 work_id,
@@ -1247,7 +1255,7 @@ class TaskTracker:
                 user_id=user_id,
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        self._emit_terminal(mutation)
 
     async def record_work_error(
         self,
@@ -1269,12 +1277,12 @@ class TaskTracker:
     async def settle_work(
         self, task_id: str, work_id: str, *, account_id: str, user_id: str
     ) -> None:
-        await run_to_completion(
+        mutation = await run_to_completion(
             lambda: self._store.settle_work(
                 task_id, work_id, account_id=account_id, user_id=user_id
             )
         )
-        await self._emit_terminal(task_id, account_id, user_id)
+        self._emit_terminal(mutation)
 
     async def is_cancelling(
         self,
