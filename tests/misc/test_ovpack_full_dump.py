@@ -13,6 +13,8 @@ import pytest
 from openviking.config.binding import manager_over_source
 from openviking.config.scope import ConfigScope, ScopeKind
 from openviking.config.source.memory_source import MemoryConfigSource
+from openviking.config.validate import ConfigPatchError
+from openviking.config.vector import AccountVectorConfigResolver
 from openviking.server.account_stores.models import FrozenFileChange, _FrozenFilePolicy
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
@@ -25,7 +27,13 @@ from openviking.storage.live_context_mount_store import (
 )
 from openviking.storage.ovpack.format import sha256_file
 from openviking.storage.ovpack.full_dump import FullDump
-from openviking.storage.viking_vector_index_backend import VikingVectorIndexBackend
+from openviking.storage.vectordb.collection.collection import Collection
+from openviking.storage.vectordb.collection.http_collection import HttpCollection
+from openviking.storage.vectordb.collection.local_collection import LocalCollection
+from openviking.storage.viking_vector_index_backend import (
+    VikingVectorIndexBackend,
+    _SingleAccountBackend,
+)
 from openviking_cli.exceptions import (
     FailedPreconditionError,
     InvalidArgumentError,
@@ -34,6 +42,7 @@ from openviking_cli.exceptions import (
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config import get_openviking_config, set_openviking_config
 from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
+from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig
 from tests.misc.test_ovpack_import_policy import (
     FakeBackupVikingFS,
     FakeVectorStore,
@@ -79,10 +88,10 @@ class Config:
         if not isinstance(settings, dict):
             raise InvalidArgumentError("settings")
 
-    async def prepare_account_restore(self, account, settings):
+    async def prepare_account_restore(self, account, settings, *, creating=False):
         self.validate_restore_settings(settings)
 
-    async def restore_account_settings(self, account, patch):
+    async def restore_account_settings(self, account, patch, *, creating=False):
         self.writes.append(account)
         self.settings[account] = {key: value for key, value in patch.items() if value is not None}
 
@@ -193,9 +202,9 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, phase):
             "obsolete": {"x": 1},
         }
         replay_order = []
-        original = target.pack.restore_ovpack_bundle
+        original = target.pack.restore_full_dump_bundle
 
-        async def restore_data(source_path, ctx, **kwargs):
+        async def restore_data(bundle, prepared, ctx, **kwargs):
             state = await target_manager.export_account_state(ctx.account_id)
             if ctx.account_id != "default":
                 assert "reader" in state["users"] and state["groups"]["team"] == ["reader"]
@@ -203,9 +212,9 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, phase):
                     target.config.settings[ctx.account_id]["memory"]["extraction_enabled"] is False
                 )
             replay_order.append(ctx.account_id)
-            return await original(source_path, ctx, **kwargs)
+            return await original(bundle, prepared, ctx, **kwargs)
 
-        monkeypatch.setattr(target.pack, "restore_ovpack_bundle", restore_data)
+        monkeypatch.setattr(target.pack, "restore_full_dump_bundle", restore_data)
         original_frozen = target_manager.set_frozen_files
 
         async def restore_frozen(account, changes, **kwargs):
@@ -231,7 +240,17 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, phase):
             assert "second" not in target.config.writes
             replay_order.clear()
         previous_writes = fs.written_files.count("viking://resources/README.md")
+        from openviking.storage.ovpack import operations
+
+        hashes = Mock(wraps=sha256_file)
+        parsed = Mock(wraps=operations.read_manifest)
+        monkeypatch.setattr("openviking.storage.ovpack.full_dump.sha256_file", hashes)
+        monkeypatch.setattr(operations, "sha256_file", hashes)
+        monkeypatch.setattr(operations, "read_manifest", parsed)
         assert await target.restore(path, context(), maintenance=True) == path
+        inventory = json.loads((tmp_path / "dump/full-dump.json").read_text())["files"]
+        assert hashes.call_count == len(inventory)
+        assert parsed.call_count == sum(name.endswith(".ovpack") for name in inventory)
         assert replay_order == ["acct", "default", "second"]
         for account in ("acct", "second"):
             state = await target_manager.export_account_state(account)
@@ -263,7 +282,7 @@ async def test_full_dump_roundtrip(tmp_path, monkeypatch, phase):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["checksum", "vector"])
+@pytest.mark.parametrize("failure", ["checksum", "bundle checksum", "vector"])
 async def test_later_account_preflight_never_mutates_target(tmp_path, failure):
     source, manager = await setup(tmp_path / "source", FakeBackupVikingFS())
     target, target_manager = await setup(tmp_path / "target", target_fs())
@@ -275,6 +294,20 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, failure):
         if failure == "checksum":
             part = tmp_path / "dump/accounts/second/data/part-0001.ovpack"
             part.write_bytes(part.read_bytes()[:-1])
+            error = InvalidArgumentError
+        elif failure == "bundle checksum":
+            bundle_path = tmp_path / "dump/accounts/second/data/manifest.json"
+            bundle = json.loads(bundle_path.read_text())
+            bundle["parts"][0]["sha256"] = "0" * 64
+            bundle_path.write_text(json.dumps(bundle))
+            inventory_path = tmp_path / "dump/full-dump.json"
+            inventory = json.loads(inventory_path.read_text())
+            size, digest = sha256_file(str(bundle_path))
+            inventory["files"]["accounts/second/data/manifest.json"] = {
+                "size": size,
+                "sha256": digest,
+            }
+            inventory_path.write_text(json.dumps(inventory))
             error = InvalidArgumentError
         else:
             runtime = SimpleNamespace(vectordb="fake", dedicated_vectordb=False)
@@ -289,7 +322,7 @@ async def test_later_account_preflight_never_mutates_target(tmp_path, failure):
 
             target.pack._vector_store = SimpleNamespace(validate_restore_contract=validate)
             error = FailedPreconditionError
-        with pytest.raises(error, match=failure):
+        with pytest.raises(error, match="sha256" if failure == "bundle checksum" else failure):
             await target.restore(path, context(), maintenance=True)
         assert await target_manager.list_accounts() == before
         assert target.config.writes == []
@@ -321,6 +354,69 @@ async def test_full_dump_root_only_and_failed_dump_cleanup(tmp_path, monkeypatch
         assert list(tmp_path.glob(".dump-*")) == []
     finally:
         await manager.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("state", ["existing", "new", "retry", "config_retry"])
+async def test_full_dump_empty_config_embedding_contract(tmp_path, monkeypatch, state):
+    source, source_manager = await setup(tmp_path / "source", FakeBackupVikingFS())
+    target, target_manager = await setup(tmp_path / "target", target_fs())
+    monkeypatch.setattr(
+        "openviking.storage.ovpack.operations._enqueue_direct_vectorization", AsyncMock()
+    )
+    try:
+        for dump in (source, target):
+            dump.config = manager_over_source(MemoryConfigSource())
+            await dump.config.initialize()
+        await source_manager.create_account("acct", "admin")
+        settings = {
+            "embedding": {
+                "dense": {
+                    "model": "saved-model",
+                    "dimension": 4,
+                    "credentials": [{"provider": "openai", "api_key": "unused"}],
+                }
+            }
+        }
+        await source.config.patch_account("acct", settings, creating=True)
+        path = await source.backup(str(tmp_path / "dump"), context(), include_vectors=False)
+        if state == "existing":
+            await target_manager.create_account("acct", "admin")
+        elif state == "retry":
+            monkeypatch.setattr(
+                target_manager,
+                "create_restore_account",
+                fail_after_write(target_manager.create_restore_account),
+            )
+            with pytest.raises(OSError, match="after write"):
+                await target.restore(path, context(), maintenance=True)
+        elif state == "config_retry":
+            target.config.add_update_consumer(
+                scope=ScopeKind.ACCOUNT,
+                sections={"embedding"},
+                consumer=fail_after_write(AsyncMock()),
+            )
+            with pytest.raises(OSError, match="after write"):
+                await target.restore(path, context(), maintenance=True)
+        if state in {"new", "config_retry"}:
+            await target.restore(path, context(), maintenance=True)
+            assert (await target.config.get_settings(ConfigScope.account("acct")))[
+                "embedding"
+            ] == settings["embedding"]
+        else:
+            assert await target.config.get_settings(ConfigScope.account("acct")) == {}
+            with pytest.raises(ConfigPatchError, match="migrate"):
+                await target.restore(path, context(), maintenance=True)
+            # Both direct publication and vector resolution use the same gate.
+            with pytest.raises(ConfigPatchError, match="migrate"):
+                await target.config.restore_account_settings("acct", settings)
+            with pytest.raises(ConfigPatchError, match="migrate"):
+                await AccountVectorConfigResolver(target.config).resolve_restore("acct", settings)
+            assert target.pack._viking_fs.written_files == []
+            assert await target.config.get_settings(ConfigScope.account("acct")) == {}
+    finally:
+        await source_manager.close()
+        await target_manager.close()
 
 
 class AclStore(FakeVectorStore):
@@ -475,6 +571,7 @@ async def test_full_dump_rejects_missing_live_node(tmp_path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["local", "http"])
 @pytest.mark.parametrize(
     "dimension,distance,sparse,enabled,compatible",
     [
@@ -486,19 +583,47 @@ async def test_full_dump_rejects_missing_live_node(tmp_path):
         (4, "cosine", True, True, True),
     ],
 )
-async def test_restore_physical_vector_contract(dimension, distance, sparse, enabled, compatible):
+async def test_restore_physical_vector_contract(
+    monkeypatch, mode, dimension, distance, sparse, enabled, compatible
+):
     metadata = (
         None
         if dimension is None
         else {
             "Fields": [{"FieldType": "vector", "Dim": dimension}],
-            "VectorIndex": {"Distance": distance, "EnableSparse": enabled},
         }
     )
-    backend = SimpleNamespace(get_collection_meta=AsyncMock(return_value=metadata))
+    index = {"VectorIndex": {"Distance": distance, "EnableSparse": enabled}}
+    collection = (LocalCollection if mode == "local" else HttpCollection).__new__(
+        LocalCollection if mode == "local" else HttpCollection
+    )
+    if mode == "local":
+        collection.meta = SimpleNamespace(get_meta_data=lambda: metadata)
+        collection.indexes = SimpleNamespace(
+            get=lambda name: SimpleNamespace(get_meta_data=lambda: index)
+        )
+    else:
+        collection.url_prefix = "http://unused/"
+        collection.collection_name = "context"
+        collection.project_name = "test"
+        monkeypatch.setattr(
+            "openviking.storage.vectordb.collection.http_collection.requests.get",
+            lambda url, **kwargs: SimpleNamespace(
+                status_code=200,
+                text=json.dumps({"data": index if "IndexName" in kwargs["params"] else metadata}),
+            ),
+        )
+    config = VectorDBBackendConfig(dimension=4, distance_metric="cosine")
+    backend = _SingleAccountBackend(
+        config,
+        "acct",
+        shared_adapter=SimpleNamespace(
+            mode=mode, get_collection=lambda: Collection(collection), collection_exists=lambda: True
+        ),
+    )
     manager = SimpleNamespace(get_account_backend=AsyncMock(return_value=backend))
     settings = SimpleNamespace(
-        vectordb=SimpleNamespace(dimension=4, distance_metric="cosine"),
+        vectordb=config,
         embedding=SimpleNamespace(hybrid=None, sparse=object() if sparse else None),
     )
     if compatible:
@@ -506,4 +631,3 @@ async def test_restore_physical_vector_contract(dimension, distance, sparse, ena
     else:
         with pytest.raises(FailedPreconditionError):
             await VikingVectorIndexBackend.validate_restore_contract(manager, "acct", settings)
-    backend.get_collection_meta.assert_awaited_once_with(raise_on_error=True)

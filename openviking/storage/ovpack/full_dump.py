@@ -291,6 +291,7 @@ class FullDump:
                             raise InvalidArgumentError(
                                 "Full dump data bundle must cover all scopes"
                             )
+                        verified_parts = {}
                         for part in bundle["parts"]:
                             part_path = f"accounts/{account_id}/{domain}/{part['filename']}"
                             required_files.add(part_path)
@@ -298,8 +299,11 @@ class FullDump:
                                 raise InvalidArgumentError(
                                     "Full dump part is absent from inventory"
                                 )
+                            verified_parts[part["part_index"]] = manifest["files"][part_path]
                         bundles[domain] = await stack.enter_async_context(
-                            self.pack.prepare_full_dump_bundle((root / relative).parent, bundle)
+                            self.pack.prepare_full_dump_bundle(
+                                (root / relative).parent, bundle, verified_parts
+                            )
                         )
                         if domain == "account":
                             paths, _, archives, _ = bundles[domain]
@@ -362,15 +366,37 @@ class FullDump:
                                 "Full dump ACL principal does not exist in its account"
                             )
                     settings = {**record["settings"], "acl": {"enabled": acl_flags == {True}}}
-                    await self.config.prepare_account_restore(account_id, settings)
-                    await self.pack.prepare_full_dump_settings(account_id, settings)
+                    await self.config.prepare_account_restore(
+                        account_id, settings, creating=state is None
+                    )
+                    await self.pack.prepare_full_dump_settings(
+                        account_id, settings, creating=state is None
+                    )
                     prepared.append(
-                        (record, account_ctx, snapshot, replay, state is None, acl_flags == {True})
+                        (
+                            record,
+                            account_ctx,
+                            snapshot,
+                            replay,
+                            state is None,
+                            acl_flags == {True},
+                            bundle,
+                            bundles["data"],
+                        )
                     )
                 if required_files != set(manifest["files"]):
                     raise InvalidArgumentError("Full dump inventory does not match its bundles")
                 # All archive and configuration validation has completed before the first write.
-                for record, account_ctx, snapshot, replay, create, acl_enabled in prepared:
+                for (
+                    record,
+                    account_ctx,
+                    snapshot,
+                    replay,
+                    create,
+                    acl_enabled,
+                    data_bundle,
+                    data_prepared,
+                ) in prepared:
                     account_id = account_ctx.account_id
                     if create:
                         admin = next(
@@ -388,13 +414,13 @@ class FullDump:
                             # Preserve the saved effective switch even across cluster defaults.
                             "acl": {"enabled": acl_enabled},
                         },
+                        creating=create,
                     )
-                    await self.pack.restore_ovpack_bundle(
-                        str(root / f"accounts/{account_id}/data"),
+                    await self.pack.restore_full_dump_bundle(
+                        data_bundle,
+                        data_prepared,
                         account_ctx,
-                        on_conflict="overwrite",
-                        restore_live_context=True,
-                        acl_mode="restore" if acl_enabled else "preserve",
+                        acl_enabled=acl_enabled,
                     )
                     await self.mcp.restore_registries(
                         account_id, record["mcps"], [user["user_id"] for user in snapshot["users"]]

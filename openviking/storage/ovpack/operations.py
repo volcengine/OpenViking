@@ -1891,6 +1891,8 @@ async def _validate_bundle_parts(
     bundle_manifest: dict[str, Any],
     root_uri: str,
     resolve_part: Callable[[int], AsyncContextManager[str]],
+    *,
+    verified_parts: dict[int, dict] | None = None,
 ) -> tuple[int, list, dict]:
     """Validate every part and retain its parsed manifest and members for application."""
     expected_base = bundle_manifest["root"]["name"]
@@ -1903,9 +1905,14 @@ async def _validate_bundle_parts(
     for part_info in bundle_manifest["parts"]:
         part_index = part_info["part_index"]
         async with resolve_part(part_index) as part_path:
-            actual_size, actual_sha256 = await run_to_completion(
-                lambda: asyncio.to_thread(sha256_file, part_path)
-            )
+            if verified_parts is None:
+                actual_size, actual_sha256 = await run_to_completion(
+                    lambda: asyncio.to_thread(sha256_file, part_path)
+                )
+            else:
+                # Internal full-dump caller already hashed these immutable files.
+                verified = verified_parts[part_index]
+                actual_size, actual_sha256 = verified["size"], verified["sha256"]
             if actual_size != part_info["size"]:
                 raise InvalidArgumentError(
                     "ovpack part file size does not match bundle manifest",
@@ -2003,7 +2010,7 @@ async def _validate_bundle_parts(
 
 
 @asynccontextmanager
-async def _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver):
+async def _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver, *, verified_parts=None):
     # Retain exact validated uploads through application, with one ZIP reader at a time.
     async with AsyncExitStack() as sources:
         paths = {}
@@ -2016,7 +2023,7 @@ async def _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver):
             yield paths[index]
 
         dense_count, archives, incoming = await _validate_bundle_parts(
-            bundle_manifest, root_uri, prepared_part
+            bundle_manifest, root_uri, prepared_part, verified_parts=verified_parts
         )
         yield paths, dense_count, archives, incoming
 
@@ -2178,13 +2185,40 @@ async def restore_ovpack_bundle(
                 "actual": expected_part_count,
             },
         )
+    _validate_restore_bundle(
+        viking_fs, bundle_manifest, backup_type, on_conflict, vector_mode, acl_mode
+    )
+    part_resolver = resolve_part or _local_dir_part_resolver(
+        os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest
+    )
+    async with _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver) as prepared:
+        return await restore_prepared_ovpack_bundle(
+            viking_fs,
+            bundle_manifest,
+            prepared,
+            ctx,
+            on_conflict=on_conflict,
+            vector_mode=vector_mode,
+            vector_store=vector_store,
+            vector_config_resolver=vector_config_resolver,
+            on_write=on_write,
+            acl_mode=acl_mode,
+            account_manager=account_manager,
+            account_ctx=account_ctx,
+            backup_type=backup_type,
+            mount_store=mount_store,
+        )
+
+
+def _validate_restore_bundle(
+    viking_fs, bundle_manifest, backup_type, on_conflict, vector_mode, acl_mode
+):
     base_name = bundle_manifest["root"]["name"]
     if not is_backup_package(bundle_manifest):
         raise InvalidArgumentError(
             "Only backup ovpack packages can be restored with ov restore or the restore API",
             details={"root": base_name},
         )
-    backup_scopes = backup_scopes_from_bundle_manifest(bundle_manifest)
     selected_type = restore_type(
         bundle_manifest,
         backup_type=backup_type,
@@ -2194,120 +2228,136 @@ async def restore_ovpack_bundle(
     )
     if selected_type != "account" and viking_fs is None:
         raise NotInitializedError("VikingFS")
-    part_resolver = resolve_part or _local_dir_part_resolver(
-        os.path.dirname(os.path.abspath(manifest_path)), bundle_manifest
-    )
-    async with _prepared_bundle_parts(bundle_manifest, root_uri, part_resolver) as (
-        paths,
-        total_dense_count,
-        archives,
-        incoming,
-    ):
-        if selected_type == "account":
-            if mount_store is not None:
-                raise InvalidArgumentError("restore_live_context is not valid for type account")
-            snapshot = await run_to_completion(
-                lambda: asyncio.to_thread(
-                    read_archive_account,
-                    [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],
-                    expected=bundle_manifest.get("account"),
-                )
-            )
-            if account_manager is None:
-                raise FailedPreconditionError("Account restore requires a configured account store")
-            account_restore = AccountRestore(
-                account_manager,
-                account_ctx or ctx,
-                snapshot,
-                before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
-            )
-            await account_restore.restore()
-            return root_uri
-        conflict_action = normalize_on_conflict(on_conflict)
-        vector_action_mode = normalize_vector_mode(vector_mode)
-        acl_action = normalize_acl_mode(acl_mode)
-        acl_records = (
-            await prepare_acl_restore(
-                [archive[1] for archive in archives],
-                getattr(viking_fs, "vector_store", None) or vector_store,
-                ctx,
-            )
-            if acl_action == "restore"
-            else None
-        )
-        existing_roots = []
-        for scope in backup_scopes:
-            scope_uri = f"viking://{scope}"
-            if await _root_exists(viking_fs, scope_uri, ctx):
-                existing_roots.append(scope_uri)
-        if existing_roots:
-            if conflict_action == "skip":
-                return root_uri
-            if conflict_action == "fail":
-                resource = existing_roots[0]
-                raise ConflictError(
-                    f"Resource already exists at {resource}. "
-                    "Use on_conflict='overwrite' to replace it.",
-                    resource=resource,
-                )
+    return backup_scopes_from_bundle_manifest(bundle_manifest), selected_type
 
-        vector_action = await choose_vector_restore_action(
-            bundle_manifest,
-            dense_count=total_dense_count,
-            vector_store=vector_store,
-            vector_config_resolver=vector_config_resolver,
-            vector_mode=vector_action_mode,
-            ctx=ctx,
-            package_embedding=bundle_manifest.get("embedding"),
+
+async def restore_prepared_ovpack_bundle(
+    viking_fs,
+    bundle_manifest: dict,
+    prepared: tuple,
+    ctx: RequestContext,
+    *,
+    on_conflict=None,
+    vector_mode=None,
+    vector_store=None,
+    vector_config_resolver=None,
+    on_write=None,
+    acl_mode=None,
+    account_manager=None,
+    account_ctx=None,
+    backup_type=None,
+    mount_store=None,
+) -> str:
+    """Apply an internally prepared bundle while its source context remains open."""
+    root_uri = "viking://"
+    base_name = bundle_manifest["root"]["name"]
+    backup_scopes, selected_type = _validate_restore_bundle(
+        viking_fs, bundle_manifest, backup_type, on_conflict, vector_mode, acl_mode
+    )
+    paths, total_dense_count, archives, incoming = prepared
+    if selected_type == "account":
+        if mount_store is not None:
+            raise InvalidArgumentError("restore_live_context is not valid for type account")
+        snapshot = await run_to_completion(
+            lambda: asyncio.to_thread(
+                read_archive_account,
+                [(paths[index], base_name, manifest) for index, manifest, _, _ in archives],
+                expected=bundle_manifest.get("account"),
+            )
         )
-        pending_vectorization = []
-        async with overwrite_changes(
-            viking_fs,
-            root_uri,
+        if account_manager is None:
+            raise FailedPreconditionError("Account restore requires a configured account store")
+        account_restore = AccountRestore(
+            account_manager,
+            account_ctx or ctx,
+            snapshot,
+            before_write=(lambda: on_write(root_uri, False)) if on_write is not None else None,
+        )
+        await account_restore.restore()
+        return root_uri
+    conflict_action = normalize_on_conflict(on_conflict)
+    vector_action_mode = normalize_vector_mode(vector_mode)
+    acl_action = normalize_acl_mode(acl_mode)
+    acl_records = (
+        await prepare_acl_restore(
+            [archive[1] for archive in archives],
+            getattr(viking_fs, "vector_store", None) or vector_store,
             ctx,
-            overwrite=bool(existing_roots)
-            or acl_records is not None
-            or (mount_store is not None and bool(backup_scopes)),
-            incoming=incoming,
-            vector_store=vector_store,
-            on_write=on_write,
-            scopes=backup_scopes,
-            acl_records=acl_records,
-        ) as changes:
-            for part_index, part_manifest, manifest_entries, members in archives:
-                with zipfile.ZipFile(paths[part_index], "r") as zf:
-                    restored_entries = await _write_restore_members(
-                        zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
-                    )
-                    if vector_action == "restore":
-                        await restore_vector_snapshot_from_zip(
-                            zf,
-                            base_name,
-                            vector_store,
-                            root_uri,
-                            part_manifest,
-                            manifest_entries,
-                            ctx,
-                        )
-                    else:
-                        index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
-                        pending_vectorization.append((restored_entries, index_map))
-            if mount_store is not None and backup_scopes:
-                if changes is not None:
-                    await changes.finish()
-                records = [
-                    LiveContextMountRecord(**entry["live_context_mount"])
-                    for _, _, entries, _ in archives
-                    for entry in entries.values()
-                    if "live_context_mount" in entry
-                ]
-                async with mount_store.lock(ctx):
-                    await mount_store.restore_snapshot(records, backup_scopes, ctx)
-            if pending_vectorization and changes is not None:
-                await changes.finish()
-            for restored_entries, index_map in pending_vectorization:
-                await _apply_restore_recompute(
-                    viking_fs, root_uri, restored_entries, index_map, ctx
+        )
+        if acl_action == "restore"
+        else None
+    )
+    existing_roots = []
+    for scope in backup_scopes:
+        scope_uri = f"viking://{scope}"
+        if await _root_exists(viking_fs, scope_uri, ctx):
+            existing_roots.append(scope_uri)
+    if existing_roots:
+        if conflict_action == "skip":
+            return root_uri
+        if conflict_action == "fail":
+            resource = existing_roots[0]
+            raise ConflictError(
+                f"Resource already exists at {resource}. "
+                "Use on_conflict='overwrite' to replace it.",
+                resource=resource,
+            )
+
+    vector_action = await choose_vector_restore_action(
+        bundle_manifest,
+        dense_count=total_dense_count,
+        vector_store=vector_store,
+        vector_config_resolver=vector_config_resolver,
+        vector_mode=vector_action_mode,
+        ctx=ctx,
+        package_embedding=bundle_manifest.get("embedding"),
+    )
+    pending_vectorization = []
+    async with overwrite_changes(
+        viking_fs,
+        root_uri,
+        ctx,
+        overwrite=bool(existing_roots)
+        or acl_records is not None
+        or (mount_store is not None and bool(backup_scopes)),
+        incoming=incoming,
+        vector_store=vector_store,
+        on_write=on_write,
+        scopes=backup_scopes,
+        acl_records=acl_records,
+    ) as changes:
+        for part_index, part_manifest, manifest_entries, members in archives:
+            with zipfile.ZipFile(paths[part_index], "r") as zf:
+                restored_entries = await _write_restore_members(
+                    zf, viking_fs, root_uri, members, manifest_entries, ctx, changes=changes
                 )
+                if vector_action == "restore":
+                    await restore_vector_snapshot_from_zip(
+                        zf,
+                        base_name,
+                        vector_store,
+                        root_uri,
+                        part_manifest,
+                        manifest_entries,
+                        ctx,
+                    )
+                else:
+                    index_map = _index_records_map_from_zip(zf, base_name, manifest_entries)
+                    pending_vectorization.append((restored_entries, index_map))
+        if mount_store is not None and backup_scopes:
+            if changes is not None:
+                await changes.finish()
+            records = [
+                LiveContextMountRecord(**entry["live_context_mount"])
+                for _, _, entries, _ in archives
+                for entry in entries.values()
+                if "live_context_mount" in entry
+            ]
+            async with mount_store.lock(ctx):
+                await mount_store.restore_snapshot(records, backup_scopes, ctx)
+        if pending_vectorization and changes is not None:
+            await changes.finish()
+        for restored_entries, index_map in pending_vectorization:
+            await _apply_restore_recompute(viking_fs, root_uri, restored_entries, index_map, ctx)
     logger.debug("Successfully restored OVPack backup bundle")
     return root_uri

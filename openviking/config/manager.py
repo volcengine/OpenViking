@@ -102,6 +102,7 @@ class AccountCandidateContext(Generic[C, A]):
     old_view: Optional[AccountConfigView[C, A]]
     changed_sections: Optional[frozenset[str]]
     creating: bool
+    restoring: bool = False
 
 
 @dataclass(frozen=True)
@@ -396,23 +397,30 @@ class RuntimeConfigManager(Generic[C, A]):
         # an existing embedding contract. Validate the saved model as a whole.
         return self._build_account_candidate(settings)
 
-    async def prepare_account_restore(self, account_id: str, settings: dict) -> A:
+    async def prepare_account_restore(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> A:
         """Validate a snapshot against authoritative target settings before writes."""
         self.validate_restore_settings(settings)
         current = await self.get_settings(ConfigScope.account(account_id))
         return self._build_account_candidate(
             settings,
             old_settings=current,
-            creating=not current,
+            creating=creating,
             changed_sections=frozenset(settings) | frozenset(current),
+            restoring=True,
         )
 
-    async def resolve_account_restore(self, account_id: str, settings: dict, selector):
-        candidate = await self.prepare_account_restore(account_id, settings)
+    async def resolve_account_restore(
+        self, account_id: str, settings: dict, selector, *, creating: bool = False
+    ):
+        candidate = await self.prepare_account_restore(account_id, settings, creating=creating)
         with self._publication_lock:
             return selector(AccountConfigView(candidate, self._get_config()))
 
-    async def restore_account_settings(self, account_id: str, settings: dict) -> ConfigChangeEvent:
+    async def restore_account_settings(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> ConfigChangeEvent:
         """Replace a maintenance snapshot and require every account consumer to refresh.
 
         A failed consumer leaves persisted settings in place. Replaying an identical
@@ -422,7 +430,7 @@ class RuntimeConfigManager(Generic[C, A]):
 
         scope = ConfigScope.account(account_id)
         snapshot = copy.deepcopy(settings)
-        await self.prepare_account_restore(account_id, snapshot)
+        await self.prepare_account_restore(account_id, snapshot, creating=creating)
 
         async def restore():
             candidate = None
@@ -433,8 +441,9 @@ class RuntimeConfigManager(Generic[C, A]):
                 candidate = self._build_account_candidate(
                     snapshot,
                     old_settings=current,
-                    creating=not current,
+                    creating=creating,
                     changed_sections=frozenset(snapshot) | frozenset(current or {}),
+                    restoring=True,
                 )
                 return copy.deepcopy(snapshot)
 
@@ -628,6 +637,7 @@ class RuntimeConfigManager(Generic[C, A]):
         changed_sections: Optional[frozenset[str]] = None,
         old_settings: Any = _NO_OLD_SETTINGS,
         creating: bool = False,
+        restoring: bool = False,
     ) -> A:
         """Build an Account model and run injected cross-publication checks."""
         account = self._build_account(settings)
@@ -647,6 +657,7 @@ class RuntimeConfigManager(Generic[C, A]):
             ),
             changed_sections=changed_sections,
             creating=creating,
+            restoring=restoring,
         )
         for validator in validators:
             validator.validate(context)

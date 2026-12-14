@@ -98,7 +98,7 @@ class PackService:
         async with self._mount_store.lock(ctx):
             return await self._mount_store.snapshot(ctx)
 
-    def prepare_full_dump_bundle(self, directory, bundle):
+    def prepare_full_dump_bundle(self, directory, bundle, verified_parts):
         """Keep OVPack preparation and provider details inside the pack service."""
         from openviking.storage.ovpack.operations import (
             _local_dir_part_resolver,
@@ -106,14 +106,34 @@ class PackService:
         )
 
         return _prepared_bundle_parts(
-            bundle, "viking://", _local_dir_part_resolver(str(directory), bundle)
+            bundle,
+            "viking://",
+            _local_dir_part_resolver(str(directory), bundle),
+            verified_parts=verified_parts,
+        )
+
+    async def restore_full_dump_bundle(self, bundle, prepared, ctx, *, acl_enabled):
+        """Reuse validation held by the full dump's preparation context."""
+        from openviking.storage.ovpack.operations import restore_prepared_ovpack_bundle
+
+        return await self._restore_archive(
+            restore_prepared_ovpack_bundle,
+            self._viking_fs,
+            bundle,
+            prepared,
+            self._account_maintenance_ctx(ctx),
+            use_mounts=True,
+            on_conflict="overwrite",
+            acl_mode="restore" if acl_enabled else "preserve",
+            vector_store=self._vector_store,
+            vector_config_resolver=self._vector_config_resolver,
         )
 
     def require_full_dump_acl(self):
         if getattr(self._vector_store, "acl_manager", None) is None:
             raise FailedPreconditionError("Full dump ACL restore requires an ACL provider")
 
-    async def prepare_full_dump_settings(self, account_id, settings):
+    async def prepare_full_dump_settings(self, account_id, settings, *, creating=False):
         """Reject routing changes and inspect the actual provisioned collection."""
         if self._vector_config_resolver is None:
             if self._vector_store is not None and hasattr(
@@ -121,7 +141,9 @@ class PackService:
             ):
                 raise FailedPreconditionError("Full dump requires a vector config resolver")
             return
-        candidate = await self._vector_config_resolver.resolve_restore(account_id, settings)
+        candidate = await self._vector_config_resolver.resolve_restore(
+            account_id, settings, creating=creating
+        )
         current = await self._vector_config_resolver.resolve(account_id)
         if (
             candidate.vectordb != current.vectordb
