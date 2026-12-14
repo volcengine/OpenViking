@@ -170,7 +170,11 @@ func (c *Client) addLocalUpload(ctx context.Context, payload map[string]any, pat
 	}
 	if info.IsDir() {
 		if includeSourceName {
-			payload["source_name"] = filepath.Base(path)
+			absolutePath, err := filepath.Abs(path)
+			if err != nil {
+				return err
+			}
+			payload["source_name"] = filepath.Base(absolutePath)
 		}
 		zipPath, err := zipDirectory(path)
 		if err != nil {

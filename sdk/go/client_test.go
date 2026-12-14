@@ -5,6 +5,7 @@ package openviking
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -970,6 +971,61 @@ func TestAddResourceUploadsLocalFile(t *testing.T) {
 			}
 			if result["uri"] != "viking://resources/note.md" {
 				t.Fatalf("result = %#v", result)
+			}
+		})
+	}
+}
+
+func TestAddResourceDirectorySourceName(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "child"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{dir, dir + string(filepath.Separator) + ".", filepath.Join(dir, "child") + string(filepath.Separator) + ".."} {
+		t.Run(path, func(t *testing.T) {
+			client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v1/resources/temp_upload":
+					if err := r.ParseMultipartForm(1 << 20); err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					defer r.MultipartForm.RemoveAll()
+					file, _, err := r.FormFile("file")
+					if err != nil {
+						t.Error(err)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					defer file.Close()
+					data, err := io.ReadAll(file)
+					if err != nil {
+						t.Error(err)
+					}
+					archive, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+					if err != nil {
+						t.Error(err)
+					} else if len(archive.File) != 1 || archive.File[0].Name != "note.md" {
+						t.Errorf("unexpected directory contents: %#v", archive.File)
+					}
+					writeOK(t, w, map[string]any{"temp_file_id": "tmp-directory"})
+				case "/api/v1/resources":
+					body := readJSONBody(t, r)
+					if body["source_name"] != filepath.Base(dir) {
+						t.Errorf("source_name = %#v, want %q", body["source_name"], filepath.Base(dir))
+					}
+					writeOK(t, w, map[string]any{"uri": "viking://resources/" + filepath.Base(dir)})
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			}))
+			defer closeServer()
+			if _, err := client.AddResource(context.Background(), path, nil); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}
