@@ -51,7 +51,7 @@ ov skills update code-review --parent-auto-create viking://user/alice/skills/tea
 
 get/update/delete/audit 显式传入 `target_uri` 时，只在该父目录寻址；不存在则返回 `NOT_FOUND`，不会回退到其他目录。不传时保留原有的 user 私有根、agent 共享根平铺查找顺序。search 可检索指定目录的完整子树，`root_uri` 区分同名包。
 
-直属存在 `SKILL.md` 的目录是 Skill 包。禁止在包内再安装 Skill，也禁止把已有分组目录覆盖成 Skill 包。包内辅助 `SKILL.md` 仍为普通附件。
+分组目录的名称不能以 `.` 开头。直属存在 `SKILL.md` 的目录是 Skill 包。禁止在包内再安装 Skill，也禁止把已有分组目录覆盖成 Skill 包。包内辅助 `SKILL.md` 仍为普通附件；raw 读取按所属包的隐私标识恢复引用，不附加未引用的配置提示。
 
 公开请求、响应字段及 SDK 签名均不增加；公开 `description` 仍返回原描述文本。内部每条 Skill 向量记录复用已有 `description` 字符串字段，存储 JSON **字符串**：`{"description":"原描述","skill_root_uri":"规范化的包根 URI"}`。子记录的原 description 为空，在信封内仍为空。debug vector 接口和向量快照会看到该编码字符串。旧纯文本记录继续可读，在 update/reindex 后自然升级，无须迁移 collection。隐私配置继续按原有 Skill name 标识，因此同名 Skill 共用配置。
 

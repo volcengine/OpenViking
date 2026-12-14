@@ -20,7 +20,7 @@ def decode(raw: object) -> tuple[str, str | None]:
     text = raw if isinstance(raw, str) else ""
     try:
         value = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return text, None
     if (
         isinstance(value, dict)

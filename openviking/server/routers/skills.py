@@ -167,8 +167,13 @@ async def _entry_looks_like_skill(service, ctx: RequestContext, entry: Dict[str,
         return False
 
     from openviking.core.skill_vector_metadata import is_skill_package
+    from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
+    from openviking_cli.exceptions import PermissionDeniedError
 
-    return await is_skill_package(service.fs, ctx, entry_uri)
+    try:
+        return await is_skill_package(service.fs, ctx, entry_uri)
+    except (PermissionDeniedError, AGFSPermissionDeniedError):
+        return False
 
 
 def _validate_skill_name(skill_name: str) -> str:

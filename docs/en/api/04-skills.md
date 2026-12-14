@@ -51,7 +51,7 @@ ov skills update code-review --parent-auto-create viking://user/alice/skills/tea
 
 For get/update/delete/audit, an explicit `target_uri` selects that parent exclusively. A missing Skill returns `NOT_FOUND` instead of falling back to another directory. Without a target, the existing private-then-shared flat lookup remains. Search can cover the full selected subtree, and `root_uri` distinguishes same-name packages.
 
-A directory with a direct `SKILL.md` is a package. Installing another package inside it, or replacing an existing grouping directory with a package, is rejected. Auxiliary `SKILL.md` files remain attachments.
+Grouping directory segments cannot start with `.`. A directory with a direct `SKILL.md` is a package. Installing another package inside it, or replacing an existing grouping directory with a package, is rejected. Auxiliary `SKILL.md` files remain attachments. Raw reads restore their references using the owning package's privacy identity, without appending unreferenced configuration notices.
 
 Public request and response fields and SDK signatures remain unchanged. Public `description` is still plain Skill description text. Internally, every Skill vector record stores a JSON **string** in the existing `description` field: `{"description":"original text","skill_root_uri":"canonical package URI"}`. Child records retain their original empty description inside the envelope. Debug vector APIs and vector snapshots expose this encoded string. Legacy plain-text records remain readable and become JSON during update/reindex; no collection migration is required. Privacy configuration still uses the existing Skill-name identity, so same-name Skills share that configuration.
 

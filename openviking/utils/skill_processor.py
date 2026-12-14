@@ -570,6 +570,11 @@ class SkillProcessor:
         )
         for root in (user_root, "viking://agent/skills"):
             if normalized == root or normalized.startswith(root + "/"):
+                if any(part.startswith(".") for part in normalized[len(root) :].split("/") if part):
+                    raise InvalidArgumentError(
+                        "Skill grouping directories cannot be hidden",
+                        details={"field": "target_uri", "reason": "hidden_skill_group"},
+                    )
                 return normalized
         raise InvalidArgumentError(
             f"Unsupported skill root URI: {target_uri}",

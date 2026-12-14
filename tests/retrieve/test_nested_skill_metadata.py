@@ -298,3 +298,214 @@ async def test_directory_marker_rebuild_preserves_package_description(monkeypatc
     data = db.enqueue_embedding_msg.await_args.args[0].context_data
     assert decode(data["description"]) == ("Review code", ROOT)
     assert data["name"] == "review"
+
+
+@pytest.mark.parametrize("legacy", ["[" * 1000, "[" * 1024], ids=["depth-1000", "depth-1024"])
+def test_deep_legacy_description_remains_plain_text(legacy):
+    from openviking.core.skill_vector_metadata import decode, root_from_record
+
+    assert decode(legacy) == (legacy, None)
+    assert (
+        root_from_record({"uri": ROOT + "/a.md", "context_type": "skill", "description": legacy})
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    "parent", ["viking://agent/skills/.team/backend", "viking://~/skills/team/.backend"]
+)
+def test_hidden_group_is_rejected_before_install(parent):
+    from openviking.utils.skill_processor import SkillProcessor
+    from openviking_cli.exceptions import InvalidArgumentError
+
+    with pytest.raises(InvalidArgumentError, match="hidden"):
+        SkillProcessor._resolve_skill_root_uri(CTX, parent)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("native_error", [False, True], ids=["acl", "filesystem"])
+async def test_skill_list_skips_unreadable_definition_and_keeps_readable_package(native_error):
+    from types import SimpleNamespace
+
+    from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
+    from openviking.server.routers.skills import _list_skills_from_root
+    from openviking_cli.exceptions import NotFoundError, PermissionDeniedError
+
+    permission_error = AGFSPermissionDeniedError if native_error else PermissionDeniedError
+    root = "viking://agent/skills"
+
+    async def stat(uri, **kwargs):
+        if uri == root + "/a/SKILL.md":
+            raise permission_error("definition denied")
+        return {"isDir": False}
+
+    fs = SimpleNamespace(
+        stat=AsyncMock(side_effect=stat),
+        ls=AsyncMock(
+            return_value=SimpleNamespace(
+                entries=[
+                    {"uri": root + "/a", "name": "a", "isDir": True, "abstract": ""},
+                    {
+                        "uri": root + "/b",
+                        "name": "b",
+                        "isDir": True,
+                        "abstract": "name: b\ndescription: B",
+                    },
+                ]
+            )
+        ),
+        read=AsyncMock(side_effect=NotFoundError("history")),
+    )
+    result = await _list_skills_from_root(SimpleNamespace(fs=fs), CTX, root)
+    assert [item["name"] for item in result] == ["b"]
+
+
+@pytest.mark.asyncio
+async def test_skill_list_does_not_hide_storage_failure():
+    from types import SimpleNamespace
+
+    from openviking.server.routers.skills import _entry_looks_like_skill
+
+    fs = SimpleNamespace(stat=AsyncMock(side_effect=RuntimeError("storage unavailable")))
+    with pytest.raises(RuntimeError, match="storage unavailable"):
+        await _entry_looks_like_skill(SimpleNamespace(fs=fs), CTX, {"uri": ROOT})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("definition", [False, True], ids=["attachment", "main-definition"])
+@pytest.mark.parametrize(
+    "indexed", [False, True, "error"], ids=["filesystem-fallback", "vector-root", "index-failure"]
+)
+async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
+    definition, indexed
+):
+    from types import SimpleNamespace
+
+    from openviking.core.skill_vector_metadata import encode
+    from openviking.service.fs_service import FSService
+    from openviking_cli.exceptions import NotFoundError
+
+    uri = ROOT + ("/SKILL.md" if definition else "/references/notes/SKILL.md")
+    content = "# Review\nUse {{ov_privacy:skill:review:token}}."
+
+    async def current(_ctx, category, target):
+        values = (
+            {"token": "REVIEW-SECRET", "unused": "REVIEW-UNUSED"}
+            if target == "review"
+            else {"api_key": "NOTES-SECRET"}
+        )
+        return SimpleNamespace(values=values)
+
+    privacy = SimpleNamespace(
+        get_settings=AsyncMock(return_value=SimpleNamespace(restore=True)),
+        get_current=AsyncMock(side_effect=current),
+    )
+
+    async def stat(path, **kwargs):
+        if indexed is True and not definition:
+            pytest.fail("indexed attachment ownership must not walk filesystem ancestors")
+        if path == ROOT + "/SKILL.md":
+            return {"isDir": False}
+        raise NotFoundError(path)
+
+    vector_store = SimpleNamespace(
+        fetch_by_uri=AsyncMock(
+            return_value={
+                "uri": uri,
+                "context_type": "skill",
+                "description": encode("", ROOT),
+            }
+            if indexed is True
+            else None
+        )
+    )
+    if indexed == "error":
+        vector_store.fetch_by_uri.side_effect = RuntimeError("index unavailable")
+    vfs = SimpleNamespace(
+        authorize_read=lambda ctx, uris: ctx,
+        _get_vector_store=lambda: vector_store,
+        stat=AsyncMock(side_effect=stat),
+    )
+    service = object.__new__(FSService)
+    service._privacy_config_service = privacy
+    service._resolve_uri = AsyncMock(return_value=uri)
+    service._read_content = AsyncMock(return_value=(uri, content, None))
+    service._ensure_initialized = lambda: vfs
+    result = await service.read(uri, CTX)
+    assert "REVIEW-SECRET" in result
+    assert "NOTES-SECRET" not in result
+    assert ("[Privacy Config Notice]" in result) is definition
+    assert ("REVIEW-UNUSED" in result) is definition
+    assert {call.args[2] for call in privacy.get_current.await_args_list} == {"review"}
+    vector_store.fetch_by_uri.assert_awaited_once_with(uri, ctx=CTX)
+
+
+@pytest.mark.asyncio
+async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_definition():
+    from types import SimpleNamespace
+
+    from openviking.core.skill_vector_metadata import encode
+    from openviking.service.fs_service import FSService
+    from openviking_cli.exceptions import NotFoundError
+
+    attachment_root = ROOT + "/references/notes"
+    uri = attachment_root + "/SKILL.md"
+
+    async def stat(path, **kwargs):
+        if path in (ROOT + "/SKILL.md", uri):
+            return {"isDir": False}
+        raise NotFoundError(path)
+
+    store = SimpleNamespace(
+        fetch_by_uri=AsyncMock(
+            return_value={
+                "uri": uri,
+                "context_type": "skill",
+                "description": encode("", attachment_root),
+            }
+        )
+    )
+    vfs = SimpleNamespace(
+        authorize_read=lambda ctx, uris: ctx,
+        _get_vector_store=lambda: store,
+        stat=AsyncMock(side_effect=stat),
+    )
+    privacy = SimpleNamespace(
+        get_settings=AsyncMock(return_value=SimpleNamespace(restore=True)),
+        get_current=AsyncMock(return_value=SimpleNamespace(values={"api_key": "NOTES-SECRET"})),
+    )
+    service = object.__new__(FSService)
+    service._ensure_initialized = lambda: vfs
+    service._privacy_config_service = privacy
+    service._resolve_uri = AsyncMock(return_value=uri)
+    service._read_content = AsyncMock(return_value=(uri, "# Ordinary attachment", None))
+    assert await service.read(uri, CTX) == "# Ordinary attachment"
+    privacy.get_current.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("restore", [False, True], ids=["restoration-disabled", "flat-definition"])
+async def test_disabled_or_flat_privacy_read_does_not_query_ownership(restore):
+    from types import SimpleNamespace
+
+    from openviking.service.fs_service import FSService
+
+    uri = (
+        "viking://user/alice/skills/review/SKILL.md"
+        if restore
+        else ROOT + "/references/notes/SKILL.md"
+    )
+    content = "Use {{ov_privacy:skill:review:token}}."
+    privacy = SimpleNamespace(
+        get_settings=AsyncMock(return_value=SimpleNamespace(restore=restore)),
+        get_current=AsyncMock(return_value=SimpleNamespace(values={"token": "REVIEW-TOKEN"})),
+    )
+    service = object.__new__(FSService)
+    service._ensure_initialized = lambda: SimpleNamespace(authorize_read=lambda ctx, uris: ctx)
+    service._privacy_config_service = privacy
+    service._resolve_uri = AsyncMock(return_value=uri)
+    service._read_content = AsyncMock(return_value=(uri, content, None))
+    result = await service.read(uri, CTX)
+    assert result == ("Use REVIEW-TOKEN." if restore else content)
+    if not restore:
+        privacy.get_current.assert_not_awaited()

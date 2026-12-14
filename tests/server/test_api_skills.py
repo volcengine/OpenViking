@@ -1189,3 +1189,60 @@ async def test_concurrent_package_and_child_install_cannot_nest(client):
             },
         )
         assert retry.status_code == 400, retry.text
+
+
+async def test_raw_attachment_read_never_adds_another_skills_configuration(
+    client, service, tmp_path
+):
+    owner = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    await patch_user_config(
+        service.viking_fs, owner, UserSettingsPatch.model_validate({"privacy": {"mode": "off"}})
+    )
+    archive = tmp_path / "review.zip"
+    with zipfile.ZipFile(archive, "w") as package:
+        package.writestr(
+            "SKILL.md",
+            _skill_md("review", "Review package", "Use {{ov_privacy:skill:review:token}}."),
+        )
+        package.writestr(
+            "references/notes/SKILL.md", "# Attachment\nUse {{ov_privacy:skill:review:token}}."
+        )
+    with archive.open("rb") as handle:
+        uploaded = await client.post(
+            "/api/v1/resources/temp_upload",
+            files={"file": (archive.name, handle, "application/zip")},
+        )
+    assert uploaded.status_code == 200, uploaded.text
+    added = await client.post(
+        "/api/v1/skills",
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "target_uri": "viking://agent/skills/team/backend",
+            "wait": True,
+        },
+    )
+    assert added.status_code == 200, added.text
+    root = added.json()["result"]["root_uri"]
+    await service.privacy_configs.upsert(
+        owner, "skill", "review", {"token": "REVIEW-TOKEN", "unused": "REVIEW-UNUSED"}
+    )
+    await service.privacy_configs.upsert(owner, "skill", "notes", {"api_key": "NOTES-TOKEN"})
+    await patch_user_config(
+        service.viking_fs,
+        owner,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "registered", "restore": True}}),
+    )
+    attachment = await client.get(
+        "/api/v1/content/read", params={"uri": root + "/references/notes/SKILL.md", "raw": True}
+    )
+    assert attachment.status_code == 200, attachment.text
+    content = attachment.json()["result"]
+    assert "REVIEW-TOKEN" in content
+    assert "NOTES-TOKEN" not in content and "REVIEW-UNUSED" not in content
+    assert "[Privacy Config Notice]" not in content
+    definition = await client.get(
+        "/api/v1/content/read", params={"uri": root + "/SKILL.md", "raw": True}
+    )
+    assert definition.status_code == 200, definition.text
+    assert "REVIEW-TOKEN" in definition.json()["result"]
+    assert "REVIEW-UNUSED" in definition.json()["result"]
