@@ -4,7 +4,7 @@
 
 Lookup order (first existing valid file wins):
 1. User-level: ``viking://user/<user_id>/.retrieval_quotas.json``
-2. System-level: ``viking://system/.retrieval_quotas.json``
+2. Shared resources-level: ``viking://resources/.retrieval_quotas.json``
 3. Built-in defaults in code.
 
 File schema (top-level keys are purpose names such as ``default``, ``coding``,
@@ -33,8 +33,8 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from openviking.core.namespace import canonical_user_root, resolve_current_user_uri
 from openviking.core.namespace_constants import (
+    RESOURCES_RETRIEVAL_QUOTAS_URI,
     RETRIEVAL_QUOTAS_FILENAME,
-    SYSTEM_RETRIEVAL_QUOTAS_URI,
 )
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -221,6 +221,6 @@ async def load_retrieval_quota_config(
 
     return await _load_one_file(
         viking_fs=viking_fs,
-        uri=SYSTEM_RETRIEVAL_QUOTAS_URI,
+        uri=RESOURCES_RETRIEVAL_QUOTAS_URI,
         ctx=ctx,
     )
