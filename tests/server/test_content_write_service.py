@@ -946,12 +946,12 @@ async def test_set_tags_updates_vector_record(monkeypatch):
         ctx=ctx,
     )
 
-    assert result["tags"] == ["env=prod"]
+    assert result["tags"] == ["Env=Prod", "env=prod"]
     assert result["tags_updated"] is True
     assert "semantic_status" not in result
     assert "vector_status" not in result
     assert "queue_status" not in result
-    assert fake_store.update_calls == [(file_uri, ["env=prod"], "replace")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod", "env=prod"], "replace")]
 
 
 @pytest.mark.asyncio
@@ -989,7 +989,7 @@ async def test_set_tags_uses_store_update_api_without_fetch(monkeypatch):
     assert result["skipped_count"] == 0
     assert result["failed_count"] == 0
     assert result["root_uri"] == root_uri
-    assert fake_store.update_calls == [(file_uri, ["env=prod"], "replace")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod"], "replace")]
 
 
 @pytest.mark.asyncio
@@ -1096,7 +1096,7 @@ async def test_set_tags_append_merges_existing_tags(monkeypatch):
     assert result["success_count"] == 1
     assert result["skipped_count"] == 0
     assert result["failed_count"] == 0
-    assert fake_store.update_calls == [(file_uri, ["env=prod", "team=search"], "append")]
+    assert fake_store.update_calls == [(file_uri, ["Env=Prod", "team=search"], "append")]
 
 
 @pytest.mark.asyncio

@@ -832,27 +832,18 @@ async def test_backup_restore_contract(
     assert "openviking-backup/files/resources/README.md" in names
     assert "openviking-backup/files/agent/skills/shared/SKILL.md" in names
     assert "openviking-backup/files/user/resources/sessions/sess_1/.meta.json" in names
-    assert "openviking-backup/files/resources/.watch_tasks.json" not in names
-    assert "openviking-backup/files/resources/.watch_tasks.json.bak" not in names
-    assert "openviking-backup/files/resources/.watch_tasks.json.tmp" not in names
-    assert "resources/.watch_tasks.json" not in manifest_paths
-    assert "resources/.watch_tasks.json.bak" not in manifest_paths
-    assert "resources/.watch_tasks.json.tmp" not in manifest_paths
+    watch_files = (".watch_tasks.json", ".watch_tasks.json.bak", ".watch_tasks.json.tmp")
+    assert all(f"openviking-backup/files/resources/{f}" not in names for f in watch_files)
+    assert all(f"resources/{f}" not in manifest_paths for f in watch_files)
     assert all(ctx.role == Role.ROOT for _, ctx in backup_fs.tree_contexts)
     assert manifest["root"] == {
         "name": "openviking-backup",
         "uri": "viking://",
         "scope": "root",
         "package_type": "backup",
-    }
-    assert manifest["scopes"] == ["resources", "user", "agent"]
-    user_entries = {
-        entry["path"]: entry
-        for entry in manifest["entries"]
-        if entry["path"].startswith("user/resources")
-    }
-    assert user_entries
-    assert {entry["user_id"] for entry in user_entries.values()} == {"resources"}
+    } and manifest["scopes"] == ["resources", "user", "agent"]
+    user_entries = [e for e in manifest["entries"] if e["path"].startswith("user/resources")]
+    assert user_entries and {e["user_id"] for e in user_entries} == {"resources"}
 
     with pytest.raises(InvalidArgumentError, match=r"must be restored"):
         await import_ovpack(FakeVikingFS(), str(temp_ovpack_path), "viking://", admin_ctx)
@@ -915,8 +906,7 @@ async def test_backup_restore_contract(
         "viking://user/resources",
     ]
     user_vector_ctx = vectorization_calls[2][1]
-    assert user_vector_ctx.user.user_id == "resources"
-    assert user_vector_ctx.role == Role.ROOT
+    assert user_vector_ctx.user.user_id == "resources" and user_vector_ctx.role == Role.ROOT
     assert "viking://user" not in fake_fs.created_dirs
 
     # Multi-part backup bundle traverses depth > 3 recursively and restores across parts.
@@ -929,16 +919,16 @@ async def test_backup_restore_contract(
         output_dir=str(bundle_dir),
         include_live_context=True,
     )
-    assert bundle_manifest["format_version"] == 3
-    assert bundle_manifest["kind"] == "openviking.ovpack.bundle"
+    assert (bundle_manifest["format_version"], bundle_manifest["kind"]) == (
+        3,
+        "openviking.ovpack.bundle",
+    )
     assert bundle_manifest["total_parts"] >= 2
 
     # Standalone backup part must be rejected by single-file restore.
     with pytest.raises(InvalidArgumentError, match=r"Invalid ovpack manifest kind"):
         await PackService(fake_fs).restore_ovpack(
-            str(bundle_dir / "part-0001.ovpack"),
-            ctx=admin_ctx,
-            on_conflict="overwrite",
+            str(bundle_dir / "part-0001.ovpack"), ctx=admin_ctx, on_conflict="overwrite"
         )
 
     assert (
@@ -1084,10 +1074,8 @@ async def test_backup_restore_contract(
     await mgr.load()
     try:
         await mgr.create_account("acct", "admin")
-        await mgr.register_user("acct", "reader", Role.USER)
         await mgr.create_group("acct", "team")
-        await mgr.add_group_members("acct", "team", ["admin", "reader"])
-        await mgr.set_frozen_file("acct", "reader", "settings/locked.md", True)
+        await mgr.add_group_members("acct", "team", ["admin"])
         acct_pack = PackService(None, mount_store=source_mounts)
         acct_pack.set_account_manager(mgr)
         acct_file, acct_bundle = tmp_path / "acct.ovpack", tmp_path / "acct-bundle"
@@ -1095,17 +1083,18 @@ async def test_backup_restore_contract(
             (acct_pack.backup_ovpack, (str(acct_file),)),
             (acct_pack.backup_ovpack_bundle, ()),
         ):
-            with pytest.raises(InvalidArgumentError, match="include_live_context"):
-                await method(*args, ctx=admin_ctx, backup_type="account", include_live_context=True)
-        with pytest.raises(InvalidArgumentError, match="include_vectors"):
-            await acct_pack.backup_ovpack(str(acct_file), admin_ctx, True, backup_type="account")
+            for opt in ("include_vectors", "include_acl", "include_live_context"):
+                with pytest.raises(InvalidArgumentError, match=opt):
+                    await method(*args, ctx=admin_ctx, backup_type="account", **{opt: True})
         await acct_pack.backup_ovpack(str(acct_file), admin_ctx, backup_type="account")
         with zipfile.ZipFile(acct_file) as zf:
             acct_manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
             single_jsonl = zf.read("openviking-backup/_ovpack/account.jsonl")
         assert acct_manifest["type"] == "account" and len(acct_manifest["entries"]) == 1
         assert all("live_context_mount" not in entry for entry in acct_manifest["entries"])
-        assert acct_manifest["account"]["size"] == len(single_jsonl) > 0
+        assert (
+            "acl" not in acct_manifest and acct_manifest["account"]["size"] == len(single_jsonl) > 0
+        )
         assert b"root-secret" not in single_jsonl and b"key_hash" not in single_jsonl
         max_part = acct_file.stat().st_size - 1
         bman = await acct_pack.backup_ovpack_bundle(
@@ -1124,18 +1113,21 @@ async def test_backup_restore_contract(
                 parts_jsonl += zf.read("openviking-backup/_ovpack/account.jsonl")
             assert (acct_bundle / part["filename"]).stat().st_size <= max_part
         assert parts_jsonl == single_jsonl
-        for bundle, path in ((False, acct_file), (True, acct_bundle)):
-            for api in (acct_pack, operations):
-                method = getattr(api, "restore_ovpack_bundle" if bundle else "restore_ovpack")
-                args = (str(path),) if api is acct_pack else (None, str(path))
-                with pytest.raises(InvalidArgumentError, match="type account: on_conflict$"):
-                    await method(*args, ctx=admin_ctx, on_conflict="fail")
-                with pytest.raises(InvalidArgumentError, match="type account: vector_mode$"):
-                    await method(*args, ctx=admin_ctx, vector_mode="auto")
-                with pytest.raises(
-                    InvalidArgumentError, match="type account: on_conflict, vector_mode$"
-                ):
-                    await method(*args, ctx=admin_ctx, vector_mode="auto", on_conflict="skip")
+        for method, path in (
+            (acct_pack.restore_ovpack, acct_file),
+            (acct_pack.restore_ovpack_bundle, acct_bundle),
+        ):
+            for match, opts in (
+                ("type account: on_conflict$", {"on_conflict": "fail"}),
+                ("type account: vector_mode$", {"vector_mode": "auto"}),
+                ("type account: acl_mode$", {"acl_mode": "preserve"}),
+                (
+                    "type account: on_conflict, vector_mode$",
+                    {"vector_mode": "auto", "on_conflict": "skip"},
+                ),
+            ):
+                with pytest.raises(InvalidArgumentError, match=match):
+                    await method(str(path), ctx=admin_ctx, **opts)
         assert await acct_pack.restore_ovpack(str(acct_file), ctx=admin_ctx) == "viking://"
         assert await acct_pack.restore_ovpack_bundle(str(acct_bundle), ctx=admin_ctx) == "viking://"
         # Keep HTTP/queued contracts alongside the account/data round trips.
@@ -1166,102 +1158,86 @@ async def test_backup_restore_contract(
             transport=httpx.ASGITransport(app), base_url="http://test"
         ) as client:
             for wait in (True, False):
-                for value in ("omitted", False, None, True):
-                    body = {"type": "account", "wait": wait}
-                    if value != "omitted":
-                        body["include_vectors"] = value
-                    response = await client.post("/api/v1/pack/backup", json=body)
-                    assert response.status_code == (400 if value is True else 200), response.text
-                for name in ("on_conflict", "vector_mode"):
-                    body = {"type": "account", "temp_file_id": "upload", "wait": wait}
-                    body[name] = None
-                    assert (await client.post("/api/v1/pack/restore", json=body)).status_code == 400
+                for ep, body in (
+                    ("/api/v1/pack/backup", {"type": "account", "wait": wait}),
+                    (
+                        "/api/v1/pack/restore",
+                        {"type": "account", "temp_file_id": "u", "wait": wait},
+                    ),
+                ):
+                    r = await client.post(ep, json=body)
+                    err = r.json()["error"]
+                    assert r.status_code == 400 and err["code"] == "INVALID_ARGUMENT"
+                    assert any("type" in i["loc"] for i in err["details"]["validation_errors"])
             store.resolve_for_consume.assert_not_awaited()
             owner = {"account_id": "acct", "user_id": "admin"}
+            tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+            monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+            handler = PackTasks(acct_pack)
+            handler.upload_store = store
             for bundle in (False, True):
-                sources = (
-                    ("account", acct_bundle if bundle else acct_file, bman),
-                    ("data", bundle_dir if bundle else temp_ovpack_path, bundle_manifest),
+                path = acct_bundle if bundle else acct_file
+                before = await mgr.export_account_state("acct")
+                store.resolve_for_consume.side_effect = lambda u, c, p=path, b=bundle: (
+                    SimpleNamespace(local_path=str(p / u if b else p), cleanup=cleanup)
                 )
-                for source_type, path, manifest in sources:
-                    before = await mgr.export_account_state("acct")
-                    store.resolve_for_consume.side_effect = (
-                        lambda upload, ctx, path=path, bundle=bundle: SimpleNamespace(
-                            local_path=str(path / upload) if bundle else str(path), cleanup=cleanup
-                        )
-                    )
-                    inputs = {"temp_file_id": "upload"}
-                    if bundle:
-                        inputs = {
-                            "manifest_temp_file_id": "manifest.json",
-                            "part_temp_file_ids": [p["filename"] for p in manifest["parts"]],
-                        }
-                    requested = "data" if source_type == "account" else "account"
-                    for wait in (True, False):
-                        body = dict(type=requested, wait=wait, **inputs)
-                        response = await client.post("/api/v1/pack/restore", json=body)
-                        assert response.status_code == (400 if wait else 200)
-                        if wait:
-                            result = response.json()["error"]
-                        else:
-                            tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-                            await tracker.create("pack_restore", task_id="restore", **owner)
-                            await tracker.start("restore", **owner)
-                            monkeypatch.setattr(
-                                "openviking.service.pack_tasks.get_task_tracker",
-                                lambda tracker=tracker: tracker,
+                inputs = {"temp_file_id": "upload"}
+                if bundle:
+                    parts = [p["filename"] for p in bman["parts"]]
+                    inputs = {"manifest_temp_file_id": "manifest.json", "part_temp_file_ids": parts}
+                for wait in (True, False):
+                    r = await client.post("/api/v1/pack/restore", json=dict(wait=wait, **inputs))
+                    assert r.status_code == (400 if wait else 200)
+                    if wait:
+                        result = r.json()["error"]
+                    else:
+                        tid = f"restore-{int(bundle)}"
+                        await tracker.create("pack_restore", task_id=tid, **owner)
+                        await tracker.start(tid, **owner)
+                        args = submit.await_args.args[1]
+                        assert args["backup_type"] == "data"
+                        with bind_task_context(tid, task_type="pack_restore", **owner):
+                            payload, _ = prepare_task_payload(
+                                {
+                                    "operation": "restore",
+                                    "args": args,
+                                    "role": "admin",
+                                    "group_ids": [],
+                                    "actor_peer_id": None,
+                                    "from_oauth": False,
+                                }
                             )
-                            handler = PackTasks(acct_pack)
-                            handler.upload_store = store
-                            args = submit.await_args.args[1]
-                            assert args["backup_type"] == requested
-                            payload = {
-                                "operation": "restore",
-                                "args": args,
-                                "role": "admin",
-                                "group_ids": [],
-                                "actor_peer_id": None,
-                                "from_oauth": False,
-                            }
-                            with bind_task_context("restore", task_type="pack_restore", **owner):
-                                payload, _ = prepare_task_payload(payload)
-                            await handler.on_dequeue(payload)
-                            task = await tracker.get("restore", **owner)
-                            assert task.status == "failed"
-                            assert task.stage not in {"writing", "files_written"}
-                            result = task.result
-                            assert "target_may_be_partial" not in result
-                        assert result["code"] == "INVALID_ARGUMENT"
-                        assert result["details"] == {
-                            "requested_type": requested,
-                            "manifest_type": source_type,
-                        }
-                        assert await mgr.export_account_state("acct") == before
-            assert cleanup.await_count == store.resolve_for_consume.await_count == 8
-            store.resolve_for_consume.side_effect = None
-            store.resolve_for_consume.return_value = SimpleNamespace(
-                local_path=str(acct_file), cleanup=cleanup
-            )
-            for name in ("type", "on_conflict", "vector_mode", "omitted"):
-                body = {"temp_file_id": "upload"}
-                if name != "omitted":
-                    body[name] = "account" if name == "type" else None
-                response = await client.post("/api/v1/pack/restore", json=body)
-                assert response.status_code == (
-                    400 if name in {"on_conflict", "vector_mode"} else 200
-                )
+                        await handler.on_dequeue(payload)
+                        task = await tracker.get(tid, **owner)
+                        assert task.status == "failed"
+                        assert task.stage not in {"writing", "files_written"}
+                        result = task.result
+                        assert "target_may_be_partial" not in result
+                    assert result["code"] == "INVALID_ARGUMENT" and result["details"] == {
+                        "requested_type": "data",
+                        "manifest_type": "account",
+                    }
+                    assert await mgr.export_account_state("acct") == before
+            assert cleanup.await_count == store.resolve_for_consume.await_count == 4
             app.dependency_overrides.clear()
-            before = await mgr.export_account_state("acct")
-            headers = {
+            hdr = {
                 "X-API-Key": "root-secret",
                 "X-OpenViking-Account": "acct",
-                "X-OpenViking-User": "reader",
+                "X-OpenViking-User": "admin",
                 "X-OpenViking-Role": "admin",
             }
-            body = {"temp_file_id": "upload", "type": "account"}
-            response = await client.post("/api/v1/pack/restore", json=body, headers=headers)
-            assert response.status_code == 200, response.text
-            assert await mgr.export_account_state("acct") == before
+            body = {"temp_file_id": "upload", "wait": False}
+            r = await client.post("/api/v1/pack/restore", json=body, headers=hdr)
+            assert r.status_code == 200
+            for bad in ({"X-OpenViking-User": "other"}, {"X-OpenViking-Account": "missing"}):
+                r = await client.post("/api/v1/pack/restore", json=body, headers={**hdr, **bad})
+                assert r.status_code == 403
+            await mgr.register_user("acct", "reader", Role.USER)
+            for ep, data in (("/api/v1/pack/backup", {}), ("/api/v1/pack/restore", body)):
+                assert (await client.post(ep, json=data, headers=hdr)).status_code == 403
+            await mgr.set_role("acct", "reader", Role.ADMIN)
+            r = await client.post("/api/v1/pack/backup", json={}, headers=hdr)
+            assert r.status_code == 403 and store.resolve_for_consume.await_count == 4
         entered, release = threading.Event(), threading.Event()
 
         def hold(sources, read=operations.read_archive_account, **kwargs):
@@ -1909,8 +1885,9 @@ async def test_account_backup_includes_restricted_originals_without_crossing_acc
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("multipart", [False, True])
 async def test_account_restore_overwrites_original_beneath_existing_restricted_root(
-    indexed_fs, tmp_path, monkeypatch
+    indexed_fs, tmp_path, monkeypatch, multipart
 ):
     fs, admin, reader, outsider, original = await _restricted_pack_source(indexed_fs)
     archive = tmp_path / "account.ovpack"
@@ -1946,6 +1923,68 @@ async def test_account_restore_overwrites_original_beneath_existing_restricted_r
     }
     _, backend = indexed_fs
     root = "viking://resources/repo"
+    acl_archive = tmp_path / ("acl-bundle" if multipart else "acl.ovpack")
+    pack = PackService(fs, vector_store=backend)
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            "openviking.storage.ovpack.operations.BackupAclSnapshot.create",
+            AsyncMock(side_effect=AssertionError("Default backup must not read ACL")),
+        )
+        if multipart:
+            default_archive = tmp_path / "default-bundle"
+            await pack.backup_ovpack_bundle(ctx=admin, output_dir=str(default_archive))
+            default_parts = list(default_archive.glob("*.ovpack"))
+        else:
+            default_archive = tmp_path / "default.ovpack"
+            await pack.backup_ovpack(str(default_archive), ctx=admin)
+            default_parts = [default_archive]
+        for part in default_parts:
+            with zipfile.ZipFile(part) as zf:
+                manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+                assert "acl" not in manifest
+                assert all("acl" not in entry for entry in manifest["entries"])
+    if multipart:
+        await pack.backup_ovpack_bundle(
+            ctx=admin, output_dir=str(acl_archive), max_part_size=1, include_acl=True
+        )
+        parts = list(acl_archive.glob("*.ovpack"))
+    else:
+        await pack.backup_ovpack(str(acl_archive), ctx=admin, include_acl=True)
+        parts = [acl_archive]
+    saved = {}
+    for part in parts:
+        with zipfile.ZipFile(part) as zf:
+            manifest = json.loads(zf.read("openviking-backup/_ovpack/manifest.json"))
+            assert manifest["acl"] == {"version": 1, "enabled": True}
+            saved.update({entry["path"]: entry.get("acl") for entry in manifest["entries"]})
+    assert saved["resources/repo"] == {
+        "mode": "restricted",
+        "entries": [{"principal": "user:reader", "level": "read"}],
+    }
+    assert saved["resources/repo/nested/guide.md"] == {"mode": "inherit", "entries": []}
+    restore = pack.restore_ovpack_bundle if multipart else pack.restore_ovpack
+    subtree = tmp_path / "subtree.ovpack"
+    await pack.export_ovpack(root, str(subtree), ctx=admin)
+    with zipfile.ZipFile(subtree) as zf:
+        exported = json.loads(zf.read("repo/_ovpack/manifest.json"))
+        assert "acl" not in exported
+        assert all("acl" not in entry for entry in exported["entries"])
+    await fs.set_acl(root, entries=[], acl_mode=AclMode.NONE, ctx=admin)
+    before_acl = await backend.acl_manager.resolve(root, admin)
+    backend.acl_manager.set_principal_directory(
+        SimpleNamespace(get_user_membership=AsyncMock(return_value=None))
+    )
+    with pytest.raises(InvalidArgumentError, match="principal must exist"):
+        await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
+    assert await backend.acl_manager.resolve(root, admin) == before_acl
+    backend.acl_manager.set_principal_directory(
+        SimpleNamespace(get_user_membership=AsyncMock(return_value={"user_id": "reader"}))
+    )
+    await restore(str(acl_archive), ctx=admin, on_conflict="overwrite", acl_mode="restore")
+    assert await fs.read_file_bytes(original, ctx=reader) == b"# Current operating guide\n"
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file_bytes(original, ctx=outsider)
+    assert (await backend.acl_manager.resolve(original, admin)).mode == AclMode.INHERIT
     await backend.upsert(
         {"id": original, "uri": original, "account_id": "acct", "level": 2, "vector": [0.1] * 4},
         ctx=admin,

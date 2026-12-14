@@ -373,6 +373,7 @@ class AccountVLMProvider:
                     OfflineModelQueue(
                         resource.config.max_concurrent,
                         resource_id=fingerprint[:12],
+                        model_type="vlm",
                         model_name="|".join(
                             dict.fromkeys(route["model"] for route in routes if route.get("model"))
                         ),

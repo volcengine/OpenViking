@@ -111,6 +111,8 @@ class Prepared:
     reply_lead: str = ""
     # The OpenViking peer this conversation is with; None leaves OpenViking unscoped.
     peer: str | None = None
+    # What a new OpenViking session of this conversation is named with instead of "gateway".
+    session_prefix: str | None = None
     # The current profile seals secrets, and the temporary references in this turn's user
     # text, which the turn's injection notes.
     sealed: bool = False
@@ -256,6 +258,7 @@ class MemoryKernel:
         budget=None,
         sealed=False,
         temporary=(),
+        session_prefix=None,
     ):
         """Build the upstream body; ``summarize(prepared, body)`` sends a summary request.
 
@@ -355,6 +358,7 @@ class MemoryKernel:
             thinking=thinking,
             thinking_as_text=as_text,
             peer=peer,
+            session_prefix=session_prefix,
             sealed=sealed,
             temporary=list(temporary),
             metrics={
