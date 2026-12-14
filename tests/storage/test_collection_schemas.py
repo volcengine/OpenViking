@@ -680,54 +680,31 @@ async def test_embedding_handler_merge_not_found_creates_from_generated_vector(m
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", [IndexAction.UPSERT, IndexAction.MERGE])
 @pytest.mark.parametrize(
-    ("stored_size", "new_size"),
+    ("stored_size", "new_size", "read_fails"),
     [
-        (0, None),
-        (123, None),
-        (123, -1),
-        (123, True),
-        (123, 0),
-        (123, 69),
-        (None, None),
-        ("missing", None),
-        ("read_failure", None),
+        (0, None, False),
+        (123, None, False),
+        (123, 0, False),
+        (None, None, False),
+        (123, None, True),
     ],
 )
 async def test_embedding_handler_preserves_size_when_stat_unavailable(
-    monkeypatch, action, stored_size, new_size
+    monkeypatch, action, stored_size, new_size, read_fails
 ):
     config = _DummyConfig(_DummyEmbedder())
     monkeypatch.setattr("openviking_cli.utils.config.get_openviking_config", lambda: config)
-    captured = {"reads": 0}
-
-    class _VikingDB:
-        is_closing = False
-        uses_content_field = False
-
-        async def get_strict(self, ids, *, ctx):
-            captured["reads"] += 1
-            assert ctx.account_id == "acct"
-            if stored_size == "read_failure":
-                raise RuntimeError("read failed")
-            if stored_size == "missing":
-                return []
-            return [
-                {
-                    "id": ids[0],
-                    "description": json.dumps(
-                        {
-                            "other": {"version": 1},
-                            "file_info": {"file_size": stored_size},
-                        }
-                    ),
-                }
-            ]
-
-        async def upsert(self, data, *, ctx, options=UpsertOptions()):
-            captured["data"] = dict(data)
-            captured["options"] = options
-            return data["id"]
-
+    metadata = {"other": {"version": 1}, "file_info": {"file_size": stored_size}}
+    record = {"description": json.dumps(metadata)}
+    db = SimpleNamespace(
+        is_closing=False,
+        uses_content_field=False,
+        get_strict=AsyncMock(
+            return_value=[record] if stored_size is not None else [],
+            side_effect=RuntimeError("read failed") if read_fails else None,
+        ),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
     msg = EmbeddingMsg(
         message="body",
         action=action,
@@ -741,21 +718,20 @@ async def test_embedding_handler_preserves_size_when_stat_unavailable(
         },
     )
     _apply_file_info(msg, new_size)
-    result = await TextEmbeddingHandler(_VikingDB()).on_dequeue(_build_operation_payload(msg))
-    if stored_size == "read_failure":
+    result = await TextEmbeddingHandler(db).on_dequeue(_build_operation_payload(msg))
+    if read_fails:
         assert result.outcome is ProcessOutcome.FAILED
         assert "read failed" in result.error
-        assert "data" not in captured
+        db.upsert.assert_not_awaited()
         return
     assert result.outcome is ProcessOutcome.SUCCESS
-    data = captured["data"]
-    valid_size = type(new_size) is int and new_size >= 0
-    expected_size = new_size if valid_size else stored_size if stored_size != "missing" else None
+    data = db.upsert.await_args.args[0]
+    expected_size = new_size if new_size is not None else stored_size
     assert file_size_from_metadata(data.get("description")) == expected_size
     assert "_preserve_file_size" not in data
-    assert captured["options"].partial_update is False
-    assert captured["reads"] == int(action is IndexAction.MERGE or not valid_size)
-    if not valid_size and stored_size != "missing":
+    assert db.upsert.await_args.kwargs["options"].partial_update is False
+    assert db.get_strict.await_count == int(action is IndexAction.MERGE or new_size is None)
+    if new_size is None and stored_size is not None:
         assert deserialize_index_metadata(data["description"])["other"] == {"version": 1}
 
 

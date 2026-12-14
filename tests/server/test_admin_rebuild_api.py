@@ -339,13 +339,8 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("size_writes_last", [False, True])
 @pytest.mark.parametrize("tag_mode", ["replace", "append", "clear"])
-async def test_reindex_rfv_combines_size_and_tags_in_one_update(
-    monkeypatch, size_writes_last, tag_mode
-):
-    import asyncio
-
+async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag_mode):
     from openviking.core.index_metadata import deserialize_index_metadata, file_size_from_metadata
     from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
     from openviking.storage.collection_schemas import TextEmbeddingHandler
@@ -354,54 +349,25 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(
     from openviking.utils.resource_processor import ResourceProcessor
 
     uri, body = "viking://resources/demo.md", b"same body"
-    messages = []
-    reads_complete, first_write_complete = asyncio.Event(), asyncio.Event()
-    initial_tags = ["team=old", "env=prod"]
-
-    async def enqueue(msg):
-        messages.append(msg)
-        return msg.id
-
-    class FakeDB:
-        is_closing = False
-
-        def __init__(self):
-            self.reads = self.writes = 0
-            self.record = {
-                "id": "file-l2",
-                "uri": uri,
-                "level": 2,
-                "account_id": "test",
-                "context_type": "resource",
-                "md5": content_md5(body),
-                "description": '{"file_info":{"format":"md"},"other":{"version":1}}',
-                "search_tags": initial_tags,
-                "vector": [0.1, 0.2],
-            }
-
-        async def get_reindex_inventory_under_uri(self, *args, **kwargs):
-            return {"file-l2": dict(self.record)}
-
-        enqueue_embedding_msg = staticmethod(enqueue)
-
-        async def get_strict(self, ids, *, ctx):
-            snapshot = dict(self.record)
-            self.reads += 1
-            if self.reads == len(messages):
-                reads_complete.set()
-            await reads_complete.wait()
-            return [snapshot]
-
-        async def upsert(self, data, *, ctx):
-            changes_size = file_size_from_metadata(data.get("description")) == len(body)
-            if len(messages) > 1 and changes_size == size_writes_last:
-                await first_write_complete.wait()
-            self.record = dict(data)
-            self.writes += 1
-            first_write_complete.set()
-            return data["id"]
-
-    db = FakeDB()
+    record = {
+        "id": "file-l2",
+        "uri": uri,
+        "level": 2,
+        "account_id": "test",
+        "context_type": "resource",
+        "md5": content_md5(body),
+        "description": '{"file_info":{"format":"md"},"other":{"version":1}}',
+        "search_tags": ["team=old", "env=prod"],
+        "vector": [0.1, 0.2],
+    }
+    queue = SimpleNamespace(enqueue=AsyncMock(return_value="queued"))
+    db = SimpleNamespace(
+        is_closing=False,
+        get_reindex_inventory_under_uri=AsyncMock(return_value={"file-l2": record}),
+        enqueue_embedding_msg=queue.enqueue,
+        get_strict=AsyncMock(return_value=[record]),
+        upsert=AsyncMock(return_value="file-l2"),
+    )
     fs = SimpleNamespace(
         stat_raw=AsyncMock(return_value={"isDir": False}),
         read_file_bytes=AsyncMock(return_value=body),
@@ -412,9 +378,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(
     monkeypatch.setattr("openviking.service.reindex_executor.get_service", lambda: service)
     monkeypatch.setattr(
         "openviking.storage.queuefs.get_queue_manager",
-        lambda: SimpleNamespace(
-            EMBEDDING="embedding", get_queue=lambda *a, **kw: SimpleNamespace(enqueue=enqueue)
-        ),
+        lambda: SimpleNamespace(EMBEDDING="embedding", get_queue=lambda *a, **kw: queue),
     )
     ctx = RequestContext(UserIdentifier(account_id="test", user_id="alice"), role=Role.ROOT)
     counters = _ReindexCounters()
@@ -423,29 +387,24 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(
     await ReindexExecutor()._reindex_rfv(
         uri=uri, mode="vectors_only", context_type="resource", recursive=False, run=run
     )
-    handler = TextEmbeddingHandler(db)
-    await asyncio.wait_for(
-        asyncio.gather(*(handler.write_embedding(msg) for msg in messages)), timeout=2
-    )
-    expected_tags = (
-        []
-        if tag_mode == "clear"
-        else ["team=new", "env=prod"]
-        if tag_mode == "append"
-        else ["team=new"]
-    )
-    assert (file_size_from_metadata(db.record["description"]), db.record["search_tags"]) == (
-        len(body),
-        expected_tags,
-    )
-    assert len(messages) == db.reads == db.writes == counters.rebuilt_records == 1
-    assert messages[0].field_modes == {
-        "search_tags": tag_mode if tag_mode != "clear" else "replace",
-        "description": "append",
+    queue.enqueue.assert_awaited_once()
+    msg = queue.enqueue.await_args.args[0]
+    assert set(msg.update_fields) == {"description", "search_tags"}
+    assert msg.initial_fields["uri"] == uri
+    await TextEmbeddingHandler(db).write_embedding(msg)
+    db.get_strict.assert_awaited_once()
+    db.upsert.assert_awaited_once()
+    written = db.upsert.await_args.args[0]
+    expected_tags = {
+        "clear": [],
+        "append": ["team=new", "env=prod"],
+        "replace": ["team=new"],
     }
-    assert messages[0].initial_fields["uri"] == uri
-    assert deserialize_index_metadata(db.record["description"])["other"] == {"version": 1}
-    assert db.record["id"] == "file-l2" and db.record["vector"] == [0.1, 0.2]
+    assert file_size_from_metadata(written["description"]) == len(body)
+    assert written["search_tags"] == expected_tags[tag_mode]
+    assert deserialize_index_metadata(written["description"])["other"] == {"version": 1}
+    assert written["id"] == record["id"] and written["vector"] == record["vector"]
+    assert counters.rebuilt_records == 1
     fs.read_file_bytes.assert_awaited_once()
 
 

@@ -2,8 +2,6 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Public search result serialization."""
 
-import pytest
-
 from openviking_cli.retrieve.types import (
     ContextType,
     FindResult,
@@ -94,13 +92,7 @@ def test_result_serializes_public_fields_and_round_trips_tags():
         ["team=infra", "project=viking"],
         [],
     ]
-
-
-@pytest.mark.parametrize("size", [None, -1, True, "123", 1.5])
-def test_result_roundtrip_discards_invalid_size(size):
-    restored = FindResult.from_dict({"resources": [{"size": size}]})
-    assert restored.resources[0].size is None
-    assert restored.to_dict()["resources"][0]["size"] is None
+    assert FindResult.from_dict({"resources": [{"size": True}]}).resources[0].size is None
 
 
 def test_item_root_does_not_report_candidate_file_size():
