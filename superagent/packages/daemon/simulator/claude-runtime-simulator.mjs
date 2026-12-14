@@ -22,8 +22,8 @@ class SimulationStore {
     }];
   }
 
-  getOVContext() {
-    return { sessionId: 'ov-simulation', messages: [{ parts: [{ type: 'text', text: 'prior message' }], source_message_ids: ['lark:1:1'] }] };
+  recentCognitionJournal(_epoch, through, limit) {
+    return this.journal.filter((row) => row.seq <= through).reverse().slice(0, limit);
   }
   getCognitionState() { return { ...this.cognition }; }
   initializeCognition(runtime, authorityToken) {

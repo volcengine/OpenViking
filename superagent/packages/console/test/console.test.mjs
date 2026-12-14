@@ -1045,7 +1045,7 @@ test('the memory page: mirrored and archived lines, the archives in OpenViking, 
       [{ kind: 'preferences', who: 'sender', uri: null, text: 'ARK_API_KEY=[REDACTED]\npartial line…', clipped: true }]);
     assert.equal((await memory('999999999')).status, 404);
     assert.equal((await memory('bad')).status, 400);
-    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2 });
+    assert.deepEqual(ov.sync, { synced: 4, archived: 3, archivedAt: NOW - 1000, pending: 2, skipped: 0 });
     assert.deepEqual(ov.stored, { mail: { count: 2, lastAt: Date.parse('2026-12-02T00:00:00.000Z') }, meetings: { count: 0, lastAt: null } });
     assert.deepEqual(ov.soul, { kind: 'default', uri: null, readable: true });
     // Newest first, with the chat each line came from.

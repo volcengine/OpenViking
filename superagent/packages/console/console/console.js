@@ -2298,6 +2298,9 @@ function openMemoryArchive(kind, title, button) {
   });
 }
 
+// Fewer pending lines are the few seconds before the next idle sync.
+const SYNC_BACKLOG_ROWS = 100;
+
 async function renderOpenViking(seq) {
   const data = await api().openviking();
   if (seq !== state.seq) return;
@@ -2328,7 +2331,13 @@ async function renderOpenViking(seq) {
     kvRow(t("本地待同步"), h('span', { class: 'num' }, count(sync.pending, t("条")))),
   ] : h('div', { class: 'panel-body muted' }, t("还没有同步记录"));
   const showSync = (button) => openDrawer(t("会话同步"), h('div', { class: 'section' }, syncFields(),
+    sync?.skipped ? kvRow(t("换库前的对话（没有补进新库）"), h('span', { class: 'num' }, count(sync.skipped, t("条")))) : null,
     sync ? kvRow(t("上次归档"), sync.archivedAt ? time(sync.archivedAt, { date: true }) : t("暂无时间记录")) : null), button);
+  // A backlog being written to OV (after a switch that takes the history
+  // along, or an outage): new lines queue behind it, so their memory waits too.
+  const backlog = sync?.pending >= SYNC_BACKLOG_ROWS
+    ? h('div', { class: 'banner' }, t("OV 同步中，还差 {0} 条。补完之前，新消息的记忆也会晚到；对话本身不受影响。", Number(sync.pending).toLocaleString(language)))
+    : null;
   const soulSource = () => soul.uri ? h('code', { class: 'version-pill' }, soul.uri) : t("默认位置");
   const soulStatus = soul.kind === 'default' ? t("未确认") : soul.readable === true ? t("可读取") : soul.readable === false ? t("读取不到") : t("未确认");
   const showSoul = (button) => {
@@ -2345,6 +2354,7 @@ async function renderOpenViking(seq) {
     pageHead(t("记忆"), [t("{0} 从 OpenViking 取了什么、存了什么", instanceName())],
       h('span', { class: `chip ${conn[1]}` }, h('span', { class: `dot ${conn[1]}`.trim() }), conn[0])),
     conn[2] ? h('div', { class: `banner ${conn[1] === 'bad' ? 'bad' : ''}` }, conn[2]) : null,
+    backlog,
     h('div', { class: 'memory-cards' },
       panel(ICON_SYNC, 'info', t("会话同步"), link(t("查看状态 ›"), showSync), syncFields()),
       panel(ICON_DATABASE, 'ok', t("已存进 OpenViking"), null, stored ? [

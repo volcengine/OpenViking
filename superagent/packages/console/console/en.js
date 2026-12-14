@@ -441,6 +441,8 @@ export default {
   "其中已归档": "Archived",
   "条": "messages",
   "本地待同步": "Pending local sync",
+  "换库前的对话（没有补进新库）": "From before the OpenViking switch (not sent)",
+  "OV 同步中，还差 {0} 条。补完之前，新消息的记忆也会晚到；对话本身不受影响。": "Syncing to OpenViking: {0} lines to go. Until then, memory of new messages arrives late too; conversations are not affected.",
   "还没有同步记录": "No sync records yet",
   "会话同步": "Session sync",
   "上次归档": "Last archive",

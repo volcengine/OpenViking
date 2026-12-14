@@ -26,6 +26,7 @@ import {
 } from './manifest.mjs';
 import { OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
 import { configureOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
+import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { detectDsh, detectRuntimes, which } from './runtimes.mjs';
 import {
   collectDshModelDraft, dshSettingsDocument, validateDshModelDraft, writeDshModelDraft,
@@ -2130,6 +2131,10 @@ async function setupFlow({
       pending.clear();
       if (target !== state.ovConfig) ov = detected;
       state.ovConfig = target;
+      // Another OpenViking, not only another key: whether the conversation so
+      // far goes along is asked every time (ov-switch.mjs).
+      const cost = target === current.ovConfig ? null : await ovSwitchCost({ dataDir: current.dataDir, configPath: target, fetchImpl });
+      state.ovSwitch = cost ? { identity: cost.identity, history: await askOVSwitch(prompter, cost) } : null;
     } finally {
       for (const file of pending) fs.rmSync(file, { force: true });
     }
@@ -2480,6 +2485,7 @@ async function setupFlow({
     }
   }
   writeManifest(configPath, manifestWith(agent), { expected: manifest });
+  if (current && agent.ovConfig !== current.ovConfig) saveOVSwitch(state.dataDir, state.ovSwitch);
   pendingOV.delete(agent.ovConfig);
   registrations?.keep(agent.ovConfig);
   if (ov && agent.ovConfig !== current?.ovConfig) saveOVConnection(ov, { env, homeDir });

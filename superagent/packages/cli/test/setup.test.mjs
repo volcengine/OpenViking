@@ -21,6 +21,9 @@ import { detectOpenViking, savedOVConfigPath } from '../src/ov.mjs';
 import { updateManifest } from '../../daemon/src/deployment-manifest.mjs';
 import { LEGACY_OV_SOUL_URI, OV_SOUL_URI, rolePresetText } from '../../daemon/src/conversation-policy.mjs';
 import { capabilities } from '../../daemon/src/capabilities.mjs';
+import { Store } from '../../daemon/src/store.mjs';
+import { OVConnection, readOVConfig } from '../../daemon/src/ov-connection.mjs';
+import { OV_SWITCH_FILE } from '../../daemon/src/ov-session-context.mjs';
 import { PRIVACY_CONSENT_VERSION, askPrivacyConsent } from '../src/privacy-consent.mjs';
 
 const CONSENT = { version: PRIVACY_CONSENT_VERSION, acceptedAt: '2026-12-01T00:00:00.000Z', capabilities: ['ownerDocs', 'ownerCalendar'] };
@@ -313,6 +316,39 @@ test('editing the OV connection drops the old peer and keeps the old file; Save 
       assert.equal(fs.existsSync(savedOVConfigPath(h.home)), false);
     }
     assert.doesNotMatch(h.written(), /old-key|new-key/);
+  }
+});
+
+test('moving an instance to another OpenViking asks whether the conversation so far goes along, and leaves the answer for the daemon', async (t) => {
+  for (const [answer, history] of [['', 'from-now'], ['2', 'all']]) {
+    const h = harness(t, ['2', '9', '3', 'https://memory.example:9443', '1', 'new-key', '', '', '', answer, '11']);
+    const before = existing(h);
+    fs.mkdirSync(path.dirname(before.ovConfig), { recursive: true });
+    fs.writeFileSync(before.ovConfig, JSON.stringify({ url: 'https://old.example', api_key: 'old-key' }));
+    // The instance has talked, bound to the old OpenViking.
+    fs.mkdirSync(before.dataDir, { recursive: true });
+    const store = new Store(path.join(before.dataDir, 'superagent.sqlite3'), { debug() {}, info() {}, warn() {}, error() {}, child() { return this; } });
+    store.initializeCognition('codex', 'token');
+    store.appendCognitionJournal({ kind: 'inbound', actor: 'ou_user', chatId: 'oc-chat', messageId: 'om-1', text: 'earlier question' });
+    store.appendCognitionJournal({ kind: 'outbound', actor: 'me', chatId: 'oc-chat', text: 'earlier answer' });
+    store.db.prepare("INSERT INTO meta(key,value) VALUES ('ov_session_identity',?)").run(JSON.stringify({ identity: 'old-identity', firstEpoch: 1 }));
+    store.close();
+    h.options.configureOV = configureOpenViking;
+    h.options.detect.openViking = detectOpenViking;
+    h.options.fetchImpl = async (url) => {
+      if (url.startsWith('http://127.0.0.1:1933')) throw new Error('offline');
+      return Response.json({ status: 'ok', auth_mode: 'api_key', result: [] });
+    };
+    assert.equal(await setupCommand(h.options), 0);
+    assert.match(h.written(), /换到另一个 OpenViking 了，旧对话要不要也补进去？/);
+    assert.match(h.written(), /只从现在开始同步（推荐）/);
+    assert.match(h.written(), /把 2 条旧对话也补进去/);
+    const [after] = h.manifest().agents;
+    assert.notEqual(after.ovConfig, before.ovConfig);
+    const left = JSON.parse(fs.readFileSync(path.join(before.dataDir, OV_SWITCH_FILE), 'utf8'));
+    const { namespace } = await new OVConnection(readOVConfig(after.ovConfig), { fetch: h.options.fetchImpl }).identity();
+    assert.deepEqual([left.identity, left.history], [namespace, history]);
+    assert.deepEqual(h.calls, [['restart', 'asd']]);
   }
 });
 
