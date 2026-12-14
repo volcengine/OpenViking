@@ -412,3 +412,42 @@ class TestSafeExtractZipSymlink:
                 assert target.is_relative_to(dest.resolve()), (
                     f"Symlink {item} points outside dest: {target}"
                 )
+
+
+@pytest.mark.parametrize(
+    "entries,max_bytes,max_files,error",
+    [
+        ({"a": "12", "b": "345"}, 4, 2, "total size"),
+        ({"a": "1", "b": "2", "c": "3"}, 10, 2, "file count"),
+    ],
+)
+def test_zip_limits_reject_before_extraction(tmp_path, entries, max_bytes, max_files, error):
+    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
+        with pytest.raises(ValueError, match=error):
+            safe_extract_zip(zipped, tmp_path, max_total_bytes=max_bytes, max_files=max_files)
+    assert not list(tmp_path.iterdir())
+
+
+def test_zip_limits_accept_exact_boundaries_and_exclude_directories(tmp_path):
+    entries = {"empty/": "", "folder/": "", "folder/a": "123", "folder/b": "456"}
+    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
+        safe_extract_zip(zipped, tmp_path, max_total_bytes=6, max_files=2)
+    assert (tmp_path / "folder/a").read_bytes() == b"123"
+    assert (tmp_path / "folder/b").read_bytes() == b"456"
+
+
+@pytest.mark.parametrize(
+    "entries,actual,max_bytes",
+    [
+        ({"a": "x"}, b"12345", 4),
+        ({"a": "x", "b": "x"}, b"1234", 6),
+    ],
+)
+def test_zip_limits_check_actual_bytes_even_with_false_metadata(
+    tmp_path, monkeypatch, entries, actual, max_bytes
+):
+    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
+        monkeypatch.setattr(zipped, "open", lambda *_args: io.BytesIO(actual))
+        with pytest.raises(ValueError, match="total size"):
+            safe_extract_zip(zipped, tmp_path, max_total_bytes=max_bytes)
+    assert sum(path.stat().st_size for path in tmp_path.rglob("*") if path.is_file()) <= max_bytes

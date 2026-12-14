@@ -33,6 +33,7 @@ from openviking.parse.image_rewrite import (
     build_artifact_image_mappings,
 )
 from openviking.parse.output import (
+    ARTIFACT_MANIFEST_NAME,
     ParseArtifactRef,
     create_parse_artifact_writer,
 )
@@ -50,8 +51,13 @@ from openviking.parse.parsers.media.constants import (
 )
 from openviking.parse.temp import get_parser_download_temp_dir
 from openviking.server.dependencies import get_server_config
+from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
-from openviking.utils.zip_safe import normalize_zip_filenames, safe_extract_zip
+from openviking.utils.zip_safe import (
+    iter_safe_zip_members,
+    normalize_zip_filenames,
+    safe_extract_zip,
+)
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.config.open_viking_config import ParserApiConfig
 from openviking_cli.utils.logger import get_logger
@@ -60,6 +66,14 @@ logger = get_logger(__name__)
 
 PREPARED_RESPONSE_ID_ARG = "understanding_response_id"
 PREPARED_FILE_ID_ARG = "understanding_file_id"
+
+ARTIFACT_ZIP_MAX_TOTAL_BYTES = 1024**3
+ARTIFACT_ZIP_MAX_FILES = 1024
+_ARTIFACT_CONTROL_NAMES = WEBDAV_RESERVED_FILENAMES | {
+    ARTIFACT_MANIFEST_NAME,
+    ".ov_acl.json",
+    ".source.json",
+}
 
 
 class UnderstandingAPIError(RuntimeError):
@@ -988,7 +1002,35 @@ class UnderstandingAPI(BaseParser):
 
             with tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir()) as extract_dir:
                 with zipfile.ZipFile(zip_path, "r") as zf:
-                    safe_extract_zip(zf, extract_dir)
+                    has_content = False
+                    for rel_path, member in iter_safe_zip_members(zf):
+                        for index, part in enumerate(rel_path.parts):
+                            name = part.strip().casefold()
+                            if (
+                                name in _ARTIFACT_CONTROL_NAMES
+                                or is_storage_internal_name(name)
+                                or (
+                                    name == IMAGE_MAPPINGS_FILENAME
+                                    and index < len(rel_path.parts) - 1
+                                )
+                            ):
+                                raise ValueError(
+                                    f"ZIP contains an internal control file: {rel_path}"
+                                )
+                        if (
+                            not (member.is_dir() or member.filename.endswith(("/", "\\")))
+                            and rel_path.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
+                            and member.file_size > 0
+                        ):
+                            has_content = True
+                    if not has_content:
+                        raise ValueError("ZIP contains no non-empty content files")
+                    safe_extract_zip(
+                        zf,
+                        extract_dir,
+                        max_total_bytes=ARTIFACT_ZIP_MAX_TOTAL_BYTES,
+                        max_files=ARTIFACT_ZIP_MAX_FILES,
+                    )
                 extract_path = Path(extract_dir)
                 items = [p for p in extract_path.iterdir() if p.name not in {".", ".."}]
                 if len(items) == 1 and items[0].is_dir():
@@ -1000,7 +1042,7 @@ class UnderstandingAPI(BaseParser):
 
                 for child in root_dir.rglob("*"):
                     rel = child.relative_to(root_dir).as_posix()
-                    if child.name in {".", "..", IMAGE_MAPPINGS_FILENAME}:
+                    if child.name.strip().casefold() == IMAGE_MAPPINGS_FILENAME:
                         continue
                     if child.is_dir():
                         await writer.mkdir(f"{resource_rel}/{rel}")

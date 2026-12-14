@@ -4,6 +4,8 @@ import io
 import zipfile
 from unittest.mock import patch
 
+import pytest
+
 from openviking.parse.parser_router import ParserRouter
 from openviking.parse.understanding_api import UnderstandingAPI
 
@@ -55,3 +57,47 @@ async def test_artifact_upload_uses_normal_resource_lifecycle(client, upload_tem
         )
         assert found.status_code == 200, found.text
         assert found.json()["result"]["resources"], (target, found.text)
+
+
+@pytest.mark.parametrize("entries", [{}, {"content.md": "replaced", ".abstract.md": "forged"}])
+async def test_invalid_artifact_does_not_replace_existing_resource(
+    client, upload_temp_dir, entries
+):
+    target = "viking://resources/validated_artifact"
+    archive = upload_temp_dir / "original.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "existing document")
+    imported = await client.post(
+        "/api/v1/resources",
+        json={
+            "temp_file_id": archive.name,
+            "to": target,
+            "wait": True,
+            "args": {"parse_mode": "none"},
+        },
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["result"]["status"] == "success", imported.text
+    before = await client.get("/api/v1/content/read", params={"uri": f"{target}/.abstract.md"})
+    assert before.status_code == 200, before.text
+
+    invalid = upload_temp_dir / "invalid.zip"
+    with zipfile.ZipFile(invalid, "w") as zipped:
+        for name, content in entries.items():
+            zipped.writestr(name, content)
+    rejected = await client.post(
+        "/api/v1/resources",
+        json={
+            "temp_file_id": invalid.name,
+            "to": target,
+            "wait": True,
+            "args": {"parse_mode": "none"},
+        },
+    )
+    assert rejected.status_code >= 400, rejected.text
+    content = await client.get("/api/v1/content/read", params={"uri": f"{target}/content.md"})
+    assert content.status_code == 200, content.text
+    assert content.json()["result"] == "existing document"
+    after = await client.get("/api/v1/content/read", params={"uri": f"{target}/.abstract.md"})
+    assert after.status_code == 200, after.text
+    assert after.json()["result"] == before.json()["result"]

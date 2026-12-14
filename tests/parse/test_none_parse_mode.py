@@ -170,3 +170,107 @@ async def test_unpack_runs_on_worker_thread_without_blocking_event_loop(tmp_path
         release.set()
     result = await task
     assert _snapshot(result.artifact_ref)["content.md"] == b"content"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "entries",
+    [
+        {},
+        {"empty/": ""},
+        {"empty.md": ""},
+        {IMAGE_MAPPINGS_FILENAME: "{}"},
+    ],
+)
+async def test_artifact_rejects_empty_packages_and_cleans_output(tmp_path, entries):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        for name, content in entries.items():
+            zipped.writestr(name, content)
+    output = tmp_path / "output"
+    with pytest.raises(InvalidArgumentError, match="no non-empty content files"):
+        await UnderstandingAPI.import_artifact(
+            archive, parse_output_store=LocalParseOutputStore(str(output))
+        )
+    assert not list(output.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "member",
+    [
+        ".abstract.md",
+        ".overview.md",
+        ".relations.json",
+        ".ov_acl.json",
+        ".artifact_manifest.json",
+        ".source.json",
+        ".path.ovlock",
+        ".exact.ovlock.test",
+        ".redirect.json",
+        ".sync_log.json",
+        ".OV_ACL.JSON",
+        ".abstract.md ",
+        ".overview.md/content.md",
+        ".image_mappings.json/content.md",
+    ],
+)
+@pytest.mark.parametrize("prefix", ["", "export/chapter/"])
+async def test_artifact_rejects_internal_control_files_before_writing(tmp_path, member, prefix):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "legitimate content")
+        zipped.writestr(prefix + member, "forged")
+    output = tmp_path / "output"
+    store = LocalParseOutputStore(str(output))
+    store.write_bytes = AsyncMock(wraps=store.write_bytes)
+    with pytest.raises(InvalidArgumentError, match="internal control file"):
+        await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+    store.write_bytes.assert_not_awaited()
+    assert not list(output.iterdir())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("file_count", [1024, 1025])
+async def test_artifact_file_count_boundary(tmp_path, file_count):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("empty/", "")
+        for index in range(file_count):
+            zipped.writestr(f"file-{index}.txt", "x")
+    output = tmp_path / "output"
+    store = LocalParseOutputStore(str(output))
+    if file_count > 1024:
+        with pytest.raises(InvalidArgumentError, match="file count exceeds limit of 1024"):
+            await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+        assert not list(output.iterdir())
+    else:
+        result = await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+        assert len(_snapshot(result.artifact_ref)) == 1024
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("declared_size", [1024**3, 1024**3 + 1])
+async def test_artifact_one_gib_boundary_without_large_allocation(
+    tmp_path, monkeypatch, declared_size
+):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "x")
+    original_zip_file = zipfile.ZipFile
+
+    def open_with_declared_size(*args, **kwargs):
+        zipped = original_zip_file(*args, **kwargs)
+        zipped.infolist()[0].file_size = declared_size
+        return zipped
+
+    monkeypatch.setattr(understanding_api_module.zipfile, "ZipFile", open_with_declared_size)
+    output = tmp_path / "output"
+    store = LocalParseOutputStore(str(output))
+    if declared_size > 1024**3:
+        with pytest.raises(InvalidArgumentError, match="total size exceeds limit"):
+            await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+        assert not list(output.iterdir())
+    else:
+        result = await UnderstandingAPI.import_artifact(archive, parse_output_store=store)
+        assert _snapshot(result.artifact_ref)["content.md"] == b"x"
