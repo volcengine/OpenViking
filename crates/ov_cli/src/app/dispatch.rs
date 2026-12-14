@@ -2,8 +2,8 @@
 
 use crate::CliContext;
 use crate::cli::{
-    AttrsCommands, Commands, CompileCommands, McpCommands, SkillCommands, TaskCommands,
-    UploadCliOptions, WatchCommands,
+    AttrsCommands, Commands, CompileCommands, McpCommands, PrivacyCommands, SkillCommands,
+    SystemCommands, TaskCommands, UploadCliOptions, WatchCommands,
 };
 use crate::commands;
 use crate::config;
@@ -19,6 +19,17 @@ pub(super) async fn dispatch(
     ctx: CliContext,
     legacy_upload_options: UploadCliOptions,
 ) -> Result<()> {
+    // Config edits need the original references. Chat selects its own credentials.
+    // Local commands and optional requests defer resolution until they need a server.
+    let ctx = match &command {
+        Commands::Config { .. } | Commands::Chat { .. } => ctx,
+        Commands::System {
+            action: SystemCommands::Crypto { .. },
+        } => ctx,
+        Commands::Privacy { action } if matches!(**action, PrivacyCommands::Run { .. }) => ctx,
+        _ if command.requires_cli_config_file() => ctx.resolve_connection()?,
+        _ => ctx,
+    };
     match command {
         Commands::AddResource {
             path,
@@ -632,9 +643,12 @@ pub(super) async fn dispatch(
             no_history,
         } => {
             let session_id = session.or_else(|| config::get_or_create_machine_id().ok());
+            // Explicit references go through Config::resolved_url. Keep the legacy override intact.
             let endpoint = if let Ok(env_endpoint) = std::env::var("VIKINGBOT_ENDPOINT") {
                 Some(env_endpoint)
-            } else if let Ok(config_url) = std::env::var("OPENVIKING_URL") {
+            } else if ctx.config.url != "${OPENVIKING_URL}"
+                && let Ok(config_url) = std::env::var("OPENVIKING_URL")
+            {
                 Some(format!("{}/bot/v1", config_url))
             } else {
                 None
@@ -653,7 +667,7 @@ pub(super) async fn dispatch(
                 no_format,
                 no_history,
             };
-            cmd.run().await
+            cmd.run(ctx.config).await
         }
         Commands::Compile {
             command,
@@ -735,6 +749,9 @@ pub(super) async fn dispatch(
             );
 
             // Try to get server version from /health endpoint with a short timeout (3 seconds)
+            let Ok(ctx) = ctx.resolve_connection() else {
+                return Ok(());
+            };
             let client = ctx.get_client_with_timeout(Some(3.0));
             match client.get::<serde_json::Value>("/health", &[]).await {
                 Ok(health) => {

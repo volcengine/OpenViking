@@ -361,6 +361,9 @@ pub(crate) async fn run() {
                 verbose_errors,
             );
         }
+        if matches!(e, Error::ConfigEnv(_)) {
+            std::process::exit(2);
+        }
         std::process::exit(1);
     }
 }

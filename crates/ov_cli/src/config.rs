@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::i18n::Language;
 
 const OPENVIKING_CLI_CONFIG_ENV: &str = "OPENVIKING_CLI_CONFIG_FILE";
 pub const DEFAULT_CUSTOM_PORT: &str = "1933";
@@ -195,6 +196,92 @@ fn is_default_profile(value: &bool) -> bool {
     !*value
 }
 
+// Match a whole field only. Never interpolate the JSON text or expand a value twice.
+fn env_reference(value: &str) -> Option<&str> {
+    value.strip_prefix("${")?.strip_suffix('}')
+}
+
+fn read_env_reference(field: &str, name: &str) -> Result<String> {
+    static NAME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("valid environment variable pattern")
+    });
+    if !NAME.is_match(name) {
+        return Err(Error::ConfigEnv(match Language::current() {
+            Language::En => format!("Invalid environment variable reference in {field}"),
+            Language::ZhCn => format!("{field} 中的环境变量引用格式无效"),
+        }));
+    }
+    let resolved = std::env::var(name).map_err(|_| {
+        Error::ConfigEnv(match Language::current() {
+            Language::En => format!("Cannot read environment variable {name} for {field}"),
+            Language::ZhCn => format!("无法读取 {field} 引用的环境变量 {name}"),
+        })
+    })?;
+    if resolved.trim().is_empty() {
+        return Err(Error::ConfigEnv(match Language::current() {
+            Language::En => format!("Environment variable {name} for {field} is empty"),
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 为空"),
+        }));
+    }
+    Ok(resolved)
+}
+
+pub(crate) fn resolve_url_reference(value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let url = read_env_reference("url", name)?;
+    // Status output shows the server address. Reject credentials and non-URLs before display.
+    if !url
+        .split_once("://")
+        .is_some_and(|(_, host)| !host.starts_with('/'))
+        || url.contains(|c: char| c.is_control() || c.is_whitespace() || c == '\\')
+        || !url::Url::parse(&url).is_ok_and(|u| {
+            matches!(u.scheme(), "http" | "https")
+                && u.has_host()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.query().is_none()
+                && u.fragment().is_none()
+        })
+    {
+        return Err(Error::ConfigEnv(match Language::current() {
+            Language::En => format!(
+                "Environment variable {name} for url must be an HTTP(S) base URL without credentials, query or fragment"
+            ),
+            Language::ZhCn => format!(
+                "url 引用的环境变量 {name} 应为 HTTP(S) 服务地址，不能含凭据、查询参数或片段"
+            ),
+        }));
+    }
+    Ok(url)
+}
+
+pub(crate) fn resolve_key_reference(field: &str, value: &str) -> Result<String> {
+    let Some(name) = env_reference(value) else {
+        return Ok(value.to_owned());
+    };
+    let key = read_env_reference(field, name)?;
+    // HTTP can strip surrounding whitespace after the CLI checks who owns the key.
+    if key.trim() != key {
+        return Err(Error::ConfigEnv(match Language::current() {
+            Language::En => format!(
+                "Environment variable {name} for {field} contains leading or trailing whitespace"
+            ),
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 首尾不能有空白字符"),
+        }));
+    }
+    if reqwest::header::HeaderValue::from_str(&key).is_err() {
+        return Err(Error::ConfigEnv(match Language::current() {
+            Language::En => {
+                format!("Environment variable {name} for {field} is not a valid HTTP header value")
+            }
+            Language::ZhCn => format!("{field} 引用的环境变量 {name} 不能用作 HTTP 请求头"),
+        }));
+    }
+    Ok(key)
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {
@@ -285,6 +372,31 @@ impl Config {
         Ok(config)
     }
 
+    pub(crate) fn resolved_url(&self) -> Result<String> {
+        resolve_url_reference(&self.url)
+    }
+
+    pub(crate) fn api_key_env(&self) -> Option<&str> {
+        self.api_key.as_deref().and_then(env_reference)
+    }
+
+    /// Resolve only the request copy. Profile editing and saving must keep the references.
+    pub(crate) fn resolve_connection_env(mut self, sudo: bool) -> Result<Self> {
+        self.url = self.resolved_url()?;
+        if (sudo || self.api_key.is_none())
+            && let Some(key) = &self.root_api_key
+        {
+            self.root_api_key = Some(resolve_key_reference("root_api_key", key)?);
+        }
+        let oidc_fallback = self.auth_mode.as_deref() == Some("oidc") && self.oidc_token.is_none();
+        if (!sudo || oidc_fallback)
+            && let Some(key) = &self.api_key
+        {
+            self.api_key = Some(resolve_key_reference("api_key", key)?);
+        }
+        Ok(self)
+    }
+
     pub fn save_default(&self) -> Result<()> {
         let config_path = effective_config_path()?;
         if let Some(parent) = config_path.parent() {
@@ -296,10 +408,6 @@ impl Config {
         std::fs::write(&config_path, content)
             .map_err(|e| Error::Config(format!("Failed to write config file: {}", e)))?;
         Ok(())
-    }
-
-    pub(crate) fn effective_auth(&self, sudo: bool) -> EffectiveAuth {
-        self.effective_auth_with_overrides(None, None, None, sudo)
     }
 
     pub(crate) fn effective_actor_peer_id(&self) -> Option<String> {
@@ -359,27 +467,16 @@ impl Config {
         Ok(())
     }
 
-    pub(crate) fn effective_auth_with_overrides(
-        &self,
-        api_key_override: Option<String>,
-        account_override: Option<String>,
-        user_override: Option<String>,
-        sudo: bool,
-    ) -> EffectiveAuth {
+    pub(crate) fn effective_auth(&self, sudo: bool) -> EffectiveAuth {
         let api_key = if sudo {
             self.root_api_key.clone()
         } else {
-            api_key_override
-                .or_else(|| self.api_key.clone())
-                .or_else(|| self.root_api_key.clone())
+            self.api_key.clone().or_else(|| self.root_api_key.clone())
         };
-        let account = account_override.or_else(|| self.account.clone());
-        let user = user_override.or_else(|| self.user.clone());
-
         EffectiveAuth {
             api_key,
-            account,
-            user,
+            account: self.account.clone(),
+            user: self.user.clone(),
         }
     }
 }

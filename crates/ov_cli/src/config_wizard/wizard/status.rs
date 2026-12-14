@@ -381,6 +381,9 @@ async fn status_box_runtime(active: Option<&Config>) -> StatusBoxRuntime {
     let Some(config) = active else {
         return StatusBoxRuntime::not_configured();
     };
+    let Ok(config) = config.clone().resolve_connection_env(false) else {
+        return StatusBoxRuntime::unreachable();
+    };
 
     let auth = config.effective_auth(false);
     let client = BaseClient::new(

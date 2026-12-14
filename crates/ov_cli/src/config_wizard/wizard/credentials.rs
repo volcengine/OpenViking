@@ -4,8 +4,8 @@ use super::prompts::{InputValueLabel, LiveRegion, PromptResult, prompt_text, sta
 use crate::config::Config;
 use crate::config_wizard::store::{
     ApiKeyRole, BYTEPLUS_SERVICE_URL, ConfigDraft, ConfigKind, IdentityField, build_config,
-    custom_allows_empty_api_key,
-    validate_candidate_config, validate_candidate_config_with_role, validate_identity_value,
+    custom_allows_empty_api_key, managed_service_url, validate_candidate_config,
+    validate_candidate_config_with_role, validate_identity_value,
 };
 use crate::error::{Error, Result};
 use crate::i18n::{Language, copy};
@@ -495,9 +495,13 @@ pub(super) fn root_key_used_for_normal_commands(config: &Config) -> bool {
 
 pub(super) fn openviking_service_api_key_helper_lines(url: &str) -> Vec<String> {
     let language = Language::current();
-    if url.trim_end_matches('/') == BYTEPLUS_SERVICE_URL {
+    if let Ok(Some(BYTEPLUS_SERVICE_URL)) = managed_service_url(url) {
         return vec![
-            theme::muted(format!("{}: {url}", copy(language, "Server", "服务器"))).to_string(),
+            theme::muted(format!(
+                "{}: {BYTEPLUS_SERVICE_URL}",
+                copy(language, "Server", "服务器")
+            ))
+            .to_string(),
             theme::muted(copy(
                 language,
                 "Enter your BytePlus OpenViking API key.",

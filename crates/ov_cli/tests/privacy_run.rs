@@ -11,10 +11,14 @@ use tokio::{
 const TOKEN: &str = "{{ov_privacy:alice:viking://~/privacy/credential/demo#/values/token}}";
 
 fn privacy(dir: &Path, url: &str) -> Command {
+    privacy_with_key(dir, url, "test-key")
+}
+
+fn privacy_with_key(dir: &Path, url: &str, api_key: &str) -> Command {
     let config = dir.join("ovcli.conf");
     fs::write(
         &config,
-        json!({"url": url, "api_key": "test-key", "user": "alice", "timeout": 5}).to_string(),
+        json!({"url": url, "api_key": api_key, "user": "alice", "timeout": 5}).to_string(),
     )
     .unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_ov"));
@@ -68,6 +72,11 @@ async fn resolver<const N: usize>(
                 }
             };
             assert!(buf.starts_with(b"POST /api/v1/privacy-configs/resolve "));
+            assert!(
+                String::from_utf8_lossy(&buf[..body_offset])
+                    .lines()
+                    .any(|line| line.eq_ignore_ascii_case("x-api-key: test-key"))
+            );
             let req: Value = serde_json::from_slice(&buf[body_offset..]).unwrap();
             let (status, body) = match fields.remove(req["selector"].as_str().unwrap()).unwrap() {
                 Some(v) => ("200 OK", json!({"status": "ok", "result": {"value": v}})),
@@ -116,7 +125,9 @@ async fn resolves_environment_and_arguments_and_masks_both_streams() {
     "#;
     let header = format!("header={TOKEN}/{spaced}");
     let token_env = format!("TOKEN={spaced}");
-    let output = privacy(dir.path(), &url)
+    let output = privacy_with_key(dir.path(), "${OV_TEST_URL}", "${OV_TEST_KEY}")
+        .env("OV_TEST_URL", &url)
+        .env("OV_TEST_KEY", "test-key")
         .env("EXPECTED", value)
         .args([
             "run",
@@ -135,6 +146,37 @@ async fn resolves_environment_and_arguments_and_masks_both_streams() {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, format!("header={TOKEN}/{TOKEN}").as_bytes());
     assert_eq!(output.stderr, LOGIN.as_bytes());
+}
+
+#[tokio::test]
+async fn local_run_ignores_unset_connection_variables() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = privacy_with_key(dir.path(), "${OV_TEST_URL}", "${OV_TEST_KEY}")
+        .env_remove("OV_TEST_URL")
+        .env_remove("OV_TEST_KEY")
+        .args(["run", "--"])
+        .args(create_marker_command())
+        .output()
+        .await
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(dir.path().join("started").is_dir());
+}
+
+#[tokio::test]
+async fn unresolved_key_blocks_privacy_resolution_before_starting_the_child() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = privacy_with_key(dir.path(), "http://127.0.0.1:1", "${OV_TEST_KEY}")
+        .env_remove("OV_TEST_KEY")
+        .args(["run", "--env", &format!("TOKEN={TOKEN}"), "--"])
+        .args(create_marker_command())
+        .output()
+        .await
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2), "{out:?}");
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.contains("OV_TEST_KEY") && !err.contains(TOKEN));
+    assert!(!dir.path().join("started").exists());
 }
 
 #[tokio::test]

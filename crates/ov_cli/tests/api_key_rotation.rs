@@ -14,6 +14,10 @@ const OLD_KEY: &str = "YWNtZQ.YWxpY2U.b2xkLXNlY3JldA";
 const NEW_KEY: &str = "YWNtZQ.YWxpY2U.bmV3LXNlY3JldA";
 
 fn run(dir: &Path, args: &[&str]) -> Output {
+    run_with_env(dir, args, &[])
+}
+
+fn run_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Output {
     let home = dir.join("home");
     let settings_dir = home.join(".openviking");
     fs::create_dir_all(&settings_dir).unwrap();
@@ -24,6 +28,7 @@ fn run(dir: &Path, args: &[&str]) -> Output {
     .unwrap();
     Command::new(env!("CARGO_BIN_EXE_ov"))
         .current_dir(dir)
+        .envs(env.iter().copied())
         .env("HOME", &home)
         .env("USERPROFILE", &home)
         .env("OPENVIKING_CLI_CONFIG_FILE", "selected.json")
@@ -110,10 +115,11 @@ fn self_rotation_updates_only_selected_api_key_and_announces_it() {
         || {},
     );
     let dir = tempfile::tempdir().unwrap();
-    let mut expected = seed(dir.path(), &url);
-    let result = run(
+    let mut expected = seed(dir.path(), "${OV_TEST_URL}");
+    let result = run_with_env(
         dir.path(),
         &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
+        &[("OV_TEST_URL", &url)],
     );
     let request = server.join().unwrap();
     assert!(request.contains("POST /api/v1/admin/accounts/acme/users/alice/key"));
@@ -322,6 +328,24 @@ fn rotation_updates_the_effective_credential_and_matching_custom_headers() {
         assert!(request.contains(NEW_KEY));
         assert!(!request.contains(OLD_KEY));
     }
+}
+
+#[test]
+fn self_rotation_rejects_an_environment_managed_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("selected.json");
+    let mut config = seed(dir.path(), "http://127.0.0.1:1");
+    config["api_key"] = json!("${OV_TEST_KEY}");
+    fs::write(&path, config.to_string()).unwrap();
+    let result = run_with_env(
+        dir.path(),
+        &["admin", "regenerate-key", "acme", "alice", "-o", "json"],
+        &[("OV_TEST_KEY", OLD_KEY)],
+    );
+    assert!(!result.status.success());
+    let err = String::from_utf8_lossy(&result.stderr);
+    assert!(err.contains("environment variable") && !err.contains(OLD_KEY));
+    assert_eq!(fs::read_to_string(path).unwrap(), config.to_string());
 }
 
 #[test]

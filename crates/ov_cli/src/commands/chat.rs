@@ -19,7 +19,7 @@ use unicode_width::UnicodeWidthStr;
 use uuid::Uuid;
 
 use crate::base_client::api_error_from_body;
-use crate::config::Config;
+use crate::config::{Config, resolve_key_reference};
 use crate::i18n::{Language, copy};
 use crate::theme;
 use crate::utils;
@@ -160,28 +160,30 @@ struct ChatOpenVikingInfo {
 
 impl ChatCommand {
     /// Execute the chat command
-    pub async fn execute(&self) -> Result<()> {
+    pub async fn run(&self, config: Config) -> Result<()> {
         let language = Language::current();
         let client = Client::builder()
             .timeout(Duration::from_secs(300))
             .build()
             .map_err(|e| Error::from_reqwest("Failed to create HTTP client", e))?;
 
-        let config = Config::load()?;
-        let endpoint = self.resolve_endpoint_from_config(&config);
-        let probe_auth = self.health_probe_auth_from_config(&config);
-        let health = self
-            .fetch_openviking_health(&client, &endpoint, Some(&probe_auth))
-            .await;
+        let endpoint = self.resolve_endpoint_from_config(&config)?;
+        let health = if self.openviking_health_url(&endpoint).is_some() {
+            let probe_auth = self.health_probe_auth_from_config(&config)?;
+            self.fetch_openviking_health(&client, &endpoint, Some(&probe_auth))
+                .await
+        } else {
+            None
+        };
         let openviking_info = openviking_info_from_health(&endpoint, health.as_ref());
         let gateway_token_required = health.as_ref().is_some_and(|health| {
             health.gateway.as_deref() == Some("vikingbot") && health.gateway_token_required
         });
-        let auth = self.resolve_auth_from_config(
-            config,
+        let auth = self.auth_from(
+            &config,
             health.as_ref().map(health_auth_mode),
             gateway_token_required,
-        );
+        )?;
         let auth_warning = self
             .openviking_chat_auth_warning(&client, &endpoint, health.as_ref(), &auth)
             .await;
@@ -206,49 +208,39 @@ impl ChatCommand {
         }
     }
 
-    fn resolve_endpoint_from_config(&self, config: &Config) -> String {
+    fn resolve_endpoint_from_config(&self, config: &Config) -> Result<String> {
         if let Some(endpoint) = non_empty_string(self.endpoint.clone()) {
-            return endpoint.trim_end_matches('/').to_string();
+            return Ok(endpoint.trim_end_matches('/').to_string());
         }
-        chat_endpoint_from_base_url(&config.url)
+        Ok(chat_endpoint_from_base_url(&config.resolved_url()?))
     }
 
-    fn resolve_auth_from_config(
+    fn auth_from(
         &self,
-        config: Config,
+        config: &Config,
         server_auth_mode: Option<&str>,
         gateway_token_required: bool,
-    ) -> ChatAuth {
+    ) -> Result<ChatAuth> {
         let gateway_token = config.effective_gateway_token();
-        if server_auth_mode
-            .map(|mode| mode.trim().eq_ignore_ascii_case("trusted"))
-            .unwrap_or(false)
+        let trusted =
+            server_auth_mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("trusted"));
+        // Probes and trusted servers skip blank keys. Other modes honor the bot override as-is.
+        let api_key = if let Some(key) = &self.api_key
+            && (!trusted || !key.trim().is_empty())
         {
-            return ChatAuth {
-                api_key: non_empty_string(self.api_key.clone())
-                    .or_else(|| non_empty_string(config.root_api_key.clone()))
-                    .or_else(|| non_empty_string(config.api_key.clone())),
-                account: non_empty_string(self.account.clone())
-                    .or_else(|| non_empty_string(config.account.clone())),
-                user: non_empty_string(self.user.clone())
-                    .or_else(|| non_empty_string(config.user.clone())),
-                actor_peer_id: non_empty_string(self.actor_peer_id.clone())
-                    .or_else(|| config.effective_actor_peer_id()),
-                extra_headers: config.effective_extra_headers().unwrap_or_default(),
-                gateway_token,
-                gateway_token_required,
-            };
-        }
+            Some(key.clone())
+        } else if let Some(key) = &config.root_api_key
+            && (config.api_key.is_none() || (trusted && !key.trim().is_empty()))
+        {
+            Some(resolve_key_reference("root_api_key", key)?)
+        } else if let Some(key) = &config.api_key {
+            Some(resolve_key_reference("api_key", key)?)
+        } else {
+            None
+        };
 
-        let auth = config.effective_auth_with_overrides(
-            self.api_key.clone(),
-            self.account.clone(),
-            self.user.clone(),
-            false,
-        );
-
-        ChatAuth {
-            api_key: auth.api_key,
+        let mut auth = ChatAuth {
+            api_key,
             account: None,
             user: None,
             actor_peer_id: non_empty_string(self.actor_peer_id.clone())
@@ -256,23 +248,30 @@ impl ChatCommand {
             extra_headers: config.effective_extra_headers().unwrap_or_default(),
             gateway_token,
             gateway_token_required,
+        };
+        if trusted {
+            auth.api_key = non_empty_string(auth.api_key);
+            auth.account = non_empty_string(self.account.clone())
+                .or_else(|| non_empty_string(config.account.clone()));
+            auth.user = non_empty_string(self.user.clone())
+                .or_else(|| non_empty_string(config.user.clone()));
         }
+        Ok(auth)
     }
 
-    fn health_probe_auth_from_config(&self, config: &Config) -> ChatAuth {
-        ChatAuth {
-            api_key: non_empty_string(self.api_key.clone())
-                .or_else(|| non_empty_string(config.root_api_key.clone()))
-                .or_else(|| non_empty_string(config.api_key.clone())),
-            account: non_empty_string(self.account.clone())
-                .or_else(|| non_empty_string(config.account.clone())),
-            user: non_empty_string(self.user.clone())
-                .or_else(|| non_empty_string(config.user.clone())),
-            actor_peer_id: non_empty_string(self.actor_peer_id.clone())
-                .or_else(|| config.effective_actor_peer_id()),
-            extra_headers: config.effective_extra_headers().unwrap_or_default(),
-            gateway_token: config.effective_gateway_token(),
-            gateway_token_required: false,
+    fn health_probe_auth_from_config(&self, config: &Config) -> Result<ChatAuth> {
+        match self.auth_from(config, Some("trusted"), false) {
+            // With an unresolved root key, validate the user key but probe without
+            // identity. A trusted server will still require the root key.
+            Err(Error::ConfigEnv(_))
+                if config.root_api_key.is_some() && config.api_key.is_some() =>
+            {
+                let mut auth = self.auth_from(config, None, false)?;
+                auth.api_key = None;
+                auth.actor_peer_id = None;
+                Ok(auth)
+            }
+            result => result,
         }
     }
 
@@ -939,13 +938,6 @@ impl ChatCommand {
     }
 }
 
-impl ChatCommand {
-    /// Execute the chat command (public wrapper)
-    pub async fn run(&self) -> Result<()> {
-        self.execute().await
-    }
-}
-
 fn render_chat_banner(
     endpoint: &str,
     session: Option<&str>,
@@ -1289,7 +1281,7 @@ mod tests {
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, None, false);
+        let auth = command.auth_from(&config, None, false).unwrap();
 
         assert_eq!(auth.api_key.as_deref(), Some("user-key"));
     }
@@ -1302,9 +1294,53 @@ mod tests {
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, None, false);
+        let auth = command.auth_from(&config, None, false).unwrap();
 
         assert_eq!(auth.api_key.as_deref(), Some("override-key"));
+    }
+
+    #[test]
+    fn blank_bot_key_falls_back_only_for_probe_and_trusted_auth() {
+        let config = Config {
+            api_key: Some("user-key".into()),
+            root_api_key: Some("root-key".into()),
+            ..Config::default()
+        };
+        for key in ["", "  "] {
+            let command = command_with_api_key(Some(key));
+            let probe = command.health_probe_auth_from_config(&config).unwrap();
+            let trusted = command.auth_from(&config, Some("trusted"), false).unwrap();
+            let regular = command.auth_from(&config, Some("api_key"), false).unwrap();
+            assert_eq!(probe.api_key.as_deref(), Some("root-key"));
+            assert_eq!(trusted.api_key, probe.api_key);
+            assert_eq!(regular.api_key.as_deref(), Some(key));
+        }
+    }
+
+    #[test]
+    fn health_probe_tolerates_missing_root_only_until_trusted_auth_is_required() {
+        let command = command_with_api_key(None);
+        let config = Config {
+            api_key: Some("user-key".into()),
+            root_api_key: Some("${OV_CHAT_TEST_MISSING_ROOT}".into()),
+            account: Some("acme".into()),
+            user: Some("alice".into()),
+            actor_peer_id: Some("peer-a".into()),
+            gateway_token: Some("gateway-secret".into()),
+            ..Config::default()
+        };
+
+        let probe = command.health_probe_auth_from_config(&config).unwrap();
+        assert!(probe.api_key.is_none() && probe.account.is_none() && probe.user.is_none());
+        assert!(probe.actor_peer_id.is_none() && !probe.gateway_token_required);
+        assert_eq!(probe.gateway_token.as_deref(), Some("gateway-secret"));
+        let auth = command.auth_from(&config, Some("api_key"), true).unwrap();
+        assert_eq!(auth.api_key.as_deref(), Some("user-key"));
+        assert!(auth.gateway_token_required);
+        assert!(matches!(
+            command.auth_from(&config, Some("trusted"), false),
+            Err(Error::ConfigEnv(_))
+        ));
     }
 
     #[test]
@@ -1318,7 +1354,7 @@ mod tests {
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, Some("trusted"), false);
+        let auth = command.auth_from(&config, Some("trusted"), false).unwrap();
 
         assert_eq!(auth.api_key.as_deref(), Some("root-key"));
         assert_eq!(auth.account.as_deref(), Some("acme"));
@@ -1330,13 +1366,13 @@ mod tests {
         let command = command_with_api_key(Some("override-root-key"));
         let config = Config {
             api_key: Some("stale-user-key".to_string()),
-            root_api_key: Some("root-key".to_string()),
+            root_api_key: Some("${OV_CHAT_TEST_MISSING_ROOT}".into()),
             account: Some("acme".to_string()),
             user: Some("alice".to_string()),
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, Some("trusted"), false);
+        let auth = command.auth_from(&config, Some("trusted"), false).unwrap();
 
         assert_eq!(auth.api_key.as_deref(), Some("override-root-key"));
         assert_eq!(auth.account.as_deref(), Some("acme"));
@@ -1354,7 +1390,7 @@ mod tests {
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, Some("api_key"), false);
+        let auth = command.auth_from(&config, Some("api_key"), false).unwrap();
 
         assert_eq!(auth.api_key.as_deref(), Some("user-key"));
         assert!(auth.account.is_none());
@@ -1392,7 +1428,7 @@ mod tests {
         };
 
         assert_eq!(
-            command.resolve_endpoint_from_config(&config),
+            command.resolve_endpoint_from_config(&config).unwrap(),
             "http://gateway.example:18790/bot/v1"
         );
     }
@@ -1402,8 +1438,12 @@ mod tests {
         let mut command = command_with_api_key(None);
         command.endpoint = Some("http://custom.example/bot/v1/".to_string());
 
+        let config = Config {
+            url: "${OV_CHAT_TEST_MISSING_URL}".into(),
+            ..Config::default()
+        };
         assert_eq!(
-            command.resolve_endpoint_from_config(&Config::default()),
+            command.resolve_endpoint_from_config(&config).unwrap(),
             "http://custom.example/bot/v1"
         );
     }
@@ -1418,7 +1458,7 @@ mod tests {
             ..Config::default()
         };
 
-        let auth = command.resolve_auth_from_config(config, Some("api_key"), false);
+        let auth = command.auth_from(&config, Some("api_key"), false).unwrap();
 
         assert_eq!(auth.actor_peer_id.as_deref(), Some("peer-a"));
         assert_eq!(auth.gateway_token.as_deref(), Some("gateway-secret"));

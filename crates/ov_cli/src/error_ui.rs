@@ -246,7 +246,7 @@ pub(crate) fn report_for_runtime_error(command: impl Into<String>, error: &Error
             "ov config",
             copy(language, "Create a config", "创建配置"),
         )]),
-        Error::Config(message) => ErrorReport::new(copy(language, "Configuration Error", "配置错误"), message)
+        Error::Config(message) | Error::ConfigEnv(message) => ErrorReport::new(copy(language, "Configuration Error", "配置错误"), message)
             .with_command(command)
             .with_actions(config_error_actions(message, language)),
         Error::Language(message) => ErrorReport::new(copy(language, "Language Error", "语言错误"), message)

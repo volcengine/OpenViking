@@ -7,7 +7,7 @@ use super::prompts::{
     LiveRegion, PromptResult, confirm, prompt_select, prompt_text, status_live_lines,
 };
 use crate::base_client::BaseClient;
-use crate::config::Config;
+use crate::config::{Config, resolve_key_reference};
 use crate::config_wizard::store::{IdentityField, validate_identity_value};
 use crate::error::{Error, Result};
 use crate::i18n::{Language, copy};
@@ -35,7 +35,7 @@ pub(super) async fn select_user_with_root_key(
     config: &Config,
     root_api_key: &str,
 ) -> Result<PromptResult<Config>> {
-    let client = root_admin_client(config, root_api_key);
+    let client = root_admin_client(config, root_api_key)?;
 
     loop {
         ui.render(&status_live_lines(
@@ -311,10 +311,10 @@ pub(super) async fn create_user_in_account(
     )))
 }
 
-pub(super) fn root_admin_client(config: &Config, root_api_key: &str) -> BaseClient {
-    BaseClient::new(
-        &config.url,
-        Some(root_api_key.to_string()),
+pub(super) fn root_admin_client(config: &Config, root_api_key: &str) -> Result<BaseClient> {
+    Ok(BaseClient::new(
+        config.resolved_url()?,
+        Some(resolve_key_reference("root_api_key", root_api_key)?),
         None,
         None,
         None,
@@ -322,7 +322,7 @@ pub(super) fn root_admin_client(config: &Config, root_api_key: &str) -> BaseClie
         config.profile,
         config.effective_extra_headers(),
     )
-    .with_gateway_token(config.effective_gateway_token())
+    .with_gateway_token(config.effective_gateway_token()))
 }
 
 pub(super) async fn list_root_accounts(client: &BaseClient) -> Result<Vec<RootAccountSummary>> {

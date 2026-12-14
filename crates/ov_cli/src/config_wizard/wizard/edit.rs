@@ -89,7 +89,7 @@ pub(super) async fn run_edit_config(store: &ConfigStore, ui: &mut LiveRegion) ->
                     selected = index;
                     let config = &configs[index];
                     name = config.name.clone();
-                    kind = config.kind;
+                    kind = ConfigKind::try_from_config(&config.config)?;
                     url = config.config.url.clone();
                     api_key = config.config.api_key.clone();
                     root_api_key = config.config.root_api_key.clone();

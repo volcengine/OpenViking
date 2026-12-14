@@ -9,6 +9,10 @@ pub enum Error {
     #[error("Configuration error: {0}")]
     Config(String),
 
+    /// Safe to show during configuration checks. Never include the variable value.
+    #[error("Configuration error: {0}")]
+    ConfigEnv(String),
+
     #[error("Language error: {0}")]
     Language(String),
 
@@ -99,7 +103,7 @@ impl Error {
 
     pub(crate) fn code(&self) -> &str {
         match self {
-            Self::MissingConfig | Self::Config(_) => "FAILED_PRECONDITION",
+            Self::MissingConfig | Self::Config(_) | Self::ConfigEnv(_) => "FAILED_PRECONDITION",
             Self::Language(_) | Self::Client(_) | Self::InvalidPath(_) => "INVALID_ARGUMENT",
             Self::Network(_) => "UNAVAILABLE",
             Self::Timeout(_) => "DEADLINE_EXCEEDED",

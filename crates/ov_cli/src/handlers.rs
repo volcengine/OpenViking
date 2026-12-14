@@ -943,7 +943,13 @@ pub async fn handle_privacy(cmd: PrivacyCommands, ctx: CliContext) -> Result<()>
             env_file,
             command,
         } => {
-            let status = commands::privacy_run::run(client, &env, &env_file, &command).await?;
+            let status = commands::privacy_run::run(
+                || Ok(ctx.clone().resolve_connection()?.get_client()),
+                &env,
+                &env_file,
+                &command,
+            )
+            .await?;
             if status != 0 {
                 std::process::exit(status);
             }
@@ -1082,6 +1088,8 @@ pub async fn handle_config(cmd: Option<ConfigCommands>, ctx: CliContext) -> Resu
                     );
                     Ok(())
                 }
+                // Surface the missing variable via the usual CLI error, before any server checks.
+                Err(error @ Error::ConfigEnv(_)) => Err(error),
                 Err(error) => {
                     print!(
                         "{}",
