@@ -40,6 +40,11 @@ for (const [name, alias, inputText] of [
     );
     try {
       const uri = 'viking://resources/demo';
+      if (alias === 'delete -r') {
+        await type(host.input, '/delete');
+        await key(host.input, ' ');
+        assert.match(host.input.value, /^(?:ov |\/)delete *$/i);
+      }
       await type(host.input, '/' + alias);
       await key(host.input, ' ');
       const expected = inputText ?? 'ov ' + name;
@@ -56,7 +61,7 @@ for (const [name, alias, inputText] of [
   });
 }
 
-for (const fallback of ['native', 'host']) {
+for (const fallback of ['native', 'host', 'primary']) {
   test(`a denied multiword command cannot fall through to a shorter ${fallback} alias on recall`, async () => {
     const calls = [];
     const host = await mount(
@@ -68,12 +73,12 @@ for (const fallback of ['native', 'host']) {
         commandOptions: {
           allowCommand: (name) => name !== 'archive',
           hostCommands: [
-            ...(fallback === 'host'
+            ...(fallback !== 'native'
               ? [
                   {
-                    name: 'save',
+                    name: fallback === 'primary' ? 'delete' : 'save',
                     aliases: ['delete'],
-                    inputText: 'save',
+                    inputText: 'ov save',
                     description: 'Save',
                     usage: 'save <uri>',
                     async execute(args) {
@@ -98,9 +103,13 @@ for (const fallback of ['native', 'host']) {
       },
     );
     try {
-      await host.execute('ov delete -r viking://resources/demo');
+      await type(host.input, '/delete');
+      const space = await key(host.input, ' ');
+      const prefix = host.input.value + (space.defaultPrevented ? '' : ' ');
+      assert.match(prefix, /^(?:ov |\/)delete $/i);
+      await host.execute(prefix + '-r viking://resources/demo');
       await key(host.input, 'ArrowUp');
-      assert.equal(host.input.value, 'ov delete -r viking://resources/demo');
+      assert.equal(host.input.value, prefix + '-r viking://resources/demo');
       await key(host.input, 'Enter', { ctrlKey: true });
       assert.equal(host.records.at(-1).dataset.status, 'error');
       assert.deepEqual(calls, []);

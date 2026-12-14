@@ -7,6 +7,7 @@ import type { Locale } from '../../shared/locale.js';
 import {
   COMMAND_SPECS,
   hostCommandCatalog,
+  preserveSharedPrefixes,
   type CommandSpec,
 } from './command-specs.js';
 import type { Argument } from './command-parser.js';
@@ -151,7 +152,7 @@ export function consoleCommands(
     };
   }
 
-  return [
+  const commands = [
     ...Object.entries(COMMAND_GROUPS).flatMap(([group, names]) =>
       names.flatMap((name) => {
         const command = catalog.get(name);
@@ -162,12 +163,11 @@ export function consoleCommands(
       ({ name }) => options?.allowCommand?.(name) !== false,
     ),
   ];
+  return preserveSharedPrefixes(commands, hosts.reserved);
 }
 
 function parameterValue(flag: Argument) {
-  if (flag.kind === 'boolean') {
-    return '';
-  }
+  if (flag.kind === 'boolean') return '';
   const value = `<${flag.placeholder ?? flag.name}>`;
   return flag.kind === 'boolean-or-json' ? ` [${value}]` : ` ${value}`;
 }

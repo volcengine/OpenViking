@@ -2,7 +2,10 @@ import type { ConsoleCommandOptions } from './types.js';
 import type { getBuiltInLabels } from './built-in-labels.js';
 import { OV_PATH_BUILDERS, OV_PATHS } from '../../client/paths.js';
 import type { OvRequestSpec } from '../../client/types.js';
-import type { CommandConsoleSkeletonKind } from '../../components/command-console/index.js';
+import type {
+  CommandConsoleCommandDefinition,
+  CommandConsoleSkeletonKind,
+} from '../../components/command-console/index.js';
 import { CORE_COMMAND_SPECS } from './core-command-specs.js';
 import { FILESYSTEM_COMMAND_SPECS } from './filesystem-command-specs.js';
 import { PRIVACY_COMMAND_SPECS } from './privacy-command-specs.js';
@@ -157,4 +160,49 @@ export function hostCommandCatalog(options?: ConsoleCommandOptions) {
     };
   });
   return { commands, reserved };
+}
+
+// A space after "/delete" may start the host command "delete -r". Keep that
+// alias matchable for URI links and examples without completing it to "rm".
+export function preserveSharedPrefixes(
+  commands: readonly CommandConsoleCommandDefinition[],
+  reserved: ReadonlySet<string>,
+): readonly CommandConsoleCommandDefinition[] {
+  const prefixes = new Set<string>();
+  for (const label of reserved) {
+    const words = label.split(' ');
+    while (words.length > 1) {
+      words.pop();
+      prefixes.add(words.join(' '));
+    }
+  }
+  if (!prefixes.size) return commands;
+  const shared = (label: string) => prefixes.has(commandKey(label));
+  return commands.flatMap((command) => {
+    const aliases = command.aliases ?? [];
+    const separate = shared(command.name) ? aliases : aliases.filter(shared);
+    if (!separate.length) return [command];
+    const input = command.inputText?.trim().replace(/^ov[ \t]+/i, '');
+    return [
+      {
+        ...command,
+        inputText:
+          input && (shared(input) || shared(command.name))
+            ? `ov ${command.name}`
+            : command.inputText,
+        aliases: aliases.filter((label) => !separate.includes(label)),
+        inputAliases: command.inputAliases?.filter(
+          (label) => !separate.includes(label.replace(/^ov /i, '')),
+        ),
+      },
+      ...separate.map((alias) => ({
+        ...command,
+        name: alias,
+        inputText: `ov ${alias}`,
+        aliases: [],
+        inputAliases: [],
+        hiddenFromSuggestions: true,
+      })),
+    ];
+  });
 }
