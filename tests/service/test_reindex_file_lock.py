@@ -91,6 +91,7 @@ async def test_reindex_single_file_keeps_concurrent_chunk_named_file(monkeypatch
         _async_agfs=agfs,
         _uri_to_path=lambda value, **kw: "/local/test/" + value.removeprefix("viking://"),
         stat=stat,
+        stat_raw=stat,
         exists=AsyncMock(side_effect=lambda value, **kw: value in sources),
         read_file=AsyncMock(side_effect=lambda value, **kw: sources[value]),
     )

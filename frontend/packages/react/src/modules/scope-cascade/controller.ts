@@ -47,14 +47,14 @@ export function createScopeController(
   let active = false;
   let selectionKey = '';
   const notify = (index: number) => {
-    listeners[index]!.forEach((listener) => listener());
+    listeners[index].forEach((listener) => listener());
     const [library, space, user] = snapshots;
     const selection =
-      library!.selected && space!.selected && user!.selected
+      library.selected && space.selected && user.selected
         ? {
-            libraryId: library!.selected.id,
-            spaceId: space!.selected.id,
-            userId: user!.selected.id,
+            libraryId: library.selected.id,
+            spaceId: space.selected.id,
+            userId: user.selected.id,
           }
         : null;
     const key = JSON.stringify(selection);
@@ -64,7 +64,7 @@ export function createScopeController(
     }
   };
   const update = (index: number, patch: Partial<ScopeCascadeSnapshot>) => {
-    snapshots[index] = { ...snapshots[index]!, ...patch };
+    snapshots[index] = { ...snapshots[index], ...patch };
   };
   const abort = (index: number) => {
     requests[index]?.abort();
@@ -83,11 +83,11 @@ export function createScopeController(
     }
   };
   const load = async (index: ScopeCascadeIndex) => {
-    if (!active || !api || !snapshots[index]!.enabled) return;
+    if (!active || !api || !snapshots[index].enabled) return;
     abort(index);
     const request = new AbortController();
     requests[index] = request;
-    const retryError = snapshots[index]!.error;
+    const retryError = snapshots[index].error;
     const operation = workflowForBinding(
       monitoring,
       (
@@ -105,8 +105,8 @@ export function createScopeController(
     update(index, { loading: true, error: null });
     notify(index);
     try {
-      const libraryId = snapshots[0]!.selected?.id;
-      const spaceId = snapshots[1]!.selected?.id;
+      const libraryId = snapshots[0].selected?.id;
+      const spaceId = snapshots[1].selected?.id;
       const options = await (index === 0
         ? api.loadLibraries(request.signal)
         : index === 1
@@ -114,7 +114,7 @@ export function createScopeController(
           : api.loadUsers(libraryId!, spaceId!, request.signal));
       if (!active || request.signal.aborted || requests[index] !== request)
         return;
-      const previous = snapshots[index]!.selected;
+      const previous = snapshots[index].selected;
       /**
        * 作用域始终有一个确定的值。此前的选中值不在新列表里、被禁用，或本来就没
        * 有时，改由第一个可选项承担——这一步必须在这里做：它决定后续请求的参数，
@@ -155,7 +155,7 @@ export function createScopeController(
     }
   };
   const select = (index: ScopeCascadeIndex, candidate: ScopeSwitcherOption) => {
-    const state = snapshots[index]!;
+    const state = snapshots[index];
     if (!active || !state.enabled || state.loading || state.error) return;
     const option = state.options.find(
       (item) => item.id === candidate.id && !item.disabled,
@@ -169,11 +169,11 @@ export function createScopeController(
   };
   const channel = (index: ScopeCascadeIndex) => ({
     [scopeMonitoring]: () => operations[index],
-    getSnapshot: () => snapshots[index]!,
+    getSnapshot: () => snapshots[index],
     subscribe: (listener: () => void) => {
-      listeners[index]!.add(listener);
+      listeners[index].add(listener);
       return () => {
-        listeners[index]!.delete(listener);
+        listeners[index].delete(listener);
       };
     },
     select: (option: ScopeSwitcherOption) => select(index, option),

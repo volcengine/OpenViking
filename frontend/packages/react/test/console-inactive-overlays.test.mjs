@@ -4,7 +4,7 @@ import test from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement as h } from 'react';
 import { createPortal } from 'react-dom';
-import { mount, ok, settle } from './helpers/module-dom.mjs';
+import { mount, ok, settle, setTextarea } from './helpers/module-dom.mjs';
 
 const { Console, OpenVikingProvider, createOvClient, presentCard } =
   await import(
@@ -40,6 +40,29 @@ function BodyPortal() {
     document.body,
   );
 }
+
+test('the command panel mounts on its first visit and keeps its draft when hidden', async () => {
+  const host = await mount(frame('conversation', {}));
+  try {
+    const panel = host.container.querySelector('[id$="-command"]');
+    assert.ok(panel);
+    assert.equal(panel.querySelector('textarea'), null);
+
+    await host.render(frame('command', {}));
+    const input = panel.querySelector('textarea');
+    assert.ok(input);
+    await setTextarea(input, 'ls viking://resources');
+
+    await host.render(frame('conversation', {}));
+    assert.equal(panel.hidden, true);
+    assert.equal(panel.querySelector('textarea'), input);
+
+    await host.render(frame('command', {}));
+    assert.equal(input.value, 'ls viking://resources');
+  } finally {
+    await host.unmount();
+  }
+});
 
 test('a controlled Console removes a host body portal while conversation is inactive', async () => {
   const conversation = { interaction, interactionSlot: h(BodyPortal) };

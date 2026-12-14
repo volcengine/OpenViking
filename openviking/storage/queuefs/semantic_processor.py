@@ -86,6 +86,10 @@ from openviking.telemetry import (
 from openviking.telemetry.span_models import create_root_span_attributes
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.model_aimd import (
+    ModelRateLimited,
+    offline_model_scope,
+)
 from openviking_cli.exceptions import OpenVikingError, UnavailableError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils import VikingURI
@@ -494,7 +498,11 @@ class SemanticProcessor(DequeueHandlerBase):
         )
         return work_type(self, msg, lock)
 
-    async def on_dequeue(
+    async def on_dequeue(self, data, lock=None) -> ProcessResult:
+        with offline_model_scope():
+            return await self._on_dequeue(data, lock)
+
+    async def _on_dequeue(
         self,
         data: Optional[Dict[str, Any]],
         lock: Optional[Dict[str, Any]] = None,
@@ -649,7 +657,13 @@ class SemanticProcessor(DequeueHandlerBase):
 
                     # Resolving a deleted root can recreate it for lock metadata.
                     # Settle queued ownership before acknowledging skipped work.
-                    if not await get_viking_fs().exists(msg.uri, ctx=current_ctx):
+                    # Confirm a miss against the backend: another instance may
+                    # have committed the root after this process cached a miss.
+                    viking_fs = get_viking_fs()
+                    root_exists = await viking_fs.exists(
+                        msg.uri, ctx=current_ctx
+                    ) or await viking_fs.exists(msg.uri, ctx=current_ctx, bypass_cache=True)
+                    if not root_exists:
                         logger.info(
                             "Skipping semantic message for missing root: uri=%s",
                             safe_uri_for_log(str(msg.uri)),
@@ -922,6 +936,7 @@ class SemanticProcessor(DequeueHandlerBase):
                 breaker is not None
                 and kind is not None
                 and kind is not ModelErrorKind.INPUT_TOO_LARGE
+                and not isinstance(e, ModelRateLimited)
             ):
                 breaker.record_failure(e)
             if msg is not None:
@@ -983,19 +998,19 @@ class SemanticProcessor(DequeueHandlerBase):
         except (TypeError, ValueError) as exc:
             return ProcessResult.failed(str(exc))
 
-        await self._message_work(msg).cancel_queued()
+        try:
+            await self._message_work(msg).cancel_queued()
+        except Exception as exc:
+            logger.warning("Cancelled semantic lock cleanup will retry: %s", exc)
+            return ProcessResult.retry()
         await self._cleanup_local_artifact(msg)
         return ProcessResult.cancelled()
 
     async def _release_cancelled_semantic_lock(self, msg: SemanticMsg) -> None:
+        """Abandon msg's local handoff; return None or propagate cleanup errors."""
         if msg.lock_handoff is not None:
             lock_guard = PathLockGuard(get_viking_fs()._async_agfs)
-            try:
-                await lock_guard.adopt(msg.lock_handoff)
-            except Exception as exc:
-                logger.info("Failed to release cancelled semantic lock: %s", type(exc).__name__)
-            finally:
-                await lock_guard.close()
+            await lock_guard.abandon(msg.lock_handoff)
 
     async def _resolve_skill_semantic_lock(
         self,
@@ -1139,7 +1154,7 @@ class SemanticProcessor(DequeueHandlerBase):
                     else f"{target_prefix}/{mapping_name}"
                 )
                 try:
-                    await viking_fs.stat(target_mapping, ctx=ctx, skip_count=True)
+                    await viking_fs.stat_raw(target_mapping, ctx=ctx)
                     continue  # already carried over
                 except Exception:
                     pass

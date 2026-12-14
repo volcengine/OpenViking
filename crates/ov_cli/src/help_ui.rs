@@ -449,7 +449,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["abstract"],
-        purpose: "Read Level 0 abstract content for a directory.",
+        purpose: "Read a directory L0 summary or a file's stored index abstract.",
         examples: &[HelpItem {
             label: "ov abstract viking://projects/acme",
             description: "Read the compact directory abstract.",

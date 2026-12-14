@@ -54,6 +54,7 @@ function responseTraceId(body) {
  */
 export function createOvHttp(cfg = {}, {
   defaultTimeoutMs = 0,
+  minTimeoutMs = MIN_TIMEOUT_MS,
   resolveActorPeerId = () => "",
   identityHeaders,
   extraHeaders,
@@ -68,14 +69,17 @@ export function createOvHttp(cfg = {}, {
   // harness by hand is how the header blocks drifted in the first place.
   const resolvedExtraHeaders = extraHeaders ?? parseExtraHeaders(process.env.OPENVIKING_EXTRA_HEADERS);
   return async function fetchJSON(path, init = {}, options = {}) {
-    const timeoutMs = Math.max(MIN_TIMEOUT_MS, Number(options.timeoutMs) || Number(defaultTimeoutMs) || 0);
+    const timeoutMs = Math.max(minTimeoutMs, Number(options.timeoutMs) || Number(defaultTimeoutMs) || 0);
     const controller = new AbortController();
+    const signals = [controller.signal, options.signal, init.signal].filter(Boolean);
+    const signal = signals.length > 1 ? AbortSignal.any(signals) : controller.signal;
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
     }, timeoutMs);
     try {
+      signal.throwIfAborted();
       const headers = {
         ...buildOvHeaders(cfg, {
           actorPeerId: options.actorPeerId ?? resolveActorPeerId(),
@@ -84,7 +88,7 @@ export function createOvHttp(cfg = {}, {
         }),
         ...(init.headers || {}),
       };
-      const response = await fetch(`${baseUrl}${path}`, { ...init, headers, signal: controller.signal });
+      const response = await fetch(`${baseUrl}${path}`, { ...init, headers, signal });
       const body = await response.json().catch((error) => {
         if (!(error instanceof SyntaxError)) throw error;
         return null;
@@ -123,9 +127,9 @@ export function createOvHttp(cfg = {}, {
       return { ok: true, status: response.status, result: body?.result ?? body ?? {}, traceId };
     } catch (error) {
       const message = error?.message || String(error);
-      // This module owns the controller, so it says a timeout was a timeout
-      // rather than leaving callers to guess it from whatever fetch threw.
-      const failure = timedOut
+      // External cancellation and the request deadline are both aborts,
+      // regardless of the error shape fetch uses for the signal reason.
+      const failure = timedOut || signal.aborted
         ? { name: "AbortError", aborted: true, message }
         : { message };
       return { ok: false, status: 0, result: null, error: failure };

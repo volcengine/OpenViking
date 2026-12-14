@@ -1,8 +1,18 @@
 import { createContext, useCallback, useContext, useRef } from 'react';
-import type { FilePreviewActions, FilePreviewFileTab } from './types.js';
+import type {
+  FilePreviewActions,
+  FilePreviewEditorAnnotation,
+  FilePreviewFileTab,
+} from './types.js';
 import type { WikiConflict } from '../wiki-dashboard/types.js';
 
-type StartEditingAtAnnotation = (matchText?: string) => void;
+export type FilePreviewAnnotationLocator = (
+  content: string,
+  annotations: readonly FilePreviewEditorAnnotation[],
+) => number | undefined;
+export type FilePreviewAnnotationTarget =
+  string | { first: true; locate?: FilePreviewAnnotationLocator };
+type StartEditingAtAnnotation = (target?: FilePreviewAnnotationTarget) => void;
 export type FilePreviewPanelActions = FilePreviewActions & {
   startEditingAtAnnotation: StartEditingAtAnnotation;
 };

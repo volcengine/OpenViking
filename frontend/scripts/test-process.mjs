@@ -1,4 +1,8 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { mkdir, readdir, symlink } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 
 // Keep the watchdog outside the test event loops: synchronous assertion error
 // formatting can block their timers. Test workers inherit the V8 heap limit.
@@ -9,7 +13,7 @@ export function startTests(
   const child = spawn(
     process.execPath,
     [
-      '--max-old-space-size=512',
+      '--max-old-space-size=1024',
       '--max-semi-space-size=16',
       '--test',
       '--test-concurrency=4',
@@ -103,4 +107,45 @@ export function runFrontendTests(cwd, output, targets) {
     // Full-suite runs need room for slower hosted runners; keep the watchdog.
     timeout: 600_000,
   }).completed;
+}
+
+export async function linkTestNodeModules(root, output) {
+  const modules = join(output, 'node_modules');
+  await mkdir(join(modules, '@tanstack'), { recursive: true });
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const linked = new Set();
+  for (const dir of ['packages/react/node_modules', 'node_modules']) {
+    const fullDir = join(root, dir);
+    if (!existsSync(fullDir)) continue;
+    for (const entry of await readdir(fullDir, { withFileTypes: true })) {
+      if (entry.name === '@tanstack' || entry.name === '.bin') continue;
+      if (entry.name.startsWith('@')) {
+        for (const scoped of await readdir(join(fullDir, entry.name))) {
+          const name = `${entry.name}/${scoped}`;
+          if (linked.has(name)) continue;
+          linked.add(name);
+          await mkdir(dirname(join(modules, name)), { recursive: true });
+          await symlink(join(fullDir, name), join(modules, name), linkType);
+        }
+      } else if (!linked.has(entry.name)) {
+        linked.add(entry.name);
+        await symlink(
+          join(fullDir, entry.name),
+          join(modules, entry.name),
+          linkType,
+        );
+      }
+    }
+  }
+  const fromSDK = createRequire(join(root, 'packages/react/package.json'));
+  await symlink(
+    dirname(fromSDK.resolve('@tanstack/query-core/package.json')),
+    join(modules, '@tanstack/query-core'),
+    linkType,
+  );
+  await symlink(
+    join(root, 'node_modules/@tanstack/react-query'),
+    join(modules, '@tanstack/react-query'),
+    linkType,
+  );
 }

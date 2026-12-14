@@ -2,6 +2,8 @@
 
 VikingBot is the multi-channel AI agent built into OpenViking. You can use it directly from the command line or run it as a long-lived Gateway connected to Feishu, Slack, Telegram, and other platforms. When connected to OpenViking, it also gains resource retrieval, user memory, experience memory, and session consolidation.
 
+VikingBot’s design draws inspiration from [nanobot](https://github.com/HKUDS/nanobot).
+
 ## Key Capabilities
 
 - **Multiple chat entry points**: `vikingbot chat`, `ov chat`, HTTP APIs, and multiple chat platforms.

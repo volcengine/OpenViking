@@ -246,7 +246,7 @@ async def test_privacy_config_patch_validates_final_snapshot_and_preserves_curre
 @pytest.mark.asyncio
 async def test_privacy_config_exists_propagates_storage_errors():
     class FailingStorage:
-        async def stat(self, *_args, **_kwargs):
+        async def stat_raw(self, *_args, **_kwargs):
             raise RuntimeError("storage unavailable")
 
     privacy = UserPrivacyConfigService(FailingStorage())

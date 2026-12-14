@@ -2,7 +2,7 @@
 
 OpenViking Helper 是面向本地开发 Agent 的桌面控制台。它把原本分散在命令行、配置文件和安装脚本中的 OpenViking 接入流程集中到一个界面里，并提供会话分析、本地记忆和技能管理能力。
 
-Helper 不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的集成；它使用同一套 OpenViking 配置，帮助你完成安装、检查接入状态，并查看 OpenViking 在实际会话中是否生效。
+Helper 不会替代 Claude Code、Codex、Cursor、TRAE 或 OpenCode 的集成；它使用同一套 OpenViking 配置，帮助你完成安装、检查接入状态，并查看 OpenViking 在实际会话中是否生效。如果更习惯用终端，也可以在 macOS、Linux 或 Windows 上用[安装器](./01-overview.md#install-the-plugins)完成同样的接入。
 
 OpenViking Helper 目前处于 Beta 阶段，支持 macOS 和 Windows x64，应用界面支持中文和 English，可在 **设置 → 通用 → 界面语言** 中随时切换。
 

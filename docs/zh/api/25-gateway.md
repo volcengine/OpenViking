@@ -407,6 +407,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 403 | `model_not_allowed` | gateway | 模型不在密钥允许的范围内。 |
 | 400、403 | `context_override_invalid`、`context_override_not_allowed` | gateway | `X-OpenViking-Context` 无效，或密钥的上下文配置不接受它。 |
 | 400 | `peer_invalid` | gateway | `X-OpenViking-Actor-Peer` 不是合法的 Peer ID。 |
+| 400 | `session_prefix_invalid` | gateway | `X-OpenViking-Session-Prefix` 不是以字母或数字开头、1 到 32 个字母、数字、`_` 或 `-` 组成的值。 |
 | 403 | `policy_unavailable` | gateway | 密钥绑定的上下文配置已不存在。 |
 | 403 | `upstream_url_not_allowed` | gateway | `X-OpenViking-Upstream-URL` 不是密钥绑定的任何上游。 |
 | 404 | `no_matching_upstream` | gateway | 密钥绑定的已启用上游中，没有一个提供这个协议和模型。 |

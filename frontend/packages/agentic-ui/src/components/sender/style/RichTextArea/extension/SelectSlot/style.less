@@ -1,0 +1,172 @@
+/*!
+ * Copyright (c) 2026 Bytedance, Inc. and its affiliates.
+ * SPDX-License-Identifier: MIT
+ */
+@import (reference) '../../../token.less';
+
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-wrapper {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  height: 24px;
+  margin: @agentic-sender-rich-text-area-extension-select-slot--select-slot-wrapper-margin;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-gap;
+  height: 24px;
+  padding: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-border-radius;
+  color: rgb(var(--primary-6));
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-select-slot--select-slot-trigger-line-height;
+  letter-spacing: 0.045px;
+  cursor: pointer;
+  max-width: 240px;
+  user-select: none;
+  transition: background-color 0.15s ease;
+  background-color: var(--color-bg-3);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-trigger.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--placeholder {
+  color: var(--color-text-4);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-arrow {
+  flex-shrink: 0;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-arrow-font-size;
+  color: currentColor;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-popover
+  .@{arco-prefix}-popover-content {
+  padding: 0;
+  border: none;
+  box-shadow: none;
+  filter: none;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-dropdown {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: @agentic-sender-rich-text-area-extension-select-slot--select-slot-dropdown-gap;
+  width: 160px;
+  max-height: @agentic-sender-rich-text-area-extension-select-slot--select-slot-dropdown-max-height;
+  overflow: auto;
+  padding: @agentic-sender-rich-text-area-extension-select-slot--select-slot-dropdown-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-select-slot--select-slot-dropdown-border-radius;
+  background: var(--color-bg-1);
+  border: @agentic-border-width solid var(--color-border-2);
+  box-shadow: @agentic-sender-shadow-geometry-13
+    color-mix(in srgb, var(--color-black) 12%, transparent);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-3) transparent;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  padding: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-border-radius;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option:hover {
+  background-color: var(--color-bg-4);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--selected {
+  background-color: var(--color-bg-5);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--selected
+  .@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option-label {
+  color: rgb(var(--primary-6));
+  font-weight: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-font-weight;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-option-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-1);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-label-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-label-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-select-slot--select-slot-option-label-line-height;
+  letter-spacing: 0.042px;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-multi-panel {
+  display: flex;
+  flex-direction: column;
+  gap: @agentic-sender-rich-text-area-extension-select-slot--select-slot-multi-panel-gap;
+  width: 224px;
+  padding: @agentic-sender-rich-text-area-extension-select-slot--select-slot-multi-panel-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-select-slot--select-slot-multi-panel-border-radius;
+  background: var(--color-bg-1);
+  border: @agentic-border-width solid var(--color-border-2);
+  box-shadow: @agentic-sender-shadow-geometry-13
+    color-mix(in srgb, var(--color-black) 12%, transparent);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-title {
+  padding-right: @agentic-sender-rich-text-area-extension-select-slot--select-slot-title-padding-right;
+  color: var(--color-text-3);
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-title-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-select-slot--select-slot-title-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-select-slot--select-slot-title-line-height;
+  letter-spacing: 0.036px;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chips-gap;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-gap;
+  height: 24px;
+  padding: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-padding;
+  border-radius: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-border-radius;
+  border: @agentic-border-width solid var(--color-border-1);
+  background: var(--color-bg-1);
+  color: var(--color-text-1);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip:hover {
+  background-color: var(--color-bg-4);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--selected {
+  border-color: transparent;
+  background: var(--color-primary-light-1);
+  color: rgb(var(--primary-6));
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--selected:hover {
+  background: var(--color-primary-light-1);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--selected
+  .@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip-label {
+  color: rgb(var(--primary-6));
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip-icon {
+  flex-shrink: 0;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-icon-font-size;
+  color: var(--color-text-3);
+}
+.@{agentic-prefix}-sender-rich-text-area-extension-select-slot--select-slot-chip-label {
+  font-family: @agentic-font-family;
+  font-size: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-label-font-size;
+  font-weight: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-label-font-weight;
+  line-height: @agentic-sender-rich-text-area-extension-select-slot--select-slot-chip-label-line-height;
+  letter-spacing: 0.036px;
+}

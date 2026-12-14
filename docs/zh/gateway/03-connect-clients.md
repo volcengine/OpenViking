@@ -146,6 +146,8 @@ X-OpenViking-Session: <conversation-id>
 
 `X-OpenViking-Session` 请求头可选，但建议发送，它告诉网关请求属于哪段对话。取值在同一段对话内保持不变、不同对话之间互不相同，例如应用里的聊天 ID。不发送时，网关根据历史匹配对话，见[网关如何识别对话](#how-conversations-are-recognized)。
 
+嵌入网关的应用可以发送 `X-OpenViking-Session-Prefix: <prefix>`（例如 `vikingbot`），以便找到网关保存这段对话的 OpenViking 会话：这些会话会命名为 `<prefix>-<随机十六进制>`，而不是 `gateway-<随机十六进制>`。前缀为 1 到 32 个字母、数字、`_` 或 `-`，以字母或数字开头；其他值返回 400 `session_prefix_invalid`。它在网关第一次保存这段对话时确定：之后的请求换了前缀或不带前缀都不改变它，对话之后改存的新会话（例如[重置采集](../api/25-gateway.md#gateway-keys)后）也沿用它。与所有 `X-OpenViking-*` 请求头一样，它不会转发给服务商。
+
 用 OpenAI Python SDK：
 
 ```python

@@ -1,3 +1,4 @@
+@import '../primitives/notification/style.css';
 @import './copy-error.css';
 
 /* Preserve the accessible name while the body owns the dialog's visible heading. */
@@ -9,6 +10,13 @@
   clip-path: inset(50%);
   padding: 0;
   border: 0;
+}
+
+/* Visible titles share the dialog header with the close action. */
+.ov-dialog-visible-title {
+  display: block;
+  padding-inline-end: 24px;
+  text-align: start;
 }
 
 .ov-request-notices {
@@ -23,16 +31,17 @@
   pointer-events: none;
 }
 
-.ov-request-notices .arco-notification-wrapper,
-.ov-task-notice-stack__card .arco-notification-wrapper {
-  position: static;
-  width: 100%;
-}
-
-.ov-request-notices .arco-notification,
-.ov-task-notice-stack__card .arco-notification {
+.ov-request-notices .ov-notification,
+.ov-task-notice-stack__card .ov-notification {
   width: 100%;
   margin: 0;
   box-sizing: border-box;
   pointer-events: auto;
+}
+
+.ov-error-notification__meta {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
+  overflow-wrap: break-word;
 }

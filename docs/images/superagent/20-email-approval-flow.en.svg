@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="620" viewBox="0 0 1480 620" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="618.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">Read-Only Email Receive and Owner-Approved Reply Flow</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">Email pairs with a primary chat channel: IMAP stays strictly read-only and every outgoing reply requires explicit owner approval</text>
+<rect x="40" y="106" width="1400" height="224" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">Receive Path (IMAP Read-Only: Never Marks Read, Moves, or Deletes; New Mail Only)</text>
+<rect x="68" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="221.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">IMAP Listener</text>
+<text x="221.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Gmail / QQ / 163 presets</text>
+<text x="221.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">App password / auth code</text>
+<text x="221.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Skips auto-replies/bounces</text>
+<polyline points="374,227 408,227" fill="none" stroke="#3370FF" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="408.0,227.0 399.0,231.7 399.0,222.3" fill="#3370FF"/>
+<rect x="410" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#0A7C93" stroke-width="1.6"/>
+<text x="563.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Archive Full Text First</text>
+<text x="563.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">viking://~/resources/emails/</text>
+<text x="563.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Parses PDF/Word/Excel/PPT</text>
+<text x="563.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Attachments searchable</text>
+<polyline points="716,227 750,227" fill="none" stroke="#0A7C93" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="750.0,227.0 741.0,231.7 741.0,222.3" fill="#0A7C93"/>
+<rect x="752" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.6"/>
+<text x="905.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Preview to Router</text>
+<text x="905.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Header, files &amp; preview</text>
+<text x="905.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">read_email loads full body</text>
+<text x="905.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Tags newsletters &amp; lists</text>
+<polyline points="1058,227 1092,227" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="1092.0,227.0 1083.0,231.7 1083.0,222.3" fill="#7F3BF5"/>
+<rect x="1094" y="158" width="306" height="138" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.6"/>
+<text x="1247.0" y="201.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">Alert on Primary DM</text>
+<text x="1247.0" y="222.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Notifies only when important</text>
+<text x="1247.0" y="240.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Sent to primary channel DM</text>
+<text x="1247.0" y="259.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Never shared into groups</text>
+<rect x="40" y="354" width="1400" height="238" rx="14" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="68" y="384" font-size="15.5" font-weight="700" fill="#D97706" text-anchor="start">Reply Path (SuperAgent Never Sends Directly; Every Draft Needs Owner Approval)</text>
+<rect x="68" y="406" width="300" height="140" rx="10" fill="#FFFFFF" stroke="#7F3BF5" stroke-width="1.8"/>
+<text x="218.0" y="450.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">1. Agent Drafts Reply</text>
+<text x="218.0" y="471.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Prepares sender, recipients</text>
+<text x="218.0" y="489.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">subject, and full body</text>
+<text x="218.0" y="508.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">No direct SMTP send tool</text>
+<polyline points="368,476 410,476" fill="none" stroke="#7F3BF5" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="410.0,476.0 401.0,480.7 401.0,471.3" fill="#7F3BF5"/>
+<rect x="412" y="406" width="540" height="140" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="682.0" y="450.9" font-size="14" font-weight="700" fill="#1F2329" text-anchor="middle">2. Sent to Owner on Primary Channel (Single-Use · 3-Day TTL)</text>
+<text x="682.0" y="471.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Feishu primary: interactive card with inline edit, Send, or Cancel</text>
+<text x="682.0" y="489.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">WeChat / Slack / TG / QQ: reply 发送 3 / 不发 3 / 修改 3 &lt;text&gt;</text>
+<text x="682.0" y="507.9" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">Editing re-displays the draft and still requires final confirmation</text>
+<polyline points="952,476 994,476" fill="none" stroke="#1D9358" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="994.0,476.0 985.0,480.7 985.0,471.3" fill="#1D9358"/>
+<rect x="996" y="406" width="416" height="140" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.8"/>
+<text x="1204.0" y="450.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">3. Approved → Core Sends via SMTP</text>
+<text x="1204.0" y="471.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Draft locks after send to prevent duplicates</text>
+<text x="1204.0" y="489.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Sent reply is recorded in history</text>
+<text x="1204.0" y="508.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">Update password with ovsa login email</text>
+<text x="68" y="574" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="start">Note: Requires IMAP/SMTP with an app password / auth code; OAuth-only mailboxes such as Outlook are not supported yet.</text>
+</svg>

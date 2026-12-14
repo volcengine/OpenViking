@@ -182,8 +182,9 @@ async def caller_tool_catalog(app, management, who):
     if who.role == "root" and who.identity.get("auth_mode") != "dev":
         # OV refuses root on /mcp. Every caller sees the same catalog, so read it with
         # a key issued in this account, or fall back to the last catalog read.
+        # Records saved under openviking_auto_commit hold no key: skip them.
         keys = await management.list(who.account_id, "keys")
-        key = next((item["openviking_key"] for item in keys), "")
+        key = next(filter(None, (item.get("openviking_key") for item in keys)), "")
     return await app.state.viking.tools(key) if key else app.state.viking.last_tools or []
 
 
@@ -225,14 +226,24 @@ async def register_user(app, account_id, user_id, ttl=None):
     await app.state.management.save(account_id, "users", user_id, {"user_id": user_id}, ttl=ttl)
 
 
+def kept_record(app, record):
+    """What the store keeps of an OpenViking key record.
+
+    After its request only the gateway's idle commit reads the key. With
+    openviking_auto_commit there is none, so the store keeps no key.
+    """
+    if app.state.config.openviking_auto_commit:
+        return {k: v for k, v in record.items() if k != "openviking_key"}
+    return record
+
+
 async def refresh_key_record(app, identifier, credential):
     """Keep the record of an OpenViking key in use, so saving its conversations goes on."""
     ttl = app.state.config.session_ttl_seconds
     if credential.get("expires_at", float("inf")) - time.time() >= ttl / 2:
         return
-    stored = {
-        k: v for k, v in credential.items() if k not in {"account", "id", "expires_at", "revision"}
-    }
+    dropped = {"account", "id", "expires_at", "revision"}
+    stored = kept_record(app, {k: v for k, v in credential.items() if k not in dropped})
     # The record still holds when this fails; the next request tries again.
     with contextlib.suppress(Exception):
         await app.state.management.save(credential["account"], "keys", identifier, stored, ttl=ttl)
@@ -247,7 +258,7 @@ async def openviking_credential(app, key):
         # A tenancy change moves the key to another partition: confirm it again.
         if (credential["account"] == "k_" + identifier) == partitioned:
             await refresh_key_record(app, identifier, credential)
-            return credential
+            return {**credential, "openviking_key": key}
         await app.state.management.delete(credential["account"], "keys", identifier)
     identity = await app.state.viking.health(key)
     account, user_id = identity["account_id"], identity["user_id"]
@@ -263,9 +274,10 @@ async def openviking_credential(app, key):
         "prefix": key.rsplit(".", 1)[-1][:8],
         "created_at": time.time(),
     }
-    await app.state.management.save(account, "keys", identifier, stored, ttl=ttl)
+    await app.state.management.save(account, "keys", identifier, kept_record(app, stored), ttl=ttl)
     await register_user(app, account, user_id, ttl=ttl)
-    return await app.state.management.credential(identifier)
+    # The request gets the key it presented, in a copy that no cache keeps.
+    return {**await app.state.management.credential(identifier), "openviking_key": key}
 
 
 async def import_vlm_objects(app, account_id):

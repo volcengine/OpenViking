@@ -408,7 +408,7 @@ class SQLCompileStore:
             order.append(c.owner_user_id)
         if cursor is not None:
             name, sep, owner = cursor.partition(":")
-            validate_compile_name(name)
+            name = validate_compile_name(name)
             if sep:
                 _validate_id(owner, "user_id", validate_user_id)
             filters.append(

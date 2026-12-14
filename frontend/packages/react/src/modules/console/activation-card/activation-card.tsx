@@ -14,7 +14,7 @@ import { IconLoading } from '@arco-design/web-react/icon/index.js';
 import type { BotActivationState } from '../use-bot-activation.js';
 import { useActivationAnnouncement } from './use-activation-announcement.js';
 
-interface ConsoleActivationCardProps {
+export interface ConsoleActivationCardProps {
   status: 'checking' | 'cancelled' | 'inactive' | 'activating' | 'error';
   locale?: Locale;
   onAction?: MouseEventHandler<HTMLButtonElement>;

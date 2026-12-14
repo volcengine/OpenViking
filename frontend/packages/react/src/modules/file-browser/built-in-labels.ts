@@ -8,14 +8,14 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
   formatCharacterCount: (count: number) =>
     i18next.t(
       'file_browser_format_character_count',
-      '{{formattedCount}} 字符数',
+      '{formattedCount} 字符数',
       { formattedCount: count.toLocaleString(i18next.language), count },
     ),
   formatPreviewUpdatedAt: (time: string) =>
-    i18next.t('file_browser_format_preview_updated_at', '更新于 {{time}}', {
+    i18next.t('file_browser_format_preview_updated_at', '更新于 {time}', {
       time,
     }),
-  previewModelNotice: i18next.t('file_browser_preview_model_notice', ''),
+  previewModelNotice: '',
   accessDenied: i18next.t('file_browser_access_denied', '无权查看此节点。'),
   traverseOnly: i18next.t(
     'file_browser_traverse_only',
@@ -50,7 +50,7 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
   deleteMessage: (name: string) =>
     i18next.t(
       'file_browser_delete_message',
-      '你正在删除文件“{{name}}”，删除后，将从文件系统移除，且你连接的 Agent 不会再读到它。确认删除吗？',
+      '你正在删除文件“{name}”，删除后，将从文件系统移除，且你连接的 Agent 不会再读到它。确认删除吗？',
       { name },
     ),
   deleteFailed: i18next.t('file_browser_delete_failed', '删除文档失败'),
