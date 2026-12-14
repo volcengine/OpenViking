@@ -194,6 +194,13 @@ class AccountVectorConfigResolver:
             raise ValueError("account_id is required for vector configuration")
         return await self._manager.resolve_account(account_id, vector_settings_from_view)
 
+    async def resolve_restore(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> VectorRuntimeSettings:
+        return await self._manager.resolve_account_restore(
+            account_id, settings, vector_settings_from_view, creating=creating
+        )
+
 
 def resolve_account_vector_settings(account: Any, cluster: Any) -> VectorRuntimeSettings:
     embedding = resolve_effective_embedding(cluster.embedding, account.embedding)
@@ -243,14 +250,21 @@ def validate_account_vector_candidate(context: AccountCandidateContext) -> None:
         for section in ("embedding", "vectordb")
     ):
         return
-    after = vector_settings_from_view(context.new_view).embedding
+    new_settings = vector_settings_from_view(context.new_view)
+    after = new_settings.embedding
     if context.creating or context.old_view is None:
         return
     if context.changed_sections is not None and "embedding" not in context.changed_sections:
         return
-    before = vector_settings_from_view(context.old_view).embedding
+    old_settings = vector_settings_from_view(context.old_view)
+    before = old_settings.embedding
     for mode in MODEL_SECTIONS:
         if (getattr(before, mode) is None) != (getattr(after, mode) is None):
             raise ConfigPatchError("embedding mode is create-only", path=("embedding", mode))
     if before.dimension != after.dimension:
         raise ConfigPatchError("embedding dimension is create-only", path=("embedding",))
+    if context.restoring and old_settings.embedding_profile != new_settings.embedding_profile:
+        raise ConfigPatchError(
+            "embedding contract differs from target; migrate the target before restore",
+            path=("embedding",),
+        )

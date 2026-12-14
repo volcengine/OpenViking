@@ -358,12 +358,11 @@ class OpenVikingService:
             await self._embedding_provider.invalidate(account_id)
 
     async def _on_account_vector_config_change(self, event: Any) -> None:
-        """Retire cached resources after eviction or a VectorDB source refresh."""
+        """Retire cached resources after either vector configuration changes."""
         from openviking.config.manager import ConfigChangeReason
 
-        if (
-            event.reason is not ConfigChangeReason.EVICT
-            and "vectordb" not in event.changed_sections
+        if event.reason is not ConfigChangeReason.EVICT and {"embedding", "vectordb"}.isdisjoint(
+            event.changed_sections
         ):
             return
         account_id = event.scope.key

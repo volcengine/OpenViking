@@ -69,6 +69,7 @@ from openviking.utils.tags import (
 from openviking.utils.time_decay import parse_duration_ms
 from openviking.utils.time_utils import get_current_timestamp
 from openviking_cli.exceptions import (
+    FailedPreconditionError,
     InvalidArgumentError,
     PermissionDeniedError,
     UnimplementedError,
@@ -284,13 +285,20 @@ class _AsyncVectorAdapter:
     ) -> Dict[str, Any]:
         def _get() -> Dict[str, Any]:
             collection = self._adapter.get_collection()
+            # Local/HTTP implementations use the no-argument ICollection contract;
+            # SQL and cloud collections additionally support strict error reporting.
             meta = (
                 collection.get_meta_data(raise_on_error=True)
-                if raise_on_error
+                if raise_on_error and self._adapter.mode not in {"local", "cuvs", "http"}
                 else collection.get_meta_data()
             ) or {}
-            if self._adapter.mode in {"local", "cuvs"}:
+            if raise_on_error and not meta:
+                raise FailedPreconditionError("Target vector collection metadata is unavailable")
+            # Maintenance must inspect the named index on every backend. Keep
+            # ordinary remote schema reads free of the extra index request.
+            if raise_on_error or self._adapter.mode in {"local", "cuvs"}:
                 index_meta = collection.get_index_meta_data(index_name) or {}
+                meta = dict(meta)
                 for key in ("VectorIndex", "ScalarIndex"):
                     if key in index_meta:
                         meta[key] = index_meta[key]
@@ -1535,6 +1543,39 @@ class VikingVectorIndexBackend:
             )
         self._resolved_backends[account_id] = backend
         return backend
+
+    async def validate_restore_contract(self, account_id: str, settings) -> None:
+        """Read physical collection metadata, never trust the configured dimension alone."""
+        backend = await self.get_account_backend(account_id)
+        metadata = await backend.get_collection_meta(raise_on_error=True)
+        if metadata is None:
+            raise FailedPreconditionError(
+                "Full dump requires a provisioned target vector collection"
+            )
+        index = metadata.get("VectorIndex") or {}
+        dimension = index.get("Dimension") or next(
+            (
+                field.get("Dim")
+                for field in metadata.get("Fields", [])
+                if field.get("FieldType") == "vector"
+            ),
+            None,
+        )
+        distance = index.get("Distance")
+        if isinstance(distance, str):
+            distance = distance.lower()
+        sparse = settings.embedding.hybrid is not None or settings.embedding.sparse is not None
+        supports_sparse = index.get("EnableSparse") is True or any(
+            field.get("FieldType") == "sparse_vector" for field in metadata.get("Fields", [])
+        )
+        if (
+            dimension != settings.vectordb.dimension
+            or distance != settings.vectordb.distance_metric
+            or (sparse and not supports_sparse)
+        ):
+            raise FailedPreconditionError(
+                "Full dump target vector collection contract is incompatible or unverifiable"
+            )
 
     async def account_uses_content_field(self, account_id: str) -> bool:
         return (await self.get_account_backend(account_id))._adapter.USE_CONTENT_FIELD
