@@ -118,6 +118,7 @@ class BacktestTrajectory:
     delivered: list[str]
     content: str
     evaluation: Any = None
+    scored: frozenset[str] = frozenset()  # slots with an explicit useful / not_useful score
 
 
 def backtest_trajectory(memory: MemoryFile, experience_uri: str) -> BacktestTrajectory | None:
@@ -127,14 +128,15 @@ def backtest_trajectory(memory: MemoryFile, experience_uri: str) -> BacktestTraj
     execution = (fields.get("experience_execution") or {}).get(name)
     if not isinstance(execution, dict):
         return None  # the Experience never ran here
-    delivered = [
-        str(action.get("slot_name"))
+    actions = [
+        action
         for group in fields.get("action_scores") or []
         if isinstance(group, dict)
         and _experience_name(str(group.get("experience_uri") or "")) == name
         for action in group.get("actions") or []
         if isinstance(action, dict) and action.get("slot_name")
     ]
+    delivered = [str(action["slot_name"]) for action in actions]
     evaluation = fields.get("evaluation") or {}
     passed = evaluation.get("passed") if isinstance(evaluation, dict) else None
     if passed is None:
@@ -150,6 +152,9 @@ def backtest_trajectory(memory: MemoryFile, experience_uri: str) -> BacktestTraj
         delivered=list(dict.fromkeys(delivered)),
         content=memory.content or "",
         evaluation={"evaluation": evaluation, "feedback": fields.get("feedback")},
+        scored=frozenset(
+            str(action["slot_name"]) for action in actions if action.get("score") in (1, -1)
+        ),
     )
 
 
@@ -232,10 +237,16 @@ def gate_verdict(score: float) -> str:
 def sample_for_slots(
     affected: dict[str, list[BacktestTrajectory]], per_slot: int, per_outcome: int
 ) -> list[BacktestTrajectory]:
-    """Per changed slot: <= per_outcome failures and successes, distinct tasks first, hash order."""
+    """Per changed slot: <= per_outcome failures and successes, distinct tasks first.
+
+    Trajectories that scored the slot go first so the evidence behind the old advice is judged.
+    """
     chosen: dict[str, BacktestTrajectory] = {}
     for slot in sorted(affected):
-        ordered = sorted(affected[slot], key=lambda t: hashlib.sha1(t.id.encode()).hexdigest())
+        ordered = sorted(
+            affected[slot],
+            key=lambda t: (slot not in t.scored, hashlib.sha1(t.id.encode()).hexdigest()),
+        )
         picked: list[BacktestTrajectory] = []
         for distinct in (True, False):
             for trajectory in ordered:
@@ -304,8 +315,11 @@ class ExperienceUpdateGate:
             r = reports[-1]
             logger.warning(
                 "Experience update gate %s: %s score=%s conflicts=%d reason=%s",
-                r.get("verdict"), item.target_uri, r.get("score"),
-                len(r.get("conflicts") or []), r.get("reason", ""),
+                r.get("verdict"),
+                item.target_uri,
+                r.get("score"),
+                len(r.get("conflicts") or []),
+                r.get("reason", ""),
             )
         metadata = {**plan.metadata, REPORT_KEY: reports}
         verdicts = {r["verdict"] for r in reports}
@@ -357,7 +371,10 @@ class ExperienceUpdateGate:
         """(a0, a1) as {slot: advice text} for one Trajectory."""
         valid_recorded_tau = _valid_values(d_tau, trajectory.slot_values, set())
         for node in _infos(d_tau):  # seed: recorded final answers; absent = asked, unknown
-            if isinstance(node.slot_provider, StateProbe) and node.slot_name not in valid_recorded_tau:
+            if (
+                isinstance(node.slot_provider, StateProbe)
+                and node.slot_name not in valid_recorded_tau
+            ):
                 continue
             self.slot_cache.setdefault(
                 (trajectory.id, node_hash(node)), valid_recorded_tau.get(node.slot_name)
@@ -757,7 +774,6 @@ def rejection_evidence(report: dict[str, Any]) -> dict[str, Any]:
         "summary": (
             "A previous Experience update merged from these Trajectories was rejected by the "
             "backtest gate (score < 0 or contradictory co-firing rules). Avoid repeating the "
-            "harmful advice changes: "
-            + json.dumps(summary, ensure_ascii=False, default=str)
+            "harmful advice changes: " + json.dumps(summary, ensure_ascii=False, default=str)
         )[:MAX_EVIDENCE_SUMMARY_CHARS],
     }

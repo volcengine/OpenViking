@@ -22,6 +22,7 @@ from openviking.session.train.gates.experience_replay import _by_slot, _compile
 from openviking.session.train.gates.update_gate import (
     NEUTRAL_KEY,
     REJECTED_KEY,
+    BacktestTrajectory,
     ExperienceUpdateGate,
     backtest_trajectory,
     gain_and_loss,
@@ -29,9 +30,30 @@ from openviking.session.train.gates.update_gate import (
     gate_verdict,
     node_hash,
     rejection_evidence,
+    sample_for_slots,
     x_is_new,
 )
 from openviking_cli.utils.config.memory_config import ExperienceUpdateGateConfig, MemoryConfig
+
+
+def test_sample_for_slots_judges_trajectories_that_scored_the_slot():
+    def traj(i, task, scored=()):
+        return BacktestTrajectory(
+            id=f"t{i}",
+            task=task,
+            reward=1.0,
+            exp_oid=None,
+            slot_values={},
+            delivered=["s"],
+            content="",
+            scored=frozenset(scored),
+        )
+
+    unscored = [traj(i, f"other{i}") for i in range(10)]
+    useful = traj(99, "lookup", scored={"s"})
+    picked = sample_for_slots({"s": [*unscored, useful]}, per_slot=6, per_outcome=3)
+    assert useful in picked and len(picked) == 3
+
 
 URI = "viking://user/default/memories/experiences/x.md"
 OID = "a" * 40
@@ -842,7 +864,12 @@ async def test_judge_cache_requires_identical_complete_request(mode, changed_fie
     # Dictionary insertion order is not a new request; preserve ordinary cache reuse.
     await g._judge(t, same_version, diff, dict(reversed(old.items())), dict(reversed(new.items())))
     assert judge.get_completion_async.await_count == 2
-    assert g.counts == {"decide_calls": 0, "judge_calls": 2, "judge_cache_hits": 1, "conflict_calls": 0}
+    assert g.counts == {
+        "decide_calls": 0,
+        "judge_calls": 2,
+        "judge_cache_hits": 1,
+        "conflict_calls": 0,
+    }
 
 
 @pytest.mark.asyncio
@@ -942,7 +969,9 @@ async def test_a_fix_is_credited_once_per_learning_pass():
     held = gate(
         memories, judge=FakeJudge({"f": {"p1": 0.0, "p0": 0.0}, "s": {"p1": 0.5, "p0": 1.0}})
     )
-    held.credit((await held.validate(plan(), [], ExperienceSet(URI, []), None)).metadata["update_gate"])
+    held.credit(
+        (await held.validate(plan(), [], ExperienceSet(URI, []), None)).metadata["update_gate"]
+    )
     assert held.credited == {}
 
 
@@ -967,7 +996,12 @@ async def test_smt_equivalence_fast_path_and_applicability_non_exemption():
     assert report_eq["dag_changed"] is True
     assert report_eq["smt_equivalent"] is True
     assert report_eq["verdict"] == "accept"
-    assert report_eq["calls"] == {"decide_calls": 0, "judge_calls": 0, "judge_cache_hits": 0, "conflict_calls": 0}
+    assert report_eq["calls"] == {
+        "decide_calls": 0,
+        "judge_calls": 0,
+        "judge_cache_hits": 0,
+        "conflict_calls": 0,
+    }
     assert judge.calls == 0
 
     # 2. Applicability change with identical rules -> NOT exempted (smt_equivalent is False).
@@ -1044,7 +1078,9 @@ async def test_grounding_hash_cross_rename_cache_and_z3_delivery_witness_backtes
         values={"modify": False, "vip": False, "bags": 0, "looked_up": True},
         delivered=["looked_up", "bag_fee"],
     )
-    decider = SimpleNamespace(decide=AsyncMock(side_effect=AssertionError("must reuse renamed cache")))
+    decider = SimpleNamespace(
+        decide=AsyncMock(side_effect=AssertionError("must reuse renamed cache"))
+    )
     judge = FakeJudge({"f": {"p1": 0.9, "p0": 0.0, "reason": "fixes bag fee"}})
     g = gate([t], judge=judge, decider=decider)
     g.load_content = AsyncMock(return_value=d_old)
@@ -1083,10 +1119,12 @@ async def test_compressor_wires_int_evaluator_when_jev_provider_enabled(monkeypa
     assert built.decider.int_evaluator.vlm is vlm
 
 
-
-CONFLICT_NEW = OLD + """(set-info :tell-remind_keep "keep the original cabin when modifying")
+CONFLICT_NEW = (
+    OLD
+    + """(set-info :tell-remind_keep "keep the original cabin when modifying")
 (assert (! (=> (= modify KTrue) _ack) :named remind_keep))
 """
+)
 
 
 class ConflictJudge:
