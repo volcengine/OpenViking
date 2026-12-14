@@ -32,6 +32,7 @@ import { getRuntimeDefinition, modelIdProblem, modelIdSymbols, staticModelRuntim
 import { updateListenFile } from '../listen-config.mjs';
 
 const NO_ACTION = 'No action was taken.';
+const TASK_PROGRESS_SEND_TIMEOUT_MS = 5_000;
 // Replies to bot messages in one chat/thread with no person writing there,
 // after which the safety fuse holds further ones (OV_SUPERAGENT_BOT_REPLY_FUSE).
 const BOT_REPLY_FUSE = 20;
@@ -58,6 +59,7 @@ const HANDLERS = {
   task_check: 'taskCheck',
   task_report: 'taskReport',
   task_handback: 'taskHandback',
+  publish_task_progress: 'publishTaskProgress',
   list_chats: 'listChats',
   list_chat_members: 'listChatMembers',
   list_chat_messages: 'listChatMessages',
@@ -475,9 +477,13 @@ export class ActionService {
   }
 
   async taskReport(input, caller) {
+    if (input.public_progress !== undefined && input.state !== 'progress') {
+      throw blocked('invalid_input', 'public_progress is only for state=progress.');
+    }
     try {
       this.requireTasks().report(caller.task, {
         state: input.state, summary: input.summary ?? '', draft: input.draft ?? '', question: input.question ?? '', artifacts: input.artifacts ?? [],
+        publicProgress: input.public_progress ?? '',
       });
     } catch (error) {
       throw blocked('invalid_input', `${error.message}. ${NO_ACTION}`);
@@ -553,7 +559,7 @@ export class ActionService {
     if (tool.timer) return Boolean(this.timers);
     if (tool.listen) return Boolean(this.listen);
     if (tool.inbox) return ['inbox', 'workers'].includes(this.config.scheduler);
-    if (tool.router) return this.config.scheduler === 'workers';
+    if (tool.router) return this.config.scheduler === 'workers' && (!tool.taskProgress || Boolean(this.tasks?.progress));
     if (tool.worker) return false;
     return true;
   }
@@ -709,10 +715,11 @@ export class ActionService {
   }
 
   // Daemon-authored reply (slash command result, failure notice) on an event's
-  // own reply route. Never carries model output; keyed once per event+purpose.
+  // own reply route. Keyed once per event+purpose; the optional progress
+  // caller supplies only a checkpoint marked public by the worker.
   // With a card, the reply is that card where the route takes cards, else the
   // text; a card that is refused is followed by the text.
-  async replyToEvent(event, text, purpose, { card = null, headerIcon = null } = {}) {
+  async replyToEvent(event, text, purpose, { card = null, headerIcon = null, interim = false, plainText = false, timeoutMs } = {}) {
     if (!event?.replyRoute) return { ok: false, stage: 'no-target' };
     const send = async (content, as) => {
       const trace = { purpose, connector: event.connectorInstance, action: event.replyRoute.action, inboundSeq: event.seq,
@@ -722,13 +729,15 @@ export class ActionService {
           caller: { trace },
           connector: event.connectorInstance,
           action: event.replyRoute.action,
-          input: { ...event.replyRoute.input, content },
+          input: { ...event.replyRoute.input, content, ...(timeoutMs ? { timeout_ms: timeoutMs } : {}) },
+          // Allow the connector to terminate the timed-out CLI and return the receipt.
+          timeoutMs: timeoutMs ? timeoutMs + 3_000 : undefined,
           key: actionKey('daemon', as, eventIdentity(event)),
           summary: text,
           scope: { chatId: event.chatId, threadId: event.threadId, convKey: event.conversationKey },
           inboundSeq: event.seq ?? null,
           // Non-chat history is rendered from the event it answers.
-          metadata: event.chatId ? {} : { event: event.envelope },
+          metadata: event.chatId ? (interim ? { interim: true } : {}) : { event: event.envelope },
         });
         this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : result.dry_run ? 'dry_run' : 'ok' });
         // A card is registered where it landed, so a choice made on it comes
@@ -749,7 +758,65 @@ export class ActionService {
       if (sent.ok) return sent;
       return send({ type: 'markdown', text }, `${purpose}:text`);
     }
-    return send({ type: 'markdown', text }, purpose);
+    return send({ type: 'markdown', text, ...(plainText ? { plain_text: true } : {}) }, purpose);
+  }
+
+  async publishTaskProgress(input) {
+    const sent = await this.tasks.progress.approve(input.review_id);
+    return { text: sent ? 'Progress update sent.' : 'Progress update not sent. Do not retry or send an ordinary reply.', data: { sent } };
+  }
+
+  async replyTaskProgress(event, text, purpose, topic = null) {
+    const { connectorInstance: connector, chatId, replyRoute: route } = event;
+    if (this.config.dryRun || event.source !== 'lark' || !chatId
+      || (event.chatType !== 'group' && (event.chatType !== 'p2p' || topic))
+      || route?.action !== 'message.reply' || route.input?.message_id !== event.messageId) return { ok: false };
+    const reply = this.actionSpec(connector, 'message.reply', chatId);
+    const inThread = Boolean(topic || event.threadId || event.threadRootId);
+    if (!reply?.content?.includes('markdown') || (inThread && !reply.thread)) return { ok: false };
+    const timeoutMs = Math.min(this.config.sendTimeoutMs ?? TASK_PROGRESS_SEND_TIMEOUT_MS, TASK_PROGRESS_SEND_TIMEOUT_MS);
+    if (!topic) {
+      if (text.length > Math.min(this.config.maxReplyChars, reply.max_text_chars ?? Infinity)) return { ok: false };
+      return this.replyToEvent({ ...event, replyRoute: { ...route, input: { ...route.input, reply_in_thread: inThread } } },
+        text, purpose, { interim: true, plainText: true, timeoutMs });
+    }
+
+    // Open the progress topic in the verified origin group, never by replying
+    // to a message in its existing thread. Only reuse a root from this send.
+    const root = topic.root;
+    const action = root ? 'message.reply' : 'message.send';
+    const spec = root ? reply : this.actionSpec(connector, action, chatId);
+    if (!spec?.content?.includes('markdown')) return { ok: false };
+    const prefix = root ? '' : `任务 ${topic.taskId} 进展：`;
+    const limit = Math.min(this.config.maxReplyChars, spec.max_text_chars ?? Infinity) - prefix.length;
+    if (text.length > limit) return { ok: false };
+    const body = prefix + text;
+    const target = root ? { message_id: root.messageId, reply_in_thread: true } : { chat_id: chatId };
+    const threadId = root?.threadId ?? null;
+    const convKey = conversationKeyFor(connector, { id: chatId, tenant_id: event.tenantKey, thread_id: threadId });
+    const trace = { purpose, connector, action, inboundSeq: event.seq };
+    try {
+      const result = await this.deliver({
+        caller: { trace }, connector, action,
+        input: { ...target, content: { type: 'markdown', text: body, plain_text: true }, timeout_ms: timeoutMs },
+        timeoutMs: timeoutMs + 3_000, key: actionKey('daemon', `${purpose}:separate-thread`, eventIdentity(event)),
+        summary: body, scope: { chatId, threadId, convKey }, inboundSeq: event.seq, metadata: { interim: true },
+      });
+      const sameChat = !result.chat_id || result.chat_id === chatId;
+      const newThreadId = sameChat && typeof result.thread_id === 'string' && result.thread_id !== event.threadId
+        ? result.thread_id || null : null;
+      if (!root && (!sameChat || typeof result.message_id !== 'string' || !/^om_[\w-]+$/.test(result.message_id)
+        || result.message_id === event.messageId || result.message_id === event.threadRootId
+        || (event.threadId && result.thread_id === event.threadId))) {
+        this.logger.warn('task_progress_root_unconfirmed', trace);
+        return { ok: false, stage: 'send', rootUnconfirmed: true };
+      }
+      this.logger.info('daemon_reply', { ...trace, outcome: result.duplicate ? 'duplicate' : 'ok' });
+      return { ok: true, topic: { messageId: root?.messageId ?? result.message_id, threadId: threadId ?? newThreadId } };
+    } catch (error) {
+      this.logger.warn('daemon_reply', { ...trace, outcome: 'failed', error: safeError(error) });
+      return { ok: false, stage: 'send', rootUnconfirmed: !root };
+    }
   }
 
   // Daemon-authored operational notice to the owner's primary IM. Unlike the
@@ -1345,7 +1412,7 @@ export class ActionService {
   }
 
   async deliver({
-    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true,
+    caller, connector, action, input, key, summary, scope, fence = null, inboundSeq = null, metadata = {}, final = true, timeoutMs,
   }) {
     // Preparing the content may have awaited (a mention lookup), and a newer
     // message or a runtime switch could have landed meanwhile. Re-check right
@@ -1389,7 +1456,7 @@ export class ActionService {
     caller.trace.invoked = true;
     let result;
     try {
-      result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key });
+      result = await this.connectors.invoke(connector, action, { ...input, idempotency_key: key }, timeoutMs);
     } catch (error) {
       this.store.settleOutbox(reservation.id, 'UNCERTAIN', { error: safeError(error) });
       throw error;

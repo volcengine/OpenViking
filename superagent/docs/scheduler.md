@@ -98,10 +98,10 @@ work (running or changing code, investigating, research, writing a document)
 becomes a **task** (`packages/daemon/src/tasks.mjs`), and a **worker** does it:
 a separate session, on the runtime the workers' settings name (the router's
 unless the owner set another on the `/runtime` card). The worker never talks to
-people; it reports, and the router relays the report where the request was
-made. The router stays the only outlet, so every check on the delivery path
-(authority, freshness fence, thread placement, bot fuse, approvals, outbox
-idempotency) applies to what a worker produced, without a second copy.
+people; it reports, and the router relays the final report where the request was
+made. Final reports and external actions go through the router's normal delivery
+checks, including authority, freshness, placement, approvals and outbox idempotency.
+The daemon can send opt-in periodic group updates as described below.
 
 ```
 input ─▶ inbox ─▶ router ──task_create / task_route──▶ task (SQLite) ──▶ worker turn
@@ -668,6 +668,31 @@ runtimes return when a router turn ends:
 So a report is neither lost to a failed router turn nor relayed twice after one.
 The settlement records how (`settled_by`: the tool, or `unrelayed`) and, for a
 delivery, its outbox row, which is what `task_list` and `/tasks` show.
+
+**Scheduled worker progress.** Disabled by default. Set `OV_SUPERAGENT_TASK_PROGRESS_ENABLED=true` in the instance's
+`env` to enable it for accepted human requests in Lark groups and direct chats with the workers scheduler. There is no
+per-group allowlist or group-details lookup. The old preview setting `OV_SUPERAGENT_TASK_PROGRESS_GROUPS` does not enable it.
+
+The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
+start of a worker turn. A tick with no new, scope-checked `public_progress` does nothing. If there is a candidate and the
+Router is idle with no inputs waiting, it gets a review turn. It publishes only a materially new, shareable finding,
+verified milestone or blocker that matters to the requester. Minor changes, routine activity, elapsed time and reworded
+updates do not count. No approval means no message, and there is no heartbeat fallback. If the Router is busy, a later
+tick can offer the still-current checkpoint; reviews are never queued or replayed.
+
+By default (`OV_SUPERAGENT_TASK_PROGRESS_DESTINATION=origin`), approved updates reply to the round's original message or
+thread. Set `separate-thread` to post the first approved **group** update as a new root in the same group, then reply in that
+thread on later ticks of the same worker turn. If the first send might have landed but its root cannot be confirmed, further
+updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
+
+The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
+outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Workers with cross-scope
+or unverifiable inputs, a parent task, routing note or memory leads do not produce eligible candidates. Checkpoints and
+review approvals are held in memory; the task ledger keeps the same report fields and writes. Oversize text is skipped,
+not replaced with status. New work input, a final report, stop or expiry can invalidate an outstanding review before it
+sends. An already-started connector send has its own short timeout and does not hold a worker slot after the worker
+finishes. Interim sends neither settle the final report nor change user timers.
+Retire only manual per-task progress timers that would duplicate it; leave unrelated timers alone.
 
 **Progress questions.** "Is mine done?" is answered from `task_list` without new
 work: `for_event` with the question's `event=` lists what its sender asked for,

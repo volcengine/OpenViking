@@ -286,6 +286,18 @@ test('deployment manifest accepts the timer occurrence check delay env', () => {
   });
 });
 
+test('deployment manifest forwards the configured task progress destination', () => {
+  const manifest = validManifest();
+  manifest.env.OV_SUPERAGENT_TASK_PROGRESS_DESTINATION = 'separate-thread';
+  withManifest(manifest, (manifestPath) => {
+    const deployment = loadDeploymentManifest({ OV_SUPERAGENT_CONFIG: manifestPath });
+    assert.deepEqual(deployment.ignoredFields, []);
+    const env = {};
+    applyDeploymentDaemonEnv(env, deployment);
+    assert.equal(env.OV_SUPERAGENT_TASK_PROGRESS_DESTINATION, 'separate-thread');
+  });
+});
+
 test('deployment manifest passes the worker slot counts to every instance', () => {
   const manifest = validManifest();
   manifest.env.OV_SUPERAGENT_WORKER_SLOTS = '8';
