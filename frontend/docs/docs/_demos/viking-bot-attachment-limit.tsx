@@ -1,18 +1,15 @@
-import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
 import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import type { VikingBotAttachment } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 
 export default function VikingBotAttachmentLimit() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<VikingBotAttachment[]>([]);
 
   return (
     <div>
       <VikingBotComposer
-        locale={locale}
         value={value}
         onValueChange={setValue}
         attachments={attachments}

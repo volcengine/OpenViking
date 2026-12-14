@@ -9,31 +9,23 @@ import CheckIcon from '../../../../icons/svg/scope-switcher/check.svg?react';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import { SCOPE_SWITCHER_SEARCH_THRESHOLD } from './types.js';
 import type {
-  ScopeSwitcherActions,
-  ScopeSwitcherData,
+  ScopeSelectorSelectableProps,
   ScopeSwitcherLabels,
-  ScopeSwitcherSlots,
-  ScopeSwitcherState,
+  ScopeSwitcherOption,
 } from './types.js';
 
 export function ScopePanel({
   label,
-  data,
-  state,
-  slots,
-  actions,
+  selector,
   onSelect,
   labels,
 }: {
-  /** Accessible name of the list and search box. */
   label: string;
-  data: ScopeSwitcherData;
-  state?: ScopeSwitcherState;
-  slots?: ScopeSwitcherSlots;
-  actions?: ScopeSwitcherActions;
-  onSelect: NonNullable<ScopeSwitcherActions['onSelect']>;
+  selector: ScopeSelectorSelectableProps;
+  onSelect: (option: ScopeSwitcherOption) => void;
   labels: Required<ScopeSwitcherLabels>;
 }) {
+  const { state, slots, onSearchKeywordChange, onScroll } = selector;
   const focusPanel = useCallback((node: HTMLDivElement | null) => {
     const target =
       node?.querySelector<HTMLElement>('input') ??
@@ -47,17 +39,17 @@ export function ScopePanel({
   }, []);
   // Render the visible subset; fall back to the authoritative set when the host
   // does not filter. Validity of the selection is decided by the caller from
-  // `data.options`, so filtering here never changes the scope.
-  const options = data.visibleOptions ?? data.options;
+  // `selector.options`, so filtering here never changes the scope.
+  const options = selector.visibleOptions ?? selector.options;
   const keyword = state?.searchKeyword ?? '';
   const hasKeyword = keyword.trim().length > 0;
   // Base the threshold on the authoritative set, not the rendered subset: a host
   // that pages or filters passes a handful of `visibleOptions` while the whole
   // set is well past the threshold, and searching is exactly what it needs.
   const searchVisible =
-    actions?.onSearchKeywordChange &&
+    onSearchKeywordChange &&
     (hasKeyword ||
-      Math.max(options.length, data.options.length, data.total ?? 0) >
+      Math.max(options.length, selector.options.length, selector.total ?? 0) >
         SCOPE_SWITCHER_SEARCH_THRESHOLD);
   const search = searchVisible ? (
     <Input
@@ -68,7 +60,7 @@ export function ScopePanel({
       value={keyword}
       aria-label={labels.searchPlaceholder}
       placeholder={labels.searchPlaceholder}
-      onChange={(value) => actions?.onSearchKeywordChange?.(value)}
+      onChange={(value) => onSearchKeywordChange?.(value)}
     />
   ) : null;
   let list;
@@ -106,16 +98,16 @@ export function ScopePanel({
         optionClassName="ov-scope-switcher__option"
         aria-label={label}
         options={options}
-        value={data.selectedId}
+        value={selector.value}
         busy={state?.busy}
         keyword={keyword}
         onChange={onSelect}
         onScroll={(event) => {
           const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-          actions?.onScroll?.({ scrollTop, scrollHeight, clientHeight });
+          onScroll?.({ scrollTop, scrollHeight, clientHeight });
         }}
         renderOption={(option, text) => {
-          const selected = option.id === data.selectedId;
+          const selected = option.id === selector.value;
           const content = (
             <>
               {option.icon && (

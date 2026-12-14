@@ -125,7 +125,6 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     createElement('span', { 'data-host-wrapper': '' }, trigger);
   const host = await mount(
     createElement(FileBrowserActionBar, {
-      locale: 'en-US',
       renderImportResources: wrapped,
     }),
   );
@@ -134,7 +133,6 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     assert.equal(host.container.querySelector('.ov-divider'), null);
     await host.render(
       createElement(FileBrowserActionBar, {
-        locale: 'en-US',
         onConnectAgent() {},
         onImportResources() {},
         renderImportResources: () => null,
@@ -148,12 +146,11 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     );
     await host.render(
       createElement(FileBrowserActionBar, {
-        locale: 'en-US',
         renderImportResources: () => null,
       }),
     );
     assert.equal(host.container.childElementCount, 0);
-    await host.render(createElement(FileBrowserActionBar, { locale: 'en-US' }));
+    await host.render(createElement(FileBrowserActionBar, {}));
     assert.equal(host.container.childElementCount, 0);
   } finally {
     await host.unmount();
@@ -165,7 +162,6 @@ test('a replacement entry owns its interaction', async () => {
   let hostClicks = 0;
   const host = await mount(
     createElement(FileBrowserActionBar, {
-      locale: 'en-US',
       onImportResources: () => defaultClicks++,
       renderImportResources: () =>
         createElement(

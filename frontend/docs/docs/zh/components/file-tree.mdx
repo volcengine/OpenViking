@@ -25,7 +25,7 @@ import '@openviking/react/components/file-tree/style.css';
 
 ```
 
-示例使用离线模拟数据：行尾的看板图标由 `renderRowTrailing` 提供，文件类型图标由 `renderRowIcon` 提供，搜索只显示 `onSearch` 事件，不打开搜索界面。勾选「宿主控制 loading」可单独查看受控的刷新加载态。
+只展示文件时传入 `rows` 即可。示例通过 `onSearch` 响应搜索，通过 `operations.refresh` 等待刷新完成。文件图标从名称推导。
 
 ### 行尾位置
 
@@ -53,38 +53,36 @@ import '@openviking/react/components/file-tree/style.css';
 | loadingFallback         | 首次加载期间显示的内容，省略时显示 `labels.loading`                                       | `ReactNode`                                            | -                           |
 | errorFallback           | 整树加载失败时显示的内容，通常包含标题和重试入口，省略时显示错误行的 `message`            | `ReactNode`                                            | -                           |
 | emptyFallback           | `rows` 为空时显示的内容，省略时显示 `labels.empty`                                        | `ReactNode`                                            | -                           |
-| operations              | 异步执行能力，省略某个方法时对应操作不可用；Promise 被 reject 表示失败，不触发 `on…` 回调 | `FileTreeOperations`                                   | -                           |
-| search                  | 显示内置搜索入口，`false` 隐藏，`{ disabled: true }` 禁用                                 | `boolean \| { disabled?: boolean }`                    | `true`                      |
-| refresh                 | 显示内置刷新按钮，`false` 隐藏，`disabled` 禁用，`loading` 由宿主控制加载态               | `boolean \| { disabled?: boolean; loading?: boolean }` | `true`                      |
-| loading                 | 刷新按钮的受控加载态，与刷新 Promise、`refresh.loading` 合并，不影响已有行                | `boolean`                                              | `false`                     |
+| operations              | 异步操作。提供同名回调时仅在成功后通知。                                                  | `FileTreeOperations`                                   | -                           |
+| search                  | 临时禁用已有搜索动作                                                                      | `{ disabled?: boolean }`                               | -                           |
+| refresh                 | 禁用已有刷新动作或显示外部刷新进度                                                        | `{ disabled?: boolean; loading?: boolean }`            | -                           |
 | getRowAttributes        | 为每一行（包括加载、分页等状态行）追加 HTML 属性，`className` 和 `style` 与组件自身的合并 | `(row: FileTreeRow) => HTMLAttributes<HTMLDivElement>` | -                           |
 | renderRowTrailing       | 渲染行尾标记，例如看板入口或状态角标，返回 `null` 时不显示，内容和点击行为由宿主决定      | `(row: FileTreeEntryRow) => ReactNode`                 | -                           |
-| renderRowIcon           | 渲染文件行的行首图标，目录行始终使用内置文件夹图标，返回 `null` 时使用内置文件图标        | `(row: FileTreeEntryRow) => ReactNode`                 | 内置文件图标                |
+| renderRowIcon           | 自定义文件图标。默认按文件名推导，目录使用文件夹图标。                                    | `(row: FileTreeEntryRow) => ReactNode`                 | 内置文件图标                |
 | renderRowTooltip        | 渲染行的悬停浮层，提供后不再显示内置的目录说明，返回 `null` 时该行不显示浮层              | `(row: FileTreeEntryRow) => ReactNode`                 | 按 `uri` 生成的内置目录说明 |
-| onSelect                | 条目选中成功后触发                                                                        | `(row: FileTreeEntryRow) => void`                      | -                           |
-| onToggleExpand          | 目录展开或折叠成功后触发                                                                  | `(row: FileTreeEntryRow) => void`                      | -                           |
-| onLoadMore              | 下一页子节点加载成功后触发                                                                | `(row: FileTreeLoadMoreRow) => void`                   | -                           |
-| onRetry                 | 子节点重新加载成功后触发                                                                  | `(row: FileTreeErrorRow) => void`                      | -                           |
-| onOpenRetentionSettings | 保留策略设置打开成功后触发，参数为行的 `uri`                                              | `(uri: string) => void`                                | -                           |
-| onSearch                | 搜索操作成功后触发                                                                        | `() => void`                                           | -                           |
-| onRefresh               | 刷新成功后触发                                                                            | `() => void`                                           | -                           |
+| onSelect                | 选中条目。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeEntryRow) => void`                      | -                           |
+| onToggleExpand          | 展开或折叠目录。提供对应异步操作时仅在成功后通知。                                        | `(row: FileTreeEntryRow) => void`                      | -                           |
+| onLoadMore              | 加载下一页。提供对应异步操作时仅在成功后通知。                                            | `(row: FileTreeLoadMoreRow) => void`                   | -                           |
+| onRetry                 | 重试加载。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeErrorRow) => void`                      | -                           |
+| onOpenRetentionSettings | 打开保留策略设置。提供对应异步操作时仅在成功后通知。                                      | `(uri: string) => void`                                | -                           |
+| onSearch                | 打开搜索。提供对应异步操作时仅在成功后通知。                                              | `() => void`                                           | -                           |
+| onRefresh               | 刷新目录树。提供对应异步操作时仅在成功后通知。                                            | `() => void`                                           | -                           |
 | slots                   | 自定义工具栏和加载转圈                                                                    | `FileTreeSlots`                                        | -                           |
 | labels                  | 覆盖界面文案                                                                              | `FileTreeLabels`                                       | -                           |
-| locale                  | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                   | `'zh-CN' \| 'en-US'`                                   | 继承上级，缺省跟随 i18next  |
 | className、style        | 外观与布局，其余 HTML 属性透传到根元素，`aria-label` 同时作为树的无障碍名称               | HTML 属性                                              | -                           |
 | ref                     | 取得 `FileTreeHandle`，用于查找行元素或滚动到某一行                                       | `Ref<FileTreeHandle>`                                  | -                           |
 
 ### FileTreeOperations
 
-| 参数                  | 说明                                                                         | 类型                                          | 默认值 |
-| --------------------- | ---------------------------------------------------------------------------- | --------------------------------------------- | ------ |
-| search                | 打开宿主的搜索界面，省略时搜索入口禁用                                       | `() => Promise<void>`                         | -      |
-| refresh               | 刷新目录，等待期间刷新按钮显示加载态，省略时刷新按钮禁用                     | `() => Promise<void>`                         | -      |
-| select                | 选中条目，点击目录和点击文件都会调用，按 `row.type` 区分，省略时选中不起作用 | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
-| toggleExpand          | 展开或折叠目录，省略时展开箭头禁用                                           | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
-| loadMore              | 加载下一页子节点，省略时「加载更多」按钮禁用                                 | `(row: FileTreeLoadMoreRow) => Promise<void>` | -      |
-| retry                 | 重新加载失败的子节点，省略时「重试」按钮禁用                                 | `(row: FileTreeErrorRow) => Promise<void>`    | -      |
-| openRetentionSettings | 打开保留策略设置，参数为行的 `uri`，省略时行尾的过期时间不可点击             | `(uri: string) => Promise<void>`              | -      |
+| 参数                  | 说明             | 类型                                          | 默认值 |
+| --------------------- | ---------------- | --------------------------------------------- | ------ |
+| search                | 打开搜索         | `() => Promise<void>`                         | -      |
+| refresh               | 刷新目录树       | `() => Promise<void>`                         | -      |
+| select                | 选中条目         | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
+| toggleExpand          | 展开或折叠目录   | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
+| loadMore              | 加载下一页       | `(row: FileTreeLoadMoreRow) => Promise<void>` | -      |
+| retry                 | 重试加载         | `(row: FileTreeErrorRow) => Promise<void>`    | -      |
+| openRetentionSettings | 打开保留策略设置 | `(uri: string) => Promise<void>`              | -      |
 
 ### FileTreeSlots
 
@@ -125,21 +123,21 @@ import '@openviking/react/components/file-tree/style.css';
 
 目录或文件行，继承 `FileTreeRowBase`。
 
-| 参数        | 说明                                                                                                      | 类型                                     | 默认值  |
-| ----------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------- |
-| kind        | 行类型，固定为 `'entry'`                                                                                  | `'entry'`                                | 必填    |
-| uri         | 资源标识，在回调里原样回传，也用于匹配内置目录说明                                                        | `string`                                 | 必填    |
-| name        | 显示名称，默认超出可用宽度时省略，悬停展示全文                                                            | `string`                                 | 必填    |
-| type        | 节点类型                                                                                                  | `'directory' \| 'file'`                  | 必填    |
-| hasChildren | 目录是否有可加载的子节点，明确没有子节点时传 `false`，此时不显示展开箭头                                  | `boolean`                                | `true`  |
-| expanded    | 目录当前是否展开                                                                                          | `boolean`                                | `false` |
-| disabled    | 行可见但不能选中和展开，例如没有详情权限的节点                                                            | `boolean`                                | `false` |
-| selectable  | 为 `false` 时不能选中，目录仍可展开，例如仅可遍历的目录                                                   | `boolean`                                | `true`  |
-| access      | 权限元数据，不显示标记；行为由 `disabled` 和 `selectable` 控制                                            | `'read-only' \| 'denied' \| 'container'` | -       |
-| description | 名称后的说明文字，省略时按 `uri` 使用内置目录说明，空字符串表示不显示                                     | `string`                                 | -       |
-| levelLabel  | 行尾的简短标记，例如摘要层级或上下文层级                                                                  | `string`                                 | -       |
-| busy        | 节点上有进行中的加载或写入，目录行用转圈替换展开箭头，其他行在名称后显示转圈                              | `boolean`                                | `false` |
-| expiresAt   | 过期时间的显示文本，显示在名称后，提供 `operations.openRetentionSettings` 时可点击，`null` 或省略时不显示 | `string \| null`                         | -       |
+| 参数        | 说明                                                                                                                                   | 类型                                     | 默认值  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------- |
+| kind        | 行类型，固定为 `'entry'`                                                                                                               | `'entry'`                                | 必填    |
+| uri         | 资源标识，在回调里原样回传，也用于匹配内置目录说明                                                                                     | `string`                                 | 必填    |
+| name        | 显示名称，默认超出可用宽度时省略，悬停展示全文                                                                                         | `string`                                 | 必填    |
+| type        | 节点类型                                                                                                                               | `'directory' \| 'file'`                  | 必填    |
+| hasChildren | 目录是否有可加载的子节点，明确没有子节点时传 `false`，此时不显示展开箭头                                                               | `boolean`                                | `true`  |
+| expanded    | 目录当前是否展开                                                                                                                       | `boolean`                                | `false` |
+| disabled    | 行可见但不能选中和展开，例如没有详情权限的节点                                                                                         | `boolean`                                | `false` |
+| selectable  | 为 `false` 时不能选中，目录仍可展开，例如仅可遍历的目录                                                                                | `boolean`                                | `true`  |
+| access      | 权限元数据，不显示标记；行为由 `disabled` 和 `selectable` 控制                                                                         | `'read-only' \| 'denied' \| 'container'` | -       |
+| description | 名称后的说明文字，省略时按 `uri` 使用内置目录说明，空字符串表示不显示                                                                  | `string`                                 | -       |
+| levelLabel  | 行尾的简短标记，例如摘要层级或上下文层级                                                                                               | `string`                                 | -       |
+| busy        | 节点上有进行中的加载或写入，目录行用转圈替换展开箭头，其他行在名称后显示转圈                                                           | `boolean`                                | `false` |
+| expiresAt   | 过期时间的显示文本，显示在名称后，提供 `onOpenRetentionSettings` 或 `operations.openRetentionSettings` 时可点击，`null` 或省略时不显示 | `string \| null`                         | -       |
 
 ### FileTreeChildRow
 
@@ -188,7 +186,7 @@ import '@openviking/react/components/file-tree/style.css';
 
 ### FileTreeLabels
 
-默认文案随 `locale` 切换，下表列出中文默认值。
+默认文案跟随 i18next 当前语言，下表列出中文默认值。
 
 | 参数           | 说明                                        | 类型                 | 默认值            |
 | -------------- | ------------------------------------------- | -------------------- | ----------------- |
@@ -277,12 +275,12 @@ import '@openviking/react/components/file-tree/style.css';
 ### 操作与通知
 
 - `operations` 的方法返回 `Promise<void>`，完成表示成功，被 reject 表示失败。成功后才触发对应的 `on…` 回调，失败时不触发。
-- 省略某个方法，对应操作不可用：展开箭头、「加载更多」、「重试」、搜索和刷新按钮禁用，点击行不会选中。省略 `on…` 回调不影响操作执行。
+- 只传 `onSelect`、`onToggleExpand` 等回调即可响应操作。仅当需要等待异步结果、阻止重复触发或区分成功与失败时，才提供相应的 `operations` 方法。
 - 同一操作（同一行的选中、展开、加载更多、重试，或搜索、刷新）尚未完成时，重复触发会被忽略。
 
 ### 选中、键盘与权限
 
-- 点击目录和点击文件都调用 `operations.select`，宿主按 `row.type` 区分。点击展开箭头只调用 `operations.toggleExpand`，不会选中。
+- 文件和目录都可以选中。点击展开箭头仅切换目录，已知为空的目录不会响应展开操作。
 - `renderRowTrailing` 返回的内容在行内，点击会冒泡到行并触发选中。需要独立的点击行为时调用 `event.stopPropagation()`，示例中的看板图标就是这样处理的。
 - 键盘：上下方向键移动焦点，右键展开目录，左键折叠目录，Enter 和空格选中。
 - 树使用 `role="tree"`，行使用 `role="treeitem"` 并输出 `aria-level`（`depth` 加 1）、`aria-selected`、`aria-expanded` 和 `aria-disabled`，用 `aria-label` 给树命名。
@@ -290,10 +288,10 @@ import '@openviking/react/components/file-tree/style.css';
 
 ### 搜索与刷新
 
-- 搜索入口和刷新按钮默认显示，`search`、`refresh` 传 `false` 分别隐藏。两者都隐藏时不渲染这一行，`slots.toolbar` 不受影响。
-- 刷新等待期间（`loading`、`refresh.loading` 或 `operations.refresh` 返回的 Promise 任一在进行），按钮显示加载态并禁用，重复点击不会重复执行。`operations.refresh` 被 reject 后按钮恢复，且不触发 `onRefresh`。
+- 提供 `onSearch` 或 `operations.search` 才显示搜索按钮，刷新同理。未提供动作时隐藏对应按钮。`slots.toolbar` 独立展示。
+- `refresh.loading` 为真或异步刷新未结束时禁用刷新按钮，保留现有行。失败后可重试。
 - 刷新按钮悬停或聚焦时显示提示，按 Esc 关闭。`labels.refresh` 同时是提示文案和按钮的无障碍名称。
-- 搜索入口的默认文案带有 `⌘+K` 提示，组件不注册这个快捷键，也不过滤行。搜索界面、快捷键和结果处理由宿主通过 `operations.search` 接入。
+- 搜索入口的默认文案带有 `⌘+K` 提示，组件不注册这个快捷键，也不过滤行。搜索界面、快捷键和结果处理由宿主通过 `onSearch` 或 `operations.search` 接入。
 
 ### 目录说明
 

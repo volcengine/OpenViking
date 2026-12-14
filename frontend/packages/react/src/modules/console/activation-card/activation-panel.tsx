@@ -1,5 +1,4 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import type { Locale } from '../../../shared/locale.js';
 import type { ConsoleBotActivation } from '../types.js';
 import { useBotActivation } from '../use-bot-activation.js';
 import {
@@ -15,7 +14,6 @@ export interface ConsoleActivationPanelProps {
   enabled?: boolean;
   scopeKey?: string;
   signal?: AbortSignal;
-  locale?: Locale;
   actionDisabled?: boolean;
   onBeforeStart?: () => boolean | void;
   onReady?: () => void;
@@ -32,7 +30,6 @@ export function ConsoleActivationPanel({
   enabled = true,
   scopeKey,
   signal,
-  locale,
   actionDisabled,
   onBeforeStart,
   onReady,
@@ -96,12 +93,10 @@ export function ConsoleActivationPanel({
         status={state.status}
         identity={state}
         active={enabled}
-        locale={locale}
       />
       {state.status !== 'ready' && state.status !== 'disabled' ? (
         <ConsoleActivationCard
           status={cardStatus}
-          locale={locale}
           media={media}
           intro={intro}
           title={title}

@@ -59,7 +59,7 @@ test('search reports success; refresh ignores repeats, recovers from rejection a
     await click(button);
     assert.equal(executions, 2);
     assert.equal(notifications, 1);
-    await view.render(h(FileTree, { ...props, loading: true }));
+    await view.render(h(FileTree, { ...props, refresh: { loading: true } }));
     await click(button);
     assert.equal(executions, 2);
     assert.equal(button.disabled, true);
@@ -100,6 +100,51 @@ test('refresh tooltip opens on focus and Escape dismisses it without moving focu
     await act(() => new Promise((resolve) => setTimeout(resolve, 130)));
     assert.equal(document.querySelector('[role="tooltip"]'), null);
     assert.equal(document.activeElement, button);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('standalone actions work without operation stubs and an empty folder cannot expand', async () => {
+  const row = {
+    id: 'empty',
+    type: 'directory',
+    name: 'empty',
+    kind: 'entry',
+    uri: 'viking://resources/empty',
+    hasChildren: false,
+    depth: 0,
+  };
+  const clicks = [];
+  const view = await mount(
+    h(FileTree, {
+      rows: [row, { id: 'more', kind: 'load-more', depth: 0 }],
+      onSearch: (...args) => clicks.push('search', args.length),
+      onRefresh: (...args) => clicks.push('refresh', args.length),
+      onSelect: (item) => clicks.push(item.id),
+      onToggleExpand: () => clicks.push('expand'),
+      onLoadMore: (item) => clicks.push(item.id),
+    }),
+  );
+  try {
+    for (const selector of [
+      '.ov-file-tree__search',
+      '.ov-file-tree__refresh',
+      '[role="treeitem"]',
+      '.ov-file-tree__action',
+    ]) {
+      await click(view.container.querySelector(selector));
+    }
+    const item = view.container.querySelector('[role="treeitem"]');
+    await act(() =>
+      item.dispatchEvent(
+        new window.KeyboardEvent('keydown', {
+          key: 'ArrowRight',
+          bubbles: true,
+        }),
+      ),
+    );
+    assert.deepEqual(clicks, ['search', 0, 'refresh', 0, 'empty', 'more']);
   } finally {
     await view.unmount();
   }

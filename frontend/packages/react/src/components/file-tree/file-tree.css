@@ -325,11 +325,6 @@ html.dark .ov-file-tree__body {
   opacity: 1;
 }
 
-.ov-file-tree__file-icon {
-  width: 16px;
-  height: 16px;
-}
-
 .ov-file-tree__label-group {
   display: flex;
   flex: none;

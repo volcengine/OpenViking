@@ -13,7 +13,6 @@ export type ContextPickerEntry = Pick<
 >;
 
 export interface ContextPickerLabels {
-  title?: string;
   search?: string;
   selected?: string;
   unselected?: string;
@@ -31,7 +30,7 @@ export interface ContextPickerSlots {
   treeFooter?: ReactNode;
   /** 树之后的补充内容，例如权限状态或上传面板。Content after the tree. */
   content?: ReactNode;
-  /** 替换顶部已选条目。Replaces the selected-entry strip. */
+  /** 自定义已选区，传 null 隐藏。Overrides the selection strip, including in multi-select. Pass null to hide it. */
   selection?: ReactNode;
   /** 包装确认按钮，例如增加说明浮层。Wraps the confirm button. */
   confirm?: (button: ReactElement) => ReactNode;
@@ -66,8 +65,6 @@ export interface ContextPickerProps extends Pick<
   autoReveal?: boolean;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
   revealUri?: string;
-  /** 单选默认展示顶部已选条目。Defaults to true for single selection. */
-  showSelection?: boolean;
   title?: string;
   triggerRef?: RefObject<HTMLElement | null>;
   locale?: Locale;

@@ -33,7 +33,11 @@ export function handleRowKeyDown(
 ) {
   const isDirectory = row.type === 'directory';
   const expanded = Boolean(row.expanded);
-  const canToggle = isDirectory && !row.disabled;
+  const canToggle =
+    isDirectory &&
+    row.hasChildren !== false &&
+    !row.disabled &&
+    Boolean(onToggleExpand);
 
   switch (event.key) {
     case 'ArrowDown':

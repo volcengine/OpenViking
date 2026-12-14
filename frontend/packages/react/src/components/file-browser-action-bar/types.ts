@@ -1,4 +1,3 @@
-import type { Locale } from '../../shared/locale.js';
 import type {
   ComponentPropsWithRef,
   HTMLAttributes,
@@ -43,8 +42,6 @@ export interface FileBrowserActionBarProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   'children'
 > {
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /**
    * 内置 AgentConnect 右侧抽屉的参数；传入后显示连接入口。
    * Options for the built-in AgentConnect drawer; enables the connect entry.

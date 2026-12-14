@@ -32,13 +32,12 @@ for (const searchPlaceholder of ['选择范围', 'Find a scope']) {
       const changes = [];
       const view = await mount(
         h(ScopeSelector, {
-          kind: 'selectable',
           labels: { searchPlaceholder },
-          data: { options, selectedId: 'two', total: 40 },
-          actions: {
-            onSearchKeywordChange() {},
-            onSelect: (option) => changes.push(option.id),
-          },
+          options,
+          value: 'two',
+          total: 40,
+          onSearchKeywordChange() {},
+          onChange: (option) => changes.push(option.id),
         }),
       );
       try {
@@ -107,6 +106,39 @@ test('embedded lists keep focus local and ignore nested actions, disabled items 
     assert.deepEqual(changes, []);
     await key(last, ' ');
     assert.deepEqual(changes, ['two']);
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('options distinguish a selectable empty list from a fixed label and changes stay controlled', async () => {
+  const events = [];
+  const render = (items) =>
+    h(ScopeSelector, {
+      options: items,
+      value: 'one',
+      onChange: (option) => events.push(option.id),
+    });
+  const view = await mount(render(options));
+  try {
+    const button = () => view.container.querySelector('button');
+    assert.equal(button().textContent, 'One');
+    await act(() => button().click());
+    await act(() =>
+      view.container.querySelectorAll('[role="option"]')[2].click(),
+    );
+    assert.deepEqual(events, ['two']);
+    assert.equal(button().textContent, 'One');
+    await view.render(render([]));
+    await act(() => button().click());
+    assert.ok(view.container.querySelector('[role="dialog"]'));
+    await view.render(h(ScopeSelector, { trigger: { label: 'Fixed' } }));
+    assert.equal(button(), null);
+    assert.equal(view.container.querySelector('[role="dialog"]'), null);
+    assert.equal(view.container.textContent, 'Fixed');
+    await view.render(render(options));
+    assert.equal(button().getAttribute('aria-expanded'), 'false');
+    assert.deepEqual(events, ['two']);
   } finally {
     await view.unmount();
   }

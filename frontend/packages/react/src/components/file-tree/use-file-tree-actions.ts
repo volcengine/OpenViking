@@ -65,7 +65,7 @@ export function useFileTreeActions(props: ActionProps) {
     refreshing,
     onSearch: search
       ? () => void run('search', search, props.onSearch, undefined)
-      : undefined,
+      : props.onSearch,
     onRefresh: refresh
       ? () => {
           if (pending.current.has('refresh')) return;
@@ -74,7 +74,7 @@ export function useFileTreeActions(props: ActionProps) {
             setRefreshing(false),
           );
         }
-      : undefined,
+      : props.onRefresh,
     onSelect: select
       ? (row: FileTreeEntryRow) =>
           void run(`select:${row.id}`, select, props.onSelect, row)
@@ -113,11 +113,11 @@ export function useFileTreeActions(props: ActionProps) {
     onLoadMore: loadMore
       ? (row: FileTreeLoadMoreRow) =>
           void run(`load:${row.id}`, loadMore, props.onLoadMore, row)
-      : undefined,
+      : props.onLoadMore,
     onRetry: retry
       ? (row: FileTreeErrorRow) =>
           void run(`retry:${row.id}`, retry, props.onRetry, row)
-      : undefined,
+      : props.onRetry,
     onOpenRetentionSettings: openRetentionSettings
       ? (uri: string) =>
           void run(
@@ -126,6 +126,6 @@ export function useFileTreeActions(props: ActionProps) {
             props.onOpenRetentionSettings,
             uri,
           )
-      : undefined,
+      : props.onOpenRetentionSettings,
   };
 }

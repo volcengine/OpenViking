@@ -25,7 +25,7 @@ Your app keeps the expanded set and the paging state and passes the flattened tr
 
 ```
 
-The example uses simulated offline data: the row-end board icons come from `renderRowTrailing`, the file-type icons from `renderRowIcon`, and search only shows the `onSearch` event without opening a search UI. Check "Host-controlled loading" to see the controlled refresh state on its own.
+Pass `rows` to show the tree. This example handles search with `onSearch` and awaits `operations.refresh`. File icons follow the file name.
 
 ### Trailing position
 
@@ -53,38 +53,36 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 | loadingFallback         | Shown during the first load; falls back to `labels.loading`                                                                                 | `ReactNode`                                            | -                                             |
 | errorFallback           | Shown when the whole tree fails to load, usually with a title and a retry entry; falls back to the `message` of the error row               | `ReactNode`                                            | -                                             |
 | emptyFallback           | Shown when `rows` is empty; falls back to `labels.empty`                                                                                    | `ReactNode`                                            | -                                             |
-| operations              | Async operations; omitting a method disables that operation, and a rejected Promise counts as a failure and fires no `on…` callback         | `FileTreeOperations`                                   | -                                             |
-| search                  | Shows the built-in search trigger; `false` hides it and `{ disabled: true }` disables it                                                    | `boolean \| { disabled?: boolean }`                    | `true`                                        |
-| refresh                 | Shows the built-in refresh button; `false` hides it, `disabled` disables it and `loading` sets a host-controlled pending state              | `boolean \| { disabled?: boolean; loading?: boolean }` | `true`                                        |
-| loading                 | Host-controlled pending state of the refresh button, combined with the refresh Promise and `refresh.loading`; existing rows stay visible    | `boolean`                                              | `false`                                       |
+| operations              | Async actions. A matching callback is notified only on success.                                                                             | `FileTreeOperations`                                   | -                                             |
+| search                  | Temporarily disable an available search action                                                                                              | `{ disabled?: boolean }`                               | -                                             |
+| refresh                 | Disable an available refresh action or indicate external refresh progress                                                                   | `{ disabled?: boolean; loading?: boolean }`            | -                                             |
 | getRowAttributes        | Adds HTML attributes to every row, including loading and paging rows; `className` and `style` are merged with the component's own           | `(row: FileTreeRow) => HTMLAttributes<HTMLDivElement>` | -                                             |
 | renderRowTrailing       | Renders a trailing marker such as a board entry or a status badge; `null` hides it, and the content and click behavior are yours            | `(row: FileTreeEntryRow) => ReactNode`                 | -                                             |
-| renderRowIcon           | Renders the leading icon of a file row; directory rows always use the built-in folder icon, and `null` falls back to the built-in file icon | `(row: FileTreeEntryRow) => ReactNode`                 | Built-in file icon                            |
+| renderRowIcon           | Override the file type icon inferred from the name. Directories use folder icons.                                                           | `(row: FileTreeEntryRow) => ReactNode`                 | Built-in file icon                            |
 | renderRowTooltip        | Renders the hover tooltip of a row; when provided it replaces the built-in directory description, and `null` hides the tooltip for that row | `(row: FileTreeEntryRow) => ReactNode`                 | Built-in directory description based on `uri` |
-| onSelect                | Called after an entry is selected                                                                                                           | `(row: FileTreeEntryRow) => void`                      | -                                             |
-| onToggleExpand          | Called after a directory is expanded or collapsed                                                                                           | `(row: FileTreeEntryRow) => void`                      | -                                             |
-| onLoadMore              | Called after the next page of children loads                                                                                                | `(row: FileTreeLoadMoreRow) => void`                   | -                                             |
-| onRetry                 | Called after a failed children load is retried successfully                                                                                 | `(row: FileTreeErrorRow) => void`                      | -                                             |
-| onOpenRetentionSettings | Called after retention settings open, with the row's `uri`                                                                                  | `(uri: string) => void`                                | -                                             |
-| onSearch                | Called after the search operation succeeds                                                                                                  | `() => void`                                           | -                                             |
-| onRefresh               | Called after the refresh succeeds                                                                                                           | `() => void`                                           | -                                             |
+| onSelect                | Select a row. With an operation, called on success only.                                                                                    | `(row: FileTreeEntryRow) => void`                      | -                                             |
+| onToggleExpand          | Expand or collapse a folder. With an operation, called on success only.                                                                     | `(row: FileTreeEntryRow) => void`                      | -                                             |
+| onLoadMore              | Load the next page. With an operation, called on success only.                                                                              | `(row: FileTreeLoadMoreRow) => void`                   | -                                             |
+| onRetry                 | Retry loading. With an operation, called on success only.                                                                                   | `(row: FileTreeErrorRow) => void`                      | -                                             |
+| onOpenRetentionSettings | Open retention settings. With an operation, called on success only.                                                                         | `(uri: string) => void`                                | -                                             |
+| onSearch                | Open search. With an operation, called on success only.                                                                                     | `() => void`                                           | -                                             |
+| onRefresh               | Refresh the tree. With an operation, called on success only.                                                                                | `() => void`                                           | -                                             |
 | slots                   | Custom toolbar and loading spinner                                                                                                          | `FileTreeSlots`                                        | -                                             |
 | labels                  | Overrides interface text                                                                                                                    | `FileTreeLabels`                                       | -                                             |
-| locale                  | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                           | `'zh-CN' \| 'en-US'`                                   | Inherited, otherwise follows i18next          |
 | className, style        | Appearance and layout; other HTML attributes are passed to the root element, and `aria-label` also names the tree                           | HTML attributes                                        | -                                             |
 | ref                     | Gives access to `FileTreeHandle` for finding row elements or scrolling to a row                                                             | `Ref<FileTreeHandle>`                                  | -                                             |
 
 ### FileTreeOperations
 
-| Property              | Description                                                                                                           | Type                                          | Default |
-| --------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------------------------- | ------- |
-| search                | Opens your search UI; the search trigger is disabled when omitted                                                     | `() => Promise<void>`                         | -       |
-| refresh               | Refreshes the tree and shows a pending state on the refresh button meanwhile; the button is disabled when omitted     | `() => Promise<void>`                         | -       |
-| select                | Selects an entry; called for both directories and files, so branch on `row.type`; selection does nothing when omitted | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
-| toggleExpand          | Expands or collapses a directory; the expand arrow is disabled when omitted                                           | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
-| loadMore              | Loads the next page of children; the "Load more" button is disabled when omitted                                      | `(row: FileTreeLoadMoreRow) => Promise<void>` | -       |
-| retry                 | Retries a failed children load; the "Retry" button is disabled when omitted                                           | `(row: FileTreeErrorRow) => Promise<void>`    | -       |
-| openRetentionSettings | Opens retention settings with the row's `uri`; the expiry text is not clickable when omitted                          | `(uri: string) => Promise<void>`              | -       |
+| Property              | Description                 | Type                                          | Default |
+| --------------------- | --------------------------- | --------------------------------------------- | ------- |
+| search                | Open search                 | `() => Promise<void>`                         | -       |
+| refresh               | Refresh the tree            | `() => Promise<void>`                         | -       |
+| select                | Select a row                | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| toggleExpand          | Expand or collapse a folder | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| loadMore              | Load the next page          | `(row: FileTreeLoadMoreRow) => Promise<void>` | -       |
+| retry                 | Retry loading               | `(row: FileTreeErrorRow) => Promise<void>`    | -       |
+| openRetentionSettings | Open retention settings     | `(uri: string) => Promise<void>`              | -       |
 
 ### FileTreeSlots
 
@@ -125,21 +123,21 @@ Fields shared by every row.
 
 A directory or file row; extends `FileTreeRowBase`.
 
-| Property    | Description                                                                                                                                         | Type                                     | Default  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
-| kind        | Row type, always `'entry'`                                                                                                                          | `'entry'`                                | Required |
-| uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                           | `string`                                 | Required |
-| name        | Display name; truncates to the available width by default and reveals the full text on hover                                                        | `string`                                 | Required |
-| type        | Node type                                                                                                                                           | `'directory' \| 'file'`                  | Required |
-| hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                                 | `boolean`                                | `true`   |
-| expanded    | Whether the directory is currently expanded                                                                                                         | `boolean`                                | `false`  |
-| disabled    | The row is visible but can be neither selected nor expanded, for example a node without detail permission                                           | `boolean`                                | `false`  |
-| selectable  | When `false` the row cannot be selected, but a directory can still be expanded, for example a traverse-only directory                               | `boolean`                                | `true`   |
-| access      | Permission metadata with no badge; behavior is controlled by `disabled` and `selectable`                                                            | `'read-only' \| 'denied' \| 'container'` | -        |
-| description | Text after the name; falls back to the built-in directory description for the `uri`, and an empty string hides it                                   | `string`                                 | -        |
-| levelLabel  | Short badge at the row end, for example a summary or context level                                                                                  | `string`                                 | -        |
-| busy        | The node has a load or write in progress; directory rows swap the expand arrow for a spinner and other rows show a spinner after the name           | `boolean`                                | `false`  |
-| expiresAt   | Display text of the expiry time, shown after the name; clickable when `operations.openRetentionSettings` is provided, hidden when `null` or omitted | `string \| null`                         | -        |
+| Property    | Description                                                                                                                                                          | Type                                     | Default  |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
+| kind        | Row type, always `'entry'`                                                                                                                                           | `'entry'`                                | Required |
+| uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                                            | `string`                                 | Required |
+| name        | Display name; truncates to the available width by default and reveals the full text on hover                                                                         | `string`                                 | Required |
+| type        | Node type                                                                                                                                                            | `'directory' \| 'file'`                  | Required |
+| hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                                                  | `boolean`                                | `true`   |
+| expanded    | Whether the directory is currently expanded                                                                                                                          | `boolean`                                | `false`  |
+| disabled    | The row is visible but can be neither selected nor expanded, for example a node without detail permission                                                            | `boolean`                                | `false`  |
+| selectable  | When `false` the row cannot be selected, but a directory can still be expanded, for example a traverse-only directory                                                | `boolean`                                | `true`   |
+| access      | Permission metadata with no badge; behavior is controlled by `disabled` and `selectable`                                                                             | `'read-only' \| 'denied' \| 'container'` | -        |
+| description | Text after the name; falls back to the built-in directory description for the `uri`, and an empty string hides it                                                    | `string`                                 | -        |
+| levelLabel  | Short badge at the row end, for example a summary or context level                                                                                                   | `string`                                 | -        |
+| busy        | The node has a load or write in progress; directory rows swap the expand arrow for a spinner and other rows show a spinner after the name                            | `boolean`                                | `false`  |
+| expiresAt   | Display text of the expiry time, shown after the name; clickable with `onOpenRetentionSettings` or `operations.openRetentionSettings`, hidden when `null` or omitted | `string \| null`                         | -        |
 
 ### FileTreeChildRow
 
@@ -188,7 +186,7 @@ An expanded directory with no children; extends `FileTreeChildRow`.
 
 ### FileTreeLabels
 
-Defaults follow `locale`; the table lists the English ones.
+The table lists English defaults. The active i18next language controls the displayed text.
 
 | Property       | Description                                                                     | Type                 | Default                |
 | -------------- | ------------------------------------------------------------------------------- | -------------------- | ---------------------- |
@@ -277,12 +275,12 @@ Semantic key of a directory. The component matches it from the structure of a ro
 ### Operations and notifications
 
 - Methods in `operations` return `Promise<void>`: resolving means success and rejecting means failure. The matching `on…` callback fires only after a success, never after a failure.
-- Omitting a method makes its operation unavailable: the expand arrow, "Load more", "Retry", search and refresh buttons are disabled, and clicking a row does not select it. Omitting an `on…` callback does not affect execution.
+- Use callbacks such as `onSelect` and `onToggleExpand` directly. Supply `operations` to await completion, prevent repeated execution or distinguish success from failure.
 - While an operation is still pending (a select, expand, load more or retry on the same row, or search or refresh), repeated triggers are ignored.
 
 ### Selection, keyboard and permissions
 
-- Clicking a directory and clicking a file both call `operations.select`, so branch on `row.type`. Clicking the expand arrow only calls `operations.toggleExpand` and does not select.
+- Files and directories can be selected. The arrow only toggles directories. A known empty folder cannot expand.
 - Content returned by `renderRowTrailing` sits inside the row, so a click on it bubbles up and selects the row. Call `event.stopPropagation()` when it needs its own click behavior, as the board icons in the example do.
 - Keyboard: Up and Down move focus, Right expands a directory, Left collapses it, and Enter and Space select.
 - The tree uses `role="tree"` and rows use `role="treeitem"` with `aria-level` (`depth` plus 1), `aria-selected`, `aria-expanded` and `aria-disabled`. Name the tree with `aria-label`.
@@ -290,10 +288,10 @@ Semantic key of a directory. The component matches it from the structure of a ro
 
 ### Search and refresh
 
-- The search trigger and refresh button are shown by default. Pass `false` to `search` or `refresh` to hide one; when both are hidden the row is not rendered, and `slots.toolbar` is unaffected.
-- While a refresh is pending (any of `loading`, `refresh.loading` or the Promise returned by `operations.refresh`), the button shows a loading state and is disabled, so repeated clicks do not run it twice. After `operations.refresh` rejects, the button recovers and `onRefresh` does not fire.
+- Search appears with `onSearch` or `operations.search`. Refresh follows the same rule. Custom content in `slots.toolbar` remains independent.
+- While `refresh.loading` is true or the refresh promise is pending, the button is disabled and rows remain visible. Failures allow retry.
 - The refresh button shows a hint on hover or focus and closes it on Escape. `labels.refresh` is both the hint and the button's accessible name.
-- The default search text includes a `⌘+K` hint, but the component registers no shortcut and filters no rows. Provide the search UI, the shortcut and the result handling yourself through `operations.search`.
+- The default search text includes a `⌘+K` hint, but the component registers no shortcut and filters no rows. Provide the search UI, the shortcut and the result handling through `onSearch` or `operations.search`.
 
 ### Directory descriptions
 

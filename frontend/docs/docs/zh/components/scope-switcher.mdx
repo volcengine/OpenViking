@@ -42,7 +42,7 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### 只读层级
 
-库和数据空间用 `kind="fixed"` 固定展示，只有 User 可以切换：固定层级没有按钮和面板，尺寸与可切换层级一致。
+库和数据空间只传 `trigger` 展示当前值，只有 User 可以切换：固定层级没有按钮和面板，尺寸与可切换层级一致。
 
 ```tsx file="../../_demos/scope-switcher-readonly.tsx" preview
 
@@ -78,18 +78,31 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSelector
 
-| 参数     | 说明                                                                                    | 类型                      | 默认值              |
-| -------- | --------------------------------------------------------------------------------------- | ------------------------- | ------------------- |
-| kind     | 层级形态：`'fixed'` 只显示当前值，不可点击；`'selectable'` 显示可展开的触发器和下拉面板 | `'fixed' \| 'selectable'` | 必填                |
-| identity | 无障碍名称和尾部标记                                                                    | `ScopeSwitcherIdentity`   | -                   |
-| trigger  | 触发器上显示的文本和图标；`fixed` 层级没有 `data`，需要在这里提供 `label`               | `ScopeSwitcherTrigger`    | -                   |
-| data     | 选项和当前选中项，`fixed` 层级不接收                                                    | `ScopeSwitcherData`       | `selectable` 时必填 |
-| state    | 加载、错误、禁用、展开和搜索词等交互状态，仅 `selectable` 接收                          | `ScopeSwitcherState`      | -                   |
-| actions  | 选择、展开、搜索和滚动的回调，仅 `selectable` 接收                                      | `ScopeSwitcherActions`    | -                   |
-| slots    | 替换面板、选项行、空态和错误态的内容，仅 `selectable` 接收                              | `ScopeSwitcherSlots`      | -                   |
-| labels   | 覆盖界面文案                                                                            | `ScopeSwitcherLabels`     | -                   |
+普通单选只需选项、当前 ID 和选择回调。固定展示只传 `trigger`。传空数组仍是可切换层级，可显示加载、空态或错误。
 
-`ScopeSelectorProps` 是 `ScopeSelectorFixedProps` 与 `ScopeSelectorSelectableProps` 的联合类型，两者共有的属性定义在 `ScopeSelectorBaseProps` 中。
+```tsx
+<ScopeSelector
+  options={spaces}
+  value={spaceId}
+  onChange={(space) => setSpaceId(space.id)}
+/>
+```
+
+| 参数                  | 说明                                                                                       | 类型                                            | 默认值           |
+| --------------------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------- | ---------------- |
+| options               | 该层级的完整选项，按给定顺序渲染；用来判断当前选中值是否仍然有效，因此不要只放当前搜索结果 | `readonly ScopeSwitcherOption[]`                | 可切换时必填     |
+| visibleOptions        | 面板里实际显示的选项；搜索过滤和分页追加走这里，不影响选中值的有效性判断                   | `readonly ScopeSwitcherOption[]`                | `options`        |
+| value                 | 当前选中项的 `id`，未选择时传 `''`                                                         | `string`                                        | 可切换时必填     |
+| total                 | 该层级的总条数，用于判断是否显示搜索框                                                     | `number`                                        | `options` 的条数 |
+| onChange              | 选中某一项时触发；组件先关闭面板，选中值由宿主更新                                         | `(option: ScopeSwitcherOption) => void`         | -                |
+| onVisibleChange       | 面板展开或关闭时触发，参数为变化后的状态                                                   | `(visible: boolean) => void`                    | -                |
+| onSearchKeywordChange | 搜索词变化时触发；提供后才会显示搜索框                                                     | `(keyword: string) => void`                     | -                |
+| onScroll              | 选项列表滚动时触发，宿主据此加载下一页                                                     | `(metrics: ScopeSwitcherScrollMetrics) => void` | -                |
+| identity              | 无障碍名称和尾部标记                                                                       | `ScopeSwitcherIdentity`                         | -                |
+| trigger               | 固定展示时需传 label。可切换时默认从选中项读取文本和图标。                                 | `ScopeSwitcherTrigger`                          | -                |
+| state                 | 加载、错误、禁用、展开和搜索词等交互状态，仅可切换时生效                                   | `ScopeSwitcherState`                            | -                |
+| slots                 | 替换面板、选项行、空态和错误态的内容，仅可切换时生效                                       | `ScopeSwitcherSlots`                            | -                |
+| labels                | 覆盖界面文案                                                                               | `ScopeSwitcherLabels`                           | -                |
 
 ### ScopeOptionList
 
@@ -117,19 +130,10 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSwitcherTrigger
 
-| 参数  | 说明                                                                                                                                 | 类型        | 默认值 |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------- | ------ |
-| label | 触发器上显示的当前值；不传时取 `data.options` 里 `selectedId` 对应项的 `label`，都没有时为空。当前值不在已加载的选项里时，由宿主提供 | `string`    | -      |
-| icon  | 触发器上的图标或头像；不传时使用选中项的 `icon`                                                                                      | `ReactNode` | -      |
-
-### ScopeSwitcherData
-
-| 参数           | 说明                                                                                       | 类型                             | 默认值           |
-| -------------- | ------------------------------------------------------------------------------------------ | -------------------------------- | ---------------- |
-| options        | 该层级的完整选项，按给定顺序渲染；用来判断当前选中值是否仍然有效，因此不要只放当前搜索结果 | `readonly ScopeSwitcherOption[]` | 必填             |
-| visibleOptions | 面板里实际显示的选项；搜索过滤和分页追加走这里，不影响选中值的有效性判断                   | `readonly ScopeSwitcherOption[]` | `options`        |
-| selectedId     | 当前选中项的 `id`，未选择时传 `''`                                                         | `string`                         | 必填             |
-| total          | 该层级的总条数，用于判断是否显示搜索框                                                     | `number`                         | `options` 的条数 |
+| 参数  | 说明                                                                                                                       | 类型        | 默认值 |
+| ----- | -------------------------------------------------------------------------------------------------------------------------- | ----------- | ------ |
+| label | 触发器上显示的当前值；不传时取 `options` 里 `value` 对应项的 `label`，都没有时为空。当前值不在已加载的选项里时，由宿主提供 | `string`    | -      |
+| icon  | 触发器上的图标或头像；不传时使用选中项的 `icon`                                                                            | `ReactNode` | -      |
 
 ### ScopeSwitcherOption
 
@@ -143,23 +147,14 @@ import '@openviking/react/components/scope-switcher/style.css';
 
 ### ScopeSwitcherState
 
-| 参数          | 说明                                                                                          | 类型      | 默认值  |
-| ------------- | --------------------------------------------------------------------------------------------- | --------- | ------- |
-| loading       | 选项正在首次加载：面板显示加载文案，不显示列表                                                | `boolean` | `false` |
-| error         | 选项加载失败：面板显示 `slots.errorFallback`，没有时显示 `labels.error`                       | `boolean` | `false` |
-| busy          | 该层级有变更正在进行，例如正在切换数据空间：禁用整个列表，避免并发选择                        | `boolean` | `false` |
-| disabled      | 该层级暂时不可切换：触发器不响应点击，面板不展开                                              | `boolean` | `false` |
-| visible       | 面板是否展开；提供后为受控模式，需要在 `actions.onVisibleChange` 里写回，不传时由本级自行维护 | `boolean` | -       |
-| searchKeyword | 当前搜索词，由宿主保存；选项文本中命中的片段高亮，非空时即使选项不超过 10 条也会显示搜索框    | `string`  | `''`    |
-
-### ScopeSwitcherActions
-
-| 参数                  | 说明                                               | 类型                                            | 默认值 |
-| --------------------- | -------------------------------------------------- | ----------------------------------------------- | ------ |
-| onSelect              | 选中某一项时触发；组件先关闭面板，选中值由宿主更新 | `(option: ScopeSwitcherOption) => void`         | -      |
-| onVisibleChange       | 面板展开或关闭时触发，参数为变化后的状态           | `(visible: boolean) => void`                    | -      |
-| onSearchKeywordChange | 搜索词变化时触发；提供后才会显示搜索框             | `(keyword: string) => void`                     | -      |
-| onScroll              | 选项列表滚动时触发，宿主据此加载下一页             | `(metrics: ScopeSwitcherScrollMetrics) => void` | -      |
+| 参数          | 说明                                                                                       | 类型      | 默认值  |
+| ------------- | ------------------------------------------------------------------------------------------ | --------- | ------- |
+| loading       | 选项正在首次加载：面板显示加载文案，不显示列表                                             | `boolean` | `false` |
+| error         | 选项加载失败：面板显示 `slots.errorFallback`，没有时显示 `labels.error`                    | `boolean` | `false` |
+| busy          | 该层级有变更正在进行，例如正在切换数据空间：禁用整个列表，避免并发选择                     | `boolean` | `false` |
+| disabled      | 该层级暂时不可切换：触发器不响应点击，面板不展开                                           | `boolean` | `false` |
+| visible       | 面板是否展开；提供后为受控模式，需要在 `onVisibleChange` 里写回，不传时由本级自行维护      | `boolean` | -       |
+| searchKeyword | 当前搜索词，由宿主保存；选项文本中命中的片段高亮，非空时即使选项不超过 10 条也会显示搜索框 | `string`  | `''`    |
 
 ### ScopeSwitcherSlots
 
@@ -206,11 +201,11 @@ import '@openviking/react/components/scope-switcher/style.css';
 - `ScopeSwitcher` 只负责布局和语言，不保存选中值。每一级的选项、选中值、搜索词和请求由宿主传给对应的 `ScopeSelector`。
 - 相邻层级之间的分隔符 `/` 由样式绘制，因此 `ScopeSelector` 要直接作为 `ScopeSwitcher` 的子节点；自定义的层级组件直接返回 `ScopeSelector`，不要再包一层 DOM。
 - 固定层级和可切换层级可以混用，不需要的层级直接省略。
-- 选中值由宿主归一化：`ScopeSelector` 严格按 `data.selectedId` 渲染。`selectedId` 为空或不在 `options` 里时没有任何一行显示为选中，命中禁用项时仍显示为选中；组件不会改写选中值，也不会调用 `onSelect`。
-- 数据到达后，宿主检查 `selectedId` 是否仍在 `options` 里（只被搜索过滤出 `visibleOptions` 不算失效），无效则改选第一个可选项，并把结果写回 URL 和请求参数。[ScopeCascade](../modules/scope-cascade) 已内置这一步。
+- 选中值由宿主归一化：`ScopeSelector` 严格按 `value` 渲染。`value` 为空或不在 `options` 里时没有任何一行显示为选中，命中禁用项时仍显示为选中；组件不会改写选中值，也不会调用 `onChange`。
+- 数据到达后，宿主检查 `value` 是否仍在 `options` 里（只被搜索过滤出 `visibleOptions` 不算失效），无效则改选第一个可选项，并把结果写回 URL 和请求参数。[ScopeCascade](../modules/scope-cascade) 已内置这一步。
 - 上级的选中项变化后，给下级层级的宿主组件设置包含上级 id 的 `key`，下级重新挂载，旧的选项、搜索词、错误和展开状态随之清空。
-- 展开状态默认由各级自己维护，选择后面板关闭。提供 `state.visible` 后改为受控，宿主在 `actions.onVisibleChange` 里写回；选择时组件先请求关闭再调用 `onSelect`，宿主可以等异步操作完成后再关闭面板。
-- 搜索框在两个条件同时满足时显示：提供了 `actions.onSearchKeywordChange`，并且 `options`、`visibleOptions`、`total` 中最大的条数超过 10，或搜索词非空。选项的过滤由宿主完成，组件高亮命中的片段，不区分大小写。
+- 展开状态默认由各级自己维护，选择后面板关闭。提供 `state.visible` 后改为受控，宿主在 `onVisibleChange` 里写回；选择时组件先请求关闭再调用 `onChange`，宿主可以等异步操作完成后再关闭面板。
+- 搜索框在两个条件同时满足时显示：提供了 `onSearchKeywordChange`，并且 `options`、`visibleOptions`、`total` 中最大的条数超过 10，或搜索词非空。选项的过滤由宿主完成，组件高亮命中的片段，不区分大小写。
 - 搜索框的显示阈值 10 以常量 `SCOPE_SWITCHER_SEARCH_THRESHOLD` 导出，不能通过属性修改。
 - 键盘：在触发器上按 ArrowDown 或 ArrowUp 展开面板；在选项行上，方向键循环移动焦点，Home、End 跳到首尾，Enter 或空格选择，Escape 关闭面板并把焦点还给触发器。点击面板外部或焦点离开选择器时，面板同样关闭。
 - 面板展开后，焦点先落在搜索框，没有搜索框时落在选中项，没有选中项时落在第一个可选项。选择后焦点回到触发器，焦点已移到别处时不抢回。

@@ -1,4 +1,3 @@
-import type { Locale } from '../../shared/locale.js';
 import type {
   ForwardRefExoticComponent,
   HTMLAttributes,
@@ -357,9 +356,9 @@ export type FileTreeInfoKey =
   | 'systemRoot';
 
 /**
- * 目录说明文案。未提供的键跟随 `locale`；传空字符串表示该键不显示。
+ * 目录说明文案。未提供的键跟随 i18next；传空字符串表示该键不显示。
  *
- * Directory copy. Keys left out follow `locale`; an empty string hides that
+ * Directory copy. Keys left out follow i18next; an empty string hides that
  * key.
  */
 export interface FileTreeInfoLabels {
@@ -544,11 +543,9 @@ export interface FileTreeProps extends RootProps {
    * Defaults to input order. `context` reorders root directory branches by Viking URI namespace.
    */
   rootOrder?: 'input' | 'context';
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /**
-   * 操作的执行能力；省略对应方法时禁用该操作。
-   * Operation capabilities; omitting a method disables its operation.
+   * 异步操作，提供方法后同名回调仅在成功时触发。
+   * Optional async operations. Matching callbacks only fire on success.
    */
   operations?: FileTreeOperations;
   /**
@@ -567,18 +564,10 @@ export interface FileTreeProps extends RootProps {
    * `viewport-end-scroll` pins the slot while names scroll horizontally.
    */
   rowTrailingPosition?: 'row-end' | 'viewport-end' | 'viewport-end-scroll';
-  /**
-   * 显示内置搜索入口；默认显示，未提供 operations.search 时禁用。
-   * Shows the built-in search trigger. Visible by default; disabled without operations.search.
-   */
-  search?: boolean | { disabled?: boolean };
-  /**
-   * 显示内置刷新按钮；默认显示。loading 可表达宿主额外的刷新状态。
-   * Shows the refresh button. Visible by default; loading adds a host-controlled pending state.
-   */
-  refresh?: boolean | { disabled?: boolean; loading?: boolean };
-  /** 刷新按钮的受控加载态，与异步刷新、refresh.loading 合并。Host-controlled refresh pending state. */
-  loading?: boolean;
+  /** 搜索入口由搜索动作启用。Disable an available search action temporarily. */
+  search?: { disabled?: boolean };
+  /** 宿主控制的刷新状态。Async refresh also reports its own pending state. */
+  refresh?: { disabled?: boolean; loading?: boolean };
   /**
    * 首次加载是否已完成。
    * Whether the tree has finished its first load.
@@ -632,7 +621,7 @@ export interface FileTreeProps extends RootProps {
   renderRowTrailing?: (row: FileTreeEntryRow) => ReactNode;
   /**
    * 渲染文件行的行首图标，例如按扩展名区分的类型图标。返回 `null` 或省略时用
-   * 内置的通用文件图标；目录行请使用 `renderDirectoryIcon`。
+   * 按文件名推导的类型图标；目录行请使用 `renderDirectoryIcon`。
    *
    * Renders the leading icon of a file row, for example a type icon chosen by
    * extension. Returning `null` or omitting it uses the built-in generic file
@@ -656,33 +645,15 @@ export interface FileTreeProps extends RootProps {
    */
   renderRowTooltip?: (row: FileTreeEntryRow) => ReactNode;
   /**
-   * 条目成功选中后触发，参数为选中的条目；失败时不触发。
-   * Called after an entry is selected successfully; not called on failure.
+   * 单独提供回调即可执行操作。同时提供同名 operations 方法时，仅在异步执行成功后通知。
+   * Each handler works on its own. With a matching operation it reports success only.
    */
   onSelect?: (row: FileTreeEntryRow) => void;
-  /**
-   * 目录成功展开或折叠后触发，参数为操作的条目；失败时不触发。
-   * Called after a directory expands or collapses successfully; not called on failure.
-   */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
-  /**
-   * 下一页子节点加载成功后触发；失败时不触发。
-   * Called after the next page of children loads successfully; not called on failure.
-   */
   onLoadMore?: (row: FileTreeLoadMoreRow) => void;
-  /**
-   * 重新加载子节点成功后触发；重试失败时不触发。
-   * Called after retrying a children load succeeds; not called on failure.
-   */
   onRetry?: (row: FileTreeErrorRow) => void;
-  /**
-   * 保留策略设置成功打开后触发，参数为对应 URI；失败时不触发。
-   * Called after retention settings open successfully, with the URI; not called on failure.
-   */
   onOpenRetentionSettings?: (uri: string) => void;
-  /** 搜索界面成功打开后触发。Called after search opens successfully. */
   onSearch?: () => void;
-  /** 刷新成功后触发，失败时不触发。Called after a successful refresh only. */
   onRefresh?: () => void;
   /**
    * 自定义工具栏位于内置搜索与刷新上方，可放导入等宿主操作。
@@ -690,8 +661,8 @@ export interface FileTreeProps extends RootProps {
    */
   slots?: FileTreeSlots;
   /**
-   * 可替换文案，未提供的项使用当前 locale 的内置文案。
-   * Replaceable copy; omitted fields follow locale.
+   * 可替换文案，未提供的项使用当前语言的内置文案。
+   * Replaceable copy; omitted fields follow i18next.
    */
   labels?: FileTreeLabels;
 }

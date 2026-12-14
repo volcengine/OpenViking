@@ -148,7 +148,6 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
       treeLabels={text.tree}
       getTreeRowAttributes={props.getTreeRowAttributes}
       footer={props.slots?.treeFooter}
-      locale={locale}
       dashboardLabels={labels?.dashboard}
       searchPlaceholder={text.searchPlaceholder}
       advancedLabel={text.searchAdvancedLabel}

@@ -9,10 +9,7 @@ import { useWikiDashboard } from './use-wiki-dashboard.js';
 import type { WikiDashboardResult } from './use-wiki-dashboard.js';
 import type { DashboardQuery } from './use-dashboard-query.js';
 
-type Props = Pick<
-  WikiDashboardProps,
-  'locale' | 'labels' | 'className' | 'style'
-> & {
+type Props = Pick<WikiDashboardProps, 'labels' | 'className' | 'style'> & {
   uri: string;
   kind: 'directory' | 'file';
   onOpenUri?: (uri: string) => void;

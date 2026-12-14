@@ -63,18 +63,10 @@ export default function FileTreeTrailing() {
       </label>
       <div style={{ height: 180, maxWidth: 360, marginTop: 12 }}>
         <FileTree
-          locale={locale}
           rows={rows}
           selectedId={selectedId}
           rowTrailingPosition={position}
-          search={false}
-          refresh={false}
-          operations={{
-            select: (row) => {
-              setSelectedId(row.id);
-              return Promise.resolve();
-            },
-          }}
+          onSelect={(row) => setSelectedId(row.id)}
           renderRowTrailing={(row) => (
             <Button
               size="small"

@@ -7,13 +7,11 @@ import { CheckIcon } from '../../icons/index.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
-import type { Locale } from '../../shared/locale.js';
 import { normalizeUri } from './use-context-reveal.js';
 import type { ContextPickerProps } from './types.js';
 
 export function PickerTree({
   props,
-  locale,
   selected,
   select,
   blocked,
@@ -24,7 +22,6 @@ export function PickerTree({
   clearLabel,
 }: {
   props: ContextPickerProps;
-  locale: Locale;
   selected: ReadonlySet<string>;
   select: (row: FileTreeEntryRow) => void;
   blocked: boolean;
@@ -82,11 +79,7 @@ export function PickerTree({
       <FileTree
         ref={tree}
         rows={rows}
-        locale={locale}
         rootOrder={props.rootOrder}
-        search={false}
-        refresh={false}
-        loading={props.loading}
         isReady={props.isReady}
         loadingFallback={props.loadingFallback}
         errorFallback={props.errorFallback}
@@ -94,15 +87,12 @@ export function PickerTree({
         aria-label={props.title ?? searchLabel}
         selectedId={!multiple ? selectedIds[0] : undefined}
         selectedIds={multiple ? selectedIds : undefined}
+        onSelect={blocked || !props.onChange ? undefined : select}
         operations={
           blocked
             ? undefined
             : {
-                ...operations,
-                select: (row) => {
-                  select(row);
-                  return Promise.resolve();
-                },
+                retry: operations?.retry,
                 toggleExpand: operations?.toggleExpand
                   ? (row) => {
                       stopReveal();

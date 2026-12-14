@@ -2,7 +2,7 @@ import { selectEntryRow } from './select-entry-row.js';
 import { Popover } from '@arco-design/web-react';
 import { type MouseEvent, useRef, useState } from 'react';
 
-import { FileTreeFileIcon, FileTreeFolderIcon } from './file-tree-icons.js';
+import { FileTreeFileTypeIcon, FileTreeFolderIcon } from './file-tree-icons.js';
 import { FileTreeEntryLabel } from './file-tree-entry-label.js';
 
 import { resolveFileTreeInfoCopy } from './file-tree-info-tooltip.js';
@@ -104,7 +104,7 @@ export function FileTreeRowView({
           ? (renderDirectoryIcon?.(row, isExpanded) ?? (
               <FileTreeFolderIcon open={isExpanded} />
             ))
-          : (renderRowIcon?.(row) ?? <FileTreeFileIcon />)}
+          : (renderRowIcon?.(row) ?? <FileTreeFileTypeIcon name={row.name} />)}
       </span>
 
       <FileTreeEntryLabel

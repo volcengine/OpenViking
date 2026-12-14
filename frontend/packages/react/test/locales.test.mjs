@@ -17,16 +17,14 @@ import {
 for (const [Component, props, zh, en] of cases) {
   test(`${typeof Component === 'function' ? Component.name : Component.render.name} follows the shared language`, async () => {
     await initI18n();
-    const chinese = render(Component, { ...props, locale: 'en-US' });
+    const chinese = renderMarkup(
+      h(OpenVikingProvider, { locale: 'en-US' }, h(Component, props)),
+    );
     assert.ok(chinese.includes(zh), chinese);
     assert.ok(!chinese.includes(en), chinese);
     await getI18n().changeLanguage('en');
     const english = renderMarkup(
-      h(
-        OpenVikingProvider,
-        { locale: 'zh-CN' },
-        h(Component, { ...props, locale: 'zh-CN' }),
-      ),
+      h(OpenVikingProvider, { locale: 'zh-CN' }, h(Component, props)),
     );
     assert.ok(english.includes(en), english);
   });
@@ -64,7 +62,6 @@ test('changing the shared language updates copy while preserving host overrides'
 test('tree directory descriptions and per-key overrides use the selected language', async () => {
   await initI18n();
   const props = {
-    locale: 'zh-CN',
     rows: [
       {
         kind: 'entry',

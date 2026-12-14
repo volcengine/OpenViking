@@ -103,7 +103,6 @@ export function ConsoleConversationPanel({
         status={state.status}
         identity={state}
         active={active}
-        locale={locale}
       />
       {visited && state.status === 'ready' ? (
         <ViewActivity active={active}>
@@ -164,7 +163,6 @@ export function ConsoleConversationPanel({
           intro={activationIntro}
           title={activationTitle}
           description={activationDescription}
-          locale={locale}
         />
       ) : null}
       {failed && !hasExternalErrorHandler ? (

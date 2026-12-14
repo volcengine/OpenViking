@@ -340,7 +340,6 @@ export function StudioScopeSwitcher({
         )}
       >
         <ScopeSelector
-          kind="selectable"
           identity={{ ariaLabel: t('connections.switch') }}
           trigger={{
             label: activeService?.name || host(connection.baseUrl),
@@ -351,28 +350,23 @@ export function StudioScopeSwitcher({
                 <ServerIcon className="size-3.5" />
               ),
           }}
-          data={{
-            options: serviceOptions,
-            visibleOptions: serviceOptions.filter((option) =>
-              matches(`${option.label} ${option.description}`),
-            ),
-            selectedId:
-              services.find((service) => service.selected)?.profile.id ?? '',
-          }}
+          options={serviceOptions}
+          visibleOptions={serviceOptions.filter((option) =>
+            matches(`${option.label} ${option.description}`),
+          )}
+          value={services.find((service) => service.selected)?.profile.id ?? ''}
           state={{
             visible: open === 'connection',
             searchKeyword: search,
           }}
-          actions={{
-            onVisibleChange: changeOpen('connection'),
-            onSearchKeywordChange: setSearch,
-            onSelect: (option) => {
-              if (
-                !services.find((service) => service.profile.id === option.id)
-                  ?.selected
-              )
-                activateProfile(option.id)
-            },
+          onVisibleChange={changeOpen('connection')}
+          onSearchKeywordChange={setSearch}
+          onChange={(option) => {
+            if (
+              !services.find((service) => service.profile.id === option.id)
+                ?.selected
+            )
+              activateProfile(option.id)
           }}
           labels={{
             searchPlaceholder: t('scope.searchConnections'),
@@ -411,7 +405,6 @@ export function StudioScopeSwitcher({
           <>
             {managementMode && !canListAccounts ? (
               <ScopeSelector
-                kind="fixed"
                 identity={{ ariaLabel: t('scope.managementAccount') }}
                 trigger={{
                   label: connection.accountId || t('unset'),
@@ -420,19 +413,16 @@ export function StudioScopeSwitcher({
               />
             ) : (
               <ScopeSelector
-                kind="selectable"
                 identity={{ ariaLabel: t('scope.switchAccount') }}
                 trigger={{
                   label: connection.accountId || t('unset'),
                   icon: <Building2Icon className="size-3.5" />,
                 }}
-                data={{
-                  options: accountOptions,
-                  visibleOptions: accountOptions.filter((option) =>
-                    matches(option.id),
-                  ),
-                  selectedId: connection.accountId,
-                }}
+                options={accountOptions}
+                visibleOptions={accountOptions.filter((option) =>
+                  matches(option.id),
+                )}
+                value={connection.accountId}
                 state={{
                   visible: open === 'account',
                   searchKeyword: search,
@@ -440,24 +430,22 @@ export function StudioScopeSwitcher({
                   loading: canListAccounts && accounts.isPending,
                   error: canListAccounts && accounts.isError,
                 }}
-                actions={{
-                  onVisibleChange: changeOpen('account'),
-                  onSearchKeywordChange: setSearch,
-                  onSelect: (option) => {
-                    if (canListAccounts) void chooseAccount(option.id)
-                    else if (isDev && option.id !== connection.accountId) {
-                      void chooseSavedIdentity({
-                        accountId: option.id,
-                        userId: connection.userId || 'default',
-                        apiKey: '',
-                      })
-                    } else if (option.id !== connection.accountId) {
-                      const identity = identities.find(
-                        (entry) => entry.accountId === option.id,
-                      )
-                      if (identity) void chooseSavedIdentity(identity)
-                    }
-                  },
+                onVisibleChange={changeOpen('account')}
+                onSearchKeywordChange={setSearch}
+                onChange={(option) => {
+                  if (canListAccounts) void chooseAccount(option.id)
+                  else if (isDev && option.id !== connection.accountId) {
+                    void chooseSavedIdentity({
+                      accountId: option.id,
+                      userId: connection.userId || 'default',
+                      apiKey: '',
+                    })
+                  } else if (option.id !== connection.accountId) {
+                    const identity = identities.find(
+                      (entry) => entry.accountId === option.id,
+                    )
+                    if (identity) void chooseSavedIdentity(identity)
+                  }
                 }}
                 labels={{
                   searchPlaceholder: t('searchPlaceholder'),
@@ -539,7 +527,6 @@ export function StudioScopeSwitcher({
             {!managementMode ? (
               <>
                 <ScopeSelector
-                  kind="selectable"
                   identity={{ ariaLabel: t('scope.switchUser') }}
                   trigger={{
                     label:
@@ -550,13 +537,11 @@ export function StudioScopeSwitcher({
                       <UserRoundIcon className="size-3.5 text-muted-foreground" />
                     ),
                   }}
-                  data={{
-                    options: userOptions,
-                    visibleOptions: userOptions.filter((option) =>
-                      matches(option.id),
-                    ),
-                    selectedId: hasUser ? connection.userId : '',
-                  }}
+                  options={userOptions}
+                  visibleOptions={userOptions.filter((option) =>
+                    matches(option.id),
+                  )}
+                  value={hasUser ? connection.userId : ''}
                   state={{
                     visible: open === 'user',
                     searchKeyword: search,
@@ -564,23 +549,21 @@ export function StudioScopeSwitcher({
                     loading: trusted && trustedUsers.isPending,
                     error: trusted && trustedUsers.isError,
                   }}
-                  actions={{
-                    onVisibleChange: changeOpen('user'),
-                    onSearchKeywordChange: setSearch,
-                    onSelect: (option) => {
-                      if (isDev) {
-                        void chooseSavedIdentity({
-                          accountId: connection.accountId || 'default',
-                          userId: option.id,
-                          apiKey: '',
-                        })
-                        return
-                      }
-                      const identity = savedUsers.find(
-                        (item) => item.userId === option.id,
-                      )
-                      if (identity) void chooseSavedIdentity(identity)
-                    },
+                  onVisibleChange={changeOpen('user')}
+                  onSearchKeywordChange={setSearch}
+                  onChange={(option) => {
+                    if (isDev) {
+                      void chooseSavedIdentity({
+                        accountId: connection.accountId || 'default',
+                        userId: option.id,
+                        apiKey: '',
+                      })
+                      return
+                    }
+                    const identity = savedUsers.find(
+                      (item) => item.userId === option.id,
+                    )
+                    if (identity) void chooseSavedIdentity(identity)
                   }}
                   labels={{
                     searchPlaceholder: t('scope.searchUsers'),

@@ -9,7 +9,7 @@ import {
 
 const trigger = { label: 'Current library' };
 const data = {
-  selectedId: 'one',
+  value: 'one',
   options: [
     { id: 'one', label: 'One' },
     { id: 'two', label: 'Two', disabled: true },
@@ -23,11 +23,11 @@ const render = ({ data: d, state: st, actions, slots } = {}) =>
       ScopeSwitcher,
       null,
       createElement(ScopeSelector, {
-        kind: 'selectable',
         trigger,
-        data: { ...data, ...d },
+        ...data,
+        ...d,
         state: { ...state, ...st },
-        actions,
+        ...actions,
         slots,
       }),
     ),
@@ -91,14 +91,14 @@ test('the component renders the selection it is given, without normalising it', 
   // belongs to whoever owns the selection. The view must not invent one: an
   // empty or unknown id marks nothing, and the trigger keeps the host's label.
   for (const selectedId of ['', 'missing']) {
-    const html = render({ data: { options, selectedId } });
+    const html = render({ data: { options, value: selectedId } });
     assert.doesNotMatch(html, /aria-selected="true"/);
   }
   // A valid id is rendered as given.
-  assert.match(render({ data: { options, selectedId: 'c' } }), /Gamma/);
+  assert.match(render({ data: { options, value: 'c' } }), /Gamma/);
   // A disabled match keeps both flags: disabled blocks interaction, it does not
   // clear the selection. The host is expected to normalise it away.
-  const disabled = render({ data: { options, selectedId: 'b' } });
+  const disabled = render({ data: { options, value: 'b' } });
   assert.match(disabled, /aria-selected="true"[^>]*aria-disabled="true"/);
 });
 
@@ -108,7 +108,7 @@ test('a paged subset still shows search when the full set crosses the threshold'
     label: `Library ${i}`,
   }));
   const html = render({
-    data: { options, selectedId: '0', visibleOptions: options.slice(0, 5) },
+    data: { options, value: '0', visibleOptions: options.slice(0, 5) },
     actions: { onSearchKeywordChange() {} },
   });
   assert.match(html, /type="search"/);
@@ -122,7 +122,7 @@ test('a selection filtered out of view stays selected', () => {
   // 'a' is selected but the search only shows 'b'. It is still valid, so the
   // panel must not mark 'b' as selected or fall back to it.
   const html = render({
-    data: { options, selectedId: 'a', visibleOptions: [options[1]] },
+    data: { options, value: 'a', visibleOptions: [options[1]] },
     state: { searchKeyword: 'bet' },
     actions: { onSearchKeywordChange() {} },
   });
@@ -142,7 +142,6 @@ test('busy disables all options; disabled and fixed levels have no panel', () =>
       ScopeSwitcher,
       null,
       createElement(ScopeSelector, {
-        kind: 'fixed',
         trigger: { label: 'Fixed library' },
       }),
     ),

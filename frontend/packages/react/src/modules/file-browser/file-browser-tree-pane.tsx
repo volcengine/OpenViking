@@ -9,7 +9,6 @@ import { useRenderErrors } from './file-browser-labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 
 import { useMemo, type ReactNode, type Ref } from 'react';
-import type { Locale } from '../../shared/locale.js';
 import { dashboardLabels as resolveDashboardLabels } from './dashboard-labels.js';
 
 import { FileBrowserActionBar } from '../../components/file-browser-action-bar/file-browser-action-bar.js';
@@ -52,7 +51,6 @@ export interface FileBrowserTreePaneProps {
     | 'renderImportResources'
     | 'labels'
   >;
-  locale: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
   onSearch: () => void;
   onAdvancedSearch: () => void;
@@ -73,7 +71,6 @@ function FileBrowserTreePaneContent({
   treeRef,
   treeScrollRef,
   entries,
-  locale,
   dashboardLabels,
   onSearch,
   onAdvancedSearch,
@@ -98,11 +95,7 @@ function FileBrowserTreePaneContent({
   tagData(spans[0]?.binding, rows, spans);
   return (
     <>
-      <FileBrowserActionBar
-        {...entries}
-        locale={locale}
-        className="ov-file-browser__entries"
-      />
+      <FileBrowserActionBar {...entries} className="ov-file-browser__entries" />
 
       <FileBrowserToolbar
         onSearch={onSearch}
@@ -137,9 +130,6 @@ function FileBrowserTreePaneContent({
         ) : null}
         <FileTree
           ref={treeRef}
-          search={false}
-          refresh={false}
-          locale={locale}
           rows={rows}
           rowTrailingPosition="viewport-end-scroll"
           rootOrder={rootUri === 'viking://' ? 'context' : 'input'}
@@ -161,7 +151,6 @@ function FileBrowserTreePaneContent({
             return dashboard ? (
               <DashboardIndicator
                 dashboard={dashboard}
-                locale={locale}
                 labels={dashboardLabels}
                 onOpen={browser.actions.openDashboard}
               />
@@ -185,7 +174,6 @@ export function FileBrowserTreePane(props: FileBrowserTreePaneProps) {
       <ErrorBoundary
         monitoringRegion="directory"
         message={useRenderErrors().tree}
-        locale={props.locale}
         resetKeys={[props.rootUri]}
       >
         <FileBrowserTreePaneContent {...props} />

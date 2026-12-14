@@ -3,7 +3,6 @@ import { useOvClient } from '../../client/provider.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { ContextPicker } from '../../components/context-picker/context-picker.js';
 import type { ContextPickerProps } from '../../components/context-picker/types.js';
-import { fileTypeIcon } from './fs-icon.js';
 import { useFsTree } from './use-fs-tree.js';
 
 export function PreviewCompilePicker({
@@ -35,7 +34,6 @@ export function PreviewCompilePicker({
   return (
     <ContextPicker
       {...props}
-      renderRowIcon={props.renderRowIcon ?? ((row) => fileTypeIcon(row.name))}
       className={['ov-compile-picker', props.className]
         .filter(Boolean)
         .join(' ')}

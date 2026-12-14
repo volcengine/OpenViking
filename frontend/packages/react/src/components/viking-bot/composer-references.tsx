@@ -1,7 +1,6 @@
 import { Tooltip } from '@arco-design/web-react';
 import { Button } from '../../shared/primitives/button/button.js';
 
-import type { Locale } from '../../shared/locale.js';
 import { createContext, useContext } from 'react';
 import type { RefObject } from 'react';
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
@@ -32,7 +31,6 @@ export const ComposerReferenceContext = createContext<{
   config?: VikingBotReferences;
   disabled: boolean;
   labels: VikingBotLabels;
-  locale: Locale;
 } | null>(null);
 
 function MentionReferencePicker({
@@ -46,7 +44,6 @@ function MentionReferencePicker({
   }
   return (
     <ReferencePicker
-      locale={context.locale}
       config={context.config}
       editor={editor}
       query={query}
@@ -91,7 +88,6 @@ export function composerMention(
 }
 
 export function ReferenceButton({
-  locale,
   config,
   disabled,
   labels,
@@ -100,7 +96,6 @@ export function ReferenceButton({
   config: VikingBotReferences;
   disabled?: boolean;
   labels: Required<VikingBotLabels>;
-  locale: Locale;
   senderRef: RefObject<SenderInstance | null>;
 }) {
   const active = useViewActive();
@@ -148,7 +143,6 @@ export function ReferenceButton({
     >
       {(close) => (
         <ReferencePicker
-          locale={locale}
           config={config}
           labels={labels}
           onSelect={(item) => {

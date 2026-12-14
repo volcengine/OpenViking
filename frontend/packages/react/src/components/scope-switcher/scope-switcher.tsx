@@ -9,8 +9,6 @@ export type {
   ScopeSelectorFixedProps,
   ScopeSelectorProps,
   ScopeSelectorSelectableProps,
-  ScopeSwitcherActions,
-  ScopeSwitcherData,
   ScopeSwitcherIdentity,
   ScopeSwitcherLabels,
   ScopeSwitcherOption,

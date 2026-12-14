@@ -143,7 +143,7 @@ export default function WikiDashboardBasic() {
           </>
         ) : null}
       </p>
-      <WikiDashboard key={uri} locale={locale} {...dashboard} />
+      <WikiDashboard key={uri} {...dashboard} />
       {openedPath ? (
         <p role="status">
           {text.opened}: {openedPath}

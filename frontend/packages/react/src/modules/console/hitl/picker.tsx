@@ -11,7 +11,6 @@ import {
   type ContextPickerEntry,
 } from '../../../components/context-picker/index.js';
 import { ContextPickerPanel } from '../../../components/context-picker/context-picker.js';
-import { renderFileTypeIcon } from '../../../shared/file-type-icon.js';
 import { useLocale } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
@@ -116,7 +115,6 @@ export function CompilePicker({
             ? 'ov-viking-bot__skill-picker'
             : 'ov-viking-bot__target-picker'
       }
-      renderRowIcon={(row) => renderFileTypeIcon(row.name)}
       renderRowTooltip={() => null}
       title={
         question ??
@@ -130,7 +128,6 @@ export function CompilePicker({
       rows={rows}
       value={value}
       multiple={source}
-      showSelection={!source && value.length > 0}
       revealUri={skill && !value.length ? COMPILE_EXAMPLE_SKILLS : undefined}
       labels={
         skill
@@ -164,7 +161,7 @@ export function CompilePicker({
       }
       slots={compilePickerSlots({
         mode,
-        slots,
+        slots: source || !value.length ? { ...slots, selection: null } : slots,
         editSkill: uploadClient ? () => setUploading(true) : undefined,
         addSkillLabel: labels.addSkill,
         createLabel: directoryLabels.directoryCreate,

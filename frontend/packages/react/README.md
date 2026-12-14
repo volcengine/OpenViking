@@ -55,7 +55,7 @@ export function Tree() {
       <FileTree
         rows={rows}
         selectedId={selectedId}
-        operations={{ select: async (row) => setSelectedId(row.id) }}
+        onSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );

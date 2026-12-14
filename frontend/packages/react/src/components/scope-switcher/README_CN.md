@@ -7,6 +7,8 @@
 - 公开入口：`@openviking/react/components/scope-switcher`，样式 `@openviking/react/components/scope-switcher/style.css`
 - 文档：[组件文档](../../../../../docs/docs/zh/components/scope-switcher.mdx)
 
+最简可切换层级传入 `options`、`value` 和 `onChange`。只展示固定值时仅传 `trigger={{ label }}`。
+
 ## 在已有面板中嵌入作用域列表
 
 独立选择使用 `ScopeSelector`。已有弹层或同一面板内有多组列表时，从 `@openviking/react/components/scope-switcher` 引入 `ScopeOptionList`。宿主负责布局、样式、初始焦点与当前选中 ID。搜索过滤不会改写当前值。

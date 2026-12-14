@@ -4,9 +4,6 @@ import {
   ExperienceBoardIcon,
   WikiBoardIcon,
   WikiConflictBoardIcon,
-  getFileTypeColor,
-  getFileTypeIcon,
-  resolveFileTypeIconKey,
 } from '@openviking/react/icons';
 import type { Indicator as IndicatorValue } from '#file-tree-basic-data';
 const INDICATOR = {
@@ -58,19 +55,5 @@ export function Indicator({
         <WikiBoardIcon width={12} height={12} aria-hidden />
       )}
     </Button>
-  );
-}
-
-/** Renders the file icon the icon set maps to this name, in its brand colour. */
-export function FileTypeIcon({ name }: { name: string }) {
-  const Icon = getFileTypeIcon(name);
-  return (
-    <Icon
-      aria-hidden="true"
-      focusable="false"
-      width={16}
-      height={16}
-      style={{ color: getFileTypeColor(resolveFileTypeIconKey(name)) }}
-    />
   );
 }

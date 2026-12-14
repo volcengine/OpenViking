@@ -60,15 +60,15 @@ function StaticSelector({
   return (
     <ScopeSelector
       key={JSON.stringify(scope.ancestors.map((item) => item.id))}
-      kind="selectable"
       identity={{ ariaLabel: `Switch ${name.toLowerCase()}` }}
       trigger={{
         label: scope.selected?.label ?? `Select ${name.toLowerCase()}`,
         icon: scope.selected?.icon,
       }}
-      data={{ selectedId: scope.selected?.id ?? '', options }}
+      value={scope.selected?.id ?? ''}
+      options={options}
       state={{ disabled: scope.ancestors.length < index }}
-      actions={{ onSelect: (option) => source.select(index, option) }}
+      onChange={(option) => source.select(index, option)}
     />
   );
 }

@@ -13,10 +13,8 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   const { identity = {}, trigger: triggerContent } = props;
   useI18nRevision();
   const labels = resolveScopeLabels(props.labels);
-  const selectable = props.kind === 'selectable' ? props : undefined;
-  const data = selectable?.data;
+  const selectable = props.options !== undefined ? props : undefined;
   const state = selectable?.state;
-  const actions = selectable?.actions;
   const slots = selectable?.slots;
 
   const [localVisible, setLocalVisible] = useState(false);
@@ -30,14 +28,21 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
     selectable !== undefined &&
     (state?.visible ?? localVisible) &&
     !state?.disabled;
-  const onVisibleChange = actions?.onVisibleChange;
+  // Returning from a fixed or disabled level must not reopen an earlier local panel.
+  if (
+    localVisible &&
+    (!selectable || state?.disabled || state?.visible !== undefined)
+  ) {
+    setLocalVisible(false);
+  }
+  const onVisibleChange = selectable?.onVisibleChange;
 
   const changeVisible = useCallback(
     (visible: boolean) => {
-      setLocalVisible(visible);
+      if (state?.visible === undefined) setLocalVisible(visible);
       onVisibleChange?.(visible);
     },
-    [onVisibleChange],
+    [onVisibleChange, state?.visible],
   );
 
   // Synchronize document pointer/keyboard events while open. Outside clicks and
@@ -87,7 +92,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
   // The component renders the host's selection as given. Normalising an invalid
   // selection belongs to whoever owns it — the host or a module such as
   // ScopeCascade — because it changes the scope, the URL and downstream requests.
-  const selected = data?.options.find((o) => o.id === data.selectedId);
+  const selected = selectable?.options.find((o) => o.id === selectable.value);
   const label = triggerContent?.label ?? selected?.label ?? '';
   const icon = triggerContent?.icon ?? selected?.icon;
   const content = (
@@ -157,7 +162,7 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
           </span>
         </button>
       )}
-      {open && selectable !== undefined && data !== undefined && (
+      {open && selectable !== undefined && (
         <div
           ref={setPanel}
           id={panelId}
@@ -171,15 +176,12 @@ function ScopeSelectorView(props: ScopeSelectorProps) {
         >
           <ScopePanel
             label={identity.ariaLabel ?? label}
-            data={data}
-            state={state}
-            slots={slots}
-            actions={actions}
+            selector={selectable}
             onSelect={(option) => {
               track('scope_switcher_option_select');
               restoreSelectionFocus.current = true;
               changeVisible(false);
-              actions?.onSelect?.(option);
+              selectable.onChange?.(option);
             }}
             labels={labels}
           />

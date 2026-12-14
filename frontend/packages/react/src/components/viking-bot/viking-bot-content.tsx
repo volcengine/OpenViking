@@ -179,7 +179,6 @@ export function VikingBotContent(props: VikingBotProps) {
                     // 省略 draft 表示只读会话，此时不渲染默认输入区。
                     (draft !== undefined ? (
                       <VikingBotComposer
-                        locale={locale}
                         ref={inputRef}
                         value={draft}
                         attachments={attachments}

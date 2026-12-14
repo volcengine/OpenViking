@@ -83,18 +83,13 @@ export default function ScopeSwitcherPanel() {
     <div style={{ minHeight: 380 }}>
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
-          kind="selectable"
           identity={{ ariaLabel: 'Switch library' }}
-          data={{
-            selectedId: library,
-            options: libraries.filter(matches),
-            total: libraries.length,
-          }}
+          value={library}
+          options={libraries.filter(matches)}
+          total={libraries.length}
           state={{ searchKeyword: keyword }}
-          actions={{
-            onSearchKeywordChange: setKeyword,
-            onSelect: (option) => setLibrary(option.id),
-          }}
+          onSearchKeywordChange={setKeyword}
+          onChange={(option) => setLibrary(option.id)}
           slots={{
             renderPanel: ({ search, list }) => (
               <Shell
@@ -133,10 +128,10 @@ export default function ScopeSwitcherPanel() {
           }}
         />
         <ScopeSelector
-          kind="selectable"
           identity={{ ariaLabel: 'Switch data space' }}
-          data={{ selectedId: space, options: spaces }}
-          actions={{ onSelect: (option) => setSpace(option.id) }}
+          value={space}
+          options={spaces}
+          onChange={(option) => setSpace(option.id)}
           slots={{
             renderPanel: ({ list }) => (
               <Shell
@@ -156,10 +151,10 @@ export default function ScopeSwitcherPanel() {
           }}
         />
         <ScopeSelector
-          kind="selectable"
           identity={{ ariaLabel: 'Switch user' }}
-          data={{ selectedId: user, options: users }}
-          actions={{ onSelect: (option) => setUser(option.id) }}
+          value={user}
+          options={users}
+          onChange={(option) => setUser(option.id)}
           slots={{
             renderPanel: ({ list }) => (
               <Shell

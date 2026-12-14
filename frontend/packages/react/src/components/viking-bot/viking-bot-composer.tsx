@@ -4,7 +4,6 @@ import { changeComposerContent } from './change-composer-content.js';
 import { useComposerFileLimit } from './use-composer-file-limit.js';
 import { submitComposerDraft } from './submit-composer-draft.js';
 import { useComposerShellHeight } from './use-composer-shell-height.js';
-import { useLocale } from '../../shared/locale-context.js';
 import { Sender } from '@openviking/agentic-ui/sender';
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import { forwardRef, useCallback, useRef } from 'react';
@@ -39,7 +38,6 @@ export const VikingBotComposerView = forwardRef<
 >(function VikingBotComposerView(
   {
     value,
-    locale: localeProp,
     className,
     attachments = [],
     disabled,
@@ -65,7 +63,6 @@ export const VikingBotComposerView = forwardRef<
   },
   ref,
 ) {
-  const locale = useLocale(localeProp);
   const labels = resolveVikingBotLabels(overrides);
   const senderRef = useRef<SenderInstance>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -139,7 +136,7 @@ export const VikingBotComposerView = forwardRef<
         }}
       />
       <ComposerReferenceContext.Provider
-        value={{ config: references, disabled: locked, labels, locale }}
+        value={{ config: references, disabled: locked, labels }}
       >
         <div ref={shellRef} className="ov-viking-bot__sender-shell">
           <Sender
@@ -191,7 +188,6 @@ export const VikingBotComposerView = forwardRef<
             )}
             renderFooter={({ components }) => (
               <ComposerFooter
-                locale={locale}
                 references={references}
                 senderRef={senderRef}
                 labels={labels}

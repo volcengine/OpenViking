@@ -14,7 +14,6 @@ export function DashboardIndicator({
   onOpen,
 }: {
   dashboard: FileBrowserDashboard;
-  locale?: 'en-US' | 'zh-CN';
   labels?: FileBrowserDashboardLabels;
   onOpen: (uri: string) => void;
 }) {

@@ -44,8 +44,8 @@ const cases = [
   [
     ScopeSelector,
     {
-      kind: 'selectable',
-      data: { selectedId: '', options: [] },
+      value: '',
+      options: [],
       state: { visible: true, error: true },
     },
     '选项加载失败',

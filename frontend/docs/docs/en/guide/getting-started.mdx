@@ -74,16 +74,14 @@ export function Tree() {
       <FileTree
         rows={rows}
         selectedId={selectedId}
-        search={false}
-        refresh={false}
-        operations={{ select: async (row) => setSelectedId(row.id) }}
+        onSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
 }
 ```
 
-FileTree is as tall as its parent, so give the wrapper a height. The example provides no search or refresh implementation, so `search={false}` and `refresh={false}` hide those two entries.
+Set a height on the container. Pass `rows` to display files. Search and refresh buttons appear when you supply the corresponding actions.
 
 Import rules:
 

@@ -16,7 +16,7 @@ import {
 import { Console } from '@openviking/react/modules/console';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 
-const tree = (locale) => h(FileTree, { rows: [], locale });
+const tree = () => h(FileTree, { rows: [] });
 const render = (node) => renderMarkup(node);
 
 test('nested Providers share interface language with and without a formatting locale', async () => {
@@ -44,7 +44,7 @@ test('Console and host slots use the same language across formatting locales', a
         locale: 'zh-CN',
         defaultMode: 'command',
         slots: {
-          toolbar: h('section', null, tree(), tree('en-US')),
+          toolbar: h('section', null, tree(), tree()),
         },
       }),
     ),
@@ -64,7 +64,7 @@ test('conversation, header, footer and toolbar share the interface language', as
         locale: 'zh-CN',
         conversation: {
           locale: 'en-US',
-          headerActions: h('div', null, tree(), tree('zh-CN')),
+          headerActions: h('div', null, tree(), tree()),
           footer: tree(),
         },
         slots: { toolbar: tree() },
@@ -85,7 +85,7 @@ test('standalone session actions share interface language with their extra slot 
       { locale: 'zh-CN' },
       h(VikingBotSessionActions, {
         locale: 'en-US',
-        extra: h('div', null, tree(), tree('zh-CN')),
+        extra: h('div', null, tree(), tree()),
       }),
       tree(),
     ),
@@ -112,8 +112,8 @@ test('ScopeSwitcher and its selectors use the shared language for errors and mar
   const selector = (key) =>
     h(ScopeSelector, {
       key,
-      kind: 'selectable',
-      data: { selectedId: '', options: [] },
+      value: '',
+      options: [],
       state: { visible: true, error: true },
     });
   const html = render(

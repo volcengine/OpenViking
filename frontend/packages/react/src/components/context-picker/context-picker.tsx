@@ -2,7 +2,7 @@ import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useRef } from 'react';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision, useLocale } from '../../shared/locale-context.js';
 
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
@@ -27,7 +27,7 @@ export function ContextPickerPanel(props: ContextPickerProps) {
     disabled = false,
     slots,
   } = props;
-  const locale = useLocale(props.locale);
+  useI18nRevision();
   const defaults = getBuiltInLabels();
   const text = {
     ...defaults,
@@ -88,45 +88,42 @@ export function ContextPickerPanel(props: ContextPickerProps) {
         className="ov-context-picker__content"
         aria-busy={props.loading || confirming || undefined}
       >
-        {(props.showSelection ?? !multiple) ? (
-          slots?.selection !== undefined ? (
-            slots.selection
-          ) : (
-            <div className="ov-context-picker__selection">
-              <span>{text.selected}</span>
-              {!selection.length ? <span>{text.unselected}</span> : null}
-              {selection.map((entry) => (
-                <span
-                  key={entry.uri}
-                  className="ov-context-picker__selected-entry"
-                >
-                  {entry.type === 'directory' ? (
-                    <FolderIcon width={14} height={14} />
-                  ) : (
-                    renderFileTypeIcon(
-                      entry.name || (entry.uri.split('/').pop() ?? ''),
-                      { size: 14 },
-                    )
-                  )}
-                  {props.onOpenEntry ? (
-                    <ResourceLink
-                      uri={entry.uri}
-                      disabled={blocked}
-                      onOpenUri={() => props.onOpenEntry?.(entry)}
-                    >
-                      {entry.uri}
-                    </ResourceLink>
-                  ) : (
-                    <span title={entry.uri}>{entry.uri}</span>
-                  )}
-                </span>
-              ))}
-            </div>
-          )
+        {slots?.selection !== undefined ? (
+          slots.selection
+        ) : !multiple ? (
+          <div className="ov-context-picker__selection">
+            <span>{text.selected}</span>
+            {!selection.length ? <span>{text.unselected}</span> : null}
+            {selection.map((entry) => (
+              <span
+                key={entry.uri}
+                className="ov-context-picker__selected-entry"
+              >
+                {entry.type === 'directory' ? (
+                  <FolderIcon width={14} height={14} />
+                ) : (
+                  renderFileTypeIcon(
+                    entry.name || (entry.uri.split('/').pop() ?? ''),
+                    { size: 14 },
+                  )
+                )}
+                {props.onOpenEntry ? (
+                  <ResourceLink
+                    uri={entry.uri}
+                    disabled={blocked}
+                    onOpenUri={() => props.onOpenEntry?.(entry)}
+                  >
+                    {entry.uri}
+                  </ResourceLink>
+                ) : (
+                  <span title={entry.uri}>{entry.uri}</span>
+                )}
+              </span>
+            ))}
+          </div>
         ) : null}
         <PickerTree
           props={props}
-          locale={locale}
           selected={selected}
           select={select}
           blocked={blocked}
@@ -152,7 +149,7 @@ export function ContextPickerPanel(props: ContextPickerProps) {
               : null}
         </div>
         <div className="ov-context-picker__actions">
-          <Button disabled={blocked} onClick={onCancel}>
+          <Button disabled={blocked || !onCancel} onClick={onCancel}>
             {text.cancel}
           </Button>
           {slots?.confirm ? slots.confirm(confirmButton) : confirmButton}
@@ -169,7 +166,7 @@ function Picker(props: ContextPickerProps) {
   return (
     <ScopedModal
       open
-      title={props.title ?? props.labels?.title ?? text.title}
+      title={props.title ?? text.title}
       style={{
         width: 'var(--ov-ui-modal-width)',
         maxWidth: 'calc(100vw - 48px)',

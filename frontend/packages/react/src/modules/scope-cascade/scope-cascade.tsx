@@ -81,36 +81,27 @@ function LevelView({
   return (
     <ScopeSelector
       labels={labels}
-      kind="selectable"
       identity={{ ariaLabel: name }}
       trigger={{
         label: state.selected?.label ?? name,
         icon: state.selected?.icon ?? defaultIcon(index, state.selected),
       }}
-      data={{
-        selectedId: state.selected?.id ?? '',
-        total: options.length,
-        // Keep the full list authoritative so a search that hides the current
-        // selection does not look like an invalid scope; filter for display only.
-        options,
-        visibleOptions: options.filter((option) =>
-          option.label
-            .toLocaleLowerCase()
-            .includes(keyword.toLocaleLowerCase()),
-        ),
-      }}
+      value={state.selected?.id ?? ''}
+      total={options.length}
+      options={options}
+      visibleOptions={options.filter((option) =>
+        option.label.toLocaleLowerCase().includes(keyword.toLocaleLowerCase()),
+      )}
       state={{
         disabled: !state.enabled,
         loading: state.loading,
         error: state.error !== null,
         searchKeyword: keyword,
       }}
-      actions={{
-        onSearchKeywordChange: setKeyword,
-        onSelect: (option) => {
-          level.select(option);
-          setKeyword('');
-        },
+      onSearchKeywordChange={setKeyword}
+      onChange={(option) => {
+        level.select(option);
+        setKeyword('');
       }}
       slots={{
         errorFallback: (

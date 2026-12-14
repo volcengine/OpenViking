@@ -5,10 +5,7 @@ import type { ResolvedLabels } from './file-tree-row-context.js';
 
 import type { FileTreeProps } from './types.js';
 
-type ToolbarProps = Pick<
-  FileTreeProps,
-  'search' | 'refresh' | 'loading' | 'className'
-> & {
+type ToolbarProps = Pick<FileTreeProps, 'search' | 'refresh'> & {
   text: Pick<ResolvedLabels, 'search' | 'refresh'>;
   refreshing: boolean;
   onSearch?: () => void;
@@ -19,42 +16,32 @@ type ToolbarProps = Pick<
 export function FileTreeToolbar({
   search,
   refresh,
-  loading,
   text,
   refreshing,
   onSearch,
   onRefresh,
-  className,
 }: ToolbarProps) {
-  if (!search && !refresh) return null;
-  const searchDisabled =
-    !onSearch || (typeof search === 'object' && search.disabled);
-  const refreshDisabled =
-    !onRefresh || (typeof refresh === 'object' && refresh.disabled);
-  const busy =
-    loading || refreshing || (typeof refresh === 'object' && refresh.loading);
+  if (!onSearch && !onRefresh) return null;
+  const busy = refreshing || refresh?.loading;
+  const refreshDisabled = refresh?.disabled;
 
   return (
-    <div
-      className={['ov-file-tree__controls', className]
-        .filter(Boolean)
-        .join(' ')}
-    >
-      {search ? (
+    <div className="ov-file-tree__controls">
+      {onSearch ? (
         <Button
           size="default"
           type="default"
           htmlType="button"
           className="ov-file-tree__search ov-inline-button"
-          disabled={Boolean(searchDisabled)}
-          onClick={onSearch}
+          disabled={search?.disabled}
+          onClick={() => onSearch()}
           title={text.search}
         >
           <SearchIcon width={16} height={16} aria-hidden="true" />
           <span className="ov-file-tree__search-label">{text.search}</span>
         </Button>
       ) : null}
-      {refresh ? (
+      {onRefresh ? (
         <Tooltip
           trigger={['hover', 'focus']}
           escToClose
@@ -67,7 +54,7 @@ export function FileTreeToolbar({
               aria-busy={Boolean(busy)}
               loading={Boolean(busy)}
               disabled={Boolean(refreshDisabled || busy)}
-              onClick={onRefresh}
+              onClick={() => onRefresh()}
               icon={
                 <svg
                   aria-hidden="true"

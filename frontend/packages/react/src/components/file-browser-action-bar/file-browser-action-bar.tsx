@@ -29,7 +29,6 @@ import type { FileBrowserActionBarProps } from './types.js';
  * Nothing renders without visible actions; hosts can wrap the default import button.
  */
 function FileBrowserActionBarView({
-  locale: _locale,
   agentConnect,
   agentConnectOpen,
   onAgentConnectOpenChange,

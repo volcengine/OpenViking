@@ -66,8 +66,6 @@ export interface VikingBotComposerRef {
 export interface VikingBotComposerProps extends VikingBotInputFeatures {
   /** 受控的草稿文本。Controlled draft text. */
   value: string;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** 附加到根元素的类名。Class name applied to the root element. */
   className?: string;
   /** 宿主已选中的附件。Attachments already selected by the host. */

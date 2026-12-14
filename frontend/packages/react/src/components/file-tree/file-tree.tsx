@@ -69,15 +69,13 @@ const FileTreeView: FileTreeComponent = forwardRef<
   {
     rows,
     rootOrder = 'input',
-    locale: _locale,
     operations,
     selectedId,
     selectedIds,
     renderRowLeading,
     rowTrailingPosition = 'viewport-end',
-    search = true,
-    refresh = true,
-    loading = false,
+    search,
+    refresh,
     isReady = true,
     loadingFallback,
     errorFallback,
@@ -181,7 +179,6 @@ const FileTreeView: FileTreeComponent = forwardRef<
       <FileTreeToolbar
         search={search}
         refresh={refresh}
-        loading={loading}
         text={text}
         refreshing={actions.refreshing}
         onSearch={actions.onSearch}

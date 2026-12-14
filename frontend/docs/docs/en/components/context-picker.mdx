@@ -50,7 +50,6 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | disabled          | Disables selection, search and dismissal                               | `boolean`                                                           | `false`                              |
 | confirmDisabled   | Disables confirmation independently                                    | `boolean`                                                           | `false`                              |
 | autoReveal        | Requests ancestor expansion and paging to reveal the opening selection | `boolean`                                                           | `true`                               |
-| showSelection     | Shows the selected-entry strip                                         | `boolean`                                                           | `true` for single selection          |
 | title             | Dialog title                                                           | `string`                                                            | Select files or directories          |
 | error             | Displays an error while retaining existing rows and selection          | `ReactNode`                                                         | -                                    |
 | operations        | Host handlers for expansion, paging and retry                          | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                                    |
@@ -64,7 +63,7 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | onChange          | Reports the complete selection after entry activation                  | `(value: ContextPickerEntry[]) => void`                             | -                                    |
 | onQueryChange     | Reports query changes; supplying it enables search                     | `(query: string) => void`                                           | -                                    |
 | onConfirm         | Reports confirmation; the host saves and closes                        | `(value: readonly ContextPickerEntry[]) => void`                    | -                                    |
-| onCancel          | Reports dismissal from Cancel, Close or Escape                         | `() => void`                                                        | -                                    |
+| onCancel          | The parent handles cancellation and closing. Omit to disable Cancel.   | `() => void`                                                        | -                                    |
 | onOpenEntry       | Opens a selected entry from the strip                                  | `(entry: ContextPickerEntry) => void`                               | -                                    |
 | renderRowIcon     | File icon renderer                                                     | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree file icon                   |
 | renderRowTooltip  | Row tooltip renderer                                                   | `(row: FileTreeEntryRow) => ReactNode`                              | FileTree tooltip                     |
@@ -82,19 +81,18 @@ The host owns the dialog and directory data, then calls `select` to return the c
 
 ### ContextPickerSlots
 
-| Property    | Description                                                       | Type                                  | Default                          |
-| ----------- | ----------------------------------------------------------------- | ------------------------------------- | -------------------------------- |
-| footerStart | Lower-left actions or status; null hides default content          | `ReactNode`                           | Selection count in multiple mode |
-| treeFooter  | Fixed content inside the directory frame, below scrolling results | `ReactNode`                           | -                                |
-| content     | Content after the tree, such as permissions or upload UI          | `ReactNode`                           | -                                |
-| selection   | Replacement for the selection strip; null hides it                | `ReactNode`                           | Selected entries                 |
-| confirm     | Wraps the confirmation button                                     | `(button: ReactElement) => ReactNode` | -                                |
+| Property    | Description                                                                                             | Type                                  | Default                          |
+| ----------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------- | -------------------------------- |
+| footerStart | Lower-left actions or status; null hides default content                                                | `ReactNode`                           | Selection count in multiple mode |
+| treeFooter  | Fixed content inside the directory frame, below scrolling results                                       | `ReactNode`                           | -                                |
+| content     | Content after the tree, such as permissions or upload UI                                                | `ReactNode`                           | -                                |
+| selection   | Override the selection strip. Pass `null` to hide it. By default only single selection shows a summary. | `ReactNode`                           | -                                |
+| confirm     | Wraps the confirmation button                                                                           | `(button: ReactElement) => ReactNode` | -                                |
 
 ### ContextPickerLabels
 
 | Property      | Description                    | Type                        | Default                          |
 | ------------- | ------------------------------ | --------------------------- | -------------------------------- |
-| title         | Default title                  | `string`                    | Select files or directories      |
 | search        | Search label and placeholder   | `string`                    | Search by name                   |
 | selected      | Selection strip label          | `string`                    | Selected:                        |
 | unselected    | Hint when no entry is selected | `string`                    | Not selected                     |

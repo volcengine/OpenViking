@@ -3,7 +3,6 @@ import { Input, Button } from '@arco-design/web-react';
 import { IllustratedEmpty } from '../../shared/empty-state/illustrated-empty.js';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   useCallback,
   useEffect,
@@ -15,7 +14,6 @@ import {
 import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle } from '../file-tree/index.js';
-import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
 import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import type { VikingBotLabels } from './model.js';
 import type {
@@ -36,14 +34,12 @@ export type MentionEditor = Parameters<
 /** The same host-owned tree serves the toolbar and Sender's mention extension. */
 export function ReferencePicker({
   config,
-  locale,
   query: externalQuery,
   editor,
   onSelect,
   labels: overrides,
 }: {
   config: VikingBotReferences;
-  locale: Locale;
   query?: string;
   editor?: MentionEditor;
   onSelect: (_reference: VikingBotReference) => void;
@@ -142,7 +138,6 @@ export function ReferencePicker({
           id={id}
           ref={tree}
           className="ov-viking-bot__reference-results"
-          locale={locale}
           aria-label={labels.reference}
           rows={rows}
           rowTrailingPosition="row-end"
@@ -151,13 +146,10 @@ export function ReferencePicker({
             loadMore: loadMore && ((row) => loadMore(row.parentId)),
             retry: retry && ((row) => retry(row.parentId)),
           }}
-          search={false}
-          refresh={false}
           isReady={!isLoading}
           selectedId={activeId}
           onSelect={onSelect}
           onToggleExpand={onExpand && ((row) => onExpand(row.uri))}
-          renderRowIcon={(row) => renderFileTypeIcon(row.name)}
           renderRowTooltip={() => null}
           getRowAttributes={(row) => ({
             title: '',

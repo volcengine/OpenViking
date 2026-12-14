@@ -21,7 +21,6 @@ export const VikingBotComposer = forwardRef<
       monitoringRegion="composer"
       fallback={slots?.errorFallback}
       message={useRenderErrors().composer}
-      locale={props.locale}
     >
       <LazyContent
         monitoringTarget="viking_bot_composer_load"

@@ -74,16 +74,14 @@ export function Tree() {
       <FileTree
         rows={rows}
         selectedId={selectedId}
-        search={false}
-        refresh={false}
-        operations={{ select: async (row) => setSelectedId(row.id) }}
+        onSelect={(row) => setSelectedId(row.id)}
       />
     </div>
   );
 }
 ```
 
-FileTree 的高度是父容器的 100%，所以外层要设置高度。示例没有提供搜索和刷新的实现，用 `search={false}` 和 `refresh={false}` 隐藏了这两个入口。
+为容器设置高度。只传 `rows` 就能浏览文件，提供搜索或刷新动作后才会显示对应按钮。
 
 导入规则：
 

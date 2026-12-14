@@ -17,7 +17,6 @@ function WikiDashboardContent(props: WikiDashboardProps) {
   const {
     kind,
     data,
-    locale: _locale,
     onOpenUri,
     onOpenDashboard,
     onRepairFile,
@@ -166,7 +165,6 @@ function WikiDashboardView(props: WikiDashboardProps) {
     <ErrorBoundary
       fallback={props.slots?.errorFallback}
       message={useRenderErrors().dashboard}
-      locale={props.locale}
       resetKeys={[props.kind]}
     >
       <WikiDashboardContent {...props} />

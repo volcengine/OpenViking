@@ -91,7 +91,6 @@ interface WikiDashboardCommonProps extends Omit<
 > {
   loading?: boolean;
   error?: Error | null;
-  locale?: 'en-US' | 'zh-CN';
   onRetry?: () => void;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: {
