@@ -2067,6 +2067,26 @@ class ResourceService:
         if skip_parsing:
             from openviking.parse.accessors.feishu_accessor import FeishuAccessor
 
+            conflicting = [
+                key
+                for key in (
+                    "depth",
+                    "max_pages",
+                    "include_paths",
+                    "exclude_paths",
+                    "allow_external_links",
+                    "skip_download_links",
+                )
+                if key in kwargs
+            ]
+            if kwargs.get("site"):
+                conflicting.append("site")
+            if kwargs.get("parser_backend") is not None:
+                conflicting.append("parser_backend")
+            if conflicting:
+                raise InvalidArgumentError(
+                    "parse_mode='none' cannot be combined with: " + ", ".join(conflicting)
+                )
             if add_type or is_git_repo_url(path) or FeishuAccessor._is_feishu_url(path):
                 raise InvalidArgumentError(
                     "parse_mode='none' requires an uploaded result ZIP or a result ZIP URL; Connector, Git, and Feishu sources are unsupported."
@@ -2080,11 +2100,11 @@ class ResourceService:
                 )
             if tos_signature is not None and tos_access is not None:
                 raise InvalidArgumentError("tos_signature and tos_access cannot both be provided.")
-            for field, value in (("tos_signature", tos_signature), ("tos_access", tos_access)):
+            for auth_field, value in (("tos_signature", tos_signature), ("tos_access", tos_access)):
                 if value is not None:
                     if not isinstance(value, str) or not value.strip():
-                        raise InvalidArgumentError(f"args.{field} must be a non-empty string.")
-                    kwargs[field] = value.strip()
+                        raise InvalidArgumentError(f"args.{auth_field} must be a non-empty string.")
+                    kwargs[auth_field] = value.strip()
         git_repo_source = is_git_repo_url(path)
         if git_repo_source:
             reject_git_http_userinfo(path)

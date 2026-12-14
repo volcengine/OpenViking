@@ -390,6 +390,44 @@ async def test_none_mode_rejects_ambiguous_options(service, ctx, args, match):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
+    "options",
+    [
+        {"site": True},
+        {"depth": 1},
+        {"max_pages": 10},
+        {"include_paths": ["/docs"]},
+        {"exclude_paths": ["/private"]},
+        {"allow_external_links": False},
+        {"skip_download_links": True},
+        {"parser_backend": "understanding"},
+    ],
+)
+async def test_none_mode_rejects_conflicting_options_before_staging(service, ctx, options):
+    service._resource_processor.prepare_durable_source = AsyncMock()
+    with pytest.raises(InvalidArgumentError, match=next(iter(options))):
+        await service.add_resource(
+            path="https://example.com/report.zip",
+            ctx=ctx,
+            args={"parse_mode": "none", **options},
+        )
+    service._resource_processor.prepare_durable_source.assert_not_awaited()
+    service._enqueue_add_resource_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_none_mode_rejects_internal_backend_option(service, ctx):
+    with pytest.raises(InvalidArgumentError, match="parser_backend"):
+        await service.add_resource(
+            path="https://example.com/report.zip",
+            ctx=ctx,
+            parse_mode=ParseMode.NONE,
+            parser_backend="understanding",
+        )
+    service._enqueue_add_resource_job.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
     "name,resource_name,expected_format,expected_name",
     [
         ("report.docx.zip", None, "docx", "report.docx"),

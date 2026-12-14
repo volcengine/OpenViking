@@ -1,12 +1,15 @@
 """Import completed Understanding ZIPs through the same artifact contract."""
 
+import asyncio
 import json
+import threading
 import zipfile
 from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.parse import understanding_api as understanding_api_module
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.image_rewrite import IMAGE_MAPPINGS_FILENAME
 from openviking.parse.mode import ParseMode
@@ -134,3 +137,36 @@ async def test_none_mode_preserves_original_office_format(tmp_path):
 )
 def test_document_identity_uses_existing_names(name, original_name, expected):
     assert UnderstandingAPI.resolve_document_identity(name, original_name=original_name) == expected
+
+
+@pytest.mark.asyncio
+async def test_unpack_runs_on_worker_thread_without_blocking_event_loop(tmp_path, monkeypatch):
+    archive = tmp_path / "report.zip"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("content.md", "content")
+    loop = asyncio.get_running_loop()
+    caller_thread = threading.get_ident()
+    started = asyncio.Event()
+    release = threading.Event()
+    original_extract = understanding_api_module.safe_extract_zip
+
+    def slow_extract(*args, **kwargs):
+        assert threading.get_ident() != caller_thread
+        loop.call_soon_threadsafe(started.set)
+        if not release.wait(timeout=2):
+            raise AssertionError("event loop could not release the worker thread")
+        return original_extract(*args, **kwargs)
+
+    monkeypatch.setattr(understanding_api_module, "safe_extract_zip", slow_extract)
+    task = asyncio.create_task(
+        UnderstandingAPI.import_artifact(
+            archive, parse_output_store=LocalParseOutputStore(str(tmp_path / "output"))
+        )
+    )
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        assert not task.done()
+    finally:
+        release.set()
+    result = await task
+    assert _snapshot(result.artifact_ref)["content.md"] == b"content"

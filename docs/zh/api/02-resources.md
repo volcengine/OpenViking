@@ -211,6 +211,7 @@ Connector 要求精确的 `to` 目标，不支持 `wait=true`。`tos://` 来源�
 - 通过 HTTP(S) URL 导入私有 TOS 对象时，二选一传入非空字符串：`args.tos_signature`（映射为 `X-Tos-Signature`）或 `args.tos_access`（映射为 `X-Tos-Access`）。TOS 凭证只用于当前 HEAD/GET 抓取；资源会先保存为快照，凭证不会写入资源元数据或队列任务。
 - `args.parse_mode` 支持 `default`（保持现有解析和拆分行为）、`no_split`（正常解析并将每个源文档正文保存为一个 Markdown 文件）和 `none`（直接导入已完成的 Understanding 结果 ZIP）。
 - `args.parse_mode="none"` 可使用 ZIP URL，或先上传 ZIP 再传 `temp_file_id`；CLI 和 SDK 通过现有 `args` 参数传入。该模式复用正常 Understanding 链路的解包和 `ParseResult` 构建，跳过 Understanding 上传、提交与轮询，不会用内置 Parser 再处理 Markdown 或图片。后续资源树、内容提交、摘要、向量、ACL、标签和任务等待沿用标准流程。
+- `none` 不能与 `args.site=true`、网页爬取参数（如 `args.depth`、`args.max_pages`）或 `parser_backend` 同用。
 - 原始格式由文件名或已有的 `args.resource_name` 推断，例如 `report.pdf.zip`、`report.docx.zip` 或 `resource_name="report.docx"`；无法识别原始扩展名时按 PDF 处理。媒体产物会按对应媒体类别预留默认目标。此模式不支持 Connector 来源。
 - `args.site=true/false` 强制/禁用整站（sitemap/RSS）导入，`args.max_pages` 等可覆盖 `webfeed` 配置；递归网页爬虫支持 `args.depth`、`args.max_pages`、`args.include_paths`、`args.exclude_paths`、`args.allow_external_links`、`args.skip_download_links`。
 - 飞书用户 token 导入传 `args.feishu_access_token`。

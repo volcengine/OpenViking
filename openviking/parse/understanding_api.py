@@ -963,6 +963,21 @@ class UnderstandingAPI(BaseParser):
         *,
         parse_output_store: Any = None,
     ) -> ParseArtifactRef:
+        return await asyncio.to_thread(
+            lambda: asyncio.run(
+                UnderstandingAPI._unpack_zip_to_temp_dir_impl(
+                    zip_path, resource_name, parse_output_store=parse_output_store
+                )
+            )
+        )
+
+    @staticmethod
+    async def _unpack_zip_to_temp_dir_impl(
+        zip_path: Path,
+        resource_name: str,
+        *,
+        parse_output_store: Any = None,
+    ) -> ParseArtifactRef:
         writer = await create_parse_artifact_writer(
             parse_output_store,
             viking_fs=get_viking_fs() if parse_output_store is None else None,
