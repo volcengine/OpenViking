@@ -83,7 +83,7 @@ def test_field_patch_roundtrip_and_resolution():
 def test_index_metadata_accepts_legacy_descriptions(description):
     assert file_size_from_metadata(description) is None
     metadata = IndexMetadata(file_info=FileInfo(file_size=0))
-    patch = FieldPatch({"description": metadata.model_dump_json()}, {"description": "append"})
+    patch = FieldPatch({"description": metadata.model_dump_json()})
     assert file_size_from_metadata(patch.resolve({"description": description})["description"]) == 0
 
 
@@ -97,7 +97,7 @@ def test_description_patch_preserves_unknown_metadata_and_tags():
     description = merge_index_metadata(
         metadata.model_dump_json(), '{"other":{"nested":{"change":2},"list":[2]}}'
     )
-    patch = FieldPatch({"description": description}, {"description": "append"})
+    patch = FieldPatch({"description": description})
     existing = {
         "description": '{"other":{"nested":{"keep":1,"change":1},"list":[1]},'
         '"file_info":{"format":"md","file_size":5}}',

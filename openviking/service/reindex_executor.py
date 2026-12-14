@@ -1160,7 +1160,6 @@ class ReindexExecutor:
                         file_info=FileInfo(file_size=size)
                     ).model_dump_json()
                 },
-                {"description": "append"},
             )
             if record_id in direct_actions:
                 action = direct_actions[record_id]
@@ -1172,7 +1171,7 @@ class ReindexExecutor:
                     action,
                     field_patch=FieldPatch(
                         {**patch.values, **size_patch.values},
-                        {**patch.modes, **size_patch.modes},
+                        patch.modes,
                         patch.seed_fields,
                     ),
                 )

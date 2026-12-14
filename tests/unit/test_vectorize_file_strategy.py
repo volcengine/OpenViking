@@ -1297,7 +1297,7 @@ async def test_context_vectorization_defaults_to_merge_for_legacy_producers(monk
     )
 
     assert [message.action.value for message in queue.items] == ["merge", "merge", "merge"]
-    assert all(message.field_patch.modes == {"description": "append"} for message in queue.items)
+    assert all(message.field_patch.modes == {} for message in queue.items)
 
 
 @pytest.mark.asyncio
@@ -1336,7 +1336,6 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch, 
         values["description"] = IndexMetadata(
             file_info=FileInfo(file_size=len(fs.content))
         ).model_dump_json()
-        modes["description"] = "append"
         assert fs.stat_calls == 1
         assert file_size_from_metadata(values["description"]) == len(fs.content)
     else:

@@ -71,9 +71,7 @@ class FieldPatch:
         if invalid_modes:
             raise ValueError(f"invalid field modes: {invalid_modes}")
         unsupported_append = {
-            name
-            for name, mode in self.modes.items()
-            if mode == "append" and name not in {"search_tags", "description"}
+            name for name, mode in self.modes.items() if mode == "append" and name != "search_tags"
         }
         if unsupported_append:
             raise ValueError(f"append is unsupported for fields: {sorted(unsupported_append)}")
@@ -94,7 +92,7 @@ class FieldPatch:
                         existing.get(name),
                         resolved[name],
                     )
-            elif name == "description" and self.modes.get(name) == "append":
+            elif name == "description":
                 resolved[name] = merge_index_metadata(existing.get(name), value)
             else:
                 resolved[name] = value

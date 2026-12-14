@@ -333,7 +333,7 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
         msg = executor._enqueue_reindex_embedding.await_args.args[0]
         assert msg.action.value == "update_fields"
         assert msg.record_ids == ["file-l2"]
-        assert msg.field_modes == {"description": "append"}
+        assert msg.field_modes == {}
         assert file_size_from_metadata(msg.update_fields["description"]) == len(body)
         assert counters.rebuilt_records == 1
 

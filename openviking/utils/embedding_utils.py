@@ -164,7 +164,7 @@ def _apply_file_info(embedding_msg, size: Any) -> None:
         patch = embedding_msg.field_patch
         embedding_msg.payload.field_patch = FieldPatch(
             {**(patch.values if patch else {}), "description": description},
-            {**(patch.modes if patch else {}), "description": "append"},
+            patch.modes if patch else {},
             patch.seed_fields if patch else {},
         )
         embedding_msg.context_data.pop("description", None)
