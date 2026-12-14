@@ -18,6 +18,7 @@ from openviking.core.context import (
     ContextType,
     Vectorize,
 )
+from openviking.core.index_metadata import file_size_from_metadata, serialize_file_info
 from openviking.core.namespace import (
     classify_uri,
     content_owner_context_for_uri,
@@ -41,14 +42,18 @@ from openviking.storage.abstract_overview import (
     body_for_preview,
 )
 from openviking.storage.errors import LockAcquisitionError, LockError
+from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.pathlock_transfer import PathLockGuard
+from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_utils import (
+    _apply_file_info,
+    _stat_source,
     _truncate_abstract_bytes,
     vectorize_directory_meta,
     vectorize_file,
@@ -1131,6 +1136,41 @@ class ReindexExecutor:
             source_metadata=snapshot.source_metadata,
         )
         run.counters.scanned_records += len(snapshot.formal.entries)
+        rebuilt_ids = {
+            action.record_id
+            for action in plan.direct_index_actions
+            if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
+        }
+        for record_id, record in snapshot.vectors.records_by_id.items():
+            size = snapshot.source_sizes.get((record.uri, record.level))
+            entry = snapshot.formal.entries.get(record.relative_path)
+            if (
+                size is None
+                or record_id in rebuilt_ids
+                or request.force
+                or entry is None
+                or entry.level_md5s.get(record.level) != record.fields.get("md5")
+                or file_size_from_metadata(record.fields.get("description")) is not None
+            ):
+                continue
+            owner_ctx = self._content_owner_ctx(record.uri, run.ctx)
+            await self._enqueue_reindex_embedding(
+                EmbeddingMsg.for_update_fields(
+                    record_id=record_id,
+                    context_data={
+                        "uri": record.uri,
+                        "level": record.level,
+                        "account_id": owner_ctx.account_id,
+                        "user": owner_ctx.user.to_dict(),
+                        "context_type": context_type,
+                    },
+                    field_patch=FieldPatch(
+                        {"description": serialize_file_info(size)},
+                        {"description": "append"},
+                    ),
+                )
+            )
+            run.counters.rebuilt_records += 1
         if plan.direct_index_actions:
             owner_ctx = self._content_owner_ctx(uri, run.ctx)
             delete_actions = tuple(
@@ -1414,6 +1454,8 @@ class ReindexExecutor:
                     code="FAILED_PRECONDITION",
                     details={"uri": dir_uri},
                 )
+            source_stat = await _stat_source(f"{dir_uri}/{marker_name}", viking_fs, ctx)
+            _apply_file_info(msg, source_stat.get("size"))
             await self._enqueue_reindex_embedding(msg)
         finally:
             await viking_fs._async_agfs.pathlock_release(lease)

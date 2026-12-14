@@ -136,6 +136,7 @@ class MatchedContext:
     context_type: ContextType        # "resource"、"memory" 或 "skill"
     level: int                       # 层级 (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 内容
+    size: Optional[int]              # 命中文件的字节数；未知时为 null
     overview: Optional[str]          # L1 概览（非叶子节点时可选）
     category: str                    # 分类
     score: float                     # 相关性分数，尺度取决于检索流程
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
+
+list 模式的 `find`/`search` 从索引的 `description` 元数据（`{"file_info":{"file_size":123}}`）返回 `size`，检索时不读取文件。L0/L1 对应 `.abstract.md`/`.overview.md` 的大小；Item 根返回 `null`。旧记录或无效元数据返回 `null`，零字节有效。reindex 复用已读取的字节，为未变化且缺少大小的记录回填。正常索引采用存储 stat 大小，回填采用解密后的文件字节数，启用加密时两者可能不同。检索标签独立处理。
 
 #### 3. 使用示例
 

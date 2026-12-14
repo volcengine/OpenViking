@@ -263,7 +263,10 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(monkeypatch):
+@pytest.mark.parametrize(
+    "description", [None, "legacy skill description", '{"file_info":{"file_size":9}}']
+)
+async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypatch, description):
     from unittest.mock import AsyncMock
 
     from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
@@ -290,6 +293,7 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
                     "uri": uri,
                     "level": 2,
                     "md5": content_md5(body),
+                    "description": description,
                 }
             }
 
@@ -306,7 +310,9 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
     )
     counters = _ReindexCounters()
 
-    await ReindexExecutor()._reindex_rfv(
+    executor = ReindexExecutor()
+    executor._enqueue_reindex_embedding = AsyncMock(return_value=True)
+    await executor._reindex_rfv(
         uri=uri,
         mode="vectors_only",
         context_type="resource",
@@ -317,7 +323,19 @@ async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(mo
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    assert counters.rebuilt_records == 0
+    if description == '{"file_info":{"file_size":9}}':
+        executor._enqueue_reindex_embedding.assert_not_awaited()
+        assert counters.rebuilt_records == 0
+    else:
+        from openviking.core.index_metadata import file_size_from_metadata
+
+        executor._enqueue_reindex_embedding.assert_awaited_once()
+        msg = executor._enqueue_reindex_embedding.await_args.args[0]
+        assert msg.action.value == "update_fields"
+        assert msg.record_ids == ["file-l2"]
+        assert msg.field_modes == {"description": "append"}
+        assert file_size_from_metadata(msg.update_fields["description"]) == len(body)
+        assert counters.rebuilt_records == 1
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Mapping
 
+from openviking.core.index_metadata import merge_index_metadata
 from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tags,
@@ -15,7 +16,16 @@ from openviking.utils.tags import (
 )
 
 PATCHABLE_INDEX_FIELDS = frozenset(
-    {"md5", "content", "abstract", "updated_at", "active_count", "tags", "search_tags"}
+    {
+        "md5",
+        "content",
+        "abstract",
+        "updated_at",
+        "active_count",
+        "tags",
+        "search_tags",
+        "description",
+    }
 )
 _FIELD_MODES = frozenset({"replace", "append"})
 
@@ -61,7 +71,9 @@ class FieldPatch:
         if invalid_modes:
             raise ValueError(f"invalid field modes: {invalid_modes}")
         unsupported_append = {
-            name for name, mode in self.modes.items() if mode == "append" and name != "search_tags"
+            name
+            for name, mode in self.modes.items()
+            if mode == "append" and name not in {"search_tags", "description"}
         }
         if unsupported_append:
             raise ValueError(f"append is unsupported for fields: {sorted(unsupported_append)}")
@@ -82,6 +94,8 @@ class FieldPatch:
                         existing.get(name),
                         resolved[name],
                     )
+            elif name == "description" and self.modes.get(name) == "append":
+                resolved[name] = merge_index_metadata(existing.get(name), value)
             else:
                 resolved[name] = value
         return resolved

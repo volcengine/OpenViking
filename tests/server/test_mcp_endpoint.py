@@ -543,6 +543,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
                     abstract="Guide",
                     score=0.8,
                     search_tags=["team=search", "env=prod"],
+                    size=0,
                 )
             ],
             skills=[],
@@ -572,7 +573,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
             {"op": "must", "field": "search_tags", "conds": ["env=prod"]},
         ],
     }
-    assert f'{target}/guide.md tags=["team=search", "env=prod"]' in result
+    assert f'{target}/guide.md (size=0) tags=["team=search", "env=prod"]' in result
 
 
 async def test_find_tool_skill_only_searches_both_skill_roots(service):
@@ -625,7 +626,7 @@ async def test_find_tool_skill_only_searches_both_skill_roots(service):
 
         selected = await mcp_endpoint.find(query=query, context_type=["skill"], tags=["team=core"])
         assert "Found 1 item(s)" in selected
-        assert f'{shared_root}/SKILL.md tags=["team=core"]' in selected
+        assert f'{shared_root}/SKILL.md (size=null) tags=["team=core"]' in selected
         assert private_root not in selected
 
         scoped = await mcp_endpoint.find(
@@ -647,11 +648,13 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
             uri="viking://agent/skills/deploy/scripts/rollback.sh",
             abstract="Roll back the last release",
             score=0.44,
+            size=123,
         ),
         SimpleNamespace(
             uri="viking://agent/skills/deploy/.overview.md",
             abstract="How the deploy skill works",
             score=0.71,
+            size=456,
         ),
     ]
 
@@ -664,6 +667,7 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
 
     assert "Found 1 item(s)" in result
     assert "- [skill 71%] viking://agent/skills/deploy/SKILL.md" in result
+    assert "/SKILL.md (size=null)" in result
     assert "tags=[]" in result
     assert "How the deploy skill works" in result
 
@@ -685,7 +689,7 @@ async def test_find_tool_leaves_a_uri_outside_a_skill_package_alone(service, mon
 
     result = await mcp_endpoint.find(query="review", context_type=["skill", "memory"])
 
-    assert f"- [skill 40%] {hit_uri} tags=[]\n" in result
+    assert f"- [skill 40%] {hit_uri} (size=null) tags=[]\n" in result
     assert "SKILL.md/SKILL.md" not in result
 
 

@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from openviking.core.context import ResourceContentType
+from openviking.core.index_metadata import file_size_from_metadata
 from openviking.parse.parsers.media.utils import (
     MPEG_TS_PACKET_SIZE,
     MPEG_TS_PROBE_BYTES,
@@ -54,11 +55,17 @@ class DummyFS:
         self.read_calls = []
         self.read_file_calls = 0
         self.read_file_bytes_calls = 0
+        self.stat_calls = 0
         self.vector_store = self
         self._vector_config_resolver = self
 
     async def resolve(self, account_id):
         return types.SimpleNamespace(embedding=embedding_utils.get_openviking_config().embedding)
+
+    async def stat_raw(self, _path, ctx=None):
+        self.stat_calls += 1
+        raw = self.content if isinstance(self.content, bytes) else str(self.content).encode("utf-8")
+        return {"size": len(raw)}
 
     async def read(self, _path, offset=0, size=-1, ctx=None):
         self.read_calls.append((offset, size))
@@ -1289,14 +1296,15 @@ async def test_context_vectorization_defaults_to_merge_for_legacy_producers(monk
     )
 
     assert [message.action.value for message in queue.items] == ["merge", "merge", "merge"]
-    assert all(message.field_patch is None for message in queue.items)
+    assert all(message.field_patch.modes == {"description": "append"} for message in queue.items)
 
 
 @pytest.mark.asyncio
 async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
     queue = DummyQueue()
+    fs = DummyFS("body")
     monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
-    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: DummyFS("body"))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
     monkeypatch.setattr(
         embedding_utils,
         "get_openviking_config",
@@ -1320,9 +1328,14 @@ async def test_planned_merge_does_not_copy_context_into_patch_seed(monkeypatch):
     msg = queue.items[0]
     assert msg.context_data["abstract"] == "large summary"
     assert msg.field_patch == FieldPatch(
-        {"search_tags": ["scope=new"]},
-        {"search_tags": "append"},
+        {
+            "search_tags": ["scope=new"],
+            "description": embedding_utils.serialize_file_info(len(fs.content)),
+        },
+        {"search_tags": "append", "description": "append"},
     )
+    assert fs.stat_calls == 1
+    assert file_size_from_metadata(msg.field_patch.values["description"]) == len(fs.content)
 
 
 def test_semantic_processor_uses_merge_for_unplanned_vectorization():

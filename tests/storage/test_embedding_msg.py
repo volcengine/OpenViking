@@ -1,8 +1,15 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import json
+
 import pytest
 
+from openviking.core.index_metadata import (
+    deserialize_index_metadata,
+    file_size_from_metadata,
+    serialize_file_info,
+)
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
     DeletePayload,
@@ -65,6 +72,36 @@ def test_field_patch_roundtrip_and_resolution():
     restored.values["search_tags"] = ["memory_type=preferences"]
     assert restored.resolve(existing)["search_tags"] == ["memory_type=events"]
     assert restored.resolve({"context_type": "memory", "search_tags": []})["search_tags"] == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    [None, "", "legacy skill description", "null", "[]", "123", '{"file_info":null}'],
+)
+def test_index_metadata_accepts_legacy_descriptions(description):
+    assert file_size_from_metadata(description) is None
+    patch = FieldPatch({"description": serialize_file_info(0)}, {"description": "append"})
+    assert file_size_from_metadata(patch.resolve({"description": description})["description"]) == 0
+
+
+@pytest.mark.parametrize("size", [None, -1, True, 1.5, "123"])
+def test_index_metadata_rejects_invalid_sizes(size):
+    assert file_size_from_metadata(json.dumps({"file_info": {"file_size": size}})) is None
+    assert file_size_from_metadata(serialize_file_info(size)) is None
+
+
+def test_description_patch_preserves_unknown_metadata_and_tags():
+    patch = FieldPatch({"description": serialize_file_info(123)}, {"description": "append"})
+    existing = {
+        "description": '{"other":{"a":1},"file_info":{"format":"md","file_size":5}}',
+        "search_tags": ["team=search"],
+    }
+    updated = FieldPatch.from_dict(patch.to_dict()).apply(existing)
+    assert deserialize_index_metadata(updated["description"]) == {
+        "other": {"a": 1},
+        "file_info": {"format": "md", "file_size": 123},
+    }
+    assert updated["search_tags"] == existing["search_tags"]
 
 
 _CONTEXT = {

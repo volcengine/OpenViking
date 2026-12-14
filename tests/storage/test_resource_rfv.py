@@ -542,6 +542,12 @@ async def test_build_rfv_snapshot_reuses_inventory_and_reads_each_source_once():
     db.get_incremental_inventory_under_uri.assert_not_awaited()
     assert snapshot.vectors.records_by_id["old"].relative_path == "gone.md"
     assert fs.read_file_bytes.await_count == 3
+    assert snapshot.source_sizes == {
+        (f"{root}/docs", 0): len(b"docs abstract"),
+        (f"{root}/docs", 1): len(b"docs overview"),
+        (f"{root}/docs/a.md", 2): len(b"file body"),
+    }
+    assert "description" in snapshot.vectors.projected_fields
     assert snapshot.formal.entries["docs"].level_md5s == {
         0: content_md5(b"docs abstract"),
         1: content_md5(b"docs overview"),
@@ -633,6 +639,7 @@ async def test_vectors_only_force_plan_preserves_existing_file_summary():
 
     assert db.get_incremental_inventory_under_uri.await_args.kwargs["output_fields"] == [
         "abstract",
+        "description",
         "id",
         "level",
         "md5",
@@ -764,7 +771,7 @@ async def test_non_recursive_semantic_plan_reuses_direct_child_summaries_without
 
     assert db.get_incremental_inventory_under_uri.await_args.kwargs == {
         "ctx": ANY,
-        "output_fields": ["abstract", "id", "level", "md5", "uri"],
+        "output_fields": ["abstract", "description", "id", "level", "md5", "uri"],
         "recursive": False,
         "include_direct_children": True,
     }
