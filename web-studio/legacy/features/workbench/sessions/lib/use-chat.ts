@@ -924,24 +924,24 @@ export function useChat(options: UseChatOptions): UseChatReturn {
           )
         }
       } catch (err) {
+        // Stop taking new input, but keep ownership while an already-issued
+        // steer can still be accepted and append its message to the transcript.
+        if (abortRef.current === controller) appendInputRef.current = null
+        await timelineTail
         if (
           discardPartialControllersRef.current.has(controller) ||
           sessionIdRef.current !== sessionId ||
           isSupersededRequest(abortRef.current, controller)
         ) {
-          await timelineTail
           appendPendingUserMessagesToTimeline()
           await persistTimeline(true)
           return
         }
         if (!isCurrent()) return
-        // The stream is finished once it fails. Release the active request
-        // before reporting the error so a retry opens a new chat stream even
-        // while this turn's history write is still pending, matching the
-        // completed and interrupted paths above.
-        finishActiveRequest()
-        await timelineTail
         dropStreamingSegment()
+        // Release the failed request before showing the error so retries can
+        // start a new stream without waiting for this turn's persistence.
+        finishActiveRequest()
         if (controller.signal.aborted) {
           setStatus('idle')
           await persistTimeline(true)

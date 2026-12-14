@@ -222,3 +222,117 @@ it('opens a new stream when retrying while the failed turn is still saving histo
   })
   expect(screen.queryByRole('alert')).toBeNull()
 })
+
+function controllableStream() {
+  const encoder = new TextEncoder()
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const response = new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+      },
+    }),
+    { headers: { 'content-type': 'text/event-stream' } },
+  )
+  return {
+    response,
+    emit(event: string, data: string) {
+      stream.enqueue(
+        encoder.encode(`data: ${JSON.stringify({ event, data })}\n\n`),
+      )
+    },
+    close() {
+      stream.close()
+    },
+  }
+}
+
+it.each([true, false])(
+  'preserves user input when a stream errors before steer accepted=%s resolves',
+  async (accepted) => {
+    const first = controllableStream()
+    let settleSteer!: (r: Response) => void
+    const steer = new Promise<Response>((resolve) => {
+      settleSteer = resolve
+    })
+    let steerCalls = 0
+    renderPanel(
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input).endsWith('/steer')) {
+          steerCalls++
+          return steer
+        }
+        return Promise.resolve(first.response)
+      }),
+    )
+
+    await send('initial request')
+    await act(async () => first.emit('content_delta', 'first output'))
+    await screen.findByText('first output')
+    await send('synthetic follow-up')
+    expect(steerCalls).toBe(1)
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+      'synthetic follow-up',
+    )
+
+    await act(async () => {
+      first.emit('error', JSON.stringify({ error: 'synthetic stream error' }))
+      first.close()
+    })
+    await act(async () => settleSteer(Response.json({ accepted })))
+    await screen.findByRole('alert')
+
+    await waitFor(() => {
+      const writes = api.addMessage.mock.calls.filter(
+        (args) => args[1] === 'user' && args[2] === 'synthetic follow-up',
+      )
+      expect(writes).toHaveLength(accepted ? 1 : 0)
+      expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(
+        accepted ? '' : 'synthetic follow-up',
+      )
+    })
+    if (accepted) expect(screen.getByText('synthetic follow-up')).toBeTruthy()
+    else
+      expect(
+        screen.queryByText('synthetic follow-up', { selector: 'div' }),
+      ).toBeNull()
+  },
+)
+
+it('keeps receiving retry deltas after the failed turn finishes persisting', async () => {
+  const first = controllableStream()
+  const retry = controllableStream()
+  let finishOldWrite!: (value: object) => void
+  api.addMessage.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishOldWrite = resolve
+      }),
+  )
+  const fetchMock = vi
+    .fn()
+    .mockResolvedValueOnce(first.response)
+    .mockResolvedValueOnce(retry.response)
+  renderPanel(fetchMock)
+  await send('initial message')
+  await act(async () => {
+    first.emit('content_delta', 'first output')
+    first.emit('error', JSON.stringify({ error: 'synthetic stream error' }))
+    first.close()
+  })
+  await screen.findByRole('alert')
+  expect(api.addMessage).toHaveBeenCalledTimes(1)
+  await send('retry message')
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+  await act(async () => retry.emit('content_delta', 'retry before'))
+  await screen.findByText('retry before')
+  await act(async () => finishOldWrite({}))
+  expect(screen.getByRole('button', { name: 'chat.cancel' })).toBeTruthy()
+  await act(async () => retry.emit('content_delta', ' and after'))
+  await screen.findByText('retry before and after')
+  expect(screen.queryByRole('alert')).toBeNull()
+  await act(async () => {
+    retry.emit('response', 'retry before and after')
+    retry.close()
+  })
+})
