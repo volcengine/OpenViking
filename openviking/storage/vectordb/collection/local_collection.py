@@ -321,6 +321,8 @@ class LocalCollection(ICollection):
             raise NotImplementedError("Item Search requires the native local index")
         if index.field_type_converter:
             predicate = index.field_type_converter.convert_filter_for_index(predicate)
+            if root_filter:
+                root_filter = index.field_type_converter.convert_filter_for_index(root_filter)
         if self.store_mgr is None:
             raise RuntimeError("Store manager is not initialized")
         result = index.engine_proxy.search_items(
