@@ -547,12 +547,11 @@ class CompileSnapshotCleanup:
             # Re-check ownership for snapshots whose metadata was unreadable.
             retry_pending: dict[str, list[str]] = {}
             for oid, task_ids in pending.items():
-                if oid in oids:
+                if oid in oids or oid in held:
                     continue
                 message = await self._commit_message(oid, ctx)
                 if message is None:
-                    if oid not in keep_oids:
-                        retry_pending[oid] = task_ids
+                    retry_pending[oid] = task_ids
                 elif any(
                     self._is_compile_commit(message, task_id) for task_id in task_ids
                 ):

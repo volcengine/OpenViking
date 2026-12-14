@@ -1558,7 +1558,10 @@ async def test_user_snapshot_gc_reclaims_only_unshared_snapshots(setup, monkeypa
 
 async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch):
     _, task, _ = await seed_run(setup, "ab")
-    failing = {"a" * 40}
+    later = new_record(PARAMS)
+    later["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", later, compile_name="wiki-later")
+    failing = {"a" * 40, "b" * 40}
     show = setup.fs.show
 
     async def flaky_show(oid, **kwargs):
@@ -1569,13 +1572,19 @@ async def test_tombstone_defers_unreadable_snapshot_ownership(setup, monkeypatch
     monkeypatch.setattr(setup.fs, "show", flaky_show)
 
     await setup.lifecycle.record_user_snapshot_gc("acme", "alice")
-    path = setup.lifecycle._snapshot_cleanup.snapshot_gc_path("acme", "alice")
-    payload = json.loads(setup.files.files[path])
-    assert payload["pending"] == {"a" * 40: [task.task_id]}
-    assert payload["oids"] == ["b" * 40]
+    cleanup = setup.lifecycle._snapshot_cleanup
+    path = cleanup.snapshot_gc_path("acme", "alice")
+    pending = {"a" * 40: [task.task_id], "b" * 40: [task.task_id]}
+
+    # An unshared snapshot and one Bob's baseline reads both wait for a readable commit.
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    assert json.loads(setup.files.files[path])["pending"] == pending
+    setup.fs.delete_snapshots.assert_not_awaited()
 
     failing.clear()
-    assert await setup.lifecycle._snapshot_cleanup.cleanup_tombstones(limit=10) == 1
+    setup.files.files.pop(setup.store._record_path("acme", "bob", "wiki-later"))
+    cleanup.reset_caches()
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
     assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
     assert path not in setup.files.files
 
@@ -1678,6 +1687,19 @@ async def test_oneoff_snapshot_cleanup_queues_ref_tip_until_deletable(setup):
     assert await cleanup.cleanup_tombstones(limit=10) == 1
     assert deleted.await_args.kwargs["commit_ids"] == ["a" * 40, "b" * 40]
     assert path not in setup.files.files
+
+
+async def test_held_snapshot_recorded_again_is_not_reread(setup, monkeypatch):
+    other = new_record(PARAMS)
+    other["progress"] = {"source_commit": "b" * 40}
+    await setup.store.create("acme", "bob", other, compile_name="wiki")
+    cleanup, oid = setup.lifecycle._snapshot_cleanup, "b" * 40
+    record = {"user_id": "alice", "oids": [oid], "pending": {oid: ["t"]}}
+    await cleanup._save_tombstone("acme", "alice", record)
+    monkeypatch.setattr(setup.fs, "show", AsyncMock(side_effect=setup.fs.show))
+    assert await cleanup.cleanup_tombstones(limit=10) == 1
+    setup.fs.show.assert_not_awaited()
+    assert await cleanup._load_tombstone("acme", "alice") == {**record, "pending": {}}
 
 
 async def test_cancel_before_output_snapshot_rolls_back_without_advancing_progress(
