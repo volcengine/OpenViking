@@ -237,7 +237,11 @@ class SQLCompileStore:
             await wait_sql_cleanup(cleanup())
             if self._is_schema_error(exc):
                 raise RuntimeError(
-                    f"Compile {self.dialect} schema is missing or incompatible; provision {self.init_sql}"
+                    f"Compile {self.dialect} schema is missing or incompatible. For a new store, "
+                    f"provision openviking/service/sql/{self.init_sql}. For a store created by an "
+                    "earlier release, apply the scripts it has not received yet under "
+                    "openviking/service/sql/changes/ in numeric order before starting this "
+                    "version; the init script does not upgrade existing tables."
                 ) from exc
             raise
         except BaseException:
