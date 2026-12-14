@@ -39,14 +39,14 @@ from openviking.service.task_store import (
     TaskStatsSnapshot,
     TaskWorkStore,
 )
+from openviking.storage.internal_http import InternalStoreHTTP
 from openviking_cli.exceptions import InvalidArgumentError
 
 from . import protocol as wire
-from .http_client import HTTPTaskService
 
 
 class HTTPTaskWorkStore(TaskWorkStore):
-    def __init__(self, service: HTTPTaskService) -> None:
+    def __init__(self, service: InternalStoreHTTP) -> None:
         self._service = service
 
     async def load(self) -> None:
@@ -394,7 +394,7 @@ class HTTPTaskWorkStore(TaskWorkStore):
 
 
 class HTTPWatchStore(WatchStore):
-    def __init__(self, service: HTTPTaskService) -> None:
+    def __init__(self, service: InternalStoreHTTP) -> None:
         self._service = service
 
     async def initialize(self) -> None:
@@ -472,7 +472,10 @@ class HTTPWatchStore(WatchStore):
     ) -> Optional[WatchTask]:
         # Credential notifications compare the exact stored Connector envelope.
         # Re-encrypting a legacy plaintext snapshot would change that comparison.
-        if (patch.expected_auth_state or {}).get("provider") == WATCH_PLAINTEXT_AUTH_PROVIDER:
+        if (
+            self._service._field_cipher is not None
+            and (patch.expected_auth_state or {}).get("provider") == WATCH_PLAINTEXT_AUTH_PROVIDER
+        ):
             raise InvalidArgumentError(
                 "Rebind legacy Connector Watch credentials before updating their state."
             )

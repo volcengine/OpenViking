@@ -23,10 +23,6 @@ class HTTPStoreConfig(BaseModel):
     field_encryption_key: SecretStr | None = None
     http_timeout_seconds: float = Field(default=30.0, gt=0)
     gateway_token: SecretStr = SecretStr("")
-    account_id: str = ""
-    user_id: str = ""
-    actor_peer_id: str = ""
-    request_id: str = ""
 
     @field_validator("field_encryption_key")
     @classmethod
@@ -72,12 +68,7 @@ class HTTPStoreConfig(BaseModel):
             "Content-Type": "application/json",
             "Authorization": f"Bearer {self.token.get_secret_value()}",
         }
-        fields = {
-            "X-Gateway-Token": self.gateway_token.get_secret_value(),
-            "X-OpenViking-Account": self.account_id,
-            "X-OpenViking-User": self.user_id,
-            "X-OpenViking-Actor-Peer": self.actor_peer_id,
-            "X-Tt-Logid": self.request_id,
-        }
-        headers.update((key, value.strip()) for key, value in fields.items() if value.strip())
+        gateway_token = self.gateway_token.get_secret_value().strip()
+        if gateway_token:
+            headers["X-Gateway-Token"] = gateway_token
         return headers

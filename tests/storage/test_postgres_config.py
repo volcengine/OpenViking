@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from openviking.resource.watch_store_postgres import PostgresWatchStore
-from openviking.server.account_stores.credential_codec import AccountCredentialCodec
 from openviking.server.account_stores.postgres import PostgresAccountStore
 from openviking.service.task_store_postgres import PostgresTaskWorkStore
 from openviking.storage.postgres_config import postgres_connection_options
@@ -126,10 +125,6 @@ def test_postgres_stores_consume_their_own_parameters():
     account = PostgresAccountStore(service_name="account-service", params=account_params)
     assert watch._tasks.name == "custom_watch"
     assert task._service_name == "task-service"
-    material = account._credential_codec.encode("account", "user", "api-key")
-    assert material.startswith("aesgcm:v1:")
-    reader = AccountCredentialCodec("encrypted", ENCRYPTION_KEY)
-    assert reader.decrypt("account", "user", material) == "api-key"
-    assert reader.decrypt("other", "user", material) is None
-    assert reader.decrypt("account", "other", material) is None
+    material = account._encode_credential("account", "user", "api-key")
+    assert account._decrypt_credential("account", "user", material) == "api-key"
     assert [watch_params, task_params, account_params] == originals

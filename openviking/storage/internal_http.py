@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from async_timeout import timeout
@@ -21,6 +22,7 @@ from pydantic import (
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.field_encryption import FieldCipher
 from openviking_cli.utils.config.http_store_config import HTTPStoreConfig
+from openviking_cli.utils.logger import get_log_request_id
 
 
 class WireModel(BaseModel):
@@ -83,7 +85,8 @@ class InternalStoreHTTP:
     async def load(self) -> None:
         """Bind connection reuse to the lifecycle loop; no remote startup call."""
         if self.is_closed:
-            raise RuntimeError("Internal store client is closed")
+            self.is_closed = False
+            self._loop = None
         if self._loop is None:
             self._loop = asyncio.get_running_loop()
 
@@ -116,6 +119,8 @@ class InternalStoreHTTP:
             except (ValueError, TypeError):
                 raise InternalServiceError("invalid_request", None, False) from None
 
+        headers = {"X-Request-ID": get_log_request_id() or str(uuid4())}
+
         async def invoke() -> Any:
             try:
                 async with timeout(self._endpoint.http_timeout_seconds):
@@ -123,11 +128,11 @@ class InternalStoreHTTP:
                     if asyncio.get_running_loop() is self._loop:
                         if self._client is None:
                             self._client = self._new_client()
-                        response = await self._client.post(url, json=payload)
+                        response = await self._client.post(url, json=payload, headers=headers)
                     else:
                         # Other worker loops can call the store without sharing a loop-bound pool.
                         async with self._new_client() as client:
-                            response = await client.post(url, json=payload)
+                            response = await client.post(url, json=payload, headers=headers)
             except (httpx.HTTPError, asyncio.TimeoutError):
                 raise InternalServiceError("transport_error", None, route.mutating) from None
             status = response.status_code
@@ -145,7 +150,7 @@ class InternalStoreHTTP:
                 error = ErrorResponse.model_validate(body).error
             except (ValidationError, ValueError, TypeError):
                 raise InternalServiceError("invalid_response", status, route.mutating) from None
-            self.raise_service_error(error, status, route.mutating)
+            return self.raise_service_error(error, status, route.mutating)
 
         return await run_to_completion(invoke) if route.mutating else await invoke()
 

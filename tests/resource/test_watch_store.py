@@ -143,7 +143,7 @@ async def make_store(request, tmp_path):
         await store.initialize()
         created.append(store)
         if request.param == "http":
-            from tests.utils.task_service import StoreHTTPPeer
+            from tests.utils import StoreHTTPPeer
 
             client_store = StoreHTTPPeer(watches=store).client().watches
             await client_store.initialize()

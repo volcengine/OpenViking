@@ -27,7 +27,6 @@ from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
 from openviking.server.account_stores.credential_codec import (
     AccountCredentialCodec,
-    credential_digest,
 )
 from openviking.server.account_stores.models import (
     AccountStateExport,
@@ -143,7 +142,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
     """Reuse query structure; credentials and authorization are always read live."""
     predicates = [
         Credential.service_name == bindparam("auth_service_name"),
-        Credential.lookup_digest == bindparam("auth_lookup_digest"),
+        Credential.lookup_digest.in_(bindparam("auth_lookup_digests", expanding=True)),
         Credential.revoked.is_(False),
         Account.deletion_task_id.is_(None),
         User.deletion_task_id.is_(None),
@@ -230,8 +229,12 @@ class SQLAccountStore(AccountStore):
 
         credential_storage = values.pop("credential_storage", "hash")
         encryption_key = values.pop("credential_encryption_key", None)
+        lookup_key = values.pop("credential_lookup_key", None)
         self._credential_codec = AccountCredentialCodec(
-            credential_storage, encryption_key, provider_name=self.provider_name
+            credential_storage,
+            encryption_key,
+            lookup_key=lookup_key,
+            provider_name=self.provider_name,
         )
         self._url, engine_options = self._connection_options(values)
         self._engine_options = engine_options
@@ -266,7 +269,7 @@ class SQLAccountStore(AccountStore):
             user_pk=user_pk,
             active_user_pk=user_pk,
             material=self._encode_credential(account_id, user_id, api_key),
-            lookup_digest=credential_digest(api_key),
+            lookup_digest=self._credential_codec.lookup_digest(api_key),
             prefix=api_key[:8],
             sequence=sequence,
         )
@@ -1537,7 +1540,9 @@ class SQLAccountStore(AccountStore):
                         Credential.service_name == self._service_name,
                         Credential.user_pk == user.user_pk,
                         Credential.revoked.is_(False),
-                        Credential.lookup_digest == credential_digest(expected_api_key),
+                        Credential.lookup_digest.in_(
+                            self._credential_codec.lookup_candidates(expected_api_key)
+                        ),
                     )
                     .with_for_update()
                 )
@@ -1657,7 +1662,7 @@ class SQLAccountStore(AccountStore):
         statement = _auth_snapshot_statement(account_id_hint is not None, user_id_hint is not None)
         parameters = {
             "auth_service_name": self._service_name,
-            "auth_lookup_digest": credential_digest(api_key),
+            "auth_lookup_digests": self._credential_codec.lookup_candidates(api_key),
         }
         if account_id_hint is not None:
             parameters["auth_account_id"] = account_id_hint
@@ -1696,7 +1701,7 @@ class SQLAccountStore(AccountStore):
     ) -> tuple[str, str] | None:
         predicates = [
             Credential.service_name == self._service_name,
-            Credential.lookup_digest == credential_digest(api_key),
+            Credential.lookup_digest.in_(self._credential_codec.lookup_candidates(api_key)),
             Credential.revoked.is_(False),
             Account.deletion_task_id.is_(None),
             User.deletion_task_id.is_(None),

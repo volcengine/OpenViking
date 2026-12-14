@@ -18,7 +18,6 @@ from openviking.server.account_stores.credential_codec import (
     DIGEST_CREDENTIAL_PREFIX,
     AccountCredentialCodec,
 )
-from openviking.server.account_stores.credential_codec import credential_digest as lookup_digest
 from openviking.server.account_stores.models import (
     AccountStateExport,
     AccountSummary,
@@ -48,7 +47,7 @@ from openviking_cli.utils.config.http_store_config import HTTPStoreConfig
 class HTTPAccountStoreConfig(HTTPStoreConfig):
     # Account uses the deployed SQL codec; never apply Task field encryption.
     field_encryption_key: None = None
-    credential_storage: Literal["hash", "encrypted"] = "encrypted"
+    credential_storage: Literal["encrypted"] = "encrypted"
     credential_encryption_key: SecretStr | None = None
     read_only: bool = False
 
@@ -66,7 +65,7 @@ class HTTPAccountStoreConfig(HTTPStoreConfig):
 
     @model_validator(mode="after")
     def require_encryption_key(self) -> "HTTPAccountStoreConfig":
-        if self.credential_storage == "encrypted" and self.credential_encryption_key is None:
+        if self.credential_encryption_key is None:
             raise ValueError("encrypted account storage requires credential_encryption_key")
         return self
 
@@ -83,8 +82,8 @@ class HTTPAccountStore(AccountStore):
             endpoint = HTTPAccountStoreConfig.model_validate(params or {})
         except ValidationError:
             raise InvalidArgumentError(
-                "HTTP account storage requires valid base_url, token, credential_storage "
-                "and a base64-encoded 32-byte credential_encryption_key for encrypted storage; "
+                "HTTP account storage requires valid base_url, token, encrypted credential_storage "
+                "and a base64-encoded 32-byte credential_encryption_key; "
                 "check account_store.params"
             ) from None
         self._service = HTTPAccountService(endpoint, transport)
@@ -126,7 +125,7 @@ class HTTPAccountStore(AccountStore):
 
     def _seal(self, account_id: str, user_id: str, api_key: str) -> wire.StoredCredential:
         return wire.StoredCredential(
-            lookup_digest=lookup_digest(api_key),
+            lookup_digest=self._credential_codec.lookup_digest(api_key),
             material=self._credential_codec.encode(account_id, user_id, api_key),
             prefix=api_key[:8],
         )
@@ -140,8 +139,9 @@ class HTTPAccountStore(AccountStore):
             # Existing hashed credentials authenticate but cannot reveal the key.
             return None
         plaintext = self._credential_codec.decrypt(account_id, user_id, stored.material)
-        if plaintext is None or not hmac.compare_digest(
-            lookup_digest(plaintext), stored.lookup_digest
+        if (
+            plaintext is None
+            or stored.lookup_digest not in self._credential_codec.lookup_candidates(plaintext)
         ):
             raise InternalServiceError("invalid_response", 200, False) from None
         return plaintext
@@ -519,15 +519,32 @@ class HTTPAccountStore(AccountStore):
     async def get_auth_snapshot(
         self, api_key: str, *, account_id_hint: str | None = None, user_id_hint: str | None = None
     ) -> AuthSnapshot | None:
-        row = await self._call(
-            "get_auth_snapshot",
-            wire.AuthRequest(
-                lookup_digest=lookup_digest(api_key),
-                account_id_hint=account_id_hint,
-                user_id_hint=user_id_hint,
-            ),
+        row = await self._get_auth_row(
+            api_key, account_id_hint=account_id_hint, user_id_hint=user_id_hint
         )
         if row is None:
+            return None
+        return AuthSnapshot(
+            account_id=row.account_id, user_id=row.user_id, role=row.role, group_ids=row.group_ids
+        )
+
+    async def _get_auth_row(
+        self, api_key: str, *, account_id_hint: str | None = None, user_id_hint: str | None = None
+    ) -> wire.AuthResult | None:
+        # Keep the deployed single-digest protocol. Only a lookup miss falls back
+        # to the legacy index; transport failures are not retried.
+        for digest in self._credential_codec.lookup_candidates(api_key):
+            row = await self._call(
+                "get_auth_snapshot",
+                wire.AuthRequest(
+                    lookup_digest=digest,
+                    account_id_hint=account_id_hint,
+                    user_id_hint=user_id_hint,
+                ),
+            )
+            if row is not None:
+                break
+        else:
             return None
         stored_key = self._unseal(row.account_id, row.user_id, row.credential)
         matches = (
@@ -548,9 +565,7 @@ class HTTPAccountStore(AccountStore):
                 raise ValueError("ROOT cannot be an account role")
         except ValueError:
             raise InternalServiceError("invalid_response", 200, False) from None
-        return AuthSnapshot(
-            account_id=row.account_id, user_id=row.user_id, role=row.role, group_ids=row.group_ids
-        )
+        return row
 
     async def verify_api_key(
         self, api_key: str, *, account_id_hint: str | None = None, user_id_hint: str | None = None
@@ -563,15 +578,23 @@ class HTTPAccountStore(AccountStore):
     async def replace_active_user_api_key(
         self, account_id: str, user_id: str, api_key: str, *, expected_api_key: str | None = None
     ) -> None:
+        expected_digest = None
+        if expected_api_key is not None:
+            expected_digest = self._credential_codec.lookup_digest(expected_api_key)
+            row = await self._get_auth_row(
+                expected_api_key, account_id_hint=account_id, user_id_hint=user_id
+            )
+            if row is not None:
+                expected_digest = row.credential.lookup_digest
+        # The service atomically compares the observed digest. A reset between
+        # the lookup and this write still rejects the stale credential.
         await self._call(
             "replace_active_user_api_key",
             wire.ReplaceKeyRequest(
                 account_id=account_id,
                 user_id=user_id,
                 credential=self._seal(account_id, user_id, api_key),
-                expected_lookup_digest=lookup_digest(expected_api_key)
-                if expected_api_key is not None
-                else None,
+                expected_lookup_digest=expected_digest,
             ),
         )
 

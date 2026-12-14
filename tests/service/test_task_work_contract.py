@@ -213,7 +213,7 @@ async def task_stores(request, tmp_path):
             await first.load()
             await second.load()
             if request.param == "http":
-                from tests.utils.task_service import StoreHTTPPeer
+                from tests.utils import StoreHTTPPeer
 
                 left = StoreHTTPPeer(tasks=first).client().tasks
                 right = StoreHTTPPeer(tasks=second).client().tasks

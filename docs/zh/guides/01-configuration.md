@@ -2438,14 +2438,28 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
 
-MySQL Provider 默认保存高熵 API Key 的带版本 SHA-256 摘要，并通过独立摘要索引
-进行固定成本查询。将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
+MySQL 和 PostgreSQL Provider 的新凭证使用 HMAC-SHA256 查询索引，哈希模式
+的 material 也只保存带版本的 HMAC。旧 SHA256 凭证通过双候选查询和条件轮换继续兼容。
+配置 `credential_lookup_key`（base64 编码的 32 字节密钥），或使用现有
+`credential_encryption_key` 通过 HKDF 派生独立的查询密钥，所有节点必须共用这些密钥。
+未配置任一密钥时仍可读取旧哈希凭证，但新凭证写入会失败，无需修改数据库 schema。
+将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
 可逆加密；此时必须提供 `credential_encryption_key`，其值为 base64 编码的
 32 字节密钥。MySQL 不会持久化 API Key 原文。哈希模式的用户列表只展示 key
 prefix；加密模式可为同一列表工作流解密展示 key。`credential_storage` 仅决定
 新写入凭证的格式，读取时根据每条记录的 `material` 前缀选择解码方式。从加密模式
 迁移到哈希模式时，应保留 `credential_encryption_key`，直到所有旧加密凭证完成
 轮换。`aesgcm:v1` 记录不包含 key id，因此不支持直接替换该加密密钥。
+查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
+指纹，使由该指纹授权的 OAuth token 失效。
+
+HTTP AccountStore 只写 AES-GCM 加密凭证，必须配置 `credential_encryption_key`，
+不接受 `credential_storage="hash"`。新的查询索引使用由加密密钥派生的 HMAC。
+客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
+条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
+记录仍可读取，无需修改 KBS 代码或数据库 schema。
+HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
+`X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时
@@ -2503,7 +2517,8 @@ PostgreSQL Account Store 使用 `postgres` provider，安装 `pip install 'openv
         "connect_timeout": 10,
         "sslmode": "verify-full",
         "sslrootcert": "/etc/ssl/certs/postgres-ca.pem",
-        "credential_storage": "hash"
+        "credential_storage": "hash",
+        "credential_lookup_key": "base64-encoded-32-byte-key"
       }
     }
   }

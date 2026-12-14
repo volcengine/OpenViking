@@ -184,11 +184,14 @@ class HTTPCompileStore:
             if len(page) > size:
                 raise InternalServiceError("invalid_response", 200, False)
             has_next = len(page) == size and (remaining is None or remaining > size)
-            if has_next:
-                account, name, record = page[-1]
+            for account, name, record in page:
                 context = record.get("execution_context")
                 owner = context.get("owner_user_id") if isinstance(context, dict) else None
-                if not isinstance(owner, str) or not owner or (account, name, owner) == after_key:
+                if (
+                    not isinstance(owner, str)
+                    or not owner
+                    or (after_key is not None and (account, name, owner) <= after_key)
+                ):
                     raise InternalServiceError("invalid_response", 200, False)
                 after_key = (account, name, owner)
             for row in page:

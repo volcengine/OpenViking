@@ -2494,8 +2494,13 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `user_config_defaults.privacy` | object | Deployment default privacy settings used when the User has not explicitly configured `privacy`. | `mode=off`, `restore=true` |
 | `agent_evolution.enabled` | bool | Startup cluster default for Agent Evolution. Account and Cluster Admin settings may override it at runtime. When enabled, session commits may generate or update cases, trajectories, and experiences according to the session `memory_policy`. Existing memories remain readable and searchable when disabled. | `false` |
 
-The MySQL provider stores a versioned SHA-256 digest of each high-entropy API
-key by default and uses a separate digest index for constant-cost lookup. Set
+The MySQL and PostgreSQL providers write an HMAC-SHA256 lookup index.
+Hash mode also stores only the versioned HMAC, while old SHA256 records remain
+readable through dual-candidate lookup and conditional key rotation. Configure
+`credential_lookup_key` (base64-encoded 32 bytes), or retain
+`credential_encryption_key` to derive a separate lookup key with HKDF. All nodes
+must share these keys. Without either key, legacy hash reads remain available,
+but new credential writes fail. No schema change is required. Set
 `credential_storage` to `"encrypted"` to retain keys in AES-GCM encrypted form
 instead; this requires `credential_encryption_key`, a base64-encoded 32-byte
 key. MySQL never persists API-key plaintext. Hash mode exposes only key prefixes
@@ -2505,6 +2510,20 @@ existing rows are decoded from their `material` prefix. When migrating from
 encrypted storage to hash storage, retain `credential_encryption_key` until all
 encrypted credentials have been rotated. Replacing that encryption key directly
 is not supported because `aesgcm:v1` records do not carry a key identifier.
+The lookup key must also remain stable until all credentials have been migrated
+or rotated. Converting legacy hash material changes its fingerprint and
+invalidates OAuth tokens authorized by that fingerprint.
+
+HTTP AccountStore only writes AES-GCM encrypted credentials and requires
+`credential_encryption_key`; `credential_storage="hash"` is rejected. Its new
+lookup index uses HMAC derived from that encryption key. It keeps the deployed
+single-digest AccountService protocol: an HMAC lookup miss falls back to the
+legacy SHA256 index, and conditional rotation sends the observed digest in one
+atomic CAS write. Existing encrypted credentials and legacy SHA256 hash records
+remain readable. No KBS code or schema change is required.
+HTTP storage does not configure account, user, peer or request IDs as shared
+client headers. Each call sends `X-Request-ID` from the current logging context,
+or generates a new ID when no context is available, alongside service credentials.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
@@ -2566,7 +2585,8 @@ account on first startup.
         "connect_timeout": 10,
         "sslmode": "verify-full",
         "sslrootcert": "/etc/ssl/certs/postgres-ca.pem",
-        "credential_storage": "hash"
+        "credential_storage": "hash",
+        "credential_lookup_key": "base64-encoded-32-byte-key"
       }
     }
   }

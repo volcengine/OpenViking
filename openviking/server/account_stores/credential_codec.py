@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Account credentials shared by relational and HTTP stores.
 
-Keep the deployed SQL format, key decoding and owner AAD stable. This module
+Keep legacy reads, encryption key decoding and owner AAD stable. This module
 does not depend on SQL or the transport's optional Task field encryption.
 """
 
@@ -13,16 +13,19 @@ import hmac
 import secrets
 
 from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 from openviking_cli.exceptions import InvalidArgumentError
 
 DIGEST_CREDENTIAL_PREFIX = "sha256:v1:"
+HMAC_CREDENTIAL_PREFIX = "hmac-sha256:v1:"
 ENCRYPTED_CREDENTIAL_PREFIX = "aesgcm:v1:"
 
 
 def credential_digest(api_key: str) -> str:
-    """Index the complete high-entropy API key."""
+    """Legacy digest, also the input to the keyed lookup digest."""
     return hashlib.sha256(api_key.encode()).hexdigest()
 
 
@@ -32,38 +35,72 @@ class AccountCredentialCodec:
         storage: object = "hash",
         encryption_key: object = None,
         *,
+        lookup_key: object = None,
         provider_name: str = "account",
     ) -> None:
         if storage not in {"hash", "encrypted"}:
             raise InvalidArgumentError("credential_storage must be 'hash' or 'encrypted'")
         self._storage = storage
         self._cipher = self.new_cipher(encryption_key)
+        key = (
+            self.decode_key(lookup_key, "credential_lookup_key")
+            if lookup_key is not None
+            else (self.decode_key(encryption_key) if encryption_key is not None else None)
+        )
+        self._lookup_key = (
+            HKDF(
+                algorithm=hashes.SHA256(),
+                length=32,
+                salt=None,
+                info=b"openviking:account-credential-lookup:v1",
+            ).derive(key)
+            if key is not None
+            else None
+        )
         if storage == "encrypted" and self._cipher is None:
             raise InvalidArgumentError(
                 f"encrypted {provider_name} credential storage requires credential_encryption_key"
             )
 
     @staticmethod
-    def new_cipher(encryption_key: object) -> AESGCM | None:
-        if encryption_key is None:
-            return None
-        if not isinstance(encryption_key, str):
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded")
+    def decode_key(value: object, name: str = "credential_encryption_key") -> bytes:
+        if not isinstance(value, str):
+            raise InvalidArgumentError(f"{name} must be base64-encoded")
         try:
-            key = base64.b64decode(encryption_key.encode(), altchars=b"-_", validate=True)
+            key = base64.b64decode(value.encode(), altchars=b"-_", validate=True)
         except (binascii.Error, ValueError, UnicodeError) as exc:
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded") from exc
+            raise InvalidArgumentError(f"{name} must be base64-encoded") from exc
         if len(key) != 32:
-            raise InvalidArgumentError("credential_encryption_key must decode to exactly 32 bytes")
-        return AESGCM(key)
+            raise InvalidArgumentError(f"{name} must decode to exactly 32 bytes")
+        return key
+
+    @classmethod
+    def new_cipher(cls, encryption_key: object) -> AESGCM | None:
+        return AESGCM(cls.decode_key(encryption_key)) if encryption_key is not None else None
+
+    def lookup_from_legacy_digest(self, digest: str) -> str:
+        """Allow migration from a stored SHA256 without recovering the API key."""
+        if self._lookup_key is None:
+            raise InvalidArgumentError(
+                "new account credentials require credential_lookup_key or credential_encryption_key"
+            )
+        return hmac.new(self._lookup_key, bytes.fromhex(digest), hashlib.sha256).hexdigest()
+
+    def lookup_digest(self, api_key: str) -> str:
+        return self.lookup_from_legacy_digest(credential_digest(api_key))
+
+    def lookup_candidates(self, api_key: str) -> tuple[str, ...]:
+        legacy = credential_digest(api_key)
+        return (self.lookup_from_legacy_digest(legacy), legacy) if self._lookup_key else (legacy,)
 
     @staticmethod
     def associated_data(account_id: str, user_id: str) -> bytes:
         return f"{account_id}\0{user_id}".encode()
 
     def encode(self, account_id: str, user_id: str, api_key: str) -> str:
+        digest = self.lookup_digest(api_key)
         if self._storage == "hash":
-            return DIGEST_CREDENTIAL_PREFIX + credential_digest(api_key)
+            return HMAC_CREDENTIAL_PREFIX + digest
         assert self._cipher is not None
         nonce = secrets.token_bytes(12)
         ciphertext = self._cipher.encrypt(
@@ -85,12 +122,16 @@ class AccountCredentialCodec:
             return None
 
     def matches(self, account_id: str, user_id: str, material: str, api_key: str) -> bool:
+        if material.startswith(HMAC_CREDENTIAL_PREFIX):
+            return self._lookup_key is not None and hmac.compare_digest(
+                material, HMAC_CREDENTIAL_PREFIX + self.lookup_digest(api_key)
+            )
         if material.startswith(DIGEST_CREDENTIAL_PREFIX):
             return hmac.compare_digest(
                 material, DIGEST_CREDENTIAL_PREFIX + credential_digest(api_key)
             )
         plaintext = self.decrypt(account_id, user_id, material)
-        return plaintext is not None and hmac.compare_digest(plaintext, api_key)
+        return plaintext is not None and hmac.compare_digest(plaintext.encode(), api_key.encode())
 
     @staticmethod
     def fingerprint(material: str) -> str:
