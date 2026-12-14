@@ -249,8 +249,7 @@ class FileStore(AccountStore):
             last_signature = await self._compute_store_signature()
             # Changes between load() and this task's first scheduling must not
             # become the baseline for an older in-memory snapshot.
-            if self._read_only:
-                await self._reload()
+            await self._reload()
         except Exception as exc:
             logger.info(
                 "Initial account store signature failed; watcher will retry",
