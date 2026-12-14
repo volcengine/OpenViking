@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -12,6 +13,11 @@ from typing import Any, Dict, List, Optional
 import pytest
 
 from openviking.core.namespace_constants import SYSTEM_RETRIEVAL_QUOTAS_URI
+from openviking.core.namespace_policy import (
+    NamespaceProcessingMode,
+    is_user_retrieval_quotas_uri,
+    namespace_policy_for_uri,
+)
 from openviking.retrieve.context_assembler import (
     AssembleParams,
     assemble_context,
@@ -19,6 +25,8 @@ from openviking.retrieve.context_assembler import (
 )
 from openviking.retrieve.rerank_scoring import RerankScores
 from openviking.server.identity import RequestContext, Role
+from openviking.storage.acl import AclAction
+from openviking.storage.viking_fs._access import _AccessMixin
 from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
@@ -34,7 +42,9 @@ class _FakeHit:
 
 
 class _FakeVikingFS:
-    def __init__(self, files: Optional[Dict[str, str]] = None, *, error: Optional[Exception] = None):
+    def __init__(
+        self, files: Optional[Dict[str, str]] = None, *, error: Optional[Exception] = None
+    ):
         self._files = dict(files or {})
         self._error = error
         self.read_calls: List[str] = []
@@ -73,12 +83,24 @@ class _FakeSearchService:
         if target in self._missing_targets:
             raise NotFoundError(target, "directory")
         threshold = kwargs.get("score_threshold")
+        limit = kwargs.get("limit")
         hits = [
             h
             for h in self._hits_by_target.get(target, [])
             if threshold is None or h.score >= threshold
         ]
-        memories = [h for h in hits if "/memories/" in h.uri]
+        if isinstance(limit, int):
+            hits = hits[:limit]
+        memories = [
+            h
+            for h in hits
+            if h.context_type == "memory"
+            or (
+                h.context_type == "resource"
+                and h.uri.startswith("viking://user/")
+                and "/memories/" in h.uri
+            )
+        ]
         resources = [h for h in hits if h not in memories]
         return SimpleNamespace(memories=memories, resources=resources, skills=[])
 
@@ -94,9 +116,7 @@ class _FakeReranker:
         self.threshold = threshold
         self.calls: List[List[str]] = []
 
-    async def score(
-        self, query: str, documents: List[str], fallback: List[float]
-    ) -> RerankScores:
+    async def score(self, query: str, documents: List[str], fallback: List[float]) -> RerankScores:
         self.calls.append(list(documents))
         scores = [self._scores.get(doc, fb) for doc, fb in zip(documents, fallback, strict=True)]
         return RerankScores(scores=scores, reranked=[True] * len(scores))
@@ -311,5 +331,143 @@ async def test_non_array_uri_is_rejected_and_fails_open() -> None:
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
-    result = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="hello"))
+    result = await assemble_context(
+        service=service, ctx=_ctx(), params=AssembleParams(query="hello")
+    )
     assert [e.uri for e in result.entries] == ["viking://resources/a.md"]
+
+
+@pytest.mark.asyncio
+async def test_user_and_system_quota_files_are_read_concurrently() -> None:
+    ctx = _ctx("alice")
+    started: List[str] = []
+    both_started = asyncio.Event()
+
+    class _ConcurrentVikingFS:
+        async def read_file(self, uri: str, ctx: RequestContext) -> str:
+            started.append(uri)
+            if len(started) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=1.0)
+            raise NotFoundError(uri, "file")
+
+    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
+    service = SimpleNamespace(viking_fs=_ConcurrentVikingFS(), search=search, fs=_FakeFSService())
+
+    result = await assemble_context(service=service, ctx=ctx, params=AssembleParams(query="hello"))
+    assert [e.uri for e in result.entries] == ["viking://resources/a.md"]
+    assert set(started) == {user_retrieval_quotas_uri(ctx), SYSTEM_RETRIEVAL_QUOTAS_URI}
+
+
+@pytest.mark.asyncio
+async def test_custom_bucket_overfetches_and_caps_for_rerank() -> None:
+    cfg = {
+        "default": {
+            "team_docs": {
+                "uri": ["viking://resources/team-a", "viking://resources/team-b"],
+                "limit": 1,
+                "min_score": 0.2,
+            }
+        }
+    }
+    # limit=1 with RERANK_CANDIDATE_MULTIPLIER=2 -> each target fetches 2 hits,
+    # total 4 hits merged & sorted by vector score, then capped to 2 before rerank.
+    reranker = _FakeReranker(
+        {
+            "vec-1": 0.4,
+            "vec-2": 0.95,
+            "vec-3": 0.99,
+            "vec-4": 0.99,
+        },
+        threshold=0.5,
+    )
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService(
+        {
+            "viking://resources/team-a": [
+                _FakeHit("viking://resources/team-a/1.md", 0.9, "vec-1"),
+                _FakeHit("viking://resources/team-a/2.md", 0.8, "vec-2"),
+                _FakeHit("viking://resources/team-a/3.md", 0.5, "vec-5"),
+            ],
+            "viking://resources/team-b": [
+                _FakeHit("viking://resources/team-b/1.md", 0.7, "vec-3"),
+                _FakeHit("viking://resources/team-b/2.md", 0.6, "vec-4"),
+            ],
+        },
+        reranker=reranker,
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    result = await assemble_context(
+        service=service, ctx=_ctx(), params=AssembleParams(query="deploy", score_threshold=0.5)
+    )
+    # Overfetched limit=2 per target (not 1), and capped merged pool from 4 to 2 before rerank.
+    assert [c["limit"] for c in search.calls] == [2, 2]
+    assert len(reranker.calls) == 1
+    assert set(reranker.calls[0]) == {"vec-1", "vec-2"}
+    assert result.stats["rerank"]["capped"] == 2
+    # Reranker promoted vec-2 (rank #2 by vector) above vec-1.
+    assert [e.uri for e in result.entries] == ["viking://resources/team-a/2.md"]
+
+
+@pytest.mark.asyncio
+async def test_custom_bucket_preserves_resource_category_for_memories_like_path() -> None:
+    cfg = {
+        "default": {
+            "team_docs": {
+                "uri": ["viking://resources/team"],
+                "limit": 2,
+            }
+        }
+    }
+    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService(
+        {
+            "viking://resources/team": [
+                _FakeHit(
+                    "viking://resources/team/backup/memories/events/log.md",
+                    0.9,
+                    "resource log",
+                    context_type="resource",
+                ),
+            ]
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    result = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="log"))
+    assert len(result.entries) == 1
+    assert result.entries[0].category == "resources"
+
+
+def test_retrieval_quotas_namespace_policy_and_system_permissions() -> None:
+    user_uri = "viking://user/alice/.retrieval_quotas.json"
+    assert is_user_retrieval_quotas_uri(user_uri)
+    assert not is_user_retrieval_quotas_uri("viking://user/alice/resources/.retrieval_quotas.json")
+    assert namespace_policy_for_uri(user_uri).processing_mode is NamespaceProcessingMode.FILE_ONLY
+    assert (
+        namespace_policy_for_uri("viking://user/alice/notes.md").processing_mode
+        is NamespaceProcessingMode.INDEXED
+    )
+    assert (
+        namespace_policy_for_uri(SYSTEM_RETRIEVAL_QUOTAS_URI).processing_mode
+        is NamespaceProcessingMode.FILE_ONLY
+    )
+
+    admin_ctx = RequestContext(user=UserIdentifier.the_default_user("admin"), role=Role.ADMIN)
+    user_ctx = _ctx("alice")
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_RETRIEVAL_QUOTAS_URI, admin_ctx, AclAction.WRITE
+    )
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_RETRIEVAL_QUOTAS_URI, admin_ctx, AclAction.MANAGE
+    )
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.READ
+    )
+    assert not _AccessMixin._system_permission_allows(
+        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.WRITE
+    )
+    assert not _AccessMixin._system_permission_allows(
+        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.MANAGE
+    )

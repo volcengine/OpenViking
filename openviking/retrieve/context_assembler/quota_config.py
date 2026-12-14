@@ -26,6 +26,7 @@ File schema (top-level keys are purpose names such as ``default``, ``coding``,
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from dataclasses import dataclass
@@ -206,21 +207,23 @@ async def load_retrieval_quota_config(
     service: Any,
     ctx: RequestContext,
 ) -> Optional[RetrievalQuotaConfig]:
-    """Load retrieval quota config: user hidden file first, then system hidden file."""
+    """Load retrieval quota config concurrently: user hidden file takes precedence over system."""
     viking_fs = getattr(service, "viking_fs", None)
     if viking_fs is None or not callable(getattr(viking_fs, "read_file", None)):
         return None
 
-    user_config = await _load_one_file(
-        viking_fs=viking_fs,
-        uri=user_retrieval_quotas_uri(ctx),
-        ctx=ctx,
+    user_config, system_config = await asyncio.gather(
+        _load_one_file(
+            viking_fs=viking_fs,
+            uri=user_retrieval_quotas_uri(ctx),
+            ctx=ctx,
+        ),
+        _load_one_file(
+            viking_fs=viking_fs,
+            uri=SYSTEM_RETRIEVAL_QUOTAS_URI,
+            ctx=ctx,
+        ),
     )
     if user_config is not None:
         return user_config
-
-    return await _load_one_file(
-        viking_fs=viking_fs,
-        uri=SYSTEM_RETRIEVAL_QUOTAS_URI,
-        ctx=ctx,
-    )
+    return system_config
