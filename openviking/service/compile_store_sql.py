@@ -362,7 +362,7 @@ class SQLCompileStore:
         return True
 
     async def delete_config(self, account_id: str, owner_user_id: str | None = None) -> None:
-        """Delete an account's configs, optionally limited to one owner, in this service."""
+        """Delete an account's configs and tombstones in this service, or one owner's configs."""
         if not account_id:
             raise ValueError("Compile account cleanup requires a non-empty account_id")
         configs, runs = self._configs, self._runs
@@ -380,6 +380,15 @@ class SQLCompileStore:
                 batch = config_ids[start : start + _PAGE_SIZE]
                 await session.execute(delete(runs).where(runs.c.config_id.in_(batch)))
                 await session.execute(delete(configs).where(configs.c.config_id.in_(batch)))
+            if owner_user_id is None:
+                # A removed account has no snapshots to reclaim; a deleted user's tombstone may.
+                tombstones = self._snapshot_gc
+                await session.execute(
+                    delete(tombstones).where(
+                        tombstones.c.service_name == self._service_name,
+                        tombstones.c.account_id == account_id,
+                    )
+                )
 
     async def list_configs(
         self,

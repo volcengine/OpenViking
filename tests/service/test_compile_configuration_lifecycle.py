@@ -1659,6 +1659,24 @@ async def test_sqlite_snapshot_gc_tombstones_roundtrip_and_retried_rows_sink(tmp
         await store.close()
 
 
+async def test_sqlite_delete_config_removes_tombstones_only_for_an_account(tmp_path):
+    store = SQLiteCompileStore({"path": str(tmp_path / "compile.db")}, "test")
+    await store.load()
+    try:
+        for account, user in (("acme", "alice"), ("acme", "bob"), ("other-acct", "bob")):
+            await store.save_snapshot_gc(account, user, {})
+
+        # A deleted user's tombstone stays for the drain.
+        await store.delete_config("acme", "alice")
+        assert len(await store.iter_snapshot_gc(10)) == 3
+
+        # A deleted account has no snapshots left for its tombstones to reclaim.
+        await store.delete_config("acme")
+        assert [row[:2] for row in await store.iter_snapshot_gc(10)] == [("other-acct", "bob")]
+    finally:
+        await store.close()
+
+
 @pytest.mark.parametrize("reused", [False, True])
 async def test_oneoff_snapshot_cleanup_reclaims_only_task_owned_snapshots(setup, reused):
     other = new_record(PARAMS)
