@@ -264,19 +264,22 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "description", [None, "legacy skill description", '{"file_info":{"size":9}}']
+    "description", [None, "legacy skill description", '{"file_info":{"size":109}}']
 )
 async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypatch, description):
     from unittest.mock import AsyncMock
 
+    from openviking.core.index_metadata import file_size_from_metadata
     from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
     from openviking.utils.content_hash import content_md5
 
     uri = "viking://resources/demo.md"
     body = b"same body"
+    # Encrypted storage can report a size different from the decrypted body length.
+    stored_size = 109
 
     class FakeFS:
-        stat = AsyncMock(return_value={"isDir": False})
+        stat = AsyncMock(return_value={"isDir": False, "size": stored_size})
         stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
@@ -323,18 +326,16 @@ async def test_reindex_rfv_backfills_complete_file_without_second_read(monkeypat
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    if description == '{"file_info":{"size":9}}':
+    if file_size_from_metadata(description) == stored_size:
         executor._enqueue_reindex_embedding.assert_not_awaited()
         assert counters.rebuilt_records == 0
     else:
-        from openviking.core.index_metadata import file_size_from_metadata
-
         executor._enqueue_reindex_embedding.assert_awaited_once()
         msg = executor._enqueue_reindex_embedding.await_args.args[0]
         assert msg.action.value == "update_fields"
         assert msg.record_ids == ["file-l2"]
         assert msg.field_modes == {}
-        assert file_size_from_metadata(msg.update_fields["description"]) == len(body)
+        assert file_size_from_metadata(msg.update_fields["description"]) == stored_size
         assert counters.rebuilt_records == 1
 
 
@@ -349,6 +350,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
     from openviking.utils.resource_processor import ResourceProcessor
 
     uri, body = "viking://resources/demo.md", b"same body"
+    stored_size = 109
     record = {
         "id": "file-l2",
         "uri": uri,
@@ -369,7 +371,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         upsert=AsyncMock(return_value="file-l2"),
     )
     fs = SimpleNamespace(
-        stat_raw=AsyncMock(return_value={"isDir": False}),
+        stat_raw=AsyncMock(return_value={"isDir": False, "size": stored_size}),
         read_file_bytes=AsyncMock(return_value=body),
     )
     service = SimpleNamespace(
@@ -400,7 +402,7 @@ async def test_reindex_rfv_combines_size_and_tags_in_one_update(monkeypatch, tag
         "append": ["team=new", "env=prod"],
         "replace": ["team=new"],
     }
-    assert file_size_from_metadata(written["description"]) == len(body)
+    assert file_size_from_metadata(written["description"]) == stored_size
     assert written["search_tags"] == expected_tags[tag_mode]
     assert deserialize_index_metadata(written["description"])["other"] == {"version": 1}
     assert written["id"] == record["id"] and written["vector"] == record["vector"]
