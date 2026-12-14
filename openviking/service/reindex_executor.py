@@ -1141,27 +1141,19 @@ class ReindexExecutor:
         )
         run.counters.scanned_records += len(snapshot.formal.entries)
         # Unchanged sources have no embedding action, but legacy records still
-        # need their stored size.
+        # need their size. Reuse the complete plaintext already read by the snapshot.
         rebuilt_ids = {
             action.record_id
             for action in plan.direct_index_actions
             if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
         }
         for record_id, record in snapshot.vectors.records_by_id.items():
-            entry = snapshot.formal.entries.get(record.relative_path)
+            size = snapshot.source_sizes.get((record.uri, record.level))
             if (
-                entry is None
-                or record.level not in entry.level_md5s
+                size is None
                 or record_id in rebuilt_ids
                 or file_size_from_tags(record.fields.get("search_tags")) is not None
             ):
-                continue
-            source_uri = record.uri
-            if record.level in (0, 1):
-                source_uri += ("/.abstract.md", "/.overview.md")[record.level]
-            stat = await _stat_for_index(source_uri, run.ctx, service.viking_fs)
-            size = _stored_file_size(stat)
-            if size is None:
                 continue
             await self._enqueue_reindex_embedding(
                 EmbeddingMsg.for_update_fields(

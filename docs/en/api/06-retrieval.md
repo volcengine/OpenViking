@@ -148,7 +148,7 @@ class MatchedContext:
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
 
-`size` is the file size reported by RAGFS `stat`, including encryption overhead when present. Retrieval reads the indexed internal tag `__file_size` without extra file reads. A zero-byte stored file reports `0`; an unknown size is `null`. L0/L1 refer to `.abstract.md` / `.overview.md`. Reindex backfills legacy records; unchanged files receive a scalar update without regenerating embeddings. When MCP maps a skill hit to `SKILL.md`, size is `null` unless that file was the original hit.
+During normal indexing, `size` is the file size reported by RAGFS `stat`, including encryption overhead when present. Retrieval reads the indexed internal tag `__file_size` without extra file reads. A zero size reports `0`; an unknown size is `null`. L0/L1 refer to `.abstract.md` / `.overview.md`. Reindex backfills unchanged legacy records using the plaintext byte length already read during scanning, without regenerating embeddings or extra stat calls; these backfilled sizes exclude encryption overhead. When MCP maps a skill hit to `SKILL.md`, size is `null` unless that file was the original hit.
 
 #### 3. Usage Examples
 

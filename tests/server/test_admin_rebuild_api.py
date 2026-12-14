@@ -294,7 +294,7 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
                     "uri": uri,
                     "level": 2,
                     "md5": content_md5(body),
-                    "search_tags": [f"__file_size={stored_size}"] if has_size else ["team=search"],
+                    "search_tags": [f"__file_size={len(body)}"] if has_size else ["team=search"],
                 }
             }
 
@@ -321,6 +321,7 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
 
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
+    service.viking_fs.stat_raw.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
     assert counters.rebuilt_records == (0 if has_size else 1)
     if has_size:
@@ -331,7 +332,7 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
         assert msg.context_data["owner_user_id"] == "alice"
         assert msg.message is None
         assert msg.field_patch.resolve({"search_tags": ["team=search"]}) == {
-            "search_tags": ["team=search", f"__file_size={stored_size}"]
+            "search_tags": ["team=search", f"__file_size={len(body)}"]
         }
 
 

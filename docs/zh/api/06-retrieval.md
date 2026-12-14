@@ -148,7 +148,7 @@ class MatchedContext:
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
 
-`size` 使用 RAGFS `stat` 报告的文件大小，包含加密开销。检索时直接读取索引中的内部标签 `__file_size`；存储大小为零时返回 `0`，未知时返回 `null`。L0/L1 对应 `.abstract.md` / `.overview.md`。存量记录可通过 reindex 回填，未变更的文件只更新标量，无需重新生成向量。MCP 将 skill 命中地址映射为 `SKILL.md` 时，若原命中不是该文件，大小返回 `null`。
+`size` 在正常建索引时使用 RAGFS `stat` 报告的文件大小，包含加密开销。检索时直接读取索引中的内部标签 `__file_size`；大小为零时返回 `0`，未知时返回 `null`。L0/L1 对应 `.abstract.md` / `.overview.md`。存量记录可通过 reindex 回填：未变更文件复用扫描时读取的明文字节长度，只更新标量，无需重新生成向量或额外查询 stat；加密文件的回填值不包含加密开销。MCP 将 skill 命中地址映射为 `SKILL.md` 时，若原命中不是该文件，大小返回 `null`。
 
 #### 3. 使用示例
 
