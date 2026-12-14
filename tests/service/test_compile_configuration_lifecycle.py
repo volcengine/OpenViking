@@ -63,8 +63,6 @@ class AsyncFiles:
 
     def __init__(self):
         self.files = {}
-        self.modified = {}
-        self.writes = 0
         self.locks = {}
         self.leases = {}
 
@@ -79,8 +77,6 @@ class AsyncFiles:
         return {"isDir": False}
 
     async def write(self, path, body, **kwargs):
-        self.writes += 1
-        self.modified[path] = f"{self.writes:06d}"
         self.files[path] = body
 
     async def ensure_parent_dirs(self, path, **kwargs):
@@ -94,7 +90,6 @@ class AsyncFiles:
                 rest = filename[len(prefix) :]
                 name = rest.split("/", 1)[0]
                 names[name] = {"name": name, "isDir": "/" in rest}
-                names[name]["modTime"] = self.modified.get(prefix + name, "")
         return list(names.values())
 
     async def tree_directory(self, path, *, show_hidden=False, node_limit=None, **kwargs):
@@ -1674,7 +1669,7 @@ async def test_tombstone_keeps_ref_tip_until_deletable(setup):
     assert path not in setup.files.files
 
 
-async def test_file_tombstone_drain_takes_oldest_updated_first(setup):
+async def test_file_tombstone_drain_resumes_after_the_last_record(setup):
     """A waiting tombstone listed first does not keep a later tombstone from being drained."""
     other = new_record(PARAMS)
     other["progress"] = {"source_commit": "b" * 40}
@@ -1682,7 +1677,7 @@ async def test_file_tombstone_drain_takes_oldest_updated_first(setup):
     cleanup = setup.lifecycle._snapshot_cleanup
     setup.fs.messages["c" * 40] = "compile cmp_" + "1" * 32 + " start"
     await cleanup._save_tombstone("acme", "alice", {"user_id": "alice", "oids": ["b" * 40]})
-    await cleanup._save_tombstone("acme", "carol", {"user_id": "carol", "oids": ["c" * 40]})
+    await cleanup._save_tombstone("zzz", "carol", {"user_id": "carol", "oids": ["c" * 40]})
 
     assert await cleanup.cleanup_tombstones(limit=1) == 1
     assert await cleanup.cleanup_tombstones(limit=1) == 1

@@ -13,6 +13,7 @@ import json
 import math
 import re
 import time
+from bisect import bisect_right
 from collections.abc import AsyncIterator, Iterable, Mapping
 from typing import Any, Optional, Protocol
 
@@ -92,6 +93,7 @@ class CompileSnapshotCleanup:
         self._config_keep_cache: dict[
             tuple[str, str, str], tuple[set[str], set[str]]
         ] = {}
+        self._tombstone_cursor: Optional[tuple[str, str]] = None
 
     def reset_caches(self) -> None:
         self._account_keep_cache.clear()
@@ -467,43 +469,62 @@ class CompileSnapshotCleanup:
             accounts = await agfs.ls("/local")
         except (AGFSNotFoundError, FileNotFoundError):
             return
-        listed: list[tuple[str, str, str]] = []
-        for account_entry in accounts:
-            account_id = str(account_entry.get("name") or "")
-            if (
-                not account_id
-                or account_id == "_system"
-                or not account_entry.get("isDir", account_entry.get("is_dir", False))
-            ):
-                continue
-            gc_dir = f"/local/{account_id}/_system/compile/snapshot_gc"
-            try:
-                entries = await agfs.ls(gc_dir)
-            except (AGFSNotFoundError, FileNotFoundError):
-                continue
-            for entry in entries:
-                name = str(entry.get("name") or "")
-                if not name.endswith(".json") or entry.get(
-                    "isDir", entry.get("is_dir", False)
-                ):
-                    continue
-                listed.append((str(entry.get("modTime") or ""), account_id, name))
-        # Oldest first, as in SQL stores: a waiting tombstone is rewritten on each visit.
+        account_ids = sorted(
+            str(entry.get("name") or "")
+            for entry in accounts
+            if entry.get("isDir", entry.get("is_dir", False))
+            and entry.get("name")
+            and entry.get("name") != "_system"
+        )
+        cursor = self._tombstone_cursor
+        start = 0
+        if cursor and cursor[0] in account_ids:
+            start = account_ids.index(cursor[0])
+        else:
+            cursor = None
+        # Walk from after the previous round's last record and wrap once, so a waiting
+        # tombstone is skipped next round without listing every account first.
+        walk = [(account_id, None) for account_id in account_ids[start:]]
+        if cursor is not None:
+            walk = [(cursor[0], "after")] + walk[1:] + [
+                (account_id, None) for account_id in account_ids[:start]
+            ] + [(cursor[0], "before")]
+        listed: dict[str, list[str]] = {}
         processed = 0
-        for _, account_id, name in sorted(listed):
-            if processed >= limit:
-                break
-            payload = await self._read_tombstone(
-                f"/local/{account_id}/_system/compile/snapshot_gc/{name}"
-            )
-            if not payload:
-                continue
-            processed += 1
-            yield (
-                account_id,
-                str(payload.get("user_id") or account_id),
-                payload,
-            )
+        self._tombstone_cursor = None
+        for account_id, side in walk:
+            if account_id not in listed:
+                try:
+                    entries = await agfs.ls(
+                        f"/local/{account_id}/_system/compile/snapshot_gc"
+                    )
+                except (AGFSNotFoundError, FileNotFoundError):
+                    entries = []
+                listed[account_id] = sorted(
+                    str(entry.get("name") or "")
+                    for entry in entries
+                    if str(entry.get("name") or "").endswith(".json")
+                    and not entry.get("isDir", entry.get("is_dir", False))
+                )
+            names = listed[account_id]
+            if side:
+                cut = bisect_right(names, cursor[1])
+                names = names[cut:] if side == "after" else names[:cut]
+            for name in names:
+                if processed >= limit:
+                    return
+                payload = await self._read_tombstone(
+                    f"/local/{account_id}/_system/compile/snapshot_gc/{name}"
+                )
+                if not payload:
+                    continue
+                processed += 1
+                self._tombstone_cursor = (account_id, name)
+                yield (
+                    account_id,
+                    str(payload.get("user_id") or account_id),
+                    payload,
+                )
 
     async def cleanup_tombstones(self, limit: int) -> int:
         processed = 0
