@@ -70,7 +70,7 @@ def _collection(store, labels=(11, 12), scores=(0.9, 0.8)):
     return collection
 
 
-def test_search_by_vector_projects_only_final_decayed_results(tmp_path, monkeypatch):
+def test_projected_reads_skip_vectors_and_only_fetch_final_decayed_results(tmp_path, monkeypatch):
     adapter = LocalCollectionAdapter("context", str(tmp_path), "default")
     try:
         adapter.create_collection(
@@ -134,6 +134,11 @@ def test_search_by_vector_projects_only_final_decayed_results(tmp_path, monkeypa
         assert [item["id"] for item in page] == ["4", "5"]
         assert page[1]["_score"] == pytest.approx(original_scores["5"])
         assert "_time_score" not in page[1]
+
+        assert adapter.get(["4", "missing", "3"], output_fields=["uri"]) == [
+            {"id": "4", "uri": "viking://resources/4"},
+            {"id": "3", "uri": "viking://resources/3"},
+        ]
 
         monkeypatch.setattr(local.store_mgr, "fetch_cands_data", original_full_fetch)
         adapter.update_data([{"id": "0", "updated_at": "2026-01-10T00:00:00Z"}])

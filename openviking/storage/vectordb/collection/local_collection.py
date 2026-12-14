@@ -983,30 +983,30 @@ class LocalCollection(ICollection):
         )
         if not self.store_mgr:
             raise RuntimeError("Store manager is not initialized")
-        cands_list: List[CandidateData] = self.store_mgr.fetch_cands_data(labels_list)
-        vk = self.meta.vector_key
-        svk = self.meta.sparse_vector_key
-        raw_data_list: List[Optional[Dict[str, Any]]] = []
-        for cand_data in cands_list:
-            if not cand_data:
-                raw_data_list.append(None)
+        vector_key = self.meta.vector_key
+        sparse_key = self.meta.sparse_vector_key
+        rows = (
+            self.store_mgr.fetch_cands_fields(labels_list)
+            if output_fields and vector_key not in output_fields and sparse_key not in output_fields
+            else self.store_mgr.fetch_cands_data(labels_list)
+        )
+        for key, row in zip(primary_keys, rows, strict=True):
+            if row is None:
+                result.ids_not_exist.append(key)
                 continue
-            raw_data = json.loads(cand_data.fields)
-            raw_data[vk] = list(cand_data.vector)
-            if svk and cand_data.sparse_raw_terms and cand_data.sparse_values:
-                raw_data[svk] = dict(
-                    zip(cand_data.sparse_raw_terms, cand_data.sparse_values, strict=False)
-                )
-            raw_data = validation.fix_fields_data(raw_data, self.meta.fields_dict)
+            if isinstance(row, CandidateData):
+                fields = json.loads(row.fields)
+                fields[vector_key] = list(row.vector)
+                if sparse_key and row.sparse_raw_terms and row.sparse_values:
+                    fields[sparse_key] = dict(
+                        zip(row.sparse_raw_terms, row.sparse_values, strict=False)
+                    )
+            else:
+                fields = json.loads(row)
+            fields = validation.fix_fields_data(fields, self.meta.fields_dict)
             if output_fields:
-                raw_data = {key: raw_data[key] for key in output_fields if key in raw_data}
-            raw_data_list.append(raw_data)
-
-        for i, item_data in enumerate(raw_data_list):
-            if item_data is None:
-                result.ids_not_exist.append(primary_keys[i])
-                continue
-            result.items.append(DataItem(id=primary_keys[i], fields=item_data))
+                fields = {name: fields[name] for name in output_fields if name in fields}
+            result.items.append(DataItem(id=key, fields=fields))
         return result
 
     def delete_data(self, primary_keys: List[Any]):
