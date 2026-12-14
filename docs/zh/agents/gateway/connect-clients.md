@@ -109,6 +109,7 @@ print(reply.choices[0].message.content)
 ```
 
 - 流式调用 Chat Completions 时请附带 `"stream_options": {"include_usage": true}`，以便 Studio 展示用量并让压缩准确评估窗口。
+- 嵌入网关的应用可发送 `X-OpenViking-Session-Prefix: <prefix>`（1–32 位字母/数字/`_`/`-`，字母或数字开头；非法值返回 `400 session_prefix_invalid`），将网关保存的 OpenViking 会话命名为 `<prefix>-<随机十六进制>` 而非 `gateway-<随机十六进制>`。前缀在首次保存该对话时锁定（重置采集后仍沿用），不转发给服务商。
 - Anthropic SDK 指向 `https://ov.example.com/gateway`；Responses SDK 指向 `https://ov.example.com/gateway/v1`，每轮发送完整历史并设置 `store: false`。
 - 若服务商在流式中途中断或无响应（超过 `upstream_timeout_seconds` 或断连），网关会追加协议原生错误事件（`error` 或 `response.failed`）并正常关闭流（此时 HTTP 状态码已是 `200`）。
 

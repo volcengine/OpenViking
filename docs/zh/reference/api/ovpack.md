@@ -101,7 +101,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 `POST /api/v1/pack/backup` · 权限：`ADMIN / ROOT`
 
-将当前账号导出为仅用于恢复的 `.ovpack` 备份包，包含 `viking://resources`、所有 `viking://user/{user_id}`（含 `sessions` 及可能保存外部服务凭据的 privacy 配置目录）和 `viking://agent`，不含 `temp`、`queue`、用户账号及 OpenViking API Key。公开的数据备份不采集路径 ACL，也不开放 ACL 参数；完整 ACL 迁移需要编排账号与数据，`type=full` 当前尚未实现。ZIP 包不加密且逐文件读取在线数据（非原子时间点快照），强一致场景请在备份窗口暂停写入。
+将当前账号导出为仅用于恢复的 `.ovpack` 备份包，包含 `viking://resources`、所有 `viking://user/{user_id}`（含 `sessions` 及可能保存外部服务凭据的 privacy 配置目录）和 `viking://agent`，不含 `temp`、`queue`、用户账号及 OpenViking API Key。仅允许 `ROOT` 或 `ADMIN` 对只有一个管理员用户的账号调用，多用户账号会被拒绝。公开备份不采集路径 ACL，也不开放 ACL 或 Live Context 挂载参数（挂载处理为默认关闭的内部能力，普通 data 备份不读取挂载索引，普通恢复保留目标索引，全量编排仍未实现）。ZIP 包不加密且逐文件读取在线数据，不保证并发写入期间的事务一致性，强一致场景请在备份窗口暂停写入。
 
 **请求参数**
 
@@ -140,7 +140,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 `POST /api/v1/pack/restore` · 权限：`ADMIN / ROOT`
 
-将 `POST /api/v1/pack/backup` 生成的备份包恢复到当前账号对应作用域根目录。公开的数据恢复沿用目标 ACL，不开放 ACL 恢复参数。数据恢复不创建用户账号、不恢复 API Key，迁移至新环境后需按相同 `user_id` 创建账号并签发新 API Key。新版服务端兼容仅含 `resources` 和 `user` 的 v3 备份；含 `agent` 的备份需支持该作用域的服务端。
+将 `POST /api/v1/pack/backup` 生成的备份包恢复到当前账号对应作用域根目录。仅允许 `ROOT` 或 `ADMIN` 对只有一个管理员用户的账号调用，多用户账号会被拒绝。公开的数据恢复沿用目标 ACL 与 Live Context 挂载绑定，不开放 ACL 或挂载恢复参数。数据恢复不创建用户账号、不恢复 API Key，迁移至新环境后需按相同 `user_id` 创建账号并签发新 API Key。新版服务端兼容仅含 `resources` 和 `user` 的 v3 备份；含 `agent` 的备份需支持该作用域的服务端。
 
 **请求参数**
 

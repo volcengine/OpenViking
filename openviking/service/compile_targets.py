@@ -39,6 +39,7 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    StrictInt,
     TypeAdapter,
     ValidationError,
     WithJsonSchema,
@@ -216,8 +217,8 @@ def execution_signature(record: Mapping[str, Any]) -> str:
 class ScheduleTime(TypedDict, total=False):
     """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
 
-    hour: Annotated[int, Field(ge=0, le=23)]
-    minute: Annotated[int, Field(ge=0, le=59)]
+    hour: Annotated[StrictInt, Field(ge=0, le=23)]
+    minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
@@ -230,7 +231,7 @@ class WeeklySchedule(ScheduleTime):
     """Run on one ISO weekday (Monday=1 through Sunday=7), assigned if omitted."""
 
     frequency: Literal["weekly"]
-    weekday: NotRequired[Annotated[int, Field(ge=1, le=7)]]
+    weekday: NotRequired[Annotated[StrictInt, Field(ge=1, le=7)]]
 
 
 UpdateSchedule = Annotated[Union[DailySchedule, WeeklySchedule], Field(discriminator="frequency")]

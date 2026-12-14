@@ -17,12 +17,12 @@ OVPack operations require API Key authentication (`server.auth_mode: "api_key"` 
 | Flow | Allowed callers | Scope |
 | --- | --- | --- |
 | `export` / `import` | User or Admin (with read on source, write on target parent) | One package root under `viking://resources/...`, `viking://user/...`, or `viking://agent/...` |
-| `backup` / `restore` | `ROOT` or `ADMIN` only (account-scoped) | Combined account roots: `viking://resources`, all `viking://user/{user_id}` (including sessions), and `viking://agent` |
+| `backup` / `restore` | `ROOT` or `ADMIN` only, on an account with a single `ADMIN` user (multi-user accounts are rejected) | Combined account roots: `viking://resources`, all `viking://user/{user_id}` (including sessions), and `viking://agent` |
 
 Scope boundaries:
 - Sessions migrate via `viking://user/{user_id}/sessions/{session_id}` (the `viking://session/...` alias is not an OVPack scope) and restore file state only without triggering vectorization.
 - Runtime/internal files (`temp`, `queue`, `upload`, locks, watch control files, `.relations.json`) are excluded, and data backup packages do not contain user accounts or the server API-key registry. User files (including privacy configs holding external credentials) **are** included — handle archives accordingly.
-- Public data backups omit path ACL, and data restore preserves target ACL. ACL migration requires both account state (users, groups, and the account ACL switch) and resource paths; ACL capture/restore controls are reserved for future `type=full` orchestration and are not exposed in the data CLI, API, or SDKs (`full` remains unimplemented).
+- Public backups omit path ACL, and restore preserves target ACL; ACL capture/restore options are not exposed in the CLI, API, or SDKs. Live Context mount handling is internal default-off preparation for future full orchestration: ordinary data backups do not read the mount index, ordinary restores preserve the target index, and no public mount options are exposed (internal opted-in restore validates bindings before writing, atomically replaces only the restored scopes, never copies the shared SQLite DB, and clears restored-scope bindings if restoring an older archive without bindings using internal `restore_live_context=True`).
 - Only **OVPack v3** is accepted; legacy unmanifested or v2 packages must be imported into an older trusted environment and re-exported as v3.
 - Before upgrading Multi-Write Storage from V1 to V2, pause all instances and take a full backup because in-place rollback is unsupported (see [Storage and Cache](../operate/storage/storage-and-cache.md)).
 
@@ -132,7 +132,7 @@ ov restore ./backups/openviking --on-conflict overwrite
 
 Key operational notes:
 - **Download throttling**: `export` and `backup` default to **20 MB/s** (`1 MB = 1,000,000 bytes`). Pass `--max-download-mbps 0` for unlimited download speed. This is a CLI-only flag covering all parts/retries per operation; intentional pacing does not trigger network read timeouts.
-- **Live-read consistency**: `ov backup` reads live files and is not an atomic snapshot — pause writes during the backup window if strict point-in-time consistency is needed.
+- **Live-read consistency**: `ov backup` reads live files and does not guarantee transactional consistency with concurrent writes (files and separately read metadata may reflect different points in time) — pause writes during the backup window if strict consistency is needed.
 - **Restoring into an API-key target**: The root key cannot call tenant pack endpoints directly. For a new account, create it with an admin operator whose user ID is not in the backup, put the returned `user_key` into a dedicated CLI config, confirm only initial empty scope directories exist, and run `ov restore --on-conflict overwrite` (`fail` rejects even a fresh account because account creation creates empty scope directories). For an existing account containing business data, use its admin key (do not recreate the account), pause writes, back up the target first, and review package paths against target content before deciding what may be overwritten or deleted — or restore into a clean target. Afterward, register remaining users with the same `user_id` values (the target generates new API keys; source keys are never restored).
 
 ```bash

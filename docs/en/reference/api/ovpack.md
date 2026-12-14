@@ -101,7 +101,7 @@ curl -X POST http://localhost:1933/api/v1/pack/import \
 
 `POST /api/v1/pack/backup` · Auth: `ADMIN / ROOT`
 
-Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Public data backup does not capture path ACL or expose ACL options; complete ACL migration requires account and data orchestration (`type=full` remains unimplemented). Archives are unencrypted ZIPs read live without an atomic snapshot; pause writes if strict consistency is required.
+Exports a restore-only `.ovpack` archive containing `viking://resources`, all `viking://user/{user_id}` trees (including `sessions` and privacy-config directories that may hold external-service secrets), and `viking://agent`. Excludes `temp`, `queue`, user accounts, and OpenViking API keys. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public backup does not capture path ACL or expose ACL/mount options; Live Context mount handling is internal default-off preparation for future full orchestration (ordinary data backup does not read the mount index, and ordinary data restore preserves the target index). Archives are unencrypted ZIPs read live without guaranteeing transactional consistency with concurrent writes; pause writes if strict consistency is required.
 
 **Parameters**
 
@@ -140,7 +140,7 @@ curl -X POST http://localhost:1933/api/v1/pack/backup \
 
 `POST /api/v1/pack/restore` · Auth: `ADMIN / ROOT`
 
-Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Public data restore preserves target ACL and does not expose an ACL restoration option. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
+Restores a backup archive created by `POST /api/v1/pack/backup` into the matching scope roots of the current account. Only `ROOT` or `ADMIN` can call this endpoint for an account with a single `ADMIN` user; multi-user accounts are rejected. Public data restore preserves target ACL and Live Context mount bindings, and does not expose ACL or mount restoration options. Data restore does not create user accounts or restore API keys; create matching `user_id` accounts and issue new keys in the target environment. Accepts legacy v3 backups containing only `resources` and `user`; backups containing `agent` require a server supporting that scope.
 
 **Parameters**
 

@@ -17,12 +17,12 @@ OVPack 导入导出要求服务端启用 API Key 认证（`server.auth_mode: "ap
 | 流程 | 允许调用方 | 范围 |
 | --- | --- | --- |
 | `export` / `import` | User 或 Admin（需源目录读权限、目标父目录写权限） | 单个包根：`viking://resources/...`、`viking://user/...` 或 `viking://agent/...` |
-| `backup` / `restore` | 仅 `ROOT` 或 `ADMIN`（按账号隔离） | 组合打包：`viking://resources`、当前账号下所有 `viking://user/{user_id}`（含 sessions）及 `viking://agent` |
+| `backup` / `restore` | 仅 `ROOT` 或 `ADMIN`，且账号内仅有单个 `ADMIN` 用户（多用户账号会被拒绝） | 组合打包：`viking://resources`、当前账号下所有 `viking://user/{user_id}`（含 sessions）及 `viking://agent` |
 
 范围边界：
 - Session 随 `viking://user/{user_id}/sessions/{session_id}` 迁移（不支持 `viking://session/...` 别名），导入时仅恢复文件状态，不触发向量化。
 - 运行态内部文件（`temp`、`queue`、`upload`、锁文件、watch 控制文件、`.relations.json`）不在包内，且数据备份包不包含用户账号和服务端 API Key 注册表。用户文件（含可能存有外部凭据的 privacy 配置）**在包内**，请妥善保管归档。
-- 公开的数据备份不保存路径 ACL，数据恢复沿用目标 ACL。完整 ACL 迁移需要同时处理账号状态（用户、用户组、账号 ACL 开关）和资源路径，因此 ACL 备份/恢复控制留待 `type=full` 编排，当前不在 data 的 CLI、API 或 SDK 中开放（`full` 尚未实现）。
+- 公开备份不保存路径 ACL，恢复沿用目标 ACL；CLI、API 和 SDK 不开放 ACL 备份/恢复参数。Live Context 挂载处理仅保留默认关闭的内部能力（供未来全量编排采用）：普通 data 备份不读取挂载索引，普通恢复保留目标索引且不对外暴露挂载选项（内部显式启用时在文件恢复后原子替换已恢复 scope 的挂载索引、不复制共享 SQLite；使用内部 `restore_live_context=True` 恢复不含绑定的旧包时会清空目标账号已恢复 scope 下的现有绑定）。
 - 当前仅接受 **OVPack v3**；旧版无 manifest 包和 v2 包需先在可信旧环境导入后重新导出为 v3。
 - 主备存储从 V1 升级到 V2 前需停服所有实例并执行完整备份，导入开始后不支持原地回滚（见[存储与缓存](../operate/storage/storage-and-cache.md)）。
 
@@ -132,7 +132,7 @@ ov restore ./backups/openviking --on-conflict overwrite
 
 运维要点：
 - **下载限速**：`export` 与 `backup` 默认限速 **20 MB/s**（`1 MB = 1,000,000` 字节），传 `--max-download-mbps 0` 取消限速。该参数仅通过 CLI 控制，作用于单次操作的所有分片与重试，主动限速等待不计入网络读超时。
-- **在线读取一致性**：`ov backup` 逐文件读取在线数据，不是原子时间点快照；要求严格一致时需在备份窗口暂停写入。
+- **在线读取一致性**：`ov backup` 逐文件读取在线数据，不保证并发写入期间的事务一致性（文件与单独读取的元数据可能来自不同时间点）；要求严格一致时需在备份窗口暂停写入。
 - **恢复到 API Key 认证服务**：Root Key 不能直接调用租户级 pack 接口。若是全新账号，先用 `OPENVIKING_ROOT_API_KEY` 创建目标账号及不在备份包内的管理员用户，将返回的 `user_key` 写入独立 CLI 配置文件，确认只有初始空目录后执行 `ov restore --on-conflict overwrite`（创建账号会自动生成空的 scope 目录，默认的 `fail` 会拒绝恢复）。若是已有业务数据的存量账号，直接使用其 Admin Key（不要重复创建账号），先暂停写入、备份目标并比对路径以确认允许覆盖或删除的范围，或改用干净目标。恢复完成后，再按相同 `user_id` 注册其余用户（目标服务端会签发新 API Key，不会复用源密钥）。
 
 ```bash

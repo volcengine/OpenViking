@@ -109,6 +109,7 @@ print(reply.choices[0].message.content)
 ```
 
 - When streaming Chat Completions, pass `"stream_options": {"include_usage": true}` so Studio reports usage and compaction uses accurate token counts.
+- Apps embedding the gateway can send `X-OpenViking-Session-Prefix: <prefix>` (1–32 letters/digits/`_`/`-`, starting with a letter or digit; invalid values return `400 session_prefix_invalid`) so captured OpenViking sessions are named `<prefix>-<random hex>` instead of `gateway-<random hex>`. Fixed when the conversation is first saved (and retained across capture resets); never forwarded upstream.
 - Point the Anthropic SDK at `https://ov.example.com/gateway`; for Responses SDKs, point at `https://ov.example.com/gateway/v1`, send full history, and set `store: false`.
 - If a provider stalls mid-stream (exceeds `upstream_timeout_seconds` or drops), the gateway appends a protocol-native error event (`error` or `response.failed`) and closes cleanly (HTTP status is already `200`).
 
