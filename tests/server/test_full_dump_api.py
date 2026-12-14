@@ -1,18 +1,21 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import io
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import anyio
 import httpx
 import pytest
 
-from openviking.server.identity import ResolvedIdentity, Role
+from openviking.server.identity import RequestContext, ResolvedIdentity, Role
 from openviking.server.routers import pack
 from openviking_cli.client.http import AsyncHTTPClient
+from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
 
 
@@ -23,6 +26,89 @@ def app_for(role):
     )
     app.include_router(pack.router)
     return app
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("spec", ["2.0", "2.4"])
+@pytest.mark.parametrize(
+    "outcome", ["complete", "disconnect", "send_error", "cancel", "scope_cancel"]
+)
+async def test_full_dump_download_owns_and_cleans_staging(tmp_path, monkeypatch, spec, outcome):
+    async def backup(destination, ctx, **kwargs):
+        directory = Path(destination)
+        directory.mkdir()
+        (directory / "full-dump.json").write_text("{}")
+        (directory / "part.ovpack").write_bytes(b"account-data" * 40000)
+
+    monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(backup=backup))
+    response = await pack.backup_full_dump(
+        request=SimpleNamespace(app=app_for(Role.ROOT)),
+        body=pack.FullDumpBackupRequest(),
+        ctx=RequestContext(UserIdentifier("default", "default"), Role.ROOT),
+    )
+    directory = Path(response._directory)
+    assert not (directory / "dump").exists()
+    assert sorted(path.name for path in directory.iterdir()) == ["full-dump.zip"]
+
+    first_chunk = asyncio.Event()
+    chunks = []
+
+    async def receive():
+        if outcome == "disconnect":
+            await first_chunk.wait()
+            return {"type": "http.disconnect"}
+        await anyio.sleep_forever()
+
+    async def send(message):
+        if message["type"] == "http.response.pathsend":
+            pytest.fail("Temporary ZIP must be streamed within the response lifetime")
+        if message["type"] != "http.response.body":
+            return
+        assert (directory / "full-dump.zip").is_file()
+        assert not (directory / "dump").exists()
+        chunks.append(message["body"])
+        first_chunk.set()
+        if outcome == "send_error":
+            raise OSError("client send failed")
+        if outcome != "complete":
+            await anyio.sleep_forever()
+
+    scope = {
+        "type": "http",
+        "method": "POST",
+        "headers": [],
+        "asgi": {"spec_version": spec},
+        "extensions": {"http.response.pathsend": {}},
+    }
+    with anyio.fail_after(5):
+        if outcome == "cancel":
+            task = asyncio.create_task(response(scope, receive, send))
+            await first_chunk.wait()
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        elif outcome == "scope_cancel":
+            with anyio.CancelScope() as cancel_scope:
+                async with anyio.create_task_group() as group:
+
+                    async def cancel_after_chunk():
+                        await first_chunk.wait()
+                        cancel_scope.cancel()
+
+                    group.start_soon(cancel_after_chunk)
+                    await response(scope, receive, send)
+        elif outcome == "send_error":
+            with pytest.raises(Exception, match="TaskGroup") as caught:
+                await response(scope, receive, send)
+            assert isinstance(caught.value.exceptions[0], OSError)
+        else:
+            await response(scope, receive, send)
+    assert not directory.exists()
+    if outcome == "complete":
+        with zipfile.ZipFile(io.BytesIO(b"".join(chunks))) as archive:
+            assert archive.read("part.ovpack") == b"account-data" * 40000
+    else:
+        assert len(chunks) == 1
 
 
 @pytest.mark.asyncio

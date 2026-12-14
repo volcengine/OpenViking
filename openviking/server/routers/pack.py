@@ -8,6 +8,7 @@ import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
+import anyio
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
@@ -61,6 +62,52 @@ def _full_dump() -> FullDump:
     return FullDump(service.pack, service.runtime_config_manager, service.mcps)
 
 
+async def _cleanup_full_dump(directory: str) -> None:
+    # An ASGI disconnect cancels the response's AnyIO scope. Finish disk cleanup
+    # before propagating cancellation, including asyncio task cancellation.
+    with anyio.CancelScope(shield=True):
+        await _disk(shutil.rmtree, directory)
+
+
+class _FullDumpFileResponse(FileResponse):
+    """Own staging until streaming finishes, fails or the client disconnects."""
+
+    def __init__(self, path: str, directory: str):
+        super().__init__(path, media_type="application/zip", filename="openviking-full-dump.zip")
+        self._directory = directory
+
+    async def __call__(self, scope, receive, send):
+        # Stream bytes here rather than handing a temporary pathname to a server
+        # extension that might consume it after our response lifetime.
+        scope = {
+            **scope,
+            "extensions": {
+                key: value
+                for key, value in scope.get("extensions", {}).items()
+                if key != "http.response.pathsend"
+            },
+        }
+
+        async def unused_receive():
+            # Only our watcher reads disconnects, across Starlette/ASGI versions.
+            await anyio.sleep_forever()
+
+        try:
+            async with anyio.create_task_group() as group:
+
+                async def watch_disconnect():
+                    while True:
+                        if (await receive())["type"] == "http.disconnect":
+                            group.cancel_scope.cancel()
+                            return
+
+                group.start_soon(watch_disconnect)
+                await super().__call__(scope, unused_receive, send)
+                group.cancel_scope.cancel()
+        finally:
+            await _cleanup_full_dump(self._directory)
+
+
 @router.post("/full-dump/backup")
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
@@ -78,14 +125,11 @@ async def backup_full_dump(
             dump_path, ctx, include_vectors=body.include_vectors, max_part_size=limit
         )
         await _disk(write_full_dump_archive, dump_path, archive_path)
-        return FileResponse(
-            archive_path,
-            media_type="application/zip",
-            filename="openviking-full-dump.zip",
-            background=BackgroundTask(shutil.rmtree, directory),
-        )
+        # The ZIP is complete and closed. Keep only it during the download.
+        await _disk(shutil.rmtree, dump_path)
+        return _FullDumpFileResponse(archive_path, directory)
     except BaseException:
-        await _disk(shutil.rmtree, directory)
+        await _cleanup_full_dump(directory)
         raise
 
 

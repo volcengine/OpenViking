@@ -26,7 +26,10 @@ part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json`
 its root. Restore rejects compressed entries, duplicate paths, symlinks and unsafe
 paths, then validates every logical bundle and checksum before changing accounts.
 The upload uses the configured temporary store and its existing size limits. Allow
-server disk space for both the dump directory and its ZIP, and for restore staging.
+server disk space for both the dump directory and its ZIP while packaging, and for
+restore staging. The directory is deleted as soon as the ZIP is complete; downloads
+retain only the ZIP. Response cleanup runs on completion, disconnect, send failure
+or cancellation. Abrupt process termination still requires operator cleanup.
 Configure client/proxy timeouts for the entire operation. There is no `wait=false`
 or task download contract for these endpoints.
 
