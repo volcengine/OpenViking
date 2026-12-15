@@ -36,8 +36,8 @@ ZIP 完成后立即删除备份目录，下载期间只保留 ZIP。正常完成
 跨账号 CLI 操作使用 `ov backup --full` 和 `ov restore --full`，仍然仅允许 ROOT 执行；
 `--sudo` 在全量模式下选择 ROOT Key。不带 `--full` 时保持原有 OVPack 行为。
 全量备份默认包含向量，可用 `--include-vectors=false` 排除。
-全量模式要求 `--wait=true`；全量备份不接受 `--max-download-mbps`，
-全量恢复不接受 `--on-conflict` 或 `--vector-mode`。
+全量模式要求 `--wait=true`。普通备份和全量备份均支持 `--max-download-mbps`
+（默认 20 MB/s，设为 0 则不限速）。全量恢复不接受 `--on-conflict` 或 `--vector-mode`。
 CLI 和 Python/Go/TypeScript SDK 的全量备份下载统一使用以下目标路径规则：
 空路径表示当前目录；已有目录下写入 `openviking-full-dump.zip`；文件路径没有 `.zip`
 后缀时追加（例如 `name.bin` → `name.bin.zip`）；自动创建缺失的父目录。

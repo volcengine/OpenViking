@@ -14,9 +14,6 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
     assert!(Cli::try_parse_from([
         "ov", "restore", "dump.zip", "--full", "--maintenance", "--on-conflict=fail",
     ]).is_err());
-    assert!(Cli::try_parse_from([
-        "ov", "backup", "dump.zip", "--full", "--max-download-mbps=0",
-    ]).is_err());
     for command in ["backup", "restore"] {
         assert!(!Cli::try_parse_from(["ov", command, "dump.ovpack"])
             .unwrap().command.supports_sudo());
@@ -39,6 +36,7 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
         "backup",
         "dump.zip",
         "--full",
+        "--max-download-mbps=0",
         "--max-part-size",
         "2MB",
     ])
@@ -50,6 +48,7 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
             full: true,
             include_vectors: None,
             max_part_size: Some(2_097_152),
+            max_download_mbps: 0.0,
             ..
         }
     ));

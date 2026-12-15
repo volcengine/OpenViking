@@ -401,6 +401,7 @@ pub(super) async fn dispatch(
                 })?;
                 let result = ctx
                     .get_client()
+                    .with_pack_download_mbps(max_download_mbps)?
                     .backup_full_dump(
                         &to,
                         include_vectors.unwrap_or(true),

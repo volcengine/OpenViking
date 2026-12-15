@@ -46,8 +46,9 @@ Cross-account CLI operations are `ov backup --full` and `ov restore --full`.
 Both remain ROOT-only; `--sudo` selects the ROOT key only in full mode.
 Without `--full`, backup and restore keep their existing OVPack behavior.
 Full backup includes vectors by default; use `--include-vectors=false` to omit them.
-Full mode requires `--wait=true`; full backup does not accept `--max-download-mbps`,
-and full restore does not accept `--on-conflict` or `--vector-mode`.
+Full mode requires `--wait=true`. Both backup modes support `--max-download-mbps`
+(default: 20 MB/s; 0 disables the limit). Full restore does not accept
+`--on-conflict` or `--vector-mode`.
 CLI and Python/Go/TypeScript full-dump downloads share the destination rules:
 an empty path means the current directory; an existing directory receives
 `openviking-full-dump.zip`; a file path without the `.zip` suffix gets it appended

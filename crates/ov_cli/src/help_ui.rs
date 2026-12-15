@@ -3308,7 +3308,7 @@ mod tests {
                 "privacy",
                 "Manage privacy targets, field references, values, versions, and cleanup.",
             ),
-            ("admin", "Manage accounts, users, roles, API keys,"),
+            ("admin", "Manage accounts, users, roles, and API keys."),
             (
                 "system",
                 "Run server utility, health, consistency, and crypto commands.",
