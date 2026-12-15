@@ -31,6 +31,7 @@ import { createRemoteSources } from './remote-sources.mjs';
 const gzip = promisify(gzipCallback);
 const GZIP_MIN_BYTES = 1024;
 const ACCEPTS_GZIP = /(?:^|,\s*)gzip(?:\s*;\s*q=(?!0(?:\.0+)?(?:\s*,|$))[\d.]+)?(?:\s*,|$)/i;
+const CONVERSATION_API_PATH = /^\/api\/(?:sources\/[a-z][a-z0-9-]{0,31}\/)?instances\/[a-z][a-z0-9-]{0,31}\/conversation$/;
 
 const require = createRequire(import.meta.url);
 const { loadSecretsFile, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
@@ -107,6 +108,8 @@ function isCompressible(type) {
 }
 
 const normalizeTag = (tag) => tag.trim().replace(/^W\//, '');
+// Weak ETag preserves RFC 9110 semantics when responses are dynamically gzipped.
+const weakEtag = (body) => `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"`;
 
 function matchesEtag(header, etag) {
   if (!header) return false;
@@ -126,8 +129,7 @@ async function readFrontend(publicDir, pathname) {
   return fs.promises.readFile(file).then((body) => ({
     type,
     body,
-    // Weak ETag preserves RFC 9110 semantics when responses are dynamically gzipped.
-    etag: `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"`,
+    etag: weakEtag(body),
   }), () => null);
 }
 
@@ -229,6 +231,20 @@ export async function createConsoleServer({
     }
     const raw = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const responseHeaders = { ...HEADERS, ...headers, 'content-type': type };
+    if (status === 200 && (request.method === 'GET' || request.method === 'HEAD')) {
+      const pathname = new URL(request.url, 'http://localhost').pathname;
+      if (CONVERSATION_API_PATH.test(pathname)) {
+        const etag = weakEtag(raw);
+        responseHeaders.etag = etag;
+        if (isCompressible(type) && !/(?:^|,\s*)accept-encoding(?:\s*,|$)/i.test(responseHeaders.vary ?? '')) {
+          responseHeaders.vary = responseHeaders.vary ? `${responseHeaders.vary}, accept-encoding` : 'accept-encoding';
+        }
+        if (matchesEtag(request.headers['if-none-match'], etag)) {
+          delete responseHeaders['content-type'];
+          return { status: 304, headers: responseHeaders, payload: null };
+        }
+      }
+    }
     let payload = raw;
     if (isCompressible(type)) {
       if (!/(?:^|,\s*)accept-encoding(?:\s*,|$)/i.test(responseHeaders.vary ?? '')) {

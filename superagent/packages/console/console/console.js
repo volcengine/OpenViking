@@ -4,8 +4,10 @@ import { inputSections, inputSummary, messageMemoryExcerpts, readableText, route
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
-import { createActivityInspector, expectedActionLabel, renderReviewButton } from './activity-inspector.js';
+import { createActivityInspector, expectedActionLabel, renderHighlightedJson, renderReviewButton } from './activity-inspector.js';
 import { historyBannerTarget } from './conversation-history.js';
+import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
+import { renderSessionEntries } from './session-transcript.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
 
@@ -48,7 +50,14 @@ const TASK_STATUS = localized(() => ({
 }));
 const DELIVERY_TEXT = localized(() => ({ sent: t("已发送"), queued: t("排队发送中"), uncertain: t("发送结果不确定"), blocked: t("已拦截"), failed: t("发送失败"), silent: t("不回复") }));
 
-const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, seq: 0 };
+const state = { instances: [], instance: null, page: 'status', path: [], drawerReturn: null, timer: null, cleanup: null, seq: 0 };
+function clearPageRefresh() {
+  clearInterval(state.timer);
+  state.timer = null;
+  const cleanup = state.cleanup;
+  state.cleanup = null;
+  cleanup?.();
+}
 const REMOTE_PAGES = new Set(['activity', 'tasks', 'logs', 'openviking', 'router-review']);
 const sourceState = { id: '', options: [], request: 0, pending: false, error: null, activityOnly: false };
 const supportsConversationView = () => !sourceState.id || !sourceState.activityOnly;
@@ -559,7 +568,14 @@ async function renderConversation(seq) {
   const apiInstance = api();
   let missingText;
   let detailsLink;
-  const data = rawFocus != null && focusSeq == null ? null : await apiInstance.conversation({ seq: focusSeq }).catch((error) => {
+  let initialEtag = null;
+  const data = rawFocus != null && focusSeq == null ? null : await (focusSeq == null
+    ? apiInstance.conversationSnapshot().then((snapshot) => {
+      initialEtag = snapshot.etag;
+      return snapshot.data;
+    })
+    : apiInstance.conversation({ seq: focusSeq })
+  ).catch((error) => {
     if (error.code === 'conversation_trace_unavailable') {
       missingText = t("消息 #{0} 仍有留存。用于定位的活动轨迹已不可用。", focusSeq);
       detailsLink = h('a', { class: 'btn small', href: reviewHref('seq', focusSeq) }, t("查看消息详情"));
@@ -576,48 +592,58 @@ async function renderConversation(seq) {
     return;
   }
   const rounds = [...data.rounds];
-  const current = data.currentEpoch;
+  let current = data.currentEpoch;
   activityInspector.invalidateCache();
   let filter = 'all';
   let sortDesc = true;
   let cursor = data.nextBefore;
   let loadedOlder = false;
+  const expandedTexts = new Set();
 
-  const ctx = data.context;
-  const percent = ctx?.remaining != null && ctx?.contextWindow ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
-  const instance = state.instances.find((item) => item.id === state.instance);
-  const scheduler = instance?.scheduler ?? 'workers';
-
-  const summaryCard = h('section', { class: 'panel conv-summary' },
-    h('div', { class: 'conv-summary-ctx' },
-      percent != null ? h('div', { class: 'conv-ring' }, ring(percent)) : null,
-      h('div', { class: 'conv-ctx-info' },
-        percent != null ? [
-          h('div', { class: 'conv-ctx-line' },
-            h('b', {}, t("上下文余量")),
-            h('span', { class: 'conv-ctx-rem num' }, t("{0} 剩余", tokens(ctx.remaining))),
-            ctx.contextWindow ? h('span', { class: 'muted num' }, `· ${t("窗口 {0}", tokens(ctx.contextWindow))}`) : null),
-          h('div', { class: 'conv-ctx-meta num' },
-            h('span', {}, t("上一轮输入"), ' ', h('b', {}, tokens(ctx.inputTokens))),
-            h('span', {}, t("{0} 采样", time(ctx.at)))),
-        ] : [
-          h('div', { class: 'conv-ctx-line' }, h('b', {}, t("上下文余量")), h('span', { class: 'muted' }, t("暂无余量数据"))),
-          h('div', { class: 'conv-ctx-meta' }, ctx ? t("{0} 没有上报上下文窗口，暂无余量数据。", runtimeLabel(ctx.runtime)) : t("当前会话还没有采样，暂无数据。")),
-        ])),
-    h('div', { class: 'conv-summary-div', 'aria-hidden': 'true' }),
-    h('div', { class: 'conv-summary-meta' },
-      h('div', { class: 'conv-summary-item' }, h('span', {}, 'Router'), runtimeChip(data.router?.runtime),
-        current != null ? h('span', { class: 'num' }, `Epoch ${current}`) : null),
-      h('div', { class: 'conv-summary-item' }, h('span', {}, t("调度")),
-        h(sourceState.id ? 'span' : 'a', { class: 'seg-pill', href: sourceState.id ? null : '#/settings', title: sourceState.id ? null : t("在实例设置中修改调度模式") },
-          h('span', { class: scheduler !== 'workers' ? 'active' : '' }, schedulerLabel(scheduler === 'workers' ? 'inbox' : scheduler)),
-          h('span', { class: scheduler === 'workers' ? 'active' : '' }, schedulerLabel('workers'))))));
+  const summaryCard = h('section', { class: 'panel conv-summary' });
+  const headMeta = h('span', { class: 'conv-head-meta' });
+  function drawHeadMeta() {
+    const parts = [h('span', {}, t("{0} 轮", rounds.length))];
+    if (current != null) parts.push(h('span', { class: 'sep' }), h('span', { class: 'num' }, `Epoch ${current}`));
+    headMeta.replaceChildren(...parts);
+  }
+  function drawSummary(snapshot) {
+    const ctx = snapshot.context;
+    const percent = ctx?.remaining != null && ctx?.contextWindow ? Math.round((ctx.remaining / ctx.contextWindow) * 100) : null;
+    const instance = state.instances.find((item) => item.id === state.instance);
+    const scheduler = instance?.scheduler ?? 'workers';
+    drawHeadMeta();
+    summaryCard.replaceChildren(
+      h('div', { class: 'conv-summary-ctx' },
+        percent != null ? h('div', { class: 'conv-ring' }, ring(percent)) : null,
+        h('div', { class: 'conv-ctx-info' },
+          percent != null ? [
+            h('div', { class: 'conv-ctx-line' },
+              h('b', {}, t("上下文余量")),
+              h('span', { class: 'conv-ctx-rem num' }, t("{0} 剩余", tokens(ctx.remaining))),
+              ctx.contextWindow ? h('span', { class: 'muted num' }, `· ${t("窗口 {0}", tokens(ctx.contextWindow))}`) : null),
+            h('div', { class: 'conv-ctx-meta num' },
+              h('span', {}, t("上一轮输入"), ' ', h('b', {}, tokens(ctx.inputTokens))),
+              h('span', {}, t("{0} 采样", time(ctx.at)))),
+          ] : [
+            h('div', { class: 'conv-ctx-line' }, h('b', {}, t("上下文余量")), h('span', { class: 'muted' }, t("暂无余量数据"))),
+            h('div', { class: 'conv-ctx-meta' }, ctx ? t("{0} 没有上报上下文窗口，暂无余量数据。", runtimeLabel(ctx.runtime)) : t("当前会话还没有采样，暂无数据。")),
+          ])),
+      h('div', { class: 'conv-summary-div', 'aria-hidden': 'true' }),
+      h('div', { class: 'conv-summary-meta' },
+        h('div', { class: 'conv-summary-item' }, h('span', {}, 'Router'), runtimeChip(snapshot.router?.runtime),
+          snapshot.currentEpoch != null ? h('span', { class: 'num' }, `Epoch ${snapshot.currentEpoch}`) : null),
+        h('div', { class: 'conv-summary-item' }, h('span', {}, t("调度")),
+          h(sourceState.id ? 'span' : 'a', { class: 'seg-pill', href: sourceState.id ? null : '#/settings', title: sourceState.id ? null : t("在实例设置中修改调度模式") },
+            h('span', { class: scheduler !== 'workers' ? 'active' : '' }, schedulerLabel(scheduler === 'workers' ? 'inbox' : scheduler)),
+            h('span', { class: scheduler === 'workers' ? 'active' : '' }, schedulerLabel('workers'))))));
+  }
+  drawSummary(data);
 
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const sortBtn = h('button', { class: 'btn small', type: 'button', onclick: () => { sortDesc = !sortDesc; drawList(); } });
   const listWrap = h('div', { class: 'conv' });
   const history = h('div', {});
-  const count = h('span', {});
   const notice = h('div', { class: 'banner bad', role: 'status', hidden: true });
   const olderLabel = t("加载更早的消息");
   const olderButton = h('button', { class: 'history-link', type: 'button', onclick: loadOlder }, olderLabel);
@@ -668,7 +694,7 @@ async function renderConversation(seq) {
   }
 
   function drawList() {
-    count.textContent = t("{0} 轮", rounds.length);
+    drawHeadMeta();
     const historyTarget = historyBannerTarget({ rounds, currentEpoch: current, loadedOlder });
     history.replaceChildren();
     if (focusSeq != null) {
@@ -755,6 +781,7 @@ async function renderConversation(seq) {
         focused: focusSeq != null && round.seq === focusSeq,
         activeDrawer: activeDrawer?.seq === round.seq ? activeDrawer : null,
         review: reviewOf(round),
+        expandedTexts,
         onOpenDrawer: (tab, triggerEl) => openDrawerFor(round, tab, triggerEl),
         onOpenReview: (triggerEl) => openReviewFor(round, triggerEl),
       }));
@@ -763,10 +790,34 @@ async function renderConversation(seq) {
     listWrap.replaceChildren(...nodes);
   }
 
+  function preserveScrollDuring(updateFn) {
+    const scrollY = window.scrollY ?? 0;
+    let anchor = null;
+    if (scrollY > 8) {
+      for (const rowEl of listWrap.querySelectorAll('.conv-row[data-seq]')) {
+        const rect = rowEl.getBoundingClientRect();
+        if (rect.bottom > 0) {
+          anchor = { seq: rowEl.dataset.seq, top: rect.top };
+          break;
+        }
+      }
+    }
+    updateFn();
+    if (anchor) {
+      const nextRow = listWrap.querySelector(`.conv-row[data-seq="${anchor.seq}"]`);
+      if (nextRow) {
+        const delta = nextRow.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(delta) > 0.5) window.scrollBy?.(0, delta);
+        return;
+      }
+    }
+    if (scrollY > 0) window.scrollTo?.(0, scrollY);
+  }
+
   drawList();
   showActivity(
     title,
-    [instanceName(), count, current != null ? `Epoch ${current}` : null],
+    [instanceName(), headMeta],
     h('div', { class: 'head-actions' }, refreshButton(() => render())),
     history,
     summaryCard,
@@ -776,12 +827,43 @@ async function renderConversation(seq) {
         h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
         h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', {}, t("左：入站消息 · 右：AI 决策与回复")))),
       notice, listWrap));
-  if (focusSeq != null) requestAnimationFrame(() => {
-    if (seq !== state.seq) return;
-    const row = listWrap.querySelector('.conv-row.focused');
-    row?.focus({ preventScroll: true });
-    row?.scrollIntoView({ block: 'start' });
+  if (focusSeq != null) {
+    requestAnimationFrame(() => {
+      if (seq !== state.seq) return;
+      const row = listWrap.querySelector('.conv-row.focused');
+      row?.focus({ preventScroll: true });
+      row?.scrollIntoView({ block: 'start' });
+    });
+    return;
+  }
+  clearPageRefresh();
+  const reviewModalEl = document.getElementById('review-modal');
+  const autoRefresh = createConversationAutoRefresh({
+    intervalMs: CONVERSATION_POLL_MS,
+    initialEtag,
+    initialData: data,
+    canPoll: () => seq === state.seq
+      && !document.hidden
+      && drawer.hidden
+      && !reviewModalEl?.open
+      && !settingsDialog?.open
+      && !loadedOlder
+      && !olderButton.disabled,
+    fetchSnapshot: ({ ifNoneMatch }) => apiInstance.conversationSnapshot({ ifNoneMatch }),
+    onUpdate: (nextData) => {
+      if (seq !== state.seq) return;
+      rounds.splice(0, rounds.length, ...nextData.rounds);
+      current = nextData.currentEpoch;
+      cursor = nextData.nextBefore;
+      activityInspector.invalidateCache();
+      notice.hidden = true;
+      drawSummary(nextData);
+      preserveScrollDuring(drawList);
+    },
+    onUnauthorized: () => showLogin(),
   });
+  autoRefresh.start();
+  state.cleanup = () => autoRefresh.stop();
 }
 
 function sessionDivider(round, rounds, current) {
@@ -835,7 +917,7 @@ function roundDecisionMeta(round) {
 
 function roundView(round, {
   joinsPrev = false, joinsNext = false, focused = false,
-  activeDrawer = null, review = null, onOpenDrawer = null, onOpenReview = null,
+  activeDrawer = null, review = null, expandedTexts = null, onOpenDrawer = null, onOpenReview = null,
 } = {}) {
   const [icon, label, tone] = roundDecisionMeta(round);
   const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
@@ -847,16 +929,18 @@ function roundView(round, {
       ? h('span', { class: 'chip' }, t("已静默"))
       : null;
   const actionAt = round.decidedAt ?? said[0]?.at ?? silent?.at ?? reactions[0]?.at;
+  const roundKey = round.seq ?? round.id;
 
-  const responseBoxes = said.map((reply) => {
+  const responseBoxes = said.map((reply, replyIndex) => {
     const action = DELIVERY_MODE[reply.action];
     const text = reply.action && reply.action !== 'message.reply' && action
       ? [action, reply.text].filter(Boolean).join(' · ') : reply.text || '—';
     const showStatus = said.length > 1 || reply.state !== 'sent';
     const compact = !text.includes('\n') && text.length <= 28 && showStatus;
+    const expandKey = roundKey != null ? `reply:${roundKey}:${reply.outboxId ?? replyIndex}` : null;
     return compact
       ? h('div', { class: 'reply-box reply-box-inline' }, h('span', {}, text), h('span', { class: `state ${reply.state}`, style: 'margin-top:0' }, DELIVERY_TEXT[reply.state] ?? reply.state))
-      : h('div', { class: 'reply-box' }, longText(text), showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
+      : h('div', { class: 'reply-box' }, longText(text, 480, 8, { expanded: expandedTexts, key: expandKey }), showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
   });
 
   const statusText = silent && round.decision === 'silent' ? (silent.reason || t("判定无需回复，保持静默。"))
@@ -963,7 +1047,10 @@ function roundView(round, {
       h('div', { class: 'incoming-head' }, h('b', {}, round.sender || '—'), sourceBadge,
         round.seq != null ? h('a', { class: 'link num', href: conversationHref(round.seq),
           'aria-label': t("定位到消息 #{0}", round.seq), 'aria-current': focused ? 'location' : null }, `#${round.seq}`) : null),
-      longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5))),
+      longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5, {
+        expanded: expandedTexts,
+        key: roundKey != null ? `in:${roundKey}` : null,
+      }))),
   right);
 }
 
@@ -979,17 +1066,27 @@ function deliverySummary(replies) {
 }
 
 // Long messages (cards, logs) fold to their first lines until asked.
-function longText(text, limit = 480, lines = 8) {
+function longText(text, limit = 480, lines = 8, { expanded = null, key = null } = {}) {
   const head = text.split('\n').slice(0, lines).join('\n');
   const short = head.length > limit ? head.slice(0, limit) : head;
-  const body = h('div', { class: 'bubble-body' }, short === text ? text : `${short}…`);
-  if (short === text) return body;
-  const toggle = h('button', { class: 'link-btn', onclick: () => {
-    const open = toggle.dataset.open !== '1';
-    body.textContent = open ? text : `${short}…`;
-    toggle.dataset.open = open ? '1' : '';
-    toggle.textContent = open ? t("收起") : t("展开全文");
-  } }, t("展开全文"));
+  if (short === text) return h('div', { class: 'bubble-body' }, text);
+  const initialOpen = Boolean(expanded && key && expanded.has(key));
+  const body = h('div', { class: 'bubble-body' }, initialOpen ? text : `${short}…`);
+  const toggle = h('button', {
+    class: 'link-btn',
+    type: 'button',
+    'data-open': initialOpen ? '1' : '',
+    onclick: () => {
+      const open = toggle.dataset.open !== '1';
+      body.textContent = open ? text : `${short}…`;
+      toggle.dataset.open = open ? '1' : '';
+      toggle.textContent = open ? t("收起") : t("展开全文");
+      if (expanded && key) {
+        if (open) expanded.add(key);
+        else expanded.delete(key);
+      }
+    },
+  }, initialOpen ? t("收起") : t("展开全文"));
   return h('div', {}, body, toggle);
 }
 
@@ -1443,12 +1540,9 @@ async function loadSession(task, pane) {
     pane.replaceChildren(h('div', { class: 'section' }, head, h('div', { class: 'note-box' }, notice)));
     return;
   }
-  const role = { input: t("任务输入"), worker: 'Worker', tool: t("工具调用") };
   pane.replaceChildren(h('div', { class: 'section' }, head,
     h('div', { class: 'muted meta-note' }, t("最近的会话片段")),
-    data.entries.map((entry) => h('div', { class: `msg ${entry.role === 'tool' ? 'tool' : ''}` },
-      h('div', { class: 'msg-head' }, role[entry.role] ?? entry.role),
-      h('div', { class: 'msg-body' }, entry.role === 'input' ? stripMeta(entry.text) : entry.text)))));
+    renderSessionEntries(h, data, { task, renderHighlightedJson })));
 }
 
 // ---------------------------------------------------------------- Instance settings
@@ -3160,7 +3254,7 @@ async function renderActivityEvents(seq) {
     }
     return;
   }
-  clearInterval(state.timer);
+  clearPageRefresh();
   const timer = setInterval(async () => {
     if (seq !== state.seq) { clearInterval(timer); return; }
     if (!live || polling || document.hidden || !drawer.hidden) return;
@@ -3281,7 +3375,7 @@ function renderSystemSettings() {
     } else if (state.page === 'instances' && instanceNewPage.relabel()) {
       document.title = t("{0} · SuperAgent 管理台", PAGES.instances[0]);
     } else {
-      clearInterval(state.timer);
+      clearPageRefresh();
       render();
       if (state.page === 'status') startStatusRefresh();
     }
@@ -3431,11 +3525,12 @@ function route() {
   main.dataset.page = '';
   window.scrollTo(0, 0);
   render();
-  clearInterval(state.timer);
+  clearPageRefresh();
   if (state.page === 'status') startStatusRefresh();
 }
 
 function startStatusRefresh() {
+  clearPageRefresh();
   state.timer = setInterval(() => { if (!document.hidden && drawer.hidden) render(); }, 15_000);
 }
 
@@ -3658,6 +3753,7 @@ function pickInstance(id) {
   closeDrawer();
   activityInspector.closeReviewModal();
   activityInspector.invalidateCache();
+  clearPageRefresh();
   main.dataset.page = '';
   render();
 }
@@ -3759,7 +3855,7 @@ window.addEventListener('hashchange', route);
 function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '') {
   if (settingsDialog.open) settingsDialog.close();
   state.seq += 1;
-  clearInterval(state.timer);
+  clearPageRefresh();
   closeDrawer();
   activityInspector.closeReviewModal();
   document.querySelector('.app').classList.add('locked');
