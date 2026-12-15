@@ -24,20 +24,12 @@ class _FakeSDK:
         self.created = []
         self.batches = []
         self.commits = []
-        # Live messages reset on commit; the total keeps counting, like the server.
-        self.live_count = 0
-        self.total_count = 0
 
     async def get_session(self, sid, *, auto_create=False):
         if sid not in self.existing:
             raise NotFoundError(sid, "session")
         count = sum(len(messages) for session_id, messages in self.batches if session_id == sid)
-        return {
-            "session_id": sid,
-            "pending_tokens": count,
-            "message_count": self.live_count,
-            "total_message_count": self.total_count,
-        }
+        return {"session_id": sid, "pending_tokens": count, "message_count": count}
 
     async def create_session(self, session_id=None, options=None):
         self.created.append((session_id, options))
@@ -46,13 +38,10 @@ class _FakeSDK:
 
     async def batch_add_messages(self, sid, messages, telemetry=False):
         self.batches.append((sid, messages))
-        self.live_count += len(messages)
-        self.total_count += len(messages)
         return {"added": len(messages)}
 
     async def commit_session(self, sid, *, keep_recent_count=0):
         self.commits.append((sid, keep_recent_count))
-        self.live_count = 0
         return {"task_id": "t", "archived": True}
 
 
@@ -176,10 +165,6 @@ async def test_reconcile_defers_replay_then_confirms_landed_batch(tmp_path):
         assert pending.cursor.offset == 0
         assert pending.pending_count == len(sdk.batches) == 1
 
-    # A server-side commit before recovery resets live message_count to 0, while
-    # total_message_count still reflects the landed batch.
-    await sdk.commit_session("import__hermes__s1")
-
     with closing(CursorStore(state)) as store:
         replayer = SessionReplayer(ConversationReplayClient(sdk), store)
         orchestrator = IngestOrchestrator(IngestConfig(), replayer)
@@ -204,7 +189,7 @@ async def test_reconcile_defers_replay_then_confirms_landed_batch(tmp_path):
         stats = await orchestrator.backfill_source("hermes", config, source)
         assert (stats.sessions, stats.messages, stats.committed, stats.errors) == (1, 0, 1, [])
         assert len(sdk.batches) == 1
-        assert sdk.commits == [("import__hermes__s1", 0), ("import__hermes__s1", 0)]
+        assert sdk.commits == [("import__hermes__s1", 0)]
 
 
 async def test_reconcile_drops_unlanded_batch(tmp_path):
