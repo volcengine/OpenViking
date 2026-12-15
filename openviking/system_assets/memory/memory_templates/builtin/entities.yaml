@@ -49,9 +49,9 @@ overview_template: |-
 fields:
   - name: category
     type: string
-    description: |
-      Category written in {{ language }}.
-      {% if language == 'en' %}Use lowercase with underscores, max 3 words.{% else %}Keep it concise and natural in {{ language }}.{% endif %}
+    description: |-
+      Category written in the target output language.
+      If the target output language is English (`en`), use lowercase with underscores, max 3 words; otherwise keep it concise and natural in the target output language.
     merge_op: replace
 
   - name: name

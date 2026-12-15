@@ -34,7 +34,7 @@ from openviking.session.memory.extraction_output_protocol import (
     ExtractionOutputProtocol,
     create_extraction_output_protocol,
 )
-from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler
+from openviking.session.memory.memory_isolation_handler import MemoryIsolationHandler, RoleScope
 from openviking.session.memory.merge_op import (
     FieldType,
     ImmutableOp,
@@ -206,6 +206,37 @@ class ExtractLoop:
 
         self._tool_ctx = None
 
+    @staticmethod
+    def _build_session_context_message(
+        output_language: Optional[str],
+        role_scope: Optional[RoleScope],
+    ) -> Optional[Dict[str, Any]]:
+        """Build per-run user-side session constraints so the system prompt stays cacheable."""
+        lines: List[str] = []
+        if output_language:
+            lines.append(
+                f"- Target Output Language: All memory content MUST be written in {output_language}."
+            )
+        if role_scope and role_scope.peer_ids:
+            peer_values = ", ".join(role_scope.peer_ids)
+            if role_scope.user_ids:
+                lines.append(
+                    "- Allowed Identities: current user (self, omit peer_id) and "
+                    f"peers with peer_id in [{peer_values}]."
+                )
+            else:
+                lines.append(
+                    "- Allowed Identities: peer-only scope (do not write self memory without peer_id); "
+                    f"peers with peer_id in [{peer_values}]."
+                )
+            lines.append(f"- Available peer_id values in this session: {peer_values}")
+        if not lines:
+            return None
+        return {
+            "role": "user",
+            "content": "## Session Context\n" + "\n".join(lines),
+        }
+
     async def run(self) -> Tuple[Optional[Any], List[Dict[str, Any]]]:
         """
         Run the simplified ReAct loop for memory updates.
@@ -306,6 +337,9 @@ class ExtractLoop:
         """,
             }
         )
+        session_context_message = self._build_session_context_message(output_language, role_scope)
+        if session_context_message is not None:
+            messages.append(session_context_message)
 
         # Pre-fetch context via provider
         tool_call_messages = await self.context_provider.prefetch()

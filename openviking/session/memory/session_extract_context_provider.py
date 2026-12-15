@@ -41,7 +41,6 @@ from openviking.session.memory.tools import (
     get_tool,
     list_memory_directory_entries,
 )
-from openviking.session.memory.utils.resource_refs import contains_resource_uri
 from openviking.session.memory.utils.uri import render_template
 from openviking.session.memory.vision_message_normalizer import (
     replace_image_parts_with_descriptions,
@@ -226,19 +225,7 @@ class SessionExtractContextProvider(ExtractContextProvider):
     def get_output_language(self) -> str:
         return self._output_language
 
-    def _conversation_contains_resource_uri(self) -> bool:
-        for message in self.messages or []:
-            content = getattr(message, "content", None)
-            if content and contains_resource_uri(content):
-                return True
-            for part in getattr(message, "parts", []) or []:
-                text = getattr(part, "text", None)
-                if text and contains_resource_uri(text):
-                    return True
-        return False
-
     def instruction(self) -> str:
-        output_language = self._output_language
         tools = "the available tools (read/search)"
         tool_rule = "ONLY read and search tools are available - DO NOT use write tool"
         edit_rule = (
@@ -258,32 +245,12 @@ class SessionExtractContextProvider(ExtractContextProvider):
                 rules = schema.directory_maintenance.instructions.strip()
                 if rules:
                     directory_inspection += f"\n\n### {schema.memory_type} directory rules\n{rules}"
-        contains_resource_uri = self._conversation_contains_resource_uri()
-        resource_uri_handling = (
-            """
-
-## Resource URI Handling
-- If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{user_id}/resources/...`, or `viking://user/{user_id}/peers/{peer_id}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
-- Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
-- For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
-- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
-- Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
-- If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
-- Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
-"""
-            if contains_resource_uri
-            else ""
-        )
-        resource_deletion_read_source = (
-            ", or listed under the system-generated `## Resource Deletion` block's `Affected memory URIs`"
-            if contains_resource_uri
-            else ""
-        )
         read_rule = ""
         if not (directory_maintenance and self._eager_prefetch):
             read_rule = (
                 "\n- ONLY read URIs that are explicitly listed in ls/search tool results, "
-                f"returned by previous tool calls{resource_deletion_read_source}"
+                "returned by previous tool calls, or listed under the system-generated "
+                "`## Resource Deletion` block's `Affected memory URIs`"
             )
         goal = f"""You are a memory extraction and maintenance agent. Analyze the conversation together with the pre-fetched existing memories, then produce a single atomic plan to create, update, delete, or reorganize memories so that the final memory collection conforms to all enabled memory schemas.
 
@@ -297,16 +264,25 @@ class SessionExtractContextProvider(ExtractContextProvider):
 - {edit_rule}{read_rule}{directory_inspection}
 
 ## Target Output Language
-All memory content MUST be written in {output_language}.
+All memory content MUST be written in the target output language specified in the session context.
 
 ## URI Handling
 The system automatically generates URIs based on memory_type and fields. Just provide correct memory_type and fields.
-{resource_uri_handling}
+
+
+## Resource URI Handling
+- If the conversation contains a resource URI (`viking://resources/...`, `viking://user/{{user_id}}/resources/...`, or `viking://user/{{user_id}}/peers/{{peer_id}}/resources/...`) and the user says a durable fact, judgment, preference, or event about it, extract that memory into whichever enabled memory type its schema best fits.
+- Preserve resource references as markdown links in visible memory content when useful. Example: user said "The user saved a Ryoma Echizen photo viking://resources/images/ryoma" -> write "The user saved a [Ryoma Echizen photo](viking://resources/images/ryoma)".
+- For `## Resource Addition` blocks, use `User reason` as the user's intent and `Resource abstract` only as optional context. Do not copy raw fields such as `Resource URI`, `Added at`, `Resource abstract`, or `User reason` into visible memory content.
+- For `## Resource Deletion` blocks, update existing mutable memories that mention or depend on the deleted resource. Do not create a new event solely for this maintenance action.
+- Use descriptive link text such as `[Ryoma Echizen photo](viking://resources/...)`; avoid visible wording like `resource URI is` or `Resource URI`.
+- If the user already wrote a markdown link to a resource URI, keep the same resource link intent.
+- Do NOT claim you inspected, summarized, OCRed, or opened the resource file unless the conversation explicitly provides that fact.
 
 ## Self and Peer Memory
 When a memory item describes the current user, omit peer_id.
-When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
-the output schema. Do not invent peer_id values.
+When a memory item describes a peer, set peer_id to one of the allowed peer_id values
+specified in the session context. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
 Message role is authoritative for newly extracted facts: attribute each fact to the speaker whose
 message states it, and follow each enabled memory type's own schema rules for which role its content

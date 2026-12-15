@@ -135,7 +135,6 @@ class SchemaModelGenerator:
         # their self/peer targets are derived from message ranges instead of explicit routing fields.
         has_ranges = any(field.name == "ranges" for field in memory_type.fields)
         if has_peer_scope and memory_type.peer_enabled and not has_ranges:
-            peer_values = ", ".join(role_scope.peer_ids)
             field_definitions["peer_id"] = (
                 Optional[str],
                 Field(
@@ -143,7 +142,7 @@ class SchemaModelGenerator:
                     description=(
                         "Stable peer identity to write peer memory for. "
                         "Use only when the memory describes a peer instead of the current user. "
-                        f"Available peer_id values in this session: {peer_values}"
+                        "Use only one of the allowed peer_id values specified in the session context."
                     ),
                 ),
             )

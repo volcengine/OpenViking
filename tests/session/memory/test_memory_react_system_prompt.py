@@ -68,15 +68,25 @@ class TestProviderInstruction:
         )
 
     def test_instruction_contains_output_language(self):
-        """Test that instruction includes the output language setting."""
-        mock_messages = []
-        provider = SessionExtractContextProvider(messages=mock_messages)
+        """Test that system instruction stays language-neutral across session languages."""
+        en_provider = SessionExtractContextProvider(
+            messages=[Message(id="m1", role="user", parts=[TextPart("Please use English.")])]
+        )
+        zh_provider = SessionExtractContextProvider(
+            messages=[Message(id="m1", role="user", parts=[TextPart("请使用中文记录。")])],
+        )
 
-        instruction = provider.instruction()
+        en_instruction = en_provider.instruction()
+        zh_instruction = zh_provider.instruction()
 
-        # Check that output language instruction is present
-        assert "Target Output Language" in instruction
-        assert "All memory content MUST be written in" in instruction
+        assert "Target Output Language" in en_instruction
+        assert (
+            "All memory content MUST be written in the target output language specified in the session context."
+            in en_instruction
+        )
+        assert en_instruction == zh_instruction
+        assert en_provider.get_output_language() == "en"
+        assert zh_provider.get_output_language() == "zh-CN"
 
     def test_instruction_explains_peer_memory_routing(self):
         provider = SessionExtractContextProvider(messages=[])
@@ -99,18 +109,11 @@ class TestProviderInstruction:
         assert "compact" in instruction.lower()
         assert "only duplicate wording" in instruction.lower()
 
-    def test_instruction_omits_resource_uri_handling_without_resource_uri(self):
-        provider = SessionExtractContextProvider(
+    def test_instruction_keeps_resource_uri_handling_static_across_conversations(self):
+        plain_provider = SessionExtractContextProvider(
             messages=[Message(id="m1", role="user", parts=[TextPart("我喜欢越前龙马。")])]
         )
-
-        instruction = provider.instruction()
-
-        assert "Resource URI Handling" not in instruction
-        assert "Affected memory URIs" not in instruction
-
-    def test_instruction_includes_resource_uri_handling_for_user_scoped_resource_uri(self):
-        provider = SessionExtractContextProvider(
+        uri_provider = SessionExtractContextProvider(
             messages=[
                 Message(
                     id="m1",
@@ -125,13 +128,16 @@ class TestProviderInstruction:
             ]
         )
 
-        instruction = provider.instruction()
+        plain_instruction = plain_provider.instruction()
+        uri_instruction = uri_provider.instruction()
 
-        assert "Resource URI Handling" in instruction
-        assert "viking://user/{user_id}/resources/..." in instruction
-        assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in instruction
+        assert plain_instruction == uri_instruction
+        assert "Resource URI Handling" in plain_instruction
+        assert "viking://user/{user_id}/resources/..." in plain_instruction
+        assert "viking://user/{user_id}/peers/{peer_id}/resources/..." in plain_instruction
         assert (
-            "system-generated `## Resource Deletion` block's `Affected memory URIs`" in instruction
+            "system-generated `## Resource Deletion` block's `Affected memory URIs`"
+            in plain_instruction
         )
 
 

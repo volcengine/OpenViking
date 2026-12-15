@@ -261,32 +261,37 @@ def test_python_contract_includes_link_rules_when_enabled():
     assert "assign the create/set call to a variable first" in contract
 
 
-@pytest.mark.parametrize("language", ["en", "zh-CN"])
 @pytest.mark.parametrize(
     ("memory_type", "field_name"),
     [("preferences", "topic"), ("entities", "category"), ("events", "event_name")],
 )
-def test_python_contract_renders_builtin_field_descriptions_like_json(
-    language, memory_type, field_name
-):
+def test_python_contract_renders_builtin_field_descriptions_like_json(memory_type, field_name):
     registry = MemoryTypeRegistry(load_schemas=False)
     registry.load_from_yaml(str(resolve_memory_templates_dir() / f"{memory_type}.yaml"))
     schema = registry.get(memory_type)
     original = next(field.description for field in schema.fields if field.name == field_name)
-    assert "{{ language }}" in original
-    context = _context([schema], template_context={"language": language})
+    assert "{{ language }}" not in original
+    assert "{% if language" not in original
+    en_context = _context([schema], template_context={"language": "en"})
+    zh_context = _context([schema], template_context={"language": "zh-CN"})
 
-    python_contract = create_extraction_output_protocol("python").render_contract(context)
-    json_contract = create_extraction_output_protocol("json").render_contract(context)
-    json_schema = json.loads(json_contract.split("```json\n", 1)[1].split("```", 1)[0])
+    en_python = create_extraction_output_protocol("python").render_contract(en_context)
+    zh_python = create_extraction_output_protocol("python").render_contract(zh_context)
+    en_json = create_extraction_output_protocol("json").render_contract(en_context)
+    zh_json = create_extraction_output_protocol("json").render_contract(zh_context)
+    assert en_python == zh_python
+    assert en_json == zh_json
+
+    json_schema = json.loads(en_json.split("```json\n", 1)[1].split("```", 1)[0])
     model_ref = json_schema["properties"][memory_type]["items"]["$ref"].rsplit("/", 1)[1]
     rendered = json_schema["$defs"][model_ref]["properties"][field_name]["description"]
 
-    assert rendered.strip() in python_contract
-    assert language in rendered
-    assert "{{ language }}" not in python_contract
-    assert "{% if language" not in python_contract
-    assert ("Use lowercase with underscores" in rendered) == (language == "en")
+    assert rendered.strip() in en_python
+    assert "target output language" in rendered
+    assert (
+        "Use lowercase with underscores" in rendered.lower()
+        or "lowercase with underscores" in rendered
+    )
     assert (
         next(field.description for field in schema.fields if field.name == field_name) == original
     )
@@ -381,7 +386,16 @@ async def test_default_python_extract_loop_passes_language_to_field_descriptions
     vlm = SimpleNamespace(
         model="test-model", get_completion_async=AsyncMock(return_value="sdk.commit()")
     )
-    loop = ExtractLoop(vlm=vlm, viking_fs=MagicMock(), context_provider=provider, max_iterations=1)
+    isolation_handler = SimpleNamespace(
+        get_read_scope=lambda: RoleScope(user_ids=["u1"], peer_ids=["alice", "bob"])
+    )
+    loop = ExtractLoop(
+        vlm=vlm,
+        viking_fs=MagicMock(),
+        context_provider=provider,
+        isolation_handler=isolation_handler,
+        max_iterations=1,
+    )
     empty = ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[])
     loop.resolve_operations = AsyncMock(return_value=(empty, []))
     loop._check_unread_existing_files = AsyncMock(return_value={})
@@ -394,13 +408,19 @@ async def test_default_python_extract_loop_passes_language_to_field_descriptions
         operations, _ = await loop.run()
 
     assert operations is empty
-    prompt = vlm.get_completion_async.call_args.kwargs["messages"][0]["content"]
+    messages = vlm.get_completion_async.call_args.kwargs["messages"]
+    prompt = messages[0]["content"]
+    session_context = messages[1]
     assert "restricted Python memory SDK" in prompt
     assert f"Preferences in {language}." in prompt
     assert f"Write content in {language}." in prompt
     assert "{{ language }}" not in prompt
+    assert "alice" not in prompt and "bob" not in prompt
     assert "## Read Format Rules" not in prompt
     assert "## Patch Context Rules" in prompt
+    assert session_context["role"] == "user"
+    assert f"All memory content MUST be written in {language}." in session_context["content"]
+    assert "Available peer_id values in this session: alice, bob" in session_context["content"]
 
 
 def test_python_contract_omits_link_rules_when_disabled():
@@ -692,9 +712,10 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
         "sdk.set_profile() must appear AT MOST ONCE for each identity"
     ) in contract
     assert (
-        "Current identity peer_id='bob': exactly one "
-        "sdk.set_profile(peer_id='bob', ...) call; combine every person and section"
+        "For each allowed peer_id listed in the session context: at most one "
+        "sdk.set_profile(peer_id=..., ...) call; combine every person and section"
     ) in contract
+    assert "peer_id='bob'" not in contract
     assert "Memory type rules:" in contract
     assert "User profile" in contract
     assert "sdk.create_preferences" in contract
@@ -703,7 +724,10 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
     assert "duplicate_1.delete(replacement=canonical)" in contract
     assert "Identity fields (primary key): peer_id." in contract
     assert "Identity fields (primary key): peer_id, topic." in contract
-    assert "Current self identity: exactly one sdk.set_profile() call without peer_id" in contract
+    assert (
+        "For the current user (self): at most one sdk.set_profile() call without peer_id"
+        in contract
+    )
 
 
 def test_python_reserved_existing_retry_explains_new_replacement_binding():
@@ -1243,7 +1267,14 @@ def test_python_protocol_includes_dynamic_peer_id_field():
     )
 
     assert "peer_id: str" in contract
-    assert "Available peer_id values in this session: bob, carol" in contract
+    assert (
+        "Use only one of the allowed peer_id values specified in the session context." in contract
+    )
+    assert "bob" not in contract
+    assert "carol" not in contract
+    assert contract == protocol.render_contract(
+        _context([schema], role_scope=RoleScope(user_ids=["alice"], peer_ids=["dave"]))
+    )
     assert error is None
     assert operations.model_dump()["preferences"][0]["peer_id"] == "bob"
 

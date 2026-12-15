@@ -27,7 +27,7 @@ _SYSTEM_HIDDEN_FIELDS = {
 }
 _MAX_EXTRA_CANDIDATE_FILES = 10
 _PATCH_METADATA_KEYS = ("confidence", "delete_uri", "proposed_replacements")
-_EXPERIENCE_MERGE_REASONING = """Write before content in {{ language }}. In 2–3 sentences, compare the supplied experiences' reasoning and applicability, then state the basis for the resulting guidance and any unresolved uncertainty.
+_EXPERIENCE_MERGE_REASONING = """Write before content in the target output language. In 2–3 sentences, compare the supplied experiences' reasoning and applicability, then state the basis for the resulting guidance and any unresolved uncertainty.
 Use only evidence summarized in the inputs, preserving the conditions behind each conclusion; do not infer an action's effectiveness from outcomes under different conditions.
 Repeated claims are not independent support.
 Keep the final rationale, not a history of edits or a repetition of content."""
@@ -152,7 +152,6 @@ class PatchMergeContextProvider(SessionExtractContextProvider):
         )
 
     def instruction(self) -> str:
-        output_language = self._output_language
         if self.memory_type == "experiences":
             return """Merge new experience proposals with historical experiences using their content and reasoning.
 
@@ -177,7 +176,7 @@ You are given original memory files and structured memory-file field diffs. Merg
 
 Do not call tools. Output JSON only.
 
-All memory content must be written in {output_language}.
+All memory content must be written in the target output language specified in the session context.
 
 Reconcile independent extraction patch proposals. Apply this policy before
 choosing a canonical file or deleting any proposal:

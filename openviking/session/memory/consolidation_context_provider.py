@@ -92,7 +92,6 @@ class ConsolidationExtractContextProvider(SessionExtractContextProvider):
     # ── Instruction ──
 
     def instruction(self) -> str:
-        output_language = self._output_language
         extra = ""
         if self._instruction_text:
             extra = f"\n\n## User Instruction\n{self._instruction_text}\n"
@@ -129,7 +128,7 @@ clean, non-redundant, and conforms to each memory type's own schema.
 - The system generates URIs from memory_type and fields; just provide correct fields.
 
 ## Target Output Language
-All memory content MUST be written in {output_language}.
+All memory content MUST be written in the target output language specified in the session context.
 {extra}
 {MEMORY_MERGE_POLICY}
 """

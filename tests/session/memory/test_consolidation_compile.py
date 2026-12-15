@@ -565,12 +565,18 @@ async def test_compile_resolves_language_before_prompt_and_schema(
         ctx=_ctx(),
     )
 
-    prompt = vlm.get_completion_async.call_args.kwargs["messages"][0]["content"]
-    assert f"All memory content MUST be written in {expected}." in prompt
+    messages = vlm.get_completion_async.call_args.kwargs["messages"]
+    prompt = messages[0]["content"]
+    session_context = messages[1]["content"]
+    assert (
+        "All memory content MUST be written in the target output language specified in the session context."
+        in prompt
+    )
+    assert f"All memory content MUST be written in {expected}." in session_context
     assert f"Memory schema language: {expected}." in prompt
     assert f"Field language: {expected}." in prompt
     assert "{{ language }}" not in prompt
-    assert content not in str(vlm.get_completion_async.call_args.kwargs["messages"])
+    assert content not in str(messages)
     assert result["errors"] == []
     apply.assert_awaited_once()
     acquire_lease.assert_awaited_once()
