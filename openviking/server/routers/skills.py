@@ -17,8 +17,9 @@ from fastapi import Path as ApiPath
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.namespace import canonical_user_root
+from openviking.core.namespace_constants import SYSTEM_EXAMPLE_SKILLS_ROOT
 from openviking.core.path_variables import resolve_path_variables
-from openviking.core.skill_loader import validate_skill_format
+from openviking.core.skill_loader import SkillLoader, validate_skill_format
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.models.embedder.base import query_embed_cache_scope
 from openviking.retrieve.skill_results import skill_root_uri
@@ -188,7 +189,7 @@ async def _entry_looks_like_skill(service, ctx: RequestContext, entry: Dict[str,
     # directory actually contains a SKILL.md file before listing it.  Any
     # error (including NotFound) means we cannot confirm it is a skill.
     try:
-        skill_md_stat = await service.fs.stat(_skill_md_uri(entry_uri), ctx=ctx, skip_count=True)
+        skill_md_stat = await service.fs.stat(_skill_md_uri(entry_uri), ctx=ctx)
     except Exception:
         return False
     if not skill_md_stat or skill_md_stat.get("isDir", False):
@@ -283,7 +284,7 @@ async def _require_skill(
     if target_uri:
         root_uri = _skill_root_uri(ctx, skill_name, target_uri)
         try:
-            stat = await service.fs.stat(root_uri, ctx=ctx, skip_count=True)
+            stat = await service.fs.stat(root_uri, ctx=ctx)
             if stat and stat.get("isDir", False):
                 return root_uri
         except NotFoundError:
@@ -293,7 +294,7 @@ async def _require_skill(
 
     user_root_uri = _skill_root_uri(ctx, skill_name)
     try:
-        stat = await service.fs.stat(user_root_uri, ctx=ctx, skip_count=True)
+        stat = await service.fs.stat(user_root_uri, ctx=ctx)
         if stat and stat.get("isDir", False):
             return user_root_uri
     except NotFoundError:
@@ -303,7 +304,7 @@ async def _require_skill(
 
     agent_root_uri = _skill_root_uri(ctx, skill_name, "viking://agent/skills")
     try:
-        stat = await service.fs.stat(agent_root_uri, ctx=ctx, skip_count=True)
+        stat = await service.fs.stat(agent_root_uri, ctx=ctx)
         if stat and stat.get("isDir", False):
             return agent_root_uri
     except NotFoundError:
@@ -490,18 +491,27 @@ async def _read_skill_detail(
     """Read one Skill; integrity requests observe a storage-locked package snapshot."""
 
     async def read_fields() -> Dict[str, Any]:
-        abstract = await service.fs.abstract(root_uri, ctx=ctx)
-        result = _skill_summary_from_meta(skill_name, root_uri, _parse_abstract_meta(abstract))
-        if level is None or level == 0:
-            result["abstract"] = abstract
-        if level is None or level == 1:
-            result["overview"] = await service.fs.overview(root_uri, ctx=ctx)
-        if (
+        # System examples are file-only: their metadata lives in SKILL.md.
+        system_example = root_uri.startswith(f"{SYSTEM_EXAMPLE_SKILLS_ROOT}/")
+        abstract = "" if system_example else await service.fs.abstract(root_uri, ctx=ctx)
+        meta = _parse_abstract_meta(abstract)
+        show_content = (
             level == 2
             or include_content is True
             or (level is None and include_content is not False)
-        ):
-            content = await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
+        )
+        content = (
+            await service.fs.read(_skill_md_uri(root_uri), ctx=ctx)
+            if show_content or not meta
+            else ""
+        )
+        # The package definition is already committed while L0 is being built.
+        result = _skill_summary_from_meta(skill_name, root_uri, meta or SkillLoader.parse(content))
+        if not system_example and (level is None or level == 0):
+            result["abstract"] = abstract
+        if not system_example and (level is None or level == 1):
+            result["overview"] = await service.fs.overview(root_uri, ctx=ctx)
+        if show_content:
             result["content"] = content
             result["content_sha256"] = hashlib.sha256(content.encode("utf-8")).hexdigest()
             if include_integrity:
@@ -728,14 +738,17 @@ async def get_skill(
     level: Optional[int] = None,
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Show one installed agent skill."""
+    """Read an installed Skill or an explicitly requested system example."""
     if level is not None and level not in {0, 1, 2}:
         raise InvalidArgumentError(
             "Skill show level must be 0, 1, or 2",
             details={"field": "level", "allowed": [0, 1, 2]},
         )
     service = get_service()
-    root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
+    if target_uri and target_uri.rstrip("/") == SYSTEM_EXAMPLE_SKILLS_ROOT:
+        root_uri = f"{SYSTEM_EXAMPLE_SKILLS_ROOT}/{_validate_skill_name(skill_name)}"
+    else:
+        root_uri = await _require_skill(service, _ctx, skill_name, target_uri)
     result = await _read_skill_detail(
         service,
         _ctx,

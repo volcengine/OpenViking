@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """SQLite connection and write transactions for the durable Task/Work store."""
 
+import asyncio
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -47,6 +48,8 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
     def _configure_engine(self, engine: AsyncEngine) -> None:
         assert self._url.database is not None
         Path(self._url.database).parent.mkdir(parents=True, exist_ok=True)
+        # load() runs on the SQL runtime; recreate the lock when reopening on a new loop.
+        self._write_lock = asyncio.Lock()
 
         @event.listens_for(engine.sync_engine, "connect")
         def configure_connection(connection: Any, _record: Any) -> None:
@@ -70,10 +73,14 @@ class SQLiteTaskWorkStore(SQLTaskWorkStore):
 
     @asynccontextmanager
     async def _transaction(self) -> AsyncGenerator[AsyncSession, None]:
-        async with self._session_factory() as session:
-            async with session.begin():
-                await session.execute(text("BEGIN IMMEDIATE"))
-                yield session
+        session_factory = self._session_factory
+        # Queue local writers before taking a pool connection. SQLite's busy timeout
+        # still applies to writers outside this store, not to our own write backlog.
+        async with self._write_lock:
+            async with session_factory() as session:
+                async with session.begin():
+                    await session.execute(text("BEGIN IMMEDIATE"))
+                    yield session
 
     @staticmethod
     def _is_duplicate_error(exc: IntegrityError) -> bool:

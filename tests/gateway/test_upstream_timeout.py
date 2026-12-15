@@ -188,22 +188,6 @@ async def test_refused_upstream_is_502_unreachable(running_gateway):
     assert response.headers["x-openviking-upstream-attempted"] == "1"
 
 
-@pytest.fixture
-async def resetting_server():
-    """A TCP server that reads a request and closes the connection without answering."""
-
-    async def accept(reader, writer):
-        await reader.readuntil(b"\r\n\r\n")
-        writer.close()
-
-    server = await asyncio.start_server(accept, "127.0.0.1", 0)
-    try:
-        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/v1"
-    finally:
-        server.close()
-        await server.wait_closed()
-
-
 async def test_reset_before_headers_is_502_disconnected(running_gateway, resetting_server):
     _, client, admin, key, _, _ = running_gateway
     await put_chat_upstream(client, admin, resetting_server)

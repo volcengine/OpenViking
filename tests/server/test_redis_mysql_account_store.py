@@ -77,7 +77,7 @@ async def backend(tmp_path):
                 }
             ),
             service_name=service,
-            account_store_cache_instance="accountstore",
+            required_cache_instances={"Redis MySQL Account Store": "accountstore"},
         )
     )
     cache_runtime = _CacheRuntimeObserver(cache_client.cache_runtime("accountstore"))
@@ -357,3 +357,32 @@ async def test_main_batch_membership_and_conditional_key_rotation_invalidate_sna
             "acme", "alice", "another-key", expected_api_key="old-key"
         )
     assert (await snapshot(reader, "new-key"))["user_id"] == "alice"
+
+
+async def test_frozen_metadata_reads_use_authoritative_user_rows(backend, monkeypatch):
+    reader, writer = backend.reader, backend.writer
+    await writer.create_user_with_api_key("acme", "bob", "user", "bob-key")
+    for user_id in ("alice", "bob"):
+        await writer.set_frozen_file("acme", user_id, "resources/a.md", True)
+    loads = []
+    original = backend.mysql.get_frozen_files
+
+    async def observe(account_id, user_id):
+        loads.append(user_id)
+        return await original(account_id, user_id)
+
+    monkeypatch.setattr(backend.mysql, "get_frozen_files", observe)
+    for _ in range(2):
+        for user_id in ("alice", "bob"):
+            assert await reader.get_frozen_files("acme", user_id) == (
+                f"viking://user/{user_id}/resources/a.md",
+            )
+    assert loads == ["alice", "bob", "alice", "bob"]
+    await writer.set_frozen_file("acme", "bob", "resources/b.md", True)
+    assert await reader.get_frozen_files("acme", "alice") == ("viking://user/alice/resources/a.md",)
+    assert loads == ["alice", "bob", "alice", "bob", "alice"]
+    assert await reader.get_frozen_files("acme", "bob") == (
+        "viking://user/bob/resources/a.md",
+        "viking://user/bob/resources/b.md",
+    )
+    assert loads == ["alice", "bob", "alice", "bob", "alice", "bob"]

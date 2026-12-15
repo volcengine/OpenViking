@@ -70,10 +70,36 @@ accept only `http`, `volcengine` and `vikingdb`.
 | `index_type` | `flat` | Exact dense search or native `hnsw` ANN |
 | `connection_pool_min_size` | `1` | Minimum connections per adapter |
 | `connection_pool_max_size` | `10` | Maximum connections per adapter; must be at least the minimum |
+| `connection_pool_write_size` | `0` | Write connections reserved from the total maximum; `0` keeps a shared pool |
 | `m` | `16` | HNSW connections per layer, from 2 to 100 |
 | `ef_construction` | `64` | HNSW build candidate list, from 4 to 1000, at least twice `m` |
 | `ef_search` | `100` | HNSW search candidate list, from 1 to 1000 |
 | `candidate_limit` | `1000` | Candidate budget per modality for sparse/hybrid or time-decay ranking, from 1 to 10000 |
+
+To reserve write capacity when concurrent searches exhaust the pool, set:
+
+```json
+{
+  "connection_pool_min_size": 2,
+  "connection_pool_max_size": 10,
+  "connection_pool_write_size": 2
+}
+```
+
+This creates an eight-connection read pool and a two-connection write pool per
+adapter, using the same DSN. Search, fetch and aggregation use the read pool;
+CRUD writes, schema and catalog initialization use the write pool. Nested calls
+keep the current transaction's connection, including commit and rollback.
+Both pools retain the existing ten-second capacity wait timeout.
+
+The write reservation must be smaller than the total maximum. The minimum is
+an aggregate budget, divided proportionally with at least one connection in each
+pool; a configured minimum of one therefore becomes two when splitting. Idle
+capacity cannot be borrowed across pools. Multiple adapters/processes each have
+their own budget. Splitting isolates connection waits; PostgreSQL CPU, I/O, locks
+and collection locks remain shared, so it does not eliminate all read/write
+contention or directly accelerate filter SQL. Existing configurations keep one
+shared pool without migration. Restart adapters to apply pool settings.
 
 Dense values use full-precision `vector`, with 1–16000 dimensions. Native
 HNSW supports at most **2000 dimensions** for this type. For a 4096-dimensional
@@ -99,6 +125,15 @@ scanning to improve recall with filters, but ANN recall and filtered TopK are
 not guaranteed; measure recall and p99 with representative filters. Cosine
 zero vectors are not included in a pgvector HNSW index.
 
+Cosine search also excludes zero vectors from flat results and dense candidates
+in hybrid/time-decay search. Native dense search drops NaN distances after
+sorting and pagination: PostgreSQL sorts NaN after all finite distances, so zero
+vectors cannot displace eligible results or alter valid pagination. Hybrid
+sparse recall excludes them before applying its candidate budget, with a CASE
+expression that evaluates the norm only after scalar filtering. Sparse-only
+search still accepts these records. Ordinary dense queries serialize the query
+vector once and reuse the string for both SQL parameters.
+
 Flat search stays exact even when the table also contains an ANN index. On
 reconnect, the configured collection dimension, metric and index type must
 match persisted metadata; missing or invalid ANN indexes produce errors.
@@ -112,6 +147,117 @@ fused TopK. `sparse_weight` and embedding configuration retain their usual
 meaning.
 
 ## Directory filter tuning
+
+### Select the search implementation
+
+`pgvector.search_implementation` accepts only `native` (default) and `enhanced`:
+
+- `native` uses community pgvector SQL. PostgreSQL chooses the execution plan.
+- `enhanced` uses ByteDance enhanced search, currently implemented through the
+  `ov_filtered_knn` envelope-v1 API. Initialization validates extension membership,
+  signatures, PostgreSQL version and permissions. Missing capabilities and unsupported
+  dense indexes raise errors without automatic fallback. Execution, permission and
+  budget errors propagate.
+
+The choice is independent of filters: unfiltered, account, ACL and path queries
+all use the selected implementation. Normal account-bound service searches still
+add `account_id`; both implementations retain these predicates, MVCC and RLS.
+This setting selects query behavior, not the database extension binary, and does
+not select or create an index. A database with the ByteDance extension can also use
+`native`.
+
+The old `filtered_knn` and `unfiltered_use_native` settings have been removed and
+are rejected by configuration validation. Choose `search_implementation` explicitly
+when migrating. `filtered_knn_options` remains the enhanced API parameter group and
+only applies to `enhanced`. Its `mode="exact"` selects an enhanced algorithm without
+changing the search implementation.
+
+Native HNSW scans use `ef_search` (1–1000), rather than enhanced search width,
+visit budgets or recovery. Enhanced search also uses the envelope when the adapter
+receives `None` or `{}`.
+
+For bounded recovery experiments, set `search_implementation="enhanced"`, fix
+`search_width=2000`, set `recover=true`, and compare `max_graph_visits` of
+100000, 200000 and 400000 with the same heap and memory budgets. Recovery
+disables the heuristic stop but remains bounded by total visits, heap fetches
+and memory. A visit limit does not guarantee a particular recall.
+Discovery runs only during adapter initialization in `_connect()`. Its result is
+cached and copied into each Collection. `native` does not probe enhanced capabilities.
+Recreate the adapter and its Collections after upgrading the database extension or
+changing the implementation, typically by restarting or rolling restarting the service.
+Creating or replacing physical pooled connections and reloading a Collection do not
+refresh the selected implementation or rediscover capabilities.
+
+The enhanced cosine HNSW stored-marker optimization uses a generated
+`_ov_vector_nonzero` column and a bd-pgvector binary that validates its expression
+(MR !8). Loading, checking, querying or dropping an existing collection never
+creates this column. Upgrade
+the extension first, then migrate during a maintenance window by explicitly
+recreating the configured index metadata:
+
+```python
+collection = adapter.get_collection()
+collection.create_index("default", collection.get_index_meta_data("default"))
+```
+
+Use the configured index name if it differs from `"default"`. This reuses a
+compatible physical HNSW index. Creating a new collection also creates the marker.
+Before business-table or index DDL, a temporary empty cosine HNSW index verifies
+that the extension rejects an invalid stored expression; envelope version 1 alone
+cannot distinguish older binaries. The probe requires database `TEMP` permission
+and is rolled back completely. The migration requires table ownership, schema
+`USAGE` and extension-function `EXECUTE` privileges. Adding the stored column
+rewrites existing rows and blocks writes; concurrent marker migrations serialize
+under the collection lock. Repeating the operation validates the marker without
+rewriting it. Without the marker, the ordinary extension retains its existing
+per-query norm computation; migration enables reuse of the stored value.
+
+The current capability supports PostgreSQL 17 and full-precision HNSW vectors
+up to 2000 dimensions. Dense, hybrid and time-decay share its candidate hook;
+sparse-only queries retain the existing posting path. Candidates and fields are
+read in one SQL statement. Per-query DEBUG logs include route, stop reason and budget
+statistics, including empty results.
+
+```json
+{
+  "index_type": "hnsw",
+  "search_implementation": "enhanced",
+  "filtered_knn_options": {
+    "mode": "adaptive",
+    "exact_threshold": 1000,
+    "search_width": 100,
+    "max_graph_visits": 20000,
+    "max_heap_fetches": 200000,
+    "eligible_memory_limit": 67108864,
+    "recover": false
+  }
+}
+```
+
+`eligible_memory_limit` accepts 1 MiB–4 GiB on a 64-bit extension, in bytes
+(`4294967296` for 4 GiB); the default remains 64 MiB. This is a per-request
+aggregate checkpoint budget, allocated on demand. Temporary overshoot is possible;
+SPI executor memory and the final JSON envelope are not fully covered.
+32-bit extension builds retain a 1 GiB maximum.
+
+Options are strictly validated. `mode="exact"` forces exact candidate search;
+`exact_threshold=0` selects ANN for nonempty eligible sets. Search width is
+raised to the requested candidate budget. ANN may return partial qualified
+results with an explicit stop reason. Eligibility currently scans the complete
+filtered set; measure recall, scan cost and p99 before enabling in production.
+
+Enhanced dense pagination requests `candidate_k = limit + offset` and sets
+`search_width = max(configured width, candidate_k)`. The configured width is a
+starting width, not a request ceiling; both the candidate budget and effective
+width have a hard maximum of `100000`. Above that limit the adapter raises
+`ValueError` before executing the query, without truncating pagination or falling
+back to native SQL. Explicit exact mode has the same limit. Direct extension
+calls with an excessive `candidate_k` raise SQLSTATE `22023` with
+`ov_filtered_knn: candidate_k must be between 1 and 100000`.
+These extension budget limits do not apply to native SQL routing, and `limit=0`
+still returns an empty result. Within valid budgets, insufficient ANN candidates
+can produce fewer than `limit` rows or an empty page. Stop reasons are logged
+at DEBUG level rather than exposed as additional `SearchResult` fields.
 
 For normalized URI scopes on large collections, evaluate a composite B-tree
 expression index over tenant and path. See

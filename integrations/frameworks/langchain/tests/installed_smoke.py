@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 """Exercise the built wheel without the full OpenViking package on ``sys.path``."""
 
 from __future__ import annotations

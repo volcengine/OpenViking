@@ -4,7 +4,7 @@ import { createClient } from '#/gen/ov-client/client'
 import i18n from '#/i18n/core'
 import { getHealth } from '#/shared/api/ov-client/index'
 
-import type { ServerAuthMode } from '#/shared/types/auth'
+import type { ServerAuthMode, ServerMode } from '#/shared/types/auth'
 
 export type { ServerAuthMode, ServerMode } from '#/shared/types/auth'
 
@@ -136,10 +136,11 @@ export async function fetchConnectionHealth(
   connection: ConnectionDraft,
   signal: AbortSignal,
   credential: 'control' | 'data' = 'data',
+  serverMode?: ServerMode,
 ) {
   const client = createClient({
     baseURL: normalizeBaseUrl(connection.baseUrl),
-    headers: createConnectionHealthHeaders(connection, credential),
+    headers: createConnectionHealthHeaders(connection, credential, serverMode),
     timeout: 10000,
     throwOnError: true,
   })

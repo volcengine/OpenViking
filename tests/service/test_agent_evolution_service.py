@@ -59,7 +59,7 @@ async def test_list_trajectories_by_experience_rejects_limit_above_1000():
 async def test_list_trajectories_by_experience_accepts_1000_and_paginates_all_results():
     experience_uri = "viking://user/alice/memories/experiences/exchange.md"
     viking_fs = Mock()
-    viking_fs.stat = AsyncMock(return_value={"isDir": False})
+    viking_fs.stat_raw = AsyncMock(return_value={"isDir": False})
     vikingdb = Mock()
     vikingdb.filter = AsyncMock(
         side_effect=[

@@ -1,5 +1,5 @@
 ---
-description: Use OpenViking as the durable memory and context backend
+description: Use OpenViking as the durable context backend
 alwaysApply: true
 ---
 

@@ -47,7 +47,7 @@ export function CommandConsoleContent({
   const track = useTrack();
   const exposure = useExposure('console_command_panel_show');
   const locale = useLocale(localeProp);
-  const text = resolveCommandConsoleLabels(labels, locale);
+  const text = resolveCommandConsoleLabels(labels);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followOutput = useRef(true);
   const composerRef = useRef<HTMLDivElement>(null);

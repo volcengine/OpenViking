@@ -53,17 +53,23 @@ def _check_jwt_available() -> bool:
     return _check_jwt_available._cached
 
 
-# Keep the signing algorithms supported by the previous JWK loader.
+# Signing algorithms accepted from the IdP's JWKS. RS*/ES* cover today's
+# enterprise IdPs; PS* and EdDSA were added for the 2026-12 post-quantum
+# migration (IdPs rotating signing keys off ECDSA P-256; Chrome/Edge stop
+# trusting P-256 CA chains on 2027-03-15). Symmetric HS* was removed: a
+# public JWKS endpoint should not carry shared secrets, and accepting oct
+# keys there only widens the misconfiguration surface.
 _SUPPORTED_ALGORITHMS = (
     "RS256",
     "RS384",
     "RS512",
+    "PS256",
+    "PS384",
+    "PS512",
     "ES256",
     "ES384",
     "ES512",
-    "HS256",
-    "HS384",
-    "HS512",
+    "EdDSA",
 )
 
 _DISCOVERY_PATH = "/.well-known/openid-configuration"

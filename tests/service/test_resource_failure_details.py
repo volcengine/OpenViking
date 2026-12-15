@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.models.model_error import ModelError, ModelErrorKind
 from openviking.server.identity import RequestContext, Role
 from openviking.server.responses import response_from_result
 from openviking.service.resource_service import ResourceService
@@ -17,7 +18,7 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("outcome", ["partial", "failed"])
+@pytest.mark.parametrize("outcome", ["partial", "failed", "model_auth_failed"])
 async def test_resource_outcome_survives_task_wait_and_http(
     monkeypatch, watch_vfs, watch_tracker, outcome
 ):
@@ -29,10 +30,20 @@ async def test_resource_outcome_survives_task_wait_and_http(
     service = ResourceService(
         viking_fs=watch_vfs, resource_processor=object(), skill_processor=object()
     )
+    side_effect = None
+    if outcome == "failed":
+        side_effect = OpenVikingError(
+            "upstream forbidden", code="PERMISSION_DENIED", details=details
+        )
+    elif outcome == "model_auth_failed":
+        side_effect = ModelError(
+            ModelErrorKind.AUTHENTICATION_ERROR,
+            "Volcengine embedding failed: Error code: 401 - invalid api key",
+            provider="volcengine",
+            status_code=401,
+        )
     service.execute_add_resource_job = AsyncMock(
-        side_effect=OpenVikingError("upstream forbidden", code="PERMISSION_DENIED", details=details)
-        if outcome == "failed"
-        else None,
+        side_effect=side_effect,
         return_value={
             "status": "partial",
             "root_uri": "viking://resources/docs",
@@ -51,7 +62,7 @@ async def test_resource_outcome_survives_task_wait_and_http(
     )
     await processor._process(msg, {})
     task = await watch_tracker.get(msg.task_id, "acct", "alice")
-    assert task.status is (TaskStatus.FAILED if outcome == "failed" else TaskStatus.COMPLETED)
+    assert task.status is (TaskStatus.COMPLETED if outcome == "partial" else TaskStatus.FAILED)
 
     service._prepare_standard_source_plan = AsyncMock(return_value=object())
     service._enqueue_source_plan = AsyncMock(return_value={"task_id": msg.task_id})
@@ -70,6 +81,11 @@ async def test_resource_outcome_survives_task_wait_and_http(
             "message": "upstream forbidden",
             "details": details,
         }
+    elif outcome == "model_auth_failed":
+        assert response.status_code == 401
+        body = json.loads(response.body)
+        assert body["error"]["code"] == "UNAUTHENTICATED"
+        assert body["error"]["details"]["upstream_status_code"] == 401
     else:
         assert "source_checkpoint" not in task.result
         assert response["status"] == "ok"
@@ -80,8 +96,18 @@ async def test_resource_outcome_survives_task_wait_and_http(
 
 
 @pytest.mark.asyncio
-async def test_failed_resource_wait_exposes_queue_work_errors(monkeypatch, watch_vfs):
-    """Embedding/semantic queue errors keep uri/brief in the wait=true envelope."""
+@pytest.mark.parametrize(
+    ("work_code", "expected_status", "expected_code"),
+    [
+        (None, 500, "PROCESSING_ERROR"),
+        ("INVALID_ARGUMENT", 400, "INVALID_ARGUMENT"),
+        ("UNAUTHENTICATED", 401, "UNAUTHENTICATED"),
+    ],
+)
+async def test_failed_resource_wait_exposes_queue_work_errors(
+    monkeypatch, watch_vfs, work_code, expected_status, expected_code
+):
+    """Embedding/semantic queue errors keep uri/brief/code in the wait=true envelope."""
     monkeypatch.setattr("openviking.service.resource_service.is_git_repo_url", lambda _: False)
     monkeypatch.setattr("openviking.connector.routing.is_git_repo_url", lambda _: False)
 
@@ -90,6 +116,8 @@ async def test_failed_resource_wait_exposes_queue_work_errors(monkeypatch, watch
         "uri": "viking://resources/matrix/pixel.png",
         "err_brief": "The content could not be processed; it may be corrupted or unsupported.",
     }
+    if work_code is not None:
+        work_error["code"] = work_code
     task = TaskRecord(task_id="queue-error-test", task_type="add_resource")
     task.status = TaskStatus.FAILED
     task.error = work_error["message"]
@@ -117,6 +145,7 @@ async def test_failed_resource_wait_exposes_queue_work_errors(monkeypatch, watch
     assert result["details"]["errors"] == [work_error]
 
     response = response_from_result(result)
+    assert response.status_code == expected_status
     body = json.loads(response.body)
-    assert body["error"]["code"] == "PROCESSING_ERROR"
+    assert body["error"]["code"] == expected_code
     assert body["error"]["details"]["errors"] == [work_error]

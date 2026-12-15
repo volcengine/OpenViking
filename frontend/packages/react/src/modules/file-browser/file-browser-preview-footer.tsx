@@ -1,9 +1,12 @@
+import type { ReactNode } from 'react';
+
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
 import { normalizeResourceUri } from '../../shared/resource-uri.js';
 import { isSummaryUri } from './preview-policy.js';
 import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 
 const modelResource =
   /^viking:\/\/(?:resources?|(?:users?\/[^/]+|~)\/resources?)(?:\/|$)/i;
@@ -13,6 +16,7 @@ export function FileBrowserPreviewFooter({
   updatedAt,
   modelNotice,
   aiGenerated = false,
+  extraMeta,
   locale,
   text,
 }: {
@@ -20,6 +24,7 @@ export function FileBrowserPreviewFooter({
   updatedAt?: string;
   modelNotice?: string;
   aiGenerated?: boolean;
+  extraMeta?: ReactNode;
   locale: Locale;
   text: ResolvedLabels;
 }) {
@@ -46,7 +51,7 @@ export function FileBrowserPreviewFooter({
   const aiLabel = aiGenerated && text.previewAiGenerated;
   return (
     <>
-      {count || time || aiLabel ? (
+      {count || time || aiLabel || extraMeta ? (
         <span className="ov-file-browser__preview-meta">
           {count ? <span>{count}</span> : null}
           {count && time ? <span aria-hidden="true">·</span> : null}
@@ -55,8 +60,18 @@ export function FileBrowserPreviewFooter({
               {text.formatPreviewUpdatedAt(time)}
             </time>
           ) : null}
-          {aiLabel && (count || time) ? (
-            <span aria-hidden="true">·</span>
+          {extraMeta ? (
+            <span className="ov-file-browser__preview-extra-meta">
+              {extraMeta}
+            </span>
+          ) : null}
+          {aiLabel && (count || time || extraMeta) ? (
+            <span
+              aria-hidden="true"
+              className="ov-file-browser__preview-ai-separator"
+            >
+              ·
+            </span>
           ) : null}
           {aiLabel ? <span>{aiLabel}</span> : null}
         </span>
@@ -95,26 +110,39 @@ export function renderPreviewFooter(
   tab: FilePreviewTab | undefined,
   locale: Locale,
   text: ResolvedLabels,
+  renderFooterMeta?: FileBrowserPreviewSlots['renderFooterMeta'],
 ) {
   const uri = browser.currentUri;
+  if (
+    !uri ||
+    !tab ||
+    tab.kind === 'content' ||
+    tab.loading ||
+    tab.key !== uri
+  ) {
+    return undefined;
+  }
   const modelNotice = previewModelNotice(uri, text.previewModelNotice);
   const aiGenerated =
-    tab?.kind === 'directory'
+    tab.kind === 'directory'
       ? browser.previewHasDirectorySummary
       : isAiGeneratedPreview(uri, browser.previewIsCompile);
-  return tab &&
-    tab.kind !== 'content' &&
-    !tab.loading &&
-    tab.key === uri &&
-    (browser.previewFooter ||
-      browser.previewUpdatedAt ||
-      modelNotice ||
-      (aiGenerated && text.previewAiGenerated)) ? (
+  const extraMeta = renderFooterMeta?.({
+    uri,
+    kind: tab.kind,
+    expiresAt: browser.previewExpiresAt,
+  });
+  return browser.previewFooter ||
+    browser.previewUpdatedAt ||
+    modelNotice ||
+    extraMeta ||
+    (aiGenerated && text.previewAiGenerated) ? (
     <FileBrowserPreviewFooter
       count={browser.previewFooter}
       updatedAt={browser.previewUpdatedAt}
       modelNotice={modelNotice}
       aiGenerated={aiGenerated}
+      extraMeta={extraMeta}
       locale={locale}
       text={text}
     />

@@ -49,7 +49,7 @@ Audio/video parsers validate and store the original files. Content understanding
 
 | Type | Description |
 |------|-------------|
-| Feishu/Lark | URL-based, supports doc/docx, wiki, sheets, bitable, mindnote/mindnotes, slides, Drive files, and directory collections. Wiki imports include only the entry document by default; set `args.feishu_recursive=true` to include child nodes. By default uses app credentials from FEISHU_APP_ID and FEISHU_APP_SECRET; user-token imports can pass `args.feishu_access_token`, and user-token watches also pass `args.feishu_refresh_token` plus an optional `args.feishu_app_id` / `args.feishu_app_secret` pair. Mindnote and wiki-wrapped Mindnote require `mindnote:node:read` on the token used for import |
+| Feishu/Lark | URL-based, supports doc/docx, wiki, sheets, bitable, mindnote/mindnotes, slides, Drive files, and directory collections. Wiki imports include only the entry document by default; set `args.feishu_recursive=true` to include child nodes. By default uses server-side app credentials from FEISHU_APP_ID and FEISHU_APP_SECRET; request-scoped application imports pass only `args.feishu_app_id` and require a Client Assertion provider. User-token imports can pass `args.feishu_access_token`, and user-token watches also pass `args.feishu_refresh_token` plus an optional `args.feishu_app_id` / `args.feishu_app_secret` pair. Mindnote and wiki-wrapped Mindnote require `mindnote:node:read` on the token used for import |
 
 **Web Pages (recursive web crawler)**
 
@@ -129,8 +129,8 @@ Resource incremental updates are implemented via the **Watch Task** mechanism:
 
 #### Target Ownership
 
-- Within an account, a native Watch exclusively owns its resolved target, even while paused. A new native Watch requires an unoccupied target; a Connector Watch cannot share with a native Watch.
-- Multiple Connector Watches may share a target. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
+- Within an account, only one native Watch may own a resolved target, even while paused. Connector Watches do not participate in this target exclusivity.
+- Connector Watches may share a target with any Watch. Repeating the same source and target creates another independent Watch; imports do not update or reactivate an existing Watch. The same source imported into different targets also gets separate Watches.
 - Connector Watches are created before the initial import and held by the scheduler until that import records its result.
 
 #### Task Scheduling & Execution
@@ -181,6 +181,8 @@ This endpoint is the core entry point for resource management. It supports vario
 | temp_file_id | string | No | - | Temporary upload file ID. Mutually exclusive with `path` |
 | to | string | No | - | Final location for this import. If the target already exists, it is refreshed. Mutually exclusive with `parent` |
 | parent | string | No | - | Parent Viking URI (resource placed under this directory). Mutually exclusive with `to` |
+| as_item | bool | No | False | Import into a new directory as an [Item](06-retrieval.md#item-search-preview) or reuse an existing Item root. Requires a directory target on commercial VikingDB |
+| item_attrs | object | No | omitted | String map on the Item root. Requires `as_item=true` |
 | create_parent | bool | No | False | Automatically create parent directory if it does not exist (server-side flag) |
 | add_type | string | No | None | Explicit connector type; requires `path` and exact `to`, and cannot be combined with `parent` or `temp_file_id` |
 | source_name | string | No | None | Source display name; uploaded files use their original filename when omitted |
@@ -207,10 +209,38 @@ This endpoint is the core entry point for resource management. It supports vario
 
 - Native HTTPS Git imports and watches accept HTTP Basic credentials over TLS as `args.auth_config={"username":"oauth2","token":"..."}`; `username` defaults to `oauth2`. Git `branch` or `commit` remains at the top level of `args`.
 - To import a private TOS object through its HTTP(S) URL, pass exactly one non-empty string: `args.tos_signature` (sent as `X-Tos-Signature`) or `args.tos_access` (sent as `X-Tos-Access`). TOS credentials are used only for the current HEAD/GET fetch, which is staged as a snapshot; they are not persisted to resource metadata or queue jobs.
-- `args.parse_mode` accepts `default` (existing splitting behavior) or `no_split` (parse and convert each source document to one Markdown body).
+- `args.parse_mode` accepts `default` (existing parsing and splitting), `no_split` (parse and convert each source document to one Markdown body), or `none` (import a completed Understanding result ZIP directly).
+- `args.parse_mode="none"` accepts a ZIP URL or an uploaded `temp_file_id`. CLI and SDK callers use their existing `args` option. It reuses normal Understanding ZIP extraction and `ParseResult` construction without uploading, submitting, polling, or re-parsing Markdown and images through built-in parsers. Resource trees, content commits, summaries, vectors, ACLs, tags, and task waiting continue through the standard pipeline.
+- `none` cannot be combined with `args.site=true`, web crawling options (such as `args.depth` and `args.max_pages`), or `parser_backend`.
+- Result ZIPs are limited to 1 GiB (`1024³` bytes) of extracted data and 1024 total file/directory entries (including implicit parent directories). Declared sizes are checked before extraction and actual bytes during copying. Packages without non-empty content files are rejected.
+- Result ZIPs must not contain `.abstract.md`, `.overview.md`, `.relations.json`, `.artifact_manifest.json`, `.source.json`, or storage control files, including entries inside nested paths. Supplied `.image_mappings.json` files are matched case-insensitively, ignored and regenerated. ZIP names without a valid document name, such as `..zip` and `...zip`, are rejected.
+- Infer the original format from the filename or the existing `args.resource_name`, for example `report.pdf.zip`, `report.docx.zip`, or `resource_name="report.docx"`. If no original extension is recognized, use PDF. Media artifacts reserve the normal media destination. Connector sources are unsupported in this mode.
 - `args.site=true/false` forces/opts out of whole-site (sitemap/RSS) ingestion, `args.max_pages` etc. override the `webfeed` config; the recursive web crawler accepts `args.depth`, `args.max_pages`, `args.include_paths`, `args.exclude_paths`, `args.allow_external_links`, `args.skip_download_links`.
 - Feishu user-token imports pass `args.feishu_access_token`.
+- Application imports accept only `args.feishu_app_id`. It requires a host-injected provider registered with `set_feishu_client_assertion_provider_factory`; standalone Core reports missing credentials if no provider is available. A request App ID never borrows an Account default Secret.
+- Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for direct native document fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for directories and Watches.
+- `feishu.oauth_base_url` selects the OAuth endpoint; Public domains use the SDK OAuth defaults; custom domains require an explicit OAuth base URL. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
 - Core `add_resource` fields such as `path`, `to`, `watch_interval`, and `include` are not allowed inside `args`. Native imports also reject `args.exclude`; TOS Connector imports accept it with `args.tos_prefix`.
+
+`none` is a string value, not `null` or Python `None`. It only skips format parsing, accepts a parsed-result ZIP, and continues semantic and vector processing.
+
+**Importing artifacts without format parsing**:
+
+`report.zip` contains the existing Markdown, images, and chapter directories. Declare that it is a completed Understanding result through `args`:
+
+```bash
+ov add-resource ./report.zip --to 'viking://~/resources/report' \
+  --args '{"parse_mode":"none"}' --wait
+```
+
+```python
+result = await client.add_resource(
+    "./report.zip",
+    to="viking://~/resources/report",
+    wait=True,
+    options={"args": {"parse_mode": "none"}},
+)
+```
 
 **Additional Notes**:
 - `to` and `parent` cannot be specified together. `to` is the final save location: a missing target is created, and an existing target is refreshed. If the target is a directory, old files or subdirectories that are not produced by the current import may be removed. `parent` is the destination directory, and is the right option for adding a new resource under an existing directory; use `create_parent=true` or CLI `--parent-auto-create` when that directory should be created automatically. When the imported `root_uri` is the same as `to`, semantic and vector processing reuse unchanged content and process only the changed parts.
@@ -236,9 +266,9 @@ This endpoint is the core entry point for resource management. It supports vario
 - Feishu/Lark Mindnote URLs may use `/mindnote/{token}` or `/mindnotes/{token}`. Wiki URLs that resolve to `obj_type=mindnote` use the same reader. Mindnote uses the same authentication selection as other Feishu imports: `args.feishu_access_token` selects a user token, otherwise OpenViking falls back to the configured app/tenant token. The selected token must have `mindnote:node:read`.
 - Mindnote node images use Feishu's Drive media API and the same token type as the Mindnote import. User-token imports forward the user token to media download; app-token imports use the configured app credentials. The selected token must allow `docs:document.media:download`. If media download is unavailable, the text import still succeeds and keeps the original image reference.
 - Feishu/Lark one-time user-token imports pass `args={"feishu_access_token": "u-..."}` with `watch_interval <= 0`. OpenViking uses that user token only for the current import and does not store it.
-- Feishu/Lark user-token watches pass `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` with `watch_interval > 0`. They may also pass `feishu_app_id` and `feishu_app_secret` together; OpenViking stores the pair in the private watch task state and uses it to refresh that watch's user token.
+- Feishu/Lark user-token watches pass `args={"feishu_access_token": "u-...", "feishu_refresh_token": "r-..."}` with `watch_interval > 0`. They may also pass `feishu_app_id` and `feishu_app_secret` together; otherwise server-side application credentials refresh the user token.
 - If the request omits the app pair, user-token watches use `FEISHU_APP_ID` and `FEISHU_APP_SECRET`, or `feishu.app_id` and `feishu.app_secret` in `ov.conf`. Feishu refresh tokens are bound to their issuing app, so whichever app credentials are used must match the supplied user token.
-- Watch task token state and request-supplied app credentials are stored in the internal `viking://resources/.watch_tasks.json` control file and hidden from watch API/MCP/CLI responses. If VikingFS file encryption is enabled, this control file is encrypted at rest; otherwise the server-side control file contains this private state in plaintext.
+- Watch task token state and private application identity are stored in the internal `viking://resources/.watch_tasks.json` control file and hidden from watch API/MCP/CLI responses. If VikingFS file encryption is enabled, this control file is encrypted at rest; otherwise the server-side control file contains this private state in plaintext.
 - For local directory inputs, scanning respects `.gitignore` files (root and nested) with standard Git semantics; `ignore_dirs`, `include`, and `exclude` further refine what is ingested.
 - First native directory ingestion is best-effort in non-strict mode only when at least one selected file succeeds: failed files are reported in `meta.failed_files` while successful files are committed. Leaf failures from nested ZIP files are reported with archive-qualified paths such as `bundle.zip/path/to/file` and retain their remote task IDs. If no file succeeds, or the filters select no processable files, the task fails and no empty resource directory is retained.
 - `args.parse_mode=no_split` still invokes the normal format Parser. PDF, Word, PowerPoint, HTML, and other supported documents are converted to Markdown, but heading-, paragraph-, and size-based splitting is skipped. A directory import applies this independently to each supported document and continues to honor `.gitignore`, filters, and `preserve_structure`. Directory files configured for Understanding fall back to their native Parser in this mode; a file type without native parsing support is recorded in `meta.failed_files` without preventing other selected files from succeeding.
@@ -884,7 +914,7 @@ DELETE /api/v1/resources?uri={uri}
 |-----------------|------|----------|---------|-------------|
 | `uri` | string | Yes | - | Shared resource URI to delete; the shared root is not allowed |
 | `recursive` | boolean | No | `false` | Delete a directory recursively |
-| `wait` | boolean | No | `true` | Wait for parent semantic refresh |
+| `wait` | boolean | No | `true` | Confirm that the deletion task has completed |
 
 ```bash
 curl -X DELETE "http://localhost:1933/api/v1/resources" \
@@ -896,7 +926,7 @@ curl -X DELETE "http://localhost:1933/api/v1/resources" \
 ```
 
 The success response includes the deleted `uri` in `result`. With `wait=false`,
-semantic work runs asynchronously; use the returned `task_id`, when present, to
+use the returned `task_id`, when present, to
 track completion through the [Task API](17-tasks.md).
 
 ---

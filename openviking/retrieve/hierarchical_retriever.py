@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from openviking.core.context import ContextLevel
+from openviking.core.index_metadata import file_size_from_metadata
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.models.embedder.base import (
@@ -158,8 +159,8 @@ class HierarchicalRetriever:
 
         if not await vector_proxy.collection_exists_bound():
             logger.info(
-                "retrieval collection missing; returning empty results collection_hash=%s",
-                short_hash(vector_proxy.collection_name),
+                "retrieval collection missing; returning empty results account_hash=%s",
+                short_hash(ctx.account_id),
                 extra={"degraded": True},
             )
             return QueryResult(
@@ -359,6 +360,7 @@ class HierarchicalRetriever:
                     search_tags=normalize_search_tags(c.get("search_tags"), discard_invalid=True),
                     origin_score=c.get("_origin_score"),
                     time_score=c.get("_time_score"),
+                    size=file_size_from_metadata(c.get("description")),
                 )
             )
 

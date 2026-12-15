@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.resource.test_watch_store import (
+    CONNECTOR_AUTH,
     ENCRYPTION_KEY,
     MYSQL_PARAMS,
     POSTGRES_PARAMS,
@@ -65,10 +66,11 @@ async def test_file_restart_retries_due_watch_without_persisting_occupancy(tmp_p
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("make_store", ["mysql", "postgres"], indirect=True)
-async def test_mysql_start_is_exclusive_across_processes(make_store):  # noqa: F811
+@pytest.mark.parametrize("connector", [False, True])
+async def test_mysql_start_is_exclusive_across_processes(make_store, connector):  # noqa: F811
     store = await make_store()
     material = MYSQL_PARAMS if store.provider == "mysql" else POSTGRES_PARAMS
-    task = await create(store, due=True)
+    task = await create(store, due=True, auth_state=CONNECTOR_AUTH if connector else None)
     config = {
         "service_name": store._service_name,
         "params": {

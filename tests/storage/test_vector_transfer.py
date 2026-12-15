@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -60,6 +60,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     """In-memory I/O boundary for exercising the real transfer methods."""
 
     def __init__(self, records: list[dict[str, Any]]) -> None:
+        with patch("openviking.storage.viking_vector_index_backend.init_cpp_logging"):
+            super().__init__(None)
         self.records = {str(record["id"]): dict(record) for record in records}
         self.upsert_calls = 0
         self.fail_upsert_at: int | None = None
@@ -73,7 +75,6 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
         self.filter_calls = []
         self.query_calls = []
         self.scroll_output_fields = []
-        self.acl_manager = None
 
     @property
     def mode(self) -> str:
@@ -190,7 +191,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     async def _strict_transfer_get(self, ctx, ids):
         return await self.get(ids, ctx=ctx)
 
-    async def _strict_transfer_delete(self, ctx, ids):
+    async def _strict_transfer_delete(self, ctx, ids, *, records=None):
+        del records
         return await self.delete(ids, ctx=ctx)
 
 

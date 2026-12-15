@@ -35,6 +35,7 @@ async def run(runtime, node, sources):
                     ]
                 },
                 refs,
+                stage="map",
             )
         except BaseException:
             for ref in refs:
@@ -48,7 +49,6 @@ async def run(runtime, node, sources):
         enumerate(jobs),
         generate,
         concurrency=runtime.limits.source_concurrency,
-        metrics=runtime.metrics,
         failures=runtime.failures,
     )
     return [document for job in outputs for document in job]

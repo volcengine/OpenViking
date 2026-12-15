@@ -141,3 +141,53 @@ describe('trusted connection probes', () => {
     },
   )
 })
+
+describe('dev connection probes', () => {
+  it('forwards custom Account and User headers during dev data access probes without an API key', async () => {
+    const requests: Array<{
+      url: string
+      apiKey: string | undefined
+      account: string | undefined
+      user: string | undefined
+    }> = []
+    const server = createServer((req, res) => {
+      requests.push({
+        url: req.url || '',
+        apiKey: req.headers['x-api-key'] as string | undefined,
+        account: req.headers['x-openviking-account'] as string | undefined,
+        user: req.headers['x-openviking-user'] as string | undefined,
+      })
+      res.setHeader('Content-Type', 'application/json')
+      res.statusCode = 200
+      res.end(JSON.stringify({ status: 'ok', result: [] }))
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as { port: number }
+    try {
+      const result = await probeStudioConnection({
+        baseUrl: `http://127.0.0.1:${port}`,
+        serverMode: 'dev',
+        accountId: 'sandbox',
+        userId: 'bob',
+        apiKey: '',
+        adminApiKey: '',
+        skipAdmin: true,
+      })
+      expect(result.data).toMatchObject({
+        state: 'ok',
+        detailCode: 'tenantDataAvailable',
+      })
+      expect(requests).toEqual([
+        {
+          url: expect.stringContaining('/api/v1/fs/ls'),
+          apiKey: undefined,
+          account: 'sandbox',
+          user: 'bob',
+        },
+      ])
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+})

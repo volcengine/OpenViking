@@ -1,6 +1,6 @@
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
@@ -16,6 +16,7 @@ import type {
 } from './types.js';
 import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
+import { useFileTreeTrailingFade } from './use-file-tree-trailing-fade.js';
 
 export { FileTreeSpinner } from './file-tree-spinner.js';
 export { splitVikingUri } from '../../shared/viking-uri.js';
@@ -71,7 +72,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
   {
     rows,
     rootOrder = 'input',
-    locale: localeProp,
+    locale: _locale,
     operations,
     selectedId,
     selectedIds,
@@ -90,6 +91,8 @@ const FileTreeView: FileTreeComponent = forwardRef<
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    renderDirectoryIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onLoadMore,
@@ -102,14 +105,19 @@ const FileTreeView: FileTreeComponent = forwardRef<
   },
   ref,
 ) {
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const exposure = useExposure('file_tree_show');
   const rootRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useFileTreeTrailingFade(
+    bodyRef,
+    rowTrailingPosition === 'viewport-end-scroll',
+  );
   const visibleRows = useMemo(
     () => (rootOrder === 'context' ? orderContextRoots(rows) : rows),
     [rootOrder, rows],
   );
-  const text = resolveFileTreeLabels(locale, labels);
+  const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
     operations,
     onSelect,
@@ -127,7 +135,9 @@ const FileTreeView: FileTreeComponent = forwardRef<
       getRowElement: (id) => findRow(rootRef.current, id),
       scrollToRow: (id, options) => {
         const element = findRow(rootRef.current, id);
-        if (!element) return false;
+        if (!element) {
+          return false;
+        }
         element.scrollIntoView({ block: 'nearest', ...options });
         return true;
       },
@@ -142,10 +152,12 @@ const FileTreeView: FileTreeComponent = forwardRef<
     selectedIds,
     renderRowLeading,
     rowTrailingPosition,
+    expandOnUnselectableClick,
     getRowAttributes,
     renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    renderDirectoryIcon,
     renderSpinner: slots?.spinner ? () => slots.spinner : undefined,
     ...actions,
     onRowKeyDown: (event, row) =>
@@ -183,6 +195,8 @@ const FileTreeView: FileTreeComponent = forwardRef<
         aria-multiselectable={selectedIds ? true : undefined}
         aria-label={rest['aria-label']}
         className="ov-file-tree__body"
+        data-trailing-position={rowTrailingPosition}
+        ref={bodyRef}
       >
         <FileTreeBody
           rows={visibleRows}
