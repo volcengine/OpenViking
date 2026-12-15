@@ -951,9 +951,9 @@ export function FilesystemRoute() {
           >
             <DialogContent
               data-workbench-overlay
-              className="max-h-[min(86dvh,760px)] gap-0 overflow-hidden p-0 sm:max-w-4xl"
+              className="flex max-h-[min(86dvh,760px)] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"
             >
-              <DialogHeader className="border-b px-6 py-5">
+              <DialogHeader className="shrink-0 border-b px-6 py-5">
                 <DialogTitle className="text-xl">
                   {t('addResource.title')}
                 </DialogTitle>
@@ -961,7 +961,7 @@ export function FilesystemRoute() {
                   {t('addResource.description')}
                 </DialogDescription>
               </DialogHeader>
-              <div className="min-h-0 overflow-y-auto px-6 py-5">
+              <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
                 <AddResourceForm
                   key={identityScopeKey}
                   initialMode={importEntry?.mode}

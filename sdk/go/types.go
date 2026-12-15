@@ -633,6 +633,7 @@ type MatchedContext struct {
 	Score       float64  `json:"score,omitempty"`
 	MatchReason string   `json:"match_reason,omitempty"`
 	Tags        []string `json:"tags,omitempty"`
+	Size        *int64   `json:"size"`
 }
 
 // QueryPlan describes search query expansion details when the server returns them.

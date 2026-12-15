@@ -438,7 +438,7 @@ async def test_legacy_accessor_output_does_not_enable_lark_protocol(tmp_path: Pa
         feishu_access_token="u-test",
     )
 
-    api._create_response_for_file.assert_awaited_once_with(file_id="file-1")
+    api._create_response_for_file.assert_awaited_once_with(file_id="file-1", instruction="")
     api._create_response_for_url.assert_not_awaited()
 
 
@@ -451,6 +451,7 @@ async def test_feishu_parse_requires_lark_auth():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", ["", "按章节解析，保留表格。"])
 @pytest.mark.parametrize(
     "options",
     [
@@ -462,7 +463,7 @@ async def test_feishu_parse_requires_lark_auth():
         {"nested_depth": 0},
     ],
 )
-async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, options):
+async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, options, instruction):
     seen = {}
 
     class FakeResponse:
@@ -498,14 +499,18 @@ async def test_submit_feishu_url_sends_explicit_nested_options(monkeypatch, opti
     response_id = await api.submit_url(
         url,
         lark_file={"user_access_token": "u-test"},
+        instruction=instruction,
         **options,
     )
 
     assert response_id == "response-1"
     assert seen["url"] == "https://parser.example/api/v3/responses"
     content = {"type": "input_file", "file_url": url, "lark_file": {"user_access_token": "u-test"}}
+    messages = [content]
+    if instruction:
+        messages.append({"type": "input_text", "text": instruction})
     assert seen["payload"] == {
-        "input": [{"role": "user", "content": [content]}],
+        "input": [{"role": "user", "content": messages}],
         "tools": [{"type": "understanding"}],
         "output_format": "zip",
         "store": True,
@@ -578,6 +583,7 @@ def test_add_resource_message_round_trips_processing_mode():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("instruction", ["", "按章节解析，保留表格。"])
 @pytest.mark.parametrize(
     ("source", "preflight_name", "internal_task"),
     [
@@ -592,6 +598,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     source,
     preflight_name,
     internal_task,
+    instruction,
     watch_vfs,
 ):
     root_uri = "viking://resources/lark/doxcnToken"
@@ -675,6 +682,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
         allow_local_path_resolution=False,
         args={"feishu_access_token": "u-secret", "custom_option": "forwarded"},
         internal_task=internal_task,
+        instruction=instruction,
     )
 
     expected_initial = {"status": "success", "task_id": "task-1", "source_path": source}
@@ -689,6 +697,8 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     submit_understanding.assert_awaited_once_with(
         source,
         ctx=ctx,
+        instruction=instruction,
+        as_item=False,
         feishu_access_token="u-secret",
         feishu_config=feishu_config,
         custom_option="forwarded",
@@ -698,6 +708,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
     assert queue_manager.enqueue.await_args.args[0] == QueueManager.EXTERNAL_PARSE
     assert "u-secret" not in json.dumps(payload)
     assert payload["understanding_response_id"] == "response-1"
+    assert payload["instruction"] == instruction
     assert payload["args"] == {"custom_option": "forwarded"}
     assert "feishu_config" not in str(payload)
 
@@ -717,6 +728,7 @@ async def test_uat_producer_payload_reaches_worker_without_persisting_token(
 
     call = service._execute_resource_ingestion.await_args
     assert call.kwargs[PREPARED_RESPONSE_ID_ARG] == "response-1"
+    assert call.kwargs["instruction"] == instruction
     assert call.kwargs["custom_option"] == "forwarded"
     assert call.kwargs["parser_backend"] == "understanding"
 

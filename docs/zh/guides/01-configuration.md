@@ -1687,10 +1687,9 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 | `sqlite_path` | str / null | 使用 `sqlite` 时必填：本地磁盘上共享数据库的绝对路径，不能位于 EFS/NFS | `null` |
 | `operation_timeout_ms` | int | 单次 cache 协调操作的截止时间（毫秒），仅用于 cache，必须为正数 | `5000` |
 
-`watch_leader_provider` 已 deprecated，下个版本移除。未显式指定 coordination provider 时，
-`auto`（默认）在 File WatchStore 下选择 `memory`、MySQL 下选择 `cache`；
-`local` 映射为 `memory`，`cache` 映射为 `cache`。
-迁移时显式设置 `storage.agfs.coordination.provider`，并删除旧字段。
+`watch_leader_provider: auto` 已移除。使用 MySQL、PostgreSQL 或 HTTP 存储且开启 Watch
+调度时，请显式设置 `storage.agfs.coordination.provider`：多节点用 `cache`，单进程用
+`memory`。旧字段的显式值 `local` 和 `cache` 暂时兼容，分别映射为 `memory` 和 `cache`。
 
 ##### 主备存储配置
 
@@ -2438,14 +2437,58 @@ ov add-resource ./docs --exclude "*.tmp"
 | `user_config_defaults.privacy` | object | 用户未显式配置时使用的部署级默认隐私处理策略。 | `mode=off`、`restore=true` |
 | `agent_evolution.enabled` | bool | Agent 进化的集群启动默认值，运行时可由 Account 或 Cluster Admin settings 覆盖。开启时，session commit 可按 session `memory_policy` 生成或更新 cases、trajectories 和 experiences；关闭后已有记忆仍可读取和检索。 | `false` |
 
-MySQL Provider 默认保存高熵 API Key 的带版本 SHA-256 摘要，并通过独立摘要索引
-进行固定成本查询。将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
+MySQL 和 PostgreSQL Provider 默认使用无需密钥的 `credential_storage="hash"`。
+未配置凭证密钥时，新凭证继续保存 `sha256:v1` material 和 SHA256 查询索引，
+启动初始化、创建账号、注册用户和轮换 API Key 均可沿用现有配置。
+显式配置 `credential_lookup_key`（base64 编码的 32 字节密钥）或
+`credential_encryption_key` 后，才通过 HKDF 派生 HMAC-SHA256 查询密钥；
+此时哈希模式的 material 保存带版本的 HMAC，旧 SHA256 凭证通过双候选查询
+和条件轮换继续兼容。配置密钥后所有节点须共用这些密钥，无需修改数据库 schema。
+将 `credential_storage` 设为 `"encrypted"` 可改用 AES-GCM
 可逆加密；此时必须提供 `credential_encryption_key`，其值为 base64 编码的
 32 字节密钥。MySQL 不会持久化 API Key 原文。哈希模式的用户列表只展示 key
 prefix；加密模式可为同一列表工作流解密展示 key。`credential_storage` 仅决定
 新写入凭证的格式，读取时根据每条记录的 `material` 前缀选择解码方式。从加密模式
 迁移到哈希模式时，应保留 `credential_encryption_key`，直到所有旧加密凭证完成
 轮换。`aesgcm:v1` 记录不包含 key id，因此不支持直接替换该加密密钥。
+查询密钥也应保持稳定，直到全部凭证完成迁移或轮换。转换旧哈希 material 会改变
+指纹，使由该指纹授权的 OAuth token 失效。
+
+HTTP 模式下，Task、Watch、Compile 和 Account 统一配置：
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<部署服务令牌>",
+        "encryption_key": "<原账号凭据密钥>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+示例中的调度协调依赖名为 `default` 的共享缓存实例。HTTP 超时可选，默认 30 秒。
+`encryption_key` 为 Base64 编码的 32 字节密钥；从 SQL Account Store 切换时，
+沿用原账号凭据密钥、数据库和 `service_name`。启用 `meta_store` 后不要再分别选择
+后端；账号策略仍配置在 `server.account_store.bootstrap_default_account` 和
+`server.account_store.params.read_only`。
+
+Account 用配置的密钥读写 AES-GCM 凭据；Task/Watch 从同一个值派生独立的字段密钥。
+新写入的指定敏感字段加密；旧字段无密文标记时按旧格式读取，有标记却无法解密时
+直接报错。回切到旧版 MySQL 客户端时，后者可能无法读取新写入的密文字段。
+
+Account 查询索引使用由账号密钥派生的 HMAC。
+客户端沿用 AccountService 的单摘要协议：HMAC 查询未命中时再查询旧 SHA256 索引，
+条件轮换使用实际读到的摘要执行一次原子 CAS 写入。存量加密凭证和旧 SHA256 哈希
+记录仍可读取，HTTP 协议和数据库表结构保持不变。
+HTTP 存储不在共享客户端配置 account、user、peer 或请求 ID。每次调用通过
+`X-Request-ID` 透传当前日志上下文的请求 ID，没有上下文时生成新 ID，并保留服务鉴权。
 
 安装 MySQL extra 后，通过顶层 `service_name` 配置部署名称。该值会写入每张
 Account Store 表的 `service_name` 列，并在多个 OpenViking 集群共用一个数据库时

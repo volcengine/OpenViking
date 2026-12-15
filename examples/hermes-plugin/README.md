@@ -11,6 +11,16 @@ hermes memory setup
 
 Select OpenViking. The wizard supports a managed service, your own server, an existing OpenViking CLI profile, or Quick Local. Automatic capture and recall run in a small Node bridge, the npm package `@openviking/hermes-plugin` at the exact version this plugin's `package.json` pins. Hermes offers to install it when you install the plugin; the wizard installs it too when it is missing or outdated, using Hermes's Node and npm. Hermes releases without plugin Node dependency support (0.21.x) cannot do either; there the wizard prints the `npm install` command to run in the plugin directory. The wizard then adds `mcp_servers.openviking` to the active profile's `config.yaml`. An existing entry is replaced only after confirmation. Restart Hermes or use `/reload-mcp` after configuring tools.
 
+Setup gives remote MCP servers `trust: untrusted`; their tools follow Hermes's approval policy, including in cron and delegated agents. Plain HTTP loopback servers, including Quick Local, retain `trust: full`. For an existing remote entry, rerun setup and confirm replacement, or add the field before restarting or using `/reload-mcp`:
+
+```yaml
+mcp_servers:
+  openviking:
+    url: https://your-openviking-server/mcp
+    trust: untrusted
+    # Keep the headers configured for this connection.
+```
+
 ## Upgrading to 3.0.0
 
 **Run `hermes memory setup` once after upgrading**, including Quick Local installations. This installs the Node bridge that automatic capture and recall now need and connects the server's tools; without it neither works. The plugin adds a visible setup reminder to its system prompt and logs it once. Runtime never rewrites your MCP configuration.

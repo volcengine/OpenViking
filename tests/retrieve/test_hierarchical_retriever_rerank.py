@@ -117,7 +117,12 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
         [
             _result("viking://resources/root", 0.95, level=0, abstract="root abstract"),
             _result("viking://resources/dir", 0.85, level=1, abstract="dir overview"),
-            _result("viking://resources/file-c", 0.2, abstract="file C"),
+            _result(
+                "viking://resources/file-c",
+                0.2,
+                abstract="file C",
+                description='{"file_info":{"size":0}}',
+            ),
             _result(
                 "viking://resources/file-d",
                 0.05,
@@ -147,6 +152,7 @@ async def test_retrieve_reranks_global_candidates_once(monkeypatch):
         "viking://resources/file-c",
     ]
     assert [ctx.score for ctx in result.matched_contexts] == [0.99, 0.95]
+    assert [ctx.size for ctx in result.matched_contexts] == [None, 0]
     # Thresholding and final ranking use model scores, without repeating recall decay.
     assert result.matched_contexts[0].origin_score == 0.5
     assert result.matched_contexts[0].time_score == 0.1

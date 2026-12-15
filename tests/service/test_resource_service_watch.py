@@ -461,6 +461,8 @@ class TestAddResourceArgs:
             args={
                 "feishu_access_token": " u-test ",
                 "feishu_refresh_token": " r-test ",
+                "feishu_app_id": " cli-test ",
+                "feishu_app_secret": " secret-test ",
             },
         )
 
@@ -473,9 +475,10 @@ class TestAddResourceArgs:
             "access_token": "u-test",
             "refresh_token": "r-test",
             "expires_at": None,
-            "app_id": "configured-app",
+            "app_id": "cli-test",
+            "app_secret": "secret-test",
         }
-        assert "configured-secret" not in str(message.to_dict())
+        assert "secret-test" not in str(message.to_dict())
         await resource_service.execute_add_resource_job(
             message,
             ctx=request_context,
@@ -499,7 +502,8 @@ class TestAddResourceArgs:
             "access_token": "u-test",
             "refresh_token": "r-test",
             "expires_at": None,
-            "app_id": "configured-app",
+            "app_id": "cli-test",
+            "app_secret": "secret-test",
         }
         assert "auth_state" not in task.to_dict()
 
@@ -771,6 +775,23 @@ class TestAddResourceArgs:
                     "feishu_access_token": "u-test",
                     "feishu_refresh_token": "r-test",
                     "feishu_app_id": "cli-test",
+                },
+            )
+        with pytest.raises(
+            InvalidArgumentError, match="only supported with args.feishu_access_token"
+        ):
+            await resource_service.add_resource(
+                path="https://example.feishu.cn/docx/doc_token",
+                ctx=request_context,
+                args={"feishu_app_id": "cli-test", "feishu_app_secret": "secret-test"},
+            )
+        with pytest.raises(InvalidArgumentError, match="OAuth references cannot be combined"):
+            await resource_service.add_resource(
+                path="https://example.feishu.cn/docx/doc_token",
+                ctx=request_context,
+                args={
+                    "openviking_oauth_ref": {"account_id": "a"},
+                    "feishu_app_secret": "secret-test",
                 },
             )
 

@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from openviking.core.directories import preset_directory_uris
-from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root
+from openviking.core.namespace import AGENT_SKILLS_ROOT, canonical_user_root, classify_uri
 from openviking.core.retrieval_targets import default_target_directories
 from openviking.core.retrieval_types import SearchType
 from openviking.retrieve.context_assembler.params import (
@@ -284,12 +284,16 @@ async def gather_candidates(
             level = _level(item)
             is_leaf = _get_attr(item, "is_leaf", None)
             is_dir_entry = is_directory or is_leaf is False or level < 2
-            if (
-                base_uri.endswith("/profile.md")
-                or base_uri in preset_dirs
-                or (base_uri in configured_root_uris and is_dir_entry)
-            ):
+            if base_uri in preset_dirs or (base_uri in configured_root_uris and is_dir_entry):
                 continue
+            if base_uri.endswith("/profile.md"):
+                classified = classify_uri(base_uri)
+                if (
+                    classified.is_memory
+                    and classified.content_index is not None
+                    and classified.parts[classified.content_index + 1 :] == ("profile.md",)
+                ):
+                    continue
             category = category_for(item, bucket)
             abstract = _abstract(item)
             if category == "skills":

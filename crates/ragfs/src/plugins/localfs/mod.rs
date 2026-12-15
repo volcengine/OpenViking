@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::sync::Semaphore;
 
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 
 use grep_regex::RegexMatcher;
 use grep_searcher::{
@@ -35,7 +35,7 @@ const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
 
-/// Hold completed small listings or entries awaiting parallel metadata reads.
+/// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
     Ready(Vec<FileInfo>),
     Pending(Vec<io::Result<fs::DirEntry>>),
@@ -111,6 +111,8 @@ pub struct LocalFileSystem {
     base_path: PathBuf,
     /// Grep directories with a parallel walk (for NAS-backed mounts).
     parallel_grep: bool,
+    /// Read listing metadata in parallel for NAS-backed mounts.
+    parallel_stat: bool,
 }
 
 impl LocalFileSystem {
@@ -147,6 +149,7 @@ impl LocalFileSystem {
         Ok(Self {
             base_path: canonical,
             parallel_grep: false,
+            parallel_stat: false,
         })
     }
 
@@ -158,6 +161,12 @@ impl LocalFileSystem {
     /// with the shared grep concurrency window.
     pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
         self.parallel_grep = enabled;
+        self
+    }
+
+    /// Set bounded listing metadata reads using `enabled` and return this mount.
+    pub fn with_parallel_stat(mut self, enabled: bool) -> Self {
+        self.parallel_stat = enabled;
         self
     }
 
@@ -380,6 +389,44 @@ impl LocalFileSystem {
             metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
             metadata.is_dir(),
         )))
+    }
+
+    fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
+        let mut file = fs::File::open(path)?;
+        let is_stream = match file.seek(SeekFrom::Start(offset)) {
+            Ok(_) => false,
+            Err(error) if offset == 0 || error.kind() == ErrorKind::NotSeekable => true,
+            Err(error) => {
+                // A filesystem may reject positions beyond its maximum file offset.
+                let invalid_offset =
+                    offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
+                if invalid_offset {
+                    let metadata = file.metadata()?;
+                    if metadata.is_file() && offset >= metadata.len() {
+                        return Ok(Vec::new());
+                    }
+                }
+                return Err(error);
+            }
+        };
+        if is_stream && offset != 0 {
+            // Discard the prefix of the stream without storing it in memory.
+            let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())?;
+            if skipped < offset {
+                return Ok(Vec::new());
+            }
+        }
+
+        let limit = if size == 0 { u64::MAX } else { size };
+        let mut data = Vec::new();
+        let mut reader = (&mut file).take(limit);
+        reader.read_to_end(&mut data)?;
+
+        if is_stream && size != 0 && reader.limit() == 0 {
+            // Keep the read end open through EOF so stream writers can finish.
+            io::copy(&mut file, &mut io::sink())?;
+        }
+        Ok(data)
     }
 
     /// Map local file failures into stable filesystem error categories.
@@ -1055,34 +1102,29 @@ impl FileSystem for LocalFileSystem {
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
 
-        // Read file
-        let data = fs::read(&local_path).map_err(|e| {
-            if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) {
-                return Self::map_error(path, e);
+        let data = if offset == 0 && size == 0 {
+            fs::read(&local_path)
+        } else {
+            Self::read_file_range(&local_path, offset, size)
+        };
+
+        data.map_err(|error| {
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+            ) {
+                return Self::map_error(path, error);
             }
             match fs::metadata(&local_path) {
-                Err(error) if error.kind() == ErrorKind::NotFound => Error::NotFound(path.to_string()),
+                Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
+                    Error::NotFound(path.to_string())
+                }
                 Ok(metadata) if metadata.is_dir() => {
                     Error::plugin(format!("is a directory: {}", path))
                 }
-                _ => Self::map_error(path, e),
+                _ => Self::map_error(path, error),
             }
-        })?;
-
-        // Apply offset and size
-        let file_size = data.len() as u64;
-        let start = offset.min(file_size) as usize;
-        let end = if size == 0 {
-            data.len()
-        } else {
-            (offset + size).min(file_size) as usize
-        };
-
-        if start >= data.len() {
-            Ok(vec![])
-        } else {
-            Ok(data[start..end].to_vec())
-        }
+        })
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
@@ -1173,6 +1215,7 @@ impl FileSystem for LocalFileSystem {
     ) -> Result<Vec<FileInfo>> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
+        let parallel_metadata = self.parallel_stat;
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
@@ -1189,7 +1232,7 @@ impl FileSystem for LocalFileSystem {
                 }
             })?;
             let entries: Vec<_> = entries.collect();
-            if entries.len() > SERIAL_METADATA_THRESHOLD {
+            if parallel_metadata && entries.len() > SERIAL_METADATA_THRESHOLD {
                 return Ok(DirectoryListing::Pending(entries));
             }
 
@@ -1560,11 +1603,18 @@ mod tests {
         .unwrap());
     }
 
-    /// Verify listing results, path errors, and entries removed after enumeration.
+    /// Verify listing results in both modes, path errors, and removed entries.
     #[tokio::test]
     async fn test_listing_skips_entry_removed_after_readdir() {
-        for count in [0, 1, 4, 5, 8, 17, 65] {
+        for (stat, grep, count) in
+            [(false, false), (false, true), (true, false), (true, true)]
+                .into_iter()
+                .flat_map(|(stat, grep)| {
+                    [0, 1, 4, 5, 8, 17, 65].map(|count| (stat, grep, count))
+                })
+        {
             let (dir, fs) = localfs();
+            let fs = fs.with_parallel_grep(grep).with_parallel_stat(stat);
             for index in (0..count).rev() {
                 if index == 0 {
                     std::fs::create_dir(dir.path().join("directory")).unwrap();
@@ -1625,6 +1675,63 @@ mod tests {
             assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
             assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
         }
+    }
+
+    #[tokio::test]
+    async fn test_localfs_read_range() {
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "0123456789");
+        write_file(dir.path(), "empty", "");
+
+        let cases: &[(u64, u64, &[u8])] = &[
+            (3, 4, b"3456"),
+            (8, 5, b"89"),
+            (4, 0, b"456789"),
+            (0, 0, b"0123456789"),
+            (10, 1, b""),
+            (11, 0, b""),
+            (u64::MAX, 1, b""),
+            (u64::MAX, 0, b""),
+            (3, u64::MAX, b"3456789"),
+        ];
+        for &(offset, size, expected) in cases {
+            assert_eq!(
+                fs.read("/file", offset, size).await.unwrap(),
+                expected,
+                "offset={offset}, size={size}"
+            );
+        }
+
+        assert!(fs.read("/empty", 0, 0).await.unwrap().is_empty());
+        assert!(fs.read("/empty", 0, 1).await.unwrap().is_empty());
+        assert!(fs.read("/empty", 1, 1).await.unwrap().is_empty());
+
+        let err = fs.read("/missing", 0, 1).await.unwrap_err();
+        assert!(matches!(err, Error::NotFound(path) if path == "/missing"));
+        let err = fs.read("/", 0, 1).await.unwrap_err();
+        assert!(matches!(err, Error::Plugin(_)));
+    }
+
+    #[tokio::test]
+    async fn test_localfs_read_small_range() {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let (dir, fs) = localfs();
+        let name = "localfs-range-probe.bin";
+        let offset = 16 * 1024 * 1024;
+        let expected = [0xa5; 4096];
+        let mut file = std::fs::File::create(dir.path().join(name)).unwrap();
+        file.set_len(32 * 1024 * 1024).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&expected).unwrap();
+        drop(file);
+
+        assert_eq!(
+            fs.read(&format!("/{name}"), offset, expected.len() as u64)
+                .await
+                .unwrap(),
+            expected
+        );
     }
 
     #[tokio::test]
@@ -2411,6 +2518,12 @@ impl LocalFSPlugin {
                     "false",
                     "Grep directories with a parallel walk. Intended for locally-mounted NAS volumes where per-file I/O latency dominates",
                 ),
+                ConfigParameter::optional(
+                    "parallel_stat",
+                    "bool",
+                    "false",
+                    "Read directory entry metadata in parallel for NAS-backed mounts",
+                ),
             ],
         }
     }
@@ -2444,7 +2557,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/path/to/local/directory"
 
-  NAS-backed mount (parallel directory grep):
+  NAS-backed mount (parallel metadata reads and directory grep):
   [plugins.localfs]
   enabled = true
   path = "/local"
@@ -2452,6 +2565,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/mnt/nas/openviking"
     parallel_grep = true
+    parallel_stat = true
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -2515,12 +2629,12 @@ VERSION: 1.0.0
             )));
         }
 
-        // Validate parallel_grep type when present
-        if let Some(value) = config.params.get("parallel_grep") {
-            if !matches!(value, ConfigValue::Bool(_)) {
-                return Err(Error::config(
-                    "invalid parallel_grep: expected bool".to_string(),
-                ));
+        // Validate parallel options when present.
+        for name in ["parallel_grep", "parallel_stat"] {
+            if let Some(value) = config.params.get(name) {
+                if !matches!(value, ConfigValue::Bool(_)) {
+                    return Err(Error::config(format!("invalid {name}: expected bool")));
+                }
             }
         }
 
@@ -2547,7 +2661,15 @@ VERSION: 1.0.0
             })
             .unwrap_or(false);
 
-        let fs = LocalFileSystem::new(local_dir)?.with_parallel_grep(parallel_grep);
+        let parallel_stat = config
+            .params
+            .get("parallel_stat")
+            .and_then(ConfigValue::as_bool)
+            .unwrap_or(false);
+
+        let fs = LocalFileSystem::new(local_dir)?
+            .with_parallel_grep(parallel_grep)
+            .with_parallel_stat(parallel_stat);
         Ok(Box::new(fs))
     }
 
