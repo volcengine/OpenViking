@@ -50,18 +50,20 @@ def rewrite_transfer_uri(uri: str, source_uri: str, target_uri: str) -> str:
     return uri
 
 
-def rewrite_skill_description(raw, source_uri: str, target_uri: str, record_uri: str) -> str:
-    from openviking.core.index_metadata import merge_index_metadata
+def rewrite_skill_description(
+    raw, source_uri: str, target_uri: str, record_uri: str, *, skill_root_uri: str | None = None
+) -> str:
     from openviking.utils.skill_ownership import decode, encode, validated_skill_root
 
     description, root = decode(raw)
-    if not root:
-        return description
-    new_root = rewrite_transfer_uri(root, source_uri, target_uri)
-    return merge_index_metadata(
-        raw,
-        encode(description, new_root if validated_skill_root(record_uri, new_root) else ""),
-    )
+    new_root = validated_skill_root(record_uri, skill_root_uri)
+    if new_root is None:
+        if not root:
+            return raw if isinstance(raw, str) else ""
+        new_root = validated_skill_root(
+            record_uri, rewrite_transfer_uri(root, source_uri, target_uri)
+        )
+    return encode(description, new_root or "", existing=raw)
 
 
 def rewrite_vector_record(
@@ -72,6 +74,7 @@ def rewrite_vector_record(
     ctx: RequestContext,
     mode: Literal["copy", "move"],
     timestamp: Any,
+    skill_root_uri: str | None = None,
 ) -> dict[str, Any]:
     """Build a target vector record while retaining its existing vector payload."""
     if mode not in {"copy", "move"}:
@@ -97,9 +100,13 @@ def rewrite_vector_record(
             "context_type": context_type_for_uri(rewritten_uri),
         }
     )
-    if "description" in payload:
+    if "description" in payload or skill_root_uri is not None:
         payload["description"] = rewrite_skill_description(
-            payload["description"], source_uri, target_uri, rewritten_uri
+            payload.get("description"),
+            source_uri,
+            target_uri,
+            rewritten_uri,
+            skill_root_uri=skill_root_uri,
         )
     if mode == "copy":
         # Item declarations have unique identities and are omitted when copying content.

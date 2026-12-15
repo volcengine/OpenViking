@@ -2,25 +2,36 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Carry Skill ownership in index metadata and resolve package roots."""
 
-from openviking.core.index_metadata import IndexMetadata, deserialize_index_metadata
+from openviking.core.index_metadata import (
+    IndexMetadata,
+    SkillInfo,
+    deserialize_index_metadata,
+    merge_index_metadata,
+)
 from openviking.core.namespace import classify_uri, uri_parts
 
 
-def encode(description: str, skill_root_uri: str) -> str:
-    return IndexMetadata(
-        description=description, skill_root_uri=skill_root_uri
+def encode(description: str, skill_root_uri: str, *, existing: str | None = None) -> str:
+    encoded = IndexMetadata(
+        skill_info=SkillInfo(description=description, root_uri=skill_root_uri)
     ).model_dump_json(exclude_unset=True)
+    return merge_index_metadata(existing, encoded) if existing is not None else encoded
 
 
 def decode(raw: object) -> tuple[str, str | None]:
     text = raw if isinstance(raw, str) else ""
     value = deserialize_index_metadata(text)
-    if (
-        isinstance(value.get("description"), str)
-        and isinstance(value.get("skill_root_uri"), str)
-        and value.get("skill_root_uri")
-    ):
-        return value["description"], value["skill_root_uri"]
+    info = value.get("skill_info")
+    if info is not None:
+        if not isinstance(info, dict):
+            return text, None
+        description, root = info.get("description", ""), info.get("root_uri")
+    else:
+        description, root = value.get("description"), value.get("skill_root_uri")
+    if isinstance(description, str) and isinstance(root, str) and root:
+        return description, root
+    if "skill_info" in value or "file_info" in value:
+        return description if isinstance(description, str) else "", None
     return text, None
 
 

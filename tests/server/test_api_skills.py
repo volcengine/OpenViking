@@ -966,8 +966,7 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
             ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
         )
         assert json.loads(record["description"]) == {
-            "description": "Root skill description",
-            "skill_root_uri": root,
+            "skill_info": {"description": "Root skill description", "root_uri": root},
             "file_info": {"size": source_stat["size"]},
         }
     for file in (
@@ -981,7 +980,7 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
             ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
         )
         assert len(indexed) == 1
-        assert json.loads(indexed[0]["description"])["skill_root_uri"] == root
+        assert json.loads(indexed[0]["description"])["skill_info"]["root_uri"] == root
     for directory in (root, f"{root}/reference", f"{root}/reference/nested"):
         for endpoint in ("abstract", "overview"):
             content = await client.get(f"/api/v1/content/{endpoint}", params={"uri": directory})
@@ -1030,6 +1029,62 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
     assert deleted.status_code == 200, deleted.text
     found = await client.post("/api/v1/skills/find", json={"query": "backup recovery"})
     assert found.json()["result"]["skills"] == []
+
+
+@pytest.mark.parametrize("mode", ["cp", "mv"])
+@pytest.mark.parametrize("raw", ["legacy text", '{"file_info":{"size":123},"other":{"keep":1}}'])
+async def test_skill_transfer_upgrades_legacy_metadata(client, service, mode, raw):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.expr import PathScope
+    from openviking.utils.skill_ownership import decode
+    from openviking_cli.session.user_id import UserIdentifier
+
+    source = (await _add_skill(client, f"{mode}-legacy"))["root_uri"]
+    ctx = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    records = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", source), output_fields=["id", "uri", "level"], ctx=ctx
+    )
+    assert records
+    for record in records:
+        assert await service.vikingdb_manager.upsert(
+            {**record, "description": raw}, ctx=ctx, options={"partial_update": True}
+        )
+    parent = source.rsplit("/", 1)[0] + "/team"
+    await service.viking_fs.mkdir(parent, ctx=ctx, exist_ok=True)
+    target = parent + "/copied"
+    response = await client.post(
+        f"/api/v1/fs/{mode}",
+        json={
+            "from_uri": source,
+            "to_uri": target,
+            **({"recursive": True} if mode == "cp" else {}),
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert "use the Skill API" in response.json()["error"]["message"]
+    if mode == "cp":
+        await service.viking_fs.cp(source, target, recursive=True, ctx=ctx)
+    else:
+        await service.viking_fs.mv(source, target, ctx=ctx)
+    written = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", target), output_fields=["description"], ctx=ctx
+    )
+    assert len(written) == len(records)
+    for record in written:
+        assert decode(record["description"]) == (raw if raw == "legacy text" else "", target)
+        metadata = json.loads(record["description"])
+        assert "skill_root_uri" not in metadata
+        if raw.startswith("{"):
+            assert metadata["file_info"] == {"size": 123}
+            assert metadata["other"] == {"keep": 1}
+    remaining = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", source), output_fields=["description"], ctx=ctx
+    )
+    if mode == "mv":
+        assert remaining == []
+    else:
+        assert len(remaining) == len(records)
+        assert all(record["description"] == raw for record in remaining)
 
 
 async def test_mcp_skill_import_and_vector_rebuild_preserve_l1_frontmatter(client, service):

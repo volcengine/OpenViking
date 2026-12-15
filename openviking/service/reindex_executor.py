@@ -1185,7 +1185,11 @@ class ReindexExecutor:
             if size is None or size == file_size_from_metadata(record.fields.get("description")):
                 continue
             size_patch = FieldPatch(
-                {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
+                {
+                    "description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(
+                        exclude_unset=True
+                    )
+                },
             )
             if record_id in direct_actions:
                 action = direct_actions[record_id]

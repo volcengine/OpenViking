@@ -1021,7 +1021,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if size is not None:
                                 description = merge_index_metadata(
                                     description,
-                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(
+                                        exclude_unset=True
+                                    ),
                                 )
                             inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(

@@ -10,6 +10,8 @@ import pytest
 
 from openviking.core.context import Context, ContextLevel
 from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
     deserialize_index_metadata,
     file_size_from_metadata,
     merge_index_metadata,
@@ -37,6 +39,8 @@ from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
 from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.vector_migration import rewrite_vector_record
+from openviking.storage.viking_fs._vector import _VectorMixin
+from openviking.storage.viking_vector_index_backend import _PreparedVectorTransfer
 from openviking.utils.embedding_utils import _apply_skill_ownership, vectorize_directory_meta
 from openviking.utils.skill_ownership import (
     decode,
@@ -65,8 +69,9 @@ def _raw_read_service(uri: str, content: str, privacy, viking_fs) -> FSService:
 
 def test_codec_preserves_legacy_and_rejects_unrelated_roots():
     encoded = encode("审查代码", ROOT)
-    assert json.loads(encoded) == {"description": "审查代码", "skill_root_uri": ROOT}
+    assert json.loads(encoded) == {"skill_info": {"description": "审查代码", "root_uri": ROOT}}
     assert decode(encoded) == ("审查代码", ROOT)
+    assert decode(json.dumps({"description": "old", "skill_root_uri": ROOT})) == ("old", ROOT)
     for legacy in ("old description", "", '{"description":"legacy"}', "{bad", "[1]"):
         assert decode(legacy) == (legacy, None)
     assert validated_skill_root(ROOT + "/scripts/a.py", ROOT) == ROOT
@@ -81,10 +86,65 @@ def test_skill_owner_coexists_with_baseline_index_metadata():
         '{"file_info":{"size":123},"other":{"version":1}}',
     )
     assert decode(metadata) == ("审查代码", ROOT)
-    assert root_from_record(
-        {"uri": ROOT + "/scripts/a.py", "context_type": "skill", "description": metadata}
-    ) == ROOT
+    assert (
+        root_from_record(
+            {"uri": ROOT + "/scripts/a.py", "context_type": "skill", "description": metadata}
+        )
+        == ROOT
+    )
     assert file_size_from_metadata(metadata) == 123
+
+
+def test_nested_skill_metadata_has_priority_and_size_patch_keeps_owner():
+    old_root = ROOT.replace("backend", "old")
+    raw = json.dumps(
+        {
+            "skill_info": {"description": "new", "root_uri": ROOT},
+            "description": "old",
+            "skill_root_uri": old_root,
+        }
+    )
+    assert decode(raw) == ("new", ROOT)
+    size_patch = IndexMetadata(file_info=FileInfo(size=123)).model_dump_json(exclude_unset=True)
+    assert "skill_info" not in json.loads(size_patch)
+    assert decode(merge_index_metadata(raw, size_patch)) == ("new", ROOT)
+    assert file_size_from_metadata(merge_index_metadata(raw, size_patch)) == 123
+    assert set(deserialize_index_metadata(merge_index_metadata(raw, size_patch))) == {
+        "skill_info",
+        "file_info",
+    }
+
+
+@pytest.mark.parametrize("flat_incoming", [False, True])
+def test_mixed_format_patches_keep_incoming_priority(flat_incoming):
+    target = ROOT.replace("backend", "frontend")
+    old = {"description": "old", "skill_root_uri": ROOT}
+    new = {"description": "new", "skill_root_uri": target}
+    existing = json.dumps(
+        {
+            **(
+                old
+                if not flat_incoming
+                else {"skill_info": {"description": "old", "root_uri": ROOT}}
+            ),
+            "file_info": {"size": 123},
+            "other": {"keep": 1},
+        }
+    )
+    incoming = json.dumps(new) if flat_incoming else encode("new", target)
+    written = FieldPatch({"description": incoming}).resolve({"description": existing})[
+        "description"
+    ]
+    assert decode(written) == ("new", target)
+    assert file_size_from_metadata(written) == 123
+    assert deserialize_index_metadata(written)["other"] == {"keep": 1}
+    assert "skill_root_uri" not in deserialize_index_metadata(written)
+
+
+@pytest.mark.parametrize("skill_info", [42, [], {"root_uri": False}, None])
+def test_file_size_is_independent_of_invalid_skill_metadata(skill_info):
+    raw = json.dumps({"file_info": {"size": 123}, "skill_info": skill_info})
+    assert file_size_from_metadata(raw) == 123
 
 
 @pytest.mark.parametrize(
@@ -104,7 +164,9 @@ def test_context_writes_skill_envelope_only_when_root_is_known():
     data = Context(
         uri=ROOT, context_type="skill", meta={"description": "Review"}, skill_root_uri=ROOT
     ).to_dict()
-    assert json.loads(data["description"]) == {"description": "Review", "skill_root_uri": ROOT}
+    assert json.loads(data["description"]) == {
+        "skill_info": {"description": "Review", "root_uri": ROOT}
+    }
     assert (
         "description"
         not in Context(uri=ROOT, context_type="skill", meta={"description": "Old"}).to_dict()
@@ -115,7 +177,8 @@ def test_context_writes_skill_envelope_only_when_root_is_known():
 
 
 @pytest.mark.asyncio
-async def test_nested_hits_keep_root_internally_without_public_field():
+@pytest.mark.parametrize("nested", [False, True])
+async def test_nested_hits_keep_root_internally_without_public_field(nested):
     retriever = HierarchicalRetriever(storage=None, embedder=None)
     candidate = {
         "uri": ROOT + "/scripts/a.py",
@@ -123,7 +186,14 @@ async def test_nested_hits_keep_root_internally_without_public_field():
         "context_type": "skill",
         "_score": 0.9,
         "description": json.dumps(
-            {"description": "", "skill_root_uri": ROOT, "file_info": {"size": 123}}
+            {
+                **(
+                    {"skill_info": {"description": "", "root_uri": ROOT}}
+                    if nested
+                    else {"description": "", "skill_root_uri": ROOT}
+                ),
+                "file_info": {"size": 123},
+            }
         ),
     }
     matches = await retriever._convert_to_matched_contexts([candidate], ctx=CTX)
@@ -191,9 +261,7 @@ async def test_nested_directory_vectorization_preserves_root_after_scalar_overri
         },
         actions={0: IndexAction.MERGE, 1: IndexAction.UPSERT},
         field_patches={
-            0: FieldPatch(
-                {"description": '{"file_info":{"format":"md"},"other":{"version":1}}'}
-            )
+            0: FieldPatch({"description": '{"file_info":{"format":"md"},"other":{"version":1}}'})
         },
     )
     messages = [call.args[0] for call in writer.await_args_list]
@@ -277,14 +345,22 @@ def test_nested_skill_is_accepted_by_compile_uri_normalization():
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
-def test_vector_transfer_remaps_skill_owner(mode):
+@pytest.mark.parametrize("nested", [False, True])
+def test_vector_transfer_remaps_skill_owner(mode, nested):
     target = ROOT.replace("alice", "bob").replace("backend", "frontend")
     record = {
         "uri": ROOT + "/scripts/a.py",
         "level": 2,
         "context_type": "skill",
         "description": merge_index_metadata(
-            encode("", ROOT), '{"file_info":{"size":123},"other":{"version":1}}'
+            encode("", ROOT) if nested else json.dumps({"description": "", "skill_root_uri": ROOT}),
+            json.dumps(
+                {
+                    "file_info": {"size": 123},
+                    "other": {"version": 1},
+                    **({"skill_info": {"future": {"version": 1}}} if nested else {}),
+                }
+            ),
         ),
     }
     result = rewrite_vector_record(
@@ -298,6 +374,73 @@ def test_vector_transfer_remaps_skill_owner(mode):
     assert decode(result["description"]) == ("", target)
     assert file_size_from_metadata(result["description"]) == 123
     assert deserialize_index_metadata(result["description"])["other"] == {"version": 1}
+    assert "skill_root_uri" not in deserialize_index_metadata(result["description"])
+    if nested:
+        assert deserialize_index_metadata(result["description"])["skill_info"]["future"] == {
+            "version": 1
+        }
+
+
+@pytest.mark.parametrize("mode", ["copy", "move"])
+@pytest.mark.parametrize("raw", [None, "legacy text", '{"file_info":{"size":123}}'])
+def test_transfer_upgrades_legacy_records_with_known_target_package(mode, raw):
+    target = ROOT.replace("backend", "frontend")
+    record = {"uri": ROOT + "/a.md", "level": 2, "context_type": "skill"}
+    if raw is not None:
+        record["description"] = raw
+    result = rewrite_vector_record(
+        record,
+        source_uri=ROOT,
+        target_uri=target,
+        skill_root_uri=target,
+        ctx=CTX,
+        mode=mode,
+        timestamp=1,
+    )
+    assert decode(result["description"]) == ("legacy text" if raw == "legacy text" else "", target)
+    assert "skill_root_uri" not in deserialize_index_metadata(result["description"])
+    if raw and raw.startswith("{"):
+        assert file_size_from_metadata(result["description"]) == 123
+    assert record.get("description") == raw
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("existing_package", [False, True])
+async def test_transfer_manifest_resolves_outer_package_once(existing_package):
+    source = "viking://agent/skills/group"
+    target = (
+        "viking://agent/skills/outer/group" if existing_package else "viking://agent/skills/new"
+    )
+    source_package = source + "/review"
+    expected = "viking://agent/skills/outer" if existing_package else target + "/review"
+    source_records = tuple(
+        {"uri": source_package + f"/references/helper/a{i}.md", "description": "legacy"}
+        for i in range(16)
+    )
+    prepared = _PreparedVectorTransfer(CTX.account_id, source, target, True, source_records, 1)
+
+    async def stat(uri, **kwargs):
+        if existing_package and uri == expected + "/SKILL.md":
+            return {"isDir": False}
+        raise NotFoundError(uri)
+
+    fs = _VectorMixin()
+    fs.vector_store = SimpleNamespace(_prepare_uri_transfer=AsyncMock(return_value=prepared))
+    fs._ctx_or_default = lambda ctx: ctx
+    fs.exists = AsyncMock(return_value=False)
+    fs.stat = AsyncMock(side_effect=stat)
+    definitions = [source_package + "/SKILL.md", source_package + "/references/helper/SKILL.md"]
+    result = await fs._prepare_vector_store_uris(
+        source,
+        target,
+        recursive=True,
+        ctx=CTX,
+        source_uris=definitions,
+        source_expected_levels={uri: {2} for uri in definitions},
+    )
+    assert result.skill_root_uris == {record["uri"]: expected for record in source_records}
+    assert fs.stat.await_count == 1
+    assert result.source_records == prepared.source_records
 
 
 @pytest.mark.asyncio

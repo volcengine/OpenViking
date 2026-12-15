@@ -25,7 +25,6 @@ from openviking.core.context import (
 from openviking.core.index_metadata import (
     FileInfo,
     IndexMetadata,
-    deserialize_index_metadata,
     merge_index_metadata,
 )
 from openviking.core.namespace import (
@@ -96,15 +95,8 @@ def _apply_skill_ownership(embedding_msg, root: str | None) -> None:
         from openviking.utils.skill_ownership import decode, encode
 
         raw = embedding_msg.context_data.get("description")
-        description, previous_root = decode(raw)
-        if previous_root is None:
-            metadata = deserialize_index_metadata(raw)
-            if "file_info" in metadata:
-                description = metadata.get("description", "")
-        description = description if isinstance(description, str) else ""
-        embedding_msg.context_data["description"] = merge_index_metadata(
-            raw, encode(description, root)
-        )
+        description, _ = decode(raw)
+        embedding_msg.context_data["description"] = encode(description, root, existing=raw)
 
 
 def _apply_planned_field_patch(
@@ -184,7 +176,7 @@ def _apply_file_info(embedding_msg, size: Any) -> None:
     if file_info.size is None:
         embedding_msg.context_data["_preserve_file_size"] = True
         return
-    description = IndexMetadata(file_info=file_info).model_dump_json()
+    description = IndexMetadata(file_info=file_info).model_dump_json(exclude_unset=True)
     description = merge_index_metadata(embedding_msg.context_data.get("description"), description)
     if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
         patch = embedding_msg.field_patch
