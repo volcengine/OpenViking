@@ -14,6 +14,7 @@ from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.server import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
+from mcp.types import TextContent
 from starlette.applications import Starlette
 from starlette.responses import Response
 from starlette.routing import Route
@@ -69,6 +70,7 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
     async with app.router.lifespan_context(app):
         protocol, info, tools = await service._discover(connection, headers)
         assert protocol == ("2025-11-25" if legacy else "2026-07-28")
+        assert info is not None
         assert info.name == "weather"
         assert [tool.name for tool in tools] == ["current"]
         assert tools[0].input_schema["properties"]["city"]["type"] == "string"
@@ -90,6 +92,10 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_openviking_http_supports_both_protocols_and_business_errors(monkeypatch, mode):
+    async def check_stateless(response: httpx2.Response) -> None:
+        # Even a legacy initialize handshake must work without session affinity.
+        assert "Mcp-Session-Id" not in response.headers
+
     write = AsyncMock(side_effect=PermissionDeniedError("write permission required"))
     monkeypatch.setattr(
         mcp_endpoint, "get_service", lambda: SimpleNamespace(fs=SimpleNamespace(write=write))
@@ -104,6 +110,7 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
         mcp_endpoint.mcp_lifespan(),
         httpx2.AsyncClient(
             transport=httpx2.ASGITransport(app=app),
+            event_hooks={"response": [check_stateless]},
             headers={
                 "X-OpenViking-Account": "protocol-account",
                 "X-OpenViking-User": "protocol-user",
@@ -123,7 +130,9 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
             )
             assert result.is_error
             assert result.structured_content["error"]["code"] == "PERMISSION_DENIED"
+            assert isinstance(result.content[0], TextContent)
             assert result.content[0].text == "PERMISSION_DENIED: write permission required"
+    assert write.await_args is not None
     ctx = write.await_args.kwargs["ctx"]
     assert ctx.account_id == "protocol-account"
     assert ctx.user.user_id == "protocol-user"

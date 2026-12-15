@@ -12,7 +12,10 @@ Use a running OpenViking service and credentials for that service. For a new sel
 
 The MCP endpoint is at `http://<server>:1933/mcp`, sharing the same process and port as the REST API.
 
-The endpoint supports MCP `2026-07-28` and the legacy `2024-11-05`, `2025-03-26`, `2025-06-18`, and `2025-11-25` revisions through Python SDK v2. Legacy clients keep using the initialization handshake; `2026-07-28` requests are stateless and do not require it.
+OpenViking uses Python SDK v2 to serve `/mcp` over stateless Streamable HTTP for all supported protocol versions. A successful response without a `Mcp-Session-Id` header is expected. Continue without that header. You do not need to open a separate SSE stream with `GET /mcp` to obtain an ID.
+
+- **MCP `2026-07-28`** uses `server/discover` for discovery and skips the initialization handshake.
+- **Legacy MCP** (`2024-11-05`, `2025-03-26`, `2025-06-18`, `2025-11-25`) still uses `initialize` followed by `notifications/initialized`. Use the negotiated protocol version for subsequent requests.
 
 ## Client Connections
 
@@ -56,6 +59,26 @@ Clients accepting `mcpServers` and custom headers can use the following example.
   }
 }
 ```
+
+### Check a legacy client handshake
+
+On a local `dev` server, run these three POST requests to verify tool discovery with `2025-11-25`. For an authenticated server, include the [required credentials](#authentication) on every request.
+
+```bash
+mcp_post() {
+  curl -sSi http://127.0.0.1:1933/mcp \
+    -H 'Content-Type: application/json' \
+    -H 'Accept: application/json, text/event-stream' \
+    -H 'MCP-Protocol-Version: 2025-11-25' \
+    --data "$1"
+}
+
+mcp_post '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"probe","version":"1"}}}'
+mcp_post '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+mcp_post '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+```
+
+Look for `result.protocolVersion` in the first response, an empty `202 Accepted` for the notification, and `result.tools` in the last response. The `data:` lines are SSE messages in the POST responses. An OpenViking conversation ID, such as the `session_id` argument to `search`, is separate from the HTTP transport.
 
 ### Claude Code
 
