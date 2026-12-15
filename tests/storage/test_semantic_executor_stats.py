@@ -102,6 +102,7 @@ class _FakeProcessor:
         overview,
         ctx=None,
         ingest_options=None,
+        skill_root_uri=None,
     ):
         self.vectorized_dirs.append(uri)
 
@@ -115,6 +116,7 @@ class _FakeProcessor:
         use_summary=False,
         ingest_options=None,
         file_md5=None,
+        skill_root_uri=None,
     ):
         if self.verify_streaming:
             assert summary_dict["content"]

@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Vector store integration mixin for VikingFS."""
 
+from dataclasses import replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, List, Mapping, Optional
 
@@ -61,7 +62,7 @@ class _VectorMixin:
         vector_store = self._get_vector_store()
         if not vector_store:
             return None
-        return await vector_store._prepare_uri_transfer(
+        prepared = await vector_store._prepare_uri_transfer(
             self._ctx_or_default(ctx),
             old_base,
             new_base,
@@ -75,6 +76,33 @@ class _VectorMixin:
                 else {}
             ),
         )
+        from openviking.core.namespace import context_type_for_uri
+
+        if context_type_for_uri(new_base) != "skill" or not prepared.source_records:
+            return prepared
+        from openviking.storage.vector_migration import rewrite_transfer_uri
+        from openviking.utils.skill_ownership import resolve_skill_root, validated_skill_root
+
+        root_uri = new_base if recursive else new_base.rsplit("/", 1)[0]
+        root = await resolve_skill_root(self, self._ctx_or_default(ctx), root_uri)
+        roots = {root} if root else set()
+        for source_uri in source_uris or [old_base]:
+            if source_expected_levels is not None and 2 not in source_expected_levels.get(
+                source_uri, set()
+            ):
+                continue
+            target_uri = rewrite_transfer_uri(source_uri, old_base, new_base)
+            if target_uri.endswith("/SKILL.md"):
+                roots.add(target_uri.rsplit("/", 1)[0])
+        skill_root_uris = {}
+        ordered_roots = sorted(roots, key=len)
+        for record in prepared.source_records:
+            target_uri = rewrite_transfer_uri(record["uri"], old_base, new_base)
+            for root in ordered_roots:
+                if validated_skill_root(target_uri, root):
+                    skill_root_uris[record["uri"]] = root
+                    break
+        return replace(prepared, skill_root_uris=skill_root_uris)
 
     async def _copy_vector_store_uris(
         self, prepared: "_PreparedVectorTransfer", ctx: Optional[RequestContext] = None

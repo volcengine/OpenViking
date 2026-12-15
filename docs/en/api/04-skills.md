@@ -17,6 +17,8 @@ OpenViking supports multiple skill definition formats:
 
 Skills support the current user's private root `viking://user/{user_id}/skills/` and the account-shared root `viking://agent/skills/`. The add target resolves in this order: request `target_uri` → user `add_targets.skill_uri` → server `user_config_defaults.add_targets.skill_uri` → current user's private root. Access remains subject to the current identity and permissions.
 
+Skills can use nested directories under either root. `target_uri` selects the parent directory, while Skill names remain single segments. Grouping directory segments cannot start with `.`. A directory with a direct `SKILL.md` is a package; installing another Skill inside it or replacing an existing grouping directory with a package is rejected.
+
 The home alias `viking://~/skills/` always resolves to the authenticated user's private root, independently of the configured add target. The uid-less `viking://user/skills/` and peer-scoped skills are unsupported. The private package layout below also applies under the shared root:
 
 ```
@@ -36,6 +38,10 @@ viking://user/{user_id}/skills/
 ### Package Processing and Indexing
 
 New Skills process the entire package by default, without an additional flag. Root L0 still comes from Skill metadata, and root L1 still uses only `SKILL.md`. Subdirectories use resource directory summaries. Directory L0/L1 and supported L2 files are indexed; nested `SKILL.md` files remain ordinary attachments.
+
+The vector record's `description` remains a string using index metadata JSON: `{"file_info":{"size":123},"skill_info":{"description":"original text","root_uri":"canonical package URI"}}`. Skill information lives in the `skill_info` object, known file sizes use `file_info.size`, and partial updates preserve other metadata. Debug vector APIs and vector snapshots expose this encoding; public Skill APIs still return description text, and SDK signatures remain unchanged. Legacy plain text and flat `description` / `skill_root_uri` records remain readable and upgrade during writes, update/reindex, and permitted low-level transfers without a collection migration. Existing restrictions on generic HTTP `cp` / `mv` writes to Skills remain unchanged.
+
+Raw reads of auxiliary `SKILL.md` files restore privacy references using their owning package, without appending unreferenced configuration notices. Privacy configuration remains keyed by Skill name, so same-name Skills share it.
 
 Auxiliary files now enter the existing summary and embedding pipeline, subject to the current hidden-file filters, input limits, and media settings. Images use supported image or text inputs; audio and video use text summaries with the existing filename fallback. `wait=true` waits for the whole package. Upgrades do not automatically rebuild existing Skills: use `semantic_and_vectors` to populate missing summaries; rebuilding vectors alone does not create them.
 
@@ -192,7 +198,7 @@ This endpoint stores Skill instructions and supporting files, then generates sum
 | wait | bool | No | False | Wait for skill processing to complete |
 | timeout | float | No | None | Deprecated: accepted for compatibility and ignored; configure HTTP timeouts on the client |
 | telemetry | TelemetryRequest | No | False | Whether to return telemetry data |
-| target_uri | str | No | Target resolution order | Skills root, such as `viking://~/skills` or `viking://agent/skills` |
+| target_uri | str | No | Target resolution order | Skills parent directory, including nested groups under `viking://~/skills` or `viking://agent/skills` |
 | skills | List[str] | No | `[]` | Select directory names from a directory/Git collection; empty or `["*"]` selects all |
 | list_only | bool | No | False | Inspect source Skills without installing; requires a resolvable file, directory, or Git source, not an inline dictionary |
 | source_metadata | object | No | Generated automatically | Source tracking saved in `.source.json`; distinct from frontmatter `metadata` |
@@ -212,7 +218,7 @@ Supply at least one of `data` or `temp_file_id`. The current server gives upload
   - MCP clients use the `add_skill` tool: `data` takes SKILL.md text, and `path` takes a Git URL or a local path. For a local path the tool returns a one-time signed `temp_upload` URL; after the client POSTs the SKILL.md or ZIP there, the server installs it with the token-bound `target_uri`, `skills`, and `list_only`, and the upload response carries the install result.
 
 - **Targeting**:
-  - Add requests use `target_uri` for the skills root; `to`, `parent`, and `root_uri` are not HTTP request fields. CLI `-p/--parent-auto-create` maps to `target_uri`.
+  - Add requests use `target_uri` for the skills parent directory; `to`, `parent`, and `root_uri` are not HTTP request fields. CLI `-p/--parent-auto-create` maps to `target_uri`.
   - Peer-scoped skill roots are not supported; actor peer filtering only applies to peer memories/resources, not peer skills.
   - Use the home alias `viking://~/skills/...` to address your own skills when listing, reading, deleting, or searching. The uid-less `viking://user/skills/...` spelling returns an error with a corrective hint.
 
@@ -502,7 +508,7 @@ mutations, and snapshot restores cannot bypass the Skill API to modify packages.
 
 ### List Skills
 
-`GET /api/v1/skills` accepts query parameters `node_limit=1000` and optional `target_uri`. Without a target it merges private and shared roots, retaining same-name Skills distinguished by `root_uri`. Each item includes `owner_user_id`, `created_by/created_at`, `updated_by/updated_at`, and `current_revision` for upload ownership and the latest modification. These fields are `null` for legacy Skills without history.
+`GET /api/v1/skills` accepts query parameters `node_limit=1000` and optional `target_uri`. An explicit target lists only that directory's immediate Skills without recursively listing groups. Without a target it merges private and shared roots, retaining same-name Skills distinguished by `root_uri`. Each item includes `owner_user_id`, `created_by/created_at`, `updated_by/updated_at`, and `current_revision` for upload ownership and the latest modification. These fields are `null` for legacy Skills without history.
 
 **Python SDK**
 
@@ -541,14 +547,14 @@ curl -X GET "http://localhost:1933/api/v1/skills?node_limit=1000" \
 
 | Query parameter | Default | Meaning |
 |-----------------|---------|---------|
-| `target_uri` | Unspecified | Skills root to try first |
+| `target_uri` | Unspecified | Skills parent directory; explicit targets are exclusive |
 | `level` | Unspecified | `0` returns abstract, `1` overview, `2` SKILL.md; omitted returns all three levels |
 | `include_content` | Unspecified | `true` adds content; `false` disables content when level is omitted; `level=2` always returns content |
 | `include_files` | `true` | File and directory manifest, without hashes by default |
 | `include_integrity` | `false` | Read a snapshot under a tree lock; requires `include_files=true` to produce file hashes and revision |
 | `include_source` | `false` | Include `.source.json` tracking; absent tracking returns `source.tracked=false` |
 
-Read, update, and delete share name resolution: by default, try the private user Skill, then the shared Skill. An explicit `target_uri` is tried first, but a miss still falls back to private/shared roots. For these operations, `target_uri` currently does not guarantee exclusive resolution within that root. Read and inspect the returned `root_uri` when managing same-name Skills.
+Read, update, and delete share name resolution: by default, try the private user Skill, then the shared Skill. An explicit `target_uri` selects that parent directory exclusively. Empty or whitespace-only targets return 400; omitting the parameter preserves default lookup. A miss returns `NOT_FOUND`; nested Skills must be addressed by their parent directory and single-segment name.
 
 **Python SDK**
 
@@ -642,7 +648,7 @@ Search and `get_skill` return content and manifests without executing scripts or
 | `limit` | `10` | Maximum distinct Skills returned after merging private and shared scopes |
 | `score_threshold` | `null` | Minimum score; omission uses underlying retrieval defaults |
 | `level` | `null` | Levels allowed to match, such as `[0]`; omission allows all levels, unlike the single integer on get |
-| `target_uri` | `null` | Search scope; omitted searches private and shared roots separately |
+| `target_uri` | `null` | Search subtree; omitted searches private and shared roots separately |
 | `telemetry` | `false` | Telemetry configuration |
 
 Package hits are grouped by their full Skill root URI, ranked by their highest final score, then limited to `limit` Skills. Same-named Skills in different scopes remain distinct. `total` is the returned array length, not a count of all possible matches.
@@ -706,7 +712,7 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 
 ### Validate and Update Skills
 
-`POST /api/v1/skills/validate` accepts required `data` (structured data or complete SKILL.md text), `strict=false`, `source_path=null`, `skill_dir_name=null`, and `target_uri=null`. `source_path` is report information, not an instruction to read a server-local file. The current endpoint accepts but does not use `target_uri` for validation. SDK `validate_skill` does not upload paths automatically; read the file text first.
+`POST /api/v1/skills/validate` accepts required `data` (structured data or complete SKILL.md text), `strict=false`, `source_path=null`, `skill_dir_name=null`, and `target_uri=null`. `source_path` is report information, not an instruction to read a server-local file. When provided, `target_uri` is checked for a valid grouping path, directory type, and an enclosing installed package. SDK `validate_skill` does not upload paths automatically; read the file text first.
 
 Missing names/descriptions and invalid YAML produce errors. Directory/name mismatch, invalid name length/characters, and descriptions over 1024 characters produce warnings normally and errors with `strict=true`. A body exceeding 500 lines remains only a warning in strict mode. Validation does not install Skills or check registered tools and executable dependencies; it does not replace import or Harness checks.
 
@@ -716,7 +722,7 @@ Missing names/descriptions and invalid YAML produce errors. Directory/name misma
 |-----------|---------|---------|
 | `data` / `temp_file_id` | Unspecified | New content or uploaded package, as for add |
 | `from_source` | `false` | Refresh from recorded Git source; cannot be combined with data/temp_file_id |
-| `target_uri` | Unspecified | Skills root to try first; see read resolution fallback |
+| `target_uri` | Unspecified | Skills parent directory; explicit targets are exclusive |
 | `source_metadata` | Generated automatically | Updated source tracking |
 | `wait` | `false` | Wait for background processing |
 | `timeout` | `null` | Deprecated: accepted and ignored |
@@ -807,7 +813,7 @@ curl -X PUT http://localhost:1933/api/v1/skills/search-web \
 
 ### Delete Skills
 
-`DELETE /api/v1/skills/{skill_name}` accepts optional query parameter `target_uri`. It recursively removes the resolved package and handles its associated Skill privacy configuration. Target fallback is the same as for read.
+`DELETE /api/v1/skills/{skill_name}` accepts optional query parameter `target_uri`. It recursively removes the resolved package and handles its associated Skill privacy configuration. Explicit targets are exclusive, as for read.
 
 **Python SDK**
 

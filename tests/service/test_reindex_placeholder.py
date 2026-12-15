@@ -9,6 +9,7 @@ from openviking.core.context import ContextLevel
 from openviking.core.namespace import context_type_for_uri
 from openviking.server.identity import RequestContext, Role
 from openviking.service.reindex_executor import ReindexExecutor
+from openviking.utils.skill_ownership import decode
 
 
 @pytest.mark.asyncio
@@ -23,6 +24,12 @@ from openviking.service.reindex_executor import ReindexExecutor
             "overview",
             "viking://user/default/memories/reindex-notes",
             id="overview",
+        ),
+        pytest.param(
+            ContextLevel.ABSTRACT,
+            "abstract",
+            "viking://user/default/skills/team/review",
+            id="skill",
         ),
     ],
 )
@@ -60,8 +67,15 @@ async def test_reindex_directory_marker_removes_placeholder_and_preserves_author
     assert enqueue == []
 
     summary = f"# Project notes\n\nCurrent CLI output: [Directory {marker} is not ready]"
+    if context_type_for_uri(uri) == "skill":
+        await fs.write_file(
+            f"{uri}/SKILL.md", "---\nname: review\ndescription: Review code\n---\n# Review", ctx=ctx
+        )
     await fs.write_file(f"{uri}/.{marker}.md", summary, ctx=ctx)
     await reindex.reindex_directory_marker(dir_uri=uri, level=level, ctx=ctx)
     assert [(message.context_data["uri"], message.message) for message in enqueue] == [
         (uri, summary)
     ]
+    if context_type_for_uri(uri) == "skill":
+        assert enqueue[0].context_data["name"] == "review"
+        assert decode(enqueue[0].field_patch.resolve({})["description"]) == ("Review code", uri)

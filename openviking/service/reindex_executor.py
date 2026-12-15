@@ -457,14 +457,9 @@ class ReindexExecutor:
             return "memory"
         if classification.is_skill_namespace:
             return "skill_namespace"
-        if classification.is_skill_root:
-            return "skill"
         if classification.is_skill:
-            raise OpenVikingError(
-                f"Unsupported reindex URI: {uri}",
-                code="UNSUPPORTED_URI",
-                details={"uri": uri},
-            )
+            # Definition-file checks distinguish packages from grouping directories at execution.
+            return "skill"
         if parts[0] in {"resources", "user"} or (parts[0] == "agent" and len(parts) >= 2):
             return "resource"
         raise OpenVikingError(
@@ -670,6 +665,17 @@ class ReindexExecutor:
             child = children_by_uri.get(root)
             if child is not None and not child.get("isDir", child.get("is_dir")):
                 raise InvalidArgumentError(f"skill package must be a directory: {root}")
+            from openviking.utils.skill_ownership import is_skill_package
+
+            package = child is None or await is_skill_package(
+                get_service().viking_fs, run.ctx, root
+            )
+            if not package:
+                child_facts = await self._namespace_facts(root, ctx=run.ctx, list_children=True)
+                await self._skill_scopes(
+                    uri=root, mode=mode, run=run, facts=child_facts, inventory=groups.get(root, {})
+                )
+                continue
             await self._reindex_rfv(
                 uri=root,
                 mode=mode,
@@ -680,6 +686,7 @@ class ReindexExecutor:
                 root_exists=child is not None,
                 formal_entries=None if child is not None else [],
                 vector_inventory=groups.get(root, {}),
+                skill_root_uri=root,
             )
 
         if exists:
@@ -998,10 +1005,24 @@ class ReindexExecutor:
                     resource_kwargs["recursive"] = False
                 await self._reindex_resource(**resource_kwargs)
             elif object_type == "skill":
-                skill_kwargs = {"uri": uri, "mode": mode, "run": run}
-                if not recursive:
-                    skill_kwargs["recursive"] = False
-                await self._reindex_skill(**skill_kwargs)
+                from openviking.utils.skill_ownership import resolve_skill_root
+
+                if not root_is_dir:
+                    raise InvalidArgumentError(f"skill reindex target must be a directory: {uri}")
+                package_root = await resolve_skill_root(service.viking_fs, ctx, uri)
+                if package_root and package_root != uri.rstrip("/"):
+                    raise InvalidArgumentError(
+                        "Skill reindex must target its package root or a grouping directory"
+                    )
+                if not package_root:
+                    if not recursive:
+                        raise InvalidArgumentError(
+                            "recursive=false is not supported for Skill grouping directories"
+                        )
+                    await self._reindex_skill_namespace(uri=uri, mode=mode, run=run)
+                    object_type = "skill_namespace"
+                else:
+                    await self._reindex_skill(uri=uri, mode=mode, run=run, recursive=recursive)
             elif object_type == "memory":
                 memory_kwargs = {"uri": uri, "mode": mode, "run": run}
                 if not recursive:
@@ -1073,6 +1094,7 @@ class ReindexExecutor:
         formal_entries: list[dict[str, Any]] | None = None,
         root_exists: bool = True,
         vector_inventory: Mapping[str, Mapping[str, Any]] | None = None,
+        skill_root_uri: str | None = None,
     ) -> None:
         from openviking.storage.context_update_plan import build_rfv_context_update_plan
         from openviking.storage.resource_rfv import build_rfv_snapshot
@@ -1091,7 +1113,7 @@ class ReindexExecutor:
             # when their md5 values are unchanged (the public API regression
             # contract relies on this), while other RFV targets retain the
             # caller-controlled force behavior.
-            force=run.force or (classify_uri(uri).is_skill_root and mode == "vectors_only"),
+            force=run.force or (bool(skill_root_uri) and mode == "vectors_only"),
             scalar_target_levels=frozenset({0, 1, 2}),
         )
         resolved_root_is_dir = run.root_is_dir if root_is_dir is None else root_is_dir
@@ -1163,7 +1185,11 @@ class ReindexExecutor:
             if size is None or size == file_size_from_metadata(record.fields.get("description")):
                 continue
             size_patch = FieldPatch(
-                {"description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json()},
+                {
+                    "description": IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(
+                        exclude_unset=True
+                    )
+                },
             )
             if record_id in direct_actions:
                 action = direct_actions[record_id]
@@ -1217,6 +1243,7 @@ class ReindexExecutor:
                     ctx=owner_ctx,
                     source_contents=dict(snapshot.source_contents),
                     source_metadata=snapshot.source_metadata,
+                    skill_root_uri=skill_root_uri,
                 )
         if plan.semantic_plan is not None:
             await self._enqueue_reindex_semantic_plan(
@@ -1335,6 +1362,7 @@ class ReindexExecutor:
             "uri": uri,
             "mode": mode,
             "context_type": "skill",
+            "skill_root_uri": uri.rstrip("/"),
             "recursive": recursive,
             "run": run,
         }
@@ -1459,8 +1487,25 @@ class ReindexExecutor:
                 abstract = _truncate_abstract_bytes(vector_text)
 
             owner_ctx = self._content_owner_ctx(dir_uri, ctx)
+            skill_root_uri = None
+            meta = None
+            if context_type_for_uri(dir_uri) == "skill":
+                from openviking.core.skill_loader import SkillLoader
+                from openviking.utils.skill_ownership import resolve_skill_root
+
+                skill_root_uri = await resolve_skill_root(viking_fs, owner_ctx, dir_uri)
+                if skill_root_uri == dir_uri.rstrip("/"):
+                    definition = SkillLoader.parse(
+                        await viking_fs.read_file(dir_uri + "/SKILL.md", ctx=owner_ctx)
+                    )
+                    meta = {
+                        "name": definition["name"],
+                        "description": definition.get("description", ""),
+                    }
             context = Context(
                 uri=dir_uri,
+                skill_root_uri=skill_root_uri,
+                meta=meta,
                 parent_uri=VikingURI(dir_uri).parent.uri,
                 is_leaf=False,
                 abstract=abstract or "",

@@ -42,7 +42,7 @@ from openviking.privacy.restore import PrivacyRestorer
 from openviking.privacy.sanitizer import PrivacySanitizer
 from openviking.privacy.service import UserPrivacyConfigService
 from openviking.privacy.session_restore import get_session_id_from_uri, restore_session_content
-from openviking.privacy.skill_restore import get_skill_name_from_uri, restore_skill_content
+from openviking.privacy.skill_restore import restore_skill_content
 from openviking.pyagfs.exceptions import (
     AGFSAlreadyExistsError,
     AGFSNotADirectoryError,
@@ -234,7 +234,7 @@ class FSService:
     async def _resolve_uri(self, uri_or_id: str, ctx: RequestContext) -> str:
         """If ``uri_or_id`` is a 32-char hex vector record id, resolve it to the
         corresponding Viking URI via the vector store. Otherwise return as-is.
-        Used so that service-layer helpers (classify_uri, get_skill_name_from_uri,
+        Used so that service-layer helpers (classify_uri,
         visible_content) always see a real URI, even when callers pass an id.
         """
         if not is_vector_record_id(uri_or_id):
@@ -1321,14 +1321,44 @@ class FSService:
             and scope is not None
             and (await self._privacy_config_service.get_settings(ctx)).restore
         ):
-            skill_name = get_skill_name_from_uri(resolved_uri)
+            skill_root = None
+            if scope[0] == "skill" and resolved_uri.endswith("/SKILL.md"):
+                shape = classify_uri(resolved_uri)
+                if shape.scope in {"user", "agent"}:
+                    parent = resolved_uri.rsplit("/", 1)[0]
+                    if len(shape.parts) == shape.content_index + 3:
+                        # A flat definition is unambiguous and needs no index lookup.
+                        skill_root = parent
+                    else:
+                        from openviking.utils.skill_ownership import (
+                            resolve_skill_root,
+                            root_from_record,
+                        )
+
+                        viking_fs = self._ensure_initialized()
+                        vector_store = viking_fs._get_vector_store()
+                        root_hint = None
+                        if vector_store is not None:
+                            try:
+                                record = await vector_store.fetch_by_uri(resolved_uri, ctx=ctx)
+                                root_hint = root_from_record(record or {})
+                            except Exception as exc:
+                                logger.debug(
+                                    "Skill ownership index unavailable: %s", type(exc).__name__
+                                )
+                        # Imported scalars cannot promote an attachment to a main definition.
+                        # Confirm file authority before appending that definition's configuration.
+                        if root_hint == parent:
+                            root_hint = None
+                        skill_root = await resolve_skill_root(viking_fs, ctx, parent, root_hint)
             session_id = get_session_id_from_uri(resolved_uri, canonical_session_root(ctx))
-            if skill_name is not None:
+            if skill_root is not None:
                 content = await restore_skill_content(
                     self._privacy_config_service,
                     content,
                     ctx,
-                    skill_name=skill_name,
+                    skill_name=uri_leaf_name(skill_root),
+                    include_config_notice=resolved_uri == skill_root + "/SKILL.md",
                 )
             elif session_id is not None:
                 content = await restore_session_content(

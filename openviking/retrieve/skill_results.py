@@ -16,8 +16,12 @@ LEVEL_SUFFIXES = ("/.abstract.md", "/.overview.md")
 ABSTRACT_NOT_READY = "[Directory abstract is not ready]"
 
 
-def skill_root_uri(uri: str) -> str:
+def skill_root_uri(uri: str, root_hint: str | None = None) -> str:
     """Return the enclosing Skill root, including its full owning namespace."""
+    from openviking.utils.skill_ownership import validated_skill_root
+
+    if root := validated_skill_root(uri, root_hint):
+        return root
     if not isinstance(uri, str):
         return ""
     uri = uri.rstrip("/")
@@ -73,7 +77,7 @@ def merge_skill_results(matches: Sequence[MatchedContext]) -> List[MatchedContex
         if matched.context_type != ContextType.SKILL:
             others.append(matched)
             continue
-        root = skill_root_uri(matched.uri)
+        root = skill_root_uri(matched.uri, matched._skill_root_uri)
         if not root:
             continue
         previous = skills.get(root)
@@ -101,12 +105,16 @@ class SkillResultResolver:
         self.ctx = ctx
         self._root_access: Dict[str, bool] = {}
 
-    async def _root_readable(self, root: str) -> bool:
+    async def _root_readable(self, root: str, *, has_hint: bool = False) -> bool:
         if root not in self._root_access:
             try:
                 # stat() checks read permission and existence without querying count.
-                info = await self.fs.stat(root, ctx=self.ctx)
-                self._root_access[root] = bool(info and info.get("isDir", False))
+                target = root + "/SKILL.md" if has_hint else root
+                info = await self.fs.stat(target, ctx=self.ctx)
+                self._root_access[root] = bool(
+                    info
+                    and (not info.get("isDir", False) if has_hint else info.get("isDir", False))
+                )
             except Exception as exc:
                 if isinstance(exc, PermissionDeniedError) or is_not_found_error(exc):
                     self._root_access[root] = False
@@ -120,7 +128,7 @@ class SkillResultResolver:
             if matched.context_type != ContextType.SKILL:
                 resolved.append(matched)
                 continue
-            root = skill_root_uri(matched.uri)
-            if await self._root_readable(root):
+            root = skill_root_uri(matched.uri, matched._skill_root_uri)
+            if await self._root_readable(root, has_hint=bool(matched._skill_root_uri)):
                 resolved.append(matched)
         return resolved

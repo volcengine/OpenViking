@@ -273,7 +273,7 @@ async def gather_candidates(
                 # vector, so a hit anywhere inside one stands for the package:
                 # it becomes the package's SKILL.md before exclusion is checked,
                 # which is what lets the ledger cool a whole package for a turn.
-                root = skill_root_uri(uri)
+                root = skill_root_uri(uri, _get_attr(item, "_skill_root_uri", None))
                 if not root:
                     continue
                 if uri != f"{root}/.abstract.md":
@@ -562,7 +562,7 @@ async def _fill_skill_abstracts(service: Any, candidates: List[Candidate]) -> Li
         candidate = candidates[index]
         async with semaphore:
             abstract = await package_abstract(
-                service.fs, candidate.read_ctx, skill_root_uri(candidate.base_uri)
+                service.fs, candidate.read_ctx, candidate.base_uri.rsplit("/SKILL.md", 1)[0]
             )
         return index, abstract
 

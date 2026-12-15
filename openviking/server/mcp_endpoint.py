@@ -1099,7 +1099,7 @@ async def rule_search(
     return json.dumps(result, ensure_ascii=False)
 
 
-def _hit_uri(ctx_type: str, uri: str) -> str:
+def _hit_uri(ctx_type: str, uri: str, root_hint: str | None = None) -> str:
     """The URI an agent should read for a hit.
 
     A skill is indexed as a whole package: the hit may be its .abstract.md, its
@@ -1107,7 +1107,7 @@ def _hit_uri(ctx_type: str, uri: str) -> str:
     package's SKILL.md.
     """
     if ctx_type == "skill":
-        root = skill_root_uri(uri)
+        root = skill_root_uri(uri, root_hint)
         if root:
             return f"{root}/SKILL.md"
     return uri
@@ -1158,7 +1158,11 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
     ]:
         for m in contexts:
             item_uuid = getattr(m, "item_uuid", None)
-            uri = m.uri if item_uuid is not None else _hit_uri(ctx_type, m.uri)
+            uri = (
+                m.uri
+                if item_uuid is not None
+                else _hit_uri(ctx_type, m.uri, getattr(m, "_skill_root_uri", None))
+            )
             item = {
                 "type": ctx_type,
                 "uri": uri,
@@ -2508,6 +2512,7 @@ async def add_skill(
             target = validate_content_target_uri(target, ctx, kind="skill", field_name="target_uri")
             # Fail here, not after a one-time upload token is spent on a root the installer rejects.
             target = SkillProcessor._resolve_skill_root_uri(ctx, target)  # noqa: SLF001
+            await SkillProcessor.validate_target(get_service().viking_fs, ctx, target)
     except (InvalidArgumentError, PermissionDeniedError) as exc:
         return _mcp_failure(exc)
 

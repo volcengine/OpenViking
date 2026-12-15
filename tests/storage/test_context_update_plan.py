@@ -2633,12 +2633,14 @@ async def test_resource_processor_dispatches_direct_index_actions_without_semant
             {"search_tags": "append"},
         ),
         summary="existing summary",
+        skill_root_uri=None,
         file_content=b"print('current')",
     )
     vectorize_directory.assert_awaited_once_with(
         "viking://resources/repo",
         "current abstract",
         "current overview",
+        skill_root_uri=None,
         context_type="resource",
         ctx=ctx,
         include_abstract=True,

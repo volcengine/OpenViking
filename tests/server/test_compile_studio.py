@@ -365,6 +365,7 @@ async def test_external_interrupted_cancellation_cleanup_preserves_delivery(monk
 @pytest.mark.parametrize(
     "skill,valid",
     [
+        ("viking://user/alice/skills/team/backend/review", True),
         ("viking://system/compile/example-skills/llm-wiki/SKILL.md", True),
         ("viking://system/compile/example-skills", False),
         ("viking://system/compile/example-skills/llm-wiki/references", False),
@@ -377,7 +378,7 @@ async def test_external_interrupted_cancellation_cleanup_preserves_delivery(monk
     ],
 )
 def test_compile_builtin_skill_uri(skill, valid):
-    """Compile accepts system Skill roots and rejects other system directories."""
+    """Compile accepts user and system Skill roots and rejects other system directories."""
     from openviking.service.compile_service import CompileRequest, CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 

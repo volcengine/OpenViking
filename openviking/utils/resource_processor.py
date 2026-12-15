@@ -1665,6 +1665,7 @@ class ResourceProcessor:
         ingest_options: IngestOptions | None = None,
         source_contents: Optional[Dict[tuple[str, int], str | bytes]] = None,
         source_metadata: Optional[Dict[str, Any]] = None,
+        skill_root_uri: str | None = None,
     ) -> int:
         from collections import Counter
 
@@ -1732,6 +1733,7 @@ class ResourceProcessor:
                     "action": action.action.value,
                     "field_patch": action.field_patch,
                     "summary": action.summary,
+                    "skill_root_uri": skill_root_uri,
                 }
                 source = (source_contents or {}).get((action.uri, action.level))
                 if source is not None:
@@ -1804,6 +1806,7 @@ class ResourceProcessor:
                 uri,
                 abstract,
                 overview,
+                skill_root_uri=skill_root_uri,
                 context_type=context_type_for_uri(uri),
                 ctx=ctx,
                 include_abstract=int(ContextLevel.ABSTRACT) in levels,
@@ -1959,6 +1962,7 @@ class ResourceProcessor:
         file_content: bytes | None = None,
         materialize_content: bool = False,
         summary: str = "",
+        skill_root_uri: str | None = None,
     ) -> bool:
         parent = VikingURI(file_uri).parent
         if parent is None:
@@ -1966,6 +1970,7 @@ class ResourceProcessor:
         name = file_uri.rsplit("/", 1)[-1]
         return await vectorize_file(
             file_path=file_uri,
+            skill_root_uri=skill_root_uri,
             summary_dict={"name": name, "summary": summary},
             parent_uri=parent.uri,
             context_type=context_type_for_uri(file_uri),

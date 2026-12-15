@@ -17,6 +17,8 @@ OpenViking 支持多种技能定义格式：
 
 技能支持当前用户私有根 `viking://user/{user_id}/skills/` 和账户内共享根 `viking://agent/skills/`。新增时的目标优先级为：请求 `target_uri` → 用户 `add_targets.skill_uri` → 服务端 `user_config_defaults.add_targets.skill_uri` → 当前用户私有根。所有访问仍受当前身份和权限约束。
 
+skills 根下可使用多级目录，`target_uri` 指定父目录，Skill `name` 仍为单段名称。分组目录名不能以 `.` 开头；直属存在 `SKILL.md` 的目录是 Skill 包，包内不能再安装 Skill，已有分组目录不能被覆盖为 Skill 包。
+
 家目录别名 `viking://~/skills/` 始终按认证身份展开为当前用户的私有根，不随默认新增目标改变。无 uid 的 `viking://user/skills/` 和 peer-scoped skills 均不支持。私有根的包结构如下；共享根使用相同结构：
 
 ```
@@ -36,6 +38,10 @@ viking://user/{user_id}/skills/
 ### 整包处理与索引
 
 新增 Skill 默认处理整个包，不需要额外开关。主目录 L0 仍来自技能元数据，L1 仍只根据 `SKILL.md` 生成；子目录沿用 resource 的方式生成 L0、L1。目录 L0、L1 和支持的文件 L2 都建立索引，包内嵌套的 `SKILL.md` 作为普通附件处理。
+
+Skill 向量记录的 `description` 仍为字符串，复用索引元数据 JSON：`{"file_info":{"size":123},"skill_info":{"description":"原描述","root_uri":"规范化的包根 URI"}}`。Skill 信息存于 `skill_info` 子对象，文件大小已知时写入 `file_info.size`，增量更新保留其他元数据。debug vector 接口和向量快照可见该编码，公开 Skill 接口的 `description` 仍返回描述文本，SDK 签名不变。旧纯文本及平铺的 `description` / `skill_root_uri` 继续可读，在写入、update/reindex 和允许的底层迁移中自然升级，无须迁移 collection。通用 HTTP `cp` / `mv` 对 Skill 写入的既有限制保持不变。
+
+包内辅助 `SKILL.md` 的 raw 读取按所属包恢复隐私引用，不附加未引用的配置提示。隐私配置仍按 Skill name 标识，同名 Skill 共用配置。
 
 辅助文件会进入已有的摘要和 embedding 处理流程，受现有隐藏文件过滤、长度上限和媒体配置约束。图片使用模型支持的图片或文字输入；音视频使用文字摘要，无法理解时沿用文件名回退。`wait=true` 等待整个包处理完成。升级不会自动重建旧 Skill；首次补齐应使用 `semantic_and_vectors` 重建，仅重建向量不会生成缺失的目录摘要。
 
@@ -192,7 +198,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
 | wait | bool | 否 | False | 是否等待技能处理完成 |
 | timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | telemetry | TelemetryRequest | 否 | False | 是否返回遥测数据 |
-| target_uri | string | 否 | 按目标优先级解析 | 目标 skills 根，例如 `viking://~/skills` 或 `viking://agent/skills` |
+| target_uri | string | 否 | 按目标优先级解析 | 目标 skills 父目录，可包含多级分组，例如 `viking://~/skills/team/backend` |
 | skills | List[str] | 否 | `[]` | 从目录/Git 集合按目录名选择 Skill；空列表或 `["*"]` 选择全部 |
 | list_only | bool | 否 | False | 只列出来源中的 Skill，不安装；需可解析的文件、目录或 Git 来源，不能使用内联字典 |
 | source_metadata | object | 否 | 自动生成 | 来源跟踪信息，保存在 `.source.json`；不是 frontmatter 的 `metadata` |
@@ -213,7 +219,7 @@ This tool wraps the MCP tool `search-web`. Call this when the user needs functio
   - MCP 客户端使用 `add_skill` 工具：`data` 传 SKILL.md 文本，`path` 传 Git URL 或本地路径。传本地路径时工具返回一次性的签名 `temp_upload` URL；客户端把 SKILL.md 或 ZIP POST 上去后，服务端按 token 绑定的 `target_uri`、`skills`、`list_only` 完成安装，上传响应里就是安装结果。
 
 - **目标规则**：
-  - 新增使用 `target_uri` 指定 skills 根，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
+  - 新增使用 `target_uri` 指定 skills 父目录，不接受 `to`、`parent` 或 `root_uri` 作为 HTTP 请求字段。CLI 的 `-p/--parent-auto-create` 映射到 `target_uri`。
   - 不支持 peer-scoped skill 根；actor peer 过滤只作用于 peer memories/resources，不作用于 peer skills。
   - 列出、读取、删除或搜索技能时，使用家目录别名 `viking://~/skills/...` 访问自己的技能；无 uid 的 `viking://user/skills/...` 写法会报错并提示正确写法。
 
@@ -500,7 +506,7 @@ Python HTTP SDK 和 Go SDK 都暴露专用技能管理方法。Python 方法包�
 
 ### 列出技能
 
-`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。每项包含 `owner_user_id`、`created_by/created_at`、`updated_by/updated_at` 和 `current_revision`，用于展示上传归属与最近修改。旧 Skill 没有历史记录时这些字段为 `null`。
+`GET /api/v1/skills` 的查询参数为 `node_limit=1000` 和可选 `target_uri`。指定目标时只列出该目录直属的 Skill，不递归列出分组。省略目标时合并私有与共享根，同名 Skill 都保留，以 `root_uri` 区分。每项包含 `owner_user_id`、`created_by/created_at`、`updated_by/updated_at` 和 `current_revision`，用于展示上传归属与最近修改。旧 Skill 没有历史记录时这些字段为 `null`。
 
 **Python SDK**：
 
@@ -540,14 +546,14 @@ curl -X GET "http://localhost:1933/api/v1/skills?node_limit=1000" \
 
 | 查询参数 | 默认值 | 含义 |
 |----------|--------|------|
-| `target_uri` | 未指定 | 优先查找的 skills 根 |
+| `target_uri` | 未指定 | skills 父目录，显式目标仅在该目录寻址 |
 | `level` | 未指定 | `0` 返回 abstract，`1` 返回 overview，`2` 返回 SKILL.md；未指定时返回三个层级 |
 | `include_content` | 未指定 | `true` 额外返回正文；`false` 在未指定 level 时关闭正文；`level=2` 始终返回正文 |
 | `include_files` | `true` | 返回文件和目录清单，默认不计算哈希 |
 | `include_integrity` | `false` | 在树锁内读取快照；与 `include_files=true` 一起使用才生成文件哈希与 revision |
 | `include_source` | `false` | 返回 `.source.json` 来源信息；没有记录时 `source.tracked=false` |
 
-按名称读取、更新、删除共用查找逻辑：默认先找用户私有 Skill，再找共享 Skill；显式指定 `target_uri` 时先找目标根，未找到时仍会回退到私有/共享根。当前 `target_uri` 对这三个操作不是严格的“仅限该根”保证。处理同名 Skill 时，应先读取并检查返回的 `root_uri`。
+按名称读取、更新、删除共用查找逻辑：默认先找用户私有 Skill，再找共享 Skill；显式指定 `target_uri` 时仅在该父目录寻址，未找到则返回 `NOT_FOUND`。显式传入空字符串或纯空白返回 400；省略参数时保留默认查找行为。嵌套 Skill 使用单段 name 和父目录共同定位，不递归猜测。
 
 **Python SDK**：
 
@@ -642,7 +648,7 @@ HTTP 对应查询为 `GET /api/v1/skills/search-web?include_content=true&include
 | `limit` | `10` | 最多返回的不同 Skill 数量，包含私有与共享空间的合并结果 |
 | `score_threshold` | `null` | 最低分数，未指定时使用底层检索默认行为 |
 | `level` | `null` | 参与匹配的层级列表，例如 `[0]`；未指定时不限制层级，与读取接口的单个整数不同 |
-| `target_uri` | `null` | 限定检索范围；省略时分别检索私有与共享根 |
+| `target_uri` | `null` | 限定检索子树；省略时分别检索私有与共享根 |
 | `telemetry` | `false` | 遥测配置 |
 
 包内命中按完整 Skill 根 URI 合并，使用最高最终得分排序，再截取 `limit` 个 Skill。不同空间的同名 Skill 分别保留。`total` 是本次返回数组长度，不是所有匹配项的总数。
@@ -707,7 +713,7 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 
 ### 校验和更新技能
 
-`POST /api/v1/skills/validate` 接收 `data`（必填的结构化数据或完整 SKILL.md 文本）、`strict=false`、`source_path=null`、`skill_dir_name=null` 和 `target_uri=null`。`source_path` 仅作为报告信息，不会让服务端读取本地文件；当前 `target_uri` 被接受但不参与格式校验。SDK 的 `validate_skill` 也不自动上传路径，应先读取文件内容。
+`POST /api/v1/skills/validate` 接收 `data`（必填的结构化数据或完整 SKILL.md 文本）、`strict=false`、`source_path=null`、`skill_dir_name=null` 和 `target_uri=null`。`source_path` 仅作为报告信息，不会让服务端读取本地文件；指定 `target_uri` 时会校验分组路径、目录类型及是否位于已安装的 Skill 包内。SDK 的 `validate_skill` 也不自动上传路径，应先读取文件内容。
 
 缺少名称/描述和无效 YAML 会产生 errors。名称/目录不一致、名称长度或字符不合规、描述超过 1024 字符在普通模式为 warnings，`strict=true` 时升级为 errors；正文超过 500 行在严格模式仍只是 warning。该接口不安装 Skill、不验证工具是否已注册或依赖是否可执行，不能替代实际导入与 Harness 检查。
 
@@ -717,7 +723,7 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 |------|--------|------|
 | `data` / `temp_file_id` | 未指定 | 新内容或上传包，使用方式与新增相同 |
 | `from_source` | `false` | 根据已记录的 Git 来源更新；不能与 data/temp_file_id 同用 |
-| `target_uri` | 未指定 | 优先查找的 skills 根，参见读取接口的回退规则 |
+| `target_uri` | 未指定 | skills 父目录，显式目标仅在该目录寻址 |
 | `source_metadata` | 自动生成 | 更新来源信息 |
 | `wait` | `false` | 是否等待后台处理 |
 | `timeout` | `null` | 已废弃：兼容旧请求，传入值会被忽略 |
@@ -809,7 +815,7 @@ curl -X PUT http://localhost:1933/api/v1/skills/search-web \
 
 ### 删除技能
 
-`DELETE /api/v1/skills/{skill_name}` 接受可选查询参数 `target_uri`，递归删除解析到的 Skill 包，并处理关联 Skill privacy 配置。目标根回退规则与读取相同。
+`DELETE /api/v1/skills/{skill_name}` 接受可选查询参数 `target_uri`，递归删除解析到的 Skill 包，并处理关联 Skill privacy 配置。显式目标只在该父目录寻址，与读取相同。
 
 **Python SDK**：
 

@@ -1356,7 +1356,12 @@ class CompileService:
         skill = validate_request_viking_uri(
             resolve_path_variables(skill), ctx, field_name="skill"
         ).rstrip("/")
-        if not classify_uri(skill).is_skill_root:
+        classification = classify_uri(skill)
+        if (
+            not classification.is_skill
+            or classification.is_skill_namespace
+            or (classification.is_system and not classification.is_skill_root)
+        ):
             raise InvalidArgumentError(
                 "The input skill is not in a supported location. "
                 "Select a Skill directory or its SKILL.md, "

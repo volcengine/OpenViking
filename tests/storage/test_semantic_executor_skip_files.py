@@ -8,6 +8,7 @@ import pytest
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
+from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -27,6 +28,11 @@ class _FakeVikingFS:
 
     async def ls(self, uri, node_limit=None, ctx=None):
         return self._tree.get(uri, [])
+
+    async def stat(self, uri, ctx=None):
+        if uri in self._tree:
+            return {"isDir": True}
+        raise NotFoundError(uri)
 
     async def write_file(self, path, content, ctx=None, lease_ref=None):
         self.writes.append((path, content))
@@ -85,6 +91,7 @@ class _FakeProcessor:
         overview,
         ctx=None,
         ingest_options=None,
+        skill_root_uri=None,
     ):
         pass
 
@@ -101,6 +108,7 @@ class _FakeProcessor:
         use_summary=False,
         ingest_options=None,
         file_md5=None,
+        skill_root_uri=None,
     ):
         self.vectorized_files.append(file_path)
 

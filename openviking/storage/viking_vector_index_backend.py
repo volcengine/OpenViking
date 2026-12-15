@@ -86,6 +86,7 @@ _LOCAL_PURE_DENSE_SCORE_SCALES = {
 }
 
 RETRIEVAL_OUTPUT_FIELDS = [
+    "description",
     "uri",
     "level",
     "context_type",
@@ -182,6 +183,7 @@ class _PreparedVectorTransfer:
     batches: int
     affected_target_ids: tuple[str, ...] = ()
     target_acl_fields: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    skill_root_uris: Dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -3806,6 +3808,7 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="copy",
                 timestamp=timestamp,
+                skill_root_uri=prepared.skill_root_uris.get(record["uri"]),
             )
             for record in source_records
         ]
@@ -3917,6 +3920,7 @@ class VikingVectorIndexBackend:
                 ctx=ctx,
                 mode="move",
                 timestamp=timestamp,
+                skill_root_uri=prepared.skill_root_uris.get(record["uri"]),
             )
             acl_fields = target_acl_fields.get(
                 self._vector_entry_uri(str(payload["uri"]), target_acl_fields)

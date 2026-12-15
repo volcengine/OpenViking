@@ -20,6 +20,7 @@ from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
 from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
+from openviking_cli.exceptions import NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -51,6 +52,14 @@ class _FakeVikingFS:
     async def stat_raw(self, uri, ctx=None):
         content = self._file_contents.get(self._norm(uri), "")
         return {"size": len(content)}
+
+    async def stat(self, uri, ctx=None):
+        path = self._norm(uri)
+        if path in self._file_contents:
+            return {"isDir": False}
+        if path in self._tree:
+            return {"isDir": True}
+        raise NotFoundError(uri)
 
     async def read_file(self, path, ctx=None):
         return self._file_contents.get(self._norm(path), "")
@@ -141,6 +150,7 @@ class _FakeProcessor:
         scalar_override=None,
         action="merge",
         field_patch=None,
+        skill_root_uri=None,
     ):
         self.vectorized_files.append(file_path)
         self.file_ingest_options[file_path] = ingest_options
@@ -167,6 +177,7 @@ class _FakeProcessor:
         include_abstract=True,
         include_overview=True,
         md5s=None,
+        skill_root_uri=None,
     ):
         self.directory_ingest_options[uri] = ingest_options
         self.vectorized_dirs.append(uri)
@@ -335,7 +346,9 @@ async def test_skill_plan_repair_regenerates_and_reembeds_skill_root(monkeypatch
     )
 
     root_uri = "viking://user/alice/skills/demo"
-    fake_fs = _FakeVikingFS(tree={root_uri: []}, file_contents={})
+    fake_fs = _FakeVikingFS(
+        tree={root_uri: []}, file_contents={f"{root_uri}/SKILL.md": b"name: demo"}
+    )
     monkeypatch.setattr(
         "openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fake_fs
     )

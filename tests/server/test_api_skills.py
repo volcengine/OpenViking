@@ -50,13 +50,41 @@ tags:
 """
 
 
-async def _add_skill(client, name: str = "api-skill", description: str = "API skill"):
+async def _add_skill(
+    client, name: str = "api-skill", description: str = "API skill", *, parent=None
+):
     response = await client.post(
         "/api/v1/skills",
-        json={"data": _skill_md(name, description), "wait": True},
+        json={
+            "data": _skill_md(name, description),
+            "wait": True,
+            **({"target_uri": parent} if parent is not None else {}),
+        },
     )
     assert response.status_code == 200, response.text
     return response.json()["result"]
+
+
+async def _add_skill_zip(client, files, *, parent=None):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as package:
+        for path, content in files.items():
+            package.writestr(path, content)
+    uploaded = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("skill.zip", archive.getvalue(), "application/zip")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    added = await client.post(
+        "/api/v1/skills",
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "wait": True,
+            **({"target_uri": parent} if parent is not None else {}),
+        },
+    )
+    assert added.status_code == 200, added.text
+    return added.json()["result"]
 
 
 async def test_system_compile_skill_includes_script_integrity(client):
@@ -335,6 +363,18 @@ async def test_skills_api_update_requires_matching_name(client):
     )
     assert mismatch_response.status_code == 400
     assert mismatch_response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    for target in ("", "   "):
+        rejected = await client.put(
+            "/api/v1/skills/update-skill",
+            json={
+                "data": _skill_md("update-skill", "Wrong target"),
+                "target_uri": target,
+                "wait": True,
+            },
+        )
+        assert rejected.status_code == 400, rejected.text
+        rejected = await client.delete("/api/v1/skills/update-skill", params={"target_uri": target})
+        assert rejected.status_code == 400, rejected.text
     unchanged = await client.get("/api/v1/skills/update-skill")
     assert unchanged.json()["result"]["description"] == "Original description"
 
@@ -918,34 +958,25 @@ async def test_skills_api_validate_rfc_strict_and_loose_rules(client):
     assert any(issue["rule"] == "body_max_lines" for issue in long_body_result["warnings"])
 
 
-async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
-    client, service, tmp_path
-):
-    from openviking.server.identity import RequestContext, Role
+@pytest.mark.parametrize(
+    "parent", [None, "viking://agent/skills/team/tooling", "viking://~/skills/team/tooling"]
+)
+async def test_skill_package_indexes_nested_content_and_returns_actual_hit(client, service, parent):
     from openviking.storage.expr import Eq
-    from openviking_cli.session.user_id import UserIdentifier
 
-    archive = tmp_path / "package-search.zip"
-    with zipfile.ZipFile(archive, "w") as package:
-        skill = _skill_md("package-search", "Root skill description")
-        package.writestr(
-            "SKILL.md", skill.replace("tags:\n", "allowed-tools: [Read, Bash]\ntags:\n")
+    skill = _skill_md("package-search", "Root skill description")
+    root = (
+        await _add_skill_zip(
+            client,
+            {
+                "SKILL.md": skill.replace("tags:\n", "allowed-tools: [Read, Bash]\ntags:\n"),
+                "reference/nested/recovery.md": "Restore a backup in another region.",
+                "reference/nested/recovery-copy.md": "Restore a backup in another region.",
+                "reference/SKILL.md": _skill_md("attachment", "An ordinary attachment"),
+            },
+            parent=parent,
         )
-        package.writestr("reference/nested/recovery.md", "Restore a backup in another region.")
-        package.writestr("reference/nested/recovery-copy.md", "Restore a backup in another region.")
-        package.writestr("reference/SKILL.md", _skill_md("attachment", "An ordinary attachment"))
-    with archive.open("rb") as handle:
-        uploaded = await client.post(
-            "/api/v1/resources/temp_upload",
-            files={"file": (archive.name, handle, "application/zip")},
-        )
-    assert uploaded.status_code == 200, uploaded.text
-    added = await client.post(
-        "/api/v1/skills",
-        json={"temp_file_id": uploaded.json()["result"]["temp_file_id"], "wait": True},
-    )
-    assert added.status_code == 200, added.text
-    root = added.json()["result"]["root_uri"]
+    )["root_uri"]
     # Both root summary levels retain the package identity in the stored index.
     records = await service.vikingdb_manager.filter(
         filter=Eq("uri", root),
@@ -955,7 +986,27 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
     assert {record["level"] for record in records} == {0, 1}
     for record in records:
         assert record["name"] == "package-search"
-        assert not record.get("description")
+        marker = ".abstract.md" if record["level"] == 0 else ".overview.md"
+        source_stat = await service.viking_fs.stat_raw(
+            f"{root}/{marker}",
+            ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
+        )
+        assert json.loads(record["description"]) == {
+            "skill_info": {"description": "Root skill description", "root_uri": root},
+            "file_info": {"size": source_stat["size"]},
+        }
+    for file in (
+        root + "/SKILL.md",
+        root + "/reference/nested/recovery.md",
+        root + "/reference/SKILL.md",
+    ):
+        indexed = await service.vikingdb_manager.filter(
+            filter=Eq("uri", file),
+            output_fields=["level", "description"],
+            ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
+        )
+        assert len(indexed) == 1
+        assert json.loads(indexed[0]["description"])["skill_info"]["root_uri"] == root
     for directory in (root, f"{root}/reference", f"{root}/reference/nested"):
         for endpoint in ("abstract", "overview"):
             content = await client.get(f"/api/v1/content/{endpoint}", params={"uri": directory})
@@ -980,19 +1031,89 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
             f"{root}/reference/nested/recovery-copy.md",
         }
         assert all(hit["uri"] in expected_uris and hit["level"] == 2 for hit in hits)
+        assert all("_skill_root_uri" not in hit and "skill_root_uri" not in hit for hit in hits)
         if endpoint == "/api/v1/skills/find":
             assert hits[0]["root_uri"] == root
             assert hits[0]["skill_md_uri"] == f"{root}/SKILL.md"
             assert hits[0]["description"] == "Root skill description"
             assert hits[0]["tags"] == ["test"]
             assert hits[0]["allowed_tools"] == ["Read", "Bash"]
+        else:
+            assert all(hit["size"] == len(b"Restore a backup in another region.") for hit in hits)
 
-    listed = await client.get("/api/v1/skills")
+    listed = await client.get("/api/v1/skills", params={"target_uri": parent} if parent else {})
     assert [skill["name"] for skill in listed.json()["result"]["skills"]] == ["package-search"]
-    deleted = await client.delete("/api/v1/skills/package-search")
+    for inner in (root + "/reference", root + "/reference/nested"):
+        rejected = await client.post(
+            "/api/v1/content/reindex", json={"uri": inner, "mode": "vectors_only", "wait": True}
+        )
+        assert rejected.status_code == 400, rejected.text
+    attachment_listing = await client.get(
+        "/api/v1/skills", params={"target_uri": root + "/reference"}
+    )
+    assert attachment_listing.json()["result"]["skills"] == []
+    deleted = await client.delete(
+        "/api/v1/skills/package-search", params={"target_uri": parent} if parent else {}
+    )
     assert deleted.status_code == 200, deleted.text
     found = await client.post("/api/v1/skills/find", json={"query": "backup recovery"})
     assert found.json()["result"]["skills"] == []
+
+
+@pytest.mark.parametrize("mode", ["cp", "mv"])
+@pytest.mark.parametrize("raw", ["legacy text", '{"file_info":{"size":123},"other":{"keep":1}}'])
+async def test_skill_transfer_upgrades_legacy_metadata(client, service, mode, raw):
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.expr import PathScope
+    from openviking.utils.skill_ownership import decode
+    from openviking_cli.session.user_id import UserIdentifier
+
+    source = (await _add_skill(client, f"{mode}-legacy"))["root_uri"]
+    ctx = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    records = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", source), output_fields=["id", "uri", "level"], ctx=ctx
+    )
+    assert records
+    for record in records:
+        assert await service.vikingdb_manager.upsert(
+            {**record, "description": raw}, ctx=ctx, options={"partial_update": True}
+        )
+    parent = source.rsplit("/", 1)[0] + "/team"
+    await service.viking_fs.mkdir(parent, ctx=ctx, exist_ok=True)
+    target = parent + "/copied"
+    response = await client.post(
+        f"/api/v1/fs/{mode}",
+        json={
+            "from_uri": source,
+            "to_uri": target,
+            **({"recursive": True} if mode == "cp" else {}),
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert "use the Skill API" in response.json()["error"]["message"]
+    if mode == "cp":
+        await service.viking_fs.cp(source, target, recursive=True, ctx=ctx)
+    else:
+        await service.viking_fs.mv(source, target, ctx=ctx)
+    written = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", target), output_fields=["description"], ctx=ctx
+    )
+    assert len(written) == len(records)
+    for record in written:
+        assert decode(record["description"]) == (raw if raw == "legacy text" else "", target)
+        metadata = json.loads(record["description"])
+        assert "skill_root_uri" not in metadata
+        if raw.startswith("{"):
+            assert metadata["file_info"] == {"size": 123}
+            assert metadata["other"] == {"keep": 1}
+    remaining = await service.vikingdb_manager.filter(
+        filter=PathScope("uri", source), output_fields=["description"], ctx=ctx
+    )
+    if mode == "mv":
+        assert remaining == []
+    else:
+        assert len(remaining) == len(records)
+        assert all(record["description"] == raw for record in remaining)
 
 
 async def test_mcp_skill_import_and_vector_rebuild_preserve_l1_frontmatter(client, service):
@@ -1038,3 +1159,145 @@ async def test_mcp_skill_import_and_vector_rebuild_preserve_l1_frontmatter(clien
     assert rebuilt.json()["result"]["failed_records"] == 0
     assert rebuilt.json()["result"]["rebuilt_records"] == 3
     await assert_indexed_body()
+
+
+async def test_nested_skill_directory_crud_and_package_boundary(client, service):
+    parent = "viking://agent/skills/team/backend"
+    root = parent + "/nested-review"
+    assert (await _add_skill(client, "nested-review", "Nested review", parent=parent))[
+        "root_uri"
+    ] == root
+    listed = await client.get("/api/v1/skills", params={"target_uri": parent})
+    assert listed.status_code == 200, listed.text
+    assert [s["root_uri"] for s in listed.json()["result"]["skills"]] == [root]
+    assert listed.json()["result"]["skills"][0]["description"] == "Nested review"
+    top = await client.get("/api/v1/skills", params={"target_uri": "viking://agent/skills"})
+    assert top.json()["result"]["skills"] == []
+    shown = await client.get("/api/v1/skills/nested-review", params={"target_uri": parent})
+    assert shown.status_code == 200, shown.text
+    assert shown.json()["result"]["skill_md_uri"] == root + "/SKILL.md"
+    wrong = await client.get(
+        "/api/v1/skills/nested-review", params={"target_uri": parent + "-wrong"}
+    )
+    assert wrong.status_code == 404
+    forbidden = await client.post(
+        "/api/v1/skills",
+        json={
+            "data": _skill_md("child", "Child"),
+            "target_uri": root + "/scripts",
+            "wait": True,
+        },
+    )
+    assert forbidden.status_code == 400, forbidden.text
+    assert forbidden.json()["error"]["details"]["reason"] == "nested_skill_package"
+    group_delete = await client.delete(
+        "/api/v1/skills/team", params={"target_uri": "viking://agent/skills"}
+    )
+    assert group_delete.status_code == 404
+    collision = await client.post(
+        "/api/v1/skills",
+        json={
+            "data": _skill_md("team", "Cannot overwrite group"),
+            "target_uri": "viking://agent/skills",
+            "wait": True,
+        },
+    )
+    assert collision.status_code == 400
+    other = parent.replace("backend", "frontend")
+    await _add_skill(client, "nested-review", "Nested review", parent=other)
+    found = await client.post(
+        "/api/v1/skills/find",
+        json={"query": "Nested review", "target_uri": "viking://agent/skills/team", "limit": 10},
+    )
+    assert found.status_code == 200, found.text
+    assert {hit["root_uri"] for hit in found.json()["result"]["skills"]} == {
+        root,
+        other + "/nested-review",
+    }
+    for target in (root, "viking://agent/skills/team"):
+        rebuilt = await client.post(
+            "/api/v1/content/reindex", json={"uri": target, "mode": "vectors_only", "wait": True}
+        )
+        assert rebuilt.status_code == 200, rebuilt.text
+        assert rebuilt.json()["result"]["failed_records"] == 0
+        assert rebuilt.json()["result"]["rebuilt_records"] >= (3 if target == root else 6)
+    updated = await client.put(
+        "/api/v1/skills/nested-review",
+        json={
+            "data": _skill_md("nested-review", "Updated"),
+            "target_uri": parent,
+            "wait": True,
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    audit = await client.get("/api/v1/skills/nested-review/audit", params={"target_uri": parent})
+    assert audit.status_code == 200, audit.text
+    removed = await client.delete("/api/v1/skills/nested-review", params={"target_uri": parent})
+    assert removed.status_code == 200, removed.text
+    assert removed.json()["result"]["root_uri"] == root
+
+
+async def test_concurrent_package_and_child_install_cannot_nest(client):
+    import asyncio
+
+    namespace = "viking://agent/skills"
+    requests = [
+        {"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
+        {
+            "data": _skill_md("child", "Child"),
+            "target_uri": namespace + "/race-group",
+            "wait": True,
+        },
+    ]
+    responses = await asyncio.gather(
+        *(client.post("/api/v1/skills", json=body) for body in requests)
+    )
+    statuses = sorted(response.status_code for response in responses)
+    assert statuses in ([200, 400], [200, 409]), [response.text for response in responses]
+    # A busy contender must still reject nesting after the winner finishes.
+    for response, body in zip(responses, requests, strict=True):
+        if response.status_code == 409:
+            retry = await client.post("/api/v1/skills", json=body)
+            assert retry.status_code == 400, retry.text
+
+
+async def test_raw_attachment_read_never_adds_another_skills_configuration(client, service):
+    owner = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
+    await patch_user_config(
+        service.viking_fs, owner, UserSettingsPatch.model_validate({"privacy": {"mode": "off"}})
+    )
+    root = (
+        await _add_skill_zip(
+            client,
+            {
+                "SKILL.md": _skill_md(
+                    "review", "Review package", "Use {{ov_privacy:skill:review:token}}."
+                ),
+                "references/notes/SKILL.md": "# Attachment\nUse {{ov_privacy:skill:review:token}}.",
+            },
+            parent="viking://agent/skills/team/backend",
+        )
+    )["root_uri"]
+    await service.privacy_configs.upsert(
+        owner, "skill", "review", {"token": "REVIEW-TOKEN", "unused": "REVIEW-UNUSED"}
+    )
+    await service.privacy_configs.upsert(owner, "skill", "notes", {"api_key": "NOTES-TOKEN"})
+    await patch_user_config(
+        service.viking_fs,
+        owner,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "registered", "restore": True}}),
+    )
+    attachment = await client.get(
+        "/api/v1/content/read", params={"uri": root + "/references/notes/SKILL.md", "raw": True}
+    )
+    assert attachment.status_code == 200, attachment.text
+    content = attachment.json()["result"]
+    assert "REVIEW-TOKEN" in content
+    assert "NOTES-TOKEN" not in content and "REVIEW-UNUSED" not in content
+    assert "[Privacy Config Notice]" not in content
+    definition = await client.get(
+        "/api/v1/content/read", params={"uri": root + "/SKILL.md", "raw": True}
+    )
+    assert definition.status_code == 200, definition.text
+    assert "REVIEW-TOKEN" in definition.json()["result"]
+    assert "REVIEW-UNUSED" in definition.json()["result"]

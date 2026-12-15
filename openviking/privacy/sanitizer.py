@@ -641,7 +641,8 @@ class PrivacySanitizer:
             return None
         index = classification.content_index
         if classification.is_skill and index is not None and len(parts) > index + 1:
-            return "skill", parts[index + 1]
+            target = parts[-2] if parts[-1] == "SKILL.md" else parts[index + 1]
+            return "skill", target
         if is_session_uri(uri) and len(parts) > 3:
             from openviking.privacy.session_extractor import session_privacy_target
 

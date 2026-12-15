@@ -289,6 +289,8 @@ class MatchedContext:
     # Recall-stage vector score and time factor, retained after model rerank.
     origin_score: Optional[float] = None
     time_score: Optional[float] = None
+    # Internal package identity; deliberately omitted from public serializers.
+    _skill_root_uri: Optional[str] = field(default=None, repr=False, compare=False, kw_only=True)
     # Populated only for declared Item roots; ordinary hits keep their protocol.
     item_uuid: Optional[str] = None
     item_attrs: Optional[Dict[str, str]] = None

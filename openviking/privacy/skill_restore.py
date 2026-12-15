@@ -16,9 +16,9 @@ def get_skill_name_from_uri(uri: str) -> str | None:
         return None
     start = normalized.rfind(marker)
     middle = normalized[start + len(marker) : -len(suffix)]
-    if not middle or "/" in middle:
+    if not middle:
         return None
-    return middle
+    return middle.rsplit("/", 1)[-1]
 
 
 async def restore_skill_content(
@@ -27,11 +27,14 @@ async def restore_skill_content(
     ctx: RequestContext,
     *,
     skill_name: str,
+    include_config_notice: bool = True,
 ) -> str:
     restorer = PrivacyRestorer(privacy, ctx, category="skill", target_key=skill_name)
     restored = await restorer.restore_content(
         content, uri=f"viking://agent/skills/{skill_name}/SKILL.md"
     )
+    if not include_config_notice:
+        return restored
     current = await restorer.get_current("skill", skill_name)
     values = current.values if current else {}
     unresolved_entries: list[str] = []
