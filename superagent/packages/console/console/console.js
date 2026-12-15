@@ -3345,8 +3345,8 @@ function renderRouterReview(seq) {
       h('button', { class: 'conv-head-btn', type: 'button', onclick: () => render() },
         svgIcon(ICON_REFRESH, 'btn-icon'), h('span', {}, t("刷新")))));
   show(header, routerReviewView({
-    h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
-    channelLogo, openReviewCase, reviewLookup: () => reviewLookup(h, openReviewCase),
+    h, instance, instanceId: state.instance, sourceId, errorText, alive, createSelect,
+    reviewLookup: () => reviewLookup(h, openReviewCase),
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
     onScopeChange: writeReviewSelection,
     activityInspector,
@@ -3358,6 +3358,13 @@ function renderRouterReview(seq) {
     deliveryText: DELIVERY_TEXT,
     channelType,
     onCleanup: (fn) => { state.cleanup = fn; },
+    onLiveSync: (at) => {
+      if (!at) return;
+      const synced = new Date(at).toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      });
+      syncMeta.title = t("每 10 秒静默同步 · 最近同步 {0}", synced);
+    },
   }));
 }
 
@@ -3548,8 +3555,8 @@ function route() {
   instanceNewPage.leave();
   main.dataset.page = '';
   window.scrollTo(0, 0);
-  render();
   clearPageRefresh();
+  render();
   if (state.page === 'status') startStatusRefresh();
 }
 

@@ -90,7 +90,7 @@
   --conv-accent: light-dark(#2563eb, #5e8bff);
   --conv-accent-soft: light-dark(rgb(37 99 235 / 10%), rgb(94 139 255 / 13%));
   --conv-accent-text: light-dark(#1d4ed8, #89adff);
-  --conv-canvas-shadow: light-dark(0 6px 24px rgb(15 23 42 / 6%), 0 10px 30px rgb(0 0 0 / 30%));
+  --conv-canvas-shadow: 0 8px 26px light-dark(rgb(15 23 42 / 7%), rgb(0 0 0 / 32%));
   --type-page: 1.5rem;
   --type-section: 1rem;
   --type-body: .875rem;
@@ -1619,7 +1619,7 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .conv-avatar-wrap.size-sm .conv-avatar-circle { font-size: 12px; border-radius: 9px; }
 .conv-avatar-wrap .conv-avatar-circle.dm-owner {
   border-radius: 50%;
-  background: light-dark(#e3ecff, linear-gradient(145deg, #273452, #1d263c));
+  background: linear-gradient(145deg, light-dark(#eaf1ff, #273452), light-dark(#dce8ff, #1d263c));
   color: light-dark(#1d4ed8, #c7d8ff);
   border: 1px solid light-dark(#c5d8fc, rgb(137 173 255 / 22%));
 }
@@ -1928,17 +1928,25 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 
 /* Group Topic Strip */
 .conv-topic-strip {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   padding: 8px 20px;
   border-bottom: 1px solid var(--conv-border-hairline);
   background: light-dark(#fafbfd, rgb(16 20 29 / 58%));
-  overflow-x: auto;
   flex: none;
+}
+.conv-topic-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
   scrollbar-width: none;
 }
-.conv-topic-strip::-webkit-scrollbar { display: none; }
+.conv-topic-track::-webkit-scrollbar { display: none; }
 .conv-topic-strip-label {
   font-size: 11.5px;
   color: var(--faint);
@@ -1976,7 +1984,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 }
 .conv-topic-chip .cnt { font-size: 11px; color: var(--faint); }
 .conv-topic-chip.active .cnt { color: var(--conv-accent-text); }
-.conv-topic-overflow { flex: none; }
+.conv-topic-overflow { flex: none; position: relative; }
+.conv-topic-overflow .select-menu { left: auto; right: 0; }
 .conv-topic-overflow .select-trigger {
   height: 25px;
   padding: 0 8px;
@@ -2812,6 +2821,8 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   .conv-dir-list { min-height: 110px; }
   .conv-feed-scroll.timeline-viewport { max-height: 62dvh; padding: 14px 12px 24px; }
   .conv-main-head { height: auto; min-height: 54px; padding: 10px 14px; flex-wrap: wrap; }
+  .conv-main-head-actions { width: 100%; }
+  .conv-filter-popover { left: 0; right: auto; width: min(312px, 100%); max-width: 100%; }
   .conv-topic-strip { padding: 8px 14px; }
   .conv-stream-foot { padding: 0 14px; }
   .conv-review-drawer:not([hidden]) { width: 100%; }

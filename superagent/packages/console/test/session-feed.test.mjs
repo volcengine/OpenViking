@@ -53,10 +53,33 @@ test('groupFeedEntries merges consecutive same-sender messages within 5 minutes 
   assert.equal(units[1].summary.mode, 'route');
   assert.deepEqual(units[1].summary.workers, ['t380']);
   assert.equal(units[1].summary.count, 5);
+  assert.equal(units[1].summary.routedCount, 5);
   assert.equal(units[1].summary.primaryItem.seq, 105);
 
   assert.equal(units[2].kind, 'bot');
   assert.equal(units[2].directlyFollowsInbound, true);
+});
+
+test('groupFeedEntries splits across threadId, keeps pure covered out of silent mode, and counts only routed messages', () => {
+  const rows = [
+    { source: 'connector_events', seq: 201, senderId: 'u1', sender: '林泽', at: baseAt, threadId: null, coveredBy: 299, workers: [] },
+    { source: 'connector_events', seq: 202, senderId: 'u1', sender: '林泽', at: baseAt + 10_000, threadId: 'omt_1', ledger: 'silent', workers: [] },
+    { source: 'connector_events', seq: 203, senderId: 'u1', sender: '林泽', at: baseAt + 20_000, threadId: 'omt_1', coveredBy: 204, workers: [] },
+    { source: 'connector_events', seq: 204, senderId: 'u1', sender: '林泽', at: baseAt + 30_000, threadId: 'omt_1', workers: ['t385'] },
+  ];
+
+  const units = groupFeedEntries(rows, { person, isBot, dayOf });
+  const clusters = units.filter((u) => u.kind === 'user-cluster');
+  assert.equal(clusters.length, 2);
+  // First cluster (main chat, pure covered) must not claim "Vika stayed silent".
+  assert.equal(clusters[0].threadId, null);
+  assert.equal(clusters[0].summary.mode, 'status');
+  assert.equal(clusters[0].summary.statusKind, 'covered');
+  // Second cluster (thread omt_1): 1 silent + 1 coveredBy worker + 1 worker => routedCount 2 of 3.
+  assert.equal(clusters[1].threadId, 'omt_1');
+  assert.equal(clusters[1].items.length, 3);
+  assert.equal(clusters[1].summary.mode, 'route');
+  assert.equal(clusters[1].summary.routedCount, 2);
 });
 
 test('groupFeedEntries splits clusters across time gap, sender change, and day boundary', () => {
@@ -136,11 +159,38 @@ test('extractRecallHints deduplicates tasks, preferences, and memory hints from 
   assert.ok(hints.some((h) => h.kind === 'memory' && h.name.includes('控制台优化')));
 });
 
-test('console.css defines dual-theme sessions tokens and hidden guards for popover and drawer', async () => {
+test('console.css defines valid dual-theme light-dark tokens, non-clipping topic strip, and hidden guards', async () => {
   const css = await readFile(new URL('../console/console.css', import.meta.url), 'utf8');
   assert.match(css, /--conv-shell:\s*light-dark\(/);
   assert.match(css, /--conv-canvas:\s*light-dark\(/);
+  assert.doesNotMatch(css, /light-dark\([^;]*linear-gradient\(/);
+  assert.doesNotMatch(css, /--conv-canvas-shadow:\s*light-dark\(/);
+  assert.match(css, /\.conv-topic-track\s*\{[^}]*overflow-x:\s*auto/);
+  const stripMatch = /\.conv-topic-strip\s*\{([^}]*)\}/.exec(css);
+  assert.ok(stripMatch, 'expected .conv-topic-strip rule');
+  assert.doesNotMatch(stripMatch[1], /overflow-x:\s*auto/);
   assert.match(css, /\.conv-filter-popover\[hidden\]/);
   assert.match(css, /\.conv-review-scrim\[hidden\],\s*\.conv-review-drawer\[hidden\]\s*\{\s*display:\s*none;\s*\}/);
   assert.match(css, /\.conv-workspace\.has-review\s*\{/);
+});
+
+test('console.js route() clears previous page refresh before calling render()', async () => {
+  const source = await readFile(new URL('../console/console.js', import.meta.url), 'utf8');
+  const routeMatch = /function route\(\)\s*\{([\s\S]*?)\n\}/.exec(source);
+  assert.ok(routeMatch, 'expected route() in console.js');
+  const body = routeMatch[1];
+  const clearIdx = body.indexOf('clearPageRefresh();');
+  const renderIdx = body.indexOf('render();');
+  assert.ok(clearIdx >= 0 && renderIdx >= 0, 'route() must invoke clearPageRefresh() and render()');
+  assert.ok(clearIdx < renderIdx, 'route() must call clearPageRefresh() BEFORE render() so synchronous views keep their cleanup/timers');
+});
+
+test('router-review.js maps modal round contract cleanly and avoids replaceChildren(null)', async () => {
+  const source = await readFile(new URL('../console/router-review.js', import.meta.url), 'utf8');
+  assert.match(source, /worker:\s*'task'/);
+  assert.match(source, /action:\s*'message\.reply'/);
+  assert.match(source, /sourceType:/);
+  assert.match(source, /sourceName:/);
+  assert.doesNotMatch(source, /replaceChildren\([^)]*:\s*null\)/);
+  assert.match(source, /\?\.workers\?\.length\s*>\s*0/);
 });

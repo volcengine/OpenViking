@@ -126,11 +126,12 @@ export function groupFeedEntries(rows, {
     }
 
     const sKey = senderKeyOf(item, person);
+    const threadKey = item.threadId ?? null;
     const prevItem = activeCluster?.items.at(-1) ?? null;
     const withinGap = prevItem != null &&
       Math.abs((item.at ?? 0) - (prevItem.at ?? 0)) <= gapMs;
 
-    if (activeCluster && activeCluster.senderKey === sKey && withinGap) {
+    if (activeCluster && activeCluster.senderKey === sKey && activeCluster.threadId === threadKey && withinGap) {
       activeCluster.items.push(item);
       activeCluster.endAt = item.at;
     } else {
@@ -141,6 +142,7 @@ export function groupFeedEntries(rows, {
         senderName: person(item),
         senderId: item.senderId ?? null,
         senderType: item.senderType ?? null,
+        threadId: threadKey,
         items: [item],
         startAt: item.at,
         endAt: item.at,
@@ -161,18 +163,25 @@ function summarizeCluster(items, nextBot) {
   let lastWorkerItem = null;
   let lastDecidedItem = null;
 
+  const workerSeqs = new Set();
   for (const item of items) {
     const kind = classifyDecision(item);
     kinds.add(kind);
-    if (Array.isArray(item.workers)) {
+    if (Array.isArray(item.workers) && item.workers.length) {
       for (const id of item.workers) workerSet.add(id);
-      if (item.workers.length) lastWorkerItem = item;
+      lastWorkerItem = item;
+      if (item.seq != null) workerSeqs.add(item.seq);
     }
     if (kind === 'missing') anomalousItems.push(item);
     if (kind === 'delivered' || kind === 'silent' || kind === 'worker' || kind === 'missing') {
       lastDecidedItem = item;
     }
   }
+
+  const routedCount = items.filter((item) =>
+    (Array.isArray(item.workers) && item.workers.length > 0) ||
+    (item.coveredBy != null && workerSeqs.has(item.coveredBy)),
+  ).length;
 
   if (lastWorkerItem) primaryItem = lastWorkerItem;
   else if (lastDecidedItem) primaryItem = lastDecidedItem;
@@ -184,9 +193,9 @@ function summarizeCluster(items, nextBot) {
 
   // Determine the single calm visual treatment for the cluster footer:
   // 1. Worker routing -> single calm merged route strip (never N repeated blue pills)
-  // 2. Pure silent/covered with no immediate bot reply -> quiet inline silent row
+  // 2. Pure silent/covered (with at least one silent item) and no immediate bot reply -> quiet inline silent row
   // 3. Delivered directly by the immediately following bot reply (with no missing/anomalous items) -> suppress redundant strip
-  // 4. Missing / held / pending / unseen / standalone delivered -> single compact status strip
+  // 4. Missing / held / pending / unseen / standalone delivered / pure covered -> single compact status strip
   let mode = 'status';
   let statusKind = classifyDecision(primaryItem);
   if (workers.length > 0) {
@@ -194,7 +203,7 @@ function summarizeCluster(items, nextBot) {
     statusKind = 'worker';
   } else if (
     !nextBotCoversCluster &&
-    kinds.size > 0 &&
+    kinds.has('silent') &&
     [...kinds].every((k) => k === 'silent' || k === 'covered')
   ) {
     mode = 'silent';
@@ -217,6 +226,7 @@ function summarizeCluster(items, nextBot) {
     statusKind,
     workers,
     count: items.length,
+    routedCount,
     primaryItem,
     anomalousItems,
     nextBotCoversCluster,
