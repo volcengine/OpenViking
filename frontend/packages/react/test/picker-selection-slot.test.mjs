@@ -22,7 +22,6 @@ for (const cancel of ['Cancel selection', '取消选择']) {
           open: true,
           rows: [entry],
           value: [entry],
-          autoRevealDisabled: true,
           labels: { cancel },
           ...props,
         });

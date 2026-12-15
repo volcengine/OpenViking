@@ -146,3 +146,27 @@ test('options distinguish a selectable empty list from a fixed label and changes
     await view.unmount();
   }
 });
+
+test('only the embedded list reports scroll geometry without selecting an option', async () => {
+  const seen = [];
+  const changes = [];
+  const view = await mount(
+    h(ScopeOptionList, {
+      options,
+      selectedKey: 'one',
+      onSelectionChange: (id) => changes.push(id),
+      onScroll: ({ currentTarget }) => seen.push(currentTarget.scrollTop),
+    }),
+  );
+  try {
+    const list = view.container.querySelector('[role="listbox"]');
+    await act(() => {
+      list.scrollTop = 120;
+      list.dispatchEvent(new window.Event('scroll'));
+    });
+    assert.deepEqual(seen, [120]);
+    assert.deepEqual(changes, []);
+  } finally {
+    await view.unmount();
+  }
+});

@@ -149,3 +149,52 @@ test('standalone actions work without operation stubs and an empty folder cannot
     await view.unmount();
   }
 });
+
+test('expiry text stays visible and a host action is independent of row selection', async () => {
+  const row = {
+    kind: 'entry',
+    id: 'a',
+    depth: 0,
+    uri: 'viking://resources/a',
+    type: 'file',
+    name: 'a',
+    expiresAt: '2030-08-12',
+  };
+  const events = [];
+  const view = await mount(
+    h(FileTree, {
+      rows: [row],
+      onRowSelect: (entry) => events.push(['select', entry.uri]),
+      slots: {
+        rowTrailing: ({ row: entry }) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              onClick(event) {
+                event.stopPropagation();
+                events.push(['manage', entry.uri]);
+              },
+            },
+            'Manage',
+          ),
+      },
+    }),
+  );
+  try {
+    const item = view.container.querySelector('[role="treeitem"]');
+    assert.ok(item.textContent.includes(row.expiresAt));
+    const button = [...item.querySelectorAll('button')].find(
+      (e) => e.textContent === 'Manage',
+    );
+    assert.ok(button);
+    await click(button);
+    await click(item);
+    assert.deepEqual(events, [
+      ['manage', row.uri],
+      ['select', row.uri],
+    ]);
+  } finally {
+    await view.unmount();
+  }
+});

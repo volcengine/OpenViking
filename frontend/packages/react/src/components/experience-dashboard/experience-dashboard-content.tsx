@@ -28,7 +28,6 @@ export function ExperienceDashboardContent({
   pageSize = 20,
   hasMore = false,
   loadingMore = false,
-  startIndex = 0,
   states = {},
   onActiveChange,
   onDaysChange,
@@ -79,6 +78,7 @@ export function ExperienceDashboardContent({
   // Only the directory view and the Test tab page by number; Impact's trajectories
   // page by cursor and use load-more, matching the console.
   const paged = directory || tab === 'test';
+  const startIndex = paged ? page * pageSize : 0;
   // 有总数时页数由总数换算，这里不传；没有总数时以「当前页之后还有没有下一页」
   // 兜底。两种情况取值不同（一个是要传的数、一个是不传），不是同一种兜底，因此
   // 保留三元而不是 `??`。
@@ -99,8 +99,6 @@ export function ExperienceDashboardContent({
       onPageChange={events.page}
     />
   ) : null;
-  const loadMore =
-    onLoadMore ?? (onPageChange ? () => onPageChange(page + 1) : undefined);
   const renderSection = createSectionRenderer(
     slots?.sections,
     {
@@ -114,7 +112,7 @@ export function ExperienceDashboardContent({
       hasMore,
       loadingMore,
       onPageChange: events.page,
-      onLoadMore: loadMore,
+      onLoadMore,
       onOpenUri,
       onOpenTrajectory,
     },
@@ -135,7 +133,6 @@ export function ExperienceDashboardContent({
           data={data}
           labels={t}
           locale={locale}
-          page={page}
           pageSize={pageSize}
           startIndex={startIndex}
           state={states.list}
@@ -163,7 +160,7 @@ export function ExperienceDashboardContent({
                 trajectoriesState={states.trajectories ?? {}}
                 hasMore={hasMore}
                 loadingMore={loadingMore}
-                onLoadMore={loadMore}
+                onLoadMore={onLoadMore}
                 renderSection={renderSection}
                 onOpenUri={events.trajectory}
               />

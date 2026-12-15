@@ -124,7 +124,6 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 | renderItem        | Receives the option and the default row                                                                                                                      | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                      |
 | onOpenChange      | Called when the panel opens or closes, with the new state                                                                                                    | `(visible: boolean) => void`                                     | -                      |
 | onQueryChange     | Called when the search keyword changes; the search box only appears when it is provided                                                                      | `(keyword: string) => void`                                      | -                      |
-| onListScroll      | Called when the option list scrolls; load the next page from it                                                                                              | `(metrics: ScopeSwitcherScrollMetrics) => void`                  | -                      |
 | identity          | Accessible name and trailing marker                                                                                                                          | `ScopeSwitcherIdentity`                                          | -                      |
 | trigger           | Provide a label for fixed display. The selected option supplies the default text and icon for selection.                                                     | `ScopeSwitcherTrigger`                                           | -                      |
 | state             | Interaction state such as loading, error, disabled, visibility and keyword; selectable levels only                                                           | `ScopeSwitcherState`                                             | -                      |
@@ -135,18 +134,18 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 
 `T` extends `ScopeSwitcherOption`.
 
-| Property          | Description                                                          | Type                                       | Default  |
-| ----------------- | -------------------------------------------------------------------- | ------------------------------------------ | -------- |
-| options           | Visible options with distinct IDs                                    | `readonly T[]`                             | required |
-| selectedKey       | Selected ID, retained across filtering                               | `string`                                   | required |
-| aria-label        | Accessible list name                                                 | `string`                                   | -        |
-| busy              | Temporarily block selection                                          | `boolean`                                  | false    |
-| query             | Highlight matches in labels. The parent filters the list             | `string`                                   | -        |
-| className         | List class                                                           | `string`                                   | -        |
-| optionClassName   | Option class                                                         | `string`                                   | -        |
-| onSelectionChange | Receives the selected ID and the full option, including reselection. | `(key: string, option: T) => void`         | Required |
-| onScroll          | Handle list scrolling, for example to fetch another page             | `UIEventHandler<HTMLDivElement>`           | -        |
-| renderItem        | Render option content with its highlighted label                     | `(item: T, label: ReactNode) => ReactNode` | -        |
+| Property          | Description                                                                            | Type                                       | Default  |
+| ----------------- | -------------------------------------------------------------------------------------- | ------------------------------------------ | -------- |
+| options           | Visible options with distinct IDs                                                      | `readonly T[]`                             | required |
+| selectedKey       | Selected ID, retained across filtering                                                 | `string`                                   | required |
+| aria-label        | Accessible list name                                                                   | `string`                                   | -        |
+| busy              | Temporarily block selection                                                            | `boolean`                                  | false    |
+| query             | Highlight matches in labels. The parent filters the list                               | `string`                                   | -        |
+| className         | List class                                                                             | `string`                                   | -        |
+| optionClassName   | Option class                                                                           | `string`                                   | -        |
+| onSelectionChange | Receives the selected ID and the full option, including reselection.                   | `(key: string, option: T) => void`         | Required |
+| onScroll          | List scroll event. Read position and height from `event.currentTarget` for pagination. | `UIEventHandler<HTMLDivElement>`           | -        |
+| renderItem        | Render option content with its highlighted label                                       | `(item: T, label: ReactNode) => ReactNode` | -        |
 
 :::
 
@@ -201,16 +200,6 @@ The argument of `panel`.
 | -------- | -------------------------------------------------------- | ----------- | ------- |
 | search   | The search box; an empty node while it is hidden         | `ReactNode` | -       |
 | list     | The option list with its loading, empty and error states | `ReactNode` | -       |
-
-### ScopeSwitcherScrollMetrics
-
-The argument of `onScroll`.
-
-| Property     | Description                            | Type     | Default |
-| ------------ | -------------------------------------- | -------- | ------- |
-| scrollTop    | Distance the list has scrolled         | `number` | -       |
-| scrollHeight | Total height of the list content       | `number` | -       |
-| clientHeight | Height of the visible part of the list | `number` | -       |
 
 ### ScopeSwitcherLabels
 

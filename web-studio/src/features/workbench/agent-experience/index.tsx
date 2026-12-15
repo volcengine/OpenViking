@@ -122,7 +122,6 @@ export function AgentExperienceList({
         }}
         page={page}
         pageSize={PAGE_SIZE}
-        startIndex={page * PAGE_SIZE}
         hasMore={query.data?.hasMore}
         onPageChange={setPage}
         onOpenUri={onOpenFile}

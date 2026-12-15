@@ -25,7 +25,6 @@ export function useContextReveal(
   // 清理滚动计时器；不发请求、不保存服务端数据；手动导航会停止自动定位。
   useEffect(() => {
     if (
-      props.autoRevealDisabled ||
       stopped.current ||
       done.current ||
       !initial.current.length ||

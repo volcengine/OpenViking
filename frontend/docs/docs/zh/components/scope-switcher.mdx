@@ -124,7 +124,6 @@
 | renderItem        | 接收选项及默认行内容                                                                       | `(option: ScopeSwitcherOption, content: ReactNode) => ReactNode` | -                |
 | onOpenChange      | 面板展开或关闭时触发，参数为变化后的状态                                                   | `(visible: boolean) => void`                                     | -                |
 | onQueryChange     | 搜索词变化时触发；提供后才会显示搜索框                                                     | `(keyword: string) => void`                                      | -                |
-| onListScroll      | 选项列表滚动时触发，宿主据此加载下一页                                                     | `(metrics: ScopeSwitcherScrollMetrics) => void`                  | -                |
 | identity          | 无障碍名称和尾部标记                                                                       | `ScopeSwitcherIdentity`                                          | -                |
 | trigger           | 固定展示时需传 label。可切换时默认从选中项读取文本和图标。                                 | `ScopeSwitcherTrigger`                                           | -                |
 | state             | 加载、错误、禁用、展开和搜索词等交互状态，仅可切换时生效                                   | `ScopeSwitcherState`                                             | -                |
@@ -135,18 +134,18 @@
 
 类型参数 `T` 继承 `ScopeSwitcherOption`。
 
-| 参数              | 说明                                            | 类型                                       | 默认值 |
-| ----------------- | ----------------------------------------------- | ------------------------------------------ | ------ |
-| options           | 当前展示的选项，ID 在列表内唯一                 | `readonly T[]`                             | 必填   |
-| selectedKey       | 宿主持有的选中 ID，过滤时保持不变               | `string`                                   | 必填   |
-| aria-label        | 列表的无障碍名称                                | `string`                                   | -      |
-| busy              | 暂时禁止选择                                    | `boolean`                                  | false  |
-| query             | 高亮命中的标签片段，过滤由宿主负责              | `string`                                   | -      |
-| className         | 列表样式类                                      | `string`                                   | -      |
-| optionClassName   | 选项样式类                                      | `string`                                   | -      |
-| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。 | `(key: string, option: T) => void`         | 必填   |
-| onScroll          | 列表滚动事件，按需触发分页                      | `UIEventHandler<HTMLDivElement>`           | -      |
-| renderItem        | 渲染选项内容，第二个参数为已高亮的标签          | `(item: T, label: ReactNode) => ReactNode` | -      |
+| 参数              | 说明                                                            | 类型                                       | 默认值 |
+| ----------------- | --------------------------------------------------------------- | ------------------------------------------ | ------ |
+| options           | 当前展示的选项，ID 在列表内唯一                                 | `readonly T[]`                             | 必填   |
+| selectedKey       | 宿主持有的选中 ID，过滤时保持不变                               | `string`                                   | 必填   |
+| aria-label        | 列表的无障碍名称                                                | `string`                                   | -      |
+| busy              | 暂时禁止选择                                                    | `boolean`                                  | false  |
+| query             | 高亮命中的标签片段，过滤由宿主负责                              | `string`                                   | -      |
+| className         | 列表样式类                                                      | `string`                                   | -      |
+| optionClassName   | 选项样式类                                                      | `string`                                   | -      |
+| onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。                 | `(key: string, option: T) => void`         | 必填   |
+| onScroll          | 列表滚动事件。分页时从 `event.currentTarget` 获取滚动位置和高度 | `UIEventHandler<HTMLDivElement>`           | -      |
+| renderItem        | 渲染选项内容，第二个参数为已高亮的标签                          | `(item: T, label: ReactNode) => ReactNode` | -      |
 
 :::
 
@@ -201,16 +200,6 @@
 | ------ | ------------------------------------ | ----------- | ------ |
 | search | 搜索框；搜索框不显示时为空节点       | `ReactNode` | -      |
 | list   | 选项列表，以及加载、空、失败三种状态 | `ReactNode` | -      |
-
-### ScopeSwitcherScrollMetrics
-
-`onScroll` 的参数。
-
-| 参数         | 说明             | 类型     | 默认值 |
-| ------------ | ---------------- | -------- | ------ |
-| scrollTop    | 列表已滚动的距离 | `number` | -      |
-| scrollHeight | 列表内容的总高度 | `number` | -      |
-| clientHeight | 列表的可视高度   | `number` | -      |
 
 ### ScopeSwitcherLabels
 

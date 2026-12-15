@@ -36,7 +36,6 @@ test('multiple selection is independent and survives filtering and replacement r
     return h(ContextPicker, {
       open: true,
       multiple: true,
-      autoRevealDisabled: true,
       rows,
       value,
       onChange: setValue,
@@ -80,7 +79,6 @@ test('late rows restore URI selection; the host owns confirmation, errors and op
   const render = (extra = {}) =>
     h(ContextPicker, {
       open: true,
-      autoRevealDisabled: true,
       rows: [],
       value: [selected],
       treeLoading: true,
@@ -132,7 +130,6 @@ test('search, footer actions, disabled rows and keyboard selection use host call
     const [value, setValue] = useState([]);
     return h(ContextPicker, {
       open: true,
-      autoRevealDisabled: true,
       rows,
       value,
       disabled,

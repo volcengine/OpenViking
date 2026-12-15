@@ -10,7 +10,7 @@ export function useLocalDraft(props: VikingBotProps) {
     () => ({ scope, session, listKey }),
     [scope, session, listKey],
   );
-  const builtIn = onSend && props.slots?.composer == null && !props.children;
+  const builtIn = onSend && props.slots?.composer == null;
   const draft = useTextDraft(
     props.draft,
     props.onDraftChange,

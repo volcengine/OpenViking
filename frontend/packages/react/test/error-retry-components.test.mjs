@@ -88,7 +88,14 @@ const cases = [
   ],
   [
     'VikingBot outer boundary',
-    (f, slots) => h(VikingBot, { slots, messages: [], children: h(f.Content) }),
+    (f, slots) =>
+      h(VikingBot, {
+        messages: [],
+        // Resolve the slot before the regional boundary mounts.
+        slots: Object.defineProperty({ ...slots }, 'messageList', {
+          get: f.read,
+        }),
+      }),
   ],
   ...['header', 'messageList', 'footer', 'composer', 'interaction'].map(
     (region) => [

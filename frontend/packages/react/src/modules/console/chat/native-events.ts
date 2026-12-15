@@ -1,3 +1,4 @@
+import { createChatId } from './chat-id.js';
 import { markFault } from '../../../shared/monitoring/fault.js';
 import { readTaskReferences } from '../../../shared/task-tracking/read-references.js';
 import type { OvStreamEvent } from '../../../client/types.js';
@@ -34,7 +35,7 @@ export async function* nativeChatEvents(
   let untagged: PendingCall | undefined;
   let untaggedCount = 0;
   let sequence = 0;
-  const turn = globalThis.crypto.randomUUID();
+  const turn = createChatId();
   let iteration = 0;
   let reasoningHadDelta = false;
   for await (const frame of source) {

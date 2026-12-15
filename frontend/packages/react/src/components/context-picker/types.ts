@@ -80,8 +80,6 @@ export interface ContextPickerProps extends Pick<
   confirmDisabled?: boolean;
   /** 展示宿主提供的错误内容。Host-provided error content. */
   error?: ReactNode;
-  /** 关闭首次自动定位。Disable automatic reveal of the opening selection. */
-  autoRevealDisabled?: boolean;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
   defaultRevealUri?: string;
   /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */

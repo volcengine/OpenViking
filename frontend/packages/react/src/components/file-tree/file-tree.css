@@ -379,16 +379,6 @@ html.dark .ov-file-tree__body {
   font-size: 12px;
 }
 
-.ov-file-tree__expiry-action {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
 /* Row-end markers follow metadata; viewport-end markers stay inside the scrollport. */
 .ov-file-tree__row[data-trailing-position='viewport-end'] {
   width: 100%;

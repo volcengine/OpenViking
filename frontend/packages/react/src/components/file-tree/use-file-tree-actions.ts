@@ -15,7 +15,6 @@ type ActionProps = Pick<
   | 'onToggleExpand'
   | 'onLoadMore'
   | 'onRetry'
-  | 'onOpenRetentionSettings'
   | 'onSearch'
   | 'onRefresh'
 >;
@@ -32,15 +31,8 @@ export function useFileTreeActions(props: ActionProps) {
   const pending = useRef(new Set<string>());
   const [refreshing, setRefreshing] = useState(false);
 
-  const {
-    select,
-    toggleExpand,
-    loadMore,
-    retry,
-    openRetentionSettings,
-    search,
-    refresh,
-  } = props.operations ?? {};
+  const { select, toggleExpand, loadMore, retry, search, refresh } =
+    props.operations ?? {};
 
   async function run<T>(
     key: string,
@@ -118,14 +110,5 @@ export function useFileTreeActions(props: ActionProps) {
       ? (row: FileTreeErrorRow) =>
           void run(`retry:${row.id}`, retry, props.onRetry, row)
       : props.onRetry,
-    onOpenRetentionSettings: openRetentionSettings
-      ? (uri: string) =>
-          void run(
-            `retention:${uri}`,
-            openRetentionSettings,
-            props.onOpenRetentionSettings,
-            uri,
-          )
-      : props.onOpenRetentionSettings,
   };
 }

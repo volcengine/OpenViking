@@ -25,7 +25,7 @@ export function ScopePanel({
   onSelect: (option: ScopeSwitcherOption) => void;
   labels: Required<ScopeSwitcherLabels>;
 }) {
-  const { state, slots, onQueryChange, onListScroll } = selector;
+  const { state, slots, onQueryChange } = selector;
   const focusPanel = useCallback((node: HTMLDivElement | null) => {
     const target =
       node?.querySelector<HTMLElement>('input') ??
@@ -102,10 +102,6 @@ export function ScopePanel({
         busy={state?.busy}
         query={keyword}
         onSelectionChange={(_, option) => onSelect(option)}
-        onScroll={(event) => {
-          const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
-          onListScroll?.({ scrollTop, scrollHeight, clientHeight });
-        }}
         renderItem={(option, text) => {
           const selected = option.id === selector.selectedKey;
           const content = (

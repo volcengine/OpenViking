@@ -5,7 +5,7 @@ import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
 
-test('load-more is disabled without onPageChange and tolerates a bare percent in the URI', async () => {
+test('a bare percent in a trajectory URI is displayed safely without a loader', async () => {
   const view = await mount(
     h(ExperienceDashboard, {
       uri: 'file',
@@ -23,10 +23,6 @@ test('load-more is disabled without onPageChange and tolerates a bare percent in
     }),
   );
   try {
-    // 省略 onPageChange 时按钮必须禁用：以前这里始终传一个包装函数，disabled 永远不成立。
-    //
-    // Without onPageChange the button must be disabled; it used to receive a wrapper,
-    // so `disabled` never applied.
     const loadMore = view.container.querySelector(
       '.ov-experience-dashboard__load-more-action',
     );
@@ -79,11 +75,11 @@ test('pagination names follow the interface language', async () => {
   }
 });
 
-test('a host that only passes onPageChange still gets a working load-more', async () => {
+test('a numbered page change handler must not fetch cursor-based trajectories', async () => {
   const pages = [];
   const view = await mount(
     h(ExperienceDashboard, {
-      uri: 'legacy',
+      uri: 'file',
       kind: 'file',
       data: {
         trajectories: [
@@ -96,39 +92,67 @@ test('a host that only passes onPageChange still gets a working load-more', asyn
     }),
   );
   try {
-    // 只有旧回调时按钮仍可用，并按文档以 page + 1 调用。
-    //
-    // With only the older callback the button stays enabled and calls page + 1.
     const button = view.container.querySelector(
       '.ov-experience-dashboard__load-more-action',
     );
-    assert.equal(button.disabled, false);
+    assert.equal(button.disabled, true);
     await act(async () => button.click());
-    assert.deepEqual(pages, [1]);
+    assert.deepEqual(pages, []);
   } finally {
     await view.unmount();
   }
 });
 
-test('both callbacks omitted keeps load-more disabled', async () => {
+test('directory numbering follows the zero-based page, including a short last page', async () => {
+  const renders = [];
+  const list = ({ context, children }) => {
+    renders.push(context.startIndex);
+    return children;
+  };
+  const render = (page, pageSize) =>
+    h(ExperienceDashboard, {
+      uri: 'viking://resources/guides',
+      kind: 'directory',
+      page,
+      pageSize,
+      data: { experiences: [{ uri: 'guide.md', name: 'guide.md' }], total: 41 },
+      slots: { sections: { list } },
+    });
+  const view = await mount(render(2));
+  try {
+    const rowNumber = () =>
+      view.container.querySelector('[role="cell"]').textContent.trim();
+    assert.equal(rowNumber(), '#41');
+    assert.equal(renders.at(-1), 40);
+    await view.render(render(1, 5));
+    assert.equal(rowNumber(), '#6');
+    assert.equal(renders.at(-1), 5);
+    await view.render(render(0, 5));
+    assert.equal(rowNumber(), '#1');
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('test materials share the same page offset as the directory', async () => {
   const view = await mount(
     h(ExperienceDashboard, {
-      uri: 'none',
+      uri: 'viking://resources/guides/check.md',
       kind: 'file',
+      activeKey: 'test',
+      page: 2,
+      pageSize: 3,
+      labels: { testMessage: 'case-{index}' },
       data: {
-        trajectories: [
-          { uri: 'viking://user/a/memories/trajectories/t1.md', name: 'T1' },
-        ],
-        trajectoryTotal: 2,
+        testMaterials: [{ id: 'sample', title: 'A', content: 'Result' }],
+        total: 7,
       },
-      hasMore: true,
     }),
   );
   try {
-    assert.equal(
-      view.container.querySelector('.ov-experience-dashboard__load-more-action')
-        .disabled,
-      true,
+    assert.match(
+      view.container.querySelector('article').textContent,
+      /case-7\b/,
     );
   } finally {
     await view.unmount();

@@ -144,8 +144,6 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
    * Configuration of a pending interaction; replaces the composer.
    */
   interaction?: VikingBotInteractionProps;
-  /** 替换整个主体，用于宿主自定义组合。Replaces the whole body. */
-  children?: ReactNode;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
   slots?: VikingBotSlots;
   /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */

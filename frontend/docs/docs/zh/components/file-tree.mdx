@@ -84,7 +84,6 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 | onToggleExpand            | 展开或折叠目录。提供对应异步操作时仅在成功后通知。                                        | `(row: FileTreeEntryRow) => void`                      | -                |
 | onLoadMore                | 加载下一页。提供对应异步操作时仅在成功后通知。                                            | `(row: FileTreeLoadMoreRow) => void`                   | -                |
 | onRetry                   | 重试加载。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeErrorRow) => void`                      | -                |
-| onOpenRetentionSettings   | 打开保留策略设置。提供对应异步操作时仅在成功后通知。                                      | `(uri: string) => void`                                | -                |
 | onSearch                  | 打开搜索。提供对应异步操作时仅在成功后通知。                                              | `() => void`                                           | -                |
 | onRefresh                 | 刷新目录树。提供对应异步操作时仅在成功后通知。                                            | `() => void`                                           | -                |
 | slots                     | 自定义工具栏和加载转圈                                                                    | `FileTreeSlots`                                        | -                |
@@ -95,15 +94,14 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 ### FileTreeOperations
 
-| 参数                  | 说明             | 类型                                          | 默认值 |
-| --------------------- | ---------------- | --------------------------------------------- | ------ |
-| search                | 打开搜索         | `() => Promise<void>`                         | -      |
-| refresh               | 刷新目录树       | `() => Promise<void>`                         | -      |
-| select                | 选中条目         | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
-| toggleExpand          | 展开或折叠目录   | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
-| loadMore              | 加载下一页       | `(row: FileTreeLoadMoreRow) => Promise<void>` | -      |
-| retry                 | 重试加载         | `(row: FileTreeErrorRow) => Promise<void>`    | -      |
-| openRetentionSettings | 打开保留策略设置 | `(uri: string) => Promise<void>`              | -      |
+| 参数         | 说明           | 类型                                          | 默认值 |
+| ------------ | -------------- | --------------------------------------------- | ------ |
+| search       | 打开搜索       | `() => Promise<void>`                         | -      |
+| refresh      | 刷新目录树     | `() => Promise<void>`                         | -      |
+| select       | 选中条目       | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
+| toggleExpand | 展开或折叠目录 | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
+| loadMore     | 加载下一页     | `(row: FileTreeLoadMoreRow) => Promise<void>` | -      |
+| retry        | 重试加载       | `(row: FileTreeErrorRow) => Promise<void>`    | -      |
 
 ### FileTreeSlots
 
@@ -148,22 +146,22 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 目录或文件行，继承 `FileTreeRowBase`。
 
-| 参数        | 说明                                                                                                                                   | 类型                                     | 默认值  |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | ------- |
-| kind        | 行类型，固定为 `'entry'`                                                                                                               | `'entry'`                                | 必填    |
-| uri         | 资源标识，在回调里原样回传，也用于匹配内置目录说明                                                                                     | `string`                                 | 必填    |
-| name        | 显示名称，默认超出可用宽度时省略，悬停展示全文                                                                                         | `string`                                 | 必填    |
-| type        | 节点类型                                                                                                                               | `'directory' \| 'file'`                  | 必填    |
-| hasChildren | 目录是否有可加载的子节点，明确没有子节点时传 `false`，此时不显示展开箭头                                                               | `boolean`                                | `true`  |
-| expanded    | 目录当前是否展开                                                                                                                       | `boolean`                                | `false` |
-| disabled    | 行可见但不能选中和展开，例如没有详情权限的节点                                                                                         | `boolean`                                | `false` |
-| selectable  | 为 `false` 时不能选中，目录仍可展开，例如仅可遍历的目录                                                                                | `boolean`                                | `true`  |
-| access      | 权限元数据，不显示标记；行为由 `disabled` 和 `selectable` 控制                                                                         | `'read-only' \| 'denied' \| 'container'` | -       |
-| description | 名称后的说明文字，省略时按 `uri` 使用内置目录说明，空字符串表示不显示                                                                  | `string`                                 | -       |
-| levelLabel  | 行尾的简短标记，例如摘要层级或上下文层级                                                                                               | `string`                                 | -       |
-| busy        | 节点上有进行中的加载或写入，目录行用转圈替换展开箭头，其他行在名称后显示转圈                                                           | `boolean`                                | `false` |
-| expiresAt   | 过期时间的显示文本，显示在名称后，提供 `onOpenRetentionSettings` 或 `operations.openRetentionSettings` 时可点击，`null` 或省略时不显示 | `string \| null`                         | -       |
-| matched     | 标记该行命中了搜索条件                                                                                                                 | `boolean`                                | -       |
+| 参数        | 说明                                                                         | 类型                                     | 默认值  |
+| ----------- | ---------------------------------------------------------------------------- | ---------------------------------------- | ------- |
+| kind        | 行类型，固定为 `'entry'`                                                     | `'entry'`                                | 必填    |
+| uri         | 资源标识，在回调里原样回传，也用于匹配内置目录说明                           | `string`                                 | 必填    |
+| name        | 显示名称，默认超出可用宽度时省略，悬停展示全文                               | `string`                                 | 必填    |
+| type        | 节点类型                                                                     | `'directory' \| 'file'`                  | 必填    |
+| hasChildren | 目录是否有可加载的子节点，明确没有子节点时传 `false`，此时不显示展开箭头     | `boolean`                                | `true`  |
+| expanded    | 目录当前是否展开                                                             | `boolean`                                | `false` |
+| disabled    | 行可见但不能选中和展开，例如没有详情权限的节点                               | `boolean`                                | `false` |
+| selectable  | 为 `false` 时不能选中，目录仍可展开，例如仅可遍历的目录                      | `boolean`                                | `true`  |
+| access      | 权限元数据，不显示标记；行为由 `disabled` 和 `selectable` 控制               | `'read-only' \| 'denied' \| 'container'` | -       |
+| description | 名称后的说明文字，省略时按 `uri` 使用内置目录说明，空字符串表示不显示        | `string`                                 | -       |
+| levelLabel  | 行尾的简短标记，例如摘要层级或上下文层级                                     | `string`                                 | -       |
+| busy        | 节点上有进行中的加载或写入，目录行用转圈替换展开箭头，其他行在名称后显示转圈 | `boolean`                                | `false` |
+| expiresAt   | 文件名后的到期时间文本。需要操作时，用 `slots.rowTrailing` 提供按钮          | `string \| null`                         | -       |
+| matched     | 标记该行命中了搜索条件                                                       | `boolean`                                | -       |
 
 ### FileTreeChildRow
 

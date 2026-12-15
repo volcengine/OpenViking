@@ -26,7 +26,6 @@ test('selected file summary renders matched file-type icon instead of generic Do
   const view = await mount(
     h(ContextPicker, {
       open: true,
-      autoRevealDisabled: true,
       rows: [skill],
       value: [skill],
       showSelection: true,

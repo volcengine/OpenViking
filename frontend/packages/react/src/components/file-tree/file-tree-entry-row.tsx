@@ -36,7 +36,6 @@ export function FileTreeRowView({
     renderRowTooltip,
     renderRowIcon,
     renderDirectoryIcon,
-    onOpenRetentionSettings,
     onRowKeyDown,
   } = ctx;
 
@@ -120,22 +119,7 @@ export function FileTreeRowView({
       ) : null}
 
       {row.expiresAt ? (
-        <span className="ov-file-tree__expiry">
-          {onOpenRetentionSettings ? (
-            <button
-              type="button"
-              className="ov-file-tree__expiry-action"
-              onClick={(event) => {
-                event.stopPropagation();
-                onOpenRetentionSettings(row.uri);
-              }}
-            >
-              {row.expiresAt}
-            </button>
-          ) : (
-            row.expiresAt
-          )}
-        </span>
+        <span className="ov-file-tree__expiry">{row.expiresAt}</span>
       ) : null}
 
       {row.levelLabel ? (

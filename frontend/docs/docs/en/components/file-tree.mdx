@@ -84,7 +84,6 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 | onToggleExpand            | Expand or collapse a folder. With an operation, called on success only.                                                                     | `(row: FileTreeEntryRow) => void`                      | -                |
 | onLoadMore                | Load the next page. With an operation, called on success only.                                                                              | `(row: FileTreeLoadMoreRow) => void`                   | -                |
 | onRetry                   | Retry loading. With an operation, called on success only.                                                                                   | `(row: FileTreeErrorRow) => void`                      | -                |
-| onOpenRetentionSettings   | Open retention settings. With an operation, called on success only.                                                                         | `(uri: string) => void`                                | -                |
 | onSearch                  | Open search. With an operation, called on success only.                                                                                     | `() => void`                                           | -                |
 | onRefresh                 | Refresh the tree. With an operation, called on success only.                                                                                | `() => void`                                           | -                |
 | slots                     | Custom toolbar and loading spinner                                                                                                          | `FileTreeSlots`                                        | -                |
@@ -95,15 +94,14 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 
 ### FileTreeOperations
 
-| Property              | Description                 | Type                                          | Default |
-| --------------------- | --------------------------- | --------------------------------------------- | ------- |
-| search                | Open search                 | `() => Promise<void>`                         | -       |
-| refresh               | Refresh the tree            | `() => Promise<void>`                         | -       |
-| select                | Select a row                | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
-| toggleExpand          | Expand or collapse a folder | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
-| loadMore              | Load the next page          | `(row: FileTreeLoadMoreRow) => Promise<void>` | -       |
-| retry                 | Retry loading               | `(row: FileTreeErrorRow) => Promise<void>`    | -       |
-| openRetentionSettings | Open retention settings     | `(uri: string) => Promise<void>`              | -       |
+| Property     | Description                 | Type                                          | Default |
+| ------------ | --------------------------- | --------------------------------------------- | ------- |
+| search       | Open search                 | `() => Promise<void>`                         | -       |
+| refresh      | Refresh the tree            | `() => Promise<void>`                         | -       |
+| select       | Select a row                | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| toggleExpand | Expand or collapse a folder | `(row: FileTreeEntryRow) => Promise<void>`    | -       |
+| loadMore     | Load the next page          | `(row: FileTreeLoadMoreRow) => Promise<void>` | -       |
+| retry        | Retry loading               | `(row: FileTreeErrorRow) => Promise<void>`    | -       |
 
 ### FileTreeSlots
 
@@ -148,22 +146,22 @@ Fields shared by every row.
 
 A directory or file row; extends `FileTreeRowBase`.
 
-| Property    | Description                                                                                                                                                          | Type                                     | Default  |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
-| kind        | Row type, always `'entry'`                                                                                                                                           | `'entry'`                                | Required |
-| uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                                            | `string`                                 | Required |
-| name        | Display name; truncates to the available width by default and reveals the full text on hover                                                                         | `string`                                 | Required |
-| type        | Node type                                                                                                                                                            | `'directory' \| 'file'`                  | Required |
-| hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                                                  | `boolean`                                | `true`   |
-| expanded    | Whether the directory is currently expanded                                                                                                                          | `boolean`                                | `false`  |
-| disabled    | The row is visible but can be neither selected nor expanded, for example a node without detail permission                                                            | `boolean`                                | `false`  |
-| selectable  | When `false` the row cannot be selected, but a directory can still be expanded, for example a traverse-only directory                                                | `boolean`                                | `true`   |
-| access      | Permission metadata with no badge; behavior is controlled by `disabled` and `selectable`                                                                             | `'read-only' \| 'denied' \| 'container'` | -        |
-| description | Text after the name; falls back to the built-in directory description for the `uri`, and an empty string hides it                                                    | `string`                                 | -        |
-| levelLabel  | Short badge at the row end, for example a summary or context level                                                                                                   | `string`                                 | -        |
-| busy        | The node has a load or write in progress; directory rows swap the expand arrow for a spinner and other rows show a spinner after the name                            | `boolean`                                | `false`  |
-| expiresAt   | Display text of the expiry time, shown after the name; clickable with `onOpenRetentionSettings` or `operations.openRetentionSettings`, hidden when `null` or omitted | `string \| null`                         | -        |
-| matched     | Mark a row as a search match                                                                                                                                         | `boolean`                                | -        |
+| Property    | Description                                                                                                                               | Type                                     | Default  |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------- |
+| kind        | Row type, always `'entry'`                                                                                                                | `'entry'`                                | Required |
+| uri         | Resource identifier, passed back unchanged in callbacks and used to match built-in directory descriptions                                 | `string`                                 | Required |
+| name        | Display name; truncates to the available width by default and reveals the full text on hover                                              | `string`                                 | Required |
+| type        | Node type                                                                                                                                 | `'directory' \| 'file'`                  | Required |
+| hasChildren | Whether a directory has children to load; pass `false` when it is known to be empty, and the expand arrow is hidden                       | `boolean`                                | `true`   |
+| expanded    | Whether the directory is currently expanded                                                                                               | `boolean`                                | `false`  |
+| disabled    | The row is visible but can be neither selected nor expanded, for example a node without detail permission                                 | `boolean`                                | `false`  |
+| selectable  | When `false` the row cannot be selected, but a directory can still be expanded, for example a traverse-only directory                     | `boolean`                                | `true`   |
+| access      | Permission metadata with no badge; behavior is controlled by `disabled` and `selectable`                                                  | `'read-only' \| 'denied' \| 'container'` | -        |
+| description | Text after the name; falls back to the built-in directory description for the `uri`, and an empty string hides it                         | `string`                                 | -        |
+| levelLabel  | Short badge at the row end, for example a summary or context level                                                                        | `string`                                 | -        |
+| busy        | The node has a load or write in progress; directory rows swap the expand arrow for a spinner and other rows show a spinner after the name | `boolean`                                | `false`  |
+| expiresAt   | Expiry text after the filename. Supply any action through `slots.rowTrailing`.                                                            | `string \| null`                         | -        |
+| matched     | Mark a row as a search match                                                                                                              | `boolean`                                | -        |
 
 ### FileTreeChildRow
 

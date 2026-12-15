@@ -1,12 +1,14 @@
+import './helpers/arco-node.mjs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h, act } from 'react';
+import { getDefaultLabels } from '@openviking/react/components/viking-bot';
 import { Console } from '@openviking/react';
 import { mount, settle } from './helpers/module-dom.mjs';
 
-test('minimal Console service sends a real turn without history or a provider', async () => {
+test('Console sends and renders a reply over HTTP without randomUUID, history or a provider', async (t) => {
   let created = 0;
   const requests = [];
   const service = {
@@ -19,28 +21,55 @@ test('minimal Console service sends a real turn without history or a provider', 
       yield { type: 'complete', text: 'answer' };
     },
   };
-  // The actual history view uses a CSS-importing renderer. Exercise the
-  // same controller that feeds Console, with no browser or native transport.
-  const { useConversation } = await import(
-    pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'console-conversation.js'))
+  const view = await mount(
+    h(Console, { modes: ['conversation'], chatOptions: { service } }),
   );
-  let conversation;
-  function Probe() {
-    conversation = useConversation({ chatOptions: { service } }, () => {});
-    return null;
-  }
-  const view = await mount(h(Probe));
+  // jsdom lacks the Range geometry used when the editor scrolls to a selection.
+  window.Range.prototype.getClientRects = () => [];
+  window.Range.prototype.getBoundingClientRect = () => new window.DOMRect();
+  // The virtualized list needs a visible viewport in jsdom.
+  t.mock.getter(HTMLElement.prototype, 'offsetHeight', function () {
+    return this.getAttribute('role') === 'log' ? 480 : 0;
+  });
+  const original = Object.getOwnPropertyDescriptor(crypto, 'randomUUID');
   try {
-    await act(async () =>
-      conversation.onSend({ text: 'hello', attachments: [] }),
-    );
+    Object.defineProperty(crypto, 'randomUUID', {
+      configurable: true,
+      value: undefined,
+    });
+    const find = async (selector, text = '') => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        const element = view.container.querySelector(selector);
+        if (element?.textContent.includes(text)) return element;
+        await settle();
+      }
+      assert.fail(`Missing ${selector} ${text}`);
+    };
+    const editor = await find('[role="textbox"][contenteditable]');
+    // Let the lazy editor apply its initial value before the first input.
     await settle();
+    await act(async () => {
+      editor.focus();
+      editor.querySelector('p').textContent = 'hello';
+      editor.dispatchEvent(new window.InputEvent('input', { bubbles: true }));
+    });
+    const { send: label, sessionHistory } = getDefaultLabels();
+    const send = await find(`button[aria-label="${label}"]:enabled`);
+    await act(async () => send.click());
+    const log = await find('[role="log"]', 'answer');
     assert.equal(created, 1);
     assert.deepEqual(requests, [['demo', 'hello']]);
-    assert.equal(conversation.messages.at(-1).parts.at(-1).text, 'answer');
-    assert.equal(conversation.sessions.items, undefined);
-    assert.equal(conversation.sessions.onRemove, undefined);
+    assert.match(log.textContent, /hello/);
+    assert.equal(
+      view.container.querySelector(`button[aria-label="${sessionHistory}"]`),
+      null,
+    );
   } finally {
+    delete window.Range.prototype.getClientRects;
+    delete window.Range.prototype.getBoundingClientRect;
+    if (original) Object.defineProperty(crypto, 'randomUUID', original);
+    else delete crypto.randomUUID;
     await view.unmount();
   }
 });

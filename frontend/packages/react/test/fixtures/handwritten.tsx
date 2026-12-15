@@ -1,5 +1,6 @@
 import {
   CommandConsole,
+  ExperienceDashboard,
   Console,
   ContextPicker,
   FileBrowser,
@@ -41,7 +42,7 @@ export const examples = (
     />
     <Console conversation={{ messages: [], onSend: ({ text }) => void text }} />
     <VikingBot messages={[]} {...sessions} onSend={({ text }) => void text} />
-    <VikingBot messages={[]}>Custom view</VikingBot>
+    <VikingBot messages={[]} slots={{ messageList: <div>Custom view</div> }} />
     <VikingBotComposer value="Read only" />
     <CommandConsole records={[]} onSubmit={(text) => void text} />
     <FileBrowser
@@ -81,3 +82,23 @@ export const examples = (
   conversation={{ sending: true, onCancel() {} }}
 />;
 <Console conversation={{ messages: [], sending: true, onCancel() {} }} />;
+
+<ExperienceDashboard
+  kind="directory"
+  uri="viking://resources"
+  // @ts-expect-error Page offsets are derived, not independently configurable.
+  startIndex={20}
+/>;
+// @ts-expect-error Conversation regions are customized through slots.
+<VikingBot messages={[]}>Ignored conversation</VikingBot>;
+<ScopeSelector
+  options={[]}
+  selectedKey=""
+  onSelectionChange={() => {}}
+  // @ts-expect-error Custom list scrolling belongs to ScopeOptionList.
+  onListScroll={() => {}}
+/>;
+// @ts-expect-error Expiration actions belong to the host's rowTrailing slot.
+<FileTree rows={rows} onOpenRetentionSettings={() => {}} />;
+// @ts-expect-error Loading, query and selection drive the opening reveal.
+<ContextPicker rows={rows} open autoRevealDisabled />;

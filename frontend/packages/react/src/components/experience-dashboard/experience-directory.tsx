@@ -13,7 +13,6 @@ export function ExperienceDirectory({
   data,
   labels,
   locale,
-  page,
   pageSize,
   startIndex,
   state,
@@ -24,7 +23,6 @@ export function ExperienceDirectory({
   data: ExperienceDashboardData;
   labels: ExperienceDashboardLabels;
   locale: Locale;
-  page: number;
   pageSize: number;
   startIndex: number;
   state?: ExperienceDashboardState;
@@ -33,10 +31,8 @@ export function ExperienceDirectory({
   pagination: ReactNode;
 }) {
   // Match the last page's size so its skeleton does not shift the layout.
-  const remainingRows = Math.max(
-    0,
-    (data.total ?? (page + 1) * pageSize) - page * pageSize,
-  );
+  const remainingRows =
+    data.total === undefined ? pageSize : Math.max(0, data.total - startIndex);
   const content = data.experiences?.length ? (
     <ExperienceList
       items={data.experiences}

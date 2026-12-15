@@ -45,7 +45,6 @@ export function VikingBotContent(props: VikingBotProps) {
     quickInputs,
     onQuickInputSelect,
     references,
-    children,
     interaction,
     listKey,
     composerRef,
@@ -105,13 +104,6 @@ export function VikingBotContent(props: VikingBotProps) {
     ...rest,
     ref: analytics.exposure,
   };
-  if (children) {
-    return (
-      <div {...wrapper}>
-        <LocaleProvider locale={locale}>{children}</LocaleProvider>
-      </div>
-    );
-  }
 
   return (
     <QuickInputScope.Provider value={shortcuts.tracker}>

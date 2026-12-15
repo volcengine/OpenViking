@@ -160,7 +160,6 @@ export interface ExperienceDashboardSectionContext extends Pick<
   | 'uri'
   | 'page'
   | 'pageSize'
-  | 'startIndex'
   | 'hasMore'
   | 'loadingMore'
   | 'onPageChange'
@@ -168,6 +167,8 @@ export interface ExperienceDashboardSectionContext extends Pick<
   | 'onOpenUri'
   | 'onOpenTrajectory'
 > {
+  /** 当前页之前的行数，由 page 和 pageSize 计算。Rows preceding this page. */
+  readonly startIndex: number;
   data: ExperienceDashboardData;
   state?: ExperienceDashboardState;
   days: number;
@@ -210,8 +211,6 @@ export interface ExperienceDashboardProps extends RootAttributes {
   hasMore?: boolean;
   /** 追加下一页的请求正在进行。 A further page is in flight. */
   loadingMore?: boolean;
-  /** 第一行之前的条数，默认 0。Number of rows preceding this page. */
-  startIndex?: number;
   /** 各区块独立的加载和错误状态。Per-section loading and error states. */
   states?: Partial<
     Record<ExperienceDashboardSection, ExperienceDashboardState>
@@ -226,10 +225,7 @@ export interface ExperienceDashboardProps extends RootAttributes {
   };
   /** 按需覆盖内置文案。Override individual labels. */
   labels?: Partial<ExperienceDashboardLabels>;
-  /**
-   * 追加下一页的轨迹，优先于 `onPageChange`；两者都省略时加载更多按钮禁用。
-   * Appends the next page; wins over `onPageChange`, and both omitted disables it.
-   */
+  /** 追加游标分页的轨迹，省略时不加载更多。Append trajectories by cursor, independent of numbered pages. */
   onLoadMore?: () => void;
   /** 打开文件或来源的完整 URI。Open a resource by URI. */
   onOpenUri?: (uri: string) => void;

@@ -80,7 +80,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
   onToggleExpand,
   onLoadMore,
   onRetry,
-  onOpenRetentionSettings,
   onSearch,
   onRefresh,
   className,
@@ -106,7 +105,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
     onToggleExpand,
     onLoadMore,
     onRetry,
-    onOpenRetentionSettings,
     onSearch,
     onRefresh,
   });

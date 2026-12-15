@@ -52,8 +52,6 @@ export interface FileTreeRowContext {
   onLoadMore?: (row: FileTreeLoadMoreRow) => void;
   /** 重试失败的子节点。Retries a failed children load. */
   onRetry?: (row: FileTreeErrorRow) => void;
-  /** 打开保留策略设置。Opens retention settings. */
-  onOpenRetentionSettings?: (uri: string) => void;
   /** 行的键盘处理。Key handling for a row. */
   onRowKeyDown: (
     event: KeyboardEvent<HTMLDivElement>,

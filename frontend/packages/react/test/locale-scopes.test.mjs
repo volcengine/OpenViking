@@ -96,13 +96,17 @@ test('standalone session actions share interface language with their extra slot 
   assert.doesNotMatch(html, /No files yet/);
 });
 
-test('VikingBot custom children follow the shared language', async () => {
+test('VikingBot message slots follow the shared language', async () => {
   await initI18n('en');
   const html = render(
     h(
       OpenVikingProvider,
       { locale: 'en-US' },
-      h(VikingBot, { messages: [], locale: 'zh-CN' }, tree()),
+      h(VikingBot, {
+        messages: [],
+        locale: 'zh-CN',
+        slots: { messageList: tree() },
+      }),
     ),
   );
   assert.match(html, /No files yet/);

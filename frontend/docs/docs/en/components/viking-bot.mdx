@@ -143,6 +143,8 @@ For messages, session IDs and diagnostics, `onCopy` performs the write. Return t
 
 ### VikingBot
 
+Use `slots.messageList` to replace the message area. For a custom layout, compose `VikingBotMessageList` and `VikingBotComposer` directly.
+
 | Property                | Description                                                                                                                                                                      | Type                                                 | Default                              |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------ |
 | messages                | Messages of the current session                                                                                                                                                  | `readonly VikingBotMessage[]`                        | Required                             |
@@ -179,7 +181,6 @@ For messages, session IDs and diagnostics, `onCopy` performs the write. Return t
 | slots.messageList       | Replaces the message area, empty state included; `null` hides it                                                                                                                 | `ReactNode`                                          | -                                    |
 | slots.composer          | Replaces the composer and is hidden while `interaction` is set; to adjust options such as `maxAttachments`, pass a configured `VikingBotComposer`                                | `ReactNode`                                          | -                                    |
 | slots.interaction       | Replaces the built-in interaction form; shown only when `interaction` is set                                                                                                     | `ReactNode`                                          | -                                    |
-| children                | Replaces everything inside the root element, so the header, message area and composer are not rendered                                                                           | `ReactNode`                                          | -                                    |
 | slots                   | Conversation regions and error fallback                                                                                                                                          | `VikingBotSlots`                                     | -                                    |
 | labels                  | Overrides interface text; all keys are listed in `VikingBotLabels`                                                                                                               | `VikingBotLabels`                                    | -                                    |
 | locale                  | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                                | `'zh-CN' \| 'en-US'`                                 | Inherited, otherwise follows i18next |

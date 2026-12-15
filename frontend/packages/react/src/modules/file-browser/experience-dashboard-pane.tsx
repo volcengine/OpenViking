@@ -107,7 +107,6 @@ export function ExperienceDashboardPane({
         days={browser.days}
         page={browser.page}
         pageSize={EXPERIENCE_PAGE_SIZE}
-        startIndex={browser.page * EXPERIENCE_PAGE_SIZE}
         hasMore={Boolean(
           directory ? browser.list.data?.hasMore : trajectories.hasMore,
         )}

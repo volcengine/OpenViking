@@ -145,6 +145,8 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### VikingBot
 
+要替换消息区，传入 `slots.messageList`。仅需要自定义布局时可直接组合 `VikingBotMessageList` 和 `VikingBotComposer`。
+
 | 参数                    | 说明                                                                                                                           | 类型                                                 | 默认值                     |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------- |
 | messages                | 当前会话的消息                                                                                                                 | `readonly VikingBotMessage[]`                        | 必填                       |
@@ -181,7 +183,6 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | slots.messageList       | 替换消息区，包含空态；`null` 时不显示                                                                                          | `ReactNode`                                          | -                          |
 | slots.composer          | 替换输入区，设置了 `interaction` 时不显示；需要调整 `maxAttachments` 等输入区选项时，传入配置好的 `VikingBotComposer`          | `ReactNode`                                          | -                          |
 | slots.interaction       | 替换内置的交互表单，仅在设置了 `interaction` 时显示                                                                            | `ReactNode`                                          | -                          |
-| children                | 替换根元素内的全部内容，头部、消息区和输入区都不再渲染                                                                         | `ReactNode`                                          | -                          |
 | slots                   | 会话区域和错误展示                                                                                                             | `VikingBotSlots`                                     | -                          |
 | labels                  | 覆盖界面文案，全部键见 `VikingBotLabels`                                                                                       | `VikingBotLabels`                                    | -                          |
 | locale                  | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                        | `'zh-CN' \| 'en-US'`                                 | 继承上级，缺省跟随 i18next |

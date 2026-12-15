@@ -531,8 +531,6 @@ export interface FileTreeOperations {
   loadMore?: (row: FileTreeLoadMoreRow) => Promise<void>;
   /** 重新加载失败的子节点。Retries a failed children load. */
   retry?: (row: FileTreeErrorRow) => Promise<void>;
-  /** 打开保留策略设置。Opens retention policy settings. */
-  openRetentionSettings?: (uri: string) => Promise<void>;
 }
 
 /**
@@ -634,8 +632,6 @@ interface FileTreeBaseProps extends RootAttributes {
   onLoadMore?: (row: FileTreeLoadMoreRow) => void;
   /** 针对失败行重试。Retry the failed row. */
   onRetry?: (row: FileTreeErrorRow) => void;
-  /** 使用目录 URI 打开保留设置。Open retention settings for this URI. */
-  onOpenRetentionSettings?: (uri: string) => void;
   /** 打开宿主的搜索入口。Open host search. */
   onSearch?: () => void;
   /** 刷新目录列表。Refresh the tree. */

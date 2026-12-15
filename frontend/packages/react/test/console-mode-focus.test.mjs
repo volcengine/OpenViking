@@ -129,12 +129,14 @@ for (const source of ['Bot body', 'outside']) {
       defaultMode: 'conversation',
       conversation: {
         messages: [],
-        slots: { composer: false },
-        children: createElement(
-          'button',
-          { type: 'button' },
-          'Bot body action',
-        ),
+        slots: {
+          composer: false,
+          messageList: createElement(
+            'button',
+            { type: 'button' },
+            'Bot body action',
+          ),
+        },
       },
     };
     const host = await mount(unexpectedRequest, props);

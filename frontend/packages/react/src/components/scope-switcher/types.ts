@@ -194,30 +194,6 @@ export interface ScopeSelectorPanelSlotProps {
 }
 
 /**
- * 选项列表滚动时的位置信息，由组件从列表元素上读取后传入 `onListScroll`。
- *
- * Scroll metrics of the option list, read from the list element and passed to
- * `onListScroll`.
- */
-export interface ScopeSwitcherScrollMetrics {
-  /**
-   * 列表已滚动的距离。
-   * Distance the list has scrolled.
-   */
-  scrollTop: number;
-  /**
-   * 列表内容总高度。
-   * Total height of the list content.
-   */
-  scrollHeight: number;
-  /**
-   * 列表可视区域高度。
-   * Height of the list viewport.
-   */
-  clientHeight: number;
-}
-
-/**
  * 可替换文案，组件内置中英文文案。
  * Replaceable copy with built-in Chinese and English defaults.
  */
@@ -355,15 +331,6 @@ export interface ScopeSelectorSelectableProps extends ScopeSelectorBaseProps {
   renderItem?: (option: ScopeSwitcherOption, content: ReactNode) => ReactNode;
   /** 自定义面板和错误回退。Panel and error overrides. */
   slots?: ScopeSwitcherSlots;
-  /**
-   * 选项列表滚动时触发，参数是滚动后的位置信息。是否加载下一页由宿主判断，加载
-   * 完成后把新一页通过 `options` 传回。不传时不响应滚动。
-   *
-   * Invoked when the option list scrolls, with the resulting scroll metrics. The
-   * host decides whether to load the next page and passes it back through
-   * `options`. Scrolling is not observed when omitted.
-   */
-  onListScroll?: (metrics: ScopeSwitcherScrollMetrics) => void;
 }
 
 export type ScopeSelectorProps =
