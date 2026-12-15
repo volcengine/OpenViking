@@ -19,9 +19,9 @@ import '@arco-design/web-react/dist/css/arco.css';
 
 Keep `vite/client` types in Vite. For a missing third-party stylesheet declaration in other strict projects, add `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file. This keeps SDK stylesheet paths checked.
 
-Standard controls use Arco Design from the host. Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. For the default Arco theme, import `@arco-design/web-react/dist/css/arco.css`. Set `arco-theme="dark"` on `<body>` alongside `.dark` on `<html>` in dark mode. For React 19, import `@arco-design/web-react/es/_util/react-19-adapter` at the host entry.
+Standard controls use Arco Design from the host. Load one Arco stylesheet at the application entry. For the default Arco theme, import `@arco-design/web-react/dist/css/arco.css`. Set `arco-theme="dark"` on `<body>` alongside `.dark` on `<html>` in dark mode. For React 19, import `@arco-design/web-react/es/_util/react-19-adapter` at the host entry.
 
-`react` and `react-dom` are peer dependencies (`^19.0.0`). FilePreview and VikingBot bundle the built-in Agentic UI components and no longer require `@ark-design/ui` as a peer dependency.
+`react` and `react-dom` are peer dependencies (`^19.0.0`). FilePreview and VikingBot bundle the built-in Agentic UI components.
 
 ## Quick start
 

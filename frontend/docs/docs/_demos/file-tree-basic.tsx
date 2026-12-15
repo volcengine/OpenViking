@@ -22,6 +22,7 @@ export default function FileTreeBasic() {
   const t = COPY[lang];
   const [failRefresh, setFailRefresh] = useState(false);
   const [externalLoading, setExternalLoading] = useState(false);
+  const [opened, setOpened] = useState('');
   const [notice, setNotice] =
     useState<
       keyof Pick<
@@ -82,9 +83,11 @@ export default function FileTreeBasic() {
           marginBottom: 12,
         }}
       >
-        <label>
+        <div className="ov-demo-field">
           {t.caseLabel}{' '}
           <Select
+            aria-label={t.caseLabel}
+            style={{ width: 180, maxWidth: '100%' }}
             value={failRefresh ? 'failure' : 'success'}
             onChange={(value) => {
               if (value !== undefined) setFailRefresh(value === 'failure');
@@ -93,7 +96,7 @@ export default function FileTreeBasic() {
             <Select.Option value="success">{t.successCase}</Select.Option>
             <Select.Option value="failure">{t.failureCase}</Select.Option>
           </Select>
-        </label>
+        </div>
         <Checkbox
           checked={externalLoading}
           onChange={(next) => setExternalLoading(next)}
@@ -138,12 +141,21 @@ export default function FileTreeBasic() {
             rowTrailing: ({ row }) => {
               const indicator = INDICATORS[row.uri];
               return indicator ? (
-                <Indicator indicator={indicator} text={t} />
+                <Indicator
+                  indicator={indicator}
+                  text={t}
+                  onOpen={(label) => setOpened(`${label} · ${row.name}`)}
+                />
               ) : null;
             },
           }}
         />
       </div>
+      {opened && (
+        <div role="status" className="ov-demo-feedback">
+          {opened}
+        </div>
+      )}
       <p role={notice === 'failed' ? 'alert' : 'status'}>{t[notice]}</p>
     </div>
   );

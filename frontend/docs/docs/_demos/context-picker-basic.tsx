@@ -125,7 +125,7 @@ function Example({ mode, isZh }: { mode: Mode; isZh: boolean }) {
           ? '离线模拟；输入 error 测试搜索失败，输入不存在的名称查看空态。'
           : 'Offline simulation. Search for error to fail, or an unknown name for an empty state.'}
       </p>
-      <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+      <pre className="ov-demo-result" role="status">
         {saved.map((entry) => entry.uri).join('\n')}
       </pre>
       <ContextPicker

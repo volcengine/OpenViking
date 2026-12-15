@@ -44,7 +44,7 @@ const api = {
 export default function ScopeCascadeBasic() {
   const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   return (
-    <div style={{ minHeight: 320 }}>
+    <div className="ov-demo-scope">
       <ScopeCascade locale={componentLocale} {...api} />
     </div>
   );

@@ -70,6 +70,7 @@
 | slots            | 替换冲突展开详情或渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null, conflictDetails?: ComponentType<WikiDashboardConflictDetailsSlotProps> }` | -       |
 | labels           | 覆盖界面文案                                                                                    | `Partial<WikiDashboardLabels>`                                                                                                              | -       |
 | className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                    | HTML 属性                                                                                                                                   | -       |
+| onRepairFile     | 目录视图的文件修复操作，参数是对应文件的 URI                                                    | `(uri: string) => void \| Promise<void>`                                                                                                    | -       |
 
 :::details 相关类型与文案
 

@@ -150,9 +150,11 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
     previewSlots,
     controls: (
       <>
-        <label>
+        <div className="ov-demo-field">
           {text.actions}{' '}
           <Select
+            aria-label={text.actions}
+            style={{ width: 180, maxWidth: '100%' }}
             value={mode}
             onChange={(value) => {
               if (typeof value === 'string') setMode(value);
@@ -166,7 +168,7 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
               </Select.Option>
             ))}
           </Select>
-        </label>{' '}
+        </div>{' '}
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.simulate}

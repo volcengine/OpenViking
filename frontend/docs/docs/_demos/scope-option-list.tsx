@@ -1,6 +1,9 @@
+import { IconCheck } from '@arco-design/web-react/icon';
 import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { ScopeOptionList } from '@openviking/react/components/scope-switcher';
+
+import '@openviking/react/components/scope-switcher/style.css';
 
 const options = [
   { id: 'research', label: 'Research' },
@@ -19,14 +22,17 @@ export default function EmbeddedList() {
       onSelectionChange={setValue}
       renderItem={(item, label) => (
         <span
-          style={{
-            display: 'block',
-            padding: 8,
-            opacity: item.disabled ? 0.5 : 1,
-            cursor: item.disabled ? 'not-allowed' : 'pointer',
-          }}
+          className="ov-demo-option"
+          data-disabled={item.disabled}
+          data-selected={item.id === value}
         >
-          {item.id === value ? <strong>{label}</strong> : label}
+          {label}
+          {item.disabled && (
+            <span className="ov-demo-hint">
+              {zh ? '不可用' : 'Unavailable'}
+            </span>
+          )}
+          {item.id === value && <IconCheck aria-hidden />}
         </span>
       )}
     />

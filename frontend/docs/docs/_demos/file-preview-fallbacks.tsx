@@ -86,9 +86,11 @@ export default function FilePreviewFallbacks() {
   return (
     <div lang={locale}>
       <div className="ov-demo-preview-actions__controls">
-        <label htmlFor={`${id}-format`}>
+        <div className="ov-demo-field">
           {text.format}{' '}
           <Select
+            aria-label={text.format}
+            style={{ width: 180, maxWidth: '100%' }}
             id={`${id}-format`}
             value={format}
             onChange={(value) => {
@@ -99,10 +101,12 @@ export default function FilePreviewFallbacks() {
             <Select.Option value="video">{text.video}</Select.Option>
             <Select.Option value="unsupported">{text.other}</Select.Option>
           </Select>
-        </label>{' '}
-        <label htmlFor={`${id}-state`}>
+        </div>{' '}
+        <div className="ov-demo-field">
           {text.state}{' '}
           <Select
+            aria-label={text.state}
+            style={{ width: 180, maxWidth: '100%' }}
             id={`${id}-state`}
             value={state}
             onChange={(value) => {
@@ -113,7 +117,7 @@ export default function FilePreviewFallbacks() {
             <Select.Option value="loading">{text.loading}</Select.Option>
             <Select.Option value="missing">{text.missing}</Select.Option>
           </Select>
-        </label>{' '}
+        </div>{' '}
         <Checkbox
           id={`${id}-custom`}
           checked={custom}

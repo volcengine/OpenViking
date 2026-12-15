@@ -26,7 +26,7 @@
 
 样式入口已包含主题基线和视图用到的内置 Agentic UI 样式，可以单独引入。
 
-消息列表和输入区已内置在 `@openviking/react` 中，不再需要额外安装 `@ark-design/ui` peer 依赖。
+消息列表和输入区已内置在 `@openviking/react` 中。
 
 :::
 
@@ -538,6 +538,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | locale     | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)            | `'zh-CN' \| 'en-US'`                   | 继承上级，缺省跟随 i18next |
 | labels     | 覆盖 title、edit、confirm 和 submitFailed 文案                     | `Partial<VikingBotConfirmationLabels>` | 当前语言                   |
 | slots      | 渲染错误替代内容                                                   | `{ errorFallback?: ErrorFallback }`    | 继承或内置                 |
+| onCancel   | 取消确认。提供回调后显示关闭按钮                                   | `() => void`                           | -                          |
 
 ### VikingBotConfirmationRow
 
@@ -581,6 +582,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | locale     | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                          | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
 | fields     | 内置字段的标签、说明、校验器和控件渲染                                                                                                           | `VikingBotInteractionFields`                                        | -                          |
 | className  | 附加到根元素的类名                                                                                                                               | `string`                                                            | -                          |
+| onPrevious | 返回多步交互的上一步                                                                                                                             | `() => void`                                                        | -                          |
 
 待确认交互使用库内表单与基础控件，单独使用 `VikingBotInteraction` 无需安装 Ark Design。提交失败时保留草稿并显示错误，可以修改后重试；取消会恢复初始值。
 
@@ -800,6 +802,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | disabled   | 是否禁用提交，即 `disabled` 或 `submitting` 为真        | `boolean`                                   | -      |
 | clearError | 自定义输入变化时清除本次提交错误                        | `() => void`                                | 必填   |
 | submitting | 是否正在提交                                            | `boolean`                                   | -      |
+| previous   | 提供上一步操作时调用宿主的 onPrevious                   | `() => void`                                | -      |
 
 ### VikingBotInteractionAnswer
 

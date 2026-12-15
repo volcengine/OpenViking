@@ -19,9 +19,9 @@ import '@arco-design/web-react/dist/css/arco.css';
 
 使用 Vite 时保留 `vite/client` 类型。其他严格模式工程如遇第三方 CSS 缺声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`，以便编译器继续检查组件库样式路径。
 
-标准控件使用宿主提供的 Arco Design。在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`。使用 Arco 默认主题时，引入 `@arco-design/web-react/dist/css/arco.css`。暗色模式下同时给 `<html>` 加 `.dark`、给 `<body>` 加 `arco-theme="dark"`。React 19 宿主还需要在入口引入 `@arco-design/web-react/es/_util/react-19-adapter`。
+标准控件使用宿主提供的 Arco Design。在应用入口加载一份 Arco 样式。使用默认主题时，引入 `@arco-design/web-react/dist/css/arco.css`。暗色模式下同时给 `<html>` 加 `.dark`、给 `<body>` 加 `arco-theme="dark"`。React 19 宿主还需要在入口引入 `@arco-design/web-react/es/_util/react-19-adapter`。
 
-`react` 与 `react-dom` 是 peer 依赖（`^19.0.0`）。FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
+`react` 与 `react-dom` 是 peer 依赖（`^19.0.0`）。FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件。
 
 ## 快速开始
 

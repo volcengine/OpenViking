@@ -22,7 +22,7 @@ Inspect `preview.yaml` below. Pass a filename and text to select the appropriate
 
 :::details Styles and setup
 
-FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency.
+FilePreview bundles the built-in FileViewer component.
 
 `style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
 
@@ -116,18 +116,19 @@ In controlled mode, `onActiveChange` requests a switch. The editor remains activ
 
 ### FilePreview
 
-| Property         | Description                                                                                                | Type                                                                | Default                              |
-| ---------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
-| tabs             | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required                             |
-| activeKey        | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -                                    |
-| defaultActiveKey | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab                            |
-| toolbar          | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -                                    |
-| onActiveChange   | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -                                    |
-| slots            | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
-| labels           | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
-| locale           | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
-| ref              | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -                                    |
-| className, style | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -                                    |
+| Property             | Description                                                                                                | Type                                                                | Default                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
+| tabs                 | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required                             |
+| activeKey            | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -                                    |
+| defaultActiveKey     | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab                            |
+| toolbar              | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -                                    |
+| onActiveChange       | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -                                    |
+| slots                | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
+| labels               | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
+| locale               | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
+| ref                  | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -                                    |
+| className, style     | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -                                    |
+| onEditingStateChange | Notify the host when editing or unsaved changes change                                                     | `(editing: boolean, dirty: boolean) => void`                        | -                                    |
 
 ### FilePreviewTabBase
 
@@ -166,6 +167,7 @@ A tab that renders `source` by its format. It includes every field of `FilePrevi
 | onActiveLevelChange | Called when the level changes, with the new level's `key`; when controlled, update `activeLevelKey` yourself                                                | `(key: string) => void`                                       | -        |
 | onOpenUri           | Called after `operations.openUri` opens a Markdown link, with the clicked target                                                                            | `(uri: string) => void`                                       | -        |
 | slots               | Slots for the header row, footer and states                                                                                                                 | `FilePreviewFileTabSlots`                                     | -        |
+| loadImageGallery    | Load sibling images on opening the lightbox. Loaders receive an abort signal.                                                                               | `FilePreviewFileTab['loadImageGallery']`                      | -        |
 
 #### videoDetails
 
@@ -583,7 +585,7 @@ To adjust only this component, override `--ov-ui-file-preview-*` on its root:
 | `--ov-ui-radius`                    | Corner radius of breadcrumb menu items             | `6px`                         |
 | `--ov-ui-font-mono`                 | Font of the path and the editor                    | `ui-monospace, monospace`     |
 
-The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
+The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
 
 :::
 

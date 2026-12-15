@@ -15,7 +15,6 @@
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@ark-design/ui": "0.0.0-beta.7",
     "@rspress/core": "~2.1.0",
     "@rspress/plugin-preview": "~2.1.0",
     "rsbuild-plugin-workspace-dev": "^1.0.0"

@@ -147,7 +147,7 @@ export default function VikingBotConfirmationDemo() {
           />
         )}
       </div>
-      {result && <pre>{result}</pre>}
+      {result && <pre className="ov-demo-result">{result}</pre>}
     </>
   );
 }

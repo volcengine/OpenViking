@@ -15,7 +15,13 @@ export default function CommandConsoleEmpty() {
   const [records, setRecords] = useState<readonly CommandConsoleRecord[]>([]);
   const [value, setValue] = useState('');
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: 720 }}>
+    <div
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        height: 'clamp(320px, 55vh, 520px)',
+      }}
+    >
       <CommandConsole
         records={records}
         value={value}

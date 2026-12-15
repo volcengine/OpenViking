@@ -2,13 +2,13 @@ import { useState } from 'react';
 import { ScopeSelector, ScopeSwitcher } from '@openviking/react';
 import '@openviking/react/components/scope-switcher/style.css';
 const options = [
-  { id: 'a', label: 'Alpha' },
-  { id: 'b', label: 'Beta' },
+  { id: 'a', label: 'Research' },
+  { id: 'b', label: 'Design' },
 ];
 export default function ScopeSelectorLocal() {
   const [key, select] = useState('a');
   return (
-    <div style={{ minHeight: 160 }}>
+    <div className="ov-demo-scope">
       <ScopeSwitcher>
         <ScopeSelector trigger={{ label: 'OpenViking' }} />
         <ScopeSelector

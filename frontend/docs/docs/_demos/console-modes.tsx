@@ -22,9 +22,11 @@ export default function ConsoleModes() {
   const service = useMemo(() => botDemoService(), []);
   return (
     <>
-      <label>
+      <div className="ov-demo-field">
         {zh ? '启用功能：' : 'Enabled modes: '}
         <Select
+          aria-label={zh ? '启用功能' : 'Enabled modes'}
+          style={{ width: 180, maxWidth: '100%' }}
           value={choice}
           onChange={(value: unknown) => {
             if (
@@ -39,9 +41,9 @@ export default function ConsoleModes() {
           <Select.Option value="conversation">VikingBot</Select.Option>
           <Select.Option value="command">TUI</Select.Option>
         </Select>
-      </label>
+      </div>
       <OpenVikingProvider fetch={transport}>
-        <div style={{ height: 640 }}>
+        <div style={{ height: 660 }}>
           <Console
             locale={zh ? 'zh-CN' : 'en-US'}
             modes={choices[choice]}

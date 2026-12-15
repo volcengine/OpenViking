@@ -89,7 +89,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 | 全部区块       | `@openviking/react/modules/style.css`                                                                    |
 | 全部组件和区块 | `@openviking/react/style.css`                                                                            |
 
-使用 AML 主题时，安装 `@ark-design/ui@0.0.0-beta.7`，用 `@ark-design/ui/styles/aml-theme.css` 替换示例中的 Arco 主题。Vite 工程保留 `vite/client` 类型。其他严格模式工程如缺少第三方样式声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`。
+应用已加载 Arco 主题时，沿用现有主题即可。Vite 工程保留 `vite/client` 类型。其他严格模式工程如缺少第三方样式声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`。
 
 :::details 自定义错误展示
 

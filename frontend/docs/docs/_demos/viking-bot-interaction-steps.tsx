@@ -54,7 +54,9 @@ export default function VikingBotInteractionSteps() {
         }}
         onCancel={() => setAnswer(undefined)}
       />
-      {answer ? <pre>{JSON.stringify(answer, null, 2)}</pre> : null}
+      {answer ? (
+        <pre className="ov-demo-result">{JSON.stringify(answer, null, 2)}</pre>
+      ) : null}
     </div>
   );
 }

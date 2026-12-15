@@ -79,7 +79,7 @@ export default function ScopeSwitcherBasic() {
     createScopeSource([libraries[0]!, spaces.research![0]!, users.papers![0]!]),
   );
   return (
-    <div style={{ minHeight: 320 }}>
+    <div className="ov-demo-scope">
       <ScopeSwitcher locale={componentLocale}>
         <StaticSelector source={source} index={0} />
         <StaticSelector source={source} index={1} />

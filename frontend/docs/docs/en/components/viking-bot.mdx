@@ -536,6 +536,7 @@ Import `VikingBotConfirmation` from `@openviking/react/components/viking-bot` or
 | locale     | Formatting and layout only; copy follows [i18next](../guide/i18n)                                               | `'zh-CN' \| 'en-US'`                   | Inherited, otherwise follows i18next |
 | labels     | Overrides title, edit, confirm and submitFailed copy                                                            | `Partial<VikingBotConfirmationLabels>` | Current locale                       |
 | slots      | Render-failure fallback                                                                                         | `{ errorFallback?: ErrorFallback }`    | Inherited or built-in                |
+| onCancel   | Show a close button that cancels confirmation                                                                   | `() => void`                           | -                                    |
 
 ### VikingBotConfirmationRow
 
@@ -579,6 +580,7 @@ The component displays the supplied rows and reports actions. The caller decides
 | locale     | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                                                           | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
 | fields     | Labels, help, validators and control renderers for built-in fields                                                                                                                                          | `VikingBotInteractionFields`                                        | -                                    |
 | className  | Class name applied to the root element                                                                                                                                                                      | `string`                                                            | -                                    |
+| onPrevious | Return to the previous step of a multi-step interaction                                                                                                                                                     | `() => void`                                                        | -                                    |
 
 The interaction area uses the library’s own form and controls. Standalone `VikingBotInteraction` does not require Ark Design. A failed submission preserves the draft and displays an error for retry; cancelling restores the initial values and returns a sequence to its first step. Missing answers, empty custom input and invalid schedules disable submission. Text questions are required by default; set `required: false` for optional input.
 
@@ -798,6 +800,7 @@ Used by `target.directoryPicker` or `choice.customOption.directoryPicker`. Cance
 | disabled   | Whether submitting is disabled, that is `disabled` or `submitting` is true | `boolean`                                   | -        |
 | clearError | Clear the current submission error when custom input changes               | `() => void`                                | Required |
 | submitting | Whether a submission is in progress                                        | `boolean`                                   | -        |
+| previous   | Call the host’s onPrevious when a previous step is available               | `() => void`                                | -        |
 
 ### VikingBotInteractionAnswer
 

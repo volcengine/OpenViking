@@ -75,6 +75,7 @@ ScopeCascade 不走共享 Client，没有 `requestOptions`，也不需要 Provid
 | requestConcurrency | 按接口路径设置最大在途请求数，值为正整数，逐接口覆盖并继承                                           | `Partial<Record<OvPath, number>>`             | `{ [OV_PATHS.fsLs]: 3 }`   |
 | userRootMode       | 目录树的用户根展示方式；`current` 直接展示已解析的当前用户，`all` 沿用目录接口结果                   | `'all' \| 'current'`                          | 继承上级，默认 `'all'`     |
 | children           | 使用这套请求配置的子树                                                                               | `ReactNode`                                   | -                          |
+| onRequestError     | 将请求失败交给应用统一展示，避免重复提示                                                             | `OpenVikingProviderProps['onRequestError']`   | -                          |
 
 - 身份字段 `apiKey`、`accountId`、`userId` 和 `resourceId` 也可以传函数，每次请求重新求值，因此能读到轮换后的凭证。
 - `fetch`、`signal` 和函数形式的身份字段按引用比较，变化会创建新的 Client，使用它的区块随之重置，请保持它们的引用稳定。

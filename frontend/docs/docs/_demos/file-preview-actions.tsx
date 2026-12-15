@@ -87,7 +87,7 @@ export default function FilePreviewActionsDemo() {
           {' '}
           {text.showPath}
         </Checkbox>
-        <label>
+        <div className="ov-demo-field">
           {text.mode}{' '}
           <Select
             aria-label={text.mode}
@@ -104,7 +104,7 @@ export default function FilePreviewActionsDemo() {
               </Select.Option>
             ))}
           </Select>
-        </label>
+        </div>
         <Checkbox checked={fail} onChange={(next) => setFail(next)}>
           {' '}
           {text.fail}

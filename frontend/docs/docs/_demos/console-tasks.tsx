@@ -27,7 +27,7 @@ export default function ConsoleTasks() {
           {zh ? '模拟失败' : 'Simulate failure'}
         </Button>
       </div>
-      <div style={{ height: 640 }}>
+      <div style={{ height: 660 }}>
         <OpenVikingProvider baseUrl="https://demo.invalid" fetch={demo.fetch}>
           <Console
             locale={zh ? 'zh-CN' : 'en-US'}

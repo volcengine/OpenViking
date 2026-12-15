@@ -90,13 +90,19 @@ export default function VikingBotTimeline() {
   const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [opened, setOpened] = useState('');
   return (
-    <div style={{ height: 520 }}>
-      <VikingBot
-        messages={messages}
-        locale={componentLocale}
-        onOpenUri={setOpened}
-      />
-      <p role="status">{opened ? `打开资源：${opened}` : ''}</p>
-    </div>
+    <>
+      <div style={{ height: 520 }}>
+        <VikingBot
+          messages={messages}
+          locale={componentLocale}
+          onOpenUri={setOpened}
+        />
+      </div>
+      <output>
+        {opened
+          ? `${componentLocale === 'zh-CN' ? '打开资源' : 'Open resource'} · ${opened}`
+          : ''}
+      </output>
+    </>
   );
 }

@@ -11,14 +11,6 @@ import {
 } from '@openviking/react/components/scope-switcher';
 import '@openviking/react/components/scope-switcher/style.css';
 
-/**
- * 宿主自己排布面板内容：标题行带操作、底部入口与说明都由宿主渲染，组件只提供
- * 搜索框和列表。这里刻意只做展示，点击底部入口不触发路由。
- *
- * The host lays out the panel itself: the heading with its action and the footer
- * entries are host-rendered, and the component supplies only the search box and
- * the list. The footer here is presentational; a real host routes on click.
- */
 function Shell({
   title,
   action,
@@ -26,22 +18,39 @@ function Shell({
   children,
 }: {
   title: string;
-  action?: ReactNode;
-  footer?: ReactNode;
+  action?: string;
+  footer: string[];
   children: ReactNode;
 }) {
+  const zh = useLang() === 'zh';
+  const [selected, setSelected] = useState('');
   return (
     <div className="ov-demo-scope-panel">
       <div className="ov-demo-scope-panel__header">
-        <span className="ov-demo-scope-panel__title">{title}</span>
-        {action}
+        <strong>{title}</strong>
+        {action && (
+          <Button size="small" type="text" onClick={() => setSelected(action)}>
+            {action}
+          </Button>
+        )}
       </div>
       {children}
-      {footer && (
-        <>
-          <div className="ov-demo-scope-panel__divider" />
-          <div className="ov-demo-scope-panel__footer">{footer}</div>
-        </>
+      <div className="ov-demo-scope-panel__footer">
+        {footer.map((label) => (
+          <Button
+            key={label}
+            type="text"
+            size="small"
+            onClick={() => setSelected(label)}
+          >
+            {label}
+          </Button>
+        ))}
+      </div>
+      {selected && (
+        <span className="ov-demo-hint" role="status">
+          {zh ? '模拟操作' : 'Demo action'} · {selected}
+        </span>
       )}
     </div>
   );
@@ -50,15 +59,13 @@ function Shell({
 const libraries: ScopeSwitcherOption[] = [
   {
     id: 'research',
-    label: '星河电商研发库',
+    label: 'Research',
     icon: <LibraryIcon name="research" />,
-    description: '企业版',
   },
   {
     id: 'support',
-    label: 'Support library',
+    label: 'Support',
     icon: <LibraryIcon name="support" />,
-    description: '个人版',
   },
 ];
 const spaces: ScopeSwitcherOption[] = [
@@ -71,35 +78,12 @@ const users: ScopeSwitcherOption[] = [
 ];
 
 function LibraryPanel({ search, list }: ScopeSelectorPanelSlotProps) {
+  const zh = useLang() === 'zh';
   return (
     <Shell
-      title="全部库"
-      action={
-        <Button
-          size="mini"
-          type="text"
-          htmlType="button"
-          className="ov-demo-scope-panel__action"
-        >
-          创建
-        </Button>
-      }
-      footer={
-        <>
-          <Button
-            htmlType="button"
-            className="ov-demo-scope-panel__footer-item"
-          >
-            库设置
-          </Button>
-          <Button
-            htmlType="button"
-            className="ov-demo-scope-panel__footer-item"
-          >
-            查看账单
-          </Button>
-        </>
-      }
+      title={zh ? '全部库' : 'Libraries'}
+      action={zh ? '创建' : 'Create'}
+      footer={zh ? ['库设置', '查看账单'] : ['Library settings', 'Billing']}
     >
       {search}
       {list}
@@ -108,14 +92,11 @@ function LibraryPanel({ search, list }: ScopeSelectorPanelSlotProps) {
 }
 
 function SpacePanel({ list }: ScopeSelectorPanelSlotProps) {
+  const zh = useLang() === 'zh';
   return (
     <Shell
-      title="选择数据空间"
-      footer={
-        <Button htmlType="button" className="ov-demo-scope-panel__footer-item">
-          管理空间
-        </Button>
-      }
+      title={zh ? '选择数据空间' : 'Choose a space'}
+      footer={[zh ? '管理空间' : 'Manage spaces']}
     >
       {list}
     </Shell>
@@ -123,14 +104,11 @@ function SpacePanel({ list }: ScopeSelectorPanelSlotProps) {
 }
 
 function UserPanel({ list }: ScopeSelectorPanelSlotProps) {
+  const zh = useLang() === 'zh';
   return (
     <Shell
-      title="选择 User"
-      footer={
-        <Button htmlType="button" className="ov-demo-scope-panel__footer-item">
-          管理 User
-        </Button>
-      }
+      title={zh ? '选择用户' : 'Choose a user'}
+      footer={[zh ? '管理用户' : 'Manage users']}
     >
       {list}
     </Shell>
@@ -148,10 +126,13 @@ export default function ScopeSwitcherPanel() {
     option.label.toLocaleLowerCase().includes(keyword.toLocaleLowerCase());
 
   return (
-    <div style={{ minHeight: 380 }}>
+    <div className="ov-demo-scope">
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
-          identity={{ ariaLabel: 'Switch library' }}
+          identity={{
+            ariaLabel:
+              componentLocale === 'zh-CN' ? '切换库' : 'Switch library',
+          }}
           selectedKey={library}
           options={libraries}
           visibleOptions={libraries.filter(matches)}
@@ -162,32 +143,27 @@ export default function ScopeSwitcherPanel() {
           slots={{ panel: LibraryPanel }}
         />
         <ScopeSelector
-          identity={{ ariaLabel: 'Switch data space' }}
+          identity={{
+            ariaLabel:
+              componentLocale === 'zh-CN'
+                ? '切换数据空间'
+                : 'Switch data space',
+          }}
           selectedKey={space}
           options={spaces}
           onSelectionChange={setSpace}
           slots={{ panel: SpacePanel }}
         />
         <ScopeSelector
-          identity={{ ariaLabel: 'Switch user' }}
+          identity={{
+            ariaLabel: componentLocale === 'zh-CN' ? '切换用户' : 'Switch user',
+          }}
           selectedKey={user}
           options={users}
           onSelectionChange={setUser}
           slots={{ panel: UserPanel }}
         />
       </ScopeSwitcher>
-      <style>{`
-        .ov-demo-scope-panel { display: flex; flex-direction: column; gap: 4px; width: 100%; }
-        .ov-demo-scope-panel__header { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; min-height: 22px; }
-        .ov-demo-scope-panel__title { font-size: 12px; font-weight: 500; line-height: 20px; color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default)); }
-
-        .ov-demo-scope-panel__divider { height: 1px; margin: 4px 0; background: var(--ov-ui-color-border-2, var(--ov-ui-border-2-default)); }
-        .ov-demo-scope-panel__footer { display: flex; flex-direction: column; }
-
-
-        .ov-demo-scope-panel__footer-item { padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default)); font: inherit; font-size: 13px; line-height: 22px; text-align: start; cursor: pointer; }
-        .ov-demo-scope-panel__footer-item:hover { background: var(--ov-ui-color-bg-5, var(--ov-ui-bg-5-default)); }
-      `}</style>
     </div>
   );
 }

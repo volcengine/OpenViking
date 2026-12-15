@@ -9,11 +9,11 @@ export default function AgentConnectBasic() {
   const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [enterprise, setIsEnterprise] = useState(false);
   return (
-    <>
+    <div className="ov-demo-stack">
       <Checkbox checked={enterprise} onChange={setIsEnterprise}>
         {locale === 'zh-CN' ? '企业版数据库' : 'Enterprise database'}
       </Checkbox>
       <AgentConnect apiKey="demo-api-key" enterprise={enterprise} />
-    </>
+    </div>
   );
 }

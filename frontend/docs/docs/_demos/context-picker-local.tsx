@@ -18,13 +18,13 @@ export default function ContextPickerLocal() {
   const [open, setOpen] = useState(false);
   const [saved, setSaved] = useState<readonly ContextPickerEntry[]>([]);
   return (
-    <>
-      <Button onClick={() => setOpen(true)}>
+    <div className="ov-demo-row">
+      <Button type="primary" onClick={() => setOpen(true)}>
         {zh ? '选择目录' : 'Choose a directory'}
       </Button>
-      <p role="status">
+      <span className="ov-demo-hint" role="status">
         {saved[0]?.name ?? (zh ? '尚未选择' : 'Nothing selected')}
-      </p>
+      </span>
       <ContextPicker
         rows={rows}
         open={open}
@@ -35,6 +35,6 @@ export default function ContextPickerLocal() {
           setOpen(false);
         }}
       />
-    </>
+    </div>
   );
 }

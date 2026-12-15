@@ -89,7 +89,7 @@ The example imports only the tree styles. Pick one scope from the table to avoid
 | All blocks              | `@openviking/react/modules/style.css`                                                                    |
 | Everything              | `@openviking/react/style.css`                                                                            |
 
-For the AML theme, install `@ark-design/ui@0.0.0-beta.7` and replace the Arco theme import with `@ark-design/ui/styles/aml-theme.css`. Keep `vite/client` in Vite projects. Other strict TypeScript projects can declare `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file if the third-party CSS types are missing.
+If your app already loads an Arco theme, keep that theme. Keep `vite/client` in Vite projects. Other strict TypeScript projects can declare `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file if the third-party CSS types are missing.
 
 :::details Custom error display
 

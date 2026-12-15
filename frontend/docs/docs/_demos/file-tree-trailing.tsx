@@ -48,9 +48,11 @@ export default function FileTreeTrailing() {
   const [opened, setOpened] = useState('');
   return (
     <div>
-      <label>
+      <div className="ov-demo-field">
         {text.position}{' '}
         <Select
+          aria-label={text.position}
+          style={{ width: 180, maxWidth: '100%' }}
           value={position}
           onChange={(next: unknown) => {
             if (next === 'row-end' || next === 'viewport-end')
@@ -60,7 +62,7 @@ export default function FileTreeTrailing() {
           <Select.Option value="viewport-end">{text.viewport}</Select.Option>
           <Select.Option value="row-end">{text.row}</Select.Option>
         </Select>
-      </label>
+      </div>
       <div style={{ height: 180, maxWidth: 360, marginTop: 12 }}>
         <FileTree
           rows={rows}

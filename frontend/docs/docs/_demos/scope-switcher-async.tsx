@@ -13,7 +13,7 @@ const api = {
 export default function ScopeSwitcherAsync() {
   const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   return (
-    <div style={{ minHeight: 380 }}>
+    <div className="ov-demo-scope">
       <ScopeCascade locale={componentLocale} {...api} />
     </div>
   );

@@ -69,9 +69,11 @@ export default function ConsoleActivation() {
   const activation = useMemo(() => mockActivation(scenario), [scenario]);
   return (
     <>
-      <label>
+      <div className="ov-demo-field">
         {zh ? '模拟库状态 ' : 'Simulated library state '}
         <Select
+          aria-label={zh ? '模拟库状态' : 'Simulated library state'}
+          style={{ width: 180, maxWidth: '100%' }}
           value={scenario}
           onChange={(value: Scenario) => {
             if (value) setScenario(value);
@@ -87,10 +89,12 @@ export default function ConsoleActivation() {
             {zh ? '首次启用失败' : 'First start fails'}
           </Select.Option>
         </Select>
-      </label>
-      <label>
+      </div>
+      <div className="ov-demo-field">
         {zh ? '介绍区域 ' : 'Introduction '}
         <Select
+          aria-label={zh ? '介绍区域' : 'Introduction'}
+          style={{ width: 180, maxWidth: '100%' }}
           value={intro}
           onChange={(value: Intro) => {
             if (value) setIntro(value);
@@ -109,9 +113,9 @@ export default function ConsoleActivation() {
             {zh ? '隐藏介绍' : 'Hide introduction'}
           </Select.Option>
         </Select>
-      </label>
+      </div>
       <OpenVikingProvider fetch={transport}>
-        <div style={{ height: 560 }}>
+        <div style={{ height: 660 }}>
           <Console
             locale={zh ? 'zh-CN' : 'en-US'}
             scopeKey={scenario}

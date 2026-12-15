@@ -27,7 +27,7 @@ export default function ScopeSwitcherReadonly() {
   const componentLocale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [user, setUser] = useState('default');
   return (
-    <div style={{ minHeight: 240 }}>
+    <div className="ov-demo-scope">
       <ScopeSwitcher locale={componentLocale}>
         <ScopeSelector
           identity={{ ariaLabel: 'Current library' }}

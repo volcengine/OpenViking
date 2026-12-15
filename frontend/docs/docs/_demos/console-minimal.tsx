@@ -17,7 +17,7 @@ const service: ConsoleChatService = {
 };
 export default function ConsoleMinimal() {
   return (
-    <div style={{ height: 480 }}>
+    <div style={{ height: 620 }}>
       <Console modes={['conversation']} chatOptions={{ service }} />
     </div>
   );

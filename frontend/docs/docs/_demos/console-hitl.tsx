@@ -200,8 +200,8 @@ export default function ConsoleHitl() {
           />
         </div>
       </OpenVikingProvider>
-      {copied ? <pre>{copied}</pre> : null}
-      {opened ? <pre>{opened}</pre> : null}
+      {copied ? <pre className="ov-demo-result">{copied}</pre> : null}
+      {opened ? <pre className="ov-demo-result">{opened}</pre> : null}
     </>
   );
 }

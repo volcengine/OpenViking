@@ -1,4 +1,4 @@
-import { useLang } from '@rspress/core/runtime';
+import { getI18n } from '@openviking/react/i18n';
 import { useState } from 'react';
 import {
   VikingBot,
@@ -7,10 +7,23 @@ import {
 import '@openviking/react/components/viking-bot/style.css';
 
 export default function VikingBotBasic() {
-  const [messages, setMessages] = useState<readonly VikingBotMessage[]>([]);
-  const zh = useLang() === 'zh';
+  const zh = getI18n().language?.startsWith('zh');
+  const [messages, setMessages] = useState<readonly VikingBotMessage[]>([
+    {
+      id: 'welcome',
+      role: 'assistant',
+      parts: [
+        {
+          type: 'text',
+          text: zh
+            ? '试着发一条消息，我会在这里原样回复。'
+            : 'Send a message to see it echoed here.',
+        },
+      ],
+    },
+  ]);
   return (
-    <div style={{ height: 440 }}>
+    <div style={{ height: 320 }}>
       <VikingBot
         messages={messages}
         onSend={({ text }) => {
