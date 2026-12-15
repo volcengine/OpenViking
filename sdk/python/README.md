@@ -313,7 +313,7 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
-`client.grep(uri, pattern)` returns `matches` with a `size` field in bytes. Index-based candidate retrieval uses indexed `file_info.size`, including encryption storage overhead; missing or invalid metadata returns `None`, and zero is valid. Indexed sizes may lag behind the current content. Filesystem search, including index-error fallbacks and strict search, uses the existing file size after decryption. Older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
+`client.grep(uri, pattern)` returns `matches` with a `size` field containing the complete file size in bytes after decryption. Unknown sizes are `None`; older servers may omit the field. Use `match.get("size")` to decide whether to read the whole file or selected lines.
 
 ### MCP Servers and Live Context
 
