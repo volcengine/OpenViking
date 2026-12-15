@@ -37,14 +37,18 @@ Allow server disk space for both the dump directory and its ZIP while packaging,
 restore staging. The directory is deleted as soon as the ZIP is complete; downloads
 retain only the ZIP. Response cleanup runs on completion, disconnect, send failure
 or cancellation. Abrupt process termination still requires operator cleanup.
-Configure client/proxy timeouts for the entire operation. There is no `wait=false`
-or task download contract for these endpoints.
+Full backup and restore support synchronous execution only: backup completes when
+the ZIP download finishes; restore returns success after restoration completes.
+These endpoints do not accept a `wait` parameter or return a background task ID.
+Configure client/proxy timeouts for the entire operation.
 
 Cross-account CLI operations are `ov backup --full` and `ov restore --full`.
 Both remain ROOT-only; `--sudo` selects the ROOT key only in full mode.
 Without `--full`, backup and restore keep their existing OVPack behavior.
-Full backup includes vectors by default; use `--include-vectors=false` to omit them.
-Full mode requires `--wait=true`. Both backup modes support `--max-download-mbps`
+Full backup always includes vectors; `--include-vectors=false` is unsupported in full mode.
+The CLI defaults to `--wait=true`, so no explicit `--wait` flag is needed.
+Full mode rejects `--wait=false` because it has no background task mode.
+Both backup modes support `--max-download-mbps`
 (default: 20 MB/s; 0 disables the limit). Full restore does not accept
 `--on-conflict` or `--vector-mode`.
 CLI and Python/Go/TypeScript full-dump downloads share the destination rules:

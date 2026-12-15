@@ -29,12 +29,15 @@ ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢�
 打包期间需为备份目录和 ZIP 预留磁盘空间，
 ZIP 完成后立即删除备份目录，下载期间只保留 ZIP。正常完成、断连、发送失败和取消时均执行清理。
 进程被强制终止仍需运维清理残留；恢复也需预留暂存空间。
-客户端和代理超时应覆盖整个操作。这些接口不支持 `wait=false` 或任务下载。
+全量备份和恢复仅支持同步执行：备份等待 ZIP 下载完成，恢复执行完成后才返回成功。
+这两个 HTTP 接口不接受 `wait` 参数，也不返回后台任务 ID。
+客户端和代理超时应覆盖整个操作。
 
 跨账号 CLI 操作使用 `ov backup --full` 和 `ov restore --full`，仍然仅允许 ROOT 执行；
 `--sudo` 在全量模式下选择 ROOT Key。不带 `--full` 时保持原有 OVPack 行为。
-全量备份默认包含向量，可用 `--include-vectors=false` 排除。
-全量模式要求 `--wait=true`。普通备份和全量备份均支持 `--max-download-mbps`
+全量备份固定包含向量，全量模式不支持 `--include-vectors=false`。
+CLI 的 `--wait` 默认为 `true`，正常使用无需显式填写；全量模式不支持后台任务，
+因此显式传入 `--wait=false` 会报错。普通备份和全量备份均支持 `--max-download-mbps`
 （默认 20 MB/s，设为 0 则不限速）。全量恢复不接受 `--on-conflict` 或 `--vector-mode`。
 CLI 和 Python/Go/TypeScript SDK 的全量备份下载统一使用以下目标路径规则：
 空路径表示当前目录；已有目录下写入 `openviking-full-dump.zip`；文件路径没有 `.zip`

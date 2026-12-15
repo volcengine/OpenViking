@@ -188,6 +188,7 @@ async def test_full_restore_cleans_interrupted_upload(tmp_path, monkeypatch, out
         else:
             scope.cancel()
         await anyio.lowlevel.checkpoint()
+        return b""
 
     with anyio.CancelScope() as scope:
         operation = pack.restore_full_dump(
