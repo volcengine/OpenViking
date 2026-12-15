@@ -2,45 +2,29 @@
 
 A terminal-style view of command records and their results, with an input area that provides command suggestions and parameter help.
 
-## When to use
+## Quick start
 
-- You want a command-line style input and result view, with your own commands and execution. The component sends no requests, does not use local storage and does not need `OpenVikingProvider`.
-- You need one view for different kinds of command output, such as text, search results, resource previews, status and write results.
-- When you use [Console](../modules/console), its command mode already includes CommandConsole, so you do not need to add it yourself.
-
-## Import
-
-```tsx
-import { CommandConsole } from '@openviking/react/components/command-console';
-import '@openviking/react/components/command-console/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { CommandConsole } from '@openviking/react/components/command-console';
-import '@openviking/react/components/command-console/style.css';
-
-export default function Demo() {
-  return (
-    <CommandConsole records={[]} onSubmit={(command) => console.log(command)} />
-  );
-}
-```
-
-## Examples
-
-### Local input
-
-Pass `records` and `onSubmit` to enter a command. This example echoes the submitted text. Return a promise for asynchronous work. Local drafts clear on success and survive rejection. The host clears controlled text.
+The first record is a sample directory listing. Type a command and press Enter to see the new record and local confirmation. Supply `records` and handle `onSubmit`. No commands are executed. For asynchronous commands, return a promise to clear the draft on success and preserve it on failure. Clear controlled drafts in the host.
 
 ```tsx file="../../_demos/command-console-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this component
+
+### When to use
+
+- You want a command-line style input and result view, with your own commands and execution. The component sends no requests, does not use local storage and does not need `OpenVikingProvider`.
+- You need one view for different kinds of command output, such as text, search results, resource previews, status and write results.
+- When you use [Console](../modules/console), its command mode already includes CommandConsole, so you do not need to add it yourself.
+
+:::
+
+## More examples
+
+:::details Completions and simulated results
+
+### Completions and simulated results
 
 Shows command records with several result types and an input area with completion. Type `/` to see suggestions, then submit `ov compile --compile-name demo-wiki`, `ov task list`, `ov session get session_demo` or `ov help` to get a write result, a table, a status card and command help.
 
@@ -48,7 +32,11 @@ Shows command records with several result types and an input area with completio
 
 ```
 
-The example uses fixed simulated data: submitting appends a pending record that is replaced by the result a moment later, and no request is sent. `busy` locks input while the result card shows progress; `inputDisabled` also shows the unavailable message. Clicking a resource link only shows an alert.
+The example uses fixed simulated data: submitting appends a pending record that is replaced by the result a moment later, and no request is sent. `busy` locks input while the result card shows progress; `inputDisabled` also shows the unavailable message. Select a resource link to see its URI below the example.
+
+:::
+
+:::details Empty state and quick commands
 
 ### Empty state and quick commands
 
@@ -60,6 +48,10 @@ Quick commands appear while there are no records. Clicking one only fills the in
 
 Every quick command in the example fills a complete command except `compile`, which fills only `ov compile `, so you still need to add `--compile-name <name>`.
 
+:::
+
+:::details Rendering failure
+
 ### Rendering failure
 
 When host content fails to render, the component shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
@@ -68,7 +60,11 @@ When host content fails to render, the component shows the default fallback: an 
 
 ```
 
+:::
+
 ## API
+
+:::details Input and records
 
 ### CommandConsole
 
@@ -120,6 +116,10 @@ The union of execution results, distinguished by `variant`.
 | `'status'`           | Key/value status rows                                                | `CommandConsoleStatusContent`          |
 | `'write-result'`     | Result lines of a write command                                      | `CommandConsoleWriteResultContent`     |
 | `'command-help'`     | Available commands listed in groups                                  | `CommandConsoleCommandHelpContent`     |
+
+:::
+
+:::details Text, search and resources
 
 ### CommandConsoleTextContent
 
@@ -189,6 +189,10 @@ The union of execution results, distinguished by `variant`.
 | label    | Detail name; details with the same name share one column | `string` | Required |
 | value    | Detail value; resource addresses in it become links      | `string` | Required |
 
+:::
+
+:::details Status, writes and help
+
 ### CommandConsoleStatusContent
 
 | Property | Description                                   | Type                                 | Default  |
@@ -237,6 +241,10 @@ The union of execution results, distinguished by `variant`.
 | key         | Unique identifier of the command                     | `string` | Required |
 | name        | Command text to display; clicking it fills the input | `string` | Required |
 | description | Command description                                  | `string` | -        |
+
+:::
+
+:::details Quick commands, arguments and labels
 
 ### CommandConsoleQuickCommand
 
@@ -337,6 +345,10 @@ Defaults are the copy used when `locale` is `'en-US'`.
 | formatMinutesAgo   | Formats elapsed whole minutes                                                              | `(minutes: number) => string` | `N minute(s) ago`                                 |
 | formatHoursAgo     | Formats elapsed whole hours                                                                | `(hours: number) => string`   | `N hour(s) ago`                                   |
 
+:::
+
+:::details Notes
+
 ## Notes
 
 - Run the command in the host and update `records`. Return the asynchronous operation to preserve input on failure.
@@ -357,6 +369,8 @@ Defaults are the copy used when `locale` is `'en-US'`.
 - Each render formats a valid `createdAtMs`, falling back to `createdAt` when missing or invalid. Time is recalculated on render without a refresh timer.
 - Colors come from the `--ov-ui-color-*` theme variables, and dark mode follows the `.dark` class on `<html>`; see [Getting started](../guide/getting-started).
 - Types are exported from `@openviking/react/components/command-console`; the package root exports only the component and `CommandConsoleProps`.
+
+:::
 
 ## Analytics
 

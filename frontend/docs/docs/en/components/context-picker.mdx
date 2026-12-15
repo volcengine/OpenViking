@@ -2,22 +2,17 @@
 
 Search and select files or directories in a controlled dialog, with single or independent multiple selection and customizable actions.
 
-## When to use
+## Quick start
 
-- Select an output directory or a file from a tree.
-- Select multiple source directories while preserving selection across searches and pages.
-- Add host actions such as creating directories or adding skills.
+Pass the rows, the open state and the confirm and cancel callbacks. Select a directory, then try confirming or cancelling.
 
-## Import
+```tsx file="../../_demos/context-picker-local.tsx" preview
 
-```tsx
-import { ContextPicker } from '@openviking/react/components/context-picker';
-import '@openviking/react/components/context-picker/style.css';
 ```
 
-## Standalone example
+:::details Standalone TSX for your project
 
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+Set up the [React 19 adapter and theme](../guide/getting-started) once before using this example.
 
 ```tsx
 import { useState } from 'react';
@@ -42,17 +37,23 @@ export default function Demo() {
 }
 ```
 
-## Examples
+:::
 
-Use [toFileTreeRows](./file-tree) to convert a static tree. Only keep the confirmed value when reopening should restore the selection.
+:::details When to choose this component
 
-### Save on confirmation
+### When to use
 
-Pass rows, open, onConfirm and onCancel. Add defaultValue to restore a saved selection on each opening. Paging, search and retries preserve the draft. Closing discards unconfirmed edits.
+- Select an output directory or a file from a tree.
+- Select multiple source directories while preserving selection across searches and pages.
+- Add host actions such as creating directories or adding skills.
 
-```tsx file="../../_demos/context-picker-local.tsx" preview
+:::
 
-```
+Use `toFileTreeRows` for static rows and `defaultValue` to restore a confirmed selection on open. Searches and page changes keep pending selections. Cancel discards them. The host can also take over in a human-in-the-loop (HITL) workflow.
+
+## More examples
+
+:::details Controlled selection
 
 ### Controlled selection
 
@@ -62,6 +63,10 @@ Switch between multiple source directories, a single output directory and a sing
 
 ```
 
+:::
+
+:::details Host-controlled HITL
+
 ### Host-controlled HITL
 
 The host owns the dialog and directory data, then calls `select` to return the custom answer.
@@ -69,6 +74,8 @@ The host owns the dialog and directory data, then calls `select` to return the c
 ```tsx file="../../_demos/viking-bot-custom-directory.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -110,6 +117,8 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | slots                 | Action and content slots                                                  | `ContextPickerSlots`                                                | -                                    |
 | labels                | Copy overrides                                                            | `ContextPickerLabels`                                               | -                                    |
 
+:::details Related types and labels
+
 ### ContextPickerEntry
 
 | Property | Description                                | Type                    | Default  |
@@ -140,6 +149,8 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | cancel        | Cancel action                  | `string`                    | Cancel                           |
 | confirm       | Confirm action                 | `string`                    | Confirm                          |
 | empty         | Empty-state message            | `string`                    | No matching files or directories |
+
+:::
 
 ## Notes
 

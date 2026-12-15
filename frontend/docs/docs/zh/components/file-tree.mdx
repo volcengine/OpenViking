@@ -2,50 +2,29 @@
 
 FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树。
 
-## 何时使用
+## 快速接入
 
-- 数据由宿主加载和管理（分页、懒加载、权限裁剪）时：把树状态展平成有序的行传入，展开、选中和加载更多由宿主执行，组件在操作成功后通知。
-- 需要自己决定搜索界面、导入入口和行尾操作时：组件只渲染并触发回调，不发起请求，也不需要 `OpenVikingProvider`。
-- 使用 [FileBrowser](../modules/file-browser) 时，文件树已经内置，不需要单独接入。
-
-## 引入
-
-```tsx
-import { FileTree } from '@openviking/react/components/file-tree';
-import '@openviking/react/components/file-tree/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import {
-  FileTree,
-  toFileTreeRows,
-} from '@openviking/react/components/file-tree';
-import '@openviking/react/components/file-tree/style.css';
-
-export default function Demo() {
-  return (
-    <div style={{ height: 420 }}>
-      <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
-    </div>
-  );
-}
-```
-
-## 代码演示
-
-### 静态目录
-
-`toFileTreeRows` 按 URI 生成行 ID、名称和层级。文件只需唯一的 `uri`，目录加 `children`，空目录传空数组。可传 `name` 覆盖名称。第二个参数是展开的 URI 集合，省略时展开全部。分页或异步加载沿用完整行模型。
+点击 notes 目录展开或收起，选择文件可切换高亮。`toFileTreeRows` 根据 URI 和 `children` 生成行，第二个参数控制哪些目录展开。
 
 ```tsx file="../../_demos/file-tree-local.tsx" preview
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 数据由宿主加载和管理（分页、懒加载、权限裁剪）时：把树状态展平成有序的行传入，展开、选中和加载更多由宿主执行，组件在操作成功后通知。
+- 需要自己决定搜索界面、导入入口和行尾操作时：组件只渲染并触发回调，不发起请求，也不需要 `OpenVikingProvider`。
+- 使用 [FileBrowser](../modules/file-browser) 时，文件树已经内置，不需要单独接入。
+
+:::
+
+## 更多用法
+
+:::details 异步展开与分页
+
+### 异步展开与分页
 
 宿主自己维护展开集合和分页状态，把树展平成 `FileTreeRow[]` 传入，演示异步加载、分页、空目录、内置目录说明、行尾图标和刷新。展开 `resources` 下的 `archive` 和 `empty-notes` 查看分页与空目录，选择刷新结果后点击刷新查看成功和失败状态。
 
@@ -54,6 +33,14 @@ export default function Demo() {
 ```
 
 只展示文件时传入 `rows` 即可。示例通过 `onSearch` 响应搜索，通过 `operations.refresh` 等待刷新完成。文件图标从名称推导。
+
+### 展开与定位
+
+`expandOnUnselectableClick` 决定不可选目录能否通过点击展开。自定义引导用 `FILE_TREE_ROW_ATTRIBUTE` 定位行。通过 `ref` 获取 `FileTreeHandle`，不要查询内部样式类。
+
+:::
+
+:::details 行尾位置
 
 ### 行尾位置
 
@@ -65,7 +52,11 @@ export default function Demo() {
 
 ```
 
+:::
+
 ## API
+
+:::details 树、操作与句柄
 
 ### FileTree
 
@@ -126,6 +117,10 @@ export default function Demo() {
 | ------------- | ------------------------------------------------------------------ | ---------------------------------------------------------- | ------ |
 | getRowElement | 按行 `id` 取得行的根元素，该行未渲染时返回 `null`                  | `(id: string) => HTMLElement \| null`                      | -      |
 | scrollToRow   | 把某行滚动到可见区域，返回是否找到该行，`block` 默认为 `'nearest'` | `(id: string, options?: ScrollIntoViewOptions) => boolean` | -      |
+
+:::
+
+:::details 行类型与分页状态
 
 ### FileTreeRow
 
@@ -213,6 +208,10 @@ export default function Demo() {
 | kind     | 行类型，固定为 `'empty'` | `'empty'` | 必填   |
 | parentId | 该空目录的 `id`          | `string`  | 必填   |
 
+:::
+
+:::details 文案、说明与辅助函数
+
 ### FileTreeLabels
 
 默认文案跟随 i18next 当前语言，下表列出中文默认值。
@@ -286,7 +285,11 @@ export default function Demo() {
 | `splitVikingUri`          | 把 URI 拆成小写的路径段，忽略 `viking://` 前缀、查询串和末尾斜杠                                      | `(uri: string) => string[]`                                                                                 |
 | `FILE_TREE_ROW_ATTRIBUTE` | 行元素上保存行 `id` 的属性名                                                                          | `'data-file-tree-row-id'`                                                                                   |
 
+:::
+
 ## 注意
+
+:::details 行数据、回调和键盘操作
 
 ### 导出
 
@@ -313,6 +316,10 @@ export default function Demo() {
 - 键盘：上下方向键移动焦点，右键展开目录，左键折叠目录，Enter 和空格选中。
 - 树使用 `role="tree"`，行使用 `role="treeitem"` 并输出 `aria-level`（`depth` 加 1）、`aria-selected`、`aria-expanded` 和 `aria-disabled`，用 `aria-label` 给树命名。
 - 权限状态由宿主提供，组件不发鉴权请求：`disabled` 的行不能选中和展开，`selectable: false` 的行不能选中但可以展开，`access` 仅保留权限元数据，不显示文字标记或改变行为。
+
+:::
+
+:::details 搜索、定位和布局
 
 ### 搜索与刷新
 
@@ -371,6 +378,10 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 - Chromium 浏览器在各平台使用统一的滚动条样式：内容溢出时占用 12px 空间，滑块宽 8px，颜色采用 macOS 原生滚动条的浅色与暗色配色。悬停滚动条时显示轨道和边线，滑块在浅色下悬停加深、暗色下悬停变亮。
 - `rowTrailingPosition` 默认为 `'viewport-end'`，`slots.rowTrailing` 的内容在横向滚动时吸附可视区域右侧；设置为 `'row-end'` 时，它位于完整行末尾，跟在层级等标记之后并随内容滚动。
 
+:::
+
+:::details 主题变量
+
 ## 主题变量
 
 根元素的类名是 `ov-file-tree`，内部元素为 `ov-file-tree__<元素>`，例如 `ov-file-tree__row`。颜色优先读取你在祖先元素上设置的 `--ov-ui-color-*`，没有设置时使用库的内置值，设置方法见[快速开始](../guide/getting-started)的主题一节；只调整文件树时覆盖下面的变量。
@@ -391,10 +402,8 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 | `--ov-ui-file-tree-row-radius`    | `4px`                            | 行圆角                           |
 | `--ov-ui-file-tree-indent`        | `20px`                           | 每级缩进                         |
 
+:::
+
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 展开与定位
-
-`expandOnUnselectableClick` 决定不可选目录能否通过点击展开。自定义引导用 `FILE_TREE_ROW_ATTRIBUTE` 定位行。通过 `ref` 获取 `FileTreeHandle`，不要查询内部样式类。

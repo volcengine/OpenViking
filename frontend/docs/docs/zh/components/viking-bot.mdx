@@ -2,75 +2,45 @@
 
 展示宿主提供的会话消息，并提供输入区和待确认交互区：发送、停止、打开资源等操作通过回调交给宿主，组件不发起请求。
 
-## 何时使用
+## 快速接入
 
-- 需要在自己的页面里展示 AI 会话，包括回复、推理与工具调用过程、输入区和历史会话入口时。
-- 需要自己决定会话服务、流式请求和文件上传的接入方式时：组件只负责展示，不需要 `OpenVikingProvider`。
-- 使用 [Console](../modules/console) 时，对话视图已经内置，不需要单独接入。
-
-## 引入
-
-```tsx
-import { VikingBot } from '@openviking/react/components/viking-bot';
-import '@openviking/react/components/viking-bot/style.css';
-```
-
-样式入口已包含主题基线和视图用到的内置 Agentic UI 样式，可以单独引入。
-
-消息列表和输入区已内置在 `@openviking/react` 中，不再需要额外安装 `@ark-design/ui` peer 依赖。
-
-只需要待确认交互区时，可以从 `interaction` 子路径导入 `VikingBotInteraction`，同时引入对应样式：
-
-```tsx
-import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import '@openviking/react/components/viking-bot/interaction/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { useState } from 'react';
-import {
-  VikingBot,
-  type VikingBotMessage,
-} from '@openviking/react/components/viking-bot';
-import '@openviking/react/components/viking-bot/style.css';
-
-export default function Demo() {
-  const [messages, setMessages] = useState<VikingBotMessage[]>([]);
-  return (
-    <div style={{ height: 420 }}>
-      <VikingBot
-        messages={messages}
-        onSend={({ text }) => {
-          setMessages((list) => [
-            ...list,
-            {
-              id: String(list.length),
-              role: 'user',
-              parts: [{ type: 'text', text }],
-            },
-          ]);
-        }}
-      />
-    </div>
-  );
-}
-```
-
-## 代码演示
-
-### 基础用法
-
-发送文本只需要 `messages` 和 `onSend`。这里用本地回复演示，组件仅维护输入文本。消息列表、请求、鉴权和附件由宿主负责。
+传入 `messages` 和 `onSend`，并给父容器设置高度。发送一条消息，查看本地回显。组件管理草稿，应用管理消息、请求、鉴权和附件。
 
 ```tsx file="../../_demos/viking-bot-basic.tsx" preview
 
 ```
 
+:::details 选型与使用条件
+
+### 何时使用
+
+- 需要在自己的页面里展示 AI 会话，包括回复、推理与工具调用过程、输入区和历史会话入口时。
+- 需要自己决定会话服务、流式请求和文件上传的接入方式时：组件只负责展示，不需要 `OpenVikingProvider`。
+- 使用 [Console](../modules/console) 时，对话视图已经内置，不需要单独接入。
+
+:::
+
 只展示消息时省略 `onSend` 和 `draft`。需要恢复草稿或外部写入时传入 `draft`、`onDraftChange`，由宿主在成功后清空。复用组件切换会话时更新 `listKey` 或 `sessions.activeKey`，切换账号时更新 `sessions.scopeKey`。
+
+:::details 样式与接入说明
+
+样式入口已包含主题基线和视图用到的内置 Agentic UI 样式，可以单独引入。
+
+消息列表和输入区已内置在 `@openviking/react` 中，不再需要额外安装 `@ark-design/ui` peer 依赖。
+
+:::
+
+### 键盘与读屏
+
+消息展示从 `messages` 开始，启用输入时再添加 `onSend`。自定义编辑器保留多行文本框的可访问名称和禁用状态。消息区域使用带名称的 `log`，流式更新期间为忙碌状态。避免逐字抢读，聚焦输入框时不能被新消息打断。多步表单用 `onPrevious` 返回上一步，保留答案。校验失败后检查首个错误字段的焦点与关联提示。
+
+### 请求与会话
+
+使用 [Console](../modules/console) 管理请求、会话和流式状态，设置 `modes={['conversation']}` 可单独接入对话。VikingBot 本身只接收数据与回调。
+
+## 更多用法
+
+:::details 消息、附件与文件引用
 
 ### 消息时间线
 
@@ -110,12 +80,23 @@ export default function Demo() {
 
 Console 的用户消息气泡和复制内容只显示用户输入的原始问题，引用资源单独显示在气泡上方。模型请求和历史存储保留完整提示词。宿主可通过 `displayText` 和 `references` 接入同样的展示方式。
 
+:::
+
+:::details 确认操作与目录选择
+
 ### 待确认交互
 
 演示输出目录、文本、定时和修复表单，提交结果显示在示例底部。输出目录支持搜索、自动定位、新建子目录、权限状态和提交前复核；目录与请求均为离线模拟。
 
 ```tsx file="../../_demos/viking-bot-interaction.tsx" preview
 
+```
+
+**独立引入待确认交互区**
+
+```tsx
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
 ### 配置确认
@@ -134,6 +115,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ```
 
+:::
+
+:::details 错误恢复与独立输入框
+
 ### 渲染失败
 
 宿主传入的内容渲染出错时，组件显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
@@ -150,9 +135,13 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ```
 
+:::
+
 ## API
 
 复制消息、会话 ID 或排查信息时，`onCopy` 负责实际写入。异步写入请返回 Promise，失败时抛错或拒绝。正常返回后显示成功，失败后可重试。
+
+:::details 基础属性与调试
 
 ### VikingBot
 
@@ -209,6 +198,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | accountId      | 宿主提供的账号标识                                              | `string` | -      |
 | userId         | 宿主提供的用户标识                                              | `string` | -      |
 | mode           | 宿主提供的排查模式名称                                          | `string` | -      |
+
+:::
+
+:::details 消息结构、工具调用与流式状态
 
 ### VikingBotMessage
 
@@ -351,6 +344,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | iteration   | 当前迭代轮次，内置视图不使用                                              | `number`                          | 必填              |
 | insertIndex | 流式内容的插入位置，显示在 `messages[insertIndex]` 之前，省略时追加到末尾 | `number`                          | `messages.length` |
 
+:::
+
+:::details 附件、草稿、会话与引用
+
 ### VikingBotAttachment
 
 | 参数         | 说明                                                         | 类型                                             | 默认值 |
@@ -437,6 +434,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | name | 名称，用于选择文件类型图标 | `string`                | 必填   |
 | type | 文件或目录                 | `'file' \| 'directory'` | 必填   |
 
+:::
+
+:::details 输入框、消息列表与文案
+
 ### VikingBotComposer
 
 | 参数                    | 说明                                                                                   | 类型                                                 | 默认值      |
@@ -515,6 +516,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | labels    | 覆盖界面文案，全部键见 `VikingBotLabels`                               | `VikingBotLabels`                         | -                          |
 | locale    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`                      | 继承上级，缺省跟随 i18next |
 
+:::
+
+:::details 确认卡片
+
 ### VikingBotConfirmationProps
 
 从 `@openviking/react/components/viking-bot` 或其 `interaction` 子路径引入 `VikingBotConfirmation`，使用对应的 VikingBot 或 interaction 样式入口。
@@ -553,6 +558,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | submitFailed | 提交错误标题 | `string` | 提交失败，请重试 |
 
 组件展示调用方提供的摘要行并报告操作。调用方决定展示时机、保留全部配置、映射后端类型、校验权限并进入编辑流程。组件不从 Bot 消息推断信息完整性，也不改变 Console 的问题协议。确认成功后，由调用方更新或移除摘要。
+
+:::
+
+:::details 待确认交互、表单与目录权限
 
 ### VikingBotInteraction
 
@@ -815,6 +824,10 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | info     | 宿主映射后的权限数据 | `VikingBotInteractionDirectoryInfo` | -      |
 | error    | 权限读取错误         | `unknown`                           | -      |
 
+:::
+
+:::details 注意
+
 ## 注意
 
 - 组件不发起请求：会话的加载与保存、流式连接、判断一轮回复何时结束和文件上传都由宿主处理。宿主需要把自己的消息和流式事件转换成 `VikingBotMessage` 和 `VikingBotStreamingState`。
@@ -837,14 +850,8 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 - 组件自动使用当前语言。自定义渲染时，在语言切换后重新调用 `getDefaultLabels()` 读取文案。
 - 类型从 `@openviking/react/components/viking-bot` 导出，包根入口只导出 `VikingBot` 和 `VikingBotProps`。`VikingBotInputFeatures` 提供 `VikingBot` 与 `VikingBotComposer` 共用的 `quickInputs`、`onQuickInputSelect` 和 `references`。通过 `slots.quickInputTooltip(description, button)` 为传入的按钮接入宿主的气泡组件，省略时使用内置提示。
 
-## 请求与会话
-
-使用 [Console](../modules/console) 管理请求、会话和流式状态，设置 `modes={['conversation']}` 可单独接入对话。VikingBot 本身只接收数据与回调。
+:::
 
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 键盘与读屏
-
-消息展示从 `messages` 开始，启用输入时再添加 `onSend`。自定义编辑器保留多行文本框的可访问名称和禁用状态。消息区域使用带名称的 `log`，流式更新期间为忙碌状态。避免逐字抢读，聚焦输入框时不能被新消息打断。多步表单用 `onPrevious` 返回上一步，保留答案。校验失败后检查首个错误字段的焦点与关联提示。

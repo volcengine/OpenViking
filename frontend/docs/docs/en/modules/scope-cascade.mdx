@@ -2,69 +2,39 @@
 
 A three-level selector for library, space and user: when a parent changes, its descendants are cleared and reloaded, and `onSelectionChange` reports the complete identity once all three levels are selected.
 
-## When to use
+## Quick start
 
-- You need to pick a library, a space and a user in turn, then load business data for the selected identity.
-- Your data comes from your own APIs: the component fetches through three load functions and manages requests, cascading, cancellation and retries itself. It does not call the OpenViking native API, so it has no `requestOptions` and does not need `OpenVikingProvider`; for how the other blocks send requests, see the [blocks overview](../modules/).
-- You want to manage each level's data yourself, customize the panel or fix a level: use [ScopeSwitcher](../components/scope-switcher) instead.
-
-## Import
-
-```tsx
-import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
-import '@openviking/react/modules/scope-cascade/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { useMemo } from 'react';
-import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
-import '@openviking/react/modules/scope-cascade/style.css';
-
-export default function Demo() {
-  const loaders = useMemo(
-    () => ({
-      async loadLibraries() {
-        return [{ id: 'a', label: 'A' }];
-      },
-      async loadSpaces() {
-        return [{ id: 'b', label: 'B' }];
-      },
-      async loadUsers() {
-        return [{ id: 'c', label: 'C' }];
-      },
-    }),
-    [],
-  );
-  return (
-    <ScopeCascade
-      {...loaders}
-      onSelectionChange={(value) => console.log(value)}
-    />
-  );
-}
-```
-
-## Examples
-
-### Three loaders and an empty list
-
-Forward each loader’s abort signal to fetch. Automatic selection also reports a complete result. Beta has no users, so switching to it clears the selection. Use ScopeSelector for a fixed level.
+Switch between Alice and Bob in the Research space under Alpha. Selecting Beta clears the result because it has no users. Forward each loader’s abort signal to fetch.
 
 ```tsx file="../../_demos/scope-cascade-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this block
+
+### When to use
+
+- You need to pick a library, a space and a user in turn, then load business data for the selected identity.
+- Your data comes from your own APIs: the component fetches through three load functions and manages requests, cascading, cancellation and retries itself. It does not call the OpenViking native API, so it has no `requestOptions` and does not need `OpenVikingProvider`; for how the other blocks send requests, see the [blocks overview](../modules/).
+- You want to manage each level's data yourself, customize the panel or fix a level: use [ScopeSwitcher](../components/scope-switcher) instead.
+
+:::
+
+## More examples
+
+:::details Switch libraries, spaces and users
+
+### Switch libraries, spaces and users
 
 Switch the library to see the space and user levels clear and reload. The example uses mock APIs with a 450 ms delay, and after mounting each level selects its first option.
 
 ```tsx file="../../_demos/scope-cascade-basic.tsx" preview
 
 ```
+
+:::
+
+:::details Selection result
 
 ### Selection result
 
@@ -74,6 +44,10 @@ Switch the library to see the space and user levels clear and reload. The exampl
 
 ```
 
+:::
+
+:::details Rendering failure
+
 ### Rendering failure
 
 When host content fails to render, the block shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
@@ -81,6 +55,8 @@ When host content fails to render, the block shows the default fallback: an illu
 ```tsx file="../../_demos/scope-cascade-crash.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -98,6 +74,8 @@ When host content fails to render, the block shows the default fallback: an illu
 | labels            | Overrides interface text: `loading`, `searchPlaceholder`, `empty`, `noMatch` (no search results) and `error` (load failure)                                                    | `ScopeSwitcherLabels`                                                                                  | -                                                                                  |
 | locale            | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                              | `'zh-CN' \| 'en-US'`                                                                                   | Inherited, otherwise follows i18next                                               |
 | className, style  | Root style and layout with accessibility, focus and keyboard attributes                                                                                                        | HTML attributes                                                                                        | -                                                                                  |
+
+:::details Related types and labels
 
 ### ScopeSwitcherOption
 
@@ -118,6 +96,8 @@ An option returned by the load functions.
 | libraryId | Id of the selected library | `string` | Required |
 | spaceId   | Id of the selected space   | `string` | Required |
 | userId    | Id of the selected user    | `string` | Required |
+
+:::
 
 ## Notes
 

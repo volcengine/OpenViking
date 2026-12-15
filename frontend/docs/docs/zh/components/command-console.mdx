@@ -2,45 +2,29 @@
 
 终端风格的命令记录与输入视图：展示命令记录及其结果，输入区提供命令补全和参数帮助。
 
-## 何时使用
+## 快速接入
 
-- 需要命令行式的输入和结果展示，并自己决定有哪些命令、如何执行时：组件不发起请求，也不读写本地存储，不需要 `OpenVikingProvider`。
-- 需要用同一套视图展示文本、检索结果、资源预览、状态和写入结果等不同类型的命令输出时。
-- 使用 [Console](../modules/console) 时，命令模式已经内置 CommandConsole，不需要单独接入。
-
-## 引入
-
-```tsx
-import { CommandConsole } from '@openviking/react/components/command-console';
-import '@openviking/react/components/command-console/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { CommandConsole } from '@openviking/react/components/command-console';
-import '@openviking/react/components/command-console/style.css';
-
-export default function Demo() {
-  return (
-    <CommandConsole records={[]} onSubmit={(command) => console.log(command)} />
-  );
-}
-```
-
-## 代码演示
-
-### 本地输入
-
-只传 `records` 和 `onSubmit` 即可输入命令。这个示例只回显命令。异步执行请返回 Promise，成功清空已发文本，失败保留草稿。受控时由宿主清空。
+示例展示一条模拟的目录查询记录。输入命令并回车，查看新增记录和本地确认。`records` 提供记录，`onSubmit` 接收命令，不会执行真实请求。异步执行请返回 Promise，成功清空已发文本，失败保留草稿。受控时由应用清空。
 
 ```tsx file="../../_demos/command-console-local.tsx" preview
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 需要命令行式的输入和结果展示，并自己决定有哪些命令、如何执行时：组件不发起请求，也不读写本地存储，不需要 `OpenVikingProvider`。
+- 需要用同一套视图展示文本、检索结果、资源预览、状态和写入结果等不同类型的命令输出时。
+- 使用 [Console](../modules/console) 时，命令模式已经内置 CommandConsole，不需要单独接入。
+
+:::
+
+## 更多用法
+
+:::details 命令补全与模拟结果
+
+### 命令补全与模拟结果
 
 演示带多种结果类型的命令记录和带补全的输入区。输入 `/` 查看候选，提交 `ov compile --compile-name demo-wiki`、`ov task list`、`ov session get session_demo` 或 `ov help`，分别得到写入结果、表格、状态和命令帮助。
 
@@ -48,7 +32,11 @@ export default function Demo() {
 
 ```
 
-示例使用固定的模拟数据：提交后先追加一条执行中的记录，稍后替换为结果，不发送请求。`busy` 在等待时锁定输入，由结果卡片展示进度；`inputDisabled` 还会显示不可用提示。点击资源链接只弹出提示。
+示例使用固定的模拟数据：提交后先追加一条执行中的记录，稍后替换为结果，不发送请求。`busy` 在等待时锁定输入，由结果卡片展示进度；`inputDisabled` 还会显示不可用提示。点击资源链接后，示例下方显示对应的 URI。
+
+:::
+
+:::details 空态与快捷命令
 
 ### 空态与快捷命令
 
@@ -60,6 +48,10 @@ export default function Demo() {
 
 示例的快捷入口都填入完整命令，只有 `compile` 例外：它只填入 `ov compile `，需要继续输入 `--compile-name <name>`。
 
+:::
+
+:::details 渲染失败
+
 ### 渲染失败
 
 宿主传入的内容渲染出错时，组件显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
@@ -68,7 +60,11 @@ export default function Demo() {
 
 ```
 
+:::
+
 ## API
+
+:::details 输入与记录
 
 ### CommandConsole
 
@@ -120,6 +116,10 @@ export default function Demo() {
 | `'status'`           | 键值状态行                                    | `CommandConsoleStatusContent`          |
 | `'write-result'`     | 写入类命令的结果行                            | `CommandConsoleWriteResultContent`     |
 | `'command-help'`     | 按分组列出的可用命令                          | `CommandConsoleCommandHelpContent`     |
+
+:::
+
+:::details 文本、检索和资源结果
 
 ### CommandConsoleTextContent
 
@@ -189,6 +189,10 @@ export default function Demo() {
 | label | 明细名称，同名明细对齐到同一列     | `string` | 必填   |
 | value | 明细值，其中的资源地址自动成为链接 | `string` | 必填   |
 
+:::
+
+:::details 状态、写入结果和帮助
+
 ### CommandConsoleStatusContent
 
 | 参数    | 说明                        | 类型                                 | 默认值 |
@@ -237,6 +241,10 @@ export default function Demo() {
 | key         | 命令的唯一标识                   | `string` | 必填   |
 | name        | 显示的命令文本，点击时填入输入区 | `string` | 必填   |
 | description | 命令说明                         | `string` | -      |
+
+:::
+
+:::details 快捷命令、参数与文案
 
 ### CommandConsoleQuickCommand
 
@@ -337,6 +345,10 @@ export default function Demo() {
 | formatMinutesAgo   | 格式化已过去的整分钟数                                          | `(minutes: number) => string` | `N 分钟前`                                |
 | formatHoursAgo     | 格式化已过去的整小时数                                          | `(hours: number) => string`   | `N 小时前`                                |
 
+:::
+
+:::details 注意
+
 ## 注意
 
 - 宿主执行命令并更新 `records`。异步操作返回 Promise，失败时保留输入。
@@ -357,6 +369,8 @@ export default function Demo() {
 - 渲染时优先按有效的 `createdAtMs` 格式化时间，缺失或无效时使用 `createdAt`。时间只在渲染时重新计算，不会定时刷新。
 - 颜色取自 `--ov-ui-color-*` 主题变量，暗色模式跟随 `<html>` 上的 `.dark` 类，详见[快速开始](../guide/getting-started)。
 - 类型从 `@openviking/react/components/command-console` 导出，包根入口只导出组件和 `CommandConsoleProps`。
+
+:::
 
 ## 埋点
 

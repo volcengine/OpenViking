@@ -2,59 +2,37 @@
 
 A tabbed file preview that renders each file by its format, with a path breadcrumb, preview/source switching, text editing and actions you define.
 
-## When to use
+## Quick start
 
-- You want to preview Markdown, code, JSON, tables, PDF, Office documents, images, audio and video in your app, with a path, tabs and an action area.
-- You want to switch between a file, a directory's summary levels (L0 abstract, L1 overview) and content of your own (a dashboard, a graph) in one area: they map to the `file`, `directory` and `content` tabs.
-- You want to decide where the data comes from, how it is saved and how navigation works: the component sends no requests and does not need `OpenVikingProvider`. When you use [FileBrowser](../modules/file-browser), the preview is already built in.
-
-## Import
-
-FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency:
-
-```tsx
-import { FilePreview } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-```
-
-`style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { FilePreview } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-
-export default function Demo() {
-  return (
-    <div style={{ height: 420 }}>
-      <FilePreview
-        tabs={[
-          {
-            key: 'readme',
-            kind: 'file',
-            source: { fileName: 'notes.txt', content: 'Demo' },
-          },
-        ]}
-      />
-    </div>
-  );
-}
-```
-
-## Examples
-
-### One text file
-
-Pass a single tab for a text file. The file name identifies the format. Supply the content directly or provide an accessible URL.
+Inspect `preview.yaml` below. Pass a filename and text to select the appropriate viewer. Set the container height to size the reading area.
 
 ```tsx file="../../_demos/file-preview-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this component
+
+### When to use
+
+- You want to preview Markdown, code, JSON, tables, PDF, Office documents, images, audio and video in your app, with a path, tabs and an action area.
+- You want to switch between a file, a directory's summary levels (L0 abstract, L1 overview) and content of your own (a dashboard, a graph) in one area: they map to the `file`, `directory` and `content` tabs.
+- You want to decide where the data comes from, how it is saved and how navigation works: the component sends no requests and does not need `OpenVikingProvider`. When you use [FileBrowser](../modules/file-browser), the preview is already built in.
+
+:::
+
+:::details Styles and setup
+
+FilePreview bundles the built-in FileViewer component and requires no optional `@ark-design/ui` peer dependency.
+
+`style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
+
+:::
+
+## More examples
+
+:::details Tabs, images and transcripts
+
+### Preview multiple files
 
 The three tabs are an editable Markdown file, a native image preview and a content tab your app renders. Click a path level or a link in the body, or switch between preview and source; the result appears below the demo.
 
@@ -78,6 +56,10 @@ The demo uses fixed mock data; "Empty file" and "Image error" show those states.
 
 When full content is readable, `source.fileName` is `messages.jsonl` and `source.path` identifies a native session file under `viking://user/<user>/sessions/<session>/` or `viking://~/sessions/<session>/` (including archives), preview mode shows role-labelled message bubbles with timestamps and IDs. Native `parts` containing text, tool results, image references and context references, and legacy string `content` are supported; text and line breaks are preserved. Image and context references show their original fields as readable text, including URL/detail and URI/context type/abstract; images are not loaded and resources are not opened automatically. Source mode retains the original JSONL. Large or truncated files retain normal admission behavior; other JSONL files and unsupported or conflicting records use the normal JSON preview without dropping parts.
 
+:::
+
+:::details Actions and editing
+
 ### Injected actions
 
 Inject your own commands with `actions`: one command is an icon button, and several collapse into the "…" menu. Switch the action layout, tick "Simulate failure" to see the failure message, and use the other checkboxes to show or hide the built-in controls.
@@ -98,6 +80,14 @@ Choose a code file to try 44 grammars in CodeMirror 6, with line numbers, undo a
 
 ```
 
+### Editing and navigation
+
+Use `onEditingStateChange(editing, dirty)` to distinguish an editor being open from unsaved edits. The host owns navigation. Preserve the draft if saving fails.
+
+:::
+
+:::details Loading and failures
+
 ### State fallbacks
 
 Switch the file type and the read state to compare the built-in states with the custom ones in `slots`.
@@ -116,9 +106,13 @@ Supply host content and styles through the component-level `slots.errorFallback`
 
 ```
 
+:::
+
 ## API
 
 In controlled mode, `onActiveChange` requests a switch. The editor remains active until the host updates `activeKey`. In uncontrolled mode, removing the selected tab temporarily shows the first tab. Restoring the original tab reselects it unless a different tab was selected in the meantime.
+
+:::details Preview and tabs
 
 ### FilePreview
 
@@ -234,6 +228,10 @@ Shows content of your own, such as a dashboard or a graph. It includes every fie
 | content          | The tab body, filling everything below the tab row; you own its layout and scrolling | `ReactNode` | Required |
 | hideWhileEditing | Hides this tab while a file is being edited                                          | `boolean`   | `false`  |
 
+:::
+
+:::details Sources and levels
+
 ### FilePreviewSource
 
 When several of `content`, `file` and `url` are given, the first one with a value wins in that order; with none of them, the "unsupported" state is shown.
@@ -272,6 +270,10 @@ One summary level of a directory tab's `levels`.
 | source     | The body source of this level, the same as a file tab's `source`               | `FilePreviewSource`             | Required |
 | emptyLabel | Overrides the default empty body message.                                      | `string`                        | -        |
 | resources  | Companion resources of this level; the tab's `resources` are used when omitted | `readonly FileViewerResource[]` | -        |
+
+:::
+
+:::details Actions, editing and slots
 
 ### FilePreviewOperations
 
@@ -359,6 +361,10 @@ The context the component passes to an `actions` function and a `slots.actions` 
 | canCopyPath   | Whether there is a path to copy                                                                                              | `boolean`                             | -       |
 | copyPath      | Copies the path, resolving to `true` on success                                                                              | `() => Promise<boolean>`              | -       |
 
+:::
+
+:::details Labels, handles and other types
+
 ### FilePreviewLabels
 
 Every field is an optional `string`; omitted fields use the default text of the current language.
@@ -434,7 +440,11 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - `FilePreviewViewMode`: `'preview' | 'source'`.
 - `FilePreviewComponent`: the type of `FilePreview`, whose `ref` is a `FilePreviewHandle`.
 
+:::
+
 ## Notes
+
+:::details Layout, formats and paths
 
 ### Tabs and layout
 
@@ -482,6 +492,10 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 - Overflow: when the path does not fit, the levels after the first move into a "…" menu, and only if that is still too wide does the first level collapse too; the menu entries also call `operations.openParent`.
 - Copy path: Viking URI paths decode readable text while retaining escapes for reserved characters. After copying succeeds, the button shows a checkmark and a bubble above it shows a green checkmark with `labels.copied`. The feedback resets after 1.5 seconds without adding text to the path row. Copying uses `navigator.clipboard`, which needs a secure context (HTTPS or localhost); a failure shows `labels.copyFailed` and does not call `onCopyPath`.
 
+:::
+
+:::details Editing, states and highlighting
+
 ### Actions and editing
 
 - Editor loading: CodeMirror 6 loads on first edit. Prism grammars load on demand based on `source.fileType`, the file extension or the filename; unknown formats remain editable as plain text.
@@ -526,6 +540,10 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 | WebAssembly text                    | `wat`, `wasm`                                                          |
 | Diff                                | `diff`, `patch`                                                        |
 
+:::
+
+:::details Theme variables
+
 ## Theme variables
 
 The shell takes its colors from `--ov-ui-color-*`: set them on your app root or any ancestor to re-skin, and the defaults below apply when they are unset; see [Getting started](../guide/getting-started). Dark mode reads the `.dark` class on `<html>` and ignores `prefers-color-scheme`.
@@ -567,10 +585,8 @@ To adjust only this component, override `--ov-ui-file-preview-*` on its root:
 
 The body is rendered by the built-in FileViewer, and its colors mostly come from Arco's `--color-*` and `--primary-*` variables. Load an Arco color theme at your app entry, such as `@ark-design/ui/styles/aml-theme.css` or `@arco-design/web-react/dist/css/arco.css`; without one the variables have no value and the body's color styles do not apply. In dark mode also set `arco-theme="dark"` on `<body>`, together with `.dark` on `<html>`.
 
+:::
+
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Editing and navigation
-
-Use `onEditingStateChange(editing, dirty)` to distinguish an editor being open from unsaved edits. The host owns navigation. Preserve the draft if saving fails.

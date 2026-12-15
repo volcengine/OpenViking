@@ -2,22 +2,17 @@
 
 组件库内置的图标：箭头、文件类型、作用域层级和看板图标以 React 组件提供，渲染为内联 SVG；另有按文件名选择文件类型图标的函数。
 
-## 何时使用
+## 快速接入
 
-- 需要与组件库界面一致的图标时，例如为 [ScopeSwitcher](./scope-switcher) 的选项或 [FileTree](./file-tree) 的行提供图标。
-- 需要按文件名显示对应类型的图标时，使用 `getFileTypeIcon`。
+切换尺寸比较常用图标。下方展示库、空间、用户图标和带有无障碍名称的 PDF 图标。
 
-## 引入
+```tsx file="../../_demos/icons-basic.tsx" preview
 
-```tsx
-import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
 ```
 
-图标以内联 SVG 打包进 JavaScript，没有单独的资源请求，不需要导入样式表。
+:::details 复制到项目的 TSX 示例
 
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+在应用入口配置 [React 19 适配器和主题](../guide/getting-started)，再复制下面的代码。
 
 ```tsx
 import { LibraryIcon } from '@openviking/react/icons';
@@ -27,15 +22,22 @@ export default function Demo() {
 }
 ```
 
-## 代码演示
+:::
 
-### 基础用法
+:::details 选型与使用条件
 
-切换 16、24、32 像素查看第一行图标的尺寸变化；第二行是三个作用域层级图标，最后的 PDF 图标传入了 `aria-label`。
+### 何时使用
 
-```tsx file="../../_demos/icons-basic.tsx" preview
+- 需要与组件库界面一致的图标时，例如为 [ScopeSwitcher](./scope-switcher) 的选项或 [FileTree](./file-tree) 的行提供图标。
+- 需要按文件名显示对应类型的图标时，使用 `getFileTypeIcon`。
 
-```
+:::
+
+:::details 样式与接入说明
+
+图标以内联 SVG 打包进 JavaScript，没有单独的资源请求，不需要导入样式表。
+
+:::
 
 ## API
 
@@ -50,6 +52,8 @@ export default function Demo() {
 | aria-label       | 无障碍名称；省略时 SVG 带 `aria-hidden`，作为装饰；传入后图标保留在无障碍树中                    | `string`                  | -                          |
 | className、style | 为 SVG 元素设置类名和内联样式；跟随文字颜色的图标用 `color` 改色                                 | `string`、`CSSProperties` | -                          |
 | 其他属性         | 标准 SVG 属性，包括 `aria-*` 和 `role`，不接收 `children`；显式传入的 `aria-hidden` 优先于默认值 | SVG 属性                  | -                          |
+
+:::details 相关类型与文案
 
 ### 图标清单
 
@@ -132,6 +136,8 @@ function FileTypeIcon({ name }: { name: string }) {
   );
 }
 ```
+
+:::
 
 ## 主题变量
 

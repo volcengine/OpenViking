@@ -2,13 +2,27 @@
 
 A panel with two modes: conversation mode connects native VikingBot chat, and command mode sends `ov` commands to the OpenViking native API and shows the results.
 
-## When to use
+## Quick start
+
+Send a message to see a local reply. A custom service needs only `createSession` and `stream`. To send and receive in your app, pass `conversation` and omit `chatOptions.service`.
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+:::details When to choose this block
+
+### When to use
 
 - You want one panel where users can chat with VikingBot or run `ov` commands to browse, search and write to the knowledge base.
 - You want to run OpenViking native API commands in the browser and keep the command records and input drafts when users switch modes.
 - You only need the conversation view or the command input: use [VikingBot](../components/viking-bot) or [CommandConsole](../components/command-console). Use CommandConsole as well when you want to provide your own command list, because Console's commands are built in.
 
-## Import
+:::
+
+History needs a list from `listSessions` or `conversation.sessions` and a reader via `loadMessages` or `watchMessages`. External selection requires a reader. Provide `removeSession` for built-in deletion. Setting `conversation.messages` or `conversation.onSend` opts out of managed chat.
+
+:::details Connect to the native service
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -32,48 +46,19 @@ export function Workspace({
 }
 ```
 
+:::
+
+:::details Styles and setup
+
 The stylesheet includes the CommandConsole and VikingBot styles. For the Provider and request configuration, see the [blocks overview](./).
 
 Conversation mode uses the built-in [VikingBot](../components/viking-bot) component and requires no extra peer dependency.
 
-## Standalone example
+:::
 
-Configure the theme and service environment at the app entry. This example shows the minimum block setup.
+## More examples
 
-```tsx
-import {
-  Console,
-  type ConsoleChatService,
-} from '@openviking/react/modules/console';
-import '@openviking/react/modules/console/style.css';
-
-const service: ConsoleChatService = {
-  async createSession() {
-    return { id: 'demo', title: 'Demo' };
-  },
-  async *stream({ text }, signal) {
-    signal.throwIfAborted();
-    yield { type: 'complete', text };
-  },
-};
-export default function Demo() {
-  return <Console chatOptions={{ service }} />;
-}
-```
-
-## Examples
-
-For a managed service, leave `conversation.messages` and `conversation.onSend` unset. You can still supply slots and copy callbacks. For a host-owned conversation, omit `chatOptions.service`.
-
-### Minimal chat service
-
-Use `OpenVikingProvider` and `<Console />` with the native service. For a custom single-session backend, implement only `createSession` and `stream`. This local echo example limits the display to conversation mode.
-
-```tsx file="../../_demos/console-minimal.tsx" preview
-
-```
-
-History needs a list from `listSessions` or `conversation.sessions` and a reader via `loadMessages` or `watchMessages`. External selection requires a reader. Provide `removeSession` for built-in deletion. Setting `conversation.messages` or `conversation.onSend` opts out of managed chat.
+:::details Connect a service and switch modes
 
 ### Waiting for available modes
 
@@ -92,7 +77,7 @@ export function Panel({ loading }: { loading: boolean }) {
 }
 ```
 
-### Basic usage
+### Chat and command modes
 
 The panel opens in conversation mode. Switch to Terminal, run `ov ls viking://resources/demo` or `ov read viking://resources/demo/notes.md`, and click a resource link to see the URI that `onOpenUri` receives below the panel.
 
@@ -119,6 +104,10 @@ This example uses simulated services, including native capabilities and the curr
 Click the toolbar `@` or type `@` in the draft to browse, search and reference files or directories. The built-in picker uses `/api/v1/fs/ls` and `/api/v1/search/glob` in the current request scope and loads only when opened. Pass `{ selected, onChange }` in `chatOptions.referenceSelection` to share the selection with a file tree while keeping the built-in picker. To let a tree replace the selection only while the conversation is ready and idle, pass an optional `replaceRef` and call `replaceRef.current?.(reference)` when the tree selects a file or directory. Draft references can be removed while VikingBot replies.
 
 Console removes submitted references immediately for a new message. For an in-flight follow-up, it waits for acceptance, preserves references added while waiting, and keeps the selection if the follow-up is rejected. A reference removed and selected again while awaiting acceptance counts as a new selection. Resetting the conversation clears the selection. Set `conversation.references` to supply your own candidates and selection in place of the built-in picker. Custom chat services receive the chosen items in the `references` field.
+
+:::
+
+:::details Activation, human input and tasks
 
 ### Bot activation
 
@@ -184,6 +173,10 @@ Submit `ov add-resource https://example.com/demo` in Terminal, then send a chat 
 
 ```
 
+:::
+
+:::details Mode selection, recovery and standalone components
+
 ### Mode selection
 
 Use `modes={['command']}` for TUI only or `modes={['conversation']}` for VikingBot only. Omitting it enables both. The mode switch is hidden when only one mode is enabled. Disabled modes are not rendered and send no requests. If `mode` or `defaultMode` is unavailable, Console displays the first enabled mode without calling `onModeChange`. Switching modes preserves chat; removing conversation from `modes` aborts its connection, and re-enabling it reloads sessions.
@@ -216,11 +209,19 @@ Pass `notices` and `onRemove` to StackedNotification. Locale and stack labels ha
 
 ```
 
+### Standalone activation and tasks
+
+For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. `activationDisabled` skips the check. `startDisabled` disables the start action. Return false from `onBeforeStart` to cancel. `onReady` signals readiness and `onError` reports the failing phase. Set `taskNotices` for task feedback. `onTaskTrackingChange` provides the handle. `TaskNoticeCenter` defaults to `native` for `notificationStyle`. Mount a global notice center only once.
+
+:::
+
 ## API
 
 Native tool results match by `tool_call_id` within an iteration. Concurrent calls need distinct IDs. Ambiguous results without IDs are not assigned to other calls.
 
 Notifications are tracked by ID. Content updates preserve the timer. Changing `duration` restarts it, and zero keeps a notice open. Hover or focus pauses the timer and leaving restarts it. Folding does not close a notice. `onDismiss` reports manual dismissal or expiry, and `onClose` fires once after removal from the list.
+
+:::details Panel, chat and activation
 
 ### Console
 
@@ -277,6 +278,10 @@ Every adapter method receives an `AbortSignal`, must honor cancellation, and thr
 | getStatus    | Read the runtime state after eligibility is confirmed                                 | `(signal: AbortSignal) => Promise<'not-started' \| 'ready'>`                  | Required              |
 | start        | Start the runtime after the user selects Enable; Console rechecks its state afterward | `(signal: AbortSignal) => Promise<void>`                                      | Required              |
 | media        | Introductory media shown in the activation card                                       | `ReactNode`                                                                   | Built-in illustration |
+
+:::
+
+:::details Human input and chat services
 
 ### ConsoleHitlOptions
 
@@ -371,6 +376,10 @@ Console derives stop and follow-up capabilities from method presence. `accepted:
 
 Declare tasks started by a tool in `tool-result.tasks`, with a required `id` and optional `kind`, `uri` and `status`. The native adapter extracts IDs from structured results of known submission tools; other adapters supply `tasks` directly. Tool completion, chat completion and background task completion remain separate, and tool parts expose task snapshots while preserving their original output.
 
+:::
+
+:::details Tasks and notifications
+
 ### ConsoleTaskService
 
 | Property | Description                                                                               | Type                                                                | Default  |
@@ -411,6 +420,10 @@ The task snapshot uses the completed result's resource URI when available and re
 Changing modes or chat sessions, clearing terminal history and dismissing notifications do not cancel backend tasks. Dismissing a notification leaves its records updating. Identity changes and Console unmount abort queries and discard stale responses. Task state and notifications are not persisted across page reloads.
 
 Adapt other backends through a stable `taskService`; `chatOptions.taskService` can override chat task queries. Different services, identities and `scopeKey` values are tracked separately. A host that fully controls `conversation` also supplies its task presentation state.
+
+:::
+
+:::details Commands, slots and labels
 
 ### ConsoleCommandProps
 
@@ -465,6 +478,10 @@ Provide both methods when supplying a custom `files` adapter.
 | commandConsole        | Terminal empty state and quick command labels                                                      | `CommandConsoleLabels` | -                              |
 | vikingBot             | Text for VikingBot; takes precedence over `description` and is overridden by `conversation.labels` | `VikingBotLabels`      | -                              |
 
+:::
+
+:::details Commands
+
 ## Commands
 
 Command mode runs only the built-in native API commands. Type `/` or run `ov help` to see compact command names and summaries, grouped as Core workflow, Filesystem, Search & context, File transfer, Sessions and Config & status. Highlight a command in the `/` suggestion list to see its full syntax and options in the parameter guide.
@@ -503,6 +520,10 @@ Command mode runs only the built-in native API commands. Type `/` or run `ov hel
 - `ov import <file.ovpack> <target-uri>` opens a file picker and accepts `--on-conflict` and `--vector-mode`. Hosts can reuse their file browser's import dialog through `commandOptions.choosePackFile`. The dialog accepts valid `.ovpack` archives.
 - Local `add-resource` sources use browser file selection by default. With `onOpenLocalResourceImport`, users select sources and set import options on the host’s upload page. To apply command flags to an uploaded file, use `--temp-file-id`. `write --from-file` uses browser file selection. The host owns local configuration and sign-in. Authorized hosts can opt in to `backup` and `restore` with `commandOptions.adminCommandsEnabled`.
 
+:::
+
+:::details Notes
+
 ## Notes
 
 Failed questions and client-only errors stay in the message list. If no session was created, the next send creates one and carries undelivered user inputs as context in a single chat request, while saving the original user messages separately. Errors are excluded from persistence and model input. The native gateway accepts one `message`; writing session records alone does not restore model context. Undelivered inputs stay queued until the first stream event acknowledges delivery. A failure before that event preserves them for the next send; once generation starts, subsequent sends do not replay those inputs.
@@ -523,10 +544,8 @@ Failed questions and client-only errors stay in the message list. If no session 
 
 Native VikingBot validates attachments before sending a request. Toast explains an invalid image type or URL, and the composer retains its draft. A custom `chatOptions.service` owns its attachment contract.
 
+:::
+
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Standalone activation and tasks
-
-For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. `activationDisabled` skips the check. `startDisabled` disables the start action. Return false from `onBeforeStart` to cancel. `onReady` signals readiness and `onError` reports the failing phase. Set `taskNotices` for task feedback. `onTaskTrackingChange` provides the handle. `TaskNoticeCenter` defaults to `native` for `notificationStyle`. Mount a global notice center only once.

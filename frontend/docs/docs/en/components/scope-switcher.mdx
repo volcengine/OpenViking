@@ -2,57 +2,29 @@
 
 A scope breadcrumb made of independent selectors: `ScopeSwitcher` lays them out, and each level, such as library, data space or user, is a `ScopeSelector` that shows the current value and switches it.
 
-## When to use
+## Quick start
 
-- You want a header breadcrumb that shows and switches multi-level scopes such as library, data space and user.
-- You want to control the requests, options, search and paging of each level yourself: the component only renders, sends no requests and does not need `OpenVikingProvider`.
-- You only want to pass three load functions and get the library → data space → user cascade: use [ScopeCascade](../modules/scope-cascade), which already builds on ScopeSwitcher.
-
-## Import
-
-```tsx
-import {
-  ScopeSwitcher,
-  ScopeSelector,
-} from '@openviking/react/components/scope-switcher';
-import '@openviking/react/components/scope-switcher/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { useState } from 'react';
-import { ScopeSelector } from '@openviking/react/components/scope-switcher';
-import '@openviking/react/components/scope-switcher/style.css';
-
-export default function Demo() {
-  const [key, select] = useState('a');
-  return (
-    <ScopeSelector
-      options={[
-        { id: 'a', label: 'A' },
-        { id: 'b', label: 'B' },
-      ]}
-      selectedKey={key}
-      onSelectionChange={select}
-    />
-  );
-}
-```
-
-## Examples
-
-### Fixed and selectable levels
-
-Use a single `ScopeSelector` for one level. Pass `trigger` for a fixed label or `options`, `selectedKey` and `onSelectionChange` for selection. Wrap adjacent levels in `ScopeSwitcher`.
+Select Research to switch spaces. Use `ScopeSelector` for a single level or `ScopeOptionList` in an existing panel. Pass `trigger` for a fixed label or `options`, `selectedKey` and `onSelectionChange` for selection. Wrap adjacent levels in `ScopeSwitcher`.
 
 ```tsx file="../../_demos/scope-selector-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this component
+
+### When to use
+
+- You want a header breadcrumb that shows and switches multi-level scopes such as library, data space and user.
+- You want to control the requests, options, search and paging of each level yourself: the component only renders, sends no requests and does not need `OpenVikingProvider`.
+- You only want to pass three load functions and get the library → data space → user cascade: use [ScopeCascade](../modules/scope-cascade), which already builds on ScopeSwitcher.
+
+:::
+
+## More examples
+
+:::details Multiple levels
+
+### Multiple levels
 
 Open the three selectors in turn: changing the library clears the data space and user, and a level stays disabled until the level before it has a selection.
 
@@ -62,15 +34,23 @@ Open the three selectors in turn: changing the library clears the data space and
 
 Each level in the example is a host component that returns a `ScopeSelector`. The example stores the selection and uses the upstream ids as the `key` to reset the levels below.
 
+:::
+
+:::details Custom panel
+
 ### Custom panel
 
-`panel` hands you the rendered `search` and `list`, and the example adds a heading, a Create button and footer entries around them.
+`panel` hands you the rendered `search` and `list`, and the example adds a heading, a Create button and footer actions. Select an action to see its name without leaving the page.
 
 ```tsx file="../../_demos/scope-switcher-panel.tsx" preview
 
 ```
 
 Taking over the panel does not change its height cap: extra content scrolls inside the panel instead of making it taller.
+
+:::
+
+:::details Read-only levels
 
 ### Read-only levels
 
@@ -79,6 +59,10 @@ The library and data space only pass `trigger` and only the user can be switched
 ```tsx file="../../_demos/scope-switcher-readonly.tsx" preview
 
 ```
+
+:::
+
+:::details Async cascade
 
 ### Async cascade
 
@@ -90,6 +74,10 @@ The example uses the [ScopeCascade](../modules/scope-cascade) block: pass three 
 
 Each level returns 12 options, more than 10, so the panel shows a search box.
 
+:::
+
+:::details Embed a list in a panel
+
 ### Embed a list in a panel
 
 Use `ScopeOptionList` inside an existing panel. The parent controls layout, initial focus and selection. Click an option or use the arrow keys and Enter. The selected label appears in bold.
@@ -98,7 +86,11 @@ Use `ScopeOptionList` inside an existing panel. The parent controls layout, init
 
 ```
 
+:::
+
 ## API
+
+:::details Layout, selection and embedded lists
 
 ### ScopeSwitcher
 
@@ -155,6 +147,10 @@ Provide options, the current ID and a change handler for selection. For a fixed 
 | onSelectionChange | Receives the selected ID and the full option, including reselection. | `(key: string, option: T) => void`         | Required |
 | onScroll          | Handle list scrolling, for example to fetch another page             | `UIEventHandler<HTMLDivElement>`           | -        |
 | renderItem        | Render option content with its highlighted label                     | `(item: T, label: ReactNode) => ReactNode` | -        |
+
+:::
+
+:::details Options, state and custom panels
 
 ### ScopeSwitcherIdentity
 
@@ -228,6 +224,8 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 | noMatch           | Text when a keyword matches nothing; follows `empty` when only `empty` is set | `string` | `'No matches'` / `'没有匹配项'`               |
 | error             | Text when loading failed                                                      | `string` | `'Unable to load options'` / `'选项加载失败'` |
 
+:::
+
 ## Notes
 
 - `ScopeSwitcher` only handles layout and language and holds no selection. Your app passes each level's options, selection, search keyword and requests to its `ScopeSelector`.
@@ -245,6 +243,8 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 - Icons come from your app through `trigger.icon` and `option.icon`; the component ships none. Take `LibraryIcon`, `SpaceIcon` and `UserIcon` from `@openviking/react/icons`; ScopeCascade adds them to options whose adapter returned no `icon`.
 - Each row is at least 32px high, and levels wrap when space is limited. A level's trigger is at most 260px wide, with longer text truncated.
 - At a viewport width of 600px or less the panel becomes a full-width bottom sheet. On wider viewports the last level defaults to right alignment, with horizontal adjustments to keep panels inside the viewport.
+
+:::details Theme variables
 
 ## Theme variables
 
@@ -264,6 +264,8 @@ The variables are declared on `.ov-scope-switcher`. Override any of them through
 | `--ov-ui-scope-switcher-option-gap`         | Gap between adjacent option rows                                                  | `2px`                           |
 | `--ov-ui-scope-switcher-list-max-height`    | Maximum height of the option list; it scrolls beyond this                         | `288px`                         |
 | `--ov-ui-scope-switcher-panel-max-height`   | Maximum height of the panel, also limited by the viewport; applies to `panel` too | List maximum height plus `54px` |
+
+:::
 
 ## Analytics
 

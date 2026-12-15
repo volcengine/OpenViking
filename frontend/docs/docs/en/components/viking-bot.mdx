@@ -2,75 +2,43 @@
 
 Shows the conversation messages your app provides, with a composer and a pending-interaction area: sending, stopping and opening resources are reported through callbacks, and the component sends no requests.
 
-## When to use
+## Quick start
 
-- You need to show an AI conversation in your own page, including replies, reasoning and tool-call activity, a composer and a session history entry.
-- You want to decide how the conversation service, streaming requests and file uploads are connected. The component only renders and does not need `OpenVikingProvider`.
-- When you use [Console](../modules/console), the conversation view is built in and needs no separate setup.
-
-## Import
-
-```tsx
-import { VikingBot } from '@openviking/react/components/viking-bot';
-import '@openviking/react/components/viking-bot/style.css';
-```
-
-The style entry already contains the theme baseline and the built-in Agentic UI styles the view uses, so it can be imported on its own.
-
-The message list and composer use the built-in Agentic UI components bundled with `@openviking/react`, so no separate `@ark-design/ui` peer dependency is required.
-
-If you only need the pending-interaction area, import `VikingBotInteraction` from the `interaction` subpath; the style entry is the same:
-
-```tsx
-import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import '@openviking/react/components/viking-bot/interaction/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { useState } from 'react';
-import {
-  VikingBot,
-  type VikingBotMessage,
-} from '@openviking/react/components/viking-bot';
-import '@openviking/react/components/viking-bot/style.css';
-
-export default function Demo() {
-  const [messages, setMessages] = useState<VikingBotMessage[]>([]);
-  return (
-    <div style={{ height: 420 }}>
-      <VikingBot
-        messages={messages}
-        onSend={({ text }) => {
-          setMessages((list) => [
-            ...list,
-            {
-              id: String(list.length),
-              role: 'user',
-              parts: [{ type: 'text', text }],
-            },
-          ]);
-        }}
-      />
-    </div>
-  );
-}
-```
-
-## Examples
-
-### Basic usage
-
-Pass `messages` and `onSend` for text chat. The example replies locally. The component owns the draft. The host owns messages, transport, identity and attachments.
+Set a parent height. Pass `messages` and `onSend` for text chat. The example replies locally. The component owns the draft. The host owns messages, transport, identity and attachments.
 
 ```tsx file="../../_demos/viking-bot-basic.tsx" preview
 
 ```
 
+:::details When to choose this component
+
+### When to use
+
+- You need to show an AI conversation in your own page, including replies, reasoning and tool-call activity, a composer and a session history entry.
+- You want to decide how the conversation service, streaming requests and file uploads are connected. The component only renders and does not need `OpenVikingProvider`.
+- When you use [Console](../modules/console), the conversation view is built in and needs no separate setup.
+
+:::
+
 For a transcript omit both `onSend` and `draft`. Pass `draft` and `onDraftChange` to control and clear the draft yourself. Update `listKey` or `sessions.activeKey` when changing sessions and `sessions.scopeKey` when changing accounts.
+
+:::details Styles and setup
+
+The style entry already contains the theme baseline and the built-in Agentic UI styles the view uses, so it can be imported on its own.
+
+:::
+
+### Keyboard and screen readers
+
+Start with `messages` and add `onSend` for input. Give a custom multiline editor an accessible name and expose its disabled state. The named message log is busy during streaming. Avoid announcing each token or moving focus away from the editor. Use `onPrevious` to go back without losing answers. Check focus and the associated description of the first invalid field.
+
+### Requests and sessions
+
+Use [Console](../modules/console) with `modes={['conversation']}` for requests, sessions and streaming state. VikingBot itself receives data and callbacks.
+
+## More examples
+
+:::details Messages, attachments and references
 
 ### Message timeline
 
@@ -110,12 +78,23 @@ When sending with references, the host organizes the references and the user's q
 
 The Console shows the user's original question in the message bubble and when copying, with the selected resources displayed separately above it. The complete prompt remains available for model requests and history storage. Hosts can use `displayText` and `references` to provide the same presentation.
 
+:::
+
+:::details Confirmation and directory selection
+
 ### Pending interaction
 
 Demonstrates output-directory, text, schedule and repair forms. The directory flow includes search, automatic reveal, child creation, permission status and a fresh check on submit. Data and operations are simulated offline.
 
 ```tsx file="../../_demos/viking-bot-interaction.tsx" preview
 
+```
+
+**Import the interaction panel separately**
+
+```tsx
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
 ### Configuration confirmation
@@ -134,6 +113,10 @@ Use `customOption.onOpen` to own the picker. Render [ContextPicker](./context-pi
 
 ```
 
+:::
+
+:::details Recovery and standalone composer
+
 ### Rendering failure
 
 When host content fails to render, the component shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
@@ -150,9 +133,13 @@ A standalone composer needs only `onSend`. A new-session action needs only `sess
 
 ```
 
+:::
+
 ## API
 
 For messages, session IDs and diagnostics, `onCopy` performs the write. Return the write promise and throw or reject on failure. Success feedback waits for completion, and a failed write can be retried.
+
+:::details Props and debugging
 
 ### VikingBot
 
@@ -209,6 +196,10 @@ For messages, session IDs and diagnostics, `onCopy` performs the write. Return t
 | accountId      | Host-provided account identifier                                                                                   | `string` | -       |
 | userId         | Host-provided user identifier                                                                                      | `string` | -       |
 | mode           | Host-provided diagnostic mode name                                                                                 | `string` | -       |
+
+:::
+
+:::details Messages, tool calls and streaming
 
 ### VikingBotMessage
 
@@ -351,6 +342,10 @@ Each part in `VikingBotMessage.parts` is told apart by `type`, and `VikingBotMes
 | iteration   | Current iteration number; the built-in view does not use it                                                     | `number`                          | Required          |
 | insertIndex | Where the streaming content is inserted, shown before `messages[insertIndex]`; appended at the end when omitted | `number`                          | `messages.length` |
 
+:::
+
+:::details Attachments, drafts, sessions and references
+
 ### VikingBotAttachment
 
 | Property     | Description                                                                                                | Type                                             | Default  |
@@ -437,6 +432,10 @@ To link a directory tree to the composer, write its selected directory to `refer
 | name     | Name, used to pick the file-type icon        | `string`                | Required |
 | type     | File or directory                            | `'file' \| 'directory'` | Required |
 
+:::
+
+:::details Composer, message list and labels
+
 ### VikingBotComposer
 
 | Property                | Description                                                                                                                                    | Type                                                 | Default     |
@@ -515,6 +514,10 @@ The remaining labels are listed in `VikingBotLabels`.
 | labels    | Overrides interface text; all keys are listed in `VikingBotLabels`                                    | `VikingBotLabels`                         | -                                    |
 | locale    | Formatting and layout only; copy follows [i18next](../guide/i18n)                                     | `'zh-CN' \| 'en-US'`                      | Inherited, otherwise follows i18next |
 
+:::
+
+:::details Confirmation cards
+
 ### VikingBotConfirmationProps
 
 Import `VikingBotConfirmation` from `@openviking/react/components/viking-bot` or its `interaction` subpath. Use the matching VikingBot or interaction style entry.
@@ -553,6 +556,10 @@ Text values use one line. When a value is truncated, hover or focus it to show t
 | submitFailed | Submission error heading | `string` | Submission failed. Please try again. |
 
 The component displays the supplied rows and reports actions. The caller decides when to show it, retains all configuration values, maps backend types, validates permissions and opens its editing flow. It does not infer configuration completeness from Bot messages or change Console’s question protocol. Successful confirmation remains visible until the caller updates or removes it.
+
+:::
+
+:::details Human input, forms and directory permissions
 
 ### VikingBotInteraction
 
@@ -815,6 +822,10 @@ Used by `target.directoryPicker` or `choice.customOption.directoryPicker`. Cance
 | info     | Host-mapped permission data          | `VikingBotInteractionDirectoryInfo` | -        |
 | error    | Permission read failure              | `unknown`                           | -        |
 
+:::
+
+:::details Notes
+
 ## Notes
 
 - The component sends no requests: loading and saving sessions, streaming connections, deciding when a reply ends and uploading files are up to your app. Your app converts its own messages and stream events into `VikingBotMessage` and `VikingBotStreamingState`.
@@ -837,14 +848,8 @@ Used by `target.directoryPicker` or `choice.customOption.directoryPicker`. Cance
 - The component uses the current locale. Call `getDefaultLabels()` again after a language change when rendering custom content.
 - Types are exported from `@openviking/react/components/viking-bot`; the package root exports only `VikingBot` and `VikingBotProps`. `VikingBotInputFeatures` holds the `quickInputs`, `onQuickInputSelect` and `references` that `VikingBot` and `VikingBotComposer` share. Use `slots.quickInputTooltip(description, button)` to wrap the supplied button with your design system's tooltip. Omit it to use the built-in tooltip.
 
-## Requests and sessions
-
-Use [Console](../modules/console) with `modes={['conversation']}` for requests, sessions and streaming state. VikingBot itself receives data and callbacks.
+:::
 
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Keyboard and screen readers
-
-Start with `messages` and add `onSend` for input. Give a custom multiline editor an accessible name and expose its disabled state. The named message log is busy during streaming. Avoid announcing each token or moving focus away from the editor. Use `onPrevious` to go back without losing answers. Check focus and the associated description of the first invalid field.

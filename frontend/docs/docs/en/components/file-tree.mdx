@@ -2,50 +2,29 @@
 
 FileTree renders the rows your app provides as an expandable, keyboard-operable file tree.
 
-## When to use
+## Quick start
 
-- Your app already loads and manages the tree data, for example with paging, lazy loading or permission trimming: flatten the tree state into ordered rows, run expand, select and load-more yourself, and the component reports each operation that succeeds.
-- You want to decide the search UI, import entry points and row-end actions yourself: the component only renders and calls back. It sends no requests and does not need `OpenVikingProvider`.
-- When you use [FileBrowser](../modules/file-browser), the file tree is built in and needs no separate setup.
-
-## Import
-
-```tsx
-import { FileTree } from '@openviking/react/components/file-tree';
-import '@openviking/react/components/file-tree/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import {
-  FileTree,
-  toFileTreeRows,
-} from '@openviking/react/components/file-tree';
-import '@openviking/react/components/file-tree/style.css';
-
-export default function Demo() {
-  return (
-    <div style={{ height: 420 }}>
-      <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
-    </div>
-  );
-}
-```
-
-## Examples
-
-### Static directories
-
-Use `toFileTreeRows` for static data. Each file needs a unique URI. Add `children` for a directory, including an empty array for an empty directory. Override the derived name with `name`. The optional second argument is the set of expanded URIs. Omit it to expand all. Use the full row model for pagination or lazy loading.
+Expand or collapse notes and select a file to highlight it. `toFileTreeRows` builds rows from each URI and its `children`. The second argument controls which folders are open.
 
 ```tsx file="../../_demos/file-tree-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this component
+
+### When to use
+
+- Your app already loads and manages the tree data, for example with paging, lazy loading or permission trimming: flatten the tree state into ordered rows, run expand, select and load-more yourself, and the component reports each operation that succeeds.
+- You want to decide the search UI, import entry points and row-end actions yourself: the component only renders and calls back. It sends no requests and does not need `OpenVikingProvider`.
+- When you use [FileBrowser](../modules/file-browser), the file tree is built in and needs no separate setup.
+
+:::
+
+## More examples
+
+:::details Async expansion and pagination
+
+### Async expansion and pagination
 
 Your app keeps the expanded set and the paging state and passes the flattened tree as `FileTreeRow[]`. The example covers async loading, paging, empty directories, built-in directory descriptions, row-end icons and refresh. Expand `archive` and `empty-notes` under `resources` to see paging and an empty directory, then pick a refresh result and click refresh to see success and failure.
 
@@ -54,6 +33,14 @@ Your app keeps the expanded set and the paging state and passes the flattened tr
 ```
 
 Pass `rows` to show the tree. This example handles search with `onSearch` and awaits `operations.refresh`. File icons follow the file name.
+
+### Expansion and navigation
+
+Use `expandOnUnselectableClick` to allow expansion on rows that cannot be selected. Use `FILE_TREE_ROW_ATTRIBUTE` for guided navigation and a `ref` for `FileTreeHandle`.
+
+:::
+
+:::details Trailing position
 
 ### Trailing position
 
@@ -65,7 +52,11 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 
 ```
 
+:::
+
 ## API
+
+:::details Tree, operations and handles
 
 ### FileTree
 
@@ -126,6 +117,10 @@ Switch the trailing position and scroll horizontally to compare the pinned and s
 | ------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | ------- |
 | getRowElement | Returns the root element of the row with the given `id`, or `null` when it is not rendered | `(id: string) => HTMLElement \| null`                      | -       |
 | scrollToRow   | Scrolls a row into view and returns whether it was found; `block` defaults to `'nearest'`  | `(id: string, options?: ScrollIntoViewOptions) => boolean` | -       |
+
+:::
+
+:::details Rows and pagination states
 
 ### FileTreeRow
 
@@ -213,6 +208,10 @@ An expanded directory with no children; extends `FileTreeChildRow`.
 | kind     | Row type, always `'empty'`  | `'empty'` | Required |
 | parentId | `id` of the empty directory | `string`  | Required |
 
+:::
+
+:::details Labels, descriptions and utilities
+
 ### FileTreeLabels
 
 The table lists English defaults. The active i18next language controls the displayed text.
@@ -286,7 +285,11 @@ Semantic key of a directory. The component matches it from the structure of a ro
 | `splitVikingUri`          | Splits a URI into lower-cased path segments, ignoring the `viking://` prefix, query string and trailing slashes                                                   | `(uri: string) => string[]`                                                                                 |
 | `FILE_TREE_ROW_ATTRIBUTE` | Name of the attribute that holds the row `id` on row elements                                                                                                     | `'data-file-tree-row-id'`                                                                                   |
 
+:::
+
 ## Notes
+
+:::details Rows, callbacks and keyboard controls
 
 ### Exports
 
@@ -313,6 +316,10 @@ Semantic key of a directory. The component matches it from the structure of a ro
 - Keyboard: Up and Down move focus, Right expands a directory, Left collapses it, and Enter and Space select.
 - The tree uses `role="tree"` and rows use `role="treeitem"` with `aria-level` (`depth` plus 1), `aria-selected`, `aria-expanded` and `aria-disabled`. Name the tree with `aria-label`.
 - Permission state comes from your app and the component sends no authorization requests: a `disabled` row can be neither selected nor expanded, a row with `selectable: false` cannot be selected but can be expanded, and `access` only carries permission metadata without displaying a badge or changing behavior.
+
+:::
+
+:::details Search, navigation and layout
 
 ### Search and refresh
 
@@ -373,6 +380,10 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 - Chromium browsers use the same scrollbar styling on every platform. Overflow reserves 12px of space for an 8px rounded thumb, with native macOS light and dark colors. Hovering the scrollbar reveals its track and border; hovering the thumb darkens it in light mode and lightens it in dark mode.
 - `rowTrailingPosition` defaults to `'viewport-end'`, keeping `slots.rowTrailing` content at the visible right edge during horizontal scrolling. Set it to `'row-end'` to place the content after level markers at the full row end and scroll it with the row.
 
+:::
+
+:::details Theme variables
+
 ## Theme variables
 
 The root element has the class `ov-file-tree` and inner elements use `ov-file-tree__<element>`, for example `ov-file-tree__row`. Colors read the `--ov-ui-color-*` variables you set on an ancestor element and fall back to built-in values when they are not set, see the Theme section of [Getting started](../guide/getting-started); override the variables below to restyle only the file tree.
@@ -393,10 +404,8 @@ The root element has the class `ov-file-tree` and inner elements use `ov-file-tr
 | `--ov-ui-file-tree-row-radius`    | `4px`                                 | Row radius                                      |
 | `--ov-ui-file-tree-indent`        | `20px`                                | Indent per level                                |
 
+:::
+
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Expansion and navigation
-
-Use `expandOnUnselectableClick` to allow expansion on rows that cannot be selected. Use `FILE_TREE_ROW_ATTRIBUTE` for guided navigation and a `ref` for `FileTreeHandle`.

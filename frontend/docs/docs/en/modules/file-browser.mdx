@@ -2,13 +2,17 @@
 
 A file browser that combines a directory tree, search and a file preview. It reads OpenViking directories and content itself and supports editing, `.ovpack` import and export, version history and permission management, with built-in Wiki and experience dashboards.
 
-## When to use
+## Quick start
 
-- You want users to browse OpenViking context directories (user, session, agent, resources) and preview or edit the files in them.
-- You want the block to coordinate loading, paging, preview and refresh: it calls the native API through `OpenVikingProvider`, while your app provides sign-in, account scope, routing and import flows, and the server checks permissions.
-- You only need the plain views and load the data yourself: use [FileTree](../components/file-tree) and [FilePreview](../components/file-preview) on their own. Use [Console](./console) for the command panel or conversation.
+This offline example opens `rollout.md`. Select another file in the tree to switch previews. To connect a service, set the container height and pass the identity and `baseUrl` to `OpenVikingProvider`. Omit the URL for same-origin requests.
 
-## Import
+```tsx file="../../_demos/file-browser-local.tsx" preview
+
+```
+
+:::details Standalone TSX for your project
+
+Pass a reachable endpoint and credentials supplied by your application.
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -25,28 +29,6 @@ export function Workspace({
   return (
     <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
       <div style={{ height: 480 }}>
-        <FileBrowser />
-      </div>
-    </OpenVikingProvider>
-  );
-}
-```
-
-The stylesheet includes the styles of FileTree, FilePreview, the built-in action bar, WikiDashboard and ExperienceDashboard. File content is rendered by the built-in [FilePreview](../components/file-preview). For the Provider and request configuration, see the [blocks overview](./).
-
-## Standalone example
-
-Configure the theme and service environment at the app entry. This example shows the minimum block setup.
-
-```tsx
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import '@openviking/react/modules/file-browser/style.css';
-
-export default function Demo() {
-  return (
-    <OpenVikingProvider fetch={fetch}>
-      <div style={{ height: 440 }}>
         <FileBrowser readOnly />
       </div>
     </OpenVikingProvider>
@@ -54,17 +36,29 @@ export default function Demo() {
 }
 ```
 
-## Examples
+:::
 
-### Read-only browsing
+:::details When to choose this block
 
-Import the stylesheet and give the container a height. The example supplies offline responses through the provider. Same-origin requests can use the default address. Configure the endpoint and identity once for a separate service. Add navigation and editing callbacks as needed.
+### When to use
 
-```tsx file="../../_demos/file-browser-local.tsx" preview
+- You want users to browse OpenViking context directories (user, session, agent, resources) and preview or edit the files in them.
+- You want the block to coordinate loading, paging, preview and refresh: it calls the native API through `OpenVikingProvider`, while your app provides sign-in, account scope, routing and import flows, and the server checks permissions.
+- You only need the plain views and load the data yourself: use [FileTree](../components/file-tree) and [FilePreview](../components/file-preview) on their own. Use [Console](./console) for the command panel or conversation.
 
-```
+:::
 
-### Basic usage
+:::details Styles and setup
+
+The stylesheet includes the styles of FileTree, FilePreview, the built-in action bar, WikiDashboard and ExperienceDashboard. File content is rendered by the built-in [FilePreview](../components/file-preview). For the Provider and request configuration, see the [blocks overview](./).
+
+:::
+
+## More examples
+
+:::details Browse and navigate
+
+### Directories and preview
 
 Shows how the directory tree, search and preview work together, plus the Wiki and experience dashboards. The buttons below switch the previewed resource type, and the drop-down switches the preview actions mode. Dashboard actions stay pinned to the visible right edge of the tree during horizontal scrolling.
 
@@ -85,6 +79,14 @@ Calling `openResource` automatically expands and refreshes a directory target. P
 ```
 
 This is an offline simulation. The root has no tree row; revealing it scrolls its child list to the top.
+
+### Restoring the tree and protecting edits
+
+Use `defaultExpandedPathUri` for one initial path or `defaultExpandedUris` for a saved list, which takes precedence. For collapsed nodes and pending edits, save the whole `onExpansionSnapshotChange` value and pass it as `defaultExpansionSnapshot` on remount. That snapshot takes priority. Use `getTreeRowAttributes` for tour targets and `onEditingStateChange(editing, dirty)` to handle navigation in the host.
+
+:::
+
+:::details Permissions, preview and recovery
 
 ### ACL permission management
 
@@ -133,7 +135,11 @@ History dialogs reserve their content height and show a centred loading indicato
 
 Opening a folder automatically expands a chain of sole child folders. Expansion stops at files, siblings, incomplete pages, errors or denied access; folding or changing the request scope stops pending expansion.
 
+:::
+
 ## API
+
+:::details Browser, expansion and navigation
 
 ### FileBrowser
 
@@ -197,6 +203,10 @@ Navigation options passed to `FileBrowserHandle.openResource(uri, options)`.
 | reveal   | Expands ancestors and directory targets, refreshes target children and scrolls to the row | `boolean`     | `true`  |
 | view     | Open the resource dashboard when available, otherwise show the preview.                   | `'dashboard'` | —       |
 
+:::
+
+:::details Preview actions and slots
+
 ### FileBrowserPreviewActions
 
 List actions to hide in `excludedActions`. An empty list uses the resource defaults. Hiding an action never grants a permission.
@@ -231,6 +241,10 @@ The context received by `previewSlots.actions` and by the function form of `prev
 | deleteFile     | Opens the built-in delete confirmation without closing the preview tab; has no effect when `canDelete` is `false` | `() => void`             | -       |
 
 `defaultActions` has three groups: copy content, download, version history and compile configuration; import and export .ovpack; delete. The action keys are `copyContent`, `download`, `history`, `configure`, `importPack`, `exportPack` and `delete`.
+
+:::
+
+:::details Permissions and principals
 
 ### FileBrowserAclOptions
 
@@ -285,6 +299,10 @@ One grant in the grants report; you only read it.
 ### FileBrowserAclLevel
 
 `'read' | 'write' | 'manage'`: `read` can view content, `write` can view and edit, and `manage` can also delete and manage grants.
+
+:::
+
+:::details Dashboards and labels
 
 ### FileBrowserDashboard
 
@@ -516,7 +534,11 @@ All fields are optional. Omitted text uses the current i18next language.
 | restoreRemoved           | Lead-in before the direct grants that stop applying on restore  | `string` | `'These direct grants will no longer apply:'`                                          |
 | readOnly                 | Message in the dialog when `acl.readOnly` is on                 | `string` | `'Permission changes are disabled by the host.'`                                       |
 
+:::
+
 ## Notes
+
+:::details Layout, directories and navigation
 
 ### Requests and layout
 
@@ -562,6 +584,7 @@ Pass a terminal link, search result, or import result URI to the mounted `FileBr
 Use `await browserRef.current?.confirmLeave()` before changing the controlled URI or leaving the route. The result is `false` if the user keeps editing or a save is pending.
 
 ```tsx
+import { Button, Space } from '@arco-design/web-react';
 import { useRef } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
@@ -575,20 +598,26 @@ export function Explorer({
 }) {
   const browserRef = useRef<FileBrowserHandle>(null);
   return (
-    <section style={{ height: 480 }}>
-      <button
-        onClick={() =>
-          void browserRef.current?.openResource(resultUri, { reveal: true })
-        }
-      >
-        {resultUri}
-      </button>
-      <button
-        onClick={() => void browserRef.current?.openResource(directoryUri)}
-      >
-        {directoryUri}
-      </button>
-      <FileBrowser ref={browserRef} />
+    <section>
+      <Space wrap>
+        <Button
+          htmlType="button"
+          onClick={() =>
+            void browserRef.current?.openResource(resultUri, { reveal: true })
+          }
+        >
+          Reveal file
+        </Button>
+        <Button
+          htmlType="button"
+          onClick={() => void browserRef.current?.openResource(directoryUri)}
+        >
+          Open directory
+        </Button>
+      </Space>
+      <div style={{ height: 480 }}>
+        <FileBrowser ref={browserRef} />
+      </div>
     </section>
   );
 }
@@ -603,6 +632,10 @@ Directory targets automatically expand and refresh their children; file targets 
 The root has no tree row. Revealing it refreshes its children and, once the host accepts selection, scrolls its tree container to the top and returns `true`. No child is selected on its behalf and no synthetic root row is added.
 
 Directory listings needed to locate the target, or required home alias lookups, reject on failure; catch them to display host feedback. An explicitly unsupported alias lookup falls back to matching the original URI spelling. Caller cancellation resolves to `false`. The promise waits for navigation and the requested child refresh, but not for preview content to finish loading. Built-in search uses the same navigation entry, so directory results also expand automatically. Your app supplies the URI; task display names are never appended to file paths.
+
+:::
+
+:::details Search, preview and permissions
 
 ### Search
 
@@ -665,6 +698,10 @@ Directory listings needed to locate the target, or required home alias lookups, 
 - The group directory needs account administration access. When a resource manager cannot read it, the dialog shows a failure with Retry; supply your own directory through `acl.listPrincipals`.
 - `acl.readOnly` only blocks changing grants and is independent of `readOnly`.
 
+:::
+
+:::details Dashboards and experience data
+
 ### Dashboards
 
 - The experience dashboard shows for a user's `memories/experiences` directory and its direct `.md` files, including those under `peers/<peer>/`.
@@ -697,6 +734,10 @@ Pass host request functions through `experienceDataSource`. Omitted functions us
 
 Pass `experienceDashboardSlots.sections` to customize the built-in dashboard while using its data and request state. See [ExperienceDashboard sections](../components/experience-dashboard#section-slots).
 
+:::
+
+:::details Failures and dimensions
+
 ### Failure states
 
 - Operation failures use floating feedback: Toast for local validation and clipboard failures, and a dismissible Notification for request failures. The title identifies the operation, the body preserves the server reason, and failed forms retain their inputs for retry.
@@ -721,10 +762,8 @@ Pass `experienceDashboardSlots.sections` to customize the built-in dashboard whi
 - Drag the divider up or down, or focus it and press the up and down arrow keys (16px each). The tree keeps at least 160px and the preview keeps at least 240px while resizing.
 - At a container height of 401px or less, the divider becomes a static line and the tree uses the 40% split. Each instance remembers its adjusted width and height separately.
 
+:::
+
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Restoring the tree and protecting edits
-
-Use `defaultExpandedPathUri` for one initial path or `defaultExpandedUris` for a saved list, which takes precedence. For collapsed nodes and pending edits, save the whole `onExpansionSnapshotChange` value and pass it as `defaultExpansionSnapshot` on remount. That snapshot takes priority. Use `getTreeRowAttributes` for tour targets and `onEditingStateChange(editing, dirty)` to handle navigation in the host.

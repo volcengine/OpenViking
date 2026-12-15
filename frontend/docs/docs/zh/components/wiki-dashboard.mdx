@@ -2,49 +2,29 @@
 
 展示 Wiki 目录或文件里的冲突：目录视图列出有冲突的文件，文件视图列出每条冲突的详情和修复记录。
 
-## 何时使用
+## 快速接入
 
-- 需要在文件浏览中查看 Wiki 的冲突概览，并跳转到具体文件或冲突时。
-- 需要自己决定数据来源、操作按钮和页面布局时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
-- 使用 [FileBrowser](../modules/file-browser) 时，看板已经内置，不需要单独接入。
-
-## 引入
-
-```tsx
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import '@openviking/react/components/wiki-dashboard/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import '@openviking/react/components/wiki-dashboard/style.css';
-
-export default function Demo() {
-  return (
-    <WikiDashboard
-      kind="directory"
-      data={{ files: ['summary.md'] }}
-      onOpenDashboard={(uri) => console.log(uri)}
-    />
-  );
-}
-```
-
-## 代码演示
-
-### 打开目录中的文件
-
-目录视图传入 `data.files`，选择文件后通过 `onOpenDashboard` 获取名称。文件视图可传 `onOpenFile`，修复操作由宿主按权限提供。
+选择任一冲突文件，查看 `onOpenDashboard` 返回的文件 URI。`conflictFileCount` 表示冲突文件总数，可以与已加载条数不同。
 
 ```tsx file="../../_demos/wiki-dashboard-local.tsx" preview
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 需要在文件浏览中查看 Wiki 的冲突概览，并跳转到具体文件或冲突时。
+- 需要自己决定数据来源、操作按钮和页面布局时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
+- 使用 [FileBrowser](../modules/file-browser) 时，看板已经内置，不需要单独接入。
+
+:::
+
+## 更多用法
+
+:::details 目录冲突与修复记录
+
+### 目录冲突与修复记录
 
 切换「Wiki 目录」「Wiki 文件」「无冲突示例」查看三种状态。悬停冲突行时显示底色反馈，「待确认」原位切换为展开图标；点击整行展开原因、时间、方案和依据，详情与行头之间显示分割线。文件视图支持按严重程度和冲突状态组合筛选，冲突状态包括全部、待确认和已修复。
 
@@ -54,6 +34,14 @@ export default function Demo() {
 
 示例使用固定数据。操作图标和点击反馈由示例提供，勾选「隐藏宿主操作」可以移除。
 
+### 修复文件
+
+需要让用户从看板进入文件修复流程时，由宿主提供 `onRepairFile(uri)` 并负责导航。只读场景省略此回调。
+
+:::
+
+:::details 渲染失败
+
 ### 渲染失败
 
 宿主传入的内容渲染出错时，组件显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
@@ -61,6 +49,8 @@ export default function Demo() {
 ```tsx file="../../_demos/wiki-dashboard-crash.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -80,6 +70,8 @@ export default function Demo() {
 | slots            | 替换冲突展开详情或渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null, conflictDetails?: ComponentType<WikiDashboardConflictDetailsSlotProps> }` | -       |
 | labels           | 覆盖界面文案                                                                                    | `Partial<WikiDashboardLabels>`                                                                                                              | -       |
 | className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                    | HTML 属性                                                                                                                                   | -       |
+
+:::details 相关类型与文案
 
 ### WikiDirectoryData
 
@@ -159,6 +151,8 @@ export default function Demo() {
 | open                 | 打开文件图标的无障碍名称与悬浮提示 | `string`                    | `打开文件`                                                                             |
 | editConflict         | 冲突编辑图标的无障碍名称与悬浮提示 | `(title: string) => string` | `人工修改：{title}`                                                                    |
 
+:::
+
 ## 注意
 
 - `getActions` 在渲染时调用，只根据当前行返回配置。可以按冲突状态返回不同的操作。
@@ -169,7 +163,3 @@ export default function Demo() {
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 修复文件
-
-需要让用户从看板进入文件修复流程时，由宿主提供 `onRepairFile(uri)` 并负责导航。只读场景省略此回调。

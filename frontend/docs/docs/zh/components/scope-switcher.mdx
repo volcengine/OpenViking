@@ -2,57 +2,29 @@
 
 由多级独立选择器组成的作用域面包屑：`ScopeSwitcher` 负责排列，每一级（例如库、数据空间、用户）用一个 `ScopeSelector` 展示当前值并切换。
 
-## 何时使用
+## 快速接入
 
-- 在页面头部用面包屑展示并切换库、数据空间、用户等多级作用域。
-- 需要自己控制每一级的请求、选项、搜索和分页时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
-- 只想传入三个加载函数完成「库 → 数据空间 → 用户」级联时，使用 [ScopeCascade](../modules/scope-cascade)，它已内置 ScopeSwitcher。
-
-## 引入
-
-```tsx
-import {
-  ScopeSwitcher,
-  ScopeSelector,
-} from '@openviking/react/components/scope-switcher';
-import '@openviking/react/components/scope-switcher/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { useState } from 'react';
-import { ScopeSelector } from '@openviking/react/components/scope-switcher';
-import '@openviking/react/components/scope-switcher/style.css';
-
-export default function Demo() {
-  const [key, select] = useState('a');
-  return (
-    <ScopeSelector
-      options={[
-        { id: 'a', label: 'A' },
-        { id: 'b', label: 'B' },
-      ]}
-      selectedKey={key}
-      onSelectionChange={select}
-    />
-  );
-}
-```
-
-## 代码演示
-
-### 固定和可切换的层级
-
-只切换一级时直接使用 `ScopeSelector`。固定项传 `trigger`，可切换项传 `options`、`selectedKey` 和 `onSelectionChange`。并排时再用 `ScopeSwitcher` 包裹。
+点击 Research 切换空间。单级使用 `ScopeSelector`，固定项只需 `trigger`。可切换项传 `options`、`selectedKey` 和 `onSelectionChange`。多个层级用 `ScopeSwitcher` 排列，已有弹层用 `ScopeOptionList`。
 
 ```tsx file="../../_demos/scope-selector-local.tsx" preview
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 在页面头部用面包屑展示并切换库、数据空间、用户等多级作用域。
+- 需要自己控制每一级的请求、选项、搜索和分页时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
+- 只想传入三个加载函数完成「库 → 数据空间 → 用户」级联时，使用 [ScopeCascade](../modules/scope-cascade)，它已内置 ScopeSwitcher。
+
+:::
+
+## 更多用法
+
+:::details 多级选择
+
+### 多级选择
 
 依次点开三级选择器：切换库会清空数据空间和用户，上级未选定时下级保持禁用。
 
@@ -62,15 +34,23 @@ export default function Demo() {
 
 示例里每一级是一个返回 `ScopeSelector` 的宿主组件，选中值由宿主保存，并用上级的 id 作为 `key` 重置下级。
 
+:::
+
+:::details 自定义面板
+
 ### 自定义面板
 
-`panel` 把组件渲染好的 `search` 和 `list` 交给宿主，示例在其中加上标题、「创建」按钮和底部入口。
+`panel` 把组件渲染好的 `search` 和 `list` 交给宿主，示例在其中加上标题、「创建」和管理入口。点击按钮可以看到模拟操作，页面不会跳转。
 
 ```tsx file="../../_demos/scope-switcher-panel.tsx" preview
 
 ```
 
 宿主接管面板后，面板高度上限不变：内容过多时在面板内滚动，不会把面板撑高。
+
+:::
+
+:::details 只读层级
 
 ### 只读层级
 
@@ -79,6 +59,10 @@ export default function Demo() {
 ```tsx file="../../_demos/scope-switcher-readonly.tsx" preview
 
 ```
+
+:::
+
+:::details 异步级联
 
 ### 异步级联
 
@@ -90,6 +74,10 @@ export default function Demo() {
 
 每级返回 12 项，超过 10 项，所以面板里出现搜索框。
 
+:::
+
+:::details 在已有面板中嵌入列表
+
 ### 在已有面板中嵌入列表
 
 已有弹层时，用 `ScopeOptionList` 直接展示列表。宿主控制布局、初始焦点和选中值。点击选项或使用方向键和回车切换，加粗项为当前选择。
@@ -98,7 +86,11 @@ export default function Demo() {
 
 ```
 
+:::
+
 ## API
+
+:::details 布局、单级选择与内嵌列表
 
 ### ScopeSwitcher
 
@@ -155,6 +147,10 @@ export default function Demo() {
 | onSelectionChange | 先返回选中 ID，再返回完整选项。重选时也会触发。 | `(key: string, option: T) => void`         | 必填   |
 | onScroll          | 列表滚动事件，按需触发分页                      | `UIEventHandler<HTMLDivElement>`           | -      |
 | renderItem        | 渲染选项内容，第二个参数为已高亮的标签          | `(item: T, label: ReactNode) => ReactNode` | -      |
+
+:::
+
+:::details 选项、状态与自定义面板
 
 ### ScopeSwitcherIdentity
 
@@ -228,6 +224,8 @@ export default function Demo() {
 | noMatch           | 有搜索词但没有命中时的提示；只设置了 `empty` 时沿用 `empty` | `string` | `'没有匹配项'` / `'No matches'`               |
 | error             | 加载失败时的提示                                            | `string` | `'选项加载失败'` / `'Unable to load options'` |
 
+:::
+
 ## 注意
 
 - `ScopeSwitcher` 只负责布局和语言，不保存选中值。每一级的选项、选中值、搜索词和请求由宿主传给对应的 `ScopeSelector`。
@@ -245,6 +243,8 @@ export default function Demo() {
 - 图标由宿主通过 `trigger.icon` 和 `option.icon` 传入，组件不内置层级图标。默认图标可以从 `@openviking/react/icons` 取 `LibraryIcon`、`SpaceIcon`、`UserIcon`；ScopeCascade 会给适配函数没有返回 `icon` 的选项自动补上这三个。
 - 每行至少 32px 高，空间不足时各层级换行；单级触发器最宽 260px，超出后文本省略。
 - 视口宽度不超过 600px 时，面板改为贴底的整宽面板；更宽时，最后一级的面板默认右对齐，越出视口时自动横向调整。
+
+:::details 主题变量
 
 ## 主题变量
 
@@ -264,6 +264,8 @@ export default function Demo() {
 | `--ov-ui-scope-switcher-option-gap`         | 相邻选项行的间距                                             | `2px`                         |
 | `--ov-ui-scope-switcher-list-max-height`    | 选项列表的最大高度，超出后在列表内滚动                       | `288px`                       |
 | `--ov-ui-scope-switcher-panel-max-height`   | 面板的最大高度，另受视口高度限制；`panel` 接管内容时同样适用 | 列表最大高度加 `54px`         |
+
+:::
 
 ## 埋点
 

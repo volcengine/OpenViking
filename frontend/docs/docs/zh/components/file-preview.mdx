@@ -2,59 +2,37 @@
 
 带页签的文件预览：按格式渲染文件正文，提供路径面包屑、预览与源码切换、文本编辑和宿主自定义操作。
 
-## 何时使用
+## 快速接入
 
-- 需要在应用里预览 Markdown、代码、JSON、表格、PDF、Office 文档、图片和音视频，并保留路径、页签和操作区时。
-- 需要在同一块区域里切换文件、目录摘要（L0 摘要、L1 概览）和宿主自己的内容（看板、图谱）时：三者分别对应 `file`、`directory`、`content` 三种页签。
-- 需要自己决定数据来源、保存方式和导航时：组件不发起请求，也不需要 `OpenVikingProvider`。使用 [FileBrowser](../modules/file-browser) 时预览已经内置，不需要单独接入。
-
-## 引入
-
-FilePreview 已内置 FileViewer 正文渲染器，不再需要安装可选的 `@ark-design/ui` peer 依赖：
-
-```tsx
-import { FilePreview } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-```
-
-`style.css` 已包含 FileViewer 的样式，不需要另外引入。正文的颜色取自 Arco 的主题变量，需要在应用入口再加载一份颜色主题，见下方的「主题变量」。
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { FilePreview } from '@openviking/react/components/file-preview';
-import '@openviking/react/components/file-preview/style.css';
-
-export default function Demo() {
-  return (
-    <div style={{ height: 420 }}>
-      <FilePreview
-        tabs={[
-          {
-            key: 'readme',
-            kind: 'file',
-            source: { fileName: 'notes.txt', content: 'Demo' },
-          },
-        ]}
-      />
-    </div>
-  );
-}
-```
-
-## 代码演示
-
-### 单个文本文件
-
-一个页签即可预览。文件名决定展示格式，内容由宿主提供。使用 URL 时由宿主提供可访问地址。
+在预览区查看 `preview.yaml`。提供文件名和文本即可按格式展示，容器高度决定可用的阅读空间。
 
 ```tsx file="../../_demos/file-preview-local.tsx" preview
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 需要在应用里预览 Markdown、代码、JSON、表格、PDF、Office 文档、图片和音视频，并保留路径、页签和操作区时。
+- 需要在同一块区域里切换文件、目录摘要（L0 摘要、L1 概览）和宿主自己的内容（看板、图谱）时：三者分别对应 `file`、`directory`、`content` 三种页签。
+- 需要自己决定数据来源、保存方式和导航时：组件不发起请求，也不需要 `OpenVikingProvider`。使用 [FileBrowser](../modules/file-browser) 时预览已经内置，不需要单独接入。
+
+:::
+
+:::details 样式与接入说明
+
+FilePreview 已内置 FileViewer 正文渲染器，不再需要安装可选的 `@ark-design/ui` peer 依赖。
+
+`style.css` 已包含 FileViewer 的样式，不需要另外引入。正文的颜色取自 Arco 的主题变量，需要在应用入口再加载一份颜色主题，见下方的「主题变量」。
+
+:::
+
+## 更多用法
+
+:::details 多页签、图片与会话
+
+### 多文件预览
 
 三个页签分别是可编辑的 Markdown、原生图片预览和宿主渲染的内容页签。点击路径层级、正文里的链接，或在预览与源码之间切换，结果显示在示例下方。
 
@@ -78,6 +56,10 @@ export default function Demo() {
 
 完整内容可读、`source.fileName` 为 `messages.jsonl`，且 `source.path` 指向 `viking://user/<user>/sessions/<session>/` 或 `viking://~/sessions/<session>/` 下的原生会话文件（含归档）时，预览模式按角色展示消息气泡、时间和 ID。支持原生 `parts` 中的文本、工具结果、图片和上下文引用，以及旧格式字符串 `content`，保留原文和换行。图片和上下文引用以可读文本展示原始字段，包括 URL、detail、URI、引用类型和摘要，不自动加载图片或打开资源。源码模式仍展示原始 JSONL。大文件或已截断文件保留原有准入行为，其他 JSONL 文件、不支持或内容冲突的记录继续使用普通 JSON 预览，不丢弃其中的 part。
 
+:::
+
+:::details 操作与编辑
+
 ### 注入操作
 
 通过 `actions` 注入宿主操作：一个操作显示为按钮，多个操作收进「…」菜单。切换操作布局，勾选「模拟失败」查看失败提示，其余复选框控制内置入口的显隐。
@@ -98,6 +80,14 @@ export default function Demo() {
 
 ```
 
+### 编辑和离开
+
+`onEditingStateChange(editing, dirty)` 通知宿主当前是否处于编辑中、是否有未保存更改。由宿主决定路由切换时如何处理。保存失败时保留输入并允许重试。
+
+:::
+
+:::details 加载与错误状态
+
 ### 状态兜底
 
 切换文件类型和读取状态，对比内置状态与 `slots` 里的自定义状态。
@@ -116,9 +106,13 @@ export default function Demo() {
 
 ```
 
+:::
+
 ## API
 
 受控时，`onActiveChange` 上报切换意图。宿主更新 `activeKey` 前保留原页签的编辑状态。非受控时，如果当前页签暂时从列表中移除，会显示第一项；恢复原页签时会重新选中，除非用户已选择其他页签。
+
+:::details 预览与页签
 
 ### FilePreview
 
@@ -234,6 +228,10 @@ export default function Demo() {
 | content          | 页签正文，铺满页签行以下的区域，排版与滚动由宿主负责 | `ReactNode` | 必填    |
 | hideWhileEditing | 编辑文件期间隐藏该页签                               | `boolean`   | `false` |
 
+:::
+
+:::details 文件来源与内容层级
+
 ### FilePreviewSource
 
 `content`、`file`、`url` 同时提供时，按这个顺序取第一个有值的；三者都没有时显示「不支持预览」状态。
@@ -272,6 +270,10 @@ export default function Demo() {
 | source     | 该层级的正文来源，与文件页签的 `source` 相同   | `FilePreviewSource`             | 必填   |
 | emptyLabel | 覆盖正文为空时的默认提示。                     | `string`                        | -      |
 | resources  | 该层级的伴随资源，省略时使用页签的 `resources` | `readonly FileViewerResource[]` | -      |
+
+:::
+
+:::details 操作、编辑与插槽
 
 ### FilePreviewOperations
 
@@ -359,6 +361,10 @@ export default function Demo() {
 | canCopyPath   | 是否有可复制的路径                                               | `boolean`                             | -      |
 | copyPath      | 复制路径，成功时返回 `true`                                      | `() => Promise<boolean>`              | -      |
 
+:::
+
+:::details 文案、句柄与其他类型
+
 ### FilePreviewLabels
 
 所有字段都是可选的 `string`，省略的字段使用当前语言的默认文案。
@@ -434,7 +440,11 @@ export default function Demo() {
 - `FilePreviewViewMode`：`'preview' | 'source'`。
 - `FilePreviewComponent`：`FilePreview` 的类型，`ref` 为 `FilePreviewHandle`。
 
+:::
+
 ## 注意
+
+:::details 布局、格式与路径
 
 ### 页签与布局
 
@@ -482,6 +492,10 @@ export default function Demo() {
 - 折叠：放不下时，先把首层之后的中间层级收进「…」菜单，仍放不下才连首层一起收起，菜单里的层级同样调用 `operations.openParent`。
 - 复制路径：Viking URI 会解码可读文字并保留影响路径含义的转义。成功后按钮变为勾号，并在按钮上方显示带绿色勾号的 `labels.copied` 气泡，1.5 秒后恢复，不在路径行追加文字。使用 `navigator.clipboard`，需要安全上下文（HTTPS 或 localhost）；失败时显示 `labels.copyFailed`，不触发 `onCopyPath`。
 
+:::
+
+:::details 编辑、状态与高亮
+
 ### 操作与编辑
 
 - 编辑器：首次进入编辑时加载 CodeMirror 6；Prism 语言包按 `source.fileType`、文件扩展名或文件名识别后加载，未知格式保持纯文本编辑。
@@ -526,6 +540,10 @@ export default function Demo() {
 | WebAssembly 文本                    | `wat`, `wasm`                                                          |
 | Diff                                | `diff`, `patch`                                                        |
 
+:::
+
+:::details 主题变量
+
 ## 主题变量
 
 外壳的颜色取自 `--ov-ui-color-*`：在应用根节点或任意祖先上设置它们即可换肤，未设置时使用下表的默认值，规则见[快速开始](../guide/getting-started)。暗色读取 `<html>` 上的 `.dark` 类，不读取 `prefers-color-scheme`。
@@ -567,10 +585,8 @@ export default function Demo() {
 
 正文由内置 FileViewer 渲染，颜色主要取自 Arco 的 `--color-*`、`--primary-*` 变量。在应用入口加载一份 Arco 颜色主题，例如 `@ark-design/ui/styles/aml-theme.css` 或 `@arco-design/web-react/dist/css/arco.css`；未加载时这些变量没有值，正文的颜色样式不会生效。暗色下还要在 `<body>` 上设置 `arco-theme="dark"`，与 `<html>` 上的 `.dark` 同时生效。
 
+:::
+
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 编辑和离开
-
-`onEditingStateChange(editing, dirty)` 通知宿主当前是否处于编辑中、是否有未保存更改。由宿主决定路由切换时如何处理。保存失败时保留输入并允许重试。

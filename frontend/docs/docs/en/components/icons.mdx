@@ -2,22 +2,17 @@
 
 The icons built into the library: arrow, file-type, scope-level and dashboard icons as React components that render inline SVG, plus functions that pick a file-type icon from a file name.
 
-## When to use
+## Quick start
 
-- You want icons that match the library's own UI, for example for the options of [ScopeSwitcher](./scope-switcher) or the rows of [FileTree](./file-tree).
-- You want the icon for a file's type from its name: use `getFileTypeIcon`.
+Switch sizes to compare common icons. The second group shows library, space and user icons, followed by a PDF icon with an accessible name.
 
-## Import
+```tsx file="../../_demos/icons-basic.tsx" preview
 
-```tsx
-import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
 ```
 
-Icons are bundled into the JavaScript as inline SVG: there is no separate asset request and no stylesheet to import.
+:::details Standalone TSX for your project
 
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+Set up the [React 19 adapter and theme](../guide/getting-started) once before using this example.
 
 ```tsx
 import { LibraryIcon } from '@openviking/react/icons';
@@ -27,15 +22,22 @@ export default function Demo() {
 }
 ```
 
-## Examples
+:::
 
-### Basic usage
+:::details When to choose this component
 
-Switch between 16, 24 and 32 px to resize the first row; the second row shows the three scope-level icons, and the PDF icon at the end has an `aria-label`.
+### When to use
 
-```tsx file="../../_demos/icons-basic.tsx" preview
+- You want icons that match the library's own UI, for example for the options of [ScopeSwitcher](./scope-switcher) or the rows of [FileTree](./file-tree).
+- You want the icon for a file's type from its name: use `getFileTypeIcon`.
 
-```
+:::
+
+:::details Styles and setup
+
+Icons are bundled into the JavaScript as inline SVG: there is no separate asset request and no stylesheet to import.
+
+:::
 
 ## API
 
@@ -50,6 +52,8 @@ The icon components in the list (except `LibraryIcon`) render an inline `svg` an
 | aria-label       | Accessible name; without it the SVG gets `aria-hidden` and counts as decoration, with it the icon stays in the accessibility tree   | `string`                  | -                                      |
 | className, style | Class name and inline style for the SVG element; use `color` to recolor icons that follow the text color                            | `string`, `CSSProperties` | -                                      |
 | Other props      | Standard SVG attributes, including `aria-*` and `role`; `children` is not accepted. An explicit `aria-hidden` overrides the default | SVG attributes            | -                                      |
+
+:::details Related types and labels
 
 ### Icon list
 
@@ -132,6 +136,8 @@ function FileTypeIcon({ name }: { name: string }) {
   );
 }
 ```
+
+:::
 
 ## Theme variables
 

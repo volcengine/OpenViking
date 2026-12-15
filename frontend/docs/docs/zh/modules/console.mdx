@@ -2,13 +2,27 @@
 
 在一块面板里提供对话和命令两种模式：对话模式接通原生 VikingBot 对话；命令模式把 `ov` 命令发送到 OpenViking 原生 API 并展示结果。
 
-## 何时使用
+## 快速接入
+
+输入消息并发送，查看本地回显。自定义服务只需 `createSession` 和 `stream`。应用自行收发时传 `conversation` 并省略 `chatOptions.service`。
+
+```tsx file="../../_demos/console-minimal.tsx" preview
+
+```
+
+:::details 选型与使用条件
+
+### 何时使用
 
 - 需要一块让用户既能和 VikingBot 对话，又能用 `ov` 命令浏览、检索和写入知识库的面板。
 - 需要在浏览器里执行 OpenViking 原生 API 命令，并在切换模式时保留命令记录和输入草稿。
 - 只需要对话视图或命令输入区时，使用 [VikingBot](../components/viking-bot) 或 [CommandConsole](../components/command-console)；需要自己提供命令目录时也使用后者，Console 的命令是内置的。
 
-## 引入
+:::
+
+要打开历史，需要 `listSessions` 和 `loadMessages` 或 `watchMessages`。宿主也可通过 `conversation.sessions` 提供列表，仍需读取能力才能跟随外部历史 ID。仅提供 `removeSession` 时才显示删除操作。传入 `conversation.messages` 或 `conversation.onSend` 会退出内置会话管理。
+
+:::details 连接原生服务
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -32,48 +46,19 @@ export function Workspace({
 }
 ```
 
+:::
+
+:::details 样式与接入说明
+
 样式入口已包含 CommandConsole 和 VikingBot 的样式。Provider 与请求配置的规则见[区块概览](./)。
 
 对话模式使用内置的 [VikingBot](../components/viking-bot) 组件，无需额外安装 peer 依赖。
 
-## 可复制的最小示例
+:::
 
-在应用入口配置主题和服务环境。下例独立展示区块的最小配置。
+## 更多用法
 
-```tsx
-import {
-  Console,
-  type ConsoleChatService,
-} from '@openviking/react/modules/console';
-import '@openviking/react/modules/console/style.css';
-
-const service: ConsoleChatService = {
-  async createSession() {
-    return { id: 'demo', title: 'Demo' };
-  },
-  async *stream({ text }, signal) {
-    signal.throwIfAborted();
-    yield { type: 'complete', text };
-  },
-};
-export default function Demo() {
-  return <Console chatOptions={{ service }} />;
-}
-```
-
-## 代码演示
-
-使用托管服务时，省略 `conversation.messages` 和 `conversation.onSend`，仍可传入插槽和复制回调。宿主自行控制消息或发送时，省略 `chatOptions.service`。
-
-### 仅接入文本对话
-
-对接原生服务时可直接使用 `OpenVikingProvider` 和 `<Console />`。若自定义服务仅用于当前对话，实现 `createSession` 和 `stream` 即可。下例回显本地文本，限定对话模式以免显示命令行。
-
-```tsx file="../../_demos/console-minimal.tsx" preview
-
-```
-
-要打开历史，需要 `listSessions` 和 `loadMessages` 或 `watchMessages`。宿主也可通过 `conversation.sessions` 提供列表，仍需读取能力才能跟随外部历史 ID。仅提供 `removeSession` 时才显示删除操作。传入 `conversation.messages` 或 `conversation.onSend` 会退出内置会话管理。
+:::details 接入服务和切换模式
 
 ### 等待可用模式
 
@@ -92,7 +77,7 @@ export function Panel({ loading }: { loading: boolean }) {
 }
 ```
 
-### 基础用法
+### 对话与命令模式
 
 面板默认进入对话模式；切换到「终端」，输入 `ov ls viking://resources/demo` 或 `ov read viking://resources/demo/notes.md`，点击结果里的资源链接，面板下方会显示 `onOpenUri` 收到的 URI。
 
@@ -121,6 +106,10 @@ export function Panel({ loading }: { loading: boolean }) {
 点击底部的 `@`，或在输入框中键入 `@`，可浏览、搜索并引用文件和目录。内置选择器使用当前请求作用域下的 `/api/v1/fs/ls` 和 `/api/v1/search/glob`，打开时才加载。通过 `chatOptions.referenceSelection` 传入 `{ selected, onChange }`，可以让目录树与内置 `@` 选择器共享已选引用。若要让目录树只在会话就绪且空闲时替换引用，传入可选的 `replaceRef`，并在选中文件或目录时调用 `replaceRef.current?.(reference)`。VikingBot 回复期间仍可移除草稿引用。
 
 发送新消息时，Console 立即移除已提交的引用。流式追问经服务端确认后才移除本次提交的引用，保留等待期间新选的引用。追问被拒绝时保留选择。等待确认期间移除后重新选中的引用视为新选择。重置会话时清空选择。设置 `conversation.references` 可自行提供候选项和已选引用，替代内置选择器。自定义对话服务可通过发送参数中的 `references` 读取已选引用。
+
+:::
+
+:::details 激活、人工确认与任务
 
 ### 启用 VikingBot
 
@@ -186,6 +175,10 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ```
 
+:::
+
+:::details 模式选择、错误恢复与独立组件
+
 ### 功能选择
 
 `modes={['command']}` 只启用 TUI，`modes={['conversation']}` 只启用 VikingBot。省略时两者都启用；单功能时隐藏模式切换，关闭的模式不渲染，也不发起请求。当前 `mode` 或 `defaultMode` 不在启用列表时，显示列表第一项，不触发 `onModeChange`。切换模式保留对话；从 `modes` 中移除对话会中止连接，重新启用时重新加载会话。
@@ -218,11 +211,19 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ```
 
+### 独立激活与任务通知
+
+仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。`activationDisabled` 跳过激活检查，`startDisabled` 仅禁用启动操作。`onBeforeStart` 返回 false 可取消启动。`onReady` 通知可用，`onError` 提供失败阶段。`taskNotices` 配置任务通知，`onTaskTrackingChange` 提供任务句柄。`TaskNoticeCenter` 的 `notificationStyle` 默认是 `native`。使用全局宿主时只挂载一个通知中心。
+
+:::
+
 ## API
 
 同一组工具调用的结果按 `tool_call_id` 匹配。并发调用需要提供唯一标识，未标识且无法唯一匹配的结果不会被分配给其他调用。
 
 通知列表按条目 ID 管理生命周期。相同 ID 的内容刷新不会重置计时，修改 `duration` 会重新计时，0 表示常驻。悬停或聚焦时暂停，离开后重新计时。折叠不等于关闭；`onDismiss` 报告手动或到期关闭，`onClose` 在条目从列表移除后触发一次。
+
+:::details 面板、对话与激活
 
 ### Console
 
@@ -279,6 +280,10 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | getStatus    | 资格确认后读取运行状态                                  | `(signal: AbortSignal) => Promise<'not-started' \| 'ready'>`                  | 必填     |
 | start        | 用户点击启用后启动 Bot，Console 随后再次确认状态        | `(signal: AbortSignal) => Promise<void>`                                      | 必填     |
 | media        | 启用卡片中的介绍媒体                                    | `ReactNode`                                                                   | 内置插画 |
+
+:::
+
+:::details 人工确认与会话服务
 
 ### ConsoleHitlOptions
 
@@ -373,6 +378,10 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 `tool-result.tasks` 声明工具实际发起的后台任务，包含必填 `id` 及可选 `kind`、`uri`、`status`。原生适配器从已知提交工具的结构化结果中提取任务 ID，其他服务直接提供 `tasks`。工具返回、聊天回复结束与后台任务完成分别处理，工具片段保留原始输出并展示任务快照。
 
+:::
+
+:::details 后台任务与通知
+
 ### ConsoleTaskService
 
 | 参数    | 说明                                                                 | 类型                                                                | 默认值 |
@@ -413,6 +422,10 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 切换模式或聊天会话、清空终端记录、关闭通知均不取消后台任务。关闭通知后仍更新关联记录；切换身份或卸载 Console 会中止查询并忽略旧响应。通知与任务状态不跨页面刷新持久化。
 
 其他后端通过 `taskService` 适配请求和状态字段。该对象及 `chatOptions.taskService` 应保持引用稳定；后者可覆盖对话任务的查询方式。不同服务、身份或 `scopeKey` 的任务分别跟踪。宿主完全控制 `conversation` 时，任务状态也由宿主提供。
+
+:::
+
+:::details 命令、插槽与文案
 
 ### ConsoleCommandProps
 
@@ -467,6 +480,10 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 | commandConsole        | 终端空态标题、说明及快捷入口文案                                        | `CommandConsoleLabels` | -                |
 | vikingBot             | VikingBot 的文案，优先于 `description`，会被 `conversation.labels` 覆盖 | `VikingBotLabels`      | -                |
 
+:::
+
+:::details 命令
+
 ## 命令
 
 命令模式只执行内置的原生 API 命令。输入 `/` 或运行 `ov help`，可以按「核心流程」「文件系统」「搜索与上下文」「文件传输」「会话」「配置与状态」查看简短的命令名称和摘要。在 `/` 候选列表中高亮命令后，参数指南会展示完整语法和选项。
@@ -505,6 +522,10 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 - `ov import <file.ovpack> <target-uri>` 通过本地文件选择器上传 OVPack，可传 `--on-conflict` 和 `--vector-mode`。宿主可以通过 `commandOptions.choosePackFile` 复用文件管理器的导入弹窗。弹窗只接受有效的 `.ovpack` 文件。
 - `add-resource` 的本地来源默认通过浏览器选择文件。配置 `onOpenLocalResourceImport` 后，用户可在宿主的本地上传页选择来源并配置导入。要对已上传文件应用命令选项，可使用 `--temp-file-id`。`write --from-file` 通过浏览器选择文件。浏览器的本机配置和登录由宿主处理。管理员命令 `backup`、`restore` 默认关闭，由有授权的宿主通过 `commandOptions.adminCommandsEnabled` 启用。
 
+:::
+
+:::details 注意
+
 ## 注意
 
 发送失败的提问和客户端错误保留在消息列表中。会话尚未创建时，下次发送会补建会话，将未送达的用户输入作为上下文合并到同一次聊天请求，分别保存原始用户消息；错误提示不会保存或发送给模型。原生网关只接收单条 `message`，因此仅补写会话消息不能恢复模型上下文。 未送达的输入会保留到收到首个流事件；在此之前失败，下次发送仍会携带这些上下文。生成开始后不再重放旧输入。
@@ -525,10 +546,8 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 原生 VikingBot 的附件在发送请求前校验，不符合原有图片类型或 URL 要求时通过 Toast 提示并保留草稿。自定义 `chatOptions.service` 负责自己的附件契约。
 
+:::
+
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 独立激活与任务通知
-
-仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。`activationDisabled` 跳过激活检查，`startDisabled` 仅禁用启动操作。`onBeforeStart` 返回 false 可取消启动。`onReady` 通知可用，`onError` 提供失败阶段。`taskNotices` 配置任务通知，`onTaskTrackingChange` 提供任务句柄。`TaskNoticeCenter` 的 `notificationStyle` 默认是 `native`。使用全局宿主时只挂载一个通知中心。

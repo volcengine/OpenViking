@@ -2,22 +2,17 @@
 
 在弹窗中搜索和选择文件或目录，支持单选、独立多选、已选条目展示和自定义操作。
 
-## 何时使用
+## 快速接入
 
-- 从文件树中选择一个输出目录或文件。
-- 选择多个源目录，并在搜索和翻页时保留已选项。
-- 在选择界面接入新建目录、添加 Skill 等宿主操作。
+传入目录行、打开状态和确认与取消回调。试试选中目录后分别点击确认和取消。
 
-## 引入
+```tsx file="../../_demos/context-picker-local.tsx" preview
 
-```tsx
-import { ContextPicker } from '@openviking/react/components/context-picker';
-import '@openviking/react/components/context-picker/style.css';
 ```
 
-## 可复制的最小示例
+:::details 复制到项目的 TSX 示例
 
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+在应用入口配置 [React 19 适配器和主题](../guide/getting-started)，再复制下面的代码。
 
 ```tsx
 import { useState } from 'react';
@@ -42,17 +37,23 @@ export default function Demo() {
 }
 ```
 
-## 代码演示
+:::
 
-静态目录可复用 [toFileTreeRows](./file-tree) 准备行数据。需要重开回显时再保存已确认的选择。
+:::details 选型与使用条件
 
-### 确认后保存
+### 何时使用
 
-只需传入目录行、打开状态及确认与取消回调。需要带回上次的选择时再传 `defaultValue`。每次打开读取一次，翻页、搜索和失败重试保留选择，关闭后丢弃未确认改动。
+- 从文件树中选择一个输出目录或文件。
+- 选择多个源目录，并在搜索和翻页时保留已选项。
+- 在选择界面接入新建目录、添加 Skill 等宿主操作。
 
-```tsx file="../../_demos/context-picker-local.tsx" preview
+:::
 
-```
+使用 `toFileTreeRows` 准备静态行。重开时用 `defaultValue` 回显已确认的选择。搜索和翻页保留临时选择，取消时丢弃。需要人工确认（HITL）时，应用也可以接管选择。
+
+## 更多用法
+
+:::details 受控选择
 
 ### 受控选择
 
@@ -62,6 +63,10 @@ export default function Demo() {
 
 ```
 
+:::
+
+:::details HITL 外部接管
+
 ### HITL 外部接管
 
 由宿主控制弹窗和目录数据，确认后通过 `select` 将目录写回自定义答案。
@@ -69,6 +74,8 @@ export default function Demo() {
 ```tsx file="../../_demos/viking-bot-custom-directory.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -110,6 +117,8 @@ export default function Demo() {
 | slots                 | 替换操作和补充内容                                      | `ContextPickerSlots`                                                | -                          |
 | labels                | 覆盖内置文案                                            | `ContextPickerLabels`                                               | -                          |
 
+:::details 相关类型与文案
+
 ### ContextPickerEntry
 
 | 参数 | 说明                         | 类型                    | 默认值 |
@@ -140,6 +149,8 @@ export default function Demo() {
 | cancel        | 取消按钮           | `string`                    | 取消                 |
 | confirm       | 确认按钮           | `string`                    | 确定                 |
 | empty         | 空结果提示         | `string`                    | 没有匹配的文件或目录 |
+
+:::
 
 ## 注意
 

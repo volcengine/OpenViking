@@ -2,44 +2,7 @@
 
 展示 Agent 经验的使用情况：目录视图列出经验文件，文件视图展示单个经验的应用效果、来源轨迹和测试材料。
 
-## 何时使用
-
-- 需要在文件浏览中查看经验的使用效果，并跳转到具体的经验或轨迹时。
-- 需要自己决定数据来源、分页和页面布局时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
-- 使用 [FileBrowser](../modules/file-browser) 时，看板已经内置，不需要单独接入。
-
-## 引入
-
-```tsx
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import '@openviking/react/components/experience-dashboard/style.css';
-```
-
-## 可复制的最小示例
-
-配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
-
-```tsx
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import '@openviking/react/components/experience-dashboard/style.css';
-
-export default function Demo() {
-  return (
-    <ExperienceDashboard
-      kind="directory"
-      uri="viking://resources"
-      data={{
-        experiences: [{ uri: 'viking://resources/demo.md', name: 'Demo' }],
-      }}
-      onOpenUri={(uri) => console.log(uri)}
-    />
-  );
-}
-```
-
-## 代码演示
-
-### 单页经验列表
+## 快速接入
 
 目录视图由 `data.experiences` 提供数据。单击文件名时 `onOpenUri` 返回完整 URI。需要更多数据时再接分页或追加加载。
 
@@ -47,7 +10,21 @@ export default function Demo() {
 
 ```
 
-### 基础用法
+:::details 选型与使用条件
+
+### 何时使用
+
+- 需要在文件浏览中查看经验的使用效果，并跳转到具体的经验或轨迹时。
+- 需要自己决定数据来源、分页和页面布局时：组件只负责展示，不发起请求，也不需要 `OpenVikingProvider`。
+- 使用 [FileBrowser](../modules/file-browser) 时，看板已经内置，不需要单独接入。
+
+:::
+
+## 更多用法
+
+:::details 轨迹与测试材料
+
+### 轨迹与测试材料
 
 切换「经验目录」「经验文件」「宿主数据」「失败状态」查看四种状态，页签支持方向键和 Home/End。「宿主数据」补充了应用效果指标和测试材料：未提供 `effect` 时指标显示「—」，提供 `testMaterials` 后才出现「测试」页签。
 
@@ -57,6 +34,10 @@ export default function Demo() {
 
 示例使用固定数据：点击经验名称进入文件视图，点击轨迹名称只显示收到的 URI。
 
+:::
+
+:::details 渲染失败
+
 ### 渲染失败
 
 宿主传入的内容渲染出错时，组件显示默认兜底：插画、提示和「重试显示」按钮。需要替换展示时传入 `slots.errorFallback`。
@@ -64,6 +45,8 @@ export default function Demo() {
 ```tsx file="../../_demos/experience-dashboard-crash.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -92,6 +75,8 @@ export default function Demo() {
 | slots            | 覆盖看板区块或[渲染错误展示](../guide/getting-started#自定义错误展示)                                                 | `ExperienceDashboardProps['slots']`                                                                                     | -                          |
 | locale           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                               | `'zh-CN' \| 'en-US'`                                                                                                    | 继承上级，缺省跟随 i18next |
 | className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                          | HTML 属性                                                                                                               | -                          |
+
+:::details 相关类型与文案
 
 ### ExperienceDashboardData
 
@@ -152,6 +137,8 @@ export default function Demo() {
 ### 区块插槽
 
 在 `slots.sections` 中为 `list`、`effect`、`outcomes`、`trajectories`、`sources` 或 `tests` 传入渲染函数。函数接收看板数据、该区块的请求状态（包括可用的重试回调）、分页和导航回调。第二个参数是默认内容，可以直接返回，也可以返回 `null` 隐藏该区块。「测试」页签仍由 `data.testMaterials` 决定。
+
+:::
 
 ## 注意
 

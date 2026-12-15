@@ -2,13 +2,44 @@
 
 A connection panel that lists mainstream agents and four developer options (MCP, CLI, API and SDK), with setup instructions and copyable code blocks in which the API key is masked by default.
 
-## When to use
+## Quick start
+
+The example loads the public catalogue over the network with a placeholder key. Select a connection method and an entry to see setup steps and code.
+
+```tsx file="../../_demos/agent-connect-basic.tsx" preview
+
+```
+
+:::details Standalone TSX for your project
+
+Set up the [React 19 adapter and theme](../guide/getting-started) once before using this example.
+
+```tsx
+import { AgentConnect } from '@openviking/react/components/agent-connect';
+import '@openviking/react/components/agent-connect/style.css';
+
+export default function Demo() {
+  return <AgentConnect apiKey="demo-only" />;
+}
+```
+
+:::
+
+:::details When to choose this component
+
+### When to use
 
 - You want to guide users to connect OpenViking to agents such as Codex, Claude Code or Cursor, or to build their own integration through MCP, CLI, API or SDK.
 - You want to supply the API key and service URL yourself. The component loads its public catalog independently of `OpenVikingProvider` and fills in those values locally.
 - Set `agentConnect` on [FileBrowser](../modules/file-browser) to open the connection drawer from its action bar.
 
-## Import
+:::
+
+The `apiKey` in the example is for demonstration only; pass your own key in your app.
+
+Select "Enterprise database" to use team onboarding instructions for agents supported by the official installer. The Chinese guide links to `https://docs.openviking.net/agents/zh/onboarding-team.md`, and the English guide to `https://docs.openviking.ai/agents/en/onboarding-team.md`. The installer command still uses the current agent, `apiKey` and `baseUrl`; keys remain masked on screen and are copied in full. Other integration instructions keep their existing content.
+
+:::details Styles and setup
 
 ```tsx
 import { initI18n } from '@openviking/react/i18n';
@@ -20,34 +51,11 @@ await initI18n('en');
 
 Initialize the library at the app entry before rendering. AgentConnect follows that language for its UI and catalog; it has no `locale` prop. Call `initI18n` again when the application language changes.
 
-## Standalone example
+:::
 
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+### Catalog and credentials
 
-```tsx
-import { AgentConnect } from '@openviking/react/components/agent-connect';
-import '@openviking/react/components/agent-connect/style.css';
-
-export default function Demo() {
-  return <AgentConnect apiKey="demo-only" />;
-}
-```
-
-## Examples
-
-The example uses a placeholder key. For self-hosted services pass the matching `baseUrl`. The host supplies credentials at runtime. Check access to external setup resources before installing.
-
-### Basic usage
-
-Switch between the "Connect mainstream agents" and "Build your own agent" tabs and select an item on the left to read its instructions. Use the buttons on a code block to copy it, or to show or hide the API key in it.
-
-```tsx file="../../_demos/agent-connect-basic.tsx" preview
-
-```
-
-The `apiKey` in the example is for demonstration only; pass your own key in your app.
-
-Select "Enterprise database" to use team onboarding instructions for agents supported by the official installer. The Chinese guide links to `https://docs.openviking.net/agents/zh/onboarding-team.md`, and the English guide to `https://docs.openviking.ai/agents/en/onboarding-team.md`. The installer command still uses the current agent, `apiKey` and `baseUrl`; keys remain masked on screen and are copied in full. Other integration instructions keep their existing content.
+The component requests the public setup catalog. The host supplies identity, credentials and connection behavior. Keep retry available when loading fails.
 
 ## API
 
@@ -67,6 +75,8 @@ Select "Enterprise database" to use team onboarding instructions for agents supp
 | onCopy            | Reports a successful copy without passing the copied text or credentials                                             | `() => void`                                    | -                                                       |
 | className, style  | Root style and layout with accessibility, focus and keyboard attributes                                              | HTML attributes                                 | -                                                       |
 
+:::details Related types and labels
+
 ### AgentConnectItem
 
 | Property | Description                               | Type     | Default  |
@@ -78,6 +88,10 @@ Current catalog item IDs:
 
 - `mainstream` tab: `codex`, `claude-code`, `doubao`, `qoder`, `codebuddy`, `workbuddy`, `trae`, `cursor`, `openclaw`, `hermes`, `opencode`, `deepseek-harness`, `deerflow`, `pi`, `zcode`, `kimi-code`.
 - `custom` tab: `mcp`, `cli`, `api`, `sdk`.
+
+:::
+
+:::details Notes
 
 ## Notes
 
@@ -100,10 +114,8 @@ Current catalog item IDs:
 - The Overseas tag appears at the end of an agent's tag row and follows the agent product's origin. When `overseas` is omitted from the catalog entry, Codex and Claude Code still get the default tag. With `overseasTagMode={true}`, entries marked `optional` are also tagged.
 - Types are exported from `@openviking/react/components/agent-connect`; the package root exports only the component and `AgentConnectProps`.
 
+:::
+
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Catalog and credentials
-
-The component requests the public setup catalog. The host supplies identity, credentials and connection behavior. Keep retry available when loading fails.

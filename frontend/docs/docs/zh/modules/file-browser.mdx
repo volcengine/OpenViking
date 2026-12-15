@@ -2,13 +2,17 @@
 
 目录树、搜索和文件预览组成的文件浏览区块：读取 OpenViking 的目录和内容，支持预览、编辑、导入导出、历史版本和权限管理，并内置 Wiki 与经验看板。
 
-## 何时使用
+## 快速接入
 
-- 需要在应用里浏览 OpenViking 的上下文目录（用户、会话、Agent、资源），并预览、编辑其中的文件。
-- 希望目录加载、分页、预览和刷新由区块协调：区块通过 `OpenVikingProvider` 请求原生 API，登录、账号作用域、路由和导入流程由宿主提供，权限由服务端校验。
-- 只需要纯视图、数据自己加载时，单独使用 [FileTree](../components/file-tree) 和 [FilePreview](../components/file-preview)；需要命令面板或对话时使用 [Console](./console)。
+示例使用离线数据，默认打开 `rollout.md`。在目录中选择其他文件可切换预览。连接服务时设置容器高度，在 `OpenVikingProvider` 传入 `baseUrl` 和身份。同源请求可以省略地址。
 
-## 引入
+```tsx file="../../_demos/file-browser-local.tsx" preview
+
+```
+
+:::details 复制到项目的 TSX 示例
+
+传入可访问的服务地址和应用提供的凭证。
 
 ```tsx
 import { OpenVikingProvider } from '@openviking/react/client';
@@ -25,28 +29,6 @@ export function Workspace({
   return (
     <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
       <div style={{ height: 480 }}>
-        <FileBrowser />
-      </div>
-    </OpenVikingProvider>
-  );
-}
-```
-
-样式入口已包含 FileTree、FilePreview、内置操作栏、WikiDashboard 和 ExperienceDashboard 的样式。文件内容由内置的 [FilePreview](../components/file-preview) 渲染。Provider 与请求配置的规则见[区块概览](./)。
-
-## 可复制的最小示例
-
-在应用入口配置主题和服务环境。下例独立展示区块的最小配置。
-
-```tsx
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
-import '@openviking/react/modules/file-browser/style.css';
-
-export default function Demo() {
-  return (
-    <OpenVikingProvider fetch={fetch}>
-      <div style={{ height: 440 }}>
         <FileBrowser readOnly />
       </div>
     </OpenVikingProvider>
@@ -54,17 +36,29 @@ export default function Demo() {
 }
 ```
 
-## 代码演示
+:::
 
-### 只读浏览
+:::details 选型与使用条件
 
-先引入样式并给容器分配高度。示例在 Provider 中注入离线请求，子区块继承配置。连接原生服务时，同源请求可沿用默认地址，独立服务在外层设置 `baseUrl` 和身份。按需增加受控导航与编辑回调。
+### 何时使用
 
-```tsx file="../../_demos/file-browser-local.tsx" preview
+- 需要在应用里浏览 OpenViking 的上下文目录（用户、会话、Agent、资源），并预览、编辑其中的文件。
+- 希望目录加载、分页、预览和刷新由区块协调：区块通过 `OpenVikingProvider` 请求原生 API，登录、账号作用域、路由和导入流程由宿主提供，权限由服务端校验。
+- 只需要纯视图、数据自己加载时，单独使用 [FileTree](../components/file-tree) 和 [FilePreview](../components/file-preview)；需要命令面板或对话时使用 [Console](./console)。
 
-```
+:::
 
-### 基础用法
+:::details 样式与接入说明
+
+样式入口已包含 FileTree、FilePreview、内置操作栏、WikiDashboard 和 ExperienceDashboard 的样式。文件内容由内置的 [FilePreview](../components/file-preview) 渲染。Provider 与请求配置的规则见[区块概览](./)。
+
+:::
+
+## 更多用法
+
+:::details 浏览与定位
+
+### 目录与文件预览
 
 展示目录树、搜索和预览的联动，以及 Wiki 与经验看板。底部的按钮切换预览的资源类型，下拉框切换预览操作区的模式。 看板入口固定在文件树可视区域右侧，横向滚动时保持可见。
 
@@ -85,6 +79,14 @@ export default function Demo() {
 ```
 
 示例为离线模拟，不访问真实服务。根目录没有树行，定位后滚动到子项列表顶部。
+
+### 恢复目录与保护编辑
+
+只定位初始资源时使用 `defaultExpandedPathUri`。已有展开列表时使用 `defaultExpandedUris`，它优先于路径。需要恢复手动折叠与未处理编辑记录时，保存 `onExpansionSnapshotChange` 返回的完整对象，并在下次挂载传给优先级最高的 `defaultExpansionSnapshot`。`getTreeRowAttributes` 供引导定位。`onEditingStateChange(editing, dirty)` 把编辑和脏状态通知宿主，路由保护由宿主负责。
+
+:::
+
+:::details 权限、预览与错误恢复
 
 ### ACL 权限管理
 
@@ -133,7 +135,11 @@ export default function Demo() {
 
 手动展开目录后，会自动逐层展开唯一子目录；遇到文件、兄弟节点、未完成分页、错误或无权限时停止，折叠目录或切换请求作用域会停止尚未完成的自动展开。
 
+:::
+
 ## API
+
+:::details 文件浏览、目录恢复与定位
 
 ### FileBrowser
 
@@ -197,6 +203,10 @@ export default function Demo() {
 | reveal | 展开祖先和目标目录、刷新目标子项并滚动定位 | `boolean`     | `true` |
 | view   | 优先打开资源看板，无看板时显示普通预览     | `'dashboard'` | —      |
 
+:::
+
+:::details 预览操作与插槽
+
 ### FileBrowserPreviewActions
 
 通过 `excludedActions` 列出要隐藏的操作。空数组沿用资源默认策略，隐藏和授权独立。
@@ -231,6 +241,10 @@ export default function Demo() {
 | deleteFile     | 打开内置的删除确认框，不会关闭预览页签；`canDelete` 为 `false` 时无效 | `() => void`             | -      |
 
 `defaultActions` 分三组：复制内容、下载、历史版本和编译配置；导入和导出 .ovpack；删除。各操作的 `key` 依次是 `copyContent`、`download`、`history`、`configure`、`importPack`、`exportPack`、`delete`。
+
+:::
+
+:::details 权限与成员
 
 ### FileBrowserAclOptions
 
@@ -285,6 +299,10 @@ export default function Demo() {
 ### FileBrowserAclLevel
 
 `'read' | 'write' | 'manage'`：`read` 可以查看内容，`write` 可以查看和编辑，`manage` 还可以删除并管理授权。
+
+:::
+
+:::details 数据看板与界面文案
 
 ### FileBrowserDashboard
 
@@ -516,7 +534,11 @@ export default function Demo() {
 | restoreRemoved           | 恢复继承时，列出将失效的直接授权前的引导语 | `string` | `'以下直接授权将不再生效：'`                                             |
 | readOnly                 | `acl.readOnly` 开启时弹窗里的提示          | `string` | `'宿主已禁止修改权限。'`                                                 |
 
+:::
+
 ## 注意
+
+:::details 布局、目录恢复与定位
 
 ### 请求与布局
 
@@ -562,6 +584,7 @@ export default function Demo() {
 宿主切换受控 URI 或离开页面前，可调用 `await browserRef.current?.confirmLeave()`。用户选择继续编辑或当前正在保存时返回 `false`。
 
 ```tsx
+import { Button, Space } from '@arco-design/web-react';
 import { useRef } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
@@ -575,20 +598,26 @@ export function Explorer({
 }) {
   const browserRef = useRef<FileBrowserHandle>(null);
   return (
-    <section style={{ height: 480 }}>
-      <button
-        onClick={() =>
-          void browserRef.current?.openResource(resultUri, { reveal: true })
-        }
-      >
-        {resultUri}
-      </button>
-      <button
-        onClick={() => void browserRef.current?.openResource(directoryUri)}
-      >
-        {directoryUri}
-      </button>
-      <FileBrowser ref={browserRef} />
+    <section>
+      <Space wrap>
+        <Button
+          htmlType="button"
+          onClick={() =>
+            void browserRef.current?.openResource(resultUri, { reveal: true })
+          }
+        >
+          定位文件
+        </Button>
+        <Button
+          htmlType="button"
+          onClick={() => void browserRef.current?.openResource(directoryUri)}
+        >
+          打开目录
+        </Button>
+      </Space>
+      <div style={{ height: 480 }}>
+        <FileBrowser ref={browserRef} />
+      </div>
     </section>
   );
 }
@@ -603,6 +632,10 @@ export function Explorer({
 根目录本身没有树行。定位时刷新根目录子项，宿主接受选择后将树的滚动容器移到顶部并返回 `true`，不选中第一个子项，也不添加虚拟树行。
 
 定位目标所需的目录列表请求或必要的当前用户别名解析失败会 reject，宿主可捕获并展示提示。服务端明确不支持别名解析时，按原 URI 写法匹配。调用方主动取消时返回 `false`。Promise 等待定位与请求的目标子项刷新结束，不等待预览正文加载完成。内置搜索复用同一导航入口，目录结果也会自动展开。URI 由宿主提供；任务展示名称不参与文件路径拼接。
+
+:::
+
+:::details 搜索、预览与权限
 
 ### 搜索
 
@@ -664,6 +697,10 @@ export function Explorer({
 - 用户组目录需要账号管理权限，资源管理者无权读取时会显示失败和重试，可以用 `acl.listPrincipals` 接入自己的目录。
 - `acl.readOnly` 只禁止修改授权，与 `readOnly` 相互独立。
 
+:::
+
+:::details 看板和经验数据
+
 ### 看板
 
 - 用户的 `memories/experiences` 目录和其中直接的 `.md` 文件（包括 `peers/<peer>/` 下的）显示经验看板。
@@ -696,6 +733,10 @@ export function Explorer({
 
 通过 `experienceDashboardSlots.sections` 覆盖内置看板的区块，可直接使用看板的数据和请求状态。见 [ExperienceDashboard 区块插槽](../components/experience-dashboard#区块插槽)。
 
+:::
+
+:::details 异常与尺寸
+
 ### 失败状态
 
 - 操作失败通过浮层反馈：前端校验和剪贴板错误使用 Toast，接口错误使用可手动关闭的 Notification，标题说明失败的操作，正文保留服务端原始原因。失败时保留表单输入，允许重试。
@@ -720,10 +761,8 @@ export function Explorer({
 - 上下拖动分隔条，或聚焦后按上下方向键（每次 16px）。调整时，目录树至少保留 160px，预览区至少保留 240px。
 - 容器高度不超过 401px 时，分隔线为静态，目录树按 40% 分配高度。每个实例独立保留调整过的树宽和树高。
 
+:::
+
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
-
-## 恢复目录与保护编辑
-
-只定位初始资源时使用 `defaultExpandedPathUri`。已有展开列表时使用 `defaultExpandedUris`，它优先于路径。需要恢复手动折叠与未处理编辑记录时，保存 `onExpansionSnapshotChange` 返回的完整对象，并在下次挂载传给优先级最高的 `defaultExpansionSnapshot`。`getTreeRowAttributes` 供引导定位。`onEditingStateChange(editing, dirty)` 把编辑和脏状态通知宿主，路由保护由宿主负责。

@@ -2,49 +2,29 @@
 
 Shows the conflicts in a Wiki directory or file: the directory view lists the files that have conflicts, and the file view lists each conflict with its details and resolution history.
 
-## When to use
+## Quick start
 
-- You need a conflict overview while browsing files, with a way to jump to a file or a conflict.
-- You want to decide the data source, row actions and page layout yourself. The component only renders: it sends no requests and does not need `OpenVikingProvider`.
-- When you use [FileBrowser](../modules/file-browser), the dashboard is built in and needs no separate setup.
-
-## Import
-
-```tsx
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import '@openviking/react/components/wiki-dashboard/style.css';
-```
-
-## Standalone example
-
-After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
-
-```tsx
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import '@openviking/react/components/wiki-dashboard/style.css';
-
-export default function Demo() {
-  return (
-    <WikiDashboard
-      kind="directory"
-      data={{ files: ['summary.md'] }}
-      onOpenDashboard={(uri) => console.log(uri)}
-    />
-  );
-}
-```
-
-## Examples
-
-### Open a file from a directory
-
-Use `data.files` for a directory and read the chosen name in `onOpenDashboard`. In the file view pass `onOpenFile`. The host supplies repair actions when permitted.
+Select a conflicting file to see the URI reported by `onOpenDashboard`. `conflictFileCount` is the total and may differ from the number of loaded rows.
 
 ```tsx file="../../_demos/wiki-dashboard-local.tsx" preview
 
 ```
 
-### Basic usage
+:::details When to choose this component
+
+### When to use
+
+- You need a conflict overview while browsing files, with a way to jump to a file or a conflict.
+- You want to decide the data source, row actions and page layout yourself. The component only renders: it sends no requests and does not need `OpenVikingProvider`.
+- When you use [FileBrowser](../modules/file-browser), the dashboard is built in and needs no separate setup.
+
+:::
+
+## More examples
+
+:::details Conflicts and repair history
+
+### Conflicts and repair history
 
 Switch between the directory, file and no-conflict samples. Hover a conflict row to highlight it and replace the Pending label with an expand icon without shifting the layout. Click the row to expand its reason, times, fix plan and basis, separated from the header by a divider. File views combine severity and conflict status filters, with All, Pending and Fixed status options.
 
@@ -54,6 +34,14 @@ Switch between the directory, file and no-conflict samples. Hover a conflict row
 
 The example uses fixed data. Its action icons and click feedback come from the example itself; check "Hide host actions" to remove them.
 
+### Repairing a file
+
+To open a file for repair, pass `onRepairFile(uri)` and navigate from the host. Omit it in read-only views.
+
+:::
+
+:::details Rendering failure
+
 ### Rendering failure
 
 When host content fails to render, the component shows the default fallback: an illustration, a message and a Retry display button. Pass `slots.errorFallback` to replace it.
@@ -61,6 +49,8 @@ When host content fails to render, the component shows the default fallback: an 
 ```tsx file="../../_demos/wiki-dashboard-crash.tsx" preview
 
 ```
+
+:::
 
 ## API
 
@@ -80,6 +70,8 @@ When host content fails to render, the component shows the default fallback: an 
 | slots            | Replaces expanded conflict details or rendering-error content. See [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null, conflictDetails?: ComponentType<WikiDashboardConflictDetailsSlotProps> }` | -        |
 | labels           | Overrides interface text                                                                                                                | `Partial<WikiDashboardLabels>`                                                                                                              | -        |
 | className, style | Root style and layout with accessibility, focus and keyboard attributes                                                                 | HTML attributes                                                                                                                             | -        |
+
+:::details Related types and labels
 
 ### WikiDirectoryData
 
@@ -159,6 +151,8 @@ When host content fails to render, the component shows the default fallback: an 
 | open                 | Accessible name and tooltip for the open-file icon        | `string`                    | `Open file`                                                                                                                                      |
 | editConflict         | Accessible name and tooltip for the conflict edit icon    | `(title: string) => string` | `Edit conflict: {title}`                                                                                                                         |
 
+:::
+
 ## Notes
 
 - `getActions` runs during rendering: derive the configuration from the current row only, without making requests or updating state. It may return different actions depending on the conflict state.
@@ -169,7 +163,3 @@ When host content fails to render, the component shows the default fallback: an 
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
-
-## Repairing a file
-
-To open a file for repair, pass `onRepairFile(uri)` and navigate from the host. Omit it in read-only views.
