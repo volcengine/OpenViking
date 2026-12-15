@@ -29,7 +29,7 @@ from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT
-from vikingbot.compile.pipeline_agent import skill_location, worker_tools
+from vikingbot.compile.pipeline_agent import worker_tools
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
@@ -1400,40 +1400,86 @@ def _skill_answer(pipeline):
 
 
 @pytest.mark.asyncio
-async def test_a_worker_has_the_shell_only_when_the_compile_may_run_scripts(pipeline, monkeypatch):
-    # The bound shell reads the Skill through the task's own client.
+async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline, monkeypatch):
+    """Workers run the Skill from the task's copy instead of reading it each time."""
     monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=pipeline.client))
-    pipeline.skill = "---\nname: wiki\ndescription: Compile fixture V3\n---\nWrite Markdown.\n"
     loop = pipeline.loop
     loop.config.sandbox.backends.direct.allow_compile_exec = True
     if loop.tools.get("exec") is None:
         loop.tools.register(ExecTool())
-    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
-
-    registry, skill_runtime, active, reader = await worker_tools(pipeline, "out", readonly, {})
-
-    assert registry.has("write_file") and not registry.has("exec")
-    assert skill_runtime is None and active is None and reader is not None
-
     pipeline.exec_enabled = True
-    pipeline.client.get_skill = AsyncMock(return_value=_skill_answer(pipeline))
-    registry, skill_runtime, active, _ = await worker_tools(pipeline, "out", readonly, {})
+    skill = "---\nname: wiki\ndescription: Compile fixture V3\n---\nWrite Markdown.\n"
+    script = b"print('page')\n"
+    pipeline.skill = skill
+    pipeline.client.get_skill = AsyncMock(
+        return_value={
+            "root_uri": pipeline.request.skill,
+            "content": skill,
+            "revision": "test",
+            "content_sha256": content_hash(skill),
+            "files": [
+                {"path": "SKILL.md", "uri": f"{pipeline.request.skill}/SKILL.md",
+                 "size": len(skill.encode()), "sha256": content_hash(skill)},
+                {"path": "scripts/write_wiki.py", "uri": f"{pipeline.request.skill}/scripts/write_wiki.py",
+                 "size": len(script), "sha256": content_hash(script)},
+            ],
+        }
+    )
+    pipeline.client.download_bytes = AsyncMock(
+        side_effect=lambda uri: skill.encode() if uri.endswith("SKILL.md") else script
+    )
 
-    # The shell is bound to the Skill: a script named by its Skill-relative path resolves.
-    assert registry.has("exec") and registry.has("write_file")
-    assert active is not None and active.root_uri == pipeline.request.skill
-    assert skill_runtime is not None and skill_runtime.active_skills == {pipeline.request.skill: active}
+    await pipeline.prepare_skill()
+    await pipeline.prepare_skill()  # a second call reuses the task's Skill
+
+    # Two manifest reads for the whole task (activate, then confirm the copy is current)
+    # and one download of the script (SKILL.md comes with the activation), instead of the
+    # same work in every worker.
+    assert pipeline.client.get_skill.await_count == 2
+    assert pipeline.client.download_bytes.await_count == 1
+    # The script is on disk in the task's sandbox, where every worker can run it.
+    assert (
+        await pipeline.files.sandbox.read_file_bytes(
+            f"{pipeline.skill_dir}/scripts/write_wiki.py"
+        )
+        == script
+    )
+    assert pipeline.skill_dir and pipeline.skill_dir.endswith("wiki")
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
+    first_registry, first_reader = await worker_tools(pipeline, "out", readonly, {})
+    second_registry, _ = await worker_tools(pipeline, "out", readonly, {})
+    # Every worker gets the shell and the reader without reading the Skill again.
+    assert first_registry.has("exec") and second_registry.has("exec")
+    assert first_reader is not None
+    assert pipeline.client.get_skill.await_count == 2
+    assert pipeline.client.download_bytes.await_count == 1
+    await pipeline.close()
+    assert pipeline.skill_runtime is None
 
 
 @pytest.mark.asyncio
-async def test_a_worker_is_told_where_the_skill_files_are(pipeline):
-    materialize = AsyncMock(return_value="/task/.remote-skill/1/wiki")
+async def test_a_worker_has_no_shell_when_the_compile_may_not_run_scripts(pipeline):
+    pipeline.exec_enabled = False
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
 
-    note = await skill_location(pipeline, SimpleNamespace(materialize=materialize), None)
+    registry, reader = await worker_tools(pipeline, "out", readonly, {})
 
-    materialize.assert_awaited_once_with(None)
-    assert "/task/.remote-skill/1/wiki/scripts/<name>.py" in note
-    assert "never copy" in note
+    assert registry.has("write_file") and not registry.has("exec")
+    assert reader is not None
+
+
+@pytest.mark.asyncio
+async def test_a_shell_worker_needs_the_task_level_skill(pipeline):
+    loop = pipeline.loop
+    loop.config.sandbox.backends.direct.allow_compile_exec = True
+    if loop.tools.get("exec") is None:
+        loop.tools.register(ExecTool())
+    pipeline.exec_enabled = True
+    pipeline.skill_dir = None
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
+
+    with pytest.raises(ValueError, match="prepare the Skill"):
+        await worker_tools(pipeline, "out", readonly, {})
 
 
 def test_a_worker_is_told_that_the_pipeline_publishes_its_drafts(pipeline):

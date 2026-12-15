@@ -16,6 +16,7 @@ from openviking.core.namespace import classify_uri
 from openviking.utils.path_safety import safe_join_viking_uri, sanitize_relative_viking_path
 from openviking_cli.exceptions import OpenVikingError
 from vikingbot.agent.loop import _PlainTextDelivered, _PlainTextFinal
+from vikingbot.agent.remote_skills import SkillRuntimeContext
 from vikingbot.agent.tools.registry import ToolRegistry
 from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import COMPILE_DRAFT_ROOT, CompileFailure, has_directory_plan, utc_now
@@ -68,6 +69,45 @@ class Pipeline:
         self.artifacts: list[Document] = []
         self.noop = False
         self.resume = None
+        # One Skill for the whole task: prepared once before any worker starts, so that
+        # the workers of a compile do not each read and materialize the same package.
+        self.skill_runtime: SkillRuntimeContext | None = None
+        self.skill_dir: str | None = None
+
+    async def prepare_skill(self) -> None:
+        """Activate the Skill once and put its files on disk for every worker of this task.
+
+        A worker that runs a Skill script needs the Skill's files, so without this every
+        worker session activates the same Skill and materializes its own copy: the
+        concurrent manifest reads take an exclusive lock on the same directory, and the
+        copies are downloaded again for each worker.
+        """
+        if not self.exec_enabled or self.skill_runtime is not None:
+            return
+        runtime = SkillRuntimeContext(
+            config=self.loop.config,
+            sandbox_manager=self.loop.sandbox_manager,
+            session_key=self.session_key,
+            workspace_id=self.loop.sandbox_manager.to_workspace_id(self.session_key),
+            openviking_connection=self.connection,
+            actor_peer_id=(self.connection or {}).get("actor_peer_id"),
+            reject_unlisted_exec_paths=False,
+        )
+        try:
+            active = await runtime.activate_from_read(f"{self.request.skill}/SKILL.md", self.skill)
+            if active is None:
+                raise ValueError("Expected a remote Skill definition")
+            self.skill_dir = await runtime.materialize(active)
+        except BaseException:
+            await runtime.close()
+            raise
+        self.skill_runtime = runtime
+
+    async def close(self) -> None:
+        """Release what the task-level Skill context holds."""
+        if self.skill_runtime is not None:
+            runtime, self.skill_runtime = self.skill_runtime, None
+            await runtime.close()
 
     @property
     def output_format(self):
@@ -218,6 +258,12 @@ class Pipeline:
             f"Skill:\n{self.skill}\nUser instruction:\n{self.request.instruction}\n"
             f"Stage task:\n{instructions}\n{self.output_instructions}"
         )
+        if self.skill_dir:
+            system += (
+                f"\nThe Skill's files are on disk under {self.skill_dir}; run its scripts "
+                "from there. Do not look for them elsewhere, and never copy one into the "
+                "output directory."
+            )
         if self.changes:
             system += (
                 "\nSelected inputs may omit unchanged sources. Absence is not deletion. "
@@ -331,6 +377,7 @@ class Pipeline:
                 )
             self.contract = proposal.contract
             nodes = parse_plan(proposal.plan, self.contract)
+            await self.prepare_skill()
             data = {"sources": sources}
             for node in nodes:
                 inputs = data.pop(node.source)
@@ -381,6 +428,8 @@ class Pipeline:
                     "COMPILE_INCOMPLETE", self.failures[-1], stage="pipeline"
                 ) from exc
             raise
+        finally:
+            await self.close()
 
     def fully_published(self, source_uris, published, deleted_on_resume=()):
         """Check source coverage, accepting acknowledged outputs deleted before this resume."""
