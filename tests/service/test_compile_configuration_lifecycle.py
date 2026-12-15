@@ -1318,6 +1318,15 @@ async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered
     assert setup.fs.commits == [[TARGET, SOURCE]]
 
 
+async def test_unchanged_skill_records_the_skills_own_commit(setup, registered):
+    _, compile_name, task = registered
+    task.meta["request"]["skill"] = "viking://user/alice/skills/custom"
+    setup.fs.log = AsyncMock(return_value=[{"oid": "a" * 40}])
+    await setup.lifecycle.on_start(task)
+    run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
+    assert run["meta"]["skill_snapshot_id"] == "a" * 40
+
+
 async def test_start_resumes_durable_checkpoint_despite_stale_cache(setup):
     files = _FakeAgfs()
     reader = setup.tracker._store = PersistentTaskStore(files)

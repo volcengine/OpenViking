@@ -1542,6 +1542,12 @@ class CompileLifecycle:
                 )
                 if not meta["skill_snapshot_id"]:
                     raise FailedPreconditionError("Compile Skill snapshot is unavailable")
+            # An unchanged Skill commits nothing and returns HEAD; keep the Skill's own commit.
+            try:
+                if history := await self._fs.log(paths=[request["skill"]], limit=1, ctx=ctx):
+                    meta["skill_snapshot_id"] = history[0]["oid"]
+            except Exception as exc:
+                logger.warning("Skill history unavailable error_type=%s", type(exc).__name__)
             await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
