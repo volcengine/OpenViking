@@ -225,6 +225,17 @@ def context_error(detail, status=400, reason="context_override_invalid"):
     return GatewayError(reason, detail, status=status)
 
 
+# Profile limits on what one request may spend; None, where allowed, means no limit.
+LOWER_ONLY_LIMITS = (
+    "tool_max_rounds",
+    "tool_timeout_seconds",
+    "tool_result_bytes",
+    "tool_total_seconds",
+    "tool_total_tokens",
+    "recall_timeout",
+)
+
+
 def context_override(policy, header):
     """The stored policy with the fields of an ``X-OpenViking-Context`` header applied."""
     if not policy.get("client_overrides", True):
@@ -256,6 +267,11 @@ def context_override(policy, header):
     # Tool access only narrows: the header cannot offer a tool the profile withholds.
     merged.gateway_tools = merged.gateway_tools and saved.gateway_tools
     merged.disabled_tools = list(dict.fromkeys([*saved.disabled_tools, *merged.disabled_tools]))
+    # So do limits: the header can lower them, never raise or remove (null) the profile's.
+    for name in LOWER_ONLY_LIMITS:
+        limit, value = getattr(saved, name), getattr(merged, name)
+        if limit is not None:
+            setattr(merged, name, limit if value is None else min(value, limit))
     return {**policy, **merged.model_dump()}, sorted(override)
 
 

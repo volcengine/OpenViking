@@ -379,9 +379,10 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 3. `x-claude-code-session-id`（Claude Code）
 4. `x-opencode-session-id`（OpenCode）
 5. `x-deepseek-harness-session-id`（使用内置 DeepSeek 服务商的 DSH）
-6. `x-session-id`
-7. `session-id`（Codex CLI，以及使用 Responses 的 pi）
-8. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
+6. `Ark-Agent-Session-Id`（在一次 agent 会话的每次模型调用中都发送它的托管 agent 运行时）
+7. `x-session-id`
+8. `session-id`（Codex CLI，以及使用 Responses 的 pi）
+9. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
 
 这些请求头都没有时，网关查看历史中最近一条助手回复：如果恰好有一段之前的对话产生过这条回复，请求就并入那段对话，否则开始一段新对话。开场消息相同的两段对话不会因此被合并。普通的一问一答这样就能识别，但重试、重新生成和内容完全相同的对话存在歧义，可能被当成新对话。所以只要客户端允许设置请求头，就发送 `X-OpenViking-Session`。
 
