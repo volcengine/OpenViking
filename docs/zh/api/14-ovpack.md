@@ -33,6 +33,8 @@ ZIP 完成后立即删除备份目录，下载期间只保留 ZIP。正常完成
 进程被强制终止仍需运维清理残留；恢复也需预留暂存空间。
 客户端和代理超时应覆盖整个操作。这些接口不支持 `wait=false` 或任务下载。
 
+跨账号 CLI 操作使用 `ov admin backup` 和 `ov admin restore`，通过 admin 已有的
+`--sudo` 支持选择 ROOT Key；单账号 `ov backup` 和 `ov restore` 保持原有 OVPack 行为。
 CLI 和 Python/Go/TypeScript SDK 的全量备份下载统一使用以下目标路径规则：
 空路径表示当前目录；已有目录下写入 `openviking-full-dump.zip`；文件路径没有 `.zip`
 后缀时追加（例如 `name.bin` → `name.bin.zip`）；自动创建缺失的父目录。
@@ -46,8 +48,8 @@ Node.js 18 兼容行为。服务端上传大小上限仍然生效。
 恢复可能在失败前部分生效，不提供跨提供者事务回滚；保持 ZIP 不变并在停写状态下重试。
 
 ```bash
-ov --sudo full-dump-backup ./full-dump.zip --max-part-size 256MB
-ov --sudo full-dump-restore ./full-dump.zip --maintenance
+ov admin backup ./full-dump.zip --sudo --max-part-size 256MB
+ov admin restore ./full-dump.zip --sudo --maintenance
 ```
 
 `--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。

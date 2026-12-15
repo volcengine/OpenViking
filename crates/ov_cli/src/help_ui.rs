@@ -95,8 +95,6 @@ const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
     "admin",
     "system",
     "reindex",
-    "full-dump-backup",
-    "full-dump-restore",
 ];
 
 const HELP_SECTIONS: &[HelpSection] = &[
@@ -928,22 +926,22 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         ],
     },
     CommandHelpSpec {
-        path: &["full-dump-backup"],
+        path: &["admin", "backup"],
         purpose: "Download all accounts as a full dump ZIP. ROOT only; stop all writers first.",
         examples: &[HelpItem {
-            label: "ov --sudo full-dump-backup ./full-dump.zip --max-part-size 256MB",
+            label: "ov admin backup ./full-dump.zip --sudo --max-part-size 256MB",
             description: "Include vectors and limit inner OVPack part sizes.",
         }],
         next_steps: &[HelpItem {
-            label: "ov --sudo full-dump-restore ./full-dump.zip --maintenance",
+            label: "ov admin restore ./full-dump.zip --sudo --maintenance",
             description: "Restore while all writers remain stopped.",
         }],
     },
     CommandHelpSpec {
-        path: &["full-dump-restore"],
+        path: &["admin", "restore"],
         purpose: "Restore all saved accounts. ROOT only; --maintenance asserts writers stay stopped through retry.",
         examples: &[HelpItem {
-            label: "ov --sudo full-dump-restore ./full-dump.zip --maintenance",
+            label: "ov admin restore ./full-dump.zip --sudo --maintenance",
             description: "Restore an immutable full dump; failed attempts can partially apply.",
         }],
         next_steps: &[HelpItem {
@@ -1413,11 +1411,15 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["admin"],
-        purpose: "Manage accounts, users, roles, and API keys. Admin/root access required.",
+        purpose: "Manage accounts, users, roles, API keys, and cross-account backups. Admin/root access required.",
         examples: &[
             HelpItem {
                 label: "ov admin list-accounts --sudo",
                 description: "List accounts with the root API key.",
+            },
+            HelpItem {
+                label: "ov admin backup ./full-dump.zip --sudo",
+                description: "Back up all accounts after stopping writers.",
             },
             HelpItem {
                 label: "ov admin register-user <account> <user>",
@@ -1770,11 +1772,8 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
         spec.path,
         ["config", "add", "ov-service"] | ["config", "add", "custom"] | ["config", "edit"]
     );
-    let include_sudo = matches!(
-        spec.path,
-        ["admin"] | ["system"] | ["system", "backend"] | ["reindex"]
-            | ["full-dump-backup"] | ["full-dump-restore"]
-    );
+    let include_sudo = spec.path.starts_with(&["admin"])
+        || matches!(spec.path, ["system"] | ["system", "backend"] | ["reindex"]);
 
     let mut root = Cli::command();
     root.build();
@@ -2508,12 +2507,12 @@ fn localized_command_description<'a>(
         "export" => "导出为 .ovpack",
         "backup" => "创建仅恢复备份",
         "restore" => "恢复备份",
-        "full-dump-backup" => "全量备份所有账号（仅 ROOT，先停止写入）",
-        "full-dump-restore" => "全量恢复所有账号（仅 ROOT，保持停止写入直到成功或完成重试）",
+        "admin backup" => "全量备份所有账号（仅 ROOT，先停止写入）",
+        "admin restore" => "全量恢复所有账号（仅 ROOT，保持停止写入直到成功或完成重试）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
-        "admin" => "管理账户、用户和 API Key",
+        "admin" => "管理账户、用户、API Key 和跨账号备份恢复",
         "system" => "系统维护命令",
         "privacy" => "管理隐私策略",
         "reindex" => "重建语义和向量索引",
@@ -3029,6 +3028,29 @@ mod tests {
     }
 
     #[test]
+    fn admin_full_dump_help_uses_admin_namespace_and_sudo() {
+        let admin = strip_ansi(
+            &render_command_help_request(&os_args(&["ov", "admin", "--help"]))
+                .expect("admin help should render"),
+        );
+        assert!(admin.contains("backup <output.zip>"));
+        assert!(admin.contains("restore <input.zip>"));
+        for action in ["backup", "restore"] {
+            let rendered = strip_ansi(
+                &render_command_help_request(&os_args(&["ov", "admin", action, "--help"]))
+                    .expect("admin full-dump help should render"),
+            );
+            assert!(rendered.contains(&format!("ov admin {action}")));
+            assert!(rendered.contains("--sudo"));
+            assert!(!rendered.contains("full-dump-backup"));
+            assert!(!rendered.contains("full-dump-restore"));
+            if action == "restore" {
+                assert!(rendered.contains("--maintenance"));
+            }
+        }
+    }
+
+    #[test]
     fn curated_help_preserves_common_and_advanced_option_sections() {
         for args in [
             &["ov", "add-resource", "--help"][..],
@@ -3305,7 +3327,7 @@ mod tests {
                 "privacy",
                 "Manage privacy targets, field references, values, versions, and cleanup.",
             ),
-            ("admin", "Manage accounts, users, roles, and API keys."),
+            ("admin", "Manage accounts, users, roles, API keys,"),
             (
                 "system",
                 "Run server utility, health, consistency, and crypto commands.",

@@ -1,9 +1,28 @@
-//! Account, user, and group administration arguments.
+//! Account, user, group, and cross-account backup administration arguments.
 
 use clap::{ArgAction, Subcommand};
 
 #[derive(Subcommand)]
 pub(crate) enum AdminCommands {
+    /// Back up every account as a full dump ZIP (ROOT only; stop writers first)
+    Backup {
+        #[arg(value_name = "output.zip")]
+        to: String,
+        /// Include compatible vector snapshots (default true)
+        #[arg(long, default_value_t = true, action = ArgAction::Set)]
+        include_vectors: bool,
+        /// Limit the inner OVPack part size (e.g. 256MB)
+        #[arg(long, value_parser = super::parse_byte_size)]
+        max_part_size: Option<u64>,
+    },
+    /// Restore every saved account from a full dump ZIP (ROOT only)
+    Restore {
+        #[arg(value_name = "input.zip")]
+        source: String,
+        /// Assert all writers are stopped and will remain stopped through success or retry
+        #[arg(long, required = true)]
+        maintenance: bool,
+    },
     /// Freeze one user file (at most 10 paths per account)
     FreezeFile {
         #[arg(value_name = "account-id")]

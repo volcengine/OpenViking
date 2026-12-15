@@ -424,34 +424,6 @@ pub(super) async fn dispatch(
             vector_mode,
             wait,
         } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
-        Commands::FullDumpBackup {
-            to,
-            include_vectors,
-            max_part_size,
-        } => {
-            let result = ctx
-                .get_client()
-                .backup_full_dump(
-                    &to,
-                    include_vectors,
-                    max_part_size,
-                    matches!(ctx.output_format, crate::output::OutputFormat::Table),
-                )
-                .await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
-        Commands::FullDumpRestore {
-            source,
-            maintenance,
-        } => {
-            let result = ctx
-                .get_client()
-                .restore_full_dump(&source, maintenance)
-                .await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await

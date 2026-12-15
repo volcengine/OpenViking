@@ -1,24 +1,27 @@
-use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
+use crate::cli::{AdminCommands, Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
 fn full_dump_commands_require_explicit_maintenance() {
-    assert!(Cli::try_parse_from(["ov", "full-dump-restore", "dump.zip"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "admin", "restore", "dump.zip"]).is_err());
     let cli =
-        Cli::try_parse_from(["ov", "--sudo", "full-dump-restore", "dump.zip", "--maintenance"]).unwrap();
+        Cli::try_parse_from(["ov", "admin", "restore", "dump.zip", "--sudo", "--maintenance"]).unwrap();
     assert!(cli.sudo && cli.command.supports_sudo());
     assert!(matches!(
         cli.command,
-        Commands::FullDumpRestore {
-            maintenance: true,
-            ..
+        Commands::Admin {
+            action: AdminCommands::Restore {
+                maintenance: true,
+                ..
+            }
         }
     ));
     let cli = Cli::try_parse_from([
         "ov",
         "--sudo",
-        "full-dump-backup",
+        "admin",
+        "backup",
         "dump.zip",
         "--max-part-size",
         "2MB",
@@ -27,12 +30,29 @@ fn full_dump_commands_require_explicit_maintenance() {
     assert!(cli.sudo && cli.command.supports_sudo());
     assert!(matches!(
         cli.command,
-        Commands::FullDumpBackup {
-            include_vectors: true,
-            max_part_size: Some(2_097_152),
-            ..
+        Commands::Admin {
+            action: AdminCommands::Backup {
+                include_vectors: true,
+                max_part_size: Some(2_097_152),
+                ..
+            }
         }
     ));
+}
+
+#[test]
+fn full_dump_commands_are_only_under_admin() {
+    let root = Cli::command();
+    assert!(root.find_subcommand("full-dump-backup").is_none());
+    assert!(root.find_subcommand("full-dump-restore").is_none());
+    let admin = root.find_subcommand("admin").unwrap();
+    assert!(admin.find_subcommand("backup").is_some());
+    assert!(admin.find_subcommand("restore").is_some());
+    assert!(Cli::try_parse_from(["ov", "full-dump-backup", "dump.zip"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "full-dump-restore", "dump.zip", "--maintenance"]).is_err());
+    let single_account = Cli::try_parse_from(["ov", "backup", "dump.ovpack"]).unwrap();
+    assert!(matches!(single_account.command, Commands::Backup { .. }));
+    assert!(!single_account.command.supports_sudo());
 }
 
 #[test]
