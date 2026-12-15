@@ -196,7 +196,26 @@ def normalize_penalties(value: Any = None) -> Dict[str, float]:
 
 
 def normalize_exclude_uris(values: Optional[Sequence[str]]) -> set[str]:
-    return {str(uri).strip() for uri in (values or ())[:MAX_EXCLUDE_URIS] if str(uri).strip()}
+    """Return the minimal exclusion roots.
+
+    Exclusions cover a whole subtree, so an entry already under another
+    excluded root excludes nothing extra. Dropping such redundant entries
+    keeps the result independent of how callers combine shared and local
+    exclusion lists; in particular the gather over-fetch, which grows with
+    the number of exclusions, must not widen just because a caller also
+    named a file inside an already excluded directory.
+    """
+    uris = {str(uri).strip() for uri in (values or ())[:MAX_EXCLUDE_URIS] if str(uri).strip()}
+    roots: set[str] = set()
+    for uri in sorted(uris, key=lambda u: len(u.rstrip("/"))):
+        trimmed = uri.rstrip("/")
+        if any(
+            trimmed == root.rstrip("/") or trimmed.startswith(f"{root.rstrip('/')}/")
+            for root in roots
+        ):
+            continue
+        roots.add(uri)
+    return roots
 
 
 @dataclass(frozen=True)
