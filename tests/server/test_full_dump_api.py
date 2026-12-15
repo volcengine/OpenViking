@@ -336,6 +336,7 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
     data = buffer.getvalue()
     app, vfs, local = await real_upload_app(tmp_path, monkeypatch, len(data))
     attempts, consumed = [], []
+    cancel_scope = None
     original = temp_upload_store.TempUploadStore.resolve_for_consume
 
     async def track_resolve(self, temp_file_id, ctx):
@@ -348,6 +349,9 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
         path = Path(directory)
         assert (path / "part.ovpack").read_bytes() == payload
         attempts.append(path)
+        if cancel_scope is not None:
+            cancel_scope.cancel()
+            await anyio.lowlevel.checkpoint()
         if len(attempts) == 1:
             raise FailedPreconditionError("retry provider")
 
@@ -384,6 +388,16 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
                 assert await vfs.read_file_bytes(source_uri, ctx=ctx) == data
             else:
                 assert consumed[-1].read_bytes() == data
+        if mode == "shared":
+            with anyio.CancelScope() as cancel_scope:
+                await client.post(
+                    "/api/v1/pack/full-dump/restore",
+                    json={"temp_file_id": upload_id, "maintenance": True},
+                )
+            assert cancel_scope.cancelled_caught
+            assert not attempts[-1].exists()
+            assert not consumed[-1].exists()
+            assert await vfs.read_file_bytes(source_uri, ctx=ctx) == data
         before = set(local.iterdir())
         shared_before = set((tmp_path / "agfs").rglob("*"))
         response = await client.post(
@@ -412,7 +426,7 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
                 json={"temp_file_id": upload_id, "maintenance": True},
             )
             assert response.status_code == 403
-    assert len(attempts) == 2
+    assert len(attempts) == (3 if mode == "shared" else 2)
 
 
 @pytest.mark.asyncio

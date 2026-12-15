@@ -1375,7 +1375,7 @@ pub(crate) enum Commands {
     Version,
 
     // --- Admin Tools ---
-    /// [Admin] Account management and cross-account backup/restore commands
+    /// [Admin] Account and user management commands (multi-tenant)
     Admin {
         #[command(subcommand)]
         action: AdminCommands,

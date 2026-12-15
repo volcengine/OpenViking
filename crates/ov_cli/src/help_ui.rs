@@ -1399,15 +1399,11 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["admin"],
-        purpose: "Manage accounts, users, roles, API keys, and cross-account backups. Admin/root access required.",
+        purpose: "Manage accounts, users, roles, and API keys. Admin/root access required.",
         examples: &[
             HelpItem {
                 label: "ov admin list-accounts --sudo",
                 description: "List accounts with the root API key.",
-            },
-            HelpItem {
-                label: "ov backup ./full-dump.zip --full --sudo",
-                description: "Back up all accounts after stopping writers.",
             },
             HelpItem {
                 label: "ov admin register-user <account> <user>",
@@ -2501,7 +2497,7 @@ fn localized_command_description<'a>(
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
-        "admin" => "管理账户、用户、API Key 和跨账号备份恢复",
+        "admin" => "管理账户、用户和 API Key",
         "system" => "系统维护命令",
         "privacy" => "管理隐私策略",
         "reindex" => "重建语义和向量索引",
@@ -3024,6 +3020,8 @@ mod tests {
         );
         assert!(!admin.contains("backup <output.zip>"));
         assert!(!admin.contains("restore <input.zip>"));
+        assert!(!admin.contains("cross-account backups"));
+        assert!(!admin.contains("ov backup"));
         let restore = strip_ansi(
             &render_command_help_request(&os_args(&["ov", "restore", "--help"]))
                 .expect("restore help should render"),

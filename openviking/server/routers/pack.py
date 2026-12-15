@@ -27,7 +27,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.server.temp_upload_store import TempUploadStore
+from openviking.server.temp_upload_store import ResolvedTempUpload, TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
 from openviking.storage.ovpack.full_dump import FullDump, _disk
@@ -62,11 +62,17 @@ def _full_dump() -> FullDump:
     return FullDump(service.pack, service.runtime_config_manager, service.mcps)
 
 
-async def _cleanup_full_dump(directory: str) -> None:
-    # An ASGI disconnect cancels the response's AnyIO scope. Finish disk cleanup
-    # before propagating cancellation, including asyncio task cancellation.
+async def _cleanup_full_dump(
+    directory: Optional[str], resolved: Optional[ResolvedTempUpload] = None
+) -> None:
+    # Finish staging and shared-download cleanup before propagating request cancellation.
     with anyio.CancelScope(shield=True):
-        await _disk(shutil.rmtree, directory)
+        try:
+            if directory is not None:
+                await _disk(shutil.rmtree, directory)
+        finally:
+            if resolved is not None:
+                await resolved.cleanup()
 
 
 class _FullDumpFileResponse(FileResponse):
@@ -169,11 +175,7 @@ async def restore_full_dump(
         await _full_dump().restore(directory, ctx, maintenance=True)
         return Response(status="ok", result={"restored": True})
     finally:
-        try:
-            if directory is not None:
-                await _disk(shutil.rmtree, directory)
-        finally:
-            await resolved.cleanup()
+        await _cleanup_full_dump(directory, resolved)
 
 
 class ExportRequest(BaseModel):
