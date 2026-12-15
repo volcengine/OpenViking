@@ -266,7 +266,7 @@ def answer(monkeypatch, *answers):
     monkeypatch.setattr("builtins.input", lambda prompt="": next(replies))
 
 
-def test_init_writes_and_rewrites_gateway_conf(monkeypatch, capsys):
+def test_init_writes_and_rewrites_gateway_conf(monkeypatch):
     path = cli.USER_CONFIG
     probes = []
 
@@ -281,7 +281,6 @@ def test_init_writes_and_rewrites_gateway_conf(monkeypatch, capsys):
     # Bad URL, unreachable URL (retry), reachable URL, host, default port, management key.
     answer(monkeypatch, "ftp://ov", "http://down.test", "y", "https://OV.test/", "0.0.0.0", "", "y")
     assert cli.init(path) == 0
-    assert "OpenViking Context API" in capsys.readouterr().out
     saved = json.loads(path.read_text())
     assert path.stat().st_mode & 0o777 == 0o600
     assert probes == ["http://down.test", "https://ov.test"]

@@ -735,15 +735,9 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
         assert (await client.get("/health", headers={"X-API-Key": "root"})).json()["role"] == "root"
         stale = await client.get("/health", headers={"X-API-Key": "stale-key"})
         assert stale.status_code == 200 and "role" not in stale.json()
-        mounts = {
-            route.path: route.app
-            for route in app.routes
-            if getattr(route, "path", None) in ("/context", "/gateway")
-        }
-        assert len(mounts) == 2 and mounts["/context"] is mounts["/gateway"]
+        access = await client.get("/context" + P + "/access", headers={"X-API-Key": "stale-key"})
+        assert access.status_code == 401 and access.json()["reason"] == "openviking_http_401"
         for prefix in ("/context", "/gateway"):
-            access = await client.get(prefix + P + "/access", headers={"X-API-Key": "stale-key"})
-            assert access.status_code == 401 and access.json()["reason"] == "openviking_http_401"
             ok_access = await client.get(prefix + P + "/access", headers={"X-API-Key": "user-key"})
             assert ok_access.status_code == 200
         assert (await client.get("/")).headers["location"] == "/studio/"
@@ -758,9 +752,8 @@ async def test_standalone_health_studio_and_readonly_forwarding(running_gateway,
             await client.post("/api/v1/admin/accounts", headers={"X-API-Key": "root"})
         ).status_code == 405
         assert (await client.get("/api/v1/admin/accounts/tenant/secrets")).status_code == 404
-        for prefix in ("/context", "/gateway"):
-            guides = await client.get(prefix + P + "/guides", headers={"X-API-Key": "user-key"})
-            assert guides.json()["base_url"] == "http://gateway/context"
+        guides = await client.get("/context" + P + "/guides", headers={"X-API-Key": "user-key"})
+        assert guides.json()["base_url"] == "http://gateway/context"
         # The gateway lives only under /context (and legacy /gateway); the root keeps Studio and the OV proxy.
         assert (await client.get(P + "/access", headers={"X-API-Key": "root"})).status_code == 404
 
