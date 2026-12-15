@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
+import { createAvatarCache, shouldCacheLarkProfile, waitBriefly } from '../console/avatar-cache.js';
 import {
   avatarInitial,
   avatarTone,
@@ -193,4 +194,120 @@ test('router-review.js maps modal round contract cleanly and avoids replaceChild
   assert.match(source, /sourceName:/);
   assert.doesNotMatch(source, /replaceChildren\([^)]*:\s*null\)/);
   assert.match(source, /\?\.workers\?\.length\s*>\s*0/);
+});
+
+test('unified workspace shell covers all remaining pages with dual-theme tokens, responsive resets, and i18n hints', async () => {
+  const [css, js, setupJs] = await Promise.all([
+    readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
+    readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
+    readFile(new URL('../console/setup.js', import.meta.url), 'utf8'),
+  ]);
+  // Unified workspace shell classes & per-page canvas rules
+  assert.match(css, /\.page-workspace\s*\{/);
+  assert.match(css, /\.page-workspace-body\s*\{/);
+  assert.match(css, /\.page-workspace-foot\s*\{/);
+  for (const page of ['status', 'activity', 'tasks', 'channels', 'timers', 'openviking', 'logs', 'settings', 'router-review']) {
+    assert.match(css, new RegExp(`\\.page-workspace\\[data-view-page="${page}"\\]`));
+  }
+  // Dual-theme scrollbar & shadow validity (no light-dark() around multi-value shadows or dark-only scrollbars)
+  assert.doesNotMatch(css, /scrollbar-color:\s*rgb\(255 255 255/);
+  assert.doesNotMatch(css, /box-shadow:\s*light-dark\(/);
+  // Single :root definition with >=3:1 interactive control border (--line-2)
+  assert.equal((css.match(/^:root\s*\{/gm) ?? []).length, 1, 'console.css should maintain a single :root token block');
+  assert.match(css, /--line-2:\s*light-dark\(#8995a8,\s*#5c667a\);/);
+  // Responsive resets prevent 100dvh overflow clipping (860px Sessions + 760px all pages) and 4-column board squish
+  assert.match(css, /@media\s*\(max-width:\s*860px\)\s*\{[\s\S]*?\.app:has\(>\s*\.main\s*>\s*\.conv-workspace\)\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
+  assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.app\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
+  assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="tasks"\]\s*\.board\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  // Activity verdict buttons retain semantic styles; Settings worker-cell has full border; System dialog scrolls on short viewports
+  assert.match(css, /:where\(\.page-workspace\[data-view-page="activity"\]\)\s*\.review-action-btn:not\(\.verdict-reasonable/);
+  assert.match(css, /\.page-workspace\[data-view-page="settings"\]\s*\.worker-cell\s*\{[^}]*border:\s*1px solid var\(--conv-border-hairline\)/);
+  assert.match(css, /#system-dialog\s*\{[^}]*overflow-y:\s*auto;/);
+  // Timers empty and filtered-empty states pin footer to bottom
+  assert.match(css, /\.page-workspace\[data-view-page="timers"\]\s*\.timers-panel\s*>\s*\.panel-body/);
+  assert.match(css, /\.page-workspace\[data-view-page="timers"\]\s*\.timers-panel\s*>\s*\.empty/);
+  // Single-col filter grid preserved inside unified tasks workspace
+  assert.match(css, /\.page-workspace\[data-view-page="tasks"\]\s*\.board\.single-col\s*\.column-list\s*\{/);
+  // console.js and setup.js scroll the active .page-workspace-body container on desktop
+  assert.match(js, /function activeScrollContainer\(/);
+  assert.match(setupJs, /\.page-workspace-body/);
+  // console.js uses localized footer hints, unified conv-shell-head, and supports headerSlot wrappers
+  assert.match(js, /const PAGE_FOOT_HINTS = localized\(/);
+  assert.match(js, /function isPageHeadNode\(/);
+  assert.match(js, /function resolveViewPage\(/);
+  assert.match(js, /function wrapWorkspace\(/);
+  assert.match(js, /page-head conv-shell-head/);
+  assert.match(js, /settings-dialog-title-wrap/);
+  // Flicker-free channel avatar preload & TTL-bounded cached sync rendering
+  assert.match(js, /createAvatarCache\(/);
+  assert.match(js, /function preloadAvatar\(/);
+  assert.match(js, /function decodeImageSrc\(/);
+  assert.doesNotMatch(js, /h\('img', \{ alt: '' \}\)/, 'avatarImg must never mount an empty <img> without src');
+});
+
+test('createAvatarCache deduplicates preloads, expires by TTL with revokeObjectURL, and preserves valid profiles on failure', async () => {
+  let clock = 1_000;
+  let seq = 0;
+  const revoked = [];
+  const decoded = [];
+  const cache = createAvatarCache({
+    ttlMs: 300_000,
+    now: () => clock,
+    createObjectURL: (blob) => `blob:avatar-${++seq}-${blob.tag}`,
+    revokeObjectURL: (url) => revoked.push(url),
+    decode: async (url) => { decoded.push(url); },
+  });
+
+  // Deduplicate concurrent fetches
+  let fetchCount = 0;
+  const fetcher = async () => {
+    fetchCount += 1;
+    return { tag: `v${fetchCount}` };
+  };
+  const [urlA, urlB] = await Promise.all([
+    cache.preload('local/primary/', fetcher),
+    cache.preload('local/primary/', fetcher),
+  ]);
+  assert.equal(fetchCount, 1);
+  assert.equal(urlA, 'blob:avatar-1-v1');
+  assert.equal(urlB, urlA);
+  assert.deepEqual(decoded, ['blob:avatar-1-v1']);
+  assert.deepEqual(cache.getAvatar('local/primary/'), { src: 'blob:avatar-1-v1', fresh: true });
+  assert.equal(cache.hasFreshAvatar('local/primary/'), true);
+
+  // Within TTL: returns cached URL without re-fetching
+  clock += 60_000;
+  assert.equal(await cache.preload('local/primary/', fetcher), 'blob:avatar-1-v1');
+  assert.equal(fetchCount, 1);
+
+  // After TTL: stale entry remains readable (no placeholder flash), preload refreshes & revokes old URL
+  clock += 300_000;
+  assert.deepEqual(cache.getAvatar('local/primary/'), { src: 'blob:avatar-1-v1', fresh: false });
+  assert.equal(cache.hasFreshAvatar('local/primary/'), false);
+  const refreshed = await cache.preload('local/primary/', fetcher);
+  assert.equal(fetchCount, 2);
+  assert.equal(refreshed, 'blob:avatar-2-v2');
+  assert.deepEqual(revoked, ['blob:avatar-1-v1']);
+
+  // Failed fetch clears in-flight promise so retry works while preserving existing stale URL
+  clock += 300_000;
+  await assert.rejects(cache.preload('local/primary/', async () => { throw new Error('boom'); }), /boom/);
+  assert.deepEqual(cache.getAvatar('local/primary/'), { src: 'blob:avatar-2-v2', fresh: false });
+  const recovered = await cache.preload('local/primary/', fetcher);
+  assert.equal(recovered, 'blob:avatar-3-v3');
+  assert.deepEqual(revoked, ['blob:avatar-1-v1', 'blob:avatar-2-v2']);
+
+  // Profile cache refuses to overwrite valid cached profile with transient failed payload
+  const goodProfile = { state: 'ok', bot: { name: 'Vika', avatar: true }, botState: 'ok', chats: { state: 'ok', items: [] } };
+  const badProfile = { state: 'ok', bot: null, botState: 'failed', chats: { state: 'failed', items: [] } };
+  assert.equal(shouldCacheLarkProfile(goodProfile), true);
+  assert.equal(shouldCacheLarkProfile(badProfile), false);
+  assert.equal(cache.setProfile('local/primary', goodProfile), true);
+  assert.equal(cache.setProfile('local/primary', badProfile), false);
+  assert.deepEqual(cache.getProfile('local/primary'), goodProfile);
+
+  // waitBriefly resolves fast values and returns null on rejection or timeout
+  assert.equal(await waitBriefly(Promise.resolve('ok'), 50), 'ok');
+  assert.equal(await waitBriefly(Promise.reject(new Error('err')), 50), null);
+  assert.equal(await waitBriefly(new Promise(() => {}), 10), null);
 });
