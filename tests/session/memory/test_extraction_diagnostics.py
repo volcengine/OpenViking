@@ -1,5 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
@@ -67,7 +67,8 @@ class _VLM:
 
 
 @pytest.mark.asyncio
-async def test_extract_loop_tracks_content_free_diagnostics():
+@pytest.mark.parametrize("case", ["success", "retry", "exception", "empty"])
+async def test_extract_loop_tracks_content_free_diagnostics(case):
     ctx = _context()
     provider = _Provider(ctx)
     handler = MemoryIsolationHandler(
@@ -91,14 +92,28 @@ async def test_extract_loop_tracks_content_free_diagnostics():
         max_iterations=1,
     )
 
+    valid = await loop.vlm.get_completion_async()
+    if case == "retry":
+        loop.vlm.get_completion_async = AsyncMock(side_effect=["invalid", valid])
+    elif case == "empty":
+        loop.vlm.get_completion_async = AsyncMock(return_value="sdk.commit()")
     with (
         patch("openviking.session.memory.extract_loop.get_openviking_config", return_value=config),
         patch("openviking_cli.utils.config.get_openviking_config", return_value=config),
     ):
+        if case == "exception":
+            from openviking.session.memory.extract_loop import create_extraction_output_protocol
+
+            protocol = type(create_extraction_output_protocol("python"))
+            with patch.object(protocol, "parse", side_effect=ValueError("dummy")):
+                await loop.run()
+            assert loop.parse_error_kind == "parse_exception"
+            return
         operations, _ = await loop.run()
 
     assert operations is not None
-    assert loop.llm_calls == 1
+    assert compressor_v3._operation_count(operations) == (0 if case == "empty" else 1)
+    assert loop.llm_calls == (2 if case == "retry" else 1)
     assert loop.prompt_chars > 0
     assert loop.response_chars > 0
     assert loop.parse_error_kind is None

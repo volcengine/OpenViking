@@ -1692,6 +1692,7 @@ class ExtractLoop:
             tools = self._tool_schemas
             tool_choice = "auto"
         self.llm_calls += 1
+        self.parse_error_kind = None
         self.prompt_chars += sum(len(str(message.get("content", "") or "")) for message in messages)
         try:
             with bind_telemetry_stage("memory_extract"):
@@ -1817,7 +1818,8 @@ class ExtractLoop:
 
         # Case 3: No tool calls and no parsable operations
         self._last_llm_failure_kind = "empty_response" if not content else "parse_error"
-        self.parse_error_kind = self._last_llm_failure_kind
+        if self.parse_error_kind is None:
+            self.parse_error_kind = self._last_llm_failure_kind
         self._last_llm_failure_content = content or ""
         if not content:
             empty_error = self._output_protocol.describe_empty_response()
