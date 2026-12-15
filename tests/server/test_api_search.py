@@ -617,6 +617,34 @@ async def test_grep(client_with_resource, service):
     ]
 
 
+@pytest.mark.parametrize("indexed_size", [172, None])
+async def test_grep_returns_indexed_size(client_with_resource, service, monkeypatch, indexed_size):
+    client, root = client_with_resource
+    uri = f"{root}/sample.md"
+    record = {"uri": uri}
+    if indexed_size is not None:
+        record["description"] = json.dumps({"file_info": {"size": indexed_size}})
+    search_by_keywords = AsyncMock(return_value=[record])
+    monkeypatch.setattr(service.viking_fs.vector_store, "search_by_keywords", search_by_keywords)
+    monkeypatch.setattr(
+        service.viking_fs,
+        "_resolve_grep_engine",
+        AsyncMock(return_value="vikingdb_then_fs"),
+    )
+
+    response = await client.post(
+        "/api/v1/search/grep", json={"uri": root, "pattern": "Introduction"}
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    [match] = result["matches"]
+    assert match["uri"] == uri
+    assert match["size"] == indexed_size
+    assert "notice" in result
+    assert search_by_keywords.await_args.kwargs["output_fields"] == ["uri", "description"]
+
+
 async def test_grep_filters_and_returns_resource_tags(client_with_resource):
     client, root = client_with_resource
     uri = f"{root}/sample.md"

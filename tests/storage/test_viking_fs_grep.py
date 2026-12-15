@@ -464,7 +464,9 @@ async def test_opengauss_auto_grep_only_matches_bm25_candidates(monkeypatch):
 
     result = await fs.grep("viking://resources", "needle", ctx=ctx, node_limit=2)
     assert result == {
-        "matches": [{"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": 12}],
+        "matches": [
+            {"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": None}
+        ],
         "count": 1,
         "match_count": 1,
         "files_scanned": 1,
@@ -658,7 +660,7 @@ async def test_grep_vikingdb_auto_remote_limit_uses_five_times_node_limit(
         "search_mode": "indexed",
     }
     assert vector_store.calls[0]["limit"] == expected_remote_limit
-    assert vector_store.calls[0]["output_fields"] == ["uri"]
+    assert vector_store.calls[0]["output_fields"] == ["uri", "description"]
     assert vector_store.calls[0]["mode"] == "bm25"
     assert vector_store.calls[0]["fields"] == ["content"]
 
@@ -732,8 +734,132 @@ async def test_grep_vikingdb_does_not_project_tags_without_filter_or_request(mon
         ctx=None,
     )
 
-    assert vector_store.calls[0]["output_fields"] == ["uri"]
-    assert result["matches"] == [{"uri": "viking://resources/a.md", "line": 1, "content": "needle"}]
+    assert vector_store.calls[0]["output_fields"] == ["uri", "description"]
+    assert result["matches"] == [
+        {"uri": "viking://resources/a.md", "line": 1, "content": "needle", "size": None}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend_type", ["vikingdb", "opengauss"])
+@pytest.mark.parametrize(
+    ("description", "expected_size"),
+    [
+        ('{"file_info":{"size":172}}', 172),
+        ('{"file_info":{"size":0}}', 0),
+        (None, None),
+        ("legacy description", None),
+        ('{"file_info":{"size":false}}', None),
+    ],
+)
+async def test_indexed_grep_uses_file_size_metadata(
+    monkeypatch, backend_type, description, expected_size
+):
+    target = "viking://resources/a.md"
+    record = {"uri": target}
+    if description is not None:
+        record["description"] = description
+    store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
+    store.backend._mode = backend_type
+    store.search_by_keywords = AsyncMock(return_value=[record])
+    fs = VikingFS(
+        agfs=_DummyAgfs(),
+        vector_store=store,
+        grep_config=GrepConfig(engine="fulltext"),
+    )
+    stat = AsyncMock(side_effect=_fake_stat)
+    read_bytes = AsyncMock(return_value=b"before\nneedle\nneedle\nafter")
+    monkeypatch.setattr(fs, "stat_raw", stat)
+    monkeypatch.setattr(fs, "_read_bytes", read_bytes)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
+
+    result = await fs.grep(
+        "viking://resources", "needle", ctx=ctx, before_context=1, after_context=1
+    )
+
+    assert result["matches"] == [
+        {
+            "uri": target,
+            "line": 2,
+            "content": "needle",
+            "size": expected_size,
+            "before_context": [{"line": 1, "content": "before"}],
+            "after_context": [{"line": 3, "content": "needle"}],
+        },
+        {
+            "uri": target,
+            "line": 3,
+            "content": "needle",
+            "size": expected_size,
+            "before_context": [{"line": 2, "content": "needle"}],
+            "after_context": [{"line": 4, "content": "after"}],
+        },
+    ]
+    assert result["search_mode"] == "indexed"
+    assert result["count"] == result["match_count"] == 2
+    assert result["files_scanned"] == 1
+    assert store.search_by_keywords.await_args.kwargs["output_fields"] == ["uri", "description"]
+    read_bytes.assert_awaited_once()
+    assert read_bytes.await_args.args[0] == target
+    stat.assert_awaited_once()
+    assert stat.await_args.args[0] == "viking://resources"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("backend_type", ["vikingdb", "opengauss"])
+async def test_indexed_grep_preserves_known_sizes_across_duplicate_candidates(
+    monkeypatch, backend_type
+):
+    first = "viking://resources/a.md"
+    second = "viking://resources/b.md"
+    store = _SequencedFulltextMetaStore([_fulltext_meta(True)])
+    store.backend._mode = backend_type
+    store.search_by_keywords = AsyncMock(
+        return_value=[
+            {"uri": first, "search_tags": ["env=first"]},
+            {
+                "uri": second,
+                "description": '{"file_info":{"size":173}}',
+                "search_tags": ["env=second"],
+            },
+            {
+                "uri": first,
+                "description": '{"file_info":{"size":0}}',
+                "search_tags": ["env=first"],
+            },
+            {"uri": second, "search_tags": ["env=second"]},
+            {
+                "uri": first,
+                "description": '{"file_info":{"size":123}}',
+                "search_tags": ["env=first"],
+            },
+        ]
+    )
+    fs = VikingFS(
+        agfs=_DummyAgfs(),
+        vector_store=store,
+        grep_config=GrepConfig(engine="fulltext"),
+    )
+    read_bytes = AsyncMock(side_effect=[b"needle\nneedle", b"heading\nneedle"])
+    monkeypatch.setattr(fs, "stat_raw", _fake_stat)
+    monkeypatch.setattr(fs, "_read_bytes", read_bytes)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.USER)
+
+    result = await fs.grep("viking://resources", "needle", ctx=ctx, include_tags=True)
+
+    assert result["matches"] == [
+        {"uri": first, "line": 1, "content": "needle", "size": 0, "tags": ["env=first"]},
+        {"uri": first, "line": 2, "content": "needle", "size": 0, "tags": ["env=first"]},
+        {"uri": second, "line": 2, "content": "needle", "size": 173, "tags": ["env=second"]},
+    ]
+    assert result["count"] == result["match_count"] == 3
+    assert result["files_scanned"] == 2
+    assert [call.args[0] for call in read_bytes.await_args_list] == [first, second]
+    assert store.search_by_keywords.await_args.kwargs["output_fields"] == [
+        "uri",
+        "description",
+        "search_tags",
+    ]
 
 
 @pytest.mark.asyncio
@@ -746,10 +872,11 @@ async def test_grep_vikingdb_remote_error_falls_back_to_fs(monkeypatch):
     async def fake_grep_fs(**kwargs):
         calls.append(kwargs)
         return {
-            "matches": [{"uri": "viking://resources/a.md"}],
+            "matches": [{"uri": "viking://resources/a.md", "size": 12}],
             "count": 1,
             "match_count": 1,
             "files_scanned": 1,
+            "search_mode": "filesystem",
         }
 
     monkeypatch.setattr(fs, "_grep_fs", fake_grep_fs)
@@ -765,6 +892,8 @@ async def test_grep_vikingdb_remote_error_falls_back_to_fs(monkeypatch):
     )
 
     assert result["count"] == 1
+    assert result["matches"] == [{"uri": "viking://resources/a.md", "size": 12}]
+    assert result["search_mode"] == "filesystem"
     assert calls == [
         {
             "uri": "viking://resources",
@@ -862,7 +991,11 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
         return_value=[
             {"uri": archived, "search_tags": ["env=prod"]},
             {"uri": false_match, "search_tags": ["env=prod"]},
-            {"uri": match, "search_tags": ["env=prod"]},
+            {
+                "uri": match,
+                "description": '{"file_info":{"size":114}}',
+                "search_tags": ["env=prod"],
+            },
         ]
     )
     fs = VikingFS(
@@ -896,6 +1029,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
 
     request = store.search_by_keywords.await_args.kwargs
     assert request["limit"] == 5
+    assert request["output_fields"] == ["uri", "description", "search_tags"]
     assert request["filter"] == And(
         [
             And(
@@ -910,7 +1044,7 @@ async def test_remote_grep_requests_scoped_candidates_and_checks_actual_file_con
         ]
     )
     assert result["matches"] == [
-        {"uri": match, "line": 2, "content": "needle", "size": 14, "tags": ["env=prod"]}
+        {"uri": match, "line": 2, "content": "needle", "size": 114, "tags": ["env=prod"]}
     ]
     assert result["files_scanned"] == 2
     assert ensure_access_calls == [excluded]

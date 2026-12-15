@@ -302,7 +302,7 @@ result = client.find(query="hello", limit=5)
 print(result)
 ```
 
-`client.grep(uri, pattern)` 返回的 `matches` 包含 `size`，表示解密后完整文件的字节数。大小未知时为 `None`，旧版服务可能省略字段。可通过 `match.get("size")` 判断全文读取还是按行局部读取。
+`client.grep(uri, pattern)` 返回的 `matches` 包含以字节为单位的 `size`。索引加速路径采用索引中的 `file_info.size`，包含加密存储开销；元数据缺失或无效时为 `None`，零字节有效。索引大小可能滞后于当前正文。文件系统搜索（包括索引异常回退和 strict 搜索）沿用解密后的文件大小。旧版服务可能省略字段。可通过 `match.get("size")` 判断全文读取还是按行局部读取。
 
 ### MCP Server 与实时上下文
 

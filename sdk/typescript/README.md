@@ -41,7 +41,7 @@ The client follows the same HTTP API, identity headers, response envelope and er
 
 Existing local file paths are uploaded automatically, and local directories are zipped before upload. Other strings are sent to the server as URLs or server-side paths.
 
-`client.grep(uri, pattern)` preserves each match's `size`: the complete file size in bytes after decryption. Unknown sizes are `null`; older servers may omit the field. Use it to choose full or partial reads.
+`client.grep(uri, pattern)` preserves each match's `size` in bytes. Index-based candidate retrieval uses indexed `file_info.size`, including encryption storage overhead; missing or invalid metadata returns `null`, and zero is valid. Indexed sizes may lag behind the current content. Filesystem search, including index-error fallbacks and strict search, uses the existing file size after decryption. Older servers may omit the field. Use it to choose full or partial reads.
 
 To ingest content without VLM semantic understanding, pass `processingMode: "vectors_only"` to `addResource`. This writes or syncs the resource tree and vectorizes current files, but does not generate or refresh `.abstract.md` / `.overview.md`.
 

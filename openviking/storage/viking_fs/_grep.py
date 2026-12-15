@@ -7,6 +7,7 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
+from openviking.core.index_metadata import file_size_from_metadata
 from openviking.core.namespace import is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
@@ -470,9 +471,9 @@ class _GrepMixin:
         """VikingDB bm25 recall + local fs precise matching."""
         vector_store = self._get_vector_store()
         tags_by_uri: Dict[str, List[str]] = {}
-        output_fields = (
-            ["uri", "search_tags"] if tag_filter is not None or include_tags else ["uri"]
-        )
+        output_fields = ["uri", "description"]
+        if tag_filter is not None or include_tags:
+            output_fields.append("search_tags")
 
         # Split regex alternation (e.g. "error|warning|fail") and join as a
         # single query string for bm25 search. VikingDB's standard tokenizer
@@ -584,7 +585,14 @@ class _GrepMixin:
         # The backend returns a page of candidates, so a full page may be incomplete.
         candidate_limit_reached = len(result) >= remote_return_limit
         real_ctx = self._ctx_or_default(ctx)
-        candidate_uris = list(dict.fromkeys(r["uri"] for r in result if r.get("uri")))
+        sizes_by_uri: Dict[str, Optional[int]] = {}
+        for record in result:
+            candidate_uri = record.get("uri")
+            if candidate_uri:
+                # Duplicate candidates must not replace a known size with an unknown one.
+                if sizes_by_uri.get(candidate_uri) is None:
+                    sizes_by_uri[candidate_uri] = file_size_from_metadata(record.get("description"))
+        candidate_uris = list(sizes_by_uri)
         if allowed_uris is not None:
             candidate_uris = [
                 candidate_uri for candidate_uri in candidate_uris if candidate_uri in allowed_uris
@@ -612,6 +620,8 @@ class _GrepMixin:
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
 
+        for match in grep_result["matches"]:
+            match["size"] = sizes_by_uri.get(match["uri"])
         grep_result["search_mode"] = "indexed"
         if candidate_limit_reached:
             grep_result["candidate_limit_reached"] = True
