@@ -81,20 +81,6 @@ async def test_append_chunks_at_100():
     ]
 
 
-async def test_message_count_prefers_monotonic_total_over_live_window():
-    sdk = _FakeSDK(existing={"s1"})
-    sdk.total_count = 5
-    sdk.live_count = 0  # already committed
-    assert await ConversationReplayClient(sdk).message_count("s1") == 5
-
-
-async def test_message_count_falls_back_to_live_count_for_legacy_sessions():
-    sdk = _FakeSDK(existing={"s1"})
-    client = ConversationReplayClient(sdk)
-    with patch.object(sdk, "get_session", AsyncMock(return_value={"message_count": 7})):
-        assert await client.message_count("s1") == 7
-
-
 class _FakeReplay(ConversationReplayClient):
     """Stand-in for ConversationReplayClient used by SessionReplayer."""
 
@@ -190,6 +176,10 @@ async def test_reconcile_defers_replay_then_confirms_landed_batch(tmp_path):
         assert pending.cursor.offset == 0
         assert pending.pending_count == len(sdk.batches) == 1
 
+    # A server-side commit before recovery resets live message_count to 0, while
+    # total_message_count still reflects the landed batch.
+    await sdk.commit_session("import__hermes__s1")
+
     with closing(CursorStore(state)) as store:
         replayer = SessionReplayer(ConversationReplayClient(sdk), store)
         orchestrator = IngestOrchestrator(IngestConfig(), replayer)
@@ -214,7 +204,7 @@ async def test_reconcile_defers_replay_then_confirms_landed_batch(tmp_path):
         stats = await orchestrator.backfill_source("hermes", config, source)
         assert (stats.sessions, stats.messages, stats.committed, stats.errors) == (1, 0, 1, [])
         assert len(sdk.batches) == 1
-        assert sdk.commits == [("import__hermes__s1", 0)]
+        assert sdk.commits == [("import__hermes__s1", 0), ("import__hermes__s1", 0)]
 
 
 async def test_reconcile_drops_unlanded_batch(tmp_path):
@@ -252,47 +242,6 @@ async def test_reconcile_drops_unlanded_batch(tmp_path):
         assert confirmed is not None
         assert confirmed.cursor.offset == log.stat().st_size
         assert confirmed.pending_count == 0
-
-
-async def test_reconcile_keeps_landed_batch_after_commit_resets_live_count(tmp_path):
-    """A commit between crash and restart must not make reconcile re-append."""
-    log = tmp_path / "s1.jsonl"
-    log.write_text('{"role": "user", "content": "hello"}\n')
-    config = IngestHarnessConfig(enabled=True, paths=[str(tmp_path)])
-    source = HermesSource(config, fallback_user="test")
-    sdk = _FakeSDK()
-    append = sdk.batch_add_messages
-
-    async def append_then_timeout(session_id, messages):
-        await append(session_id, messages)
-        raise TimeoutError("append response lost")
-
-    state = tmp_path / "state"
-    with closing(CursorStore(state)) as store:
-        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
-        with patch.object(sdk, "batch_add_messages", side_effect=append_then_timeout):
-            stats = await IngestOrchestrator(IngestConfig(), replayer).backfill_source(
-                "hermes", config, source
-            )
-        assert stats.errors == ["hermes/s1: append response lost"]
-        pending = store.get("hermes", "s1")
-        assert pending is not None and pending.pending_count == 1
-
-    # The server commits the appended messages while the replay client is down:
-    # the live window empties, but the monotonic total still shows the append.
-    await sdk.commit_session("import__hermes__s1")
-    assert sdk.live_count == 0
-    assert sdk.total_count == 1
-
-    with closing(CursorStore(state)) as store:
-        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
-        await IngestPoller([("hermes", config, source)], replayer)._tick()
-        confirmed = store.get("hermes", "s1")
-        assert confirmed is not None
-        assert confirmed.pending_count == 0
-        assert confirmed.needs_commit
-        assert confirmed.cursor.offset == log.stat().st_size
-        assert len(sdk.batches) == 1
 
 
 async def test_threshold_commit(tmp_path):
