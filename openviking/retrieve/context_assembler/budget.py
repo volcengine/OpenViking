@@ -10,7 +10,7 @@ previous one instead of being truncated.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Optional, Sequence
 
 from openviking.retrieve.context_assembler.gather import Candidate
@@ -98,6 +98,14 @@ def plan_entries(
     dropped = 0
     deduped = 0
     seen_bodies: set[int] = set()
+    placed_directories: set[str] = set()
+    # An overview hit stores the overview itself in its abstract field.
+    # Use the short abstract when both hits survived the ranking cut.
+    directory_abstracts = {
+        c.base_uri: c.abstract.strip()
+        for c in candidates
+        if c.is_directory and c.uri.rstrip("/").endswith("/.abstract.md")
+    }
 
     def fits_cap(tier: Tier, tokens: int) -> bool:
         # Only the bare URI is exempt — it has no body to cap. No tier is cheap
@@ -106,6 +114,15 @@ def plan_entries(
         return tier == "uri" or tokens <= cap
 
     for candidate in candidates:
+        if candidate.is_directory:
+            if candidate.base_uri in placed_directories:
+                deduped += 1
+                continue
+            abstract = directory_abstracts.get(candidate.base_uri)
+            # A borrowed body already in use would discard this hit (including
+            # its URI fallback) when the overview cannot fit.
+            if abstract and abstract != candidate.abstract and hash(abstract) not in seen_bodies:
+                candidate = replace(candidate, abstract=abstract)
         start, ceiling = tier_window(candidate, pins.for_category(candidate.category))
         placed: Optional[_Slot] = None
         for tier in _tiers_down_from(candidate, start):
@@ -132,6 +149,8 @@ def plan_entries(
             deduped += 1
             continue
         seen_bodies.add(body_key)
+        if candidate.is_directory:
+            placed_directories.add(candidate.base_uri)
 
         slots.append(placed)
         used += placed.cost

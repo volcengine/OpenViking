@@ -640,6 +640,65 @@ def test_spare_budget_restores_complete_content_above_the_per_entry_cap(category
     assert estimate_text_tokens(render_context(plan.entries)) <= plan.stats["used_tokens"] <= 1600
 
 
+def _directory_views(directory, abstract):
+    overview = "Deployment instructions " * 50
+    first = _resource_candidate(overview, uri=directory)
+    first.uri, first.level, first.is_directory = f"{directory}/.overview.md", 1, True
+    second = _resource_candidate(abstract, uri=directory)
+    second.uri, second.level, second.is_directory = f"{directory}/.abstract.md", 0, True
+    second.score = second.ranked_score = 0.4
+    return first, second
+
+
+@pytest.mark.parametrize("abstract", ["Atlas release guide", ""])
+def test_directory_fallback_does_not_spend_the_budget_twice(abstract):
+    directory = "viking://resources/atlas"
+    first, second = _directory_views(directory, abstract)
+    doc = _resource_candidate("Release notes " * 40, uri=f"{directory}/release.md")
+    doc.score = doc.ranked_score = 0.3
+
+    # One overview and the document summary fit. A second, cheaper directory
+    # entry would push the document down to a bare URI.
+    plan = plan_entries([first, second, doc], {first.uri: first.abstract}, max_tokens=512)
+
+    assert [(e.uri, e.detail) for e in plan.entries] == [
+        (directory, "overview"),
+        (doc.uri, "abstract"),
+    ]
+    assert plan.entries[1].text == doc.abstract.strip()
+    assert plan.stats["deduped"] == 1
+    assert plan.stats["per_entry_cap"] == per_entry_cap(512, 3)
+    assert estimate_text_tokens(render_context(plan.entries)) <= plan.stats["used_tokens"] <= 512
+
+
+def test_directory_keeps_the_short_abstract_when_only_it_fits():
+    directory = "viking://resources/atlas"
+    first, second = _directory_views(directory, "Atlas release guide")
+    overview = first.abstract
+
+    plan = plan_entries([first, second], {first.uri: overview}, max_tokens=100)
+
+    assert [(e.uri, e.score, e.detail, e.text) for e in plan.entries] == [
+        (directory, first.score, "abstract", second.abstract),
+    ]
+    assert first.abstract == overview
+
+
+def test_directory_keeps_its_uri_when_a_document_already_shows_the_abstract():
+    directory = "viking://resources/atlas"
+    doc = _resource_candidate("Atlas release guide", uri=f"{directory}/release.md")
+    doc.score = doc.ranked_score = 0.75
+    first, second = _directory_views(directory, f"  {doc.abstract}\n")
+
+    plan = plan_entries([doc, first, second], {first.uri: first.abstract}, max_tokens=150)
+
+    assert [(e.uri, e.detail) for e in plan.entries] == [
+        (doc.uri, "abstract"),
+        (directory, "uri"),
+    ]
+    assert plan.stats["deduped"] == 1
+
+
 def test_restored_abstracts_do_not_duplicate_the_same_body():
     candidates = [
         _resource_candidate("摘" * 256, uri=f"viking://resources/{i}.md") for i in range(10)
