@@ -15,24 +15,7 @@ async function mountConsole(props) {
   return mount(async () => ok([{ name: 'notes.md', uri }]), props);
 }
 
-test('command mode prefers its own onOpenUri and falls back to the Console callback', async () => {
-  const shared = [];
-  const commands = [];
-  const host = await mountConsole({
-    onOpenUri: (value) => shared.push(value),
-    command: { onOpenUri: (value) => commands.push(value) },
-  });
-  try {
-    await host.execute(`ov ls ${uri}`);
-    await click(resultLink(host));
-    assert.deepEqual(commands, [uri]);
-    assert.deepEqual(shared, []);
-  } finally {
-    await host.dispose();
-  }
-});
-
-test('command mode falls back to the Console callback without a command override', async () => {
+test('command results open through the Console callback', async () => {
   const shared = [];
   const host = await mountConsole({
     onOpenUri: (value) => shared.push(value),
@@ -75,9 +58,8 @@ test('search content preserves raw text while title and excerpt links navigate',
   }
 });
 
-test('a command override leaves conversation mode on the Console callback', async () => {
+test('conversation session links use the same Console callback', async () => {
   const shared = [];
-  const commands = [];
   const conversation = {
     messages: [],
     slots: { composer: false },
@@ -93,7 +75,6 @@ test('a command override leaves conversation mode on the Console callback', asyn
     defaultMode: 'conversation',
     conversation,
     onOpenUri: (value) => shared.push(value),
-    command: { onOpenUri: (value) => commands.push(value) },
   });
   try {
     const link = host.container.querySelector(
@@ -102,7 +83,6 @@ test('a command override leaves conversation mode on the Console callback', asyn
     assert.equal(link.getAttribute('href'), sessionUri);
     await click(link);
     assert.deepEqual(shared, [sessionUri]);
-    assert.deepEqual(commands, []);
   } finally {
     await host.dispose();
   }

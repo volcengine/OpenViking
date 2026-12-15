@@ -195,7 +195,8 @@ export default function ConsoleHitl() {
           <Console
             modes={['conversation']}
             chatOptions={{ service, hitl: customize ? hitl : undefined }}
-            conversation={{ onCopy: setCopied, onOpenUri: setOpened }}
+            onOpenUri={setOpened}
+            conversation={{ onCopy: setCopied }}
           />
         </div>
       </OpenVikingProvider>

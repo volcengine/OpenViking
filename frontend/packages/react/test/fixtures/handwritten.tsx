@@ -112,6 +112,14 @@ const regionalProvider: OpenVikingProviderProps = { locale: 'en-US' };
 const regionalNotices: TaskNoticeCenterProps = { locale: 'zh-CN' };
 void [regionalProvider, regionalNotices];
 
+<Console onOpenUri={(uri) => void uri} />;
+// @ts-expect-error Both modes share Console.onOpenUri.
+<Console command={{ onOpenUri() {} }} />;
+// @ts-expect-error Host-managed messages cannot override Console navigation.
+<Console conversation={{ messages: [], onOpenUri() {} }} />;
+// @ts-expect-error Service-managed views use the same navigation.
+<Console chatOptions={{ service }} conversation={{ onOpenUri() {} }} />;
+
 const choice = { options: [], selectedKey: '', onSelectionChange() {} };
 <ScopeCascade levels={[choice]} />;
 // @ts-expect-error Scrolling belongs to an embedded level.

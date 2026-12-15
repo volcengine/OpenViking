@@ -6,10 +6,12 @@
 
 在应用入口调用 `initI18n('en')` 可将界面初始化为英文；调用 `initI18n()` 使用中文。可以通过第二个参数传入词条，也可以在运行时加载后追加：
 
+本地词条同步生效，不需要 `await`。应用可以在首屏渲染后合并远端词条。
+
 ```ts
 import { getI18n, initI18n } from '@openviking/react/i18n';
 
-await initI18n('en');
+initI18n('en');
 getI18n().addResourceBundle(
   'en',
   'openviking-ui',

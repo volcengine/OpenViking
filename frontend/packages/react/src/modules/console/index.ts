@@ -18,7 +18,6 @@ export type {
   ConsoleChatService,
   ConsoleBotActivation,
   ConsoleBotActivationStatus,
-  ConsoleCommandProps,
   ConsoleCommandOptions,
   ConsoleCommandFiles,
   ConsoleLabels,

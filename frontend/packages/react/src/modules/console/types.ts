@@ -143,16 +143,6 @@ export type ConsoleChatOptions = Omit<
   };
 };
 
-/**
- * 命令模式的宿主覆盖项；记录、输入、提交和命令目录由 Console 管理。
- * Command-mode host overrides; Console owns records, input, submission and the
- * command catalogue.
- */
-export interface ConsoleCommandProps {
-  /** 点击资源链接时触发；省略时使用 Console 的 `onOpenUri`。 */
-  onOpenUri?: (uri: string) => void;
-}
-
 export interface ConsoleCommandFiles {
   pickFile: (options: {
     name: string;
@@ -230,7 +220,7 @@ interface HostConversation {
   /** 宿主管理消息时不要传 service。Omit service for host-owned messages. */
   chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
   /** 即使 messages 为空数组也会退出托管。Providing messages or onSend disables managed chat. */
-  conversation?: Partial<VikingBotProps>;
+  conversation?: Omit<Partial<VikingBotProps>, 'onOpenUri'>;
 }
 
 export type ConsoleProps = ConsoleBaseProps &
@@ -260,15 +250,13 @@ interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
   /** Suppress notifications for tasks first registered by a CLI command. */
   commandTaskNotificationsDisabled?: boolean;
-  /** 命令模式的覆盖项；省略时命令模式使用 Console 的 `onOpenUri`。 */
-  command?: ConsoleCommandProps;
   /** 任务通知定制；省略时按任务状态使用默认标题、说明和按钮。 Per-task notice overrides; omit for defaults. */
   taskNotices?: ConsoleTaskNoticeOptions;
   /** 覆盖工具栏和区块界面，聊天内部使用 conversation.slots。Block-level layout overrides. */
   slots?: ConsoleSlots;
   /** 按需覆盖内置文案。Override individual labels. */
   labels?: ConsoleLabels;
-  /** 上报导航意图，由宿主打开资源；对话和命令模式各自可用 `conversation.onOpenUri`、`command.onOpenUri` 覆盖。 */
+  /** 对话、命令、会话和任务通知共用的资源导航。Handles resource links across both modes and task notices. */
   onOpenUri?: (uri: string) => void;
   /**
    * 拿到通知调度的操作句柄，用于宿主自己维护进度的任务（例如批量上传）：

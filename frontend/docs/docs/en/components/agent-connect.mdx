@@ -46,7 +46,7 @@ import { initI18n } from '@openviking/react/i18n';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
 import '@openviking/react/components/agent-connect/style.css';
 
-await initI18n('en');
+initI18n('en');
 ```
 
 Initialize the library at the app entry before rendering. AgentConnect follows that language for its UI and catalog; it has no `locale` prop. Call `initI18n` again when the application language changes.

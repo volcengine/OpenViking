@@ -159,7 +159,7 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 
 ### 提交会话
 
-点击最新一条完整回复下方的「提交会话」，可为当前对话发起记忆提取。Console 会显示提交状态，并在服务端返回任务 ID 时跟踪后台任务。如果任务返回记忆变更文件，且宿主提供了 `conversation.onOpenUri`，可从完成通知中打开结果。
+点击最新一条完整回复下方的「提交会话」，可为当前对话发起记忆提取。Console 会显示提交状态，并在服务端返回任务 ID 时跟踪后台任务。如果任务返回记忆变更文件，且宿主提供了 `Console.onOpenUri`，可从完成通知中打开结果。
 
 设为 `chatOptions.memoryCommit={false}` 可隐藏该操作。自定义对话服务可实现 `commitSession`；未实现时，由原生对话或已配置的 Provider 提供原生会话接口。
 
@@ -240,9 +240,8 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | quickCommands                    | 终端空态和有执行记录时输入框上方的快捷入口。点击后填入 `value`，等待用户提交。传入空数组会隐藏快捷入口和内置空态。类型见 [CommandConsole](../components/command-console) | `readonly CommandConsoleQuickCommand[]`                    | `add-resource`、`add-skill`、`add-memory`、`find`、`compile create` |
 | scopeKey                         | 身份由函数动态取值时的隔离标识，值变化时清空记录和草稿并中止进行中的请求                                                                                                 | `string`                                                   | -                                                                   |
 | commandHistoryKey                | 在浏览器中保存命令历史，按宿主提供的环境、库和用户标识隔离                                                                                                               | `string`                                                   | -                                                                   |
-| command                          | 命令模式的覆盖项，类型见下方 `ConsoleCommandProps`                                                                                                                       | `ConsoleCommandProps`                                      | -                                                                   |
 | commandOptions                   | [文件选择、下载与管理员命令配置](#consolecommandoptions)                                                                                                                 | `ConsoleCommandOptions`                                    | 使用浏览器处理文件，管理员命令关闭                                  |
-| onOpenUri                        | 点击资源链接时触发，参数为资源 URI；两种模式各自以 `conversation.onOpenUri`、`command.onOpenUri` 为准                                                                    | `(uri: string) => void`                                    | -                                                                   |
+| onOpenUri                        | 对话、命令、会话和任务通知共用的资源导航                                                                                                                                 | `(uri: string) => void`                                    | -                                                                   |
 | slots                            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                                             | -                                                                   |
 | labels                           | 覆盖界面文案，类型见下方 `ConsoleLabels`                                                                                                                                 | `ConsoleLabels`                                            | -                                                                   |
 | requestOptions                   | 覆盖请求配置，规则见[区块概览](./)                                                                                                                                       | `OvRequestOptions`                                         | -                                                                   |
@@ -420,7 +419,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 调度器每 3 秒查询一次活跃任务，同一作用域和任务 ID 只保留一个查询，最多并发 4 个请求。查询失败指数退避至最多 30 秒，到达终态后停止。终端追踪 `add-resource`、`add-skill`、`add-memory`、`session commit` 和 `compile` 返回的任务 ID。仅由终端引用的任务在对应命令记录中展示进度、完成和错误，不弹出独立通知。查询异常时保留任务最后的状态，并在记录中展示查询错误。同时被 VikingBot 引用的任务保留通知。
 
-任务快照优先使用完成结果里的资源 URI，并以提交任务时的 URI 兜底。自定义任务服务可以在 `uri` 中直接提供最终资源地址。任务完成并返回资源 URI 后，命令记录保留原始输出，并在该 URI 尚未显示时追加最终资源链接。资源链接优先通过 `command.onOpenUri` 打开，其次使用 `Console.onOpenUri`；两者均未配置时，使用原生链接导航。
+任务快照优先使用完成结果里的资源 URI，并以提交任务时的 URI 兜底。自定义任务服务可以在 `uri` 中直接提供最终资源地址。任务完成并返回资源 URI 后，命令记录保留原始输出，并在该 URI 尚未显示时追加最终资源链接。资源链接通过 `Console.onOpenUri` 打开。省略时沿用原生链接导航。
 
 切换模式或聊天会话、清空终端记录、关闭通知均不取消后台任务。关闭通知后仍更新关联记录；切换身份或卸载 Console 会中止查询并忽略旧响应。通知与任务状态不跨页面刷新持久化。
 
@@ -429,12 +428,6 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 :::
 
 :::details 命令、插槽与文案
-
-### ConsoleCommandProps
-
-| 参数      | 说明                                                         | 类型                    | 默认值 |
-| --------- | ------------------------------------------------------------ | ----------------------- | ------ |
-| onOpenUri | 命令模式下点击资源链接时触发；省略时使用 `Console.onOpenUri` | `(uri: string) => void` | -      |
 
 ### ConsoleCommandOptions
 

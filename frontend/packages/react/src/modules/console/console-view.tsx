@@ -33,7 +33,6 @@ export function ConsoleView(props: ConsoleProps) {
     onModeChange: _onModeChange,
     onOpenUri,
     conversation: _conversation,
-    command,
     chatOptions,
     taskService: _taskService,
     commandOptions,
@@ -86,7 +85,7 @@ export function ConsoleView(props: ConsoleProps) {
       {!hasNoticeCenter && (
         <ConsoleTaskNotifications
           commandTaskNotificationsDisabled={commandTaskNotificationsDisabled}
-          onOpenMemoryUri={conversationProps.onOpenUri ?? onOpenUri}
+          onOpenMemoryUri={onOpenUri}
           notices={taskNotices}
           onTaskTrackingChange={onTaskTrackingChange}
         />
@@ -111,7 +110,7 @@ export function ConsoleView(props: ConsoleProps) {
                 <VikingBotSessionActions
                   sessions={sessions}
                   extra={managedConversation.slots?.headerActions}
-                  onOpenUri={conversationProps.onOpenUri ?? onOpenUri}
+                  onOpenUri={onOpenUri}
                   onCopy={conversationProps.onCopy}
                   labels={botLabels}
                 />
@@ -154,7 +153,7 @@ export function ConsoleView(props: ConsoleProps) {
         scopeKey={scopeKey}
         quickCommands={quickCommands}
         commandOptions={commandOptions}
-        onOpenUri={command?.onOpenUri ?? onOpenUri}
+        onOpenUri={onOpenUri}
         help={slots?.commandHelp}
         errorMessage={renderErrors.command}
       />

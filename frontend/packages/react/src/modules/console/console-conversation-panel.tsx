@@ -109,7 +109,7 @@ export function ConsoleConversationPanel({
           <NotificationScope active={active}>
             <VikingBot
               {...conversation}
-              onOpenUri={conversation.onOpenUri ?? onOpenUri}
+              onOpenUri={onOpenUri}
               messages={conversation.messages ?? []}
               draft={conversation.draft ?? draft}
               onDraftChange={

@@ -57,9 +57,11 @@ test('the i18n subpath configures components without changing the host instance'
     { cwd: import.meta.dirname, encoding: 'utf8' },
   ).trim();
   assert.equal(initialLanguage, 'zh');
-  await initI18n('en');
+  initI18n('en', { immediate: 'Ready' });
+  assert.equal(getI18n().isInitialized, true);
+  assert.equal(getI18n().t('immediate'), 'Ready');
   assert.equal(getI18n().language, 'en');
-  await initI18n('zh');
+  initI18n('zh');
   assert.equal(getI18n().language, 'zh');
   assert.equal(hostI18next.store, hostStore);
   assert.equal(hostI18next.language, 'en');

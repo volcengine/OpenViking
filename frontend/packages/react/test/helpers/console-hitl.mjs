@@ -147,14 +147,8 @@ export async function mountHitl(
         locale: language,
         scopeKey: scope,
         chatOptions: { service, hitl: hitlOptions, requestOptions },
-        ...(onOpenUri || controlled
-          ? {
-              conversation: {
-                ...(onOpenUri ? { onOpenUri } : {}),
-                ...(controlled ? { messages: [] } : {}),
-              },
-            }
-          : {}),
+        onOpenUri,
+        ...(controlled ? { conversation: { messages: [] } } : {}),
       },
       () => {},
     );

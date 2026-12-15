@@ -11,6 +11,9 @@ type ManagedFields =
   | 'submitting'
   | 'onCancel';
 
-export type ManagedView = Omit<Partial<VikingBotProps>, ManagedFields> & {
+export type ManagedView = Omit<
+  Partial<VikingBotProps>,
+  ManagedFields | 'onOpenUri'
+> & {
   [Key in ManagedFields]?: never;
 };

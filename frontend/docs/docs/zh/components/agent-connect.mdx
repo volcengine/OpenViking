@@ -46,7 +46,7 @@ import { initI18n } from '@openviking/react/i18n';
 import { AgentConnect } from '@openviking/react/components/agent-connect';
 import '@openviking/react/components/agent-connect/style.css';
 
-await initI18n('zh');
+initI18n('zh');
 ```
 
 在应用入口初始化组件库语言后再渲染组件。AgentConnect 的界面文案和目录都跟随该语言，无需传 `locale`。应用切换语言时再次调用 `initI18n`。

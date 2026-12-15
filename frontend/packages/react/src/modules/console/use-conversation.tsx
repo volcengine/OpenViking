@@ -63,7 +63,7 @@ export function useConversation(
         signal: chat.signal ?? options.requestOptions?.signal,
       },
       scopeKey: options.scopeKey,
-      onOpenUri: conversation?.onOpenUri ?? onOpenUri,
+      onOpenUri,
       customChat: Boolean(chatOptions?.service),
     },
   );

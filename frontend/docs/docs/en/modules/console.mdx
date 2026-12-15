@@ -157,7 +157,7 @@ Configure cards through `chatOptions.hitl.cards[card_type]`. Use `configureCard(
 
 ### Commit a session
 
-Use **Commit session** below the latest completed reply to request memory extraction for the current conversation. Console shows the submission state and follows the background task when the server returns a task ID. When the task returns a memory change file and `conversation.onOpenUri` is available, the result can be opened from the completion notification.
+Use **Commit session** below the latest completed reply to request memory extraction for the current conversation. Console shows the submission state and follows the background task when the server returns a task ID. When the task returns a memory change file and `Console.onOpenUri` is available, the result can be opened from the completion notification.
 
 Set `chatOptions.memoryCommit={false}` to hide the action. A custom chat service can implement `commitSession`. Otherwise, Console uses the native session endpoint when native chat or a configured provider supplies that endpoint.
 
@@ -238,9 +238,8 @@ Notifications are tracked by ID. Content updates preserve the timer. Changing `d
 | quickCommands                    | Shortcuts in the terminal empty state and above the input after commands have run. Clicking one fills `value` without executing it. An empty array hides the shortcuts and the built-in empty state. See [CommandConsole](../components/command-console) for the type | `readonly CommandConsoleQuickCommand[]`                    | `add-resource`, `add-skill`, `add-memory`, `find`, `compile create` |
 | scopeKey                         | Isolation key for identities resolved by functions; when it changes, the records and drafts are cleared and in-flight requests are aborted                                                                                                                            | `string`                                                   | -                                                                   |
 | commandHistoryKey                | Store command history in the browser, scoped by the host’s environment, library, and user key                                                                                                                                                                         | `string`                                                   | -                                                                   |
-| command                          | Command-mode overrides, see `ConsoleCommandProps` below                                                                                                                                                                                                               | `ConsoleCommandProps`                                      | -                                                                   |
 | commandOptions                   | [File selection, downloads and administrator command options](#consolecommandoptions)                                                                                                                                                                                 | `ConsoleCommandOptions`                                    | Browser file handling, with administrator commands disabled         |
-| onOpenUri                        | Called when a resource link is clicked, with its URI; each mode prefers its own `conversation.onOpenUri` or `command.onOpenUri`                                                                                                                                       | `(uri: string) => void`                                    | -                                                                   |
+| onOpenUri                        | Open resource links from both modes, sessions and task notices                                                                                                                                                                                                        | `(uri: string) => void`                                    | -                                                                   |
 | slots                            | Inserts your own content into the panel, see `ConsoleSlots` below                                                                                                                                                                                                     | `ConsoleSlots`                                             | -                                                                   |
 | labels                           | Overrides interface text, see `ConsoleLabels` below                                                                                                                                                                                                                   | `ConsoleLabels`                                            | -                                                                   |
 | requestOptions                   | Overrides the request configuration, see the [blocks overview](./)                                                                                                                                                                                                    | `OvRequestOptions`                                         | -                                                                   |
@@ -418,7 +417,7 @@ Mount TaskNoticeCenter at page level and pass `trackedTasks` to keep polling thr
 
 Active tasks are queried every 3 seconds, with one query per scope and task ID and up to 4 concurrent requests. Query failures use exponential backoff capped at 30 seconds. Terminal states stop polling. Terminal tracks task IDs returned by `add-resource`, `add-skill`, `add-memory`, `session commit` and `compile`. Tasks referenced only by Terminal show progress, completion and errors in their command records without separate notifications. Query failures keep the last known task status and display the query error in the record. Tasks also referenced by VikingBot retain their notifications.
 
-The task snapshot uses the completed result's resource URI when available and retains the submission URI as a fallback. A custom task service can provide the final resource directly in `uri`. When a task completes with a resource URI, its command record preserves the original output and adds a link to the final resource if that URI is not already shown. Resource links use `command.onOpenUri` first, then `Console.onOpenUri`; when neither callback is configured, they follow the native link.
+The task snapshot uses the completed result's resource URI when available and retains the submission URI as a fallback. A custom task service can provide the final resource directly in `uri`. When a task completes with a resource URI, its command record preserves the original output and adds a link to the final resource if that URI is not already shown. Resource links use `Console.onOpenUri` when provided and otherwise follow the native link.
 
 Changing modes or chat sessions, clearing terminal history and dismissing notifications do not cancel backend tasks. Dismissing a notification leaves its records updating. Identity changes and Console unmount abort queries and discard stale responses. Task state and notifications are not persisted across page reloads.
 
@@ -427,12 +426,6 @@ Adapt other backends through a stable `taskService`; `chatOptions.taskService` c
 :::
 
 :::details Commands, slots and labels
-
-### ConsoleCommandProps
-
-| Property  | Description                                                                                            | Type                    | Default |
-| --------- | ------------------------------------------------------------------------------------------------------ | ----------------------- | ------- |
-| onOpenUri | Called when a resource link is clicked in command mode; falls back to `Console.onOpenUri` when omitted | `(uri: string) => void` | -       |
 
 ### ConsoleCommandOptions
 
