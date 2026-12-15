@@ -261,6 +261,7 @@ test("a non-numeric knob is reported rather than coerced to a bound", () => {
 
   assert.equal(value.recall.max_items, undefined);
   assert.equal(value.recall.score_threshold, undefined);
+  assert.equal(normalizeWorkspaceConfig({ recall: { score_threshold: -8 } }, []).recall.score_threshold, -8);
   assert.equal(value.capture.commit_token_threshold, undefined);
   assert.equal(warnings.filter((w) => w.includes("is not a number")).length, 3);
   assert.equal(warnings.filter((w) => w.startsWith("clamped")).length, 0);

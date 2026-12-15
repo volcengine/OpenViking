@@ -355,7 +355,7 @@ export function normalizeWorkspaceConfig(value, warnings = []) {
       set(value, path, undefined);
       continue;
     }
-    const clamped = Math.min(max, Math.max(min, integer ? Math.floor(number) : number));
+    const clamped = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, integer ? Math.floor(number) : number));
     if (clamped !== number) warnings.push(`clamped '${path}' from ${number} to ${clamped} (allowed ${min}..${max})`);
     set(value, path, clamped);
   }
