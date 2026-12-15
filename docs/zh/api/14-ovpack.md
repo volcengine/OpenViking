@@ -10,13 +10,13 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
 以下接口均同步执行，仅支持具备账号管理能力的鉴权模式，并要求 ROOT。
-`api_key` 模式使用 ROOT API Key。路径前缀为 `/api/v1/pack/full-dump`：
+`api_key` 模式使用 ROOT API Key。完整 HTTP 路由如下：
 
-| 方法 / 路径 | 输入 | 返回 |
-|---|---|---|
-| `POST /backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`，或 `{}` 使用默认值 | 下载 `openviking-full-dump.zip` |
-| `POST /upload` | Multipart `file`，可选 `upload_mode=local\|shared` | `result.temp_file_id` |
-| `POST /restore` | JSON `{"temp_file_id":"...","maintenance":true}` | `result.restored=true` |
+| 方法 | 路径 | 输入 | 返回 |
+|---|---|---|---|
+| POST | `/api/v1/pack/full-dump/backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`，或 `{}` 使用默认值 | 下载 `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/full-dump/upload` | Multipart `file`，可选 `upload_mode=local\|shared` | `result.temp_file_id` |
+| POST | `/api/v1/pack/full-dump/restore` | JSON `{"temp_file_id":"...","maintenance":true}` | `result.restored=true` |
 
 默认包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
 ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
@@ -65,9 +65,87 @@ Go 提供 `BackupFullDump(ctx, path, opts)`（nil opts 默认包含向量）、
 传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
 SDK 自动使用专用 ROOT 上传接口。
 
+### backup_full_dump
+
+`POST /api/v1/pack/full-dump/backup` 将所有已注册账号打包为全量备份 ZIP 下载。
+仅允许 ROOT 执行，调用前停止所有写入。
+
+| JSON 参数 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| include_vectors | boolean | 否 | true | 包含兼容的向量快照 |
+| max_part_size | integer | 否 | null | 内部 OVPack 分片最大字节数，必须为正数；不限制外层 ZIP |
+
+请求体必须为 JSON 对象，`{}` 使用默认值，不接受未知 JSON 字段。
+成功返回 HTTP 200，`Content-Type: application/zip`，附件文件名为
+`openviking-full-dump.zip`，不使用标准 JSON 响应包。
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/pack/full-dump/backup \
+  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"include_vectors":true,"max_part_size":268435456}' \
+  --output full-dump.zip
+```
+
+### upload_full_dump
+
+`POST /api/v1/pack/full-dump/upload` 暂存全量备份 ZIP，供恢复接口使用。
+仅允许 ROOT 执行，全量备份应使用此专用上传接口。
+
+| Multipart 字段 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| file | file | 是 | - | 全量备份 ZIP |
+| upload_mode | string | 否 | `temp_upload.default_mode` | `local` 或 `shared`；共享模式要求已配置共享存储 |
+
+两种上传模式均受前述上传大小限制。成功返回标准 JSON 响应包，其中包含临时文件 ID：
+
+```json
+{"status":"ok","result":{"temp_file_id":"uploaded-file-id"}}
+```
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/pack/full-dump/upload \
+  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
+  -F "file=@full-dump.zip" \
+  -F "upload_mode=local"
+```
+
+### restore_full_dump
+
+`POST /api/v1/pack/full-dump/restore` 从已上传 ZIP 恢复所有已备份账号。
+仅允许 ROOT 执行，直到成功或完成重试前持续停止所有写入，接口不会自动暂停写入。
+
+| JSON 参数 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| temp_file_id | string | 是 | - | 全量备份上传接口返回的非空临时文件 ID |
+| maintenance | boolean | 是 | - | 必须为 `true`，声明写入持续停止 |
+
+不接受未知 JSON 字段。成功返回标准 JSON 响应包：
+
+```json
+{"status":"ok","result":{"restored":true}}
+```
+
+恢复失败可能已部分生效。临时文件仍存在时可使用同一份未修改的上传文件重试，
+重试期间继续停止写入。逻辑恢复前和恢复期间均遵循前述 ZIP 校验与清理规则。
+
+**HTTP API**
+
+```bash
+curl -X POST http://localhost:1933/api/v1/pack/full-dump/restore \
+  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"temp_file_id":"uploaded-file-id","maintenance":true}'
+```
+
 ## 异步执行
 
-四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
+本节仅适用于普通导出、导入、备份和恢复，不适用于全量备份接口。
+这四个接口默认在当前请求中返回文件或 URI。请求 JSON 显式传 `"wait": false` 时，返回
 `result.task_id`，使用 `GET /api/v1/tasks/{task_id}` 查询处理结果。
 异步导入和恢复通过 `POST /api/v1/resources/temp_upload` 上传文件时传
 `upload_mode=shared`。文件写入和所需的索引完成后，任务结果返回 URI。
