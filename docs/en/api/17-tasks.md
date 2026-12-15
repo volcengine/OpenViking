@@ -29,7 +29,7 @@ signal; coroutine cleanup can take longer. Completed business writes are not rol
 **Code Entries:**
 - `openviking/server/routers/tasks.py:get_task()` - HTTP route
 
-Task records are persisted in AGFS and can be queried after server restart, subject to task retention cleanup.
+Task records survive server restarts and remain available until the retention policy removes them.
 
 #### 2. Interface and Parameter Description
 
@@ -121,6 +121,17 @@ ov task status uuid-xxx
 ```
 
 `stage` is nullable. Git repository resource import tasks may report `queued`, `fetching`, `parsing`, `finalizing`, or `processing_queue`; other task types may leave it as `null`. Live queue counters are intentionally not part of task status; use observer queue APIs for live counts, or read `result.queue_status` after completion.
+
+**Task timing**
+
+Use the same timing fields in task details and list entries.
+
+- For a terminal task (`completed`, `failed`, or `cancelled`), calculate elapsed time as `updated_at - created_at`. Both timestamps are Unix seconds. For an active task, subtract `created_at` from the current time because `updated_at` only reflects the last update.
+- `processing_seconds` measures the time workers spend on the task, from claiming each work item to finishing it. This includes I/O waits and backoff. Overlapping intervals count only once. The task store saves the final value. Treat `null` as unknown, for example before a worker claims the first item.
+
+Suppose a task finishes in 5 seconds. One worker runs from 2 to 4 seconds after submission and another from 3 to 5 seconds. Together they account for 3 seconds of processing. The remaining 2 seconds give an estimate of queue and scheduling delays. Requeuing a work item resets its timing, so the difference can also include earlier attempts.
+
+To see when the server recorded the terminal status, request task details with `include_events=true` and read `recorded_at` on the corresponding `status_changed` event, if available.
 
 **Recorded execution events (HTTP)**
 
@@ -410,6 +421,7 @@ ov task list --task-type session_commit --status running
       "resource_id": "a1b2c3d4",
       "created_at": 1770000000.0,
       "updated_at": 1770000005.0,
+      "processing_seconds": 3.0,
       "result": null,
       "error": null,
       "stage": null

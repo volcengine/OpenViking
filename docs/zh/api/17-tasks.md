@@ -28,7 +28,7 @@
 **代码入口**：
 - `openviking/server/routers/tasks.py:get_task()` - HTTP 路由
 
-任务记录会持久化到 AGFS，服务重启后仍可查询，但仍受任务保留清理策略影响。
+服务重启后，仍可查询任务记录，直到任务存储按保留策略清理记录。
 
 #### 2. 接口和参数说明
 
@@ -120,6 +120,17 @@ ov task status uuid-xxx
 ```
 
 `stage` 可以为 `null`。Git 仓库资源导入任务可能报告 `queued`、`fetching`、`parsing`、`finalizing`、`processing_queue`；其他任务类型可能将其留空。实时队列计数不会出现在任务状态中；需要实时数量时使用 observer queue，任务完成后可读取 `result.queue_status`。
+
+**任务耗时**
+
+`get_task()` 和 `list_tasks()` 都返回以下计时字段，单位为秒。
+
+- 任务进入终态（`completed`、`failed` 或 `cancelled`）后，用 `updated_at - created_at` 计算总耗时。两个字段都是 Unix 时间戳。任务仍在进行时，`updated_at` 可能长时间不变，应改用当前时间减去 `created_at`。
+- `processing_seconds` 统计至少有一个 Worker 在处理工作项的时长。从领取到结束，I/O 等待和退避也计入处理耗时。多个工作项的重叠时段只计算一次。任务进入终态时会保存该值。若返回 `null`，表示耗时未知，例如尚无 Worker 领取工作项时。
+
+例如，任务在第 5 秒结束，两个 Worker 分别在第 2 到 4 秒和第 3 到 5 秒处理工作项，`processing_seconds` 为 3 秒。剩余的 2 秒可用来估算排队和调度耗时。工作项重新入队时会重置计时，因此差值还可能包含先前尝试的耗时。
+
+要查看服务端何时记录了任务终态，可在查询任务详情时传入 `include_events=true`，查看对应 `status_changed` 事件的 `recorded_at` 字段（如有）。
 
 **执行事件记录（HTTP）**
 
@@ -407,6 +418,7 @@ ov task list --task-type session_commit --status running
       "resource_id": "a1b2c3d4",
       "created_at": 1770000000.0,
       "updated_at": 1770000005.0,
+      "processing_seconds": 3.0,
       "result": null,
       "error": null,
       "stage": null
