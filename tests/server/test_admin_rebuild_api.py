@@ -263,8 +263,7 @@ async def test_reindex_resource_vectors_only_wait_true(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("has_size", [False, True])
-async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monkeypatch, has_size):
+async def test_reindex_rfv_skips_complete_file_without_enqueue_or_second_read(monkeypatch):
     from unittest.mock import AsyncMock
 
     from openviking.service.reindex_executor import ReindexExecutor, _ReindexCounters
@@ -272,16 +271,13 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
 
     uri = "viking://resources/demo.md"
     body = b"same body"
-    stored_size = 123
 
     class FakeFS:
-        stat = AsyncMock(return_value={"isDir": False, "size": stored_size})
+        stat = AsyncMock(return_value={"isDir": False})
         stat_raw = stat
         read_file_bytes = AsyncMock(return_value=body)
 
     class FakeDB:
-        enqueue_embedding_msg = AsyncMock(return_value=True)
-
         async def get_reindex_inventory_under_uri(
             self, target, *, ctx, output_fields, recursive=True, include_direct_children=False
         ):
@@ -294,7 +290,6 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
                     "uri": uri,
                     "level": 2,
                     "md5": content_md5(body),
-                    "search_tags": [f"__file_size={len(body)}"] if has_size else ["team=search"],
                 }
             }
 
@@ -321,19 +316,8 @@ async def test_reindex_rfv_backfills_size_without_embedding_or_second_read(monke
 
     resource_processor._enqueue_index_actions.assert_not_awaited()
     service.viking_fs.read_file_bytes.assert_awaited_once_with(uri, ctx=ctx)
-    service.viking_fs.stat_raw.assert_awaited_once_with(uri, ctx=ctx)
     assert counters.scanned_records == 1
-    assert counters.rebuilt_records == (0 if has_size else 1)
-    if has_size:
-        service.vikingdb_manager.enqueue_embedding_msg.assert_not_awaited()
-    else:
-        msg = service.vikingdb_manager.enqueue_embedding_msg.await_args.args[0]
-        assert msg.action.value == "update_fields"
-        assert msg.context_data["owner_user_id"] == "alice"
-        assert msg.message is None
-        assert msg.field_patch.resolve({"search_tags": ["team=search"]}) == {
-            "search_tags": ["team=search", f"__file_size={len(body)}"]
-        }
+    assert counters.rebuilt_records == 0
 
 
 @pytest.mark.asyncio

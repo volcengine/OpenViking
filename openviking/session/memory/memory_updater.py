@@ -2421,12 +2421,6 @@ class MemoryUpdater:
             search_tags_by_uri: Transient search tags to attach while indexing each URI
             ingest_options: Write options for a single-file content write.
         """
-        from openviking.utils.embedding_utils import (
-            _apply_file_size,
-            _stat_for_index,
-            _stored_file_size,
-        )
-
         ingest_options = IngestOptions.from_value(ingest_options)
         if not self._vikingdb:
             logger.debug("vikingDB not available, skipping vectorization")
@@ -2537,8 +2531,6 @@ class MemoryUpdater:
                                     "extracted_memory_type"
                                 ] = memory_type
                     submit = write_embedding or self._vikingdb.enqueue_embedding_msg
-                    stat = await _stat_for_index(uri, ctx, viking_fs)
-                    _apply_file_size(embedding_msg, _stored_file_size(stat))
                     enqueued = await submit(embedding_msg)
                     if not enqueued:
                         message = f"Failed to enqueue memory for vectorization: {uri}"
