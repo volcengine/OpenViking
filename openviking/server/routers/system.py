@@ -15,7 +15,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.identity import AuthMode, RequestContext, Role
 from openviking.server.models import Response
 from openviking.storage.viking_fs import get_viking_fs
-from openviking_cli.exceptions import UnauthenticatedError
+from openviking_cli.exceptions import PermissionDeniedError, UnauthenticatedError
 from openviking_cli.utils import get_logger
 
 logger = get_logger(__name__)
@@ -225,12 +225,14 @@ async def wait_processed(
 ):
     """Wait for all processing to complete."""
     service = get_service()
-    if request is not None and request.scope == "account":
-        result = await service.resources.wait_processed(ctx=ctx)
-    else:
-        # The runtime status covers every tenant, so raw queue error messages may
-        # belong to someone else; only a root caller may see them.
-        result = await service.resources.wait_processed(redact_errors=ctx.role != Role.ROOT)
+    scope = request.scope if request is not None else None
+    if scope == "runtime" and ctx.role != Role.ROOT:
+        raise PermissionDeniedError("Runtime wait scope requires ROOT role")
+    result = (
+        await service.resources.wait_processed()
+        if ctx.role == Role.ROOT and scope != "account"
+        else await service.resources.wait_processed(ctx=ctx)
+    )
     return Response(status="ok", result=result)
 
 
