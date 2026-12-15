@@ -117,20 +117,30 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
         ) as client:
             assert client.protocol_version == ("2025-11-25" if mode == "legacy" else "2026-07-28")
             tools = await client.list_tools()
-            names = {tool.name for tool in tools.tools}
-            assert {
-                "get_acl",
-                "write",
-                "remember",
-                "rule_search",
-                "rm",
-                "mv",
-                "session_history",
+            assert sorted(tool.name for tool in tools.tools) == [
+                "add_resource",
+                "add_skill",
+                "download",
+                "edit",
+                "find",
                 "find_mcp_tools",
+                "glob",
+                "grep",
                 "invoke_mcp_tool",
-            } <= names
+                "list",
+                "mv",
+                "read",
+                "remember",
+                "rm",
+                "search",
+                "session_history",
+                "tree",
+                "write",
+            ]
             removed = {
                 "forget",
+                "get_acl",
+                "rule_search",
                 "set_acl",
                 "list_users",
                 "list_groups",
@@ -141,7 +151,6 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
                 "list_watches",
                 "cancel_watch",
             }
-            assert names.isdisjoint(removed)
             for name in sorted(removed):
                 result = await client.call_tool(name, {})
                 assert result.is_error

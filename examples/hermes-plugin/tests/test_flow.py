@@ -96,8 +96,11 @@ def test_missing_runtime_warns_once_and_leaves_mcp_tools(external_provider, monk
     for event in ("start", "prompt", "turnEnd"):
         assert provider._flow.run(event, {}) == ""
     assert sum("hermes memory setup openviking" in record.message for record in caplog.records) == 1
-    assert "mcp__openviking__search" in provider.system_prompt_block()
-    assert "not connected" not in provider.system_prompt_block()
+    prompt = provider.system_prompt_block()
+    assert "mcp__openviking__search" in prompt
+    assert "mcp__openviking__rule_search" not in prompt
+    assert "/api/v1/rules/search" in prompt
+    assert "not connected" not in prompt
     assert provider.get_tool_schemas() == []
 
 

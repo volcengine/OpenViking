@@ -66,7 +66,9 @@ With `assistant`, assistant messages and recall use the agent peer. The MCP reso
 
 ## MCP tools and policies
 
-The server provides the catalog and input schemas. OpenClaw exposes tools as `openviking__<server-tool>`, including `openviking__find`, `openviking__search`, `openviking__read`, `openviking__remember`, `openviking__rule_search`, and `openviking__session_history` where the server exposes them.
+The server provides the catalog and input schemas. OpenClaw exposes tools as `openviking__<server-tool>`, including `openviking__find`, `openviking__search`, `openviking__read`, `openviking__remember`, and `openviking__session_history` where the server exposes them.
+
+Rule checks follow the [`openviking-rule-search` skill](../skills/openviking-rule-search/SKILL.md) and require a Python SDK or trusted HTTP client already authorized for the same server and requester.
 
 `openviking__remember` takes `messages` containing `role` and `content`; it submits background extraction. Report its actual result rather than claiming extraction has completed. `openviking__session_history` requires an explicit `session`; use the ID in the injected context, not a guessed OpenClaw session key.
 

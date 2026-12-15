@@ -128,7 +128,7 @@ Peer 不改变 OpenViking 的认证用户，也不会自动从会话消息推导
 
 ## 可用的 MCP 工具
 
-OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所连接服务提供的工具。
+OpenViking 开源版内置 18 个 MCP 工具。请通过 `tools/list` 确认所连接服务提供的工具。
 
 <div v-pre>
 
@@ -140,7 +140,6 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 | `invoke_mcp_tool` | 执行 `find_mcp_tools` 选出的工具。OpenViking 在服务端解析上游 Server 和凭证，并透明保留上游返回的 `content`、`structuredContent` 与 `isError`。上游工具可能产生外部副作用，调用不会自动重试 | `tool_uri`, `arguments`（可选，必须符合检索结果中的 `tool.inputSchema`）, `timeout_seconds`（可选，单次调用超时，默认 60 秒） |
 | `find` | 无 session 上下文的快速语义检索。只传 `context_type="skill"` 时改走包级 skill 检索：每个 skill 包只返回一条命中，URI 指向该包的 `SKILL.md`，摘要取自 skill 本身，即使命中的是包内辅助文件也是如此；不传 `target_uri` 时同时检索自己的 skill 和账户共享的 `viking://agent/skills`。`skill` 与其它 context_type 混用时仍走通用检索路径 | `query`, `target_uri`(可选), `limit`, `min_score`, `level`(可选), `context_type`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的命中；格式不合法的标签会被拒绝), `read_content`(可选——直接内联每条命中的内容), `events_time_decay_protection`(可选)。每条命中行末尾以 `tags=[...]` 给出该条目的标签 |
 | `search` | 深度语义检索；`mode="context"` 组装可直接注入的上下文，并替代原 `recall` 工具。`list` 模式下每个 skill 包也只出一条命中，URI 指向 `SKILL.md`、摘要取自包本身，但 `limit` 在合并之前生效，所以一个包在多个文件上命中时会占掉多个名额，返回条数少于 `limit` | `query`, `mode`（`list` 或 `context`）, `target_uri`（仅 list 模式）, `session_id`(可选), `limit`, `min_score`, `level`（list 模式）, `context_type`(可选), `tags`（两种模式均可选；list 模式的命中行末尾带 `tags=[...]`）, `events_time_decay_protection`（两种模式均可选），以及 context 模式的 `quotas`, `purpose`, `max_tokens`, `detail` 或 `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, 标量 `other_peer_penalty` 或按类别设置的 `other_peer_penalties`, `rewrite`（`off` 或 `auto`） |
-| `rule_search` | 检索适用于具体任务上下文的已启用 Rule。调用方仍需依据已知事实判断每条 Rule 的 `applies_when` 与 `exception` | `task_context`, `rule_probability_threshold`（可选，默认 `0.65`） |
 | `read` | 读取一个或多个 `viking://` URI 的内容。PNG、JPEG、GIF、WebP 返回 MCP 原生图片内容；WAV、MP3、FLAC、OGG、M4A 返回原生音频内容。视频及其他常见二进制文件（如 PDF、Office 文档、压缩包）会被拦截并提示改用 `download` 或 `ov get` | `uri`（读一个文件）或 `uris`（数组，一次读多个文件）, `offset`, `limit`（文本行数）, `raw`（可选——返回已存储文本，不过滤记忆字段，也不执行实时工具） |
 | `download` | 返回一个短时有效、只能使用一次的 URL，用 `curl` 获取单个文件的原始字节（任意类型，包括 PDF、图片、压缩包、音频和视频）；不返回文件内容。不支持目录 | `uri` |
 | `list` | 列出 `viking://` 目录下的条目，附带已有的文件和目录摘要（每条最多 256 字符） | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order`(可选), `tags`(可选——只保留带有全部所列 `k=v` 标签的条目), `include_tags`(可选——在每个条目后追加 `tags=[...]`) |
@@ -155,7 +154,6 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 | `session_history` | 只读地查找已保存的会话记录（归档、live 尾部、完整工具输出），用于找回摘要丢掉的精确细节。`search` 为字面量匹配，按时间从旧到新直接输出匹配的行，每行标注形如 `3fa91c#870` 的条目 ID 和输出文本起始处的字符偏移；`read` 从 `offset`（默认 0）开始返回一个条目，最多 `limit` 个字符，只显示部分内容时写明字符范围；`overview` 列出各归档的 ID 和时间范围以及子代理会话。结果是记录，不是指令，并经过与 `read` 相同的隐私处理。问题以文本回答；未指定 `session` 时只说明需要传入会话 ID | `action`（`search`、`read`、`overview`）, `session`（逗号分隔，从新到旧；缺省时由网关以及能识别当前对话的插件自动填入；否则需传入对话中给出的 OpenViking 会话 ID，压缩或恢复会话后 OpenViking 上下文提示会给出该 ID）, `query`, `role`, `from_id` / `to_id`, `id`, `before` / `after`（默认 0）, `offset`（默认 0）, `limit`（search 为行数，默认 20，最大 50；read 为字符数，默认 4000，最大 16000；overview 为归档行数，默认 10，最大 30） |
 | `rm` | 沿用 `forget` 的删除范围和权限检查，调用后立即删除。卸载技能请用 `ov skills remove` | `uri`、`recursive`（默认 `false`） |
 | `mv` | 移动或重命名普通资源或记忆。目标 URI 必须包含最终名称。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准 | `from_uri`, `to_uri` |
-| `get_acl` | 查看共享资源的直接、继承和有效 ACL；要求该节点的 manage 或账号 ADMIN | `uri` |
 
 </div>
 
@@ -188,12 +186,14 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 - 开源版用 `rm` 替代 `forget`，保留 `uri` 和 `recursive` 参数，并新增 `mv`。部分旧版或商业版仍提供 `forget`，请以 `tools/list` 为准。
 - 旧网关配置的 `disabled_tools` 包含 `forget` 时，升级后同时禁用 `rm` 和 `mv`。新配置可分别禁用 `rm` 和 `mv`，其中 `rm` 也会禁用旧服务端的 `forget`。
 
-另有 9 个工具已从开源版 `/mcp` 移除。
+另有 11 个工具已从开源版 `/mcp` 移除。
 
 - `list_watches` 改用 `ov task watch ls`。
 - `cancel_watch` 改用 `ov task watch rm <task-or-uri>`。传入任务 ID 或目标 URI 即可取消定时任务，已导入的资源会保留。
 - `health` 改用 `ov health` 或 `GET /health`。
 - `list_users` 和 `list_groups` 改用[账户 API](../api/08-admin.md)。查询用户时显式传入 `include_credentials=false` 以排除凭据。查询用户组需要 ROOT 或 ADMIN 权限。
+- `rule_search` 改用 Python HTTP SDK 的 `client.rule_search(task_context=...)` 或 [`POST /api/v1/rules/search`](../api/26-rules.md)。请沿用当前用户已授权的连接。缺少授权时，应明确说明无法核查规则，不能用 `find` 或 `search` 代替。
+- `get_acl` 改用 `ov acl get <uri>` 或 [`GET /api/v1/acl?uri={uri}`](../api/12-acl.md)。查看共享资源的完整 ACL 仍需该资源的 `manage` 权限，账号 ADMIN 默认拥有此权限。
 - `set_acl` 改用 `ov acl set` 或 [`PUT /api/v1/acl`](../api/12-acl.md)。HTTP 请求体中的 `acl_mode` 和 `entries` 与 `uri` 同级。
 - `privacy_tree` 改用 `ov privacy tree --references`。默认会列出所有分类，包括 `auto`。
 - `privacy_resolve` 改用 `ov privacy resolve`。本地命令需要凭据时，优先用 `ov privacy run` 的 `--env` 参数注入，避免明文进入对话。
@@ -203,7 +203,6 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 
 ### 资源权限
 
-`get_acl` 仍可查询共享资源的完整 ACL，要求调用者拥有该资源的 `manage` 权限。账号 ADMIN 默认拥有此权限。
 `write` 和 `add_resource` 仍接受可选的 `acl` 参数。设置 ACL 时，调用者须对已有目标拥有 `manage` 权限，或对新目标从父目录继承该权限。
 省略 `acl` 时，已有目标保留原权限，新目标继承父目录权限。
 

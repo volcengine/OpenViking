@@ -112,16 +112,15 @@
 
 ### 服务端 MCP 工具
 
-所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前开源服务端有 20 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
+所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前开源服务端有 18 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
 
 | 分组 | 工具 |
 |---|---|
-| 检索与浏览 | `find`、`search`、`rule_search`、`read`、`download`、`list`、`tree`、`grep`、`glob` |
+| 检索与浏览 | `find`、`search`、`read`、`download`、`list`、`tree`、`grep`、`glob` |
 | 会话历史 | `session_history` |
 | 写入 | `remember`、`write`、`edit`、`add_resource`、`add_skill` |
 | 删除与移动 | `rm`、`mv` |
 | 外部 MCP 工具 | `find_mcp_tools`、`invoke_mcp_tool` |
-| 权限查询 | `get_acl` |
 
 使用前需要了解的行为：
 
@@ -162,22 +161,15 @@
 
 ### 各 Agent 的 Rule 检索
 
-Rule Search 是执行受约束的操作或回复前，由模型按需调用的只读检查。`task_context` 应包含用户目标、计划操作与相关事实；`rule_probability_threshold` 默认 `0.65`。返回结果保留完整 Rule。调用方仍需逐条检查 `applies_when`、`exception` 和 `content`，并遵守所有适用 Rule。工具不可用或请求失败，不代表没有适用 Rule。
+Rule Search 是执行受约束的操作或回复前，由模型按需调用的只读检查。`task_context` 应包含用户目标、计划操作与相关事实；`rule_probability_threshold` 默认 `0.65`。返回结果保留完整 Rule。调用方仍需逐条检查 `applies_when`、`exception` 和 `content`，并遵守所有适用 Rule。
 
-| 集成 | 注册的工具名 |
+开源版 `/mcp` 不再提供 `rule_search`。编码宿主插件、OpenClaw 和 Agent Plugins 随包提供独立的 `openviking-rule-search` skill。请沿用当前用户在同一服务上的已授权连接，通过 Python HTTP SDK 调用 `client.rule_search(task_context=...)`，或请求 [`POST /api/v1/rules/search`](../api/26-rules.md)。缺少授权或请求失败时，应明确说明无法核查，不能据此断定没有适用规则。`find` 和 `search` 无法替代规则检索。
+
+| 集成 | 独立于 MCP 的工具 |
 |---|---|
-| 共享流程的宿主（下面单列的除外）、Agent Plugins、其他 MCP 客户端 | 服务端 `rule_search`，带宿主的 MCP 命名空间 |
-| DSH / Desktop | `mcp__openviking__rule_search` |
-| OpenCode、pi、VikingBot | `openviking_rule_search` |
-| VikingBot 通过 MCP | `mcp_<server_name>_rule_search` |
-| Microsoft Agent Framework 通过 MCP | 动态发现的 `rule_search`，可带配置的前缀 |
-| OpenClaw | `openviking__rule_search` |
-| Hermes 目录插件 | `mcp__openviking__rule_search` |
+| VikingBot（原生 SDK） | `openviking_rule_search` |
 | Open WebUI | `ov_rule_search` |
 | LangChain / LangGraph | `viking_rule_search` |
-| Magpie | 服务端 `rule_search`，前缀随 Magpie 安装方式变化 |
-
-升级到提供 `rule_search` 的服务端后，重新连接 MCP 客户端。编码宿主插件、OpenClaw 和 Agent Plugins 随包提供共享的 `openviking-rule-search` skill；没有随包 skill 的宿主仍能发现工具。宿主工具权限仍然生效。Rule search 是按需调用的工具，不会自动逐轮检查。
 
 Hermes 的 catalog 安装固定在指定 commit，需要更新 catalog pin 才能收到新插件；旧版内置 provider 保留原工具集。
 

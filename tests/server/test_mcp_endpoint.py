@@ -42,7 +42,6 @@ from openviking.server.mcp_endpoint import (
     read,
     remember,
     rm,
-    rule_search,
     search,
     tree,
     write,
@@ -143,37 +142,6 @@ def test_resolve_mcp_workspace_uri_supports_dotted_current_user_id():
 # ---------------------------------------------------------------------------
 # search tool
 # ---------------------------------------------------------------------------
-
-
-async def test_rule_search_tool_schema_and_annotations():
-    tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-
-    tool = tools["rule_search"]
-    assert tool.annotations.read_only_hint is True
-    assert tool.annotations.destructive_hint is False
-    assert set(tool.input_schema["properties"]) == {
-        "task_context",
-        "rule_probability_threshold",
-    }
-    assert tool.input_schema["required"] == ["task_context"]
-
-
-async def test_rule_search_returns_rendered_rules(service, monkeypatch):
-    search_rules = AsyncMock(
-        return_value={"rendered": "# Applicable Rules\n\n- Confirm before deleting."}
-    )
-    monkeypatch.setattr(service.rules, "search_rules", search_rules)
-
-    result = await rule_search(
-        task_context="Delete a generated report after confirming it is obsolete.",
-        rule_probability_threshold=0.7,
-    )
-
-    assert result == "# Applicable Rules\n\n- Confirm before deleting."
-    request = search_rules.await_args.args[0]
-    assert request.task_context == "Delete a generated report after confirming it is obsolete."
-    assert request.rule_probability_threshold == 0.7
-    assert search_rules.await_args.kwargs["ctx"] == DEFAULT_CTX
 
 
 async def test_search_returns_scoped_hits_until_min_score_excludes_them(client_with_resource):

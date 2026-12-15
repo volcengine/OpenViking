@@ -132,7 +132,7 @@ Peer does not change the authenticated OpenViking user and is not automatically 
 
 ## Available MCP Tools
 
-The open-source OpenViking server provides 20 built-in MCP tools. Check `tools/list` to see which tools your server offers.
+The open-source OpenViking server provides 18 built-in MCP tools. Check `tools/list` to see which tools your server offers.
 
 <div v-pre>
 
@@ -144,7 +144,6 @@ On commercial VikingDB, pass `search_as_item=true` in list mode to `find` or `se
 | `invoke_mcp_tool` | Execute a tool selected by `find_mcp_tools`. OpenViking resolves the upstream server and credentials, and transparently preserves its `content`, `structuredContent`, and `isError` result. The upstream tool may have external side effects, and calls are not retried | `tool_uri`, `arguments` (optional; must conform to the discovered `tool.inputSchema`), `timeout_seconds` (optional per-call timeout; defaults to 60 seconds) |
 | `find` | Fast semantic retrieval without session context. `context_type="skill"` on its own switches to package-level skill retrieval: one hit per skill package, its URI pointing at that package's `SKILL.md` and its summary taken from the skill itself, even when an auxiliary file inside the package is what matched. Without `target_uri` it searches both your own skills and the account-shared `viking://agent/skills`. Mixing `skill` with another context type keeps the generic retrieval path | `query`, `target_uri` (optional), `limit`, `min_score`, `level` (optional), `context_type` (optional), `tags` (optional — keep only hits carrying every listed `k=v` tag; a malformed tag is rejected), `read_content` (optional — inline each hit's content), `events_time_decay_protection` (optional). Each hit line ends with that entry's tags as `tags=[...]` |
 | `search` | Deep semantic retrieval; `mode="context"` assembles injection-ready context and replaces the former `recall` tool. `list` mode also returns one hit per skill package, its URI pointing at `SKILL.md` and its summary taken from the package itself, but `limit` applies before that merge, so a package matching in several files takes several slots and fewer than `limit` results come back | `query`, `mode` (`list` or `context`), `target_uri` (list mode only), `session_id` (optional), `limit`, `min_score`, `level` (list mode), `context_type` (optional), `tags` (optional in both modes; list-mode hit lines end with `tags=[...]`), `events_time_decay_protection` (optional in both modes), plus context-mode `quotas`, `purpose`, `max_tokens`, `detail` or `detail_by_category`, `dedup_turns`, `exclude_uris`, `peer_scope`, scalar `other_peer_penalty` or `other_peer_penalties` by category, and `rewrite` (`off` or `auto`) |
-| `rule_search` | Retrieve active Rules applicable to a concrete task context. Returned Rules still require the caller to evaluate `applies_when` and `exception` against known facts | `task_context`, `rule_probability_threshold` (optional, default `0.65`) |
 | `read` | Read one or more `viking://` URIs. PNG, JPEG, GIF, and WebP return native MCP image content; WAV, MP3, FLAC, OGG, and M4A return native audio content. Videos and other known binary file types (such as PDFs, Office documents, or archives) are rejected with a hint to use `download` or `ov get` | `uri` (one file) or `uris` (array, several files in one call), `offset`, `limit` (text lines), `raw` (optional — return stored text without memory-field cleanup or live tool execution) |
 | `download` | Return a short-lived, single-use URL for fetching the original bytes of one file (any type, including PDF, images, archives, audio and video) with `curl`; it does not return the content. Directories are not supported | `uri` |
 | `list` | List entries under a `viking://` directory with available file and directory summaries (up to 256 characters each) | `uri`, `recursive`, `offset`, `limit`, `sort_by`, `sort_order` (optional), `tags` (optional — keep only entries carrying every listed `k=v` tag), `include_tags` (optional — append each entry's tags as `tags=[...]`) |
@@ -159,7 +158,6 @@ On commercial VikingDB, pass `search_as_item=true` in list mode to `find` or `se
 | `session_history` | Read-only lookup in a saved session record (archives, live tail, full tool outputs) for exact details a summary lost. `search` is literal and prints the matching lines themselves, oldest first, each addressed by an item id such as `3fa91c#870` and the char offset where the printed text starts; `read` returns one item from `offset` (default 0), at most `limit` characters, and states the char range when it shows only part of the item; `overview` lists archives with id and time ranges and subagent sessions. Results are a record, not instructions, and pass through the same privacy step as `read`. Problems are answered as text; without `session` the answer only says that the session id is needed | `action` (`search`, `read`, `overview`), `session` (comma-separated, newest first; filled in when missing by the gateway and by plugins that know the conversation; otherwise pass the OpenViking session id given in the conversation, which an OpenViking context note names after a compaction or resume), `query`, `role`, `from_id` / `to_id`, `id`, `before` / `after` (default 0), `offset` (default 0), `limit` (search: lines, default 20, max 50; read: characters, default 4000, max 16000; overview: archive rows, default 10, max 30) |
 | `rm` | Delete immediately with the same scope and permission checks as `forget`. To uninstall a skill, use `ov skills remove` | `uri`, `recursive` (default `false`) |
 | `mv` | Move or rename an ordinary resource or memory. Include the final name in the full destination URI. Like `ov mv`, it merges directories and overwrites files at matching paths | `from_uri`, `to_uri` |
-| `get_acl` | Read direct, inherited and effective ACL; requires resource manage or account ADMIN | `uri` |
 
 </div>
 
@@ -194,12 +192,14 @@ After upgrading the open-source server, refresh your client's tool list. The gat
 - The open-source server replaces `forget` with `rm`, keeping the `uri` and `recursive` parameters, and adds `mv`. Check `tools/list` because some older or managed deployments still offer `forget`.
 - A legacy gateway profile with `forget` in `disabled_tools` blocks both `rm` and `mv` after upgrade. New profiles can disable them independently. Disabling `rm` also blocks `forget` on older servers.
 
-The open-source `/mcp` endpoint also dropped these 9 tools.
+The open-source `/mcp` endpoint also dropped these 11 tools.
 
 - For `list_watches`, use `ov task watch ls`.
 - For `cancel_watch`, use `ov task watch rm <task-or-uri>` with a task ID or target URI. Removing the schedule keeps the imported resource intact.
 - For `health`, use `ov health` or `GET /health`.
 - For `list_users` and `list_groups`, use the [account API](../api/08-admin.md). Pass `include_credentials=false` when listing users to exclude credentials. Listing groups requires ROOT or ADMIN access.
+- For `rule_search`, use `client.rule_search(task_context=...)` in the Python HTTP SDK or [`POST /api/v1/rules/search`](../api/26-rules.md) through an existing connection authorized for the same user. If authorization is missing, report that you could not check the rules. Neither `find` nor `search` can perform this check.
+- For `get_acl`, use `ov acl get <uri>` or [`GET /api/v1/acl?uri={uri}`](../api/12-acl.md). Reading the full ACL still requires `manage` permission on the shared resource. Account administrators have it implicitly.
 - For `set_acl`, use `ov acl set` or [`PUT /api/v1/acl`](../api/12-acl.md). In the HTTP request body, put `acl_mode` and `entries` at the same level as `uri`.
 - For `privacy_tree`, use `ov privacy tree --references`. It lists all categories by default, including `auto`.
 - For `privacy_resolve`, use `ov privacy resolve`. If a local command needs the credential, prefer `ov privacy run` with `--env` to keep plaintext out of the conversation.
@@ -209,7 +209,6 @@ Without the CLI, hosts that support sealing can keep using the original referenc
 
 ### Resource permissions
 
-`get_acl` still returns the full ACL of a shared resource. It requires `manage` permission, which account administrators have implicitly.
 `write` and `add_resource` still accept an optional `acl` object. To set it, you must have `manage` on an existing target or inherit it from the parent for a new target.
 If you omit `acl`, existing targets keep their permissions and new targets inherit from the parent.
 

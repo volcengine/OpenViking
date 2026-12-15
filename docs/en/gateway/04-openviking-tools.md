@@ -35,7 +35,7 @@ The tool list comes straight from the MCP tools your OpenViking server provides,
 | Browse and read | `list`, `tree`, `read` | Expanding a recalled entry to its original text by URI; browsing memory and skill directories. |
 | Write | `remember`, `write`, `edit` | Storing a long-term memory; writing or editing memory files. |
 | Import | `add_resource`, `add_skill` | Importing a web page or repository by URL, importing a chat attachment, creating a skill from text, all without a shell on the client. |
-| Files and permissions | `rm`, `mv`, `get_acl` | Deleting, moving or renaming memories and resources, and checking access to shared resources. |
+| Files | `rm`, `mv` | Deleting, moving or renaming memories and resources. |
 
 Which of these a new profile selects is under [Choose tools](#choose-tools). An experimental profile setting, **Agent-managed context windows**, gives the model two more tools for starting a fresh context window; see [Experimental: agent-managed context windows](05-long-conversations.md#experimental-agent-managed-context-windows).
 

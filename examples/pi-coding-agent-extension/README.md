@@ -229,9 +229,11 @@ For `openviking_mv(from_uri, to_uri)`, include the new name in the full destinat
 
 For auto-refresh watches, list tasks with `ov task watch ls` and cancel a specific watch with `ov task watch rm <target-uri>`.
 
-The extension also ships the `openviking-memory`, `openviking-skills`, `ov-experience-memory`, and `openviking-rule-search` skills, which tell the model when to use which of these tools, and `ov-memory-doctor`, which runs the extension's doctor. It adds them through pi's `resources_discover` event, and leaves them out when `mcpEnabled` is `false`.
+The extension also ships the `openviking-memory`, `openviking-skills`, `ov-experience-memory`, and `openviking-rule-search` skills, and `ov-memory-doctor`, which runs the extension's doctor. It adds them through pi's `resources_discover` event, and leaves them out when `mcpEnabled` is `false`.
 
-On a server advertising `rule_search`, `openviking_rule_search` takes `task_context` and an optional `rule_probability_threshold` (default `0.65`). It returns complete compiled Rules for a constraint check before a planned action or response. Rule results share the 50 KiB / 2,000-line inline budget. Delivery stops between complete Rule blocks so no condition or exception is cut off; omitted Rules are explicitly marked with `delivery.complete=false` and a retrieval URI when available. Check remaining Rules before acting. Reconnect after a server upgrade to refresh the tools.
+For Rule checks, follow `openviking-rule-search` with a Python SDK or trusted HTTP client already authorized for the same server and user. With built-in MCP alone, report the check as unavailable. General search cannot verify Rules.
+
+If an older server still advertises `rule_search`, the bridge applies the 50 KiB / 2,000-line inline budget to its results. Delivery stops between complete Rule blocks so no condition or exception is cut off. Check any omitted Rules marked by `delivery.complete=false` before acting.
 
 The canonical `/viking` command (type `/viking` in pi's chat) displays session info, how many tools registered — or the handshake error when none did — and accepts `commit` for manual synchronous commit.
 

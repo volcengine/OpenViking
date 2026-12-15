@@ -90,7 +90,6 @@ from openviking.server.skill_ingest import install_skills
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.server.upload_token_store import download_token_store, upload_token_store
 from openviking.service.fs_service import binary_file_read_error, is_binary_read_error
-from openviking.service.rule_service import RuleSearchRequest
 from openviking.service.skill_sources import GIT_SKILL_SOURCE_PREFIXES
 from openviking.session import history as _history
 from openviking.storage.abstract_overview import ABSTRACT_OVERVIEW_FILENAMES
@@ -363,20 +362,6 @@ def _mcp_error_results(*, structured_output: bool = True):
         return direct_handler
 
     return decorator
-
-
-# -- resource ACL ----------------------------------------------------------
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def get_acl(uri: str) -> dict[str, Any]:
-    """Read a shared resource's full ACL (direct, inherited, effective grants).
-    Requires manage permission on that resource, or account ADMIN role.
-    To change permissions without writing content, use the OpenViking CLI (`ov acl`) if available.
-    """
-    ctx = _get_ctx()
-    return await get_service().fs.get_acl(_resolve_mcp_workspace_uri(uri, ctx), ctx=ctx)
 
 
 # -- find_mcp_tools / invoke_mcp_tool ---------------------------------------------------------
@@ -881,32 +866,6 @@ async def search(
         search_as_item=search_as_item,
     )
     return await _format_search_result(result, service=service, ctx=ctx, read_content=read_content)
-
-
-@_mcp_error_results()
-@mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS)
-async def rule_search(
-    task_context: Annotated[str, Field(min_length=1, max_length=64_000)],
-    rule_probability_threshold: Annotated[float, Field(ge=0.0, le=1.0)] = 0.65,
-) -> str:
-    """Retrieve active OpenViking Rules applicable to a concrete task context.
-
-    Include the task goal, object, planned action, known facts, and material
-    unknowns in ``task_context``. Returned Rules are constraints, not evidence
-    that an unobserved applicability condition is true. Evaluate every Rule's
-    ``applies_when`` and ``exception`` before applying it.
-    """
-    result = await get_service().rules.search_rules(
-        RuleSearchRequest(
-            task_context=task_context,
-            rule_probability_threshold=rule_probability_threshold,
-        ),
-        ctx=_get_ctx(),
-    )
-    rendered = result.get("rendered") if isinstance(result, dict) else None
-    if isinstance(rendered, str) and rendered.strip():
-        return rendered
-    return json.dumps(result, ensure_ascii=False)
 
 
 def _hit_uri(ctx_type: str, uri: str) -> str:

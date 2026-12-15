@@ -1,6 +1,6 @@
 # Shared resource permissions
 
-For a `viking://resources/...` URI, inspect the ACL with the host's `get_acl` or `ov acl get "$uri"`. Distinguish direct, inherited and effective entries. Account-level ACL enforcement is separate from the stored rules.
+Run `ov acl get "$uri"` for a shared resource under `viking://resources/`. Reading the full ACL requires `manage` permission on the resource, which account admins have by default. If ACLs are disabled or access is denied, report that and stop. Distinguish direct, inherited and effective grants.
 
 When a permission change targets a user or group, use a confirmed ID such as `user:bob` or `group:editors`. If the ID is missing or ambiguous, ask the user for the exact ID and wait for their reply before changing permissions.
 
@@ -12,4 +12,4 @@ Choose one operation matching the request:
 - **Replace direct grants** — `ov acl set "$uri" --entry user:bob=read --entry group:editors=write` replaces the entire direct list. Use only when the full desired list is known.
 - **Reset permissions** — `ov acl rm "$uri"` clears direct grants and restores inheritance. The resource remains in place.
 
-Check the resulting ACL. A direct `read` grant alone cannot establish read-only access. Group, wildcard or administrative rights may grant more. If the request is ambiguous about replacing grants or resetting inheritance, clarify before changing permissions.
+After a change, run `ov acl get "$uri"` again to verify the result. A direct `read` grant alone cannot establish read-only access. Group, wildcard or administrative rights may grant more. If the request is ambiguous about replacing grants or resetting inheritance, clarify before changing permissions.

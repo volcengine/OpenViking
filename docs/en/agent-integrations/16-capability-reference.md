@@ -112,16 +112,15 @@ Long-term memories are extracted from a session only after a **commit**. Capture
 
 ### Server MCP tools
 
-Every MCP-based integration exposes server-defined tools and keeps no catalog of its own. Most coding hosts use a local proxy that reads `~/.openviking/ovcli.conf`; OpenClaw resolves an HTTP connection per requester, Hermes uses its profile's HTTP MCP configuration, and magpie bridges the server catalog into Magpie tools at load time. A server upgrade can add tools without a plugin release; reconnect or reload the client to see them. The open-source server provides 20 tools. Parameters are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
+Every MCP-based integration exposes server-defined tools and keeps no catalog of its own. Most coding hosts use a local proxy that reads `~/.openviking/ovcli.conf`; OpenClaw resolves an HTTP connection per requester, Hermes uses its profile's HTTP MCP configuration, and magpie bridges the server catalog into Magpie tools at load time. A server upgrade can add tools without a plugin release; reconnect or reload the client to see them. The open-source server provides 18 tools. Parameters are in [MCP tools and protocol](../guides/06-mcp-integration.md#available-mcp-tools).
 
 | Group | Tools |
 |---|---|
-| Search and browse | `find`, `search`, `rule_search`, `read`, `download`, `list`, `tree`, `grep`, `glob` |
+| Search and browse | `find`, `search`, `read`, `download`, `list`, `tree`, `grep`, `glob` |
 | Session history | `session_history` |
 | Write | `remember`, `write`, `edit`, `add_resource`, `add_skill` |
 | Delete and move | `rm`, `mv` |
 | External MCP tools | `find_mcp_tools`, `invoke_mcp_tool` |
-| Access checks | `get_acl` |
 
 Behavior to know before relying on a tool:
 
@@ -162,22 +161,15 @@ A few details worth knowing:
 
 ### Rule search across agents
 
-Rule search is a read-only check the model calls before an action or response that may be subject to constraints. Pass `task_context` with the user goal, the planned action, and the relevant facts; `rule_probability_threshold` defaults to `0.65`. Results keep each Rule whole. The caller still evaluates each Rule's `applies_when`, `exception`, and `content` and complies with every Rule that applies. A failed or unavailable check does not mean no Rules apply.
+Rule search is a read-only check the model calls before an action or response that may be subject to constraints. Pass `task_context` with the user goal, the planned action, and the relevant facts; `rule_probability_threshold` defaults to `0.65`. Results keep each Rule whole. The caller still evaluates each Rule's `applies_when`, `exception`, and `content` and complies with every Rule that applies.
 
-| Integration | Registered tool |
+The open-source `/mcp` endpoint no longer offers `rule_search`. Coding-host plugins, OpenClaw, and Agent Plugins bundle the standalone `openviking-rule-search` skill. Use a connection already authorized for the same server and user to call `client.rule_search(task_context=...)` in the Python HTTP SDK or [`POST /api/v1/rules/search`](../api/26-rules.md). If authorization is missing or the request fails, report that you could not check the rules. Do not assume no Rules apply. Neither `find` nor `search` can perform this check.
+
+| Integration | Tool available independently of MCP |
 |---|---|
-| Shared-flow hosts (except those listed below), Agent Plugins, other MCP clients | Server `rule_search`, in the host's MCP namespace |
-| DSH / Desktop | `mcp__openviking__rule_search` |
-| OpenCode, pi, VikingBot | `openviking_rule_search` |
-| VikingBot through MCP | `mcp_<server_name>_rule_search` |
-| Microsoft Agent Framework through MCP | Dynamically discovered `rule_search`, with an optional configured prefix |
-| OpenClaw | `openviking__rule_search` |
-| Hermes catalog plugin | `mcp__openviking__rule_search` |
+| VikingBot (native SDK) | `openviking_rule_search` |
 | Open WebUI | `ov_rule_search` |
 | LangChain / LangGraph | `viking_rule_search` |
-| Magpie | Server `rule_search` with Magpie's installation-dependent prefix |
-
-Upgrade the server to a build that advertises `rule_search`, then reconnect MCP clients. The shared `openviking-rule-search` skill ships with coding-host plugins, OpenClaw, and Agent Plugins; hosts without a bundled skill still discover the tool. Host tool permissions still apply. Rule search is an on-demand tool, not an automatic per-turn check.
 
 Hermes catalog installs are pinned to a commit and need the catalog pin updated to receive the new plugin; the older bundled provider keeps its original tools.
 

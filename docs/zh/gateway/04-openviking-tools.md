@@ -35,7 +35,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 | 浏览和读取 | `list`、`tree`、`read` | 按 URI 展开召回条目的原文，浏览记忆和技能目录。 |
 | 写入 | `remember`、`write`、`edit` | 存一条长期记忆，写入或局部修改记忆文件。 |
 | 导入 | `add_resource`、`add_skill` | 按 URL 导入网页或代码仓库，导入对话附件，用一段文本新建技能，都不需要客户端有 shell。 |
-| 文件管理和权限 | `rm`、`mv`、`get_acl` | 删除、移动或重命名记忆和资源，查看共享资源的访问权限。 |
+| 文件管理 | `rm`、`mv` | 删除、移动或重命名记忆和资源。 |
 
 新建的上下文配置默认勾选哪些工具，见[选择工具](#choose-tools)。另有一项实验性设置 **Agent 自管上下文窗口**，会再给模型两个用于开启新上下文窗口的工具，见[实验性：Agent 自管上下文窗口](05-long-conversations.md#experimental-agent-managed-context-windows)。
 
