@@ -3,7 +3,7 @@ import { VikingBotSessionActions } from './session-actions.js';
 
 type Props = Pick<
   VikingBotProps,
-  'slots' | 'sessions' | 'onOpenUri' | 'onCopy' | 'labels' | 'locale'
+  'slots' | 'sessions' | 'onOpenUri' | 'onCopy' | 'labels'
 >;
 /** Preserve an explicit host header, including null, before falling back to session controls. */
 export function renderHeaderContent({ slots, sessions, ...props }: Props) {

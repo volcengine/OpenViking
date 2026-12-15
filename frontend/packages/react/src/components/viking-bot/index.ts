@@ -1,8 +1,4 @@
 export { VikingBot } from './viking-bot.js';
-export {
-  VikingBotSessionActions,
-  type VikingBotSessionActionsProps,
-} from './session-actions.js';
 export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
 export type {
   VikingBotQuickInput,
@@ -15,15 +11,7 @@ export type {
 } from './capabilities.js';
 export { VikingBotComposer } from './lazy-composer.js';
 export { VikingBotMessageList } from './viking-bot-message-list.js';
-export {
-  VikingBotInteraction,
-  VikingBotConfirmation,
-} from './interaction/index.js';
-export type {
-  VikingBotConfirmationProps,
-  VikingBotConfirmationRow,
-  VikingBotConfirmationLabels,
-} from './confirmation/types.js';
+export { VikingBotInteraction } from './interaction/index.js';
 export { getDefaultLabels } from './labels.js';
 export type { VikingBotDebugContext } from './message-debug.js';
 export {

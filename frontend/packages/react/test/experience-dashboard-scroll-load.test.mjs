@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import { mount } from './helpers/module-dom.mjs';
 
 // jsdom 不做布局：把内容区摆成可滚到底的样子，再派发滚动事件。

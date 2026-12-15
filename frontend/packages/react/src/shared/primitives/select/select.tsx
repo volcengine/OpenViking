@@ -46,12 +46,11 @@ export function Select<V extends SelectValue = SelectValue>(
     placement = 'bottom',
     alignment = 'start',
     name,
-    locale: localeProp,
     onClick,
     onKeyDown,
     ...attributes
   } = props;
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = locale === 'zh-CN' ? zh : en;
   const state = useSelect(props);
   const keyboard = useSelectKeyboard(state);

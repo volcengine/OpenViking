@@ -24,7 +24,7 @@ getI18n().addResourceBundle(
 
 Use single braces, such as `{name}`, for variables in library translations, including resources you supply through `initI18n` or `addResourceBundle`. The host's own i18next configuration is independent.
 
-Use `labels` to override individual strings. Existing `locale` props only affect formatting such as dates and numbers, and any layout adjustments that use the locale. The [AgentConnect](../components/agent-connect) catalog also follows the current i18next language.
+Use `labels` to override individual strings. Text, dates, numbers and layout follow the application-wide UI language. Components, blocks and providers have no separate language setting. The [AgentConnect](../components/agent-connect) catalog also follows the current i18next language.
 
 ## Overriding text
 
@@ -35,7 +35,7 @@ Where a component or block provides `labels`, use it to change individual string
 - An empty string is kept as an explicit override, so that text renders empty.
 - Nested objects are merged key by key, so overriding one field keeps the other defaults.
 
-Business content, slots and callback messages are supplied by you and are not translated by `locale`.
+Business content, slots and callback messages are supplied by you and remain unchanged when the application language changes.
 
 ## Switching language
 

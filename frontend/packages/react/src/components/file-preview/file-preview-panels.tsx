@@ -175,7 +175,6 @@ export function FilePreviewPanels({
       ) : null}
       {editing.versionNoteOpen && fileTab.editing ? (
         <FilePreviewVersionNote
-          locale={locale}
           text={text}
           triggerRef={panelRef}
           onClose={() => editing.finishVersionNote()}

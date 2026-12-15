@@ -35,7 +35,7 @@ export default function ScopeCascadeCrash() {
       }
     >
       <div className="ov-demo-scope">
-        <ScopeCascade locale={zh ? 'zh-CN' : 'en-US'} {...api} />
+        <ScopeCascade {...api} />
       </div>
     </RenderFailureDemo>
   );

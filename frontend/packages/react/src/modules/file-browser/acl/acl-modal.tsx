@@ -9,7 +9,6 @@ import {
 import { useEffect, useId, useRef, type RefObject } from 'react';
 import { ScopedModal } from '../../../shared/feedback/scoped-modal.js';
 
-import type { Locale } from '../../../shared/locale.js';
 import type { OvIdentityValue } from '../../../client/types.js';
 import type {
   FileBrowserAclContext,
@@ -26,7 +25,6 @@ export function AclModal({
   uri,
   open,
   labels: text,
-  locale,
   context,
   triggerRef,
   accountId,
@@ -41,7 +39,6 @@ export function AclModal({
   options?: FileBrowserAclOptions;
   uri: string;
   open: boolean;
-  locale: Locale;
   context: FileBrowserAclContext;
   labels: AclText;
   onClose: () => void;
@@ -91,7 +88,7 @@ export function AclModal({
       className={
         confirmation ? 'ov-file-browser-acl-confirm' : 'ov-file-browser-acl'
       }
-      locale={locale}
+
       maskClosable={false}
       onClose={() => {
         if (model.phase === 'saving') return;
@@ -116,7 +113,6 @@ export function AclModal({
           title={text.saveFailed}
           identity={model.error}
           error={model.error}
-          locale={locale}
         >
           {errorMessage(model.error)}
         </ErrorNotification>

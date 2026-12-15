@@ -113,7 +113,7 @@ test('a synchronous host edit during submit belongs to the next draft', async ()
 
 test('session copy feedback follows the scope and ignores old clipboard results', async () => {
   const { VikingBotSessionActions } =
-    await import('@openviking/react/components/viking-bot');
+    await import('./helpers/internal-hooks.mjs');
   const operation = Promise.withResolvers();
   let attempts = 0;
   const render = (scopeKey) =>

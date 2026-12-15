@@ -53,7 +53,7 @@ function SessionThread({
   onPersisted,
   scope,
 }: ThreadProps & { scope: string }) {
-  const { t, i18n } = useTranslation('sessions')
+  const { t } = useTranslation('sessions')
   const { provider, ready } = useStudioService()
   const canChat = ready && provider === 'opensource'
   const queryClient = useQueryClient()
@@ -117,7 +117,6 @@ function SessionThread({
         className={styles.thread}
         modes={['conversation']}
         scopeKey={scope}
-        locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
         slots={{
           toolbar: (
             <div className="flex items-center justify-between gap-4 text-left">

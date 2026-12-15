@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import { mount } from './helpers/module-dom.mjs';
 
 const render = (uri) => h(ExperienceDashboard, { uri, kind: 'file', data: {} });

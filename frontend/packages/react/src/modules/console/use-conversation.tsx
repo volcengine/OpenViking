@@ -28,24 +28,18 @@ export function useConversation(
     chatOptions,
     scopeKey,
     requestOptions,
-    locale,
     modes,
     onOpenUri,
   } = props;
   const referenceSelection = chatOptions?.referenceSelection;
-  const conversationLocale = useLocale(conversation?.locale ?? locale);
-  const feedbackLocale = useLocale(chatOptions?.locale ?? locale);
-  const validation = useLocalDraftValidation(
-    !chatOptions?.service,
-    feedbackLocale,
-  );
+  const locale = useLocale();
+  const validation = useLocalDraftValidation(!chatOptions?.service);
   const enabled =
     (modes === undefined || modes.includes('conversation')) &&
     conversation?.messages === undefined &&
     conversation?.onSend === undefined;
   const options = {
     ...chatOptions,
-    locale: chatOptions?.locale ?? locale,
     enabled,
     scopeKey: chatOptions?.scopeKey ?? scopeKey,
     requestOptions: chatOptions?.requestOptions ?? requestOptions,
@@ -61,7 +55,7 @@ export function useConversation(
   const hitl = useHitl(
     chat,
     enabled && conversation?.interaction === undefined,
-    useLocale(options.locale),
+    locale,
     chatOptions?.hitl,
     {
       requestOptions: {
@@ -97,7 +91,7 @@ export function useConversation(
     conversation,
     chatOptions,
     enabled,
-    locale: conversationLocale,
+
     messages: hitl.messages,
     clearUploads: uploads.clear,
     clearReferences,
@@ -193,7 +187,6 @@ export function useConversation(
     feedback: (
       <>
         {renderConversationFeedback(chat, validation.feedback, {
-          locale: feedbackLocale,
           scopeKey,
         })}
         {memoryCommit.feedback}

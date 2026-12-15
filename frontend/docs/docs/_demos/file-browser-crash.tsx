@@ -25,7 +25,6 @@ function Browser({
     <OpenVikingProvider fetch={preview.fetch}>
       <div style={{ height: 480, display: 'flex' }}>
         <FileBrowser
-          locale={locale}
           defaultExpandedPathUri={MEMORIES}
           defaultUri={PROFILE}
           onImportResources={() => undefined}

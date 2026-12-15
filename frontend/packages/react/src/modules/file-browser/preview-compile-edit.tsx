@@ -98,7 +98,6 @@ export function PreviewCompileEdit({
     <PreviewMutationError
       error={mutation.error}
       title={text.failureTitle(text.save)}
-      locale={props.locale}
     />
   );
   const loadingFallback = <PreviewLoading label={props.loadingText} />;
@@ -110,7 +109,7 @@ export function PreviewCompileEdit({
         <ScopedModal
           open
           title={title}
-          locale={props.locale}
+
           className="ov-file-browser-workflow ov-compile-config"
           triggerRef={anchor}
           onClose={mutation.pending ? undefined : onCancel}
@@ -182,7 +181,7 @@ export function PreviewCompileEdit({
           open
           slots={{ loadingFallback }}
           title={title}
-          locale={props.locale}
+
           defaultValue={initialSelection}
           multiple={field === 'from'}
           field={field}

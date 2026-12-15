@@ -160,7 +160,6 @@ vi.mock(
             />
           )}
           <FilePreview
-            locale="en-US"
             labels={{ edit: 'Edit document', save: 'Save document' }}
             onEditingStateChange={props.onEditingStateChange}
             tabs={[

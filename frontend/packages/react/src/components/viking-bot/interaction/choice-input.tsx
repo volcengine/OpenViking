@@ -5,7 +5,6 @@ import {
   type RenderCustomChoicePicker,
 } from './custom-choice-input.js';
 import type { VikingBotInteractionControlSlotProps } from './field-types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionRequest } from './types.js';
 
@@ -18,7 +17,6 @@ interface Props {
   renderCustomPicker?: RenderCustomChoicePicker;
   formatCustomValue?: (_value: string) => string;
   labels: InteractionLabels;
-  locale: Locale;
   disabled: boolean;
   invalid: boolean;
   errorId: string;
@@ -34,7 +32,6 @@ export function ChoiceInput({
   renderCustomPicker,
   formatCustomValue,
   labels,
-  locale,
   disabled,
   invalid,
   errorId,
@@ -94,7 +91,7 @@ export function ChoiceInput({
           selected={custom || outside !== undefined}
           value={customValue}
           labels={labels}
-          locale={locale}
+
           disabled={disabled}
           invalid={invalid}
           errorId={errorId}

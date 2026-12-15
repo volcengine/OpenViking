@@ -74,35 +74,18 @@ test('disabled Wiki actions expose their reason on focus and ignore activation',
   const view = await mount(
     h(WikiDashboard, {
       kind: 'file',
-      data: { conflicts: [conflict] },
-      getActions: () => [
-        {
-          key: 'edit',
-          icon: h('svg'),
-          tooltip: 'Read-only document',
-          disabled: true,
-          onClick: () => {
-            calls++;
-          },
-        },
-        {
-          key: 'missing',
-          icon: h('svg'),
-          tooltip: 'No handler',
-        },
-      ],
+      data: { conflicts: [conflict], path: 'handbook/policy.md' },
+      labels: { editConflict: () => 'Read-only document' },
+      onEditConflict: null,
+      onOpenFile: () => {
+        calls++;
+      },
     }),
   );
   const button = view.container.querySelector(
     '[aria-label="Read-only document"]',
   );
   assert.equal(button.getAttribute('aria-disabled'), 'true');
-  assert.equal(
-    view.container
-      .querySelector('[aria-label="No handler"]')
-      .getAttribute('aria-disabled'),
-    'true',
-  );
   await act(async () => {
     button.focus();
     await new Promise((resolve) => setTimeout(resolve, 350));

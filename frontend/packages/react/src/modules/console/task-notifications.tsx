@@ -20,7 +20,6 @@ import {
 } from './task-notice-version.js';
 
 export function ConsoleTaskNotifications({
-  locale: localeProp,
   onOpenMemoryUri,
   notices,
   onTaskTrackingChange,
@@ -30,7 +29,7 @@ export function ConsoleTaskNotifications({
   onRemoveExtraNotice,
   translationRevision = 0,
 }: ConsoleTaskNotificationsProps) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const copyRevision = getI18nRevision();
   const { tracker } = useTaskTrackerContext()!;
   const { taskNotice } = resolveConsoleLocale();
@@ -197,7 +196,6 @@ export function ConsoleTaskNotifications({
   return (
     <TaskNotificationStackView
       notificationStyle={notificationStyle}
-      locale={locale}
       taskNotices={taskNotices}
       extraNotices={extraNotices}
       onRemove={api.remove}

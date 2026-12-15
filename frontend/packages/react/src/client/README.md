@@ -45,7 +45,7 @@ export function ClientExample({
 
 The open-source edition also passes `apiKey`; the commercial edition authenticates with the browser cookie and omits it. `credentials` defaults to `include`, including for cross-origin requests, and server CORS and browser cookie policies still apply.
 
-Mounting the Provider sends no request and reads no credential stored in the browser. Its `locale` sets the interface language of the subtree, see [Internationalization](../../../../docs/docs/en/guide/i18n.mdx).
+Mounting the Provider sends no request and reads no credential stored in the browser. Set the UI language at the application entry. See [Internationalization](../../../../docs/docs/en/guide/i18n.mdx).
 
 ## Configuration fields
 

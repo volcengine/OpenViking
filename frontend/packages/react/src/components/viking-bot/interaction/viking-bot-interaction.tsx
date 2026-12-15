@@ -1,5 +1,5 @@
 import { useTrack } from '../../../shared/analytics/use-track.js';
-import { LocaleProvider, useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { TargetInteraction } from './target-interaction.js';
 import { CustomInteraction } from './custom-interaction.js';
 import { InteractionSteps } from './interaction-steps.js';
@@ -17,7 +17,6 @@ export function VikingBotInteractionView({
   className,
   index = 0,
   total = 1,
-  locale: localeProp,
   labels: overrides,
   ...props
 }: VikingBotInteractionProps) {
@@ -36,22 +35,22 @@ export function VikingBotInteractionView({
         }
       : undefined,
   };
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const labels = resolveInteractionLabels(overrides);
   // A steps request owns its previous button; the host's applies to single cards.
   const { onPrevious, ...rest } = props;
   if (request.kind === 'steps')
     return (
-      <LocaleProvider locale={locale}>
+      <>
         <InteractionSteps
           key={JSON.stringify([request.kind, requestKey])}
           {...rest}
           request={request}
           className={className}
-          locale={locale}
+
           labels={labels}
         />
-      </LocaleProvider>
+      </>
     );
   const progress =
     total > 1 ? (
@@ -60,7 +59,7 @@ export function VikingBotInteractionView({
       </span>
     ) : undefined;
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <section
         className={['ov-viking-bot__interaction', className]
           .filter(Boolean)
@@ -79,7 +78,6 @@ export function VikingBotInteractionView({
             onPrevious={onPrevious}
             request={request}
             labels={labels}
-            locale={locale}
           />
         ) : request.kind === 'target' ? (
           <TargetInteraction
@@ -89,7 +87,6 @@ export function VikingBotInteractionView({
             onPrevious={onPrevious}
             request={request}
             labels={labels}
-            locale={locale}
           />
         ) : (
           <InteractionForm
@@ -98,12 +95,11 @@ export function VikingBotInteractionView({
             {...events}
             onPrevious={onPrevious}
             request={request}
-            locale={locale}
             labels={labels}
             progress={progress}
           />
         )}
       </section>
-    </LocaleProvider>
+    </>
   );
 }

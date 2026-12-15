@@ -3,7 +3,7 @@ import {
   ExperienceDashboard,
   type ExperienceDashboardProps,
   type ExperienceTrajectory,
-} from '../../components/experience-dashboard/index.js';
+} from '../experience-dashboard/index.js';
 import { ExperienceTrajectoryDetailPane } from './experience-trajectory-detail-pane.js';
 import { useExperienceEffect } from './use-experience-effect.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
@@ -15,17 +15,13 @@ import {
   isExperienceDirectory,
 } from './experience-data.js';
 
-type Props = Pick<
-  ExperienceDashboardProps,
-  'uri' | 'locale' | 'onOpenUri' | 'slots'
-> & {
+type Props = Pick<ExperienceDashboardProps, 'uri' | 'onOpenUri' | 'slots'> & {
   requestOptions?: OvRequestOptions;
   dataSource?: FileBrowserExperienceDataSource;
   refreshGeneration?: number;
 };
 export function ExperienceDashboardPane({
   uri,
-  locale,
   dataSource,
   slots,
   requestOptions,
@@ -75,7 +71,7 @@ export function ExperienceDashboardPane({
       <ExperienceDashboard
         uri={uri}
         kind={directory ? 'directory' : 'file'}
-        locale={locale}
+
         slots={slots}
         onOpenUri={onOpenUri}
         onOpenTrajectory={
@@ -140,7 +136,7 @@ export function ExperienceDashboardPane({
           triggerRef={triggerRef}
           requestOptions={requestOptions}
           loadMessages={loadMessages}
-          locale={locale}
+
           onClose={() => setSelection(undefined)}
           onOpenUri={onOpenUri}
         />

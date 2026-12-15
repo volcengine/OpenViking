@@ -68,26 +68,25 @@
 
 ### CommandConsole
 
-| 参数             | 说明                                                                                       | 类型                                                                | 默认值                     |
-| ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------- |
-| records          | 要展示的命令记录，按提交顺序排列                                                           | `readonly CommandConsoleRecord[]`                                   | 必填                       |
-| value            | 受控输入。省略时使用本地草稿。                                                             | `string`                                                            | -                          |
-| history          | 方向键可回填的命令，按提交顺序排列                                                         | `readonly Pick<CommandConsoleRecord, 'command'>[]`                  | 同 `records`               |
-| inputDisabled    | 禁用输入和提交，并在输入区下方显示 `labels.unavailableMessage`                             | `boolean`                                                           | `false`                    |
-| busy             | 执行中锁定输入与提交，由结果卡片展示进度，不显示不可用提示                                 | `boolean`                                                           | `false`                    |
-| emptyState       | 没有记录时显示的内容，替换内置空态；传 `null` 时不显示空态                                 | `ReactNode`                                                         | -                          |
-| quickCommands    | 内置空态和有执行记录时输入框上方的快捷入口                                                 | `readonly CommandConsoleQuickCommand[]`                             | -                          |
-| commands         | 命令目录，用于补全、参数帮助和执行中记录的骨架；省略时仍可输入和提交，但没有候选和参数帮助 | `readonly CommandConsoleCommandDefinition[]`                        | `[]`                       |
-| commandGroups    | 候选列表的分组名称和顺序，没有声明的分组按出现顺序排在后面                                 | `readonly CommandConsoleCommandGroup[]`                             | `[]`                       |
-| inputRef         | 命令输入框的 ref，用于程序聚焦或访问 textarea，支持对象和回调 ref                          | `Ref<HTMLTextAreaElement>`                                          | -                          |
-| onChange         | 输入变化时触发。受控时省略此项只读。                                                       | `(value: string) => void`                                           | -                          |
-| onSubmit         | 接收去掉首尾空白的命令，Promise 完成前阻止重复提交。                                       | `(command: string) => void \| Promise<void>`                        | -                          |
-| onOpenUri        | 点击资源链接时触发，参数是链接地址；省略时链接按 `href` 原生跳转                           | `(uri: string) => void`                                             | -                          |
-| onCopy           | 复制成功后触发，参数是已复制的文本                                                         | `(text: string) => void`                                            | -                          |
-| slots            | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)          | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
-| labels           | 覆盖界面文案，字段见 [CommandConsoleLabels](#commandconsolelabels)                         | `CommandConsoleLabels`                                              | -                          |
-| locale           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                    | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
-| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                               | HTML 属性                                                           | -                          |
+| 参数             | 说明                                                                                       | 类型                                                                | 默认值       |
+| ---------------- | ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------------ |
+| records          | 要展示的命令记录，按提交顺序排列                                                           | `readonly CommandConsoleRecord[]`                                   | 必填         |
+| value            | 受控输入。省略时使用本地草稿。                                                             | `string`                                                            | -            |
+| history          | 方向键可回填的命令，按提交顺序排列                                                         | `readonly Pick<CommandConsoleRecord, 'command'>[]`                  | 同 `records` |
+| inputDisabled    | 禁用输入和提交，并在输入区下方显示 `labels.unavailableMessage`                             | `boolean`                                                           | `false`      |
+| busy             | 执行中锁定输入与提交，由结果卡片展示进度，不显示不可用提示                                 | `boolean`                                                           | `false`      |
+| emptyState       | 没有记录时显示的内容，替换内置空态；传 `null` 时不显示空态                                 | `ReactNode`                                                         | -            |
+| quickCommands    | 内置空态和有执行记录时输入框上方的快捷入口                                                 | `readonly CommandConsoleQuickCommand[]`                             | -            |
+| commands         | 命令目录，用于补全、参数帮助和执行中记录的骨架；省略时仍可输入和提交，但没有候选和参数帮助 | `readonly CommandConsoleCommandDefinition[]`                        | `[]`         |
+| commandGroups    | 候选列表的分组名称和顺序，没有声明的分组按出现顺序排在后面                                 | `readonly CommandConsoleCommandGroup[]`                             | `[]`         |
+| inputRef         | 命令输入框的 ref，用于程序聚焦或访问 textarea，支持对象和回调 ref                          | `Ref<HTMLTextAreaElement>`                                          | -            |
+| onChange         | 输入变化时触发。受控时省略此项只读。                                                       | `(value: string) => void`                                           | -            |
+| onSubmit         | 接收去掉首尾空白的命令，Promise 完成前阻止重复提交。                                       | `(command: string) => void \| Promise<void>`                        | -            |
+| onOpenUri        | 点击资源链接时触发，参数是链接地址；省略时链接按 `href` 原生跳转                           | `(uri: string) => void`                                             | -            |
+| onCopy           | 复制成功后触发，参数是已复制的文本                                                         | `(text: string) => void`                                            | -            |
+| slots            | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)          | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -            |
+| labels           | 覆盖界面文案，字段见 [CommandConsoleLabels](#commandconsolelabels)                         | `CommandConsoleLabels`                                              | -            |
+| className、style | 根元素外观与布局，支持无障碍、焦点与键盘属性                                               | HTML 属性                                                           | -            |
 
 ### CommandConsoleRecord
 
@@ -307,7 +306,7 @@
 
 ### CommandConsoleLabels
 
-默认值是 `locale` 为 `'zh-CN'` 时的文案。
+下表列出简体中文的默认文案。
 
 | 参数               | 说明                                                            | 类型                          | 默认值                                    |
 | ------------------ | --------------------------------------------------------------- | ----------------------------- | ----------------------------------------- |

@@ -8,7 +8,7 @@ import {
 } from './fs-file-editing-write.js';
 export type { WikiSaveStatus, WikiSaveStatusHandler };
 import type { FilePreviewEditing } from '../../components/file-preview/index.js';
-import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
+import type { WikiConflict } from './wiki-dashboard/types.js';
 import { isExperienceFile } from './experience-data.js';
 import { isSystemUri } from '../../shared/resource-uri.js';
 import { isSummaryUri } from './preview-policy.js';

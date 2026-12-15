@@ -105,7 +105,6 @@ export default function FileBrowserNavigation() {
         <FileBrowser
           ref={handle}
           rootUri={ROOT}
-          locale={locale}
           dashboardKinds={[]}
           style={{ height: 480 }}
         />

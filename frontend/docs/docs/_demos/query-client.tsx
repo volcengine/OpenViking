@@ -80,7 +80,6 @@ export default function QueryClientDemo() {
       <OpenVikingProvider
         queryClient={queryClient}
         fetch={fetch}
-        locale={locale}
         requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
       >
         <div

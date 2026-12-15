@@ -2,7 +2,7 @@ import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 
 const trajectory = {
   uri: 'viking://user/a/memories/trajectories/t.md',

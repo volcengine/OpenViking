@@ -50,7 +50,7 @@ React imports these SVG files directly during its build. This file records where
   `search.svg`, `space.svg` and `user.svg` are drawn for this workspace in the
   same 14/16 outline style. All of them render as inline `svg` through `?react`,
   so they inherit `currentColor` and never appear as a scalable image element.
-  They follow this repository's license and are bundled by ScopeSwitcher; no
+  They follow this repository's license and are bundled by ScopeCascade; no
   private IconBox dependency is used.
   `space.svg` and `user.svg` are the default level icons exported as `SpaceIcon`
   and `UserIcon`. The library level icon has no glyph — the design draws a round

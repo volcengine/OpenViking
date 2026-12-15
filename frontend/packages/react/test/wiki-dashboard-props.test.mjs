@@ -41,13 +41,6 @@ test('Wiki file operations work without a document URI or displayed path', async
   const props = {
     kind: 'file',
     data: { conflicts: [conflict] },
-    getActions: (item) =>
-      ['Edit', 'Inspect'].map((name) => ({
-        key: name,
-        icon: h('svg', { 'data-action-icon': name }),
-        tooltip: name,
-        onClick: () => events.push([name, item]),
-      })),
     onOpenFile: (...args) => events.push(['open', ...args]),
   };
   const view = await mount(h(WikiDashboard, props));
@@ -55,21 +48,6 @@ test('Wiki file operations work without a document URI or displayed path', async
     view.container.querySelector('button[aria-label="Open file"]'),
     null,
   );
-  assert.deepEqual(
-    [...view.container.querySelectorAll('[data-action-icon]')].map(
-      (icon) => icon.dataset.actionIcon,
-    ),
-    ['Edit', 'Inspect'],
-  );
-  for (const name of ['Edit', 'Inspect']) {
-    await act(async () =>
-      view.container.querySelector(`button[aria-label="${name}"]`).click(),
-    );
-  }
-  assert.deepEqual(events, [
-    ['Edit', conflict],
-    ['Inspect', conflict],
-  ]);
   await view.render(
     h(WikiDashboard, {
       ...props,
@@ -113,40 +91,6 @@ test('fixed conflicts open repair history without host actions', async () => {
     assert.ok(summary);
     assert.match(summary.textContent, /Repair summary/);
     assert.match(summary.textContent, /Unified policy/);
-  } finally {
-    await view.unmount();
-  }
-});
-
-test('repair history and host actions coexist for fixed conflicts', async () => {
-  const fixed = { ...conflict, state: 'fixed', fixTime: 200 };
-  const props = { kind: 'file', data: { conflicts: [fixed] } };
-  const events = [];
-  const view = await mount(
-    h(WikiDashboard, {
-      ...props,
-      getActions: (item) => [
-        {
-          key: 'review',
-          icon: h('svg'),
-          tooltip: 'Host review',
-          onClick: () => events.push(item),
-        },
-      ],
-    }),
-  );
-  const actionLabels = () =>
-    [
-      ...view.container.querySelectorAll('.ov-wiki-dashboard__actions button'),
-    ].map((button) => button.getAttribute('aria-label'));
-  try {
-    assert.deepEqual(actionLabels(), ['Repair History', 'Host review']);
-    await act(async () =>
-      view.container.querySelector('button[aria-label="Host review"]').click(),
-    );
-    assert.deepEqual(events, [fixed]);
-    await view.render(h(WikiDashboard, props));
-    assert.deepEqual(actionLabels(), ['Repair History']);
   } finally {
     await view.unmount();
   }

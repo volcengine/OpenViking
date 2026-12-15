@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from 'react';
-import type { Locale } from '../../locale.js';
 
 export type NoticeType =
   'info' | 'success' | 'warning' | 'error' | 'normal' | 'loading';
@@ -46,7 +45,6 @@ export interface NoticeLabels {
 }
 
 export interface NoticeOptions {
-  locale?: Locale;
   labels?: Partial<NoticeLabels>;
 }
 

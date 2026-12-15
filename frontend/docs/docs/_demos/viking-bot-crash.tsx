@@ -17,7 +17,6 @@ export default function VikingBotCrash() {
     >
       <div style={{ height: 420 }}>
         <VikingBot
-          locale={zh ? 'zh-CN' : 'en-US'}
           messages={[]}
           slots={{
             messageList: (

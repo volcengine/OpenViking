@@ -1,6 +1,5 @@
 import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ReactNode, RefObject } from 'react';
 
 import type { VikingBotInteractionProps } from './interaction/types.js';
@@ -23,8 +22,6 @@ export interface VikingBotMessageListProps {
   listKey?: string;
   /** 当前会话的消息。Messages in the current session. */
   messages: readonly VikingBotMessage[];
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** 助手仍在生成时追加的片段。Parts appended while the assistant is still streaming. */
   streaming?: VikingBotStreamingState;
   /** 消息日期复制的排查标识，不含请求配置。Diagnostic identifiers copied from dates, without request configuration. */
@@ -121,8 +118,6 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
   draft?: string;
   /** 受控编辑时将新值写回 draft。Write back draft when controlling the text. */
   onDraftChange?: (value: string) => void;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** 排查标识；会话默认取 sessions.activeKey。Diagnostic identifiers; sessionId defaults to sessions.activeKey. */
   debugContext?: VikingBotDebugContext;
   /** 助手仍在生成时追加的片段。Parts appended while the assistant is still streaming. */

@@ -3,7 +3,6 @@ import type {
   TaskService,
 } from '../../../shared/task-tracking/types.js';
 import type { OvRequestOptions } from '../../../client/types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type {
   VikingBotMessage,
   VikingBotMessagePart,
@@ -125,8 +124,6 @@ export interface VikingBotSessionService extends Pick<
 }
 
 export interface VikingBotHookOptions {
-  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
-  locale?: Locale;
   /** False keeps the hook inert, including initial history/list requests. */
   enabled?: boolean;
   /** Change alongside a function-valued identity when switching accounts. */

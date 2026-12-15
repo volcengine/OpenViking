@@ -4,7 +4,6 @@ import {
 } from './use-submit-memory-commit.js';
 import { useEffect, useMemo, useState } from 'react';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
-import type { Locale } from '../../../shared/locale.js';
 import { useMonitoringBinding } from '../../../shared/monitoring/context.js';
 import { readData, tagData } from '../../../shared/monitoring/data.js';
 import { useTaskTracking } from '../../../shared/task-tracking/context.js';
@@ -26,14 +25,12 @@ export function useMemoryCommit({
   messages,
   enabled,
   switching,
-  locale,
   options,
 }: {
   chat: VikingBotChatResult;
   messages: readonly VikingBotMessage[];
   enabled: boolean;
   switching: boolean;
-  locale: Locale;
   options: UseVikingBotChatOptions;
 }) {
   const monitoring = useMonitoringBinding();
@@ -152,11 +149,11 @@ export function useMemoryCommit({
     actionStatus,
     automaticTaskId,
     automaticTask,
-    locale,
+
     setSubmissions,
   });
 
-  const action = memoryCommitAction(locale, actionStatus);
+  const action = memoryCommitAction(actionStatus);
   const projected = useMemo(
     () =>
       messageId && !restoring

@@ -24,7 +24,6 @@ export function useConsole(
     mode: controlledMode,
     modes = ['conversation', 'command'],
     defaultMode = 'conversation',
-    locale: localeProp,
     scopeKey,
     commandHistoryKey,
     onModeChange,
@@ -36,7 +35,7 @@ export function useConsole(
   conversationScopeKey?: string,
 ): ConsoleResult {
   const event = useTrack();
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const tracking = useTaskTracking({
     requestOptions,
     scopeKey,

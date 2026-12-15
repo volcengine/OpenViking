@@ -71,10 +71,7 @@ export default function MonitoringDemo() {
           {zh ? '清空日志' : 'Clear log'}
         </Button>
       </div>
-      <OpenVikingProvider
-        locale={zh ? 'zh-CN' : 'en-US'}
-        monitoring={monitoring}
-      >
+      <OpenVikingProvider monitoring={monitoring}>
         <ScopeCascade
           loadLibraries={loadLibraries}
           loadSpaces={loadSpaces}

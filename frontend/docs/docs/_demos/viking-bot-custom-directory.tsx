@@ -15,11 +15,9 @@ export default function VikingBotCustomDirectory() {
   const [context, setContext] =
     useState<VikingBotInteractionCustomInputContext>();
   const [answer, setAnswer] = useState('');
-  const locale = isZh ? 'zh-CN' : 'en-US';
   return (
     <>
       <VikingBotInteraction
-        locale={locale}
         request={{
           kind: 'choice',
           question: isZh
@@ -50,7 +48,6 @@ export default function VikingBotCustomDirectory() {
             ? [{ uri: context.value, name: context.value, type: 'directory' }]
             : []
         }
-        locale={locale}
         onCancel={() => setContext(undefined)}
         onConfirm={(entries) => {
           if (entries[0]) context?.select(entries[0].uri);

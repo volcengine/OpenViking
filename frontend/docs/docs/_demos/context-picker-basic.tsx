@@ -136,7 +136,6 @@ function Example({ mode, isZh }: { mode: Mode; isZh: boolean }) {
         value={value}
         onChange={setValue}
         multiple={mode === 'sources'}
-        locale={isZh ? 'zh-CN' : 'en-US'}
         labels={{
           search:
             mode === 'skill'

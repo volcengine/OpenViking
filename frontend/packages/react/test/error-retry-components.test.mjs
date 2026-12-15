@@ -6,8 +6,8 @@ import {
   VikingBot,
   VikingBotMessageList,
 } from '@openviking/react/components/viking-bot';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { verifyRetry } from './helpers/error-retry.mjs';
 
@@ -140,10 +140,7 @@ const cases = [
       h(WikiDashboard, {
         slots,
         kind: 'directory',
-        data: { files: ['viking://resources/a'] },
-        getActions: () => [
-          { key: 'action', tooltip: 'Action', icon: h(f.Content) },
-        ],
+        error: Object.defineProperty(new Error(), 'message', { get: f.read }),
       }),
   ],
   [

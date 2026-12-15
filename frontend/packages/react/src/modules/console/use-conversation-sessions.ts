@@ -1,7 +1,6 @@
 import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
 import { withSessionDebugContext } from '../../components/viking-bot/message-debug.js';
 import type { VikingBotMessage } from '../../components/viking-bot/model.js';
-import type { Locale } from '../../shared/locale.js';
 import type {
   UseVikingBotChatOptions,
   UseVikingBotSessionsOptions,
@@ -29,7 +28,6 @@ export function useConversationSessions({
   conversation,
   chatOptions,
   enabled,
-  locale,
   messages,
   clearUploads,
   clearReferences,
@@ -41,7 +39,6 @@ export function useConversationSessions({
   conversation: ConsoleProps['conversation'];
   chatOptions?: ConsoleChatOptions;
   enabled: boolean;
-  locale: Locale;
   messages: readonly VikingBotMessage[];
   clearUploads: () => void;
   clearReferences: () => void;
@@ -78,7 +75,7 @@ export function useConversationSessions({
     messages,
     enabled: enabled && chatOptions?.memoryCommit !== false,
     switching,
-    locale,
+
     options,
   });
   const debugContext = withSessionDebugContext(

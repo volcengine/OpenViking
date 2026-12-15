@@ -117,7 +117,7 @@ export function VikingBotMessageListView({
           renderItem={({ item }) => (
             <ErrorBoundary
               message={errors.message}
-              locale={locale}
+
               resetKeys={[listKey, item.id]}
             >
               {item.streaming ? (

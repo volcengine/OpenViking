@@ -81,40 +81,39 @@ export default function Demo() {
 
 ### ContextPicker
 
-| 参数                  | 说明                                                    | 类型                                                                | 默认值                     |
-| --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------- |
-| open                  | 控制弹窗是否展示                                        | `boolean`                                                           | 必填                       |
-| rows                  | 当前可见的树行，由宿主处理展开和分页                    | `readonly FileTreeRow[]`                                            | 必填                       |
-| value                 | 受控选择，按 URI 匹配；省略时由组件暂存。               | `readonly ContextPickerEntry[]`                                     | -                          |
-| defaultValue          | 本次打开的初始选择。有 value 时忽略。                   | `readonly ContextPickerEntry[]`                                     | []                         |
-| multiple              | 使用独立多选，父子目录互不关联                          | `boolean`                                                           | `false`                    |
-| query                 | 受控搜索词                                              | `string`                                                            | `''`                       |
-| loading               | 表达搜索或刷新状态                                      | `boolean`                                                           | `false`                    |
-| treeLoading           | 首次加载时显示整树占位，已有数据刷新用独立状态。        | `boolean`                                                           | false                      |
-| confirming            | 确认期间禁用选择、搜索和关闭                            | `boolean`                                                           | `false`                    |
-| disabled              | 禁用选择、搜索和关闭                                    | `boolean`                                                           | `false`                    |
-| confirmDisabled       | 额外禁用确认按钮                                        | `boolean`                                                           | `false`                    |
-| defaultRevealUri      | 未选中时的初始目录                                      | `string`                                                            | -                          |
-| title                 | 弹窗标题                                                | `string`                                                            | 选择文件或目录             |
-| error                 | 显示错误，保留现有行和选中项                            | `ReactNode`                                                         | -                          |
-| operations            | 宿主提供展开、加载更多和重试操作                        | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                          |
-| rootOrder             | 根节点排序方式                                          | `'input' \| 'context'`                                              | `'input'`                  |
-| slots.loadingFallback | 首次加载替代内容                                        | `ReactNode`                                                         | FileTree 默认加载态        |
-| slots.errorFallback   | 首次加载错误替代内容                                    | `ReactNode`                                                         | -                          |
-| slots.emptyFallback   | 空结果替代内容                                          | `ReactNode`                                                         | 没有匹配的文件或目录       |
-| triggerRef            | 主题锚点，关闭后恢复触发元素焦点                        | `RefObject<HTMLElement \| null>`                                    | -                          |
-| className             | 附加到弹窗根节点的类名                                  | `string`                                                            | -                          |
-| locale                | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n) | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
-| onChange              | 上报选择变化。受控模式下省略此回调保持只读。            | `(value: readonly ContextPickerEntry[]) => void`                    | -                          |
-| onQueryChange         | 输入搜索词时触发，提供后显示搜索框                      | `(query: string) => void`                                           | -                          |
-| onConfirm             | 确认当前选择，由宿主完成保存和关闭                      | `(value: readonly ContextPickerEntry[]) => void`                    | -                          |
-| onCancel              | 宿主处理取消和关闭。省略时取消按钮禁用。                | `() => void`                                                        | -                          |
-| onOpenEntry           | 点击顶部已选条目时触发                                  | `(entry: ContextPickerEntry) => void`                               | -                          |
-| slots.fileIcon        | 自定义文件图标                                          | `ComponentType<FileTreeIconSlotProps>`                              | -                          |
-| slots.rowTooltip      | 自定义行浮层                                            | `FileTreeRowTooltip \| null`                                        | -                          |
-| slots.rowTrailing     | 自定义行尾内容                                          | `ComponentType<FileTreeRowSlotProps>`                               | -                          |
-| slots                 | 替换操作和补充内容                                      | `ContextPickerSlots`                                                | -                          |
-| labels                | 覆盖内置文案                                            | `ContextPickerLabels`                                               | -                          |
+| 参数                  | 说明                                             | 类型                                                                | 默认值               |
+| --------------------- | ------------------------------------------------ | ------------------------------------------------------------------- | -------------------- |
+| open                  | 控制弹窗是否展示                                 | `boolean`                                                           | 必填                 |
+| rows                  | 当前可见的树行，由宿主处理展开和分页             | `readonly FileTreeRow[]`                                            | 必填                 |
+| value                 | 受控选择，按 URI 匹配；省略时由组件暂存。        | `readonly ContextPickerEntry[]`                                     | -                    |
+| defaultValue          | 本次打开的初始选择。有 value 时忽略。            | `readonly ContextPickerEntry[]`                                     | []                   |
+| multiple              | 使用独立多选，父子目录互不关联                   | `boolean`                                                           | `false`              |
+| query                 | 受控搜索词                                       | `string`                                                            | `''`                 |
+| loading               | 表达搜索或刷新状态                               | `boolean`                                                           | `false`              |
+| treeLoading           | 首次加载时显示整树占位，已有数据刷新用独立状态。 | `boolean`                                                           | false                |
+| confirming            | 确认期间禁用选择、搜索和关闭                     | `boolean`                                                           | `false`              |
+| disabled              | 禁用选择、搜索和关闭                             | `boolean`                                                           | `false`              |
+| confirmDisabled       | 额外禁用确认按钮                                 | `boolean`                                                           | `false`              |
+| defaultRevealUri      | 未选中时的初始目录                               | `string`                                                            | -                    |
+| title                 | 弹窗标题                                         | `string`                                                            | 选择文件或目录       |
+| error                 | 显示错误，保留现有行和选中项                     | `ReactNode`                                                         | -                    |
+| operations            | 宿主提供展开、加载更多和重试操作                 | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                    |
+| rootOrder             | 根节点排序方式                                   | `'input' \| 'context'`                                              | `'input'`            |
+| slots.loadingFallback | 首次加载替代内容                                 | `ReactNode`                                                         | FileTree 默认加载态  |
+| slots.errorFallback   | 首次加载错误替代内容                             | `ReactNode`                                                         | -                    |
+| slots.emptyFallback   | 空结果替代内容                                   | `ReactNode`                                                         | 没有匹配的文件或目录 |
+| triggerRef            | 主题锚点，关闭后恢复触发元素焦点                 | `RefObject<HTMLElement \| null>`                                    | -                    |
+| className             | 附加到弹窗根节点的类名                           | `string`                                                            | -                    |
+| onChange              | 上报选择变化。受控模式下省略此回调保持只读。     | `(value: readonly ContextPickerEntry[]) => void`                    | -                    |
+| onQueryChange         | 输入搜索词时触发，提供后显示搜索框               | `(query: string) => void`                                           | -                    |
+| onConfirm             | 确认当前选择，由宿主完成保存和关闭               | `(value: readonly ContextPickerEntry[]) => void`                    | -                    |
+| onCancel              | 宿主处理取消和关闭。省略时取消按钮禁用。         | `() => void`                                                        | -                    |
+| onOpenEntry           | 点击顶部已选条目时触发                           | `(entry: ContextPickerEntry) => void`                               | -                    |
+| slots.fileIcon        | 自定义文件图标                                   | `ComponentType<FileTreeIconSlotProps>`                              | -                    |
+| slots.rowTooltip      | 自定义行浮层                                     | `FileTreeRowTooltip \| null`                                        | -                    |
+| slots.rowTrailing     | 自定义行尾内容                                   | `ComponentType<FileTreeRowSlotProps>`                               | -                    |
+| slots                 | 替换操作和补充内容                               | `ContextPickerSlots`                                                | -                    |
+| labels                | 覆盖内置文案                                     | `ContextPickerLabels`                                               | -                    |
 
 :::details 相关类型与文案
 

@@ -129,7 +129,7 @@ export function useHitl(
           requestKey: JSON.stringify({ requestKey, confirmationKey }),
           title: hitlLabels().confirmationTitle(flow?.output),
           rows: defaults.rows,
-          locale,
+
           onCancel: cancel,
           onEdit: () => {
             if (!canConfirm()) return;

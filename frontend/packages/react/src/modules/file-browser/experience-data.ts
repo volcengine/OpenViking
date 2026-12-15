@@ -8,7 +8,7 @@ import type {
   ExperienceTrajectory,
   ExperienceOutcome,
   ExperienceItem,
-} from '../../components/experience-dashboard/types.js';
+} from '../experience-dashboard/types.js';
 
 /** Keep the same UTC date window across native requests and custom loaders. */
 export function experienceDateQuery(days: number) {

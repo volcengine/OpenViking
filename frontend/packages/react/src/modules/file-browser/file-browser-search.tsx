@@ -43,7 +43,6 @@ export function FileBrowserSearch({
   open,
   rootUri,
   triggerRef,
-  locale,
   text,
   requestOptions,
   advancedOpen,
@@ -144,7 +143,7 @@ export function FileBrowserSearch({
     <ScopedModal
       open={open}
       title={text.searchTitle}
-      locale={locale}
+
       closeLabel={text.searchDismiss}
       closeIcon={<SearchCloseIcon aria-hidden="true" />}
       triggerRef={triggerRef}
@@ -223,7 +222,7 @@ export function FileBrowserSearch({
             filters={effectiveFilters}
             scopes={scopes}
             requestOptions={requestOptions}
-            locale={locale}
+
             text={text}
             onChange={setFilters}
             onClose={() => {

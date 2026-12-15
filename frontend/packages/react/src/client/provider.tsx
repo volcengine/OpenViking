@@ -19,9 +19,7 @@ import {
   type RequestConcurrency,
 } from './request-scheduler.js';
 import { createManagedClient } from './managed-client.js';
-import { LocaleProvider } from '../shared/locale-context.js';
 import { UserRootModeProvider } from '../shared/directory-tree/user-root-context.js';
-import type { Locale } from '../shared/locale.js';
 import { AnalyticsProvider } from '../shared/analytics/context.js';
 import type { OpenVikingAnalyticsOptions } from './analytics/types.js';
 
@@ -46,10 +44,9 @@ interface OvClientScope {
 const OvClientContext = createContext<OvClientScope | null>(null);
 
 /**
- * {@link OpenVikingProvider} 的属性。请求字段与 {@link OvClientOptions} 同形，另可设置界面语言：
+ * {@link OpenVikingProvider} 的属性。请求字段与 {@link OvClientOptions} 同形。
  * 服务地址、身份与作用域、Cookie 策略，都按字段传值。
  * Props of {@link OpenVikingProvider}: request fields follow {@link OvClientOptions},
- * with an optional interface locale.
  * The service address, identity and scope, and the cookie policy are all passed
  * as fields.
  */
@@ -61,8 +58,6 @@ export interface OpenVikingProviderProps extends ProviderOptions {
   monitoring?: OpenVikingMonitoringOptions | false;
   /** Optional product analytics receiver. Omitted at the root disables collection. */
   analytics?: OpenVikingAnalyticsOptions | false;
-  /** 子树格式和布局设置；文案跟随 i18next。Subtree formatting and layout; copy follows i18next. */
-  locale?: Locale;
   /** 复用已有查询缓存，通常无需提供。Optional shared query cache. */
   queryClient?: QueryClient | QueryClientInput;
   /** 请求并发配置，默认沿用内置策略。Optional concurrency policy. */
@@ -85,7 +80,7 @@ export interface OpenVikingProviderProps extends ProviderOptions {
  * 配置原生区块请求，同源服务可省略地址。
  * Provide shared connection settings for native modules.
  *
- * 向子树下发请求配置与默认语言。模块通过内部的 `useOvClient` 取用，宿主只需在应用根部
+ * 向子树下发请求配置。模块通过内部的 `useOvClient` 取用，宿主只需在应用根部
  * 配置一次服务地址与身份字段，不必自己组装请求头。
  *
  * 开源版传 `apiKey`、`accountId`、`userId`；商业版由浏览器 Cookie 鉴权，只传
@@ -97,7 +92,7 @@ export interface OpenVikingProviderProps extends ProviderOptions {
  * 不传 `baseUrl` 时按浏览器同源请求。挂载本身不发请求，也不读取浏览器里保存
  * 的凭证。
  *
- * Provides request configuration and a default language to a subtree. Modules read it through the
+ * Provides request configuration to a subtree. Modules read it through the
  * internal `useOvClient`, so a host configures the service address and identity
  * fields once at the application root and never assembles headers itself.
  *
@@ -137,7 +132,6 @@ export function OpenVikingProvider({
   analytics,
   monitoring,
   onRequestError,
-  locale,
   children,
   queryClient,
   requestConcurrency,
@@ -209,11 +203,7 @@ export function OpenVikingProvider({
         <MonitoringProvider monitoring={monitoring}>
           <AnalyticsProvider analytics={analytics}>
             <UserRootModeProvider mode={userRootMode}>
-              <LocaleProvider locale={locale}>
-                <NotificationScope isolateRequests>
-                  {children}
-                </NotificationScope>
-              </LocaleProvider>
+              <NotificationScope isolateRequests>{children}</NotificationScope>
             </UserRootModeProvider>
           </AnalyticsProvider>
         </MonitoringProvider>

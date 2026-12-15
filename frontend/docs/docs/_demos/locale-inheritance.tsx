@@ -17,7 +17,7 @@ export default function SharedLanguage() {
 
   return (
     <OpenVikingProvider fetch={transport}>
-      <label htmlFor={id}>{zh ? '组件语言' : 'Component language'}</label>
+      <label htmlFor={id}>{zh ? '应用语言' : 'App language'}</label>
       <Select
         id={id}
         style={{ width: 150, margin: '0 0 16px 12px' }}

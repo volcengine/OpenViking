@@ -118,7 +118,7 @@ export function SessionHistory({
           session={action.session}
           sessions={sessions}
           labels={labels}
-          locale={locale}
+
           triggerRef={trigger}
           onClose={() =>
             setAction((current) => (current === action ? undefined : current))

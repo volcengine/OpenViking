@@ -99,14 +99,6 @@ import { VikingBotInteraction } from '@openviking/react/components/viking-bot/in
 import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
-### 配置确认
-
-通过显式数据向 `VikingBotConfirmation` 传入摘要行。修改按钮打开宿主的预填表单；确认按钮等待回调，提交期间禁用两项操作，失败后保留摘要。示例使用固定数据和模拟提交。
-
-```tsx file="../../_demos/viking-bot-confirmation.tsx" preview
-
-```
-
 ### 外部目录选择
 
 通过 `customOption.onOpen` 接管目录选择，使用公共 [ContextPicker](./context-picker) 管理弹窗，确认后调用 `select` 写回答案。
@@ -127,9 +119,9 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ```
 
-### 独立输入框与新建会话
+### 独立输入框
 
-独立输入框只需 `onSend`。只提供新建入口时，`sessions` 只需 `onNew`。更换会话时用 React 的 `key` 隔离独立输入框的本地文本。完整对话优先使用下方的 VikingBot。
+传入 `onSend` 即可接收输入。需要新建或切换会话时，使用 `VikingBot` 的 `sessions`。
 
 ```tsx file="../../_demos/composer-local.tsx" preview
 
@@ -147,46 +139,45 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 要替换消息区，传入 `slots.messageList`。仅需要自定义布局时可直接组合 `VikingBotMessageList` 和 `VikingBotComposer`。
 
-| 参数                    | 说明                                                                                                                           | 类型                                                 | 默认值                     |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------------------- |
-| messages                | 当前会话的消息                                                                                                                 | `readonly VikingBotMessage[]`                        | 必填                       |
-| streaming               | 助手仍在生成时已产生的片段，显示在 `insertIndex` 处；回复结束后由宿主并入 `messages` 并清除                                    | `VikingBotStreamingState`                            | -                          |
-| draft                   | 受控草稿。省略且提供 onSend 时组件管理文本。                                                                                   | `string`                                             | -                          |
-| attachments             | 已选中的附件，显示在输入框上方                                                                                                 | `readonly VikingBotAttachment[]`                     | -                          |
-| accept                  | 文件选择器接受的类型                                                                                                           | `string`                                             | -                          |
-| sending                 | 正在回复；停止与追加输入入口由 `onCancel` 和 `canSendWhileStreaming` 控制                                                      | `boolean`                                            | `false`                    |
-| submitting              | 追加输入正在等待后端接受，期间禁止重复发送                                                                                     | `boolean`                                            | `false`                    |
-| canSendWhileStreaming   | 生成中允许追加输入；由宿主映射服务的 `canSteer`                                                                                | `boolean`                                            | `false`                    |
-| unavailable             | 禁用会话输入和快捷项，仍可阅读历史。                                                                                           | `boolean`                                            | false                      |
-| unavailableMessage      | 不可用说明，显示在输入区上方，没有内置输入区时显示在头部下方；省略时使用内置文案                                               | `string`                                             | -                          |
-| sessions                | 可选会话操作。省略 items 后保留会话标识与新建入口。                                                                            | `VikingBotSessions`                                  | -                          |
-| slots.quickInputTooltip | 包装快捷输入按钮                                                                                                               | `ComponentType<VikingBotQuickInputTooltipSlotProps>` | -                          |
-| quickInputs             | 快捷输入，常驻在内置输入框上方，宿主自带输入区时显示在欢迎页；点击后填入草稿，不自动发送                                       | `readonly VikingBotQuickInput[]`                     | -                          |
-| references              | 文件和目录引用的候选与已选项，省略时不显示引用入口                                                                             | `VikingBotReferences`                                | -                          |
-| interaction             | 待确认的问题，设置后替代输入区；语言跟随 `locale`，可用 `interaction.locale` 单独指定                                          | `VikingBotInteractionProps`                          | -                          |
-| listKey                 | 消息列表的身份标识，值变化时重置展示状态                                                                                       | `string`                                             | `'viking-bot'`             |
-| debugContext            | 双击消息日期复制的可选排查标识                                                                                                 | `VikingBotDebugContext`                              | -                          |
-| composerRef             | 输入区的命令式入口，用于设置文本、聚焦和添加文件                                                                               | `RefObject<VikingBotComposerRef \| null>`            | -                          |
-| onDraftChange           | 编辑时上报文本。受控草稿需要此回调才可编辑。                                                                                   | `(text: string) => void`                             | -                          |
-| onSend                  | 本地模式下，正常返回或 Promise 完成后清空已发送文本。抛错或拒绝时保留草稿并提示。等待期间可继续编辑，新输入不会被旧结果清除。  | `(draft: VikingBotDraft) => void \| Promise<void>`   | -                          |
-| onCancel                | 点击停止时触发；省略时回复期间不显示停止按钮                                                                                   | `() => void`                                         | -                          |
-| onAddFiles              | 用户选择或拖入文件时触发，上传由宿主完成；设置后显示添加文件按钮                                                               | `(files: readonly File[]) => void`                   | -                          |
-| onRemoveAttachment      | 点击附件的移除按钮时触发；省略时不显示移除按钮                                                                                 | `(attachment: VikingBotAttachment) => void`          | -                          |
-| onOpenUri               | 打开消息中的资源、定位当前会话或打开输入区的引用标签时触发，参数为资源 URI                                                     | `(uri: string) => void`                              | -                          |
-| onCopy                  | 接管复制，包括会话标识和日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                                       | `(text: string) => void \| Promise<void>`            | -                          |
-| onMessageAction         | 点击消息上的动作按钮时触发                                                                                                     | `(messageId: string, actionKey: string) => void`     | -                          |
-| onQuickInputSelect      | 接管快捷输入的点击，设置后不再自动填入草稿                                                                                     | `(input: VikingBotQuickInput) => void`               | -                          |
-| slots.header            | 替换头部，内置的会话操作区不再显示；`null` 时不显示头部                                                                        | `ReactNode`                                          | -                          |
-| slots.headerActions     | 头部会话操作区里的额外控件；设置了 `header` 时不显示                                                                           | `ReactNode`                                          | -                          |
-| slots.footer            | 显示在消息区和输入区之间的内容                                                                                                 | `ReactNode`                                          | -                          |
-| slots.emptyState        | 没有消息和流式内容时显示的内容；省略时显示欢迎区（文案为 `labels.welcomeTitle`、`labels.welcomeDescription`），`null` 时不显示 | `ReactNode`                                          | -                          |
-| slots.messageList       | 替换消息区，包含空态；`null` 时不显示                                                                                          | `ReactNode`                                          | -                          |
-| slots.composer          | 替换输入区，设置了 `interaction` 时不显示；需要调整 `maxAttachments` 等输入区选项时，传入配置好的 `VikingBotComposer`          | `ReactNode`                                          | -                          |
-| slots.interaction       | 替换内置的交互表单，仅在设置了 `interaction` 时显示                                                                            | `ReactNode`                                          | -                          |
-| slots                   | 会话区域和错误展示                                                                                                             | `VikingBotSlots`                                     | -                          |
-| labels                  | 覆盖界面文案，全部键见 `VikingBotLabels`                                                                                       | `VikingBotLabels`                                    | -                          |
-| locale                  | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                        | `'zh-CN' \| 'en-US'`                                 | 继承上级，缺省跟随 i18next |
-| className、style        | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                   | HTML 属性                                            | -                          |
+| 参数                    | 说明                                                                                                                           | 类型                                                 | 默认值         |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- | -------------- |
+| messages                | 当前会话的消息                                                                                                                 | `readonly VikingBotMessage[]`                        | 必填           |
+| streaming               | 助手仍在生成时已产生的片段，显示在 `insertIndex` 处；回复结束后由宿主并入 `messages` 并清除                                    | `VikingBotStreamingState`                            | -              |
+| draft                   | 受控草稿。省略且提供 onSend 时组件管理文本。                                                                                   | `string`                                             | -              |
+| attachments             | 已选中的附件，显示在输入框上方                                                                                                 | `readonly VikingBotAttachment[]`                     | -              |
+| accept                  | 文件选择器接受的类型                                                                                                           | `string`                                             | -              |
+| sending                 | 正在回复；停止与追加输入入口由 `onCancel` 和 `canSendWhileStreaming` 控制                                                      | `boolean`                                            | `false`        |
+| submitting              | 追加输入正在等待后端接受，期间禁止重复发送                                                                                     | `boolean`                                            | `false`        |
+| canSendWhileStreaming   | 生成中允许追加输入；由宿主映射服务的 `canSteer`                                                                                | `boolean`                                            | `false`        |
+| unavailable             | 禁用会话输入和快捷项，仍可阅读历史。                                                                                           | `boolean`                                            | false          |
+| unavailableMessage      | 不可用说明，显示在输入区上方，没有内置输入区时显示在头部下方；省略时使用内置文案                                               | `string`                                             | -              |
+| sessions                | 可选会话操作。省略 items 后保留会话标识与新建入口。                                                                            | `VikingBotSessions`                                  | -              |
+| slots.quickInputTooltip | 包装快捷输入按钮                                                                                                               | `ComponentType<VikingBotQuickInputTooltipSlotProps>` | -              |
+| quickInputs             | 快捷输入，常驻在内置输入框上方，宿主自带输入区时显示在欢迎页；点击后填入草稿，不自动发送                                       | `readonly VikingBotQuickInput[]`                     | -              |
+| references              | 文件和目录引用的候选与已选项，省略时不显示引用入口                                                                             | `VikingBotReferences`                                | -              |
+| interaction             | 待确认的问题，设置后替代输入区                                                                                                 | `VikingBotInteractionProps`                          | -              |
+| listKey                 | 消息列表的身份标识，值变化时重置展示状态                                                                                       | `string`                                             | `'viking-bot'` |
+| debugContext            | 双击消息日期复制的可选排查标识                                                                                                 | `VikingBotDebugContext`                              | -              |
+| composerRef             | 输入区的命令式入口，用于设置文本、聚焦和添加文件                                                                               | `RefObject<VikingBotComposerRef \| null>`            | -              |
+| onDraftChange           | 编辑时上报文本。受控草稿需要此回调才可编辑。                                                                                   | `(text: string) => void`                             | -              |
+| onSend                  | 本地模式下，正常返回或 Promise 完成后清空已发送文本。抛错或拒绝时保留草稿并提示。等待期间可继续编辑，新输入不会被旧结果清除。  | `(draft: VikingBotDraft) => void \| Promise<void>`   | -              |
+| onCancel                | 点击停止时触发；省略时回复期间不显示停止按钮                                                                                   | `() => void`                                         | -              |
+| onAddFiles              | 用户选择或拖入文件时触发，上传由宿主完成；设置后显示添加文件按钮                                                               | `(files: readonly File[]) => void`                   | -              |
+| onRemoveAttachment      | 点击附件的移除按钮时触发；省略时不显示移除按钮                                                                                 | `(attachment: VikingBotAttachment) => void`          | -              |
+| onOpenUri               | 打开消息中的资源、定位当前会话或打开输入区的引用标签时触发，参数为资源 URI                                                     | `(uri: string) => void`                              | -              |
+| onCopy                  | 接管复制，包括会话标识和日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                                       | `(text: string) => void \| Promise<void>`            | -              |
+| onMessageAction         | 点击消息上的动作按钮时触发                                                                                                     | `(messageId: string, actionKey: string) => void`     | -              |
+| onQuickInputSelect      | 接管快捷输入的点击，设置后不再自动填入草稿                                                                                     | `(input: VikingBotQuickInput) => void`               | -              |
+| slots.header            | 替换头部，内置的会话操作区不再显示；`null` 时不显示头部                                                                        | `ReactNode`                                          | -              |
+| slots.headerActions     | 头部会话操作区里的额外控件；设置了 `header` 时不显示                                                                           | `ReactNode`                                          | -              |
+| slots.footer            | 显示在消息区和输入区之间的内容                                                                                                 | `ReactNode`                                          | -              |
+| slots.emptyState        | 没有消息和流式内容时显示的内容；省略时显示欢迎区（文案为 `labels.welcomeTitle`、`labels.welcomeDescription`），`null` 时不显示 | `ReactNode`                                          | -              |
+| slots.messageList       | 替换消息区，包含空态；`null` 时不显示                                                                                          | `ReactNode`                                          | -              |
+| slots.composer          | 替换输入区，设置了 `interaction` 时不显示；需要调整 `maxAttachments` 等输入区选项时，传入配置好的 `VikingBotComposer`          | `ReactNode`                                          | -              |
+| slots.interaction       | 替换内置的交互表单，仅在设置了 `interaction` 时显示                                                                            | `ReactNode`                                          | -              |
+| slots                   | 会话区域和错误展示                                                                                                             | `VikingBotSlots`                                     | -              |
+| labels                  | 覆盖界面文案，全部键见 `VikingBotLabels`                                                                                       | `VikingBotLabels`                                    | -              |
+| className、style        | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                   | HTML 属性                                            | -              |
 
 ### VikingBotDebugContext
 
@@ -206,21 +197,21 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### VikingBotMessage
 
-| 参数          | 说明                                                                                                | 类型                                                                                | 默认值   |
-| ------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------- |
-| id            | 消息的唯一标识                                                                                      | `string`                                                                            | 必填     |
-| role          | 消息角色；`system` 显示为提示条，`tool` 用于独立的工具块                                            | `'user' \| 'assistant' \| 'system' \| 'tool'`                                       | 必填     |
-| parts         | 消息内容，由多个片段组成                                                                            | `readonly VikingBotMessagePart[]`                                                   | 必填     |
-| references    | 在用户问题气泡上方单独显示的引用资源，保留 `parts` 原文                                             | `readonly VikingBotReference[]`                                                     | -        |
-| turnId        | 轮次标识；相邻的助手消息 `turnId` 相同或任一条未设置时，合并为一轮显示                              | `string`                                                                            | -        |
-| createdAt     | 创建时间，ISO 时间字符串；用户消息和每轮最后一条含文本的助手回复在悬停或聚焦时显示，格式随 `locale` | `string`                                                                            | -        |
-| streaming     | 该助手消息是否仍在生成；为 `true` 且没有片段时显示加载气泡                                          | `boolean`                                                                           | -        |
-| interrupted   | 助手回复在完成前被中断                                                                              | `boolean`                                                                           | -        |
-| tone          | `system` 消息的语气，`'error'` 显示淡红底、细边框的行内错误提示                                     | `'info' \| 'error'`                                                                 | `'info'` |
-| clientError   | 客户端失败原文，仅用于展示，不保存到会话或发送给模型                                                | `Error`                                                                             | -        |
-| action        | 消息下方的动作按钮，点击后触发 `onMessageAction`                                                    | `VikingBotMessage['action']`                                                        | -        |
-| answerSummary | 提交答案的可读标签和值，替换用户气泡及复制展示，保留 `parts` 原文                                   | `readonly { label: string; value: string }[]`                                       | -        |
-| actions       | 合并同一轮助手消息后保留的动作清单，每项带原消息 ID；由组件生成，一般不需要设置                     | `readonly { messageId: string; action: NonNullable<VikingBotMessage['action']> }[]` | -        |
+| 参数          | 说明                                                                                                   | 类型                                                                                | 默认值   |
+| ------------- | ------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------- | -------- |
+| id            | 消息的唯一标识                                                                                         | `string`                                                                            | 必填     |
+| role          | 消息角色；`system` 显示为提示条，`tool` 用于独立的工具块                                               | `'user' \| 'assistant' \| 'system' \| 'tool'`                                       | 必填     |
+| parts         | 消息内容，由多个片段组成                                                                               | `readonly VikingBotMessagePart[]`                                                   | 必填     |
+| references    | 在用户问题气泡上方单独显示的引用资源，保留 `parts` 原文                                                | `readonly VikingBotReference[]`                                                     | -        |
+| turnId        | 轮次标识；相邻的助手消息 `turnId` 相同或任一条未设置时，合并为一轮显示                                 | `string`                                                                            | -        |
+| createdAt     | 创建时间，ISO 时间字符串；用户消息和每轮最后一条含文本的助手回复在悬停或聚焦时显示，格式随应用语言切换 | `string`                                                                            | -        |
+| streaming     | 该助手消息是否仍在生成；为 `true` 且没有片段时显示加载气泡                                             | `boolean`                                                                           | -        |
+| interrupted   | 助手回复在完成前被中断                                                                                 | `boolean`                                                                           | -        |
+| tone          | `system` 消息的语气，`'error'` 显示淡红底、细边框的行内错误提示                                        | `'info' \| 'error'`                                                                 | `'info'` |
+| clientError   | 客户端失败原文，仅用于展示，不保存到会话或发送给模型                                                   | `Error`                                                                             | -        |
+| action        | 消息下方的动作按钮，点击后触发 `onMessageAction`                                                       | `VikingBotMessage['action']`                                                        | -        |
+| answerSummary | 提交答案的可读标签和值，替换用户气泡及复制展示，保留 `parts` 原文                                      | `readonly { label: string; value: string }[]`                                       | -        |
+| actions       | 合并同一轮助手消息后保留的动作清单，每项带原消息 ID；由组件生成，一般不需要设置                        | `readonly { messageId: string; action: NonNullable<VikingBotMessage['action']> }[]` | -        |
 
 ### VikingBotMessage.action
 
@@ -490,76 +481,20 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### VikingBotMessageList
 
-| 参数            | 说明                                                                                                   | 类型                                                                | 默认值                     |
-| --------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------- |
-| messages        | 当前会话的消息                                                                                         | `readonly VikingBotMessage[]`                                       | 必填                       |
-| streaming       | 助手仍在生成时已产生的片段，显示在 `insertIndex` 处                                                    | `VikingBotStreamingState`                                           | -                          |
-| listKey         | 列表的身份标识，值变化时重置展示状态                                                                   | `string`                                                            | `'viking-bot'`             |
-| debugContext    | 双击消息日期复制的可选排查标识                                                                         | `VikingBotDebugContext`                                             | -                          |
-| onOpenUri       | 打开消息中的资源时触发，参数为资源 URI                                                                 | `(uri: string) => void`                                             | -                          |
-| onCopy          | 接管复制，包括日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                         | `(text: string) => void \| Promise<void>`                           | -                          |
-| onMessageAction | 点击消息上的动作按钮时触发                                                                             | `(messageId: string, actionKey: string) => void`                    | -                          |
-| renderItem      | 自定义单条消息的渲染，替换内置的正文、时间、复制和动作区；收到的是合并后的消息，流式内容仍使用内置渲染 | `(message: VikingBotMessage) => ReactNode`                          | -                          |
-| footer          | 显示在最后一条消息之后的内容                                                                           | `ReactNode`                                                         | -                          |
-| slots           | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                      | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
-| labels          | 覆盖界面文案，全部键见 `VikingBotLabels`                                                               | `VikingBotLabels`                                                   | -                          |
-| locale          | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
-| className       | 附加到根元素的类名                                                                                     | `string`                                                            | -                          |
-
-### VikingBotSessionActions
-
-| 参数      | 说明                                                                   | 类型                                      | 默认值                     |
-| --------- | ---------------------------------------------------------------------- | ----------------------------------------- | -------------------------- |
-| sessions  | 会话数据和操作，规则同 `VikingBot` 的 `sessions`；省略时只显示 `extra` | `VikingBotSessions`                       | -                          |
-| extra     | 额外控件，显示在会话标识之后、历史会话和新建会话按钮之前               | `ReactNode`                               | -                          |
-| onOpenUri | 点击定位按钮时触发，参数为 `sessions.currentUri`                       | `(uri: string) => void`                   | -                          |
-| onCopy    | 接管会话标识的复制；省略时写入剪贴板                                   | `(text: string) => void \| Promise<void>` | -                          |
-| labels    | 覆盖界面文案，全部键见 `VikingBotLabels`                               | `VikingBotLabels`                         | -                          |
-| locale    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`                      | 继承上级，缺省跟随 i18next |
-
-:::
-
-:::details 确认卡片
-
-### VikingBotConfirmationProps
-
-从 `@openviking/react/components/viking-bot` 或其 `interaction` 子路径引入 `VikingBotConfirmation`，使用对应的 VikingBot 或 interaction 样式入口。
-
-| 参数       | 说明                                                               | 类型                                   | 默认值                     |
-| ---------- | ------------------------------------------------------------------ | -------------------------------------- | -------------------------- |
-| rows       | 按展示顺序提供摘要行，值支持文本、URI 或自定义节点                 | `readonly VikingBotConfirmationRow[]`  | 必填                       |
-| title      | 摘要上方的标题                                                     | `ReactNode`                            | 请确认创建配置             |
-| onEdit     | 进入宿主的编辑流程，由宿主保留已有值；省略时隐藏修改按钮           | `() => void`                           | -                          |
-| onConfirm  | 校验并提交宿主配置，Promise 拒绝时展示重试反馈；省略时禁用确认按钮 | `() => void \| Promise<void>`          | -                          |
-| disabled   | 禁用两项操作                                                       | `boolean`                              | `false`                    |
-| submitting | 宿主控制的提交状态                                                 | `boolean`                              | `false`                    |
-| error      | 宿主控制的提交错误                                                 | `ReactNode`                            | -                          |
-| requestKey | 切换配置时变更此身份，以重置提交反馈                               | `string`                               | -                          |
-| className  | 附加到根元素的类名                                                 | `string`                               | -                          |
-| locale     | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)            | `'zh-CN' \| 'en-US'`                   | 继承上级，缺省跟随 i18next |
-| labels     | 覆盖 title、edit、confirm 和 submitFailed 文案                     | `Partial<VikingBotConfirmationLabels>` | 当前语言                   |
-| slots      | 渲染错误替代内容                                                   | `{ errorFallback?: ErrorFallback }`    | 继承或内置                 |
-| onCancel   | 取消确认。提供回调后显示关闭按钮                                   | `() => void`                           | -                          |
-
-### VikingBotConfirmationRow
-
-文本值使用单行显示。发生省略时，悬浮或聚焦可查看完整内容。
-
-| 参数  | 说明       | 类型        | 默认值 |
-| ----- | ---------- | ----------- | ------ |
-| label | 摘要行名称 | `ReactNode` | 必填   |
-| value | 摘要行内容 | `ReactNode` | 必填   |
-
-### VikingBotConfirmationLabels
-
-| 参数         | 说明         | 类型     | 默认值           |
-| ------------ | ------------ | -------- | ---------------- |
-| title        | 默认标题     | `string` | 请确认创建配置   |
-| edit         | 自定义按钮   | `string` | 自定义           |
-| confirm      | 确认按钮     | `string` | 确认并提交       |
-| submitFailed | 提交错误标题 | `string` | 提交失败，请重试 |
-
-组件展示调用方提供的摘要行并报告操作。调用方决定展示时机、保留全部配置、映射后端类型、校验权限并进入编辑流程。组件不从 Bot 消息推断信息完整性，也不改变 Console 的问题协议。确认成功后，由调用方更新或移除摘要。
+| 参数            | 说明                                                                                                   | 类型                                                                | 默认值         |
+| --------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------- |
+| messages        | 当前会话的消息                                                                                         | `readonly VikingBotMessage[]`                                       | 必填           |
+| streaming       | 助手仍在生成时已产生的片段，显示在 `insertIndex` 处                                                    | `VikingBotStreamingState`                                           | -              |
+| listKey         | 列表的身份标识，值变化时重置展示状态                                                                   | `string`                                                            | `'viking-bot'` |
+| debugContext    | 双击消息日期复制的可选排查标识                                                                         | `VikingBotDebugContext`                                             | -              |
+| onOpenUri       | 打开消息中的资源时触发，参数为资源 URI                                                                 | `(uri: string) => void`                                             | -              |
+| onCopy          | 接管复制，包括日期排查信息；省略时用户消息使用内置复制，助手回复不显示复制按钮                         | `(text: string) => void \| Promise<void>`                           | -              |
+| onMessageAction | 点击消息上的动作按钮时触发                                                                             | `(messageId: string, actionKey: string) => void`                    | -              |
+| renderItem      | 自定义单条消息的渲染，替换内置的正文、时间、复制和动作区；收到的是合并后的消息，流式内容仍使用内置渲染 | `(message: VikingBotMessage) => ReactNode`                          | -              |
+| footer          | 显示在最后一条消息之后的内容                                                                           | `ReactNode`                                                         | -              |
+| slots           | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                      | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -              |
+| labels          | 覆盖界面文案，全部键见 `VikingBotLabels`                                                               | `VikingBotLabels`                                                   | -              |
+| className       | 附加到根元素的类名                                                                                     | `string`                                                            | -              |
 
 :::
 
@@ -567,23 +502,22 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 
 ### VikingBotInteraction
 
-| 参数       | 说明                                                                                                                                             | 类型                                                                | 默认值                     |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------- |
-| request    | 当前问题                                                                                                                                         | `VikingBotInteractionRequest`                                       | 必填                       |
-| requestKey | 问题的稳定身份，变化时重置内置表单；省略时由 `request.kind` 和 `index` 决定                                                                      | `string`                                                            | -                          |
-| index      | 当前步骤序号，从 0 开始                                                                                                                          | `number`                                                            | `0`                        |
-| total      | 步骤总数；大于 1 时显示进度                                                                                                                      | `number`                                                            | `1`                        |
-| disabled   | 是否禁用表单                                                                                                                                     | `boolean`                                                           | `false`                    |
-| submitting | 是否正在提交，提交期间禁用表单                                                                                                                   | `boolean`                                                           | `false`                    |
-| error      | 上一次提交失败的原因，显示在表单内                                                                                                               | `ReactNode`                                                         | -                          |
-| onSubmit   | 省略时禁用提交。返回 Promise 时等待完成再允许提交。                                                                                              | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -                          |
-| onCancel   | 放弃本次交互时触发；省略时不显示取消按钮                                                                                                         | `() => void`                                                        | -                          |
-| slots      | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                                                                | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
-| labels     | 覆盖界面文案，全部键见 `VikingBotInteractionLabels`；`answer` 是文本答案的无障碍名称，`progress` 接收当前序号和总数，`weekdays` 按周一至周日排列 | `VikingBotInteractionLabels`                                        | -                          |
-| locale     | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                          | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
-| fields     | 内置字段的标签、说明、校验器和控件渲染                                                                                                           | `VikingBotInteractionFields`                                        | -                          |
-| className  | 附加到根元素的类名                                                                                                                               | `string`                                                            | -                          |
-| onPrevious | 返回多步交互的上一步                                                                                                                             | `() => void`                                                        | -                          |
+| 参数       | 说明                                                                                                                                             | 类型                                                                | 默认值  |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------- | ------- |
+| request    | 当前问题                                                                                                                                         | `VikingBotInteractionRequest`                                       | 必填    |
+| requestKey | 问题的稳定身份，变化时重置内置表单；省略时由 `request.kind` 和 `index` 决定                                                                      | `string`                                                            | -       |
+| index      | 当前步骤序号，从 0 开始                                                                                                                          | `number`                                                            | `0`     |
+| total      | 步骤总数；大于 1 时显示进度                                                                                                                      | `number`                                                            | `1`     |
+| disabled   | 是否禁用表单                                                                                                                                     | `boolean`                                                           | `false` |
+| submitting | 是否正在提交，提交期间禁用表单                                                                                                                   | `boolean`                                                           | `false` |
+| error      | 上一次提交失败的原因，显示在表单内                                                                                                               | `ReactNode`                                                         | -       |
+| onSubmit   | 省略时禁用提交。返回 Promise 时等待完成再允许提交。                                                                                              | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -       |
+| onCancel   | 放弃本次交互时触发；省略时不显示取消按钮                                                                                                         | `() => void`                                                        | -       |
+| slots      | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                                                                | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -       |
+| labels     | 覆盖界面文案，全部键见 `VikingBotInteractionLabels`；`answer` 是文本答案的无障碍名称，`progress` 接收当前序号和总数，`weekdays` 按周一至周日排列 | `VikingBotInteractionLabels`                                        | -       |
+| fields     | 内置字段的标签、说明、校验器和控件渲染                                                                                                           | `VikingBotInteractionFields`                                        | -       |
+| className  | 附加到根元素的类名                                                                                                                               | `string`                                                            | -       |
+| onPrevious | 返回多步交互的上一步                                                                                                                             | `() => void`                                                        | -       |
 
 待确认交互使用库内表单与基础控件，单独使用 `VikingBotInteraction` 无需安装 Ark Design。提交失败时保留草稿并显示错误，可以修改后重试；取消会恢复初始值。
 
@@ -849,7 +783,7 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 - 内置待确认表单在对应字段下方显示校验提示，修改输入会清除本地校验错误和提交错误；`error` prop 由宿主清除。
 - 消息列表和输入区的内置渲染器在首次渲染时按需加载，加载期间先显示空容器。导入 VikingBot 本身不会加载它，因此模块在没有 `window` 的环境中也能导入。
 - 双击消息日期可复制排查 JSON；这是内部排查入口，日期不显示悬停提示，也不响应单击。助手日期复制消息标识、角色、时间和生成状态；合并回复使用提供展示日期的原始消息，确保 ID 与时间成对。用户日期复制**当前已加载消息**的这些元数据，不是完整会话导出。JSON 同时包含复制时间、时区及明确传入的 `debugContext` 字段，不含消息正文、请求配置、请求头或页面 URL，也不发起取数。设置了 `onCopy` 时由其执行复制，否则使用内置剪贴板及降级复制；日期复制会显示本地化的成功或失败反馈。
-- `VikingBotComposer`、`VikingBotMessageList` 和 `VikingBotSessionActions` 可以单独使用，例如把 `VikingBotSessionActions` 放进自己的顶栏。
+- 单独展示输入框或消息列表时，可使用 `VikingBotComposer` 或 `VikingBotMessageList`。会话操作通过 `VikingBot.sessions` 配置，额外控件放在 `slots.headerActions`。
 - `groupMessages`、`groupByActivity` 和 `messageText` 与内置消息列表使用同一套规则，自定义 `slots.messageList` 时可以直接使用。
 - 组件自动使用当前语言。自定义渲染时，在语言切换后重新调用 `getDefaultLabels()` 读取文案。
 - 类型从 `@openviking/react/components/viking-bot` 导出，包根入口只导出 `VikingBot` 和 `VikingBotProps`。`VikingBotInputFeatures` 提供 `VikingBot` 与 `VikingBotComposer` 共用的 `quickInputs`、`onQuickInputSelect` 和 `references`。通过 `slots.quickInputTooltip(description, button)` 为传入的按钮接入宿主的气泡组件，省略时使用内置提示。

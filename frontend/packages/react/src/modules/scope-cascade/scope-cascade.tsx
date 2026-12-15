@@ -1,3 +1,4 @@
+import { ScopeSwitcher } from './scope-layout.js';
 import { Button } from '@arco-design/web-react';
 import { MonitoringFlow } from '../../shared/monitoring/flow-context.js';
 import type { Workflow } from '../../shared/monitoring/workflow.js';
@@ -7,18 +8,16 @@ import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 
 import { resolveScopeCascadeLabels } from './labels.js';
-import { useState } from 'react';
-import { useLocale } from '../../shared/locale-context.js';
-import {
-  ScopeSelector,
-  ScopeSwitcher,
-} from '../../components/scope-switcher/index.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { ScopeSelector } from '../../components/scope-selector/scope-selector.js';
+import { ScopeOptionList } from '../../components/scope-selector/scope-option-list.js';
 import { useScopeCascade, useScopeCascadeLevel } from './use-scope-cascade.js';
-import type { ScopeSwitcherOption } from '../../components/scope-switcher/index.js';
+import type { ScopeSelectorOption } from '../../components/scope-selector/types.js';
 import { LibraryIcon, SpaceIcon, UserIcon } from '../../icons/index.js';
 import type {
   ScopeCascadeIndex,
   ScopeCascadeLevel,
+  LoadedCascadeProps,
   ScopeCascadeProps,
   ScopeCascadeSnapshot,
 } from './types.js';
@@ -31,14 +30,14 @@ import type {
  * adapter returns no `icon`, so the default view matches the design; a host icon
  * always wins.
  */
-function defaultIcon(index: ScopeCascadeIndex, option?: ScopeSwitcherOption) {
+function defaultIcon(index: ScopeCascadeIndex, option?: ScopeSelectorOption) {
   if (index === 0) return <LibraryIcon name={option?.id ?? ''} />;
   return index === 1 ? <SpaceIcon /> : <UserIcon />;
 }
 
 /** 给没有图标的选项补上本级默认图标。Adds the level's default icon to options without one. */
 function withDefaultIcons(
-  options: readonly ScopeSwitcherOption[],
+  options: readonly ScopeSelectorOption[],
   index: ScopeCascadeIndex,
 ) {
   if (options.every((option) => option.icon != null)) return options;
@@ -75,33 +74,25 @@ function LevelView({
   labels,
   retryLabel,
 }: LevelProps & { state: ScopeCascadeSnapshot }) {
-  const [keyword, setKeyword] = useState('');
   const text = resolveScopeCascadeLabels();
   const options = withDefaultIcons(state.options, index);
   return (
     <ScopeSelector
       labels={labels}
-      identity={{ ariaLabel: name }}
+      aria-label={name}
       trigger={{
         label: state.selected?.label ?? name,
         icon: state.selected?.icon ?? defaultIcon(index, state.selected),
       }}
       selectedKey={state.selected?.id ?? ''}
-      total={options.length}
       options={options}
-      visibleOptions={options.filter((option) =>
-        option.label.toLocaleLowerCase().includes(keyword.toLocaleLowerCase()),
-      )}
       state={{
         disabled: !state.enabled,
         loading: state.loading,
         error: state.error !== null,
       }}
-      query={keyword}
-      onQueryChange={setKeyword}
       onSelectionChange={(_, option) => {
         level.select(option);
-        setKeyword('');
       }}
       slots={{
         errorFallback: (
@@ -124,7 +115,6 @@ function LevelView({
 
 /** Only leaf selectors subscribe to request state; this wrapper resolves language. */
 function ScopeCascadeContent({
-  locale: localeProp,
   loadLibraries,
   loadSpaces,
   loadUsers,
@@ -133,15 +123,15 @@ function ScopeCascadeContent({
   levelNames: names,
   retryLabel,
   ...props
-}: ScopeCascadeProps) {
-  const locale = useLocale(localeProp);
+}: LoadedCascadeProps) {
+  useI18nRevision();
   const levelNames = names ?? resolveScopeCascadeLabels().levelNames;
   const controller = useScopeCascade(
     { loadLibraries, loadSpaces, loadUsers },
     onSelectionChange,
   );
   return (
-    <ScopeSwitcher {...props} locale={locale}>
+    <ScopeSwitcher {...props}>
       <ConnectedLevel
         index={0}
         level={controller.levels[0]}
@@ -167,21 +157,43 @@ function ScopeCascadeContent({
   );
 }
 
-function ScopeCascadeView(props: ScopeCascadeProps) {
-  const { slots, ...contentProps } = props;
+function ScopeCascadeView<T extends ScopeSelectorOption>(
+  props: ScopeCascadeProps<T>,
+) {
+  const { slots, ...content } = props;
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
       message={useRenderErrors().selector}
-      locale={props.locale}
     >
-      <ScopeCascadeContent {...contentProps} />
+      {content.levels ? (
+        <ControlledCascade {...content} />
+      ) : (
+        <ScopeCascadeContent {...content} />
+      )}
     </ErrorBoundary>
   );
 }
 
+function ControlledCascade<T extends ScopeSelectorOption>({
+  levels,
+  ...root
+}: Extract<ScopeCascadeProps<T>, { levels: unknown }>) {
+  const first = levels[0];
+  if (first.inline) {
+    return <ScopeOptionList {...first} root={root} />;
+  }
+  return (
+    <ScopeSwitcher {...root}>
+      {levels.map((level, index) =>
+        level.inline ? null : <ScopeSelector key={index} {...level} />,
+      )}
+    </ScopeSwitcher>
+  );
+}
+
 /**
- * 依次加载库、数据空间和用户。将信号传入请求，上级变化时旧请求会被取消。
+ * 已有数据时传 levels，提交成功后回写 selectedKey。否则依次加载库、数据空间和用户。将信号传入请求，上级变化时旧请求会被取消。
  * Keep loader references stable. Changing any loader resets all levels. Automatic selection also reports the result.
  *
  * @example

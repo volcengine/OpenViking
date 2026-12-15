@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h } from 'react';
 
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 
 test('asynchronous test materials preserve valid experience selections and date range', async () => {
   const { act } = await import('react');

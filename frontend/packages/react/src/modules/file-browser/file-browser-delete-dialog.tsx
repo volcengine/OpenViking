@@ -9,7 +9,6 @@ import type { RefObject } from 'react';
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
 import WarningIcon from '../../../../icons/svg/file-preview/warning.svg?react';
-import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 import { displayNameFromUri } from '../../shared/directory-tree/rows.js';
 
@@ -19,7 +18,6 @@ export function FileBrowserDeleteDialog({
   busy,
   error,
   text,
-  locale,
   triggerRef,
   onClose,
   onConfirm,
@@ -29,7 +27,6 @@ export function FileBrowserDeleteDialog({
   busy: boolean;
   error?: unknown;
   text: ResolvedLabels;
-  locale: Locale;
   triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm: () => void;
@@ -45,7 +42,7 @@ export function FileBrowserDeleteDialog({
       open={open}
       title={text.deleteTitle}
       triggerRef={triggerRef}
-      locale={locale}
+
       className="ov-file-browser-delete"
       onClose={onClose}
     >
@@ -63,7 +60,6 @@ export function FileBrowserDeleteDialog({
           title={text.deleteFailed}
           identity={error}
           error={error}
-          locale={locale}
         >
           {errorMessage(error)}
         </ErrorNotification>

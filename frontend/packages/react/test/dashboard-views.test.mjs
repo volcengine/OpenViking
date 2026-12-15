@@ -1,10 +1,14 @@
 import { mount } from './helpers/module-dom.mjs';
-import { getI18n } from '@openviking/react/i18n';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+const { getI18n } = await import(
+  pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
+);
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 
 test('dashboard views render supplied states without a Provider or requests', async () => {
   const original = globalThis.fetch;

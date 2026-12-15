@@ -1,4 +1,4 @@
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
+import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import type { DirectorySummaryLabels } from './file-browser-labels.js';
 import type { OvRequestOptions } from '../../client/index.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
@@ -6,7 +6,6 @@ import type {
   FileTreeEntryRow,
   FileTreeRow,
 } from '../../components/file-tree/index.js';
-import type { Locale } from '../../shared/locale.js';
 import type { Workflow } from '../../shared/monitoring/workflow.js';
 import type { FileBrowserDashboard } from './dashboard-model.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
@@ -115,8 +114,6 @@ export interface UseFileBrowserOptions {
   aclLabels?: FileBrowserLabels['acl'];
   filterDeniedEntries?: boolean;
   accessLabels?: Pick<FileBrowserLabels, 'accessDenied' | 'traverseOnly'>;
-  /** Built-in copy; inherits the Provider locale, otherwise en-US. */
-  locale?: Locale;
   dashboardLabels?: FileBrowserDashboardLabels;
   dashboardKinds?: readonly FileBrowserDashboard['kind'][];
   /** Overrides individual requests for the built-in experience dashboard. */

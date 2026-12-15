@@ -1,10 +1,4 @@
 export { VikingBotInteraction } from './interaction-boundary.js';
-export { VikingBotConfirmation } from '../confirmation/viking-bot-confirmation.js';
-export type {
-  VikingBotConfirmationProps,
-  VikingBotConfirmationRow,
-  VikingBotConfirmationLabels,
-} from '../confirmation/types.js';
 export type {
   VikingBotInteractionCustomInputContext,
   VikingBotInteractionDirectoryPicker,

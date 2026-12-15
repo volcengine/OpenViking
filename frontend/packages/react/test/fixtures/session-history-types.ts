@@ -39,18 +39,15 @@ export const localPicker: ContextPickerProps = {
   onCancel() {},
 };
 
-import type {
-  ConsoleProps,
-  ScopeSelectorProps,
-  CommandConsoleProps,
-} from '@openviking/react';
+import type { ConsoleProps, CommandConsoleProps } from '@openviking/react';
 import type { VikingBotComposerProps } from '@openviking/react/components/viking-bot';
 export const newOnly: VikingBotSessions = { onNew() {} };
 // @ts-expect-error selecting a history entry requires a receiver
 export const orphan: VikingBotSessions = { items: [], onNew() {} };
-export const fixed: ScopeSelectorProps = { trigger: { label: 'Fixed' } };
+import type { ScopeCascadeStep } from '@openviking/react/modules/scope-cascade';
+export const fixed: ScopeCascadeStep = { trigger: { label: 'Fixed' } };
 // @ts-expect-error selectable scopes require a receiver
-export const missingReceiver: ScopeSelectorProps = {
+export const missingReceiver: ScopeCascadeStep = {
   options: [],
   selectedKey: '',
 };

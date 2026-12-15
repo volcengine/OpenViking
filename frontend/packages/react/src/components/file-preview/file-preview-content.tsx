@@ -46,14 +46,13 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
   activeKey,
   defaultActiveKey,
   toolbar,
-  locale: localeProp,
   labels,
   onActiveChange,
   onEditingStateChange,
   className,
   ...rest
 }: FilePreviewProps & { ref?: Ref<FilePreviewHandle> }) {
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = resolveFilePreviewLabels(labels);
   const [internalKey, setInternalKey] = useState(
     () => defaultActiveKey ?? tabs[0].key,
@@ -207,12 +206,12 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
       />
       <ErrorBoundary
         message={useRenderErrors().content}
-        locale={locale}
+
         resetKeys={[identity]}
       >
         <FilePreviewCommandProvider
           tab={selectedTab}
-          locale={locale}
+
           text={tabText}
         >
           <FilePreviewPanels

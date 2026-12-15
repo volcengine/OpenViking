@@ -44,7 +44,6 @@ export default function VikingBotInteractionBasic() {
     }
   };
   const common = {
-    locale: isZh ? ('zh-CN' as const) : ('en-US' as const),
     submitting,
     disabled,
     onSubmit: submit,

@@ -7,7 +7,6 @@ import {
 } from 'react';
 import { ContextPicker } from '../../context-picker/index.js';
 
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type { VikingBotInteractionDirectoryPicker } from './directory-picker-types.js';
 import { resolveDirectoryPermission } from './directory-state.js';
@@ -19,7 +18,6 @@ export function DirectoryPicker({
   picker,
   value,
   labels,
-  locale,
   triggerRef,
   onClose,
   onConfirm,
@@ -27,7 +25,6 @@ export function DirectoryPicker({
   picker: VikingBotInteractionDirectoryPicker;
   value: string;
   labels: InteractionLabels;
-  locale: Locale;
   triggerRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onConfirm: (uri: string) => void;
@@ -47,7 +44,7 @@ export function DirectoryPicker({
         parentUri={draft}
         operations={picker.operations ?? {}}
         labels={labels}
-        locale={locale}
+
         triggerRef={triggerRef}
         onClose={() => setCreating(false)}
         onCreated={onConfirm}
@@ -57,7 +54,7 @@ export function DirectoryPicker({
     <ContextPicker
       {...picker}
       open
-      locale={locale}
+
       triggerRef={triggerRef}
       rows={picker.rows.filter(
         (row) => row.kind !== 'entry' || row.type === 'directory',

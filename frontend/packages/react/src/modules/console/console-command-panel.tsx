@@ -88,7 +88,6 @@ export function ConsoleCommandPanel({
               value: state.command,
               commands: state.commands,
               commandGroups: consoleCommandGroups(locale, commandOptions),
-              locale,
               busy: state.isExecuting,
               quickCommands: quickCommands ?? consoleQuickCommands(locale),
               onChange: state.setCommand,

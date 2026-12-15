@@ -63,7 +63,6 @@ export default function FileBrowserAclDemo() {
           <FileBrowser
             acl
             filterDeniedEntries={filterDeniedEntries}
-            locale={locale}
             rootUri="viking://resources"
             defaultUri={ACL_URI}
           />

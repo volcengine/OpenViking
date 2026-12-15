@@ -1,5 +1,5 @@
 import { useStackNotices } from '../notice/use-stack-notices.js';
-import { useLocale } from '../../locale-context.js';
+import { useI18nRevision } from '../../locale-context.js';
 import { getStackLabels } from './built-in-labels.js';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
@@ -33,20 +33,18 @@ export function StackedNotification(props: StackedNotificationProps) {
 }
 
 export function StackedNotificationView({
-  locale: localeProp,
   notices,
   onRemove,
   labels,
   container,
 }: StackedNotificationProps) {
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const text = getStackLabels();
   const moreLabel =
     labels?.more ??
     ((count: number) => text.moreNotices.replace('{count}', String(count)));
   return (
     <Notification
-      locale={locale}
       labels={{ close: labels?.close ?? text.closeNotification }}
       notices={notices}
       onRemove={onRemove}

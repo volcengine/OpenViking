@@ -63,7 +63,6 @@ export default function VikingBotReferences() {
       </Button>
       <div style={{ height: 390 }}>
         <VikingBot
-          locale={lang === 'zh' ? 'zh-CN' : 'en-US'}
           messages={[]}
           slots={{ emptyState: null }}
           draft={draft}

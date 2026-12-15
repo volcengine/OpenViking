@@ -4,7 +4,7 @@ import type {
   ExperienceSourceGroup,
   ExperienceTrajectoryMessages,
   ExperienceTrajectory,
-} from '../../components/experience-dashboard/types.js';
+} from '../experience-dashboard/types.js';
 
 interface ExperienceRequest {
   uri: string;

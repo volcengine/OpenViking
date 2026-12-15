@@ -45,8 +45,7 @@ test('business entries expose components without headless Hooks', async () => {
     'modules/file-browser',
     'modules/console',
     'modules/scope-cascade',
-    'components/wiki-dashboard',
-    'components/experience-dashboard',
+    'modules/experience-dashboard',
   ]) {
     const entry = await import('@openviking/react/' + path);
     assert.equal(
@@ -55,10 +54,49 @@ test('business entries expose components without headless Hooks', async () => {
       path,
     );
   }
-  for (const name of ['wiki-dashboard', 'experience-dashboard']) {
-    assert.equal(`./modules/${name}` in manifest.exports, false);
-    assert.ok(`./components/${name}` in manifest.exports);
+  assert.equal('WikiDashboard' in root, false);
+  const bot = await import('@openviking/react/components/viking-bot');
+  assert.equal('VikingBotSessionActions' in bot, false);
+  assert.equal('UserAvatar' in root, false);
+  assert.equal(
+    'FileTreeFileTypeIcon' in
+      (await import('@openviking/react/components/file-tree')),
+    false,
+  );
+  const scope = await import('@openviking/react/modules/scope-cascade');
+  for (const name of ['ScopeSelector', 'ScopeSwitcher', 'ScopeOptionList']) {
+    assert.equal(name in root, false);
+    assert.equal(name in scope, false);
   }
+  assert.equal('VikingBotConfirmation' in bot, false);
+  assert.equal(
+    'VikingBotConfirmation' in
+      (await import('@openviking/react/components/viking-bot/interaction')),
+    false,
+  );
+  for (const path of [
+    'components/scope-selector',
+    'components/scope-switcher',
+    'components/user-avatar',
+    'components/wiki-dashboard',
+    'modules/wiki-dashboard',
+    'components/experience-dashboard',
+  ]) {
+    for (const suffix of ['.js', '/style.css', '/style.js']) {
+      await assert.rejects(
+        access(new URL('dist/' + path + suffix, packageRoot)),
+        { code: 'ENOENT' },
+        'Stale build output. Run clean:lib and rebuild before packing.',
+      );
+    }
+    for (const suffix of ['', '/style.css']) {
+      assert.throws(
+        () => import.meta.resolve('@openviking/react/' + path + suffix),
+        { code: 'ERR_PACKAGE_PATH_NOT_EXPORTED' },
+      );
+    }
+  }
+  assert.ok('./modules/experience-dashboard/style.css' in manifest.exports);
 });
 
 test('VikingBot chat hooks remain internal to Console', () => {

@@ -1,8 +1,7 @@
 import { Button, Tooltip } from '@arco-design/web-react';
 import { useTrack } from '../../shared/analytics/use-track.js';
 
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import type { Locale } from '../../shared/locale.js';
+import { useLocale } from '../../shared/locale-context.js';
 import type { ReactNode } from 'react';
 import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
 
@@ -16,8 +15,6 @@ import { SessionMeta } from './session-meta.js';
 export interface VikingBotSessionActionsProps {
   /** 仅新建传 onNew。有 items 时必须提供 onActiveChange。History needs a selection callback. */
   sessions?: VikingBotSessions;
-  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
-  locale?: Locale;
   /** 追加到会话操作区的内容。Extra header actions. */
   extra?: ReactNode;
   /** 按需覆盖内置文案。Override individual labels. */
@@ -32,15 +29,6 @@ export interface VikingBotSessionActionsProps {
  * 仅新建时传 sessions.onNew。有历史列表时同时提供 onActiveChange。
  * Add items and onActiveChange for history navigation.
  *
- * @example
- * ```tsx
- * import { VikingBotSessionActions } from '@openviking/react/components/viking-bot'
- * import '@openviking/react/components/viking-bot/style.css'
- *
- * function Demo() {
- *   return <VikingBotSessionActions sessions={{ onNew: () => console.log('new') }} />
- * }
- * ```
  */
 export function VikingBotSessionActions({
   sessions,
@@ -48,18 +36,17 @@ export function VikingBotSessionActions({
   onOpenUri,
   onCopy,
   labels: overrides,
-  locale: localeProp,
 }: VikingBotSessionActionsProps) {
   const active = useViewActive();
   const track = useTrack();
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const labels = resolveVikingBotLabels(overrides);
   const select = (id: string) => {
     track('viking_bot_session_select');
     sessions?.onActiveChange?.(id);
   };
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <div className="ov-viking-bot__session-actions">
         {sessions?.activeKey ? (
           <SessionMeta
@@ -106,6 +93,6 @@ export function VikingBotSessionActions({
           </>
         ) : null}
       </div>
-    </LocaleProvider>
+    </>
   );
 }

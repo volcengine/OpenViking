@@ -273,7 +273,7 @@ export default function FilePreviewBasic() {
        * spacing belongs to which.
        */}
       <div className="ov-demo-surface" style={{ height: 560 }}>
-        <FilePreview tabs={tabs} locale={lang} aria-label={t.previewLabel} />
+        <FilePreview tabs={tabs} aria-label={t.previewLabel} />
       </div>
       {/* 示例自己的说明与操作回执，不属于组件。用主题变量而不是写死灰值，
           暗色下才可读。 */}

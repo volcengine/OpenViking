@@ -1,6 +1,6 @@
 import { UnavailableReason } from './unavailable-reason.js';
 import { VikingBotRegion } from './viking-bot-region.js';
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 import { useRef } from 'react';
 import { ViewActivity, useViewActive } from '../../shared/view-activity.js';
 import { resolveVikingBotLabels } from './labels.js';
@@ -41,7 +41,6 @@ export function VikingBotContent(props: VikingBotProps) {
     unavailableMessage,
     sessions,
     debugContext,
-    locale: localeProp,
     quickInputs,
     onQuickInputSelect,
     references,
@@ -70,7 +69,7 @@ export function VikingBotContent(props: VikingBotProps) {
   const isAvailable = !unavailable;
   const active = useViewActive();
   const analytics = useBotAnalytics(onSend);
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const labels = resolveVikingBotLabels(overrides);
   const disabledReason = isAvailable
     ? undefined
@@ -97,7 +96,7 @@ export function VikingBotContent(props: VikingBotProps) {
     shortcuts.tracker.edit(draft);
     onDraftChange?.(draft);
   };
-  const renderedHeader = renderHeaderContent({ ...props, labels, locale });
+  const renderedHeader = renderHeaderContent({ ...props, labels });
 
   const wrapper = {
     className: ['ov-viking-bot', className].filter(Boolean).join(' '),
@@ -107,7 +106,7 @@ export function VikingBotContent(props: VikingBotProps) {
 
   return (
     <QuickInputScope.Provider value={shortcuts.tracker}>
-      <LocaleProvider locale={locale}>
+      <>
         <div {...wrapper}>
           {renderedHeader && (
             <VikingBotRegion name="header">{renderedHeader}</VikingBotRegion>
@@ -140,7 +139,7 @@ export function VikingBotContent(props: VikingBotProps) {
                   debugContext,
                   sessions?.activeKey,
                 )}
-                locale={locale}
+
                 messages={messages}
                 streaming={streaming}
                 listKey={listKey}
@@ -158,10 +157,7 @@ export function VikingBotContent(props: VikingBotProps) {
                 interactionSlot != null ? (
                   active && interactionSlot
                 ) : (
-                  <VikingBotInteraction
-                    {...interaction}
-                    locale={interaction.locale ?? locale}
-                  />
+                  <VikingBotInteraction {...interaction} />
                 )
               ) : null}
               <div
@@ -202,7 +198,7 @@ export function VikingBotContent(props: VikingBotProps) {
             </div>
           </VikingBotRegion>
         </div>
-      </LocaleProvider>
+      </>
     </QuickInputScope.Provider>
   );
 }

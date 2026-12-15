@@ -5,7 +5,6 @@ import { DatePicker } from '../../shared/primitives/date-picker/date-picker.js';
 import { Radio } from '../../shared/primitives/radio/radio.js';
 import type { SearchFilters } from './search-types.js';
 import type { FilterAvailability } from './search-types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ResolvedLabels } from './file-browser-labels.js';
 
 /**
@@ -19,7 +18,6 @@ export interface FileBrowserSearchTimeProps {
   filters: SearchFilters;
   availability: FilterAvailability;
   /** 当前界面语言，交给日期控件的 `Intl` 格式化。UI language for the date control's `Intl` formatting. */
-  locale: Locale;
   text: ResolvedLabels;
   onChange: (filters: SearchFilters) => void;
 }
@@ -29,7 +27,6 @@ const LEVELS = [0, 1, 2];
 export function FileBrowserSearchTime({
   filters,
   availability,
-  locale,
   text,
   onChange,
 }: FileBrowserSearchTimeProps) {
@@ -109,7 +106,7 @@ export function FileBrowserSearchTime({
               placeholder={text.searchSince}
               value={filters.since}
               maxDate={filters.until}
-              locale={locale}
+
               onChange={(next) => onChange({ ...filters, since: next })}
             />
             <DatePicker
@@ -117,7 +114,7 @@ export function FileBrowserSearchTime({
               placeholder={text.searchUntil}
               value={filters.until}
               minDate={filters.since}
-              locale={locale}
+
               onChange={(next) => onChange({ ...filters, until: next })}
             />
           </div>

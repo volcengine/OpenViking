@@ -22,6 +22,12 @@ export const useFileBrowser = browser.useFileBrowser;
 export const useConsole = consoleModule.useConsole;
 const provider = await import(pathToFileURL(join(output, 'provider.js')));
 export const OpenVikingProvider = provider.OpenVikingProvider;
+export const { WikiDashboard } = await import(
+  pathToFileURL(join(output, 'wiki-view.js'))
+);
+export const { VikingBotSessionActions } = await import(
+  pathToFileURL(join(output, 'session-actions.js'))
+);
 const wiki = await import(pathToFileURL(join(output, 'wiki-pane.js')));
 export const WikiDashboardPane = wiki.WikiDashboardPane;
 const conflicts = await import(

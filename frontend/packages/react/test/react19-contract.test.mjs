@@ -36,7 +36,11 @@ test('retired helpers cannot be imported through any of their former entries', (
       'DEFAULT_INTERACTION_LABELS',
       'InteractionLabels',
     ],
-    'components/scope-switcher': ['SCOPE_SWITCHER_SEARCH_THRESHOLD'],
+    'modules/scope-cascade': [
+      'SCOPE_SWITCHER_SEARCH_THRESHOLD',
+      'ScopeSelector',
+      'ScopeOptionList',
+    ],
     'components/file-tree': [
       'splitVikingUri',
       'resolveFileTreeInfoKey',

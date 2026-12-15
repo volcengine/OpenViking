@@ -1,34 +1,28 @@
 # 业务组件总览
 
-已有数据或操作回调时，从下表选组件。需要把文件树和预览一起接到服务时，使用 [FileBrowser](../modules/file-browser)。需要完整会话或命令执行时，使用 [Console](../modules/console)。按库、空间、用户三级加载时，使用 [ScopeCascade](../modules/scope-cascade)。
+已有数据或操作回调时，从下表选组件。需要把文件树和预览一起接到服务时，使用 [FileBrowser](../modules/file-browser)。需要完整会话或命令执行时，使用 [Console](../modules/console)。选择作用域时，使用 [ScopeCascade](../modules/scope-cascade)。
 
-| 要做什么           | 组件                                          | 数据和操作                                           |
-| ------------------ | --------------------------------------------- | ---------------------------------------------------- |
-| 选择文件或目录     | [ContextPicker](./context-picker)             | 确认后提交，也可保留跨页选择。                       |
-| 展示目录树         | [FileTree](./file-tree)                       | 应用提供行和展开操作。                               |
-| 查看或编辑文件     | [FilePreview](./file-preview)                 | 应用提供内容和保存操作。                             |
-| 收发消息           | [VikingBot](./viking-bot)                     | 应用管理消息和请求，组件可以管理草稿。               |
-| 运行自定义命令     | [CommandConsole](./command-console)           | 应用执行命令并传回记录。                             |
-| 切换库、空间或用户 | [ScopeSwitcher](./scope-switcher)             | 单级使用 ScopeSelector，多级并排使用 ScopeSwitcher。 |
-| 展示接入说明       | [AgentConnect](./agent-connect)               | 组件加载公开目录，应用提供服务地址和凭证。           |
-| 处理 Wiki 冲突     | [WikiDashboard](./wiki-dashboard)             | 显示冲突和修复记录，应用决定修复权限。               |
-| 分析经验效果       | [ExperienceDashboard](./experience-dashboard) | 查看使用情况、来源轨迹与测试材料。                   |
-| 选择图标           | [Icons](./icons)                              | 按名称或文件类型选择，无需引入样式。                 |
+| 要做什么       | 组件                                | 数据和操作                                 |
+| -------------- | ----------------------------------- | ------------------------------------------ |
+| 选择文件或目录 | [ContextPicker](./context-picker)   | 确认后提交，也可保留跨页选择。             |
+| 展示目录树     | [FileTree](./file-tree)             | 应用提供行和展开操作。                     |
+| 查看或编辑文件 | [FilePreview](./file-preview)       | 应用提供内容和保存操作。                   |
+| 收发消息       | [VikingBot](./viking-bot)           | 应用管理消息和请求，组件可以管理草稿。     |
+| 运行自定义命令 | [CommandConsole](./command-console) | 应用执行命令并传回记录。                   |
+| 展示接入说明   | [AgentConnect](./agent-connect)     | 组件加载公开目录，应用提供服务地址和凭证。 |
+| 选择图标       | [Icons](./icons)                    | 按名称或文件类型选择，无需引入样式。       |
 
-## 路径与头像
+## 路径显示
 
-窄列中的 URI 用 `MiddleEllipsisPath`。`collapseFromEnd` 控制折叠方向，`focusable` 允许键盘查看全文。`tooltipContent` 和 `tooltipPosition` 可调整提示，只有外层已提供完整提示时才设置 `tooltipDisabled`。复制和导航使用原始路径。`UserAvatar` 只负责显示姓名缩写。
+窄列中的 URI 用 `MiddleEllipsisPath`。`collapseFromEnd` 控制折叠方向，`focusable` 允许键盘查看全文。`tooltipContent` 和 `tooltipPosition` 可调整提示，只有外层已提供完整提示时才设置 `tooltipDisabled`。复制和导航使用原始路径。
 
 ```tsx
 import { MiddleEllipsisPath } from '@openviking/react/components/middle-ellipsis-path';
-import { UserAvatar } from '@openviking/react/components/user-avatar';
 import '@openviking/react/components/middle-ellipsis-path/style.css';
-import '@openviking/react/components/user-avatar/style.css';
 
 export default function Resource() {
   return (
     <div style={{ width: 240 }}>
-      <UserAvatar name="Ada" />
       <MiddleEllipsisPath text="viking://resources/notes/2026/demo.md" />
     </div>
   );

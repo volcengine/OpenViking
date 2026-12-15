@@ -2,7 +2,7 @@ import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useRef, useState } from 'react';
-import { useI18nRevision, useLocale } from '../../shared/locale-context.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
 
 import { ScopedModal } from '../../shared/feedback/scoped-modal.js';
 
@@ -183,7 +183,7 @@ function Picker(props: ContextPickerProps) {
         width: 'var(--ov-ui-modal-width)',
         maxWidth: 'calc(100vw - 48px)',
       }}
-      locale={useLocale(props.locale)}
+
       triggerRef={props.triggerRef ?? anchor}
       onClose={props.disabled || props.confirming ? undefined : props.onCancel}
       className={[

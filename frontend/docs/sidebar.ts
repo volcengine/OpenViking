@@ -78,30 +78,9 @@ const components: Group[] = [
     en: 'Accounts and connections',
     pages: [
       {
-        slug: 'scope-switcher',
-        zh: 'ScopeSwitcher 作用域选择',
-        en: 'ScopeSwitcher',
-      },
-      {
         slug: 'agent-connect',
         zh: 'AgentConnect Agent 接入',
         en: 'AgentConnect',
-      },
-    ],
-  },
-  {
-    zh: '数据看板',
-    en: 'Dashboards',
-    pages: [
-      {
-        slug: 'wiki-dashboard',
-        zh: 'WikiDashboard Wiki 看板',
-        en: 'WikiDashboard',
-      },
-      {
-        slug: 'experience-dashboard',
-        zh: 'ExperienceDashboard 经验看板',
-        en: 'ExperienceDashboard',
       },
     ],
   },
@@ -119,6 +98,11 @@ const modules: Group[] = [
     pages: [
       { slug: '', zh: '概览', en: 'Overview' },
       { slug: 'file-browser', zh: 'FileBrowser 文件浏览', en: 'FileBrowser' },
+      {
+        slug: 'experience-dashboard',
+        zh: 'ExperienceDashboard 经验看板',
+        en: 'ExperienceDashboard',
+      },
       { slug: 'console', zh: 'Console 交互面板', en: 'Console' },
       {
         slug: 'scope-cascade',

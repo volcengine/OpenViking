@@ -101,7 +101,7 @@ All JavaScript entries are ESM. There is no `@openviking/react/components` or `@
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@openviking/react`                   | Business components and blocks with their main `<Name>Props` types, such as `FileTree` and `FileTreeProps`. `FilePreview` is the exception: import it from its subpath.                                                        |
 | `@openviking/react/components/<name>` | One component with its related types (rows, options, handles, labels), such as `components/file-tree`.                                                                                                                         |
-| `@openviking/react/modules/<name>`    | A block (`file-browser`, `console` or `scope-cascade`) .                                                                                                                                                                       |
+| `@openviking/react/modules/<name>`    | `file-browser`, `console`, `experience-dashboard` and `scope-cascade`. Wiki conflict handling is built into `FileBrowser`.                                                                                                     |
 | `@openviking/react/client`            | `OpenVikingProvider` and the request client (`createOvClient`, `OvClientError` and others).                                                                                                                                    |
 | `@openviking/react/icons`             | Icon components and the file-type icon helpers.                                                                                                                                                                                |
 | `…/style.css`                         | Stylesheets. JavaScript never imports CSS, so import what you use: `@openviking/react/style.css` for everything, `components/style.css` or `modules/style.css` for one category, or the `style.css` of one component or block. |
@@ -111,7 +111,7 @@ Every stylesheet entry works on its own and includes the styles of the component
 ## Documentation
 
 - [Getting started](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/getting-started.mdx)
-- [Internationalization](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/i18n.mdx): `locale` and `labels`
+- [Internationalization](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/i18n.mdx): application language and `labels`
 - [Business components](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/components/index.mdx): the overview links to one page per business component
 - [Blocks](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/modules/index.mdx): the overview covers `OpenVikingProvider` and `requestOptions`, with one page per block
 - [Request client](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/react/src/client/README.md): `createOvClient`, event streams, errors and endpoint paths
@@ -122,11 +122,11 @@ Every stylesheet entry works on its own and includes the styles of the component
 
 ## Embedding a scope list
 
-Use `ScopeSelector` for a standalone switcher. For an existing popup or a panel containing multiple lists, import `ScopeOptionList` from `@openviking/react/components/scope-switcher`. The parent owns layout, styling, initial focus and the selected ID. Search results never replace that ID.
+Import `ScopeCascade` from `@openviking/react/modules/scope-cascade` and its `style.css`. Supply `levels={[{ options, selectedKey, onSelectionChange }]}` for one level. Add `inline: true` to that level inside an existing panel. The host provides visible options and commits the selection.
 
 ## Selection and slots
 
-Pass `options`, `selectedKey` and `onSelectionChange` to ScopeSelector. The callback receives the ID first and the option second. Use `activeKey/onActiveChange` for navigation and `value/onChange` for inputs. Pass stable component references for contextual slots. The Provider accepts `baseUrl` and request overrides use `requestOptions.baseURL`.
+Pass `options`, `selectedKey` and `onSelectionChange` to each selectable level. The callback receives the ID first and the option second. Use `activeKey/onActiveChange` for navigation and `value/onChange` for inputs. Pass stable component references for contextual slots. The Provider accepts `baseUrl` and request overrides use `requestOptions.baseURL`.
 
 ## Minimal integration
 
@@ -151,3 +151,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 ```
 
 The full Console already includes this panel. VikingBot and Console include the schedule form and its popups. Import the interaction stylesheet only when rendering the form on its own. FilePreview includes the common document formats. CAD and 3D belong to the host's full viewer.
+
+Production builds prune retired component and block entry bundles using `exports`. After an entry migration, pack from a clean `dist` and verify the JavaScript, types and styles in the archive.

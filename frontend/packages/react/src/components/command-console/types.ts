@@ -2,7 +2,6 @@ import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { TaskSnapshot } from '../../shared/task-tracking/types.js';
 export type CommandConsoleTask = TaskSnapshot;
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ReactNode, Ref } from 'react';
 import type {
   CommandConsoleCommandDefinition,
@@ -571,8 +570,6 @@ export interface CommandConsoleProps extends RootAttributes {
   value?: string;
   /** 受控时省略此项只读。Controlled input is read-only without this callback. */
   onChange?: (value: string) => void;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /**
    * 是否禁用命令输入与提交，缺省为 `false`。
    * 禁用时的提示文案由 `labels.unavailableMessage` 提供。

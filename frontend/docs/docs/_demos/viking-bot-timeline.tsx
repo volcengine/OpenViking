@@ -92,11 +92,7 @@ export default function VikingBotTimeline() {
   return (
     <>
       <div style={{ height: 520 }}>
-        <VikingBot
-          messages={messages}
-          locale={componentLocale}
-          onOpenUri={setOpened}
-        />
+        <VikingBot messages={messages} onOpenUri={setOpened} />
       </div>
       <output>
         {opened

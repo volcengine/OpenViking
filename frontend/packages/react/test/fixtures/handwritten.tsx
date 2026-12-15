@@ -1,3 +1,5 @@
+import type { OpenVikingProviderProps } from '@openviking/react/client';
+import type { TaskNoticeCenterProps } from '@openviking/react/modules/console';
 import {
   CommandConsole,
   ExperienceDashboard,
@@ -5,15 +7,14 @@ import {
   ContextPicker,
   FileBrowser,
   FileTree,
-  ScopeSelector,
-  ScopeSwitcher,
   VikingBot,
 } from '@openviking/react';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { toFileTreeRows } from '@openviking/react/components/file-tree';
 import type { ConsoleChatService } from '@openviking/react/modules/console';
 import {
   VikingBotComposer,
-  type VikingBotSessionActionsProps,
+  type VikingBotSessions,
 } from '@openviking/react/components/viking-bot';
 import {
   StackedNotification,
@@ -31,7 +32,7 @@ const service: ConsoleChatService = {
   },
 };
 const rows = toFileTreeRows([{ uri: 'viking://resources/a' }]);
-const sessions: VikingBotSessionActionsProps = { sessions: { onNew() {} } };
+const sessions: VikingBotSessions = { onNew() {} };
 const notices: StackedNotificationProps = { notices: [], onRemove() {} };
 
 export const examples = (
@@ -41,7 +42,11 @@ export const examples = (
       conversation={{ slots: {}, onCopy() {} }}
     />
     <Console conversation={{ messages: [], onSend: ({ text }) => void text }} />
-    <VikingBot messages={[]} {...sessions} onSend={({ text }) => void text} />
+    <VikingBot
+      messages={[]}
+      sessions={sessions}
+      onSend={({ text }) => void text}
+    />
     <VikingBot messages={[]} slots={{ messageList: <div>Custom view</div> }} />
     <VikingBotComposer value="Read only" />
     <CommandConsole records={[]} onSubmit={(text) => void text} />
@@ -58,9 +63,7 @@ export const examples = (
       onConfirm={(entries) => void entries[0]?.uri}
       onCancel={() => {}}
     />
-    <ScopeSwitcher>
-      <ScopeSelector trigger={{ label: 'Fixed' }} />
-    </ScopeSwitcher>
+    <ScopeCascade levels={[{ trigger: { label: 'Fixed' } }]} />
     <StackedNotification {...notices} />
   </>
 );
@@ -91,14 +94,45 @@ export const examples = (
 />;
 // @ts-expect-error Conversation regions are customized through slots.
 <VikingBot messages={[]}>Ignored conversation</VikingBot>;
-<ScopeSelector
-  options={[]}
-  selectedKey=""
-  onSelectionChange={() => {}}
-  // @ts-expect-error Custom list scrolling belongs to ScopeOptionList.
-  onListScroll={() => {}}
-/>;
 // @ts-expect-error Expiration actions belong to the host's rowTrailing slot.
 <FileTree rows={rows} onOpenRetentionSettings={() => {}} />;
 // @ts-expect-error Loading, query and selection drive the opening reveal.
 <ContextPicker rows={rows} open autoRevealDisabled />;
+
+// @ts-expect-error The application owns locale through @openviking/react/i18n.
+<FileBrowser locale="en-US" />;
+// @ts-expect-error A managed chat cannot override application language.
+<Console chatOptions={{ service, locale: 'zh-CN' }} />;
+// @ts-expect-error Conversation settings also use application language.
+<Console conversation={{ messages: [], locale: 'zh-CN' }} />;
+
+// @ts-expect-error Provider scopes requests, never language.
+const regionalProvider: OpenVikingProviderProps = { locale: 'en-US' };
+// @ts-expect-error The center inherits the application language.
+const regionalNotices: TaskNoticeCenterProps = { locale: 'zh-CN' };
+void [regionalProvider, regionalNotices];
+
+const choice = { options: [], selectedKey: '', onSelectionChange() {} };
+<ScopeCascade levels={[choice]} />;
+// @ts-expect-error Scrolling belongs to an embedded level.
+<ScopeCascade levels={[{ ...choice, onScroll() {} }]} />;
+<ScopeCascade levels={[{ trigger: { label: 'A' } }, choice]} />;
+<ScopeCascade levels={[choice, choice, choice]} />;
+// @ts-expect-error Search derives results from the full list.
+<ScopeCascade levels={[{ ...choice, visibleOptions: [] }]} />;
+// @ts-expect-error A host list is a single level.
+<ScopeCascade levels={[{ ...choice, inline: true }, choice]} />;
+// @ts-expect-error At least one visible level is required.
+<ScopeCascade levels={[]} />;
+const noOptions = async () => [];
+const mixed = {
+  levels: [choice] as const,
+  loadLibraries: noOptions,
+  loadSpaces: noOptions,
+  loadUsers: noOptions,
+};
+// @ts-expect-error Loader ownership and host ownership are exclusive, including spread props.
+<ScopeCascade {...mixed} />;
+
+// @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
+<ScopeCascade levels={[{ ...choice, open: false }]} />;

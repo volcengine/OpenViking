@@ -11,7 +11,7 @@ import {
   type ContextPickerEntry,
 } from '../../../components/context-picker/index.js';
 import { ContextPickerPanel } from '../../../components/context-picker/context-picker.js';
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { useConversationReferences } from '../use-conversation-references.js';
 import { hitlLabels } from './locales.js';
@@ -35,7 +35,7 @@ export function CompilePicker({
   slots,
   question,
 }: CompilePickerProps) {
-  const locale = useLocale();
+  useI18nRevision();
   const labels = hitlLabels();
   const uploadClient = useOvClient();
   const [browsedRoot, setBrowsedRoot] = useState<string>();
@@ -87,7 +87,7 @@ export function CompilePicker({
     return (
       <TargetPickerCreate
         parentUri={creating}
-        locale={locale}
+
         triggerRef={triggerRef}
         client={scope.client}
         options={scope.requestOptions}
@@ -106,7 +106,7 @@ export function CompilePicker({
   const picker = (
     <Picker
       open
-      locale={locale}
+
       rootOrder="context"
       className={
         source

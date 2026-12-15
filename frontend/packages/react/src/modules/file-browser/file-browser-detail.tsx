@@ -11,7 +11,7 @@ import { dashboardKey } from './dashboard-model.js';
 import { isEditableText } from './preview-policy.js';
 import { decorateTabs } from './decorate-preview-tabs.js';
 import type { FileBrowserEditing } from './fs-file-editing.js';
-import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
+import type { WikiConflict } from './wiki-dashboard/types.js';
 import { type FileBrowserDetailProps } from './file-browser-detail-types.js';
 export { type FileBrowserDetailProps } from './file-browser-detail-types.js';
 
@@ -19,7 +19,6 @@ export function FileBrowserDetail({
   previewRef,
   tabs,
   activeKey,
-  locale,
   labels,
   footer,
   titleExtra,
@@ -208,7 +207,7 @@ export function FileBrowserDetail({
           }
           toolbar={toolbar}
           activeKey={activeKey ?? undefined}
-          locale={locale}
+
           labels={labels}
           onEditingStateChange={onEditingStateChange}
           onActiveChange={(key) => {

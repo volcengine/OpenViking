@@ -55,7 +55,6 @@ export default function ModulesBasic() {
       <div className="ov-demo-modules">
         <FileBrowser
           ref={browser}
-          locale={locale}
           rootUri={ROOT}
           readOnly
           dashboardKinds={[]}
@@ -66,7 +65,6 @@ export default function ModulesBasic() {
           }}
         />
         <Console
-          locale={locale}
           mode={mode}
           onModeChange={setMode}
           style={{ height: 460 }}

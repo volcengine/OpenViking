@@ -233,7 +233,11 @@ html:root {
 }
 
 /* 选择面板在触发器下定位，仅为这些 Demo 放开预览区的滚动裁剪。 */
-.rp-preview .rp-preview--internal__card__content:has(.ov-demo-scope) {
+.rp-preview
+  .rp-preview--internal__card__content:has(
+    .ov-demo-scope,
+    .ov-scope-switcher__level
+  ) {
   overflow: visible;
 }
 

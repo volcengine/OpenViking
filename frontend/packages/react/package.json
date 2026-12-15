@@ -52,14 +52,6 @@
       "types": "./dist/style-entry.d.ts",
       "default": "./dist/components/middle-ellipsis-path/style.css"
     },
-    "./components/user-avatar": {
-      "types": "./dist/components/user-avatar/index.d.ts",
-      "import": "./dist/components/user-avatar.js"
-    },
-    "./components/user-avatar/style.css": {
-      "types": "./dist/style-entry.d.ts",
-      "default": "./dist/components/user-avatar/style.css"
-    },
     "./components/file-preview": {
       "types": "./dist/components/file-preview/index.d.ts",
       "import": "./dist/components/file-preview.js"
@@ -75,14 +67,6 @@
     "./components/command-console/style.css": {
       "types": "./dist/style-entry.d.ts",
       "default": "./dist/components/command-console/style.css"
-    },
-    "./components/scope-switcher": {
-      "types": "./dist/components/scope-switcher/index.d.ts",
-      "import": "./dist/components/scope-switcher.js"
-    },
-    "./components/scope-switcher/style.css": {
-      "types": "./dist/style-entry.d.ts",
-      "default": "./dist/components/scope-switcher/style.css"
     },
     "./components/agent-connect": {
       "types": "./dist/components/agent-connect/index.d.ts",
@@ -169,21 +153,13 @@
       "types": "./dist/style-entry.d.ts",
       "default": "./dist/modules/scope-cascade/style.css"
     },
-    "./components/wiki-dashboard": {
-      "types": "./dist/components/wiki-dashboard/index.d.ts",
-      "import": "./dist/components/wiki-dashboard.js"
+    "./modules/experience-dashboard": {
+      "types": "./dist/modules/experience-dashboard/index.d.ts",
+      "import": "./dist/modules/experience-dashboard.js"
     },
-    "./components/wiki-dashboard/style.css": {
+    "./modules/experience-dashboard/style.css": {
       "types": "./dist/style-entry.d.ts",
-      "default": "./dist/components/wiki-dashboard/style.css"
-    },
-    "./components/experience-dashboard": {
-      "types": "./dist/components/experience-dashboard/index.d.ts",
-      "import": "./dist/components/experience-dashboard.js"
-    },
-    "./components/experience-dashboard/style.css": {
-      "types": "./dist/style-entry.d.ts",
-      "default": "./dist/components/experience-dashboard/style.css"
+      "default": "./dist/modules/experience-dashboard/style.css"
     },
     "./components/context-picker": {
       "types": "./dist/components/context-picker/index.d.ts",

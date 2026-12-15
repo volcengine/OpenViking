@@ -13,7 +13,6 @@ export type {
   FilePreviewActionItems,
   FilePreviewActionSource,
 } from './action-types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { FilePreviewToolbarOptions } from './toolbar-types.js';
 export type { FilePreviewToolbarOptions } from './toolbar-types.js';
 import type {
@@ -623,8 +622,6 @@ export interface FilePreviewProps extends RootAttributes {
    * Requests the given tab. A controlled selection waits for the host to update activeKey.
    */
   onActiveChange?: (key: string) => void;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** Host visibility switches, true by default when supported. False hides the
    * control for every tab, even when that tab enables it. */
   toolbar?: FilePreviewToolbarOptions;

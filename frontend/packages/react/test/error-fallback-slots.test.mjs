@@ -4,8 +4,8 @@ import { createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { CommandConsole } from '@openviking/react/components/command-console';
 import { VikingBot } from '@openviking/react/components/viking-bot';
-import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import { WikiDashboard } from './helpers/internal-hooks.mjs';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { mount, setTextarea } from './helpers/module-dom.mjs';
 
@@ -59,10 +59,11 @@ for (const [name, view] of [
     (slots) =>
       h(WikiDashboard, {
         kind: 'directory',
-        data: { files: ['viking://resources/a'] },
-        getActions: () => [
-          { key: 'action', tooltip: 'Action', icon: h(Crash) },
-        ],
+        error: Object.defineProperty(new Error(), 'message', {
+          get: () => {
+            throw new Error('error display crashed');
+          },
+        }),
         slots,
       }),
   ],

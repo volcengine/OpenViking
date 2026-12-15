@@ -106,7 +106,7 @@ export function ConsoleConversationPanel({
       />
       {visited && state.status === 'ready' ? (
         <ViewActivity active={active}>
-          <NotificationScope active={active} locale={locale}>
+          <NotificationScope active={active}>
             <VikingBot
               {...conversation}
               onOpenUri={conversation.onOpenUri ?? onOpenUri}
@@ -125,7 +125,7 @@ export function ConsoleConversationPanel({
                 headerActions: undefined,
                 footer: footer ?? conversation.slots?.footer,
               }}
-              locale={locale}
+
               labels={labels}
             />
           </NotificationScope>
@@ -170,12 +170,11 @@ export function ConsoleConversationPanel({
         />
       ) : null}
       {failed && !hasExternalErrorHandler ? (
-        <NotificationScope active={active} locale={locale}>
+        <NotificationScope active={active}>
           <ErrorNotification
             title={consoleLabels(locale).conversation}
             error={state.error}
             identity={state}
-            locale={locale}
           >
             {errorMessage(state.error)}
           </ErrorNotification>

@@ -1,5 +1,4 @@
 import type { ReactElement, ReactNode, RefObject } from 'react';
-import type { Locale } from '../../shared/locale.js';
 import type {
   FileTreeEntryRow,
   FileTreeOperations,
@@ -82,8 +81,6 @@ export interface ContextPickerProps extends Pick<
   error?: ReactNode;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
   defaultRevealUri?: string;
-  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
-  locale?: Locale;
   /** 自定义目录行、确认区或异常展示。Overrides for rows, confirmation and errors. */
   slots?: ContextPickerSlots;
   /** 按需覆盖内置文案。Override individual labels. */

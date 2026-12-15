@@ -5,7 +5,6 @@ export function splitFileBrowserOptions({
   acl,
   readOnly,
   aclLabels,
-  locale,
   dashboardKinds,
   experienceDataSource,
   experienceDashboardSlots,
@@ -27,7 +26,6 @@ export function splitFileBrowserOptions({
     acl,
     readOnly,
     aclLabels,
-    locale,
     dashboard: {
       dashboardKinds,
       experienceDataSource,

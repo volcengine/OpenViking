@@ -129,7 +129,6 @@ export default function FilePreviewFallbacks() {
       </div>
       <div style={{ height: 320 }}>
         <FilePreview
-          locale={locale}
           tabs={[
             {
               kind: 'file',

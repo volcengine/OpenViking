@@ -64,7 +64,6 @@ export default function FileBrowserBasic() {
       >
         <FileBrowser
           ref={browserRef}
-          locale={componentLocale}
           uri={uri}
           onUriChange={setUri}
           defaultExpandedPathUri={MEMORIES}

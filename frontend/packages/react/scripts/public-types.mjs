@@ -22,6 +22,19 @@ const files = [
     ),
   ),
 ];
+// Watch builds keep dist available to the docs server. After a production
+// build, discard obsolete entry bundles without touching shared chunks.
+for (const path of readdirSync(dist, { recursive: true })) {
+  const name = path.replaceAll('\\', '/');
+  const entry = name.match(
+    /^(components|modules)\/([^/]+)(\.js|\/style\.(?:js|css))$/,
+  );
+  if (!entry || entry[2] === 'style') continue;
+  const suffix = entry[3] === '.js' ? '' : '/style.css';
+  if (!(`./${entry[1]}/${entry[2]}${suffix}` in manifest.exports)) {
+    rmSync(join(dist, path));
+  }
+}
 const temp = mkdtempSync(join(tmpdir(), 'openviking-types-'));
 try {
   const project = join(temp, 'tsconfig.json');

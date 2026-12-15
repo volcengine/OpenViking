@@ -10,7 +10,6 @@ import {
 } from '../../../shared/primitives/select/index.js';
 import { ScheduleTimeInput } from './schedule-time-input.js';
 import { defaultScheduleTime, type FormError } from './form-value.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { InteractionLabels } from './labels.js';
 import type {
   VikingBotInteractionRequest,
@@ -21,7 +20,6 @@ export function ScheduleInput({
   request,
   value,
   labels,
-  locale,
   disabled,
   invalid,
   fields,
@@ -31,7 +29,6 @@ export function ScheduleInput({
   request: Extract<VikingBotInteractionRequest, { kind: 'schedule' }>;
   value: VikingBotScheduleValue;
   labels: InteractionLabels;
-  locale: Locale;
   disabled: boolean;
   invalid?: FormError;
   fields?: VikingBotInteractionFields;
@@ -130,7 +127,6 @@ export function ScheduleInput({
                   })
                 }
                 disabled={disabled}
-                locale={locale}
               >
                 {weekdays.map((option) => (
                   <SelectOption key={option.value} value={option.value}>

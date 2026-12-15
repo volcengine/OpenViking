@@ -133,6 +133,12 @@ try {
               'reference-tags':
                 './src/components/viking-bot/composer-reference-tags.tsx',
               'resource-link': './src/shared/resource-link/resource-link.tsx',
+              'wiki-view':
+                './src/modules/file-browser/wiki-dashboard/wiki-dashboard.tsx',
+              'session-actions':
+                './src/components/viking-bot/session-actions.tsx',
+              'confirmation-interaction':
+                './src/components/viking-bot/confirmation/viking-bot-confirmation.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
               'wiki-manual-conflict-save':

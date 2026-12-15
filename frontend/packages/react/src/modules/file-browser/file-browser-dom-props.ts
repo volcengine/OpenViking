@@ -9,7 +9,7 @@ export function fileBrowserDomProps({
   defaultExpandedUris: _defaultExpandedUris,
   defaultExpansionSnapshot: _defaultExpansionSnapshot,
   revealInitialUri: _revealInitialUri,
-  locale: _locale,
+
   agentConnect: _agentConnect,
   agentConnectOpen: _agentConnectOpen,
   onAgentConnectOpenChange: _onAgentConnectOpenChange,

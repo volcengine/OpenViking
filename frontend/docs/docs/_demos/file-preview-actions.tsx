@@ -119,7 +119,6 @@ export default function FilePreviewActionsDemo() {
       </div>
       <div className="ov-demo-surface" style={{ height: 300 }}>
         <FilePreview
-          locale={locale}
           toolbar={{
             excludedActions: [
               ...(!showPath ? ['copyPath' as const] : []),

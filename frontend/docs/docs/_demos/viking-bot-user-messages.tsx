@@ -1,4 +1,3 @@
-import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
 import { VikingBot } from '@openviking/react/components/viking-bot';
 import type { VikingBotMessage } from '@openviking/react/components/viking-bot';
@@ -53,14 +52,12 @@ const messages: readonly VikingBotMessage[] = [
 ];
 
 export default function VikingBotUserMessages() {
-  const locale = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const [result, setResult] = useState('');
   return (
     <>
       <div style={{ height: 440 }}>
         <VikingBot
           messages={messages}
-          locale={locale}
           onOpenUri={setResult}
           onCopy={setResult}
         />

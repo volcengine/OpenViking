@@ -1,9 +1,7 @@
 import { getBuiltInLabels } from './built-in-labels.js';
 import { Button } from '@arco-design/web-react';
 import { useId } from 'react';
-import { useLocale } from '../../../shared/locale-context.js';
-import { type Locale, mergeLabels } from '../../../shared/locale.js';
-import { VikingBotInteraction } from '../interaction/interaction-boundary.js';
+import { mergeLabels } from '../../../shared/locale.js';
 import { InteractionHeader } from '../interaction/interaction-header.js';
 import { resolveInteractionLabels } from '../interaction/labels.js';
 import { ConfirmationValue } from './confirmation-value.js';
@@ -90,17 +88,15 @@ function ConfirmationForm({
 export function confirmationInteraction({
   title,
   rows,
-  locale,
   labels: overrides,
   onEdit,
   onConfirm,
   onCancel,
   ...props
-}: VikingBotConfirmationProps & { locale: Locale }): VikingBotInteractionProps {
+}: VikingBotConfirmationProps): VikingBotInteractionProps {
   const labels = mergeLabels(getBuiltInLabels(), overrides);
   return {
     ...props,
-    locale,
     labels: { title: labels.title, submitFailed: labels.submitFailed },
     onSubmit: onConfirm,
     onCancel,
@@ -123,28 +119,4 @@ export function confirmationInteraction({
       },
     },
   };
-}
-
-/**
- * 展示摘要。缺 onConfirm 时不能提交，编辑和取消可独立提供。
- * Confirm a summary with optional edit and cancel actions.
- *
- * @example
- * ```tsx
- * import { VikingBotConfirmation } from '@openviking/react/components/viking-bot/interaction'
- * import '@openviking/react/components/viking-bot/interaction/style.css'
- *
- * function Demo() {
- *   return <VikingBotConfirmation rows={[{ label: 'File', value: 'a.txt' }]} onConfirm={() => console.log('confirm')} />
- * }
- * ```
- */
-export function VikingBotConfirmation({
-  locale: localeProp,
-  ...props
-}: VikingBotConfirmationProps) {
-  const locale = useLocale(localeProp);
-  return (
-    <VikingBotInteraction {...confirmationInteraction({ ...props, locale })} />
-  );
 }

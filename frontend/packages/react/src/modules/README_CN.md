@@ -6,11 +6,12 @@
 
 ## 区块
 
-| 区块            | 组件           | 公开入口                                  | 组合内容                                                          |
-| --------------- | -------------- | ----------------------------------------- | ----------------------------------------------------------------- |
-| `file-browser`  | `FileBrowser`  | `@openviking/react/modules/file-browser`  | 围绕同一个当前资源的目录树、搜索与文件预览                        |
-| `console`       | `Console`      | `@openviking/react/modules/console`       | 同一面板内的对话（`VikingBot`）与命令（`CommandConsole`）两种模式 |
-| `scope-cascade` | `ScopeCascade` | `@openviking/react/modules/scope-cascade` | 级联的库、空间与用户选择器                                        |
+| 区块                   | 组件                  | 公开入口                                         | 组合内容                                                          |
+| ---------------------- | --------------------- | ------------------------------------------------ | ----------------------------------------------------------------- |
+| `file-browser`         | `FileBrowser`         | `@openviking/react/modules/file-browser`         | 围绕同一个当前资源的目录树、搜索与文件预览                        |
+| `console`              | `Console`             | `@openviking/react/modules/console`              | 同一面板内的对话（`VikingBot`）与命令（`CommandConsole`）两种模式 |
+| `scope-cascade`        | `ScopeCascade`        | `@openviking/react/modules/scope-cascade`        | 级联的库、空间与用户选择器                                        |
+| `experience-dashboard` | `ExperienceDashboard` | `@openviking/react/modules/experience-dashboard` | 由宿主提供数据的经验列表和详情分析                                |
 
 每个区块还有样式入口 `@openviking/react/modules/<区块>/style.css`，它包含所组合组件的样式。用法、属性和示例见[区块文档](../../../../docs/docs/zh/modules/index.mdx)。
 
@@ -95,7 +96,7 @@ const rows = await client.request<FsEntry[]>({
 
 - **当前资源由 FileBrowser 协调**：它在目录、搜索和预览之间同步当前 URI。宿主传入 `uri` 与 `onUriChange` 即可受控地决定 URI，例如打开 `Console` 通过 `onOpenUri` 上报的链接。区块只上报变化，不直接操作其他区块的状态或路由。
 - **身份由宿主提供**：切换库、空间或用户，与切换登录账号是不同的操作。`ScopeCascade` 提供库、空间与用户的选择；登录、账号保存、API Key 管理与失效处理仍归宿主。
-- **看板是组件**：`wiki-dashboard` 与 `experience-dashboard` 是 `components/` 下的纯视图。FileBrowser 的私有 Hook 加载原生数据、适配成看板的展示模型并渲染。`dashboardKinds` 限制 FileBrowser 识别哪些看板，`slots.dashboard` 用宿主自己的视图替换内置视图，返回空值则保留内置视图。
+- **看板**。Wiki 冲突视图只在 FileBrowser 内使用。独立经验分析使用 `modules/experience-dashboard`。文件浏览场景由 FileBrowser 读取数据并复用该视图。用 `dashboardKinds` 限定识别范围，在 `slots.dashboard` 中返回 `children` 保留默认展示。
 - **预览底部元信息**：`previewSlots.footerMeta` 将宿主内容与已有字符数和更新时间并排展示，仅对已加载的文件或目录预览调用。回调收到预览 URI、类型和可选的服务端到期时间 `expiresAt`；`null` 表示服务端明确没有到期时间，`undefined` 表示未提供。
 - **布局**：每个区块负责自己内部区域的布局，宿主通过 props 和插槽定制。外部布局以及区块在页面中的位置由宿主决定。
 

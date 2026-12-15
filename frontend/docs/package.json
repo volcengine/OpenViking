@@ -23,8 +23,6 @@
     "#bot-demo-service": "./docs/_demos/bot-demo-service.ts",
     "#console-conversation": "./docs/_demos/use-console-conversation.tsx",
     "#console-transport": "./docs/_demos/console-transport.ts",
-    "#scope-switcher-source": "./docs/_demos/scope-switcher-source.ts",
-    "#scope-switcher-requests": "./docs/_demos/scope-switcher-requests.ts",
     "#command-console-records": "./docs/_demos/command-console-records.tsx",
     "#command-console-commands": "./docs/_demos/command-console-commands/index.ts",
     "#command-console-demo-result": "./docs/_demos/command-console-demo-result.ts",

@@ -20,7 +20,6 @@ import {
   type FormRequest,
 } from './form-value.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import type {
   VikingBotInteractionProps,
   VikingBotInteractionAnswer,
@@ -29,7 +28,6 @@ import type {
 export function InteractionForm({
   request,
   labels,
-  locale,
   disabled,
   submitting,
   error,
@@ -38,10 +36,9 @@ export function InteractionForm({
   onCancel,
   onPrevious,
   progress,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
+}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
   request: FormRequest;
   labels: InteractionLabels;
-  locale: Locale;
   progress?: ReactNode;
 }) {
   const id = useId();
@@ -167,7 +164,7 @@ export function InteractionForm({
           key={resetCount}
           request={request}
           labels={labels}
-          locale={locale}
+
           id={id}
           answer={answer}
           disabled={blocked}

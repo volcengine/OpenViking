@@ -25,7 +25,6 @@ export default function CommandConsoleEmpty() {
       <CommandConsole
         records={records}
         value={value}
-        locale={locale}
         commands={createCommandConsoleCommands(locale)}
         commandGroups={createCommandConsoleCommandGroups(locale)}
         quickCommands={createCommandConsoleQuickCommands(locale)}

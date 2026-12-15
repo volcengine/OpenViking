@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { VikingBotSessionActions } from '@openviking/react/components/viking-bot';
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import { Console } from '@openviking/react/modules/console';
 import './helpers/console-dom.mjs';
 

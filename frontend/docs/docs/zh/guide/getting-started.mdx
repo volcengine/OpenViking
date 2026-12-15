@@ -95,7 +95,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ### 自定义错误展示
 
-FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单、两个看板，以及 FileBrowser、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
+FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单，以及 FileBrowser、ExperienceDashboard、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
 
 ```tsx
 <FileBrowser

@@ -245,7 +245,6 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | onOpenUri                        | 点击资源链接时触发，参数为资源 URI；两种模式各自以 `conversation.onOpenUri`、`command.onOpenUri` 为准                                                                    | `(uri: string) => void`                                    | -                                                                   |
 | slots                            | 在面板中插入宿主内容，类型见下方 `ConsoleSlots`                                                                                                                          | `ConsoleSlots`                                             | -                                                                   |
 | labels                           | 覆盖界面文案，类型见下方 `ConsoleLabels`                                                                                                                                 | `ConsoleLabels`                                            | -                                                                   |
-| locale                           | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                                                  | `'zh-CN' \| 'en-US'`                                       | 继承上级，缺省跟随 i18next                                          |
 | requestOptions                   | 覆盖请求配置，规则见[区块概览](./)                                                                                                                                       | `OvRequestOptions`                                         | -                                                                   |
 | className、style                 | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                                                             | HTML 属性                                                  | -                                                                   |
 | trackedTasks                     | 追踪宿主发现的任务，移除条目后停止对应追踪                                                                                                                               | `readonly ConsoleTrackedTaskReference[]`                   | -                                                                   |
@@ -257,7 +256,6 @@ Console 在 `request_user_input` 工具成功且当前轮正常结束后展示�
 | 参数                    | 说明                                                                    | 类型                                                            | 默认值           |
 | ----------------------- | ----------------------------------------------------------------------- | --------------------------------------------------------------- | ---------------- |
 | taskService             | 对话后台任务查询适配器，默认共享 Console 的查询服务                     | `ConsoleTaskService`                                            | 继承 Console     |
-| locale                  | 对话文案语言                                                            | `'zh-CN' \| 'en-US'`                                            | 继承 Console     |
 | activationStartDisabled | 禁用启动与启动失败后的重试，仍允许重试查询。                            | `boolean`                                                       | -                |
 | onSessionStateChange    | 接收当前会话的就绪与忙碌状态。                                          | `(state: {id?: string; ready: boolean; busy: boolean}) => void` | -                |
 | persistenceDisabled     | 关闭消息持久化。默认仍要求服务提供 saveMessage。                        | `boolean`                                                       | false            |
@@ -395,7 +393,6 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 
 | 参数                | 说明                                                 | 类型                                     | 默认值   |
 | ------------------- | ---------------------------------------------------- | ---------------------------------------- | -------- |
-| locale              | 通知语言                                             | `'zh-CN' \| 'en-US'`                     | 必填     |
 | service             | 任务状态查询服务                                     | `ConsoleTaskService`                     | -        |
 | trackedTasks        | 宿主发现的任务，保留至查询到终态；移除任务会停止追踪 | `readonly ConsoleTrackedTaskReference[]` | -        |
 | translationRevision | 宿主词条版本，用于更新通知文案。                     | `number`                                 | -        |
@@ -546,7 +543,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 - 设置 `commandHistoryKey` 后，Console 将已提交的命令文本及时间保存在浏览器本地存储中。刷新后，历史菜单和方向键可回查同一份记录。浏览器存储空间不足时，新记录会按需替换当前作用域最早的记录。若新记录仍无法写入，则保留已有历史并跳过保存。「新建会话」默认清除当前作用域的历史。设置 `commandOptions.preserveHistoryOnNewSession` 可保留历史。
 - 身份字段使用函数时，保持函数引用稳定，并在身份变化时更新 `scopeKey`，或用身份作为组件的 `key`。
 - Console 撑满父容器的宽高，父容器需要有明确的高度，或是可伸展的 flex 布局。
-- 切换 `locale` 会更新已有记录里的命令帮助、参数错误和取消提示，保留记录和草稿；服务端返回的内容保持原样。
+- 切换应用语言会更新已有记录里的命令帮助、参数错误和取消提示，保留记录和草稿；服务端返回的内容保持原样。
 - 认证、账号切换和页面布局由宿主负责。`onOpenUri` 只上报资源链接的打开意图，导航由宿主完成。
 - 类型从 `@openviking/react/modules/console` 导出，包根入口只导出 `Console` 和 `ConsoleProps`。
 

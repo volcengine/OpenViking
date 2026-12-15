@@ -30,7 +30,6 @@ export default function ConsoleTasks() {
       <div style={{ height: 660 }}>
         <OpenVikingProvider baseUrl="https://demo.invalid" fetch={demo.fetch}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             defaultMode="command"
             quickCommands={[
               {

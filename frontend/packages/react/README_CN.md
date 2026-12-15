@@ -101,7 +101,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@openviking/react`                   | 业务组件和区块，以及各自的主 Props 类型，例如 `FileTree` 与 `FileTreeProps`。`FilePreview` 除外，需要从它的子路径导入。                                                           |
 | `@openviking/react/components/<名称>` | 单个组件及其相关类型（行、选项、句柄、文案），例如 `components/file-tree`。                                                                                                       |
-| `@openviking/react/modules/<名称>`    | 区块 `file-browser`、`console`、`scope-cascade`。                                                                                                                                 |
+| `@openviking/react/modules/<名称>`    | `file-browser`、`console`、`experience-dashboard` 和 `scope-cascade`。Wiki 冲突处理内置于 `FileBrowser`。                                                                         |
 | `@openviking/react/client`            | `OpenVikingProvider` 与请求客户端（`createOvClient`、`OvClientError` 等）。                                                                                                       |
 | `@openviking/react/icons`             | 图标组件与文件类型图标函数。                                                                                                                                                      |
 | `…/style.css`                         | 样式。JavaScript 不会引入 CSS，用到什么引入什么：整包用 `@openviking/react/style.css`，一类用 `components/style.css` 或 `modules/style.css`，单个组件或区块用各自的 `style.css`。 |
@@ -111,7 +111,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 ## 文档
 
 - [快速开始](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/guide/getting-started.mdx)
-- [国际化](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/guide/i18n.mdx)：`locale` 与 `labels`
+- [国际化](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/guide/i18n.mdx)：应用语言与 `labels`
 - [业务组件](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/components/index.mdx)：概览页链接到每个业务组件的页面
 - [区块](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/modules/index.mdx)：概览页介绍 `OpenVikingProvider` 与 `requestOptions`，每个区块一个页面
 - [请求客户端](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/react/src/client/README_CN.md)：`createOvClient`、事件流、错误与接口路径
@@ -122,7 +122,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ## 在已有面板中嵌入作用域列表
 
-独立选择使用 `ScopeSelector`。已有弹层或同一面板内有多组列表时，从 `@openviking/react/components/scope-switcher` 引入 `ScopeOptionList`。宿主负责布局、样式、初始焦点与当前选中 ID。搜索过滤不会改写当前值。
+从 `@openviking/react/modules/scope-cascade` 引入 `ScopeCascade` 和相应的 `style.css`。单级使用 `levels={[{ options, selectedKey, onSelectionChange }]}`。已有弹层时为该层级加上 `inline: true`。选项过滤和选择提交由宿主负责。
 
 ## 选项与插槽
 
@@ -151,3 +151,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 ```
 
 完整 Console 已包含激活面板。VikingBot 和 Console 均包含计划表单及浮层，只有单用表单才需要单独引入 interaction 样式。FilePreview 支持通用文档格式，CAD 和三维模型由宿主的完整查看器加载。
+
+生产构建根据 `exports` 清理已撤下的组件和区块入口文件。迁移后在干净的 `dist` 上打包，检查归档内的 JS、声明及样式。

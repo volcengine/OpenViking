@@ -1,6 +1,6 @@
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard'
-import type { ExperienceDashboardTab } from '@openviking/react/components/experience-dashboard'
-import '@openviking/react/components/experience-dashboard/style.css'
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard'
+import type { ExperienceDashboardTab } from '@openviking/react/modules/experience-dashboard'
+import '@openviking/react/modules/experience-dashboard/style.css'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { getRouteApi, Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
@@ -32,7 +32,7 @@ export function ExperienceDetailRoute() {
 }
 
 function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
-  const { t, i18n } = useTranslation('agentExperiencePage')
+  const { t } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
   const navigate = useNavigate()
   const [tab, setTab] = useState<ExperienceDashboardTab>('impact')
@@ -134,7 +134,6 @@ function ExperienceDetail({ experienceUri }: { experienceUri: string }) {
         <ExperienceDashboard
           uri={experienceUri}
           kind="file"
-          locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
           activeKey={tab}
           onActiveChange={setTab}
           days={days}

@@ -1,4 +1,4 @@
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
+import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import { createElement } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
@@ -14,7 +14,6 @@ import type { useWikiDashboard } from './use-wiki-dashboard.js';
 export function createDashboardTab(
   dashboard: FileBrowserDashboard,
   {
-    locale,
     labels,
     requestOptions,
     generation,
@@ -26,7 +25,6 @@ export function createDashboardTab(
     onOpenUri,
     onOpenDashboard,
   }: {
-    locale?: 'en-US' | 'zh-CN';
     labels?: FileBrowserDashboardLabels;
     requestOptions?: OvRequestOptions;
     generation: number;
@@ -50,7 +48,7 @@ export function createDashboardTab(
       ? result.data.conflicts.filter((conflict) => conflict.state === 'unfixed')
           .length
       : result?.data.conflictFileCount;
-  const common = { uri, locale, onOpenUri };
+  const common = { uri, onOpenUri };
   const content = experience
     ? createElement(ExperienceDashboardPane, {
         ...common,

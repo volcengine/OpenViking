@@ -1,5 +1,5 @@
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard'
-import '@openviking/react/components/experience-dashboard/style.css'
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard'
+import '@openviking/react/modules/experience-dashboard/style.css'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useState } from 'react'
@@ -43,7 +43,7 @@ export function AgentExperienceList({
   onOpenFile: (uri: string) => void
   standalone?: boolean
 }) {
-  const { t, i18n } = useTranslation('agentExperiencePage')
+  const { t } = useTranslation('agentExperiencePage')
   const { identityScopeKey } = useAppConnection()
   const [keyword, setKeyword] = useState('')
   const [search, setSearch] = useState('')
@@ -111,7 +111,6 @@ export function AgentExperienceList({
       <ExperienceDashboard
         uri={directoryUri}
         kind="directory"
-        locale={i18n.language.startsWith('zh') ? 'zh-CN' : 'en-US'}
         data={{ experiences: query.data?.items }}
         states={{
           list: {

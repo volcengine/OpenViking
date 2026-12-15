@@ -116,19 +116,18 @@ In controlled mode, `onActiveChange` requests a switch. The editor remains activ
 
 ### FilePreview
 
-| Property             | Description                                                                                                | Type                                                                | Default                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------ |
-| tabs                 | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required                             |
-| activeKey            | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -                                    |
-| defaultActiveKey     | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab                            |
-| toolbar              | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -                                    |
-| onActiveChange       | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -                                    |
-| slots                | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
-| labels               | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -                                    |
-| locale               | Formatting and layout only; copy follows [i18next](../guide/i18n)                                          | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
-| ref                  | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -                                    |
-| className, style     | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -                                    |
-| onEditingStateChange | Notify the host when editing or unsaved changes change                                                     | `(editing: boolean, dirty: boolean) => void`                        | -                                    |
+| Property             | Description                                                                                                | Type                                                                | Default   |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------- |
+| tabs                 | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required  |
+| activeKey            | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -         |
+| defaultActiveKey     | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab |
+| toolbar              | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -         |
+| onActiveChange       | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -         |
+| slots                | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display) | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -         |
+| labels               | Overrides interface text; a tab's own `labels` take precedence                                             | `FilePreviewLabels`                                                 | -         |
+| ref                  | Gets the imperative handle to switch tabs and reach FileViewer                                             | `Ref<FilePreviewHandle>`                                            | -         |
+| className, style     | Root style and layout with accessibility, focus and keyboard attributes                                    | HTML attributes                                                     | -         |
+| onEditingStateChange | Notify the host when editing or unsaved changes change                                                     | `(editing: boolean, dirty: boolean) => void`                        | -         |
 
 ### FilePreviewTabBase
 
@@ -371,44 +370,44 @@ The context the component passes to an `actions` function and a `slots.actions` 
 
 Every field is an optional `string`; omitted fields use the default text of the current language.
 
-| Property               | Description                                                                                                          | Type     | Default                                                    |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------- | ---------------------------------------------------------- |
-| previewImage           | Accessible name of the enlarge-image button, followed by the file name                                               | `string` | `'Enlarge image'`                                          |
-| closePreview           | Text of the close button in the enlarged-image dialog                                                                | `string` | `'Close preview'`                                          |
-| showHiddenPath         | Accessible name of the "…" button that holds the collapsed breadcrumb levels                                         | `string` | `'Show hidden path levels'`                                |
-| copyPath               | Hint and accessible name of the copy-path button                                                                     | `string` | `'Copy path'`                                              |
-| copied                 | Feedback after the path is copied                                                                                    | `string` | `'Node path copied'`                                       |
-| copyFailed             | Feedback when copying the path fails                                                                                 | `string` | `'Could not copy'`                                         |
-| moreActions            | Hint and accessible name of the "…" button that holds collapsed commands                                             | `string` | `'More actions'`                                           |
-| actionFailed           | Message when an injected command fails, followed by the error message                                                | `string` | `'The action failed'`                                      |
-| previewMode            | Text of "Preview" in the view switch                                                                                 | `string` | `'Preview'`                                                |
-| sourceMode             | Text of "Source" in the view switch                                                                                  | `string` | `'Source'`                                                 |
-| viewSwitch             | Accessible name of the view switch group                                                                             | `string` | `'View mode'`                                              |
-| edit                   | Hint and accessible name of the edit button                                                                          | `string` | `'Edit'`                                                   |
-| editFile               | The component never renders this text, so setting it has no effect                                                   | `string` | `'Edit file'`                                              |
-| save                   | Text of the Save button while editing                                                                                | `string` | `'Save'`                                                   |
-| editorLoadFailed       | Message shown when the editor fails to load                                                                          | `string` | `'Failed to load the editor'`                              |
-| highlightFailed        | Message shown when syntax highlighting fails to load                                                                 | `string` | `'Failed to load syntax highlighting'`                     |
-| editor                 | Accessible name of the editing text box                                                                              | `string` | `'Edit content'`                                           |
-| leaveEditing           | Text of the Cancel button while editing; also used by the button that leaves editing after a failed read             | `string` | `'Cancel'`                                                 |
-| retry                  | Text of the Retry button                                                                                             | `string` | `'Retry'`                                                  |
-| loadFailed             | Message when reading the file fails; also used when reading for edit fails                                           | `string` | `'Failed to load the file'`                                |
-| saveFailed             | Message when saving fails                                                                                            | `string` | `'Failed to save'`                                         |
-| discardTitle           | Discard confirmation title                                                                                           | `string` | `'Discard unsaved changes?'`                               |
-| discardDescription     | Explains what leaving discards                                                                                       | `string` | `'Changes to this file will be lost if you leave.'`        |
-| keepEditing            | Keeps the draft open                                                                                                 | `string` | `'Keep editing'`                                           |
-| discardDraft           | Discards the draft and continues                                                                                     | `string` | `'Discard and leave'`                                      |
-| versionNoteTitle       | Version note dialog title                                                                                            | `string` | `'Add a version note'`                                     |
-| versionNoteLabel       | Version note field label                                                                                             | `string` | `'Description'`                                            |
-| versionNotePlaceholder | Version note placeholder                                                                                             | `string` | `'Describe this version'`                                  |
-| versionNoteCancel      | Cancels version confirmation and keeps the draft                                                                     | `string` | `'Cancel'`                                                 |
-| versionNoteConfirm     | Confirms the version note                                                                                            | `string` | `'Confirm'`                                                |
-| versionNotCreated      | Shown when the body was saved but no version was created                                                             | `string` | `'The file was saved, but a new version was not created.'` |
-| unsupported            | Message when there is no usable source; the unsupported-format message comes from FileViewer in the current `locale` | `string` | `'Preview is not supported for this format'`               |
-| loading                | Loading message                                                                                                      | `string` | `'Loading…'`                                               |
-| fileEmpty              | Message when `content` is an empty string                                                                            | `string` | `'This file is empty'`                                     |
-| noContent              | The component never renders this text, so setting it has no effect                                                   | `string` | `'No content to show'`                                     |
-| truncated              | Message when `source.truncated` is `true`                                                                            | `string` | `'Only part of the content is shown'`                      |
+| Property               | Description                                                                                                                          | Type     | Default                                                    |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------- | ---------------------------------------------------------- |
+| previewImage           | Accessible name of the enlarge-image button, followed by the file name                                                               | `string` | `'Enlarge image'`                                          |
+| closePreview           | Text of the close button in the enlarged-image dialog                                                                                | `string` | `'Close preview'`                                          |
+| showHiddenPath         | Accessible name of the "…" button that holds the collapsed breadcrumb levels                                                         | `string` | `'Show hidden path levels'`                                |
+| copyPath               | Hint and accessible name of the copy-path button                                                                                     | `string` | `'Copy path'`                                              |
+| copied                 | Feedback after the path is copied                                                                                                    | `string` | `'Node path copied'`                                       |
+| copyFailed             | Feedback when copying the path fails                                                                                                 | `string` | `'Could not copy'`                                         |
+| moreActions            | Hint and accessible name of the "…" button that holds collapsed commands                                                             | `string` | `'More actions'`                                           |
+| actionFailed           | Message when an injected command fails, followed by the error message                                                                | `string` | `'The action failed'`                                      |
+| previewMode            | Text of "Preview" in the view switch                                                                                                 | `string` | `'Preview'`                                                |
+| sourceMode             | Text of "Source" in the view switch                                                                                                  | `string` | `'Source'`                                                 |
+| viewSwitch             | Accessible name of the view switch group                                                                                             | `string` | `'View mode'`                                              |
+| edit                   | Hint and accessible name of the edit button                                                                                          | `string` | `'Edit'`                                                   |
+| editFile               | The component never renders this text, so setting it has no effect                                                                   | `string` | `'Edit file'`                                              |
+| save                   | Text of the Save button while editing                                                                                                | `string` | `'Save'`                                                   |
+| editorLoadFailed       | Message shown when the editor fails to load                                                                                          | `string` | `'Failed to load the editor'`                              |
+| highlightFailed        | Message shown when syntax highlighting fails to load                                                                                 | `string` | `'Failed to load syntax highlighting'`                     |
+| editor                 | Accessible name of the editing text box                                                                                              | `string` | `'Edit content'`                                           |
+| leaveEditing           | Text of the Cancel button while editing; also used by the button that leaves editing after a failed read                             | `string` | `'Cancel'`                                                 |
+| retry                  | Text of the Retry button                                                                                                             | `string` | `'Retry'`                                                  |
+| loadFailed             | Message when reading the file fails; also used when reading for edit fails                                                           | `string` | `'Failed to load the file'`                                |
+| saveFailed             | Message when saving fails                                                                                                            | `string` | `'Failed to save'`                                         |
+| discardTitle           | Discard confirmation title                                                                                                           | `string` | `'Discard unsaved changes?'`                               |
+| discardDescription     | Explains what leaving discards                                                                                                       | `string` | `'Changes to this file will be lost if you leave.'`        |
+| keepEditing            | Keeps the draft open                                                                                                                 | `string` | `'Keep editing'`                                           |
+| discardDraft           | Discards the draft and continues                                                                                                     | `string` | `'Discard and leave'`                                      |
+| versionNoteTitle       | Version note dialog title                                                                                                            | `string` | `'Add a version note'`                                     |
+| versionNoteLabel       | Version note field label                                                                                                             | `string` | `'Description'`                                            |
+| versionNotePlaceholder | Version note placeholder                                                                                                             | `string` | `'Describe this version'`                                  |
+| versionNoteCancel      | Cancels version confirmation and keeps the draft                                                                                     | `string` | `'Cancel'`                                                 |
+| versionNoteConfirm     | Confirms the version note                                                                                                            | `string` | `'Confirm'`                                                |
+| versionNotCreated      | Shown when the body was saved but no version was created                                                                             | `string` | `'The file was saved, but a new version was not created.'` |
+| unsupported            | Message when there is no usable source; the unsupported-format message comes from FileViewer in the current the application language | `string` | `'Preview is not supported for this format'`               |
+| loading                | Loading message                                                                                                                      | `string` | `'Loading…'`                                               |
+| fileEmpty              | Message when `content` is an empty string                                                                                            | `string` | `'This file is empty'`                                     |
+| noContent              | The component never renders this text, so setting it has no effect                                                                   | `string` | `'No content to show'`                                     |
+| truncated              | Message when `source.truncated` is `true`                                                                                            | `string` | `'Only part of the content is shown'`                      |
 
 #### Video labels
 
@@ -515,7 +514,7 @@ If the user confirms discarding a draft, `setActiveTab` resumes the switch. Befo
 
 ### Text and states
 
-- Scope of `labels`: it overrides only text the component renders itself; text rendered by FileViewer (large-file confirmation, unsupported-format messages, messages inside each renderer) follows `locale` and cannot be overridden one by one.
+- Scope of `labels`: it overrides only text the component renders itself; text rendered by FileViewer (large-file confirmation, unsupported-format messages, messages inside each renderer) follows the application language and cannot be overridden one by one.
 - Replacing it wholesale: to customize FileViewer's states, replace them with `confirmFallback`, `unsupportedFallback` and `downloadFallback` in `slots`.
 - Images and video: they also use `loadingFallback` and `errorFallback`, and use `unsupportedFallback` when there is no source.
 - Unsupported formats: passing `unsupportedFallback` takes over the whole unsupported state, so the download entry FileViewer would offer no longer appears.

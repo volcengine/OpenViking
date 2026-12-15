@@ -1,9 +1,8 @@
 import { useCallback } from 'react';
 import type { RefObject } from 'react';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
-import { ExperienceTrajectoryDetail } from '../../components/experience-dashboard/experience-trajectory-detail.js';
-import type { ExperienceTrajectory } from '../../components/experience-dashboard/types.js';
-import type { Locale } from '../../shared/locale.js';
+import { ExperienceTrajectoryDetail } from '../experience-dashboard/experience-trajectory-detail.js';
+import type { ExperienceTrajectory } from '../experience-dashboard/types.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import { readFileContent } from './fs-read-content.js';
 import { useDashboardQuery } from './use-dashboard-query.js';
@@ -18,7 +17,6 @@ export function ExperienceTrajectoryDetailPane({
   triggerRef,
   requestOptions,
   loadMessages,
-  locale,
   onClose,
   onOpenUri,
 }: {
@@ -26,7 +24,6 @@ export function ExperienceTrajectoryDetailPane({
   triggerRef: RefObject<HTMLButtonElement | null>;
   requestOptions?: OvRequestOptions;
   loadMessages: LoadMessages;
-  locale?: Locale;
   onClose: () => void;
   onOpenUri?: (uri: string) => void;
 }) {
@@ -51,7 +48,6 @@ export function ExperienceTrajectoryDetailPane({
       messages={messages.data}
       contentState={{ ...content, onRetry: content.retry }}
       messagesState={{ ...messages, onRetry: messages.retry }}
-      locale={locale}
       onClose={onClose}
       onOpenUri={onOpenUri}
     />

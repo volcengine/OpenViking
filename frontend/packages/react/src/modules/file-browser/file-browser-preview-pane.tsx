@@ -34,7 +34,7 @@ export function FileBrowserPreviewPane(
       <ErrorBoundary
         monitoringRegion="preview"
         message={useRenderErrors().preview}
-        locale={props.locale}
+
         resetKeys={[props.browser.currentUri]}
       >
         <BreadcrumbContinuity.Provider value={breadcrumb}>

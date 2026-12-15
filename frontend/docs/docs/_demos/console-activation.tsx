@@ -117,7 +117,6 @@ export default function ConsoleActivation() {
       <OpenVikingProvider fetch={transport}>
         <div style={{ height: 660 }}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             scopeKey={scenario}
             chatOptions={{ activation, service }}
             labels={

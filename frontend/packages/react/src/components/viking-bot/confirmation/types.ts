@@ -16,7 +16,6 @@ export interface VikingBotConfirmationLabels {
 /** A host-provided summary; the host owns validation, editing and submission. */
 export interface VikingBotConfirmationProps extends Pick<
   VikingBotInteractionProps,
-  | 'locale'
   | 'requestKey'
   | 'className'
   | 'disabled'

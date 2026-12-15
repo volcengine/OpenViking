@@ -193,7 +193,6 @@ export default function ConsoleHitl() {
       <OpenVikingProvider fetch={transport}>
         <div style={{ height: 720, marginTop: 12 }}>
           <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
             modes={['conversation']}
             chatOptions={{ service, hitl: customize ? hitl : undefined }}
             conversation={{ onCopy: setCopied, onOpenUri: setOpened }}

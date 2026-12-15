@@ -25,10 +25,9 @@ export function VikingBotInteraction(props: VikingBotInteractionProps) {
     <ErrorBoundary
       fallback={slots?.errorFallback}
       message={useRenderErrors().interaction}
-      locale={props.locale}
       resetKeys={[props.requestKey, props.request.kind, props.index]}
     >
-      <NotificationScope locale={props.locale}>
+      <NotificationScope>
         <VikingBotInteractionView {...contentProps} />
       </NotificationScope>
     </ErrorBoundary>

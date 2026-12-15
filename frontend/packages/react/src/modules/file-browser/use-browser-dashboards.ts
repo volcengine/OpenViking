@@ -1,5 +1,5 @@
 import { markDashboardConflicts } from './mark-dashboard-conflicts.js';
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
+import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import { useDashboardTab } from './use-dashboard-tab.js';
 import type { FileBrowserDashboardLabels, FileBrowserProps } from './types.js';
@@ -27,7 +27,6 @@ export function useBrowserDashboards({
   rootUri,
   identifyUri,
   generation,
-  locale,
   requestOptions,
   onOpenUri,
   dashboardKinds,
@@ -53,7 +52,6 @@ export function useBrowserDashboards({
   experienceDataSource?: FileBrowserExperienceDataSource;
   experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   renderDashboard?: NonNullable<FileBrowserProps['slots']>['dashboard'];
-  locale?: 'en-US' | 'zh-CN';
   requestOptions?: OvRequestOptions;
   onOpenUri: (uri: string) => Promise<void>;
 }) {
@@ -168,7 +166,6 @@ export function useBrowserDashboards({
   );
   const close = useCallback(() => setOpened(null), []);
   const tab = useDashboardTab(current, {
-    locale,
     labels: dashboardLabels,
     requestOptions,
     generation,

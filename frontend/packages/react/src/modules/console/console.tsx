@@ -14,11 +14,10 @@ function ConsoleMonitoredView(props: ConsoleProps) {
     <ErrorBoundary
       fallback={props.slots?.errorFallback}
       message={useRenderErrors().console}
-      locale={props.locale}
       resetKeys={[props.scopeKey]}
     >
       <ConsoleTracking {...props}>
-        <NotificationScope locale={props.locale} isolateRequests>
+        <NotificationScope isolateRequests>
           <ConsoleView {...props} />
         </NotificationScope>
       </ConsoleTracking>

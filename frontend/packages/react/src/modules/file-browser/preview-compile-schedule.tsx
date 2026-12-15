@@ -85,7 +85,7 @@ export function PreviewCompileSchedule({
             aria-describedby={invalid ? `${id}-day-error` : undefined}
             status={invalid ? 'error' : undefined}
             size="large"
-            locale={locale}
+
             disabled={disabled}
             placeholder={text.selectWeekday}
             value={value.weekday ? [value.weekday] : []}

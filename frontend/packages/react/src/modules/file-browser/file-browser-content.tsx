@@ -1,6 +1,6 @@
 import type { Ref } from 'react';
 import { useExposureRef } from '../../shared/analytics/use-exposure.js';
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
+import { useLocale } from '../../shared/locale-context.js';
 import { useCallback, useEffect, useRef } from 'react';
 
 import type { FilePreviewHandle } from '../../components/file-preview/index.js';
@@ -41,7 +41,6 @@ export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
   const {
     uri,
     rootUri = 'viking://',
-    locale: localeProp,
     readOnly,
     previewActions,
     onEditingStateChange,
@@ -51,7 +50,7 @@ export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
     requestOptions,
   } = props;
   const rest = fileBrowserDomProps(props);
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const { currentUri, isControlled, reportedUri, changeUri } =
     useFileBrowserUri(uri, props.defaultUri, props.onUriChange);
   const {
@@ -80,7 +79,6 @@ export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
     readOnly,
     aclLabels: labels?.acl,
     filterDeniedEntries: props.filterDeniedEntries,
-    locale,
     dashboardKinds: props.dashboardKinds,
     experienceDataSource: props.experienceDataSource,
     experienceDashboardSlots: props.experienceDashboardSlots,
@@ -159,7 +157,7 @@ export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
   );
   const exposure = useExposureRef('file_browser_show', layoutRef);
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <div
         {...rest}
         ref={exposure}
@@ -206,6 +204,6 @@ export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
           void navigation.openResource(target).catch(() => undefined);
         }}
       />
-    </LocaleProvider>
+    </>
   );
 };

@@ -1,3 +1,4 @@
+import { VikingBotSessionActions } from './helpers/internal-hooks.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -11,7 +12,6 @@ import { createRoot } from 'react-dom/client';
 import { renderMarkup } from './helpers/csr-render.mjs';
 import {
   VikingBot,
-  VikingBotSessionActions,
   groupByActivity,
 } from '@openviking/react/components/viking-bot';
 import { act, click } from './helpers/command-console-dom.mjs';

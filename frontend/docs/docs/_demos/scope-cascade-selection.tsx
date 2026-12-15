@@ -22,7 +22,7 @@ export default function ScopeCascadeSelectionDemo() {
   );
   return (
     <div className="ov-demo-scope">
-      <ScopeCascade locale={locale} {...api} onSelectionChange={setSelection} />
+      <ScopeCascade {...api} onSelectionChange={setSelection} />
       <p role="status">
         {selection
           ? `${selection.libraryId} / ${selection.spaceId} / ${selection.userId}`

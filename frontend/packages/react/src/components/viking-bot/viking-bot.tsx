@@ -14,7 +14,6 @@ function VikingBotView(props: VikingBotProps) {
     <ErrorBoundary
       fallback={slots?.errorFallback}
       message={useRenderErrors().bot}
-      locale={props.locale}
       resetKeys={[props.listKey]}
     >
       <VikingBotContent {...content} />
@@ -23,7 +22,6 @@ function VikingBotView(props: VikingBotProps) {
           title={getBuiltInLabels().requestFailed}
           error={failure.error}
           identity={failure}
-          locale={props.locale}
         />
       )}
     </ErrorBoundary>

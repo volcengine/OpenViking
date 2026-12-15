@@ -2,8 +2,8 @@ import { Button } from '@arco-design/web-react';
 
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import '@openviking/react/components/experience-dashboard/style.css';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
 import {
   experienceViewData,
   DEMO_EXPERIENCES,
@@ -111,7 +111,6 @@ export default function ExperienceDashboardBasic() {
               }
             : undefined
         }
-        locale={locale}
         onOpenUri={(value) =>
           value === DEMO_EXPERIENCE ? setUri(value) : setOpened(value)
         }

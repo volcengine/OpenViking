@@ -28,7 +28,7 @@ export function useVikingBotChat(
       ? native.getSessionCommitTask
       : undefined;
   }, [options.service, native, hasProvider]);
-  const locale = useLocale(options.locale);
+  const locale = useLocale();
   const copyRevision = useI18nRevision();
   const { track, tasks, source, tracker } = useTaskTracking(options);
   const {

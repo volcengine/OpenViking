@@ -10,10 +10,9 @@ import {
   type RefObject,
 } from 'react';
 import { IconClose } from '@arco-design/web-react/icon/index.js';
-import { useLocale } from '../locale-context.js';
+import { useI18nRevision } from '../locale-context.js';
 import { getI18nLocale } from '../../i18n/instance.js';
 
-import type { Locale } from '../locale.js';
 import { useViewActive } from '../view-activity.js';
 import { NotificationScope } from './notification-scope.js';
 
@@ -24,7 +23,6 @@ export function ScopedModal({
   id,
   className,
   style,
-  locale: localeProp,
   onClose,
   afterClose,
   initialFocusRef,
@@ -40,7 +38,6 @@ export function ScopedModal({
   id?: string;
   className?: string;
   style?: CSSProperties;
-  locale?: Locale;
   onClose?: () => void;
   afterClose?: () => void;
   initialFocusRef?: RefObject<HTMLElement | null>;
@@ -51,7 +48,7 @@ export function ScopedModal({
   showTitle?: boolean;
 }) {
   const active = useViewActive();
-  const locale = useLocale(localeProp);
+  useI18nRevision();
   const scope = useId();
   const wasOpen = useRef(false);
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -165,7 +162,7 @@ export function ScopedModal({
       }
       afterClose={finishClose}
     >
-      <NotificationScope locale={locale} modal={scope}>
+      <NotificationScope modal={scope}>
         <div
           ref={attachContent}
           id={id}

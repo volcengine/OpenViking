@@ -8,7 +8,7 @@ import { readWikiConflictSummary } from './wiki-conflict-summary.js';
 import type {
   WikiDirectoryData,
   WikiFileData,
-} from '../../components/wiki-dashboard/types.js';
+} from './wiki-dashboard/types.js';
 
 export type WikiDashboardResult =
   | { kind: 'directory'; data: WikiDirectoryData }

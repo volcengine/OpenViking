@@ -3,7 +3,6 @@ import type { ReactNode } from 'react';
 
 import { TaskTrackingProvider } from '../../shared/task-tracking/context.js';
 import type { TaskService } from '../../shared/task-tracking/types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { ConsoleTaskNotifications } from './task-notifications.js';
 import { ConsoleTrackedTasks } from './tracked-tasks.js';
@@ -40,8 +39,6 @@ export interface TaskNoticeCenterProps {
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
   /** 非任务通知。两种样式均支持。省略 onRemoveExtraNotice 时由宿主控制生命周期。Extra notices share the task stack. */
   extraNotices?: readonly NotificationItem[];
-  /** 日期、数字与布局使用的区域设置，文案由 i18n 控制。Formatting locale, separate from translation. */
-  locale: Locale;
   /** 轮询任务的服务。 Service for polled tasks. */
   service?: TaskService;
   /** 宿主翻译刷新版本号；远端词条异步到达时递增以重放通知。 */
@@ -76,12 +73,11 @@ export interface TaskNoticeCenterProps {
  *
  * function Demo() {
  *   const [show, setShow] = useState(true)
- *   return <TaskNoticeCenter locale="zh-CN" extraNotices={show ? [{ id:'a', type:'info', content:'Done' }] : []} onRemoveExtraNotice={() => setShow(false)} />
+ *   return <TaskNoticeCenter extraNotices={show ? [{ id:'a', type:'info', content:'Done' }] : []} onRemoveExtraNotice={() => setShow(false)} />
  * }
  * ```
  */
 export function TaskNoticeCenter({
-  locale,
   onOpenUri,
   notices,
   notificationStyle = 'native',
@@ -111,7 +107,6 @@ export function TaskNoticeCenter({
         <Context.Provider value={value}>
           <ConsoleTrackedTasks tasks={trackedTasks} />
           <ConsoleTaskNotifications
-            locale={locale}
             notificationStyle={notificationStyle}
             {...(onOpenUri ? { onOpenMemoryUri: onOpenUri } : {})}
             {...(notices ? { notices } : {})}

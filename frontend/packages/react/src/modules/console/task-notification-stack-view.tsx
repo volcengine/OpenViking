@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from 'react';
-import type { Locale } from '../../shared/locale.js';
 import type { NotificationItem } from '../../shared/primitives/notification/types.js';
 import { TaskNoticeStack } from './task-notice-stack.js';
 import type { TaskNotice } from './use-task-notices.js';
@@ -8,7 +7,6 @@ import { useStackNotices } from '../../shared/primitives/notice/use-stack-notice
 
 interface TaskNotificationStackViewProps {
   notificationStyle?: 'native' | 'workbench';
-  locale: Locale;
   taskNotices: TaskNotice[];
   extraNotices?: readonly NotificationItem[];
   onRemoveExtraNotice?: (id: string) => void;
@@ -24,7 +22,6 @@ function cardClass(item: NotificationItem) {
 
 export function TaskNotificationStackView({
   notificationStyle,
-  locale,
   taskNotices,
   extraNotices,
   onRemove,
@@ -70,7 +67,7 @@ export function TaskNotificationStackView({
     <StackedNotificationView
       onRemove={remove}
       labels={{ more: moreLabel, close: closeLabel, collapse: collapseLabel }}
-      locale={locale}
+
       notices={cards}
     />
   ) : (

@@ -95,7 +95,7 @@ If your app already loads an Arco theme, keep that theme. Keep `vite/client` in 
 
 ### Custom error display
 
-FilePreview, CommandConsole, VikingBot and its message list, composer and interaction form, both dashboards, and the FileBrowser, Console and ScopeCascade blocks support an optional `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`. It replaces the entire rendering-error display, so the host can supply its own `className`, `style` and interactions.
+FilePreview, CommandConsole, VikingBot and its message list, composer and interaction form, and the FileBrowser, ExperienceDashboard, Console and ScopeCascade blocks support an optional `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`. It replaces the entire rendering-error display, so the host can supply its own `className`, `style` and interactions.
 
 ```tsx
 <FileBrowser
@@ -182,6 +182,6 @@ To adjust a single component, override its `--ov-ui-<component>-*` variables. Th
 
 - [Business components](../components/): a summary and usage of every business component.
 - [Blocks](../modules/): `OpenVikingProvider`, `requestOptions` and each block.
-- [Internationalization](./i18n): switch languages with `locale` and override text with `labels`.
+- [Internationalization](./i18n): switch languages with `initI18n` and override text with `labels`.
 
 See [Analytics](./analytics) to collect interaction and exposure events.

@@ -44,11 +44,7 @@ export default function ConsoleModes() {
       </div>
       <OpenVikingProvider fetch={transport}>
         <div style={{ height: 660 }}>
-          <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
-            modes={choices[choice]}
-            chatOptions={{ service }}
-          />
+          <Console modes={choices[choice]} chatOptions={{ service }} />
         </div>
       </OpenVikingProvider>
     </>

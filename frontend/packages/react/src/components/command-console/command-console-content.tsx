@@ -1,6 +1,6 @@
 import { useTrack } from '../../shared/analytics/use-track.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
-import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
+import { useLocale } from '../../shared/locale-context.js';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 
 import { CommandConsoleAssist } from './command-console-assist.js';
@@ -32,7 +32,6 @@ export function CommandConsoleContent({
   busy = false,
   emptyState,
   quickCommands,
-  locale: localeProp,
   commands = [],
   commandGroups = [],
   inputRef,
@@ -46,7 +45,7 @@ export function CommandConsoleContent({
 }: CommandConsoleProps & { value: string }) {
   const track = useTrack();
   const exposure = useExposure('console_command_panel_show');
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = resolveCommandConsoleLabels(labels);
   const bodyRef = useRef<HTMLDivElement>(null);
   const followOutput = useRef(true);
@@ -121,7 +120,7 @@ export function CommandConsoleContent({
   }, [records]);
 
   return (
-    <LocaleProvider locale={locale}>
+    <>
       <div
         className={['ov-command-console', className].filter(Boolean).join(' ')}
         {...rest}
@@ -208,6 +207,6 @@ export function CommandConsoleContent({
           onOpenUri={onOpenUri}
         />
       </div>
-    </LocaleProvider>
+    </>
   );
 }

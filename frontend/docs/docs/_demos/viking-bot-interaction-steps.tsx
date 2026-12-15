@@ -18,7 +18,6 @@ export default function VikingBotInteractionSteps() {
         {isZh ? '模拟提交失败' : 'Simulate submission failure'}
       </Checkbox>
       <VikingBotInteraction
-        locale={isZh ? 'zh-CN' : 'en-US'}
         request={{
           kind: 'steps',
           steps: [

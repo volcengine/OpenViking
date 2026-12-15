@@ -41,12 +41,9 @@ export default defineConfig({
           'components/file-tree': './src/components/file-tree/index.ts',
           'components/middle-ellipsis-path':
             './src/components/middle-ellipsis-path/index.ts',
-          'components/user-avatar': './src/components/user-avatar/index.ts',
           'components/file-preview': './src/components/file-preview/index.ts',
           'components/command-console':
             './src/components/command-console/index.ts',
-          'components/scope-switcher':
-            './src/components/scope-switcher/index.ts',
           'components/agent-connect': './src/components/agent-connect/index.ts',
           'components/viking-bot': './src/components/viking-bot/index.ts',
           'components/viking-bot/interaction':
@@ -54,10 +51,8 @@ export default defineConfig({
           'modules/file-browser': './src/modules/file-browser/index.ts',
           'modules/file-browser/wiki-metadata':
             './src/modules/file-browser/wiki-metadata.ts',
-          'components/wiki-dashboard':
-            './src/components/wiki-dashboard/index.ts',
-          'components/experience-dashboard':
-            './src/components/experience-dashboard/index.ts',
+          'modules/experience-dashboard':
+            './src/modules/experience-dashboard/index.ts',
           'modules/console': './src/modules/console/index.ts',
           'modules/console/stacked-notification':
             './src/modules/console/workbench-task-notice-stack.tsx',

@@ -20,13 +20,11 @@ import {
 import type { VikingBotInteractionTargetRequest } from './directory-picker-types.js';
 import type { VikingBotInteractionProps } from './types.js';
 import type { InteractionLabels } from './labels.js';
-import type { Locale } from '../../../shared/locale.js';
 import { InteractionHeader } from './interaction-header.js';
 
 export function TargetInteraction({
   request,
   labels,
-  locale,
   disabled,
   submitting,
   error: hostError,
@@ -34,10 +32,9 @@ export function TargetInteraction({
   onSubmit,
   onCancel,
   onPrevious,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels' | 'locale'> & {
+}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
   request: VikingBotInteractionTargetRequest;
   labels: InteractionLabels;
-  locale: Locale;
 }) {
   const id = useId();
   const [showMessage, toastHolder, clearMessages] = useMessage();
@@ -153,7 +150,7 @@ export function TargetInteraction({
                 picker={request.directoryPicker}
                 value={uri}
                 labels={labels}
-                locale={locale}
+
                 triggerRef={trigger}
                 disabled={blocked}
                 onConfirm={change}
@@ -183,7 +180,6 @@ export function TargetInteraction({
               title={labels.submitFailed}
               error={error?.cause}
               identity={hostError ?? error}
-              locale={locale}
             >
               {failure}
             </ErrorNotification>

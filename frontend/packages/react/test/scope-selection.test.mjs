@@ -2,10 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { mount } from './helpers/module-dom.mjs';
-import {
-  ScopeOptionList,
-  ScopeSelector,
-} from '@openviking/react/components/scope-switcher';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 
 const key = (node, value) =>
   act(() => {
@@ -31,13 +28,23 @@ for (const searchPlaceholder of ['选择范围', 'Find a scope']) {
     async () => {
       const changes = [];
       const view = await mount(
-        h(ScopeSelector, {
-          labels: { searchPlaceholder },
-          options,
-          selectedKey: 'two',
-          total: 40,
-          onQueryChange() {},
-          onSelectionChange: (_, option) => changes.push(option.id),
+        h(ScopeCascade, {
+          levels: [
+            {
+              labels: { searchPlaceholder },
+              options: [
+                ...options,
+                ...Array.from({ length: 8 }, (_, i) => ({
+                  id: 'extra' + i,
+                  label: 'Extra ' + i,
+                  disabled: true,
+                })),
+              ],
+              selectedKey: 'two',
+
+              onSelectionChange: (_, option) => changes.push(option.id),
+            },
+          ],
         }),
       );
       try {
@@ -70,16 +77,21 @@ for (const searchPlaceholder of ['选择范围', 'Find a scope']) {
 test('embedded lists keep focus local and ignore nested actions, disabled items and IME confirmation', async () => {
   const changes = [];
   const render = (busy) =>
-    h(ScopeOptionList, {
-      options,
-      selectedKey: 'one',
-      busy,
-      onSelectionChange: (key, item) => {
-        assert.equal(key, item.id);
-        changes.push(key);
-      },
-      renderItem: (option, label) =>
-        h('span', null, label, h('button', null, option.id)),
+    h(ScopeCascade, {
+      levels: [
+        {
+          inline: true,
+          options,
+          selectedKey: 'one',
+          busy,
+          onSelectionChange: (key, item) => {
+            assert.equal(key, item.id);
+            changes.push(key);
+          },
+          renderItem: (option, label) =>
+            h('span', null, label, h('button', null, option.id)),
+        },
+      ],
     });
   const view = await mount(h('section', null, render(false), render(true)));
   try {
@@ -117,10 +129,14 @@ test('embedded lists keep focus local and ignore nested actions, disabled items 
 test('options distinguish a selectable empty list from a fixed label and changes stay controlled', async () => {
   const events = [];
   const render = (items) =>
-    h(ScopeSelector, {
-      options: items,
-      selectedKey: 'one',
-      onSelectionChange: (_, option) => events.push(option.id),
+    h(ScopeCascade, {
+      levels: [
+        {
+          options: items,
+          selectedKey: 'one',
+          onSelectionChange: (_, option) => events.push(option.id),
+        },
+      ],
     });
   const view = await mount(render(options));
   try {
@@ -135,7 +151,9 @@ test('options distinguish a selectable empty list from a fixed label and changes
     await view.render(render([]));
     await act(() => button().click());
     assert.ok(view.container.querySelector('[role="dialog"]'));
-    await view.render(h(ScopeSelector, { trigger: { label: 'Fixed' } }));
+    await view.render(
+      h(ScopeCascade, { levels: [{ trigger: { label: 'Fixed' } }] }),
+    );
     assert.equal(button(), null);
     assert.equal(view.container.querySelector('[role="dialog"]'), null);
     assert.equal(view.container.textContent, 'Fixed');
@@ -151,11 +169,16 @@ test('only the embedded list reports scroll geometry without selecting an option
   const seen = [];
   const changes = [];
   const view = await mount(
-    h(ScopeOptionList, {
-      options,
-      selectedKey: 'one',
-      onSelectionChange: (id) => changes.push(id),
-      onScroll: ({ currentTarget }) => seen.push(currentTarget.scrollTop),
+    h(ScopeCascade, {
+      levels: [
+        {
+          inline: true,
+          options,
+          selectedKey: 'one',
+          onSelectionChange: (id) => changes.push(id),
+          onScroll: ({ currentTarget }) => seen.push(currentTarget.scrollTop),
+        },
+      ],
     }),
   );
   try {

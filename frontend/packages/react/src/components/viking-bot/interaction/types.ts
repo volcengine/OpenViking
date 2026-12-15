@@ -11,7 +11,6 @@ export type {
   VikingBotInteractionTargetRequest,
 } from './directory-picker-types.js';
 import type { ErrorFallback } from '../../../shared/error-boundary/types.js';
-import type { Locale } from '../../../shared/locale.js';
 import type { ReactNode } from 'react';
 import type { VikingBotInteractionFields } from './field-types.js';
 
@@ -260,8 +259,6 @@ export interface VikingBotInteractionProps {
   request: VikingBotInteractionRequest;
   /** 步骤总数。Total number of steps. */
   total?: number;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** 当前步骤序号，从 0 开始。Current step index, starting at 0. */
   index?: number;
   /** 是否禁用。Whether the form is disabled. */

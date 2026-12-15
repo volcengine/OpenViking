@@ -5,7 +5,7 @@ import {
   EXPERIENCE_PAGE_SIZE,
 } from './experience-data.js';
 import type { ExperienceTrajectoryPage } from './experience-data.js';
-import type { ExperienceTrajectory } from '../../components/experience-dashboard/types.js';
+import type { ExperienceTrajectory } from '../experience-dashboard/types.js';
 
 /**
  * 取一页轨迹并校验形状。

@@ -9,20 +9,6 @@ export interface UserAvatarProps {
   compact?: boolean;
 }
 
-/**
- * 显示名称缩写，空白名称不占位。
- * Shows initials for a non-empty name.
- *
- * @example
- * ```tsx
- * import { UserAvatar } from '@openviking/react/components/user-avatar'
- * import '@openviking/react/components/user-avatar/style.css'
- *
- * function Demo() {
- *   return <UserAvatar name="Ada" />
- * }
- * ```
- */
 export function UserAvatar({ name, compact = false }: UserAvatarProps) {
   const label = name.trim();
   if (!label) {

@@ -19,10 +19,9 @@ const FileBrowserView: FileBrowserComponent = function FileBrowser({
     <ErrorBoundary
       fallback={slots?.errorFallback}
       message={useRenderErrors().browser}
-      locale={props.locale}
       resetKeys={[props.rootUri, props.uri]}
     >
-      <NotificationScope locale={props.locale} isolateRequests>
+      <NotificationScope isolateRequests>
         <FileBrowserContent {...contentProps} slots={slots} ref={ref} />
       </NotificationScope>
     </ErrorBoundary>

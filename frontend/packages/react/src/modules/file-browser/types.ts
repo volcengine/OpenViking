@@ -1,7 +1,7 @@
 import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
 export type { FileBrowserImportResourcesSlotProps } from '../../components/file-browser-action-bar/types.js';
-import type { ExperienceDashboardProps } from '../../components/experience-dashboard/index.js';
+import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import type { DirectoryExpansionSnapshot } from '../../shared/directory-tree/types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type {
@@ -23,7 +23,6 @@ export type {
   FileBrowserPreviewSlots,
   FileBrowserPreviewActionContext,
 } from './preview-types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { AgentConnectProps } from '../../components/agent-connect/index.js';
 import type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
@@ -268,8 +267,6 @@ export interface FileBrowserProps extends RootAttributes {
   previewActions?: FileBrowserPreviewActions;
   /** 已加载配置的 Skill 编辑规则，仍需写权限。Optional Skill editing policy, subject to write access. */
   canEditCompileSkill?: CanEditCompileSkill;
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /**
    * 首次加载后自动展开到的路径，逐级展开并加载。省略时只展开根，其余全部折叠。
    * 与控制台一致：进去就能看到默认位置，不必逐层点开。

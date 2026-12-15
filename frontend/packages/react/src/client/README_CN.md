@@ -45,7 +45,7 @@ export function ClientExample({
 
 开源版额外传 `apiKey`；商业版由浏览器 Cookie 鉴权，不传 `apiKey`。`credentials` 默认 `include`，跨源请求也一样，仍遵循服务端 CORS 与浏览器 Cookie 策略。
 
-Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。它的 `locale` 设置子树的界面语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
+Provider 挂载本身不发请求，也不读取浏览器中保存的凭证。请在应用入口设置全局语言，见[国际化](../../../../docs/docs/zh/guide/i18n.mdx)。
 
 ## 配置字段
 

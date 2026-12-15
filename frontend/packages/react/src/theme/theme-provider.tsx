@@ -14,11 +14,11 @@ export interface OpenVikingThemeProviderProps {
  * @example
  * ```tsx
  * import { OpenVikingThemeProvider } from '@openviking/react/theme'
- * import { UserAvatar } from '@openviking/react'
- * import '@openviking/react/components/user-avatar/style.css'
+ * import { FileTree } from '@openviking/react'
+ * import '@openviking/react/components/file-tree/style.css'
  *
  * function Demo() {
- *   return <OpenVikingThemeProvider theme="system"><UserAvatar name="Ada" /></OpenVikingThemeProvider>
+ *   return <OpenVikingThemeProvider theme="system"><FileTree rows={[]} /></OpenVikingThemeProvider>
  * }
  * ```
  */

@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
-import '@openviking/react/components/experience-dashboard/style.css';
+import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
+import '@openviking/react/modules/experience-dashboard/style.css';
 
 const uri = 'viking://user/default/memories/experiences';
 const data = {

@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { ChoiceInput } from '../../../components/viking-bot/interaction/choice-input.js';
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
-import { useLocale } from '../../../shared/locale-context.js';
+import { useI18nRevision } from '../../../shared/locale-context.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';
 import { nameFromUri } from '../../../shared/directory-tree/rows.js';
 import { hitlLabels } from './locales.js';
@@ -32,7 +32,7 @@ export function TargetField({
   recommendations: readonly string[];
   blockedRecommendation?: BlockedTargetRecommendation;
 }) {
-  const locale = useLocale();
+  useI18nRevision();
   const labels = hitlLabels();
   const manual = useRef(false);
   // Clear forbidden restored values; edits in the manual fallback retain the
@@ -100,7 +100,7 @@ export function TargetField({
           ...resolveInteractionLabels(),
           other: labels.customDirectory,
         }}
-        locale={locale}
+
         disabled={field.disabled}
         invalid={Boolean(field.error)}
         errorId={field.controlProps['aria-describedby'] ?? ''}

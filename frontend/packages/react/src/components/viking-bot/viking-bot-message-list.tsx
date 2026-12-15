@@ -48,7 +48,7 @@ export function VikingBotMessageListLoading({ label }: { label: string }) {
 
 /** 消息列表。The message list. */
 function VikingBotMessageListContent(props: VikingBotMessageListProps) {
-  const locale = useLocale(props.locale);
+  const locale = useLocale();
   const labels = resolveVikingBotLabels(props.labels);
   const items = toRenderItems(props.messages, props.streaming);
 
@@ -91,7 +91,6 @@ export function VikingBotMessageList(props: VikingBotMessageListProps) {
       monitoringRegion="message-list"
       fallback={slots?.errorFallback}
       message={useRenderErrors().list}
-      locale={props.locale}
       resetKeys={[props.listKey]}
     >
       <VikingBotMessageListContent {...contentProps} />

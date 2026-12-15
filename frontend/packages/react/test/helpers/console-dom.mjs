@@ -14,7 +14,9 @@ globalThis.ResizeObserver = class {
 };
 export const ok = (result) => Response.json({ status: 'ok', result });
 export async function mount(transport, props = {}, provider = {}) {
-  await initI18n((props.locale ?? provider.locale) === 'zh-CN' ? 'zh' : 'en');
+  const { locale, ...view } = props;
+  const { locale: language, ...providerOptions } = provider;
+  await initI18n((locale ?? language) === 'zh-CN' ? 'zh' : 'en');
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -28,7 +30,7 @@ export async function mount(transport, props = {}, provider = {}) {
       await act(() => delay(10));
     }
   }
-  async function render(next = props, config = provider) {
+  async function render(next = view, config = providerOptions) {
     await act(() =>
       root.render(
         createElement(

@@ -45,7 +45,6 @@ export function useFileBrowser(
     acl,
     readOnly,
     aclLabels,
-    locale: localeProp,
     dashboard,
     controlled,
     summaryLabels,
@@ -58,7 +57,7 @@ export function useFileBrowser(
     onSelect,
     expansionOptions,
   } = splitFileBrowserOptions(rawOptions);
-  const locale = useLocale(localeProp);
+  const locale = useLocale();
   const text = resolveLabels(accessLabels, locale);
   const client = useOvClient('local');
   const [pendingUri, setPendingUri] = useState<string | null>(currentUri);
@@ -150,7 +149,6 @@ export function useFileBrowser(
     rootUri,
     identifyUri,
     generation: refreshGeneration,
-    locale,
     requestOptions,
     onOpenUri: openResource,
     ...dashboard,

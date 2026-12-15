@@ -38,11 +38,7 @@ export default function ConsoleChat() {
       </div>
       <OpenVikingProvider fetch={transport}>
         <div style={{ height: 660 }}>
-          <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
-            scopeKey={edition}
-            chatOptions={{ service }}
-          />
+          <Console scopeKey={edition} chatOptions={{ service }} />
         </div>
       </OpenVikingProvider>
     </>

@@ -19,11 +19,7 @@ export default function ConsoleCrash() {
     >
       <OpenVikingProvider fetch={transport}>
         <div style={{ display: 'flex', flexDirection: 'column', height: 480 }}>
-          <Console
-            locale={zh ? 'zh-CN' : 'en-US'}
-            defaultMode="command"
-            slots={{ toolbar: <Fault /> }}
-          />
+          <Console defaultMode="command" slots={{ toolbar: <Fault /> }} />
         </div>
       </OpenVikingProvider>
     </RenderFailureDemo>

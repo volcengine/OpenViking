@@ -63,7 +63,6 @@ export default function FilePreviewEditing() {
       <div style={{ height: 360 }}>
         <FilePreview
           key={file.fileName}
-          locale={locale}
           tabs={[
             {
               key: file.fileName,

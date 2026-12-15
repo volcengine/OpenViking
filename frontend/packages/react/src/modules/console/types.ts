@@ -6,7 +6,6 @@ import type {
   ConsoleTrackedTaskReference,
 } from './task-tracking-types.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
-import type { Locale } from '../../shared/locale.js';
 import type { ReactNode, Ref, SetStateAction } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type {
@@ -214,7 +213,6 @@ export interface ConsoleOptions {
   taskService?: ConsoleTaskService;
   /** 配置命令执行和文件交互。Command execution and file adapters. */
   commandOptions?: ConsoleCommandOptions;
-  locale?: Locale;
   /** 覆盖最近的 Provider 请求配置。Request overrides for this Console. */
   requestOptions?: OvRequestOptions;
 }
@@ -260,8 +258,6 @@ interface ConsoleBaseProps extends ConsoleOptions, RootAttributes {
    * polls them by status, sharing de-duplication and lifecycle with command and tool tasks.
    */
   trackedTasks?: readonly ConsoleTrackedTaskReference[];
-  /** 兼容的格式和布局设置；文案跟随 i18next。Formatting and layout only; copy follows i18next. */
-  locale?: Locale;
   /** Suppress notifications for tasks first registered by a CLI command. */
   commandTaskNotificationsDisabled?: boolean;
   /** 命令模式的覆盖项；省略时命令模式使用 Console 的 `onOpenUri`。 */

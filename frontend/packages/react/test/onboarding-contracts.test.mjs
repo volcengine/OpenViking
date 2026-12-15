@@ -5,10 +5,7 @@ import * as tree from '@openviking/react/components/file-tree';
 import * as browser from '@openviking/react/modules/file-browser';
 import * as terminal from '@openviking/react/modules/console';
 import { OpenVikingProvider } from '@openviking/react/client';
-import {
-  ScopeSelector,
-  ScopeOptionList,
-} from '@openviking/react/components/scope-switcher';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot';
 import { StackedNotification } from '@openviking/react/modules/console/stacked-notification';
 import { mount, recordingFetch, ok, settle } from './helpers/module-dom.mjs';
@@ -85,10 +82,10 @@ test('a changed default directory does not restart tree loading after mount', as
 
 test('missing callbacks never leave a selectable option', async () => {
   const data = { options: [{ id: 'a', label: 'A' }], selectedKey: 'a' };
-  const view = await mount(h(ScopeSelector, data));
+  const view = await mount(h(ScopeCascade, { levels: [data] }));
   try {
     assert.equal(view.container.querySelector('button').disabled, true);
-    await view.render(h(ScopeOptionList, data));
+    await view.render(h(ScopeCascade, { levels: [{ inline: true, ...data }] }));
     assert.equal(
       view.container
         .querySelector('[role=option]')

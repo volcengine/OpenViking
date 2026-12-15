@@ -13,7 +13,7 @@ export function CustomInteraction({
   onSubmit,
   onCancel,
   labels,
-  locale,
+
   onPrevious,
 }: Omit<VikingBotInteractionProps, 'labels'> & {
   labels: InteractionLabels;
@@ -44,7 +44,6 @@ export function CustomInteraction({
           title={labels.submitFailed}
           error={failure?.cause}
           identity={error ?? failure}
-          locale={locale}
         >
           {message}
         </ErrorNotification>

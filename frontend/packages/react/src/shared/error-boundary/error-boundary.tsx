@@ -10,8 +10,6 @@ import type { MonitoringFrame } from '../monitoring/frame.js';
 import { Component, createContext, createElement, useContext } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 
-import type { Locale } from '../locale.js';
-
 import { IllustratedEmpty } from '../empty-state/illustrated-empty.js';
 
 import { useI18nRevision } from '../locale-context.js';
@@ -23,7 +21,6 @@ interface ErrorBoundaryProps {
   message?: string;
   fallback?: ErrorFallback;
   resetKeys?: readonly unknown[];
-  locale?: Locale;
   onReset?: () => void;
   onError?: (error: unknown, info: ErrorInfo) => void;
 }
@@ -86,7 +83,6 @@ class RenderBoundary extends Component<
 
 /** Internal rendering isolation. Requests and event handlers keep their own error handling. */
 export function ErrorBoundary({
-  locale: _locale,
   message,
   fallback,
   monitoringRegion,

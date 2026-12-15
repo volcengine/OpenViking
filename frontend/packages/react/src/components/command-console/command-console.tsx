@@ -15,7 +15,6 @@ function CommandConsoleView(props: CommandConsoleProps) {
       monitoringRegion="record"
       fallback={slots?.errorFallback}
       message={useRenderErrors().console}
-      locale={props.locale}
     >
       <CommandConsoleContent
         {...contentProps}
@@ -28,7 +27,6 @@ function CommandConsoleView(props: CommandConsoleProps) {
           title={getBuiltInLabels().requestFailed}
           error={draft.failure.error}
           identity={draft.failure}
-          locale={props.locale}
         />
       )}
     </ErrorBoundary>
