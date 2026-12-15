@@ -4,7 +4,6 @@
 import { OpenVikingError } from "./errors.js";
 import {
   detectNodePackBundle,
-  fullDumpOutputPath,
   nodeImagePathToDataURI,
   nodePathToBlob,
   packBundleOutputDir,
@@ -1409,7 +1408,7 @@ export class OpenVikingClient {
         include_vectors: includeVectors,
         max_part_size: options.maxPartSize,
       }),
-      await fullDumpOutputPath(to),
+      await packOutputPath(to, undefined, "openviking-full-dump", ".zip"),
       options.signal,
     );
   }

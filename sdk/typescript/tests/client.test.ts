@@ -33,42 +33,6 @@ const ok = (result: unknown) =>
 const supportsFileBackedBlob = typeof fsSync.openAsBlob === "function";
 
 describe("OpenVikingClient", () => {
-  it.skipIf(!supportsFileBackedBlob)("prepares a ZIP larger than 2 GiB without reading it into a Buffer", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-large-dump-"));
-    const path = join(directory, "sparse.zip");
-    const size = 2 ** 31 + 1;
-    const readFileSpy = vi.spyOn(fsPromises, "readFile").mockRejectedValue(
-      new Error("Full dump upload must not call readFile"),
-    );
-    syncBuiltinESMExports();
-    try {
-      await writeFile(path, "");
-      await truncate(path, size);
-      const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-        if (new URL(String(input)).pathname.endsWith("upload")) {
-          const file = (init?.body as FormData).get("file") as Blob;
-          expect(file.size).toBe(size);
-          expect((await file.slice(0, 16).arrayBuffer()).byteLength).toBe(16);
-          return ok({ temp_file_id: "large-dump" });
-        }
-        return ok({ restored: true });
-      });
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
-      expect(await client.restoreFullDump(path, true)).toEqual({
-        restored: true,
-      });
-      expect(fetcher).toHaveBeenCalledTimes(2);
-      expect(readFileSpy).not.toHaveBeenCalled();
-    } finally {
-      readFileSpy.mockRestore();
-      syncBuiltinESMExports();
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
   it("rejects full dump upload before requests when file-backed Blob is unavailable", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-no-stream-"));
     const descriptor = Object.getOwnPropertyDescriptor(fsSync, "openAsBlob");
@@ -97,23 +61,23 @@ describe("OpenVikingClient", () => {
     }
   });
 
-  it.skipIf(!supportsFileBackedBlob)("transfers full dump ZIPs and requires maintenance before upload", async () => {
+  it.skipIf(!supportsFileBackedBlob)("downloads a full dump and restores a ZIP over 2 GiB without buffering it", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
+    const size = 2 ** 31 + 1;
     try {
       const fetcher = vi.fn<typeof fetch>(async (input, init) => {
         const path = new URL(String(input)).pathname;
-        if (path.endsWith("backup")) {
+        if (path === "/api/v1/pack/full-dump/backup") {
           expect(JSON.parse(String(init?.body))).toEqual({
             include_vectors: true,
             max_part_size: 2048,
           });
           return new Response("full-dump-data");
         }
-        if (path.endsWith("upload")) {
-          expect(path).toBe("/api/v1/pack/full-dump/upload");
-          expect(
-            await ((init?.body as FormData).get("file") as Blob).text(),
-          ).toBe("full-dump-data");
+        if (path === "/api/v1/pack/full-dump/upload") {
+          const file = (init?.body as FormData).get("file") as Blob;
+          expect(file.size).toBe(size);
+          expect(await file.slice(0, 14).text()).toBe("full-dump-data");
           return ok({ temp_file_id: "dump" });
         }
         expect(path).toBe("/api/v1/pack/full-dump/restore");
@@ -134,12 +98,21 @@ describe("OpenVikingClient", () => {
       );
       expect(path).toBe(join(directory, "nested", "dump.zip"));
       expect(await readFile(path, "utf8")).toBe("full-dump-data");
-      expect(await client.restoreFullDump(path, true)).toEqual({
-        restored: true,
-      });
+      await truncate(path, size);
       await expect(client.restoreFullDump(path, false)).rejects.toThrow(
         "maintenance",
       );
+      const readFileSpy = vi.spyOn(fsPromises, "readFile").mockRejectedValue(
+        new Error("Full dump upload must not call readFile"),
+      );
+      syncBuiltinESMExports();
+      try {
+        expect(await client.restoreFullDump(path, true)).toEqual({ restored: true });
+        expect(readFileSpy).not.toHaveBeenCalled();
+      } finally {
+        readFileSpy.mockRestore();
+        syncBuiltinESMExports();
+      }
       expect(fetcher).toHaveBeenCalledTimes(3);
     } finally {
       await rm(directory, { recursive: true, force: true });

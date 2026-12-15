@@ -133,22 +133,12 @@ export async function nodePathToBlob(
   };
 }
 
-/** Resolve the shared CLI/SDK full-dump ZIP destination contract. */
-export async function fullDumpOutputPath(to: string): Promise<string> {
-  const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
-  let output = to || ".";
-  if ((await statOrUndefined(output))?.isDirectory())
-    output = paths.join(output, "openviking-full-dump.zip");
-  else if (!output.endsWith(".zip")) output += ".zip";
-  await fs.mkdir(paths.dirname(output), { recursive: true });
-  return output;
-}
-
-/** Resolve the Python/Go-compatible local destination for an OVPack. */
+/** Resolve the Python/Go-compatible local destination for an archive. */
 export async function packOutputPath(
   to: string,
   uri: string | undefined,
   fallback: string,
+  extension = ".ovpack",
 ): Promise<string> {
   const [fs, paths] = await Promise.all([nodeFs(), nodePath()]);
   let output = to || ".";
@@ -156,9 +146,9 @@ export async function packOutputPath(
     const name = uri
       ? paths.basename(uri.trim().replace(/\/+$/, "")) || fallback
       : fallback;
-    output = paths.join(output, `${name}.ovpack`);
+    output = paths.join(output, `${name}${extension}`);
   }
-  if (!output.endsWith(".ovpack")) output += ".ovpack";
+  if (!output.endsWith(extension)) output += extension;
   await fs.mkdir(paths.dirname(output), { recursive: true });
   return output;
 }

@@ -28,7 +28,7 @@ func (c *Client) ExportOVPack(ctx context.Context, uri, to string, opts *PackOpt
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, uri, "export")
+	outPath := packOutputPath(to, uri, "export", ".ovpack")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/export", map[string]any{
 		"uri":             NormalizeURI(uri),
 		"include_vectors": includeVectors,
@@ -45,7 +45,7 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 			"max_part_size":   opts.MaxPartSize,
 		}, to)
 	}
-	outPath := packOutputPath(to, "", "openviking-backup")
+	outPath := packOutputPath(to, "", "openviking-backup", ".ovpack")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup", map[string]any{
 		"include_vectors": includeVectors,
 	}, outPath, "")
@@ -62,16 +62,9 @@ func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOption
 			body["max_part_size"] = opts.MaxPartSize
 		}
 	}
-	if to == "" {
-		to = "."
-	}
-	if info, err := os.Stat(to); err == nil && info.IsDir() {
-		to = filepath.Join(to, "openviking-full-dump.zip")
-	} else if !strings.HasSuffix(to, ".zip") {
-		to += ".zip"
-	}
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-dump/backup", body, to, "")
-	return to, err
+	outPath := packOutputPath(to, "", "openviking-full-dump", ".zip")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-dump/backup", body, outPath, "")
+	return outPath, err
 }
 
 // RestoreFullDump requires ROOT and maintenance=true: keep writers stopped through retry.
@@ -96,11 +89,10 @@ func (c *Client) RestoreFullDump(ctx context.Context, source string, maintenance
 	return result, err
 }
 
-func packOutputPath(to, uri, fallback string) string {
+func packOutputPath(to, uri, fallback, extension string) string {
 	if to == "" {
 		to = "."
 	}
-	out := to
 	if info, err := os.Stat(to); err == nil && info.IsDir() {
 		name := fallback
 		if uri != "" {
@@ -109,11 +101,12 @@ func packOutputPath(to, uri, fallback string) string {
 				name = last
 			}
 		}
-		out = filepath.Join(to, name+".ovpack")
-	} else if !strings.HasSuffix(out, ".ovpack") {
-		out += ".ovpack"
+		return filepath.Join(to, name+extension)
 	}
-	return out
+	if !strings.HasSuffix(to, extension) {
+		to += extension
+	}
+	return to
 }
 
 func (c *Client) downloadPack(

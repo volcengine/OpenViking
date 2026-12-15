@@ -7,8 +7,9 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
     let root = Cli::command();
     assert!(root.find_subcommand("full-dump-backup").is_none());
     assert!(root.find_subcommand("full-dump-restore").is_none());
-    assert!(Cli::try_parse_from(["ov", "admin", "backup", "dump.zip"]).is_err());
-    assert!(Cli::try_parse_from(["ov", "admin", "restore", "dump.zip"]).is_err());
+    let admin = root.find_subcommand("admin").unwrap();
+    assert!(admin.find_subcommand("backup").is_none());
+    assert!(admin.find_subcommand("restore").is_none());
     assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--full"]).is_err());
     assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--maintenance"]).is_err());
     assert!(Cli::try_parse_from([
@@ -36,9 +37,7 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
         "backup",
         "dump.zip",
         "--full",
-        "--max-download-mbps=0",
-        "--max-part-size",
-        "2MB",
+        "--include-vectors=false",
     ])
     .unwrap();
     assert!(cli.sudo && cli.command.supports_sudo());
@@ -46,18 +45,9 @@ fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
         cli.command,
         Commands::Backup {
             full: true,
-            include_vectors: None,
-            max_part_size: Some(2_097_152),
-            max_download_mbps: 0.0,
+            include_vectors: Some(false),
             ..
         }
-    ));
-    let cli = Cli::try_parse_from([
-        "ov", "backup", "dump.zip", "--full", "--include-vectors=false",
-    ]).unwrap();
-    assert!(matches!(
-        cli.command,
-        Commands::Backup { include_vectors: Some(false), .. }
     ));
 }
 

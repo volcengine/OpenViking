@@ -3013,15 +3013,7 @@ mod tests {
     }
 
     #[test]
-    fn full_dump_help_uses_backup_restore_flags_and_sudo() {
-        let admin = strip_ansi(
-            &render_command_help_request(&os_args(&["ov", "admin", "--help"]))
-                .expect("admin help should render"),
-        );
-        assert!(!admin.contains("backup <output.zip>"));
-        assert!(!admin.contains("restore <input.zip>"));
-        assert!(!admin.contains("cross-account backups"));
-        assert!(!admin.contains("ov backup"));
+    fn full_dump_restore_help_shows_required_flags() {
         let restore = strip_ansi(
             &render_command_help_request(&os_args(&["ov", "restore", "--help"]))
                 .expect("restore help should render"),
