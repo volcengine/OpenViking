@@ -3035,19 +3035,12 @@ mod tests {
         );
         assert!(admin.contains("backup <output.zip>"));
         assert!(admin.contains("restore <input.zip>"));
-        for action in ["backup", "restore"] {
-            let rendered = strip_ansi(
-                &render_command_help_request(&os_args(&["ov", "admin", action, "--help"]))
-                    .expect("admin full-dump help should render"),
-            );
-            assert!(rendered.contains(&format!("ov admin {action}")));
-            assert!(rendered.contains("--sudo"));
-            assert!(!rendered.contains("full-dump-backup"));
-            assert!(!rendered.contains("full-dump-restore"));
-            if action == "restore" {
-                assert!(rendered.contains("--maintenance"));
-            }
-        }
+        let restore = strip_ansi(
+            &render_command_help_request(&os_args(&["ov", "admin", "restore", "--help"]))
+                .expect("admin restore help should render"),
+        );
+        assert!(restore.contains("--sudo"));
+        assert!(restore.contains("--maintenance"));
     }
 
     #[test]

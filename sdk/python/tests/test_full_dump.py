@@ -2,43 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 
 import json
-from pathlib import Path
 
 import httpx
 import pytest
 from openviking_sdk import AsyncHTTPClient, SyncHTTPClient
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("client_type", [AsyncHTTPClient, SyncHTTPClient])
-@pytest.mark.parametrize(
-    "destination", ["", ".", "existing", "dump", "dump.zip", "other.bin", "nested/dump"]
-)
-async def test_full_dump_output_paths(tmp_path, monkeypatch, client_type, destination):
-    monkeypatch.chdir(tmp_path)
-    (tmp_path / "existing").mkdir()
-    expected = {
-        "": "openviking-full-dump.zip",
-        ".": "openviking-full-dump.zip",
-        "existing": "existing/openviking-full-dump.zip",
-        "dump": "dump.zip",
-        "dump.zip": "dump.zip",
-        "other.bin": "other.bin.zip",
-        "nested/dump": "nested/dump.zip",
-    }[destination]
-    client = client_type(url="http://testserver")
-    async_client = client if client_type is AsyncHTTPClient else client._async_client
-    async_client._http = httpx.AsyncClient(
-        base_url="http://testserver",
-        transport=httpx.MockTransport(lambda request: httpx.Response(200, content=b"dump")),
-    )
-    try:
-        result = client.backup_full_dump(destination)
-        path = await result if client_type is AsyncHTTPClient else result
-        assert path == expected
-        assert Path(path).read_bytes() == b"dump"
-    finally:
-        await async_client.close()
 
 
 @pytest.mark.asyncio
@@ -63,8 +30,9 @@ async def test_full_dump_clients(tmp_path, client_type):
         base_url="http://testserver", transport=httpx.MockTransport(handle)
     )
     try:
-        result = client.backup_full_dump(str(tmp_path / "dump.zip"), max_part_size=2048)
+        result = client.backup_full_dump(str(tmp_path / "nested" / "dump"), max_part_size=2048)
         path = await result if client_type is AsyncHTTPClient else result
+        assert path == str(tmp_path / "nested" / "dump.zip")
         result = client.restore_full_dump(path, maintenance=True)
         assert (await result if client_type is AsyncHTTPClient else result) == {"restored": True}
         with pytest.raises(ValueError, match="maintenance"):

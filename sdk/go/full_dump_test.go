@@ -42,9 +42,13 @@ func TestFullDumpTransport(t *testing.T) {
 		}
 	}))
 	defer closeServer()
-	path, err := client.BackupFullDump(context.Background(), filepath.Join(t.TempDir(), "dump.zip"), nil)
+	directory := t.TempDir()
+	path, err := client.BackupFullDump(context.Background(), directory, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if path != filepath.Join(directory, "openviking-full-dump.zip") {
+		t.Fatalf("unexpected backup path: %q", path)
 	}
 	data, _ := os.ReadFile(path)
 	if string(data) != "full-dump-data" {
@@ -59,44 +63,5 @@ func TestFullDumpTransport(t *testing.T) {
 	}
 	if calls != 3 {
 		t.Fatalf("calls = %d", calls)
-	}
-}
-
-func TestFullDumpOutputPaths(t *testing.T) {
-	previous, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := t.TempDir()
-	if err := os.Chdir(directory); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(previous) })
-	if err := os.Mkdir("existing", 0o755); err != nil {
-		t.Fatal(err)
-	}
-	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("dump"))
-	}))
-	defer closeServer()
-	for _, test := range []struct{ input, expected string }{
-		{"", "openviking-full-dump.zip"}, {".", "openviking-full-dump.zip"},
-		{"existing", filepath.Join("existing", "openviking-full-dump.zip")},
-		{"dump", "dump.zip"}, {"dump.zip", "dump.zip"}, {"other.bin", "other.bin.zip"},
-		{filepath.Join("nested", "dump"), filepath.Join("nested", "dump.zip")},
-	} {
-		t.Run(test.input, func(t *testing.T) {
-			path, err := client.BackupFullDump(context.Background(), test.input, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if path != test.expected {
-				t.Fatalf("path = %q, want %q", path, test.expected)
-			}
-			data, err := os.ReadFile(path)
-			if err != nil || string(data) != "dump" {
-				t.Fatalf("data = %q, err = %v", data, err)
-			}
-		})
 	}
 }

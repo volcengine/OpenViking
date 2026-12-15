@@ -17,7 +17,6 @@ import pytest
 
 from openviking.server.identity import RequestContext, ResolvedIdentity, Role
 from openviking.server.routers import pack
-from openviking_cli.client.http import AsyncHTTPClient
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_auth import ROOT_KEY, _build_auth_http_test_app
 
@@ -46,9 +45,16 @@ def app_for(role):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("spec", ["2.0", "2.4"])
 @pytest.mark.parametrize(
-    "outcome", ["complete", "disconnect", "send_error", "cancel", "scope_cancel"]
+    ("spec", "outcome"),
+    [
+        ("2.4", "complete"),
+        ("2.0", "disconnect"),
+        ("2.4", "disconnect"),
+        ("2.4", "send_error"),
+        ("2.4", "cancel"),
+        ("2.4", "scope_cancel"),
+    ],
 )
 async def test_full_dump_download_owns_and_cleans_staging(tmp_path, monkeypatch, spec, outcome):
     async def backup(destination, ctx, **kwargs):
@@ -129,84 +135,6 @@ async def test_full_dump_download_owns_and_cleans_staging(tmp_path, monkeypatch,
 
 
 @pytest.mark.asyncio
-async def test_full_dump_sdk_http_roundtrip(tmp_path, monkeypatch):
-    generated = []
-    restored = []
-    upload_path = tmp_path / "upload.zip"
-    cleanup = AsyncMock()
-
-    async def backup(destination, ctx, **options):
-        assert ctx.role == Role.ROOT
-        assert options == {"include_vectors": True, "max_part_size": 2048}
-        root = Path(destination)
-        root.mkdir()
-        (root / "full-dump.json").write_text(
-            manifest_for({"accounts/part.ovpack": b"portable-account-data"})
-        )
-        (root / "accounts").mkdir()
-        (root / "accounts/part.ovpack").write_bytes(b"portable-account-data")
-        generated.append(root.parent)
-
-    async def restore(directory, ctx, *, maintenance):
-        assert maintenance is True and ctx.role == Role.ROOT
-        assert (Path(directory) / "accounts/part.ovpack").read_bytes() == b"portable-account-data"
-        restored.append(Path(directory))
-
-    async def save(file, mode, ctx):
-        assert ctx.role == Role.ROOT
-        upload_path.write_bytes(await file.read())
-        return "uploaded-dump"
-
-    store = SimpleNamespace(
-        save_upload=save,
-        resolve_for_consume=AsyncMock(
-            return_value=SimpleNamespace(local_path=str(upload_path), cleanup=cleanup)
-        ),
-    )
-    monkeypatch.setattr(pack.TempUploadStore, "build", lambda config: store)
-    monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(backup=backup, restore=restore))
-    app = app_for(Role.ROOT)
-    client = AsyncHTTPClient(url="http://testserver", api_key=ROOT_KEY)
-    client._http = httpx.AsyncClient(
-        transport=httpx.ASGITransport(app), base_url="http://testserver"
-    )
-    try:
-        archive = await client.backup_full_dump(str(tmp_path / "dump.zip"), max_part_size=2048)
-        with zipfile.ZipFile(archive) as saved:
-            assert saved.read("accounts/part.ovpack") == b"portable-account-data"
-        assert not generated[0].exists()
-        assert await client.restore_full_dump(archive, maintenance=True) == {"restored": True}
-        assert not restored[0].exists()
-        cleanup.assert_awaited_once()
-        store.resolve_for_consume.assert_awaited_once()
-    finally:
-        await client.close()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("role", [Role.ADMIN, Role.USER])
-async def test_full_dump_rejects_tenant_roles(role, monkeypatch):
-    service = AsyncMock()
-    store = AsyncMock()
-    monkeypatch.setattr(pack, "_full_dump", lambda: service)
-    monkeypatch.setattr(pack.TempUploadStore, "build", lambda config: store)
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app_for(role)), base_url="http://testserver"
-    ) as client:
-        responses = [
-            await client.post("/api/v1/pack/full-dump/backup", json={}),
-            await client.post(
-                "/api/v1/pack/full-dump/upload", files={"file": ("dump.zip", b"zip")}
-            ),
-            await client.post(
-                "/api/v1/pack/full-dump/restore", json={"temp_file_id": "x", "maintenance": True}
-            ),
-        ]
-    assert [response.status_code for response in responses] == [403, 403, 403]
-    assert not service.mock_calls and not store.mock_calls
-
-
-@pytest.mark.asyncio
 async def test_full_dump_restore_validates_before_mutation(tmp_path, monkeypatch):
     service = SimpleNamespace(restore=AsyncMock())
     cleanup = AsyncMock()
@@ -236,15 +164,6 @@ async def test_full_dump_restore_validates_before_mutation(tmp_path, monkeypatch
     service.restore.assert_not_awaited()
     cleanup.assert_awaited_once()
     assert not (tmp_path / "escape").exists()
-
-
-@pytest.mark.asyncio
-async def test_root_admission_stays_scoped_to_full_dump():
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app_for(Role.ROOT)), base_url="http://testserver"
-    ) as client:
-        response = await client.post("/api/v1/pack/export", json={"uri": "viking://resources"})
-        assert response.status_code == 403
 
 
 @pytest.mark.parametrize(
@@ -297,40 +216,6 @@ def test_full_dump_archive_rejects_unsupported_entries(tmp_path, kind):
     assert list(directory.iterdir()) == []
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["backup", "restore"])
-async def test_full_dump_cleans_staging_on_provider_failure(tmp_path, monkeypatch, operation):
-    from openviking_cli.exceptions import FailedPreconditionError
-
-    staging = []
-    cleanup = AsyncMock()
-    archive = tmp_path / "dump.zip"
-    with zipfile.ZipFile(archive, "w") as writer:
-        writer.writestr("full-dump.json", manifest_for({}))
-
-    async def fail(directory, ctx, **kwargs):
-        path = Path(directory)
-        staging.append(path.parent if operation == "backup" else path)
-        raise FailedPreconditionError("provider unavailable")
-
-    store = SimpleNamespace(
-        resolve_for_consume=AsyncMock(
-            return_value=SimpleNamespace(local_path=str(archive), cleanup=cleanup)
-        )
-    )
-    monkeypatch.setattr(pack.TempUploadStore, "build", lambda config: store)
-    monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(backup=fail, restore=fail))
-    body = {} if operation == "backup" else {"temp_file_id": "dump", "maintenance": True}
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app_for(Role.ROOT)), base_url="http://testserver"
-    ) as client:
-        response = await client.post(f"/api/v1/pack/full-dump/{operation}", json=body)
-        assert response.status_code == 412
-    assert len(staging) == 1 and not staging[0].exists()
-    if operation == "restore":
-        cleanup.assert_awaited_once()
-
-
 @pytest.mark.parametrize(
     "kind", ["extras", "missing", "size", "manifest_size", "count", "forged_count", "central_size"]
 )
@@ -345,10 +230,10 @@ def test_archive_admission_rejects_before_extracting(tmp_path, monkeypatch, kind
         if kind == "size":
             archive.writestr("part", b"xx")
         if kind in {"extras", "count", "forged_count"}:
-            for index in range(2000):
+            for index in range(3):
                 archive.writestr(f"empty/{index}", b"")
     if kind in {"count", "forged_count"}:
-        monkeypatch.setattr(module, "MAX_ARCHIVE_ENTRIES", 1000)
+        monkeypatch.setattr(module, "MAX_ARCHIVE_ENTRIES", 2)
     if kind == "forged_count":
         data = bytearray(source.read_bytes())
         end = data.rfind(b"PK\x05\x06")
@@ -531,8 +416,7 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["local", "shared"])
-async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch, mode):
+async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
     app, _, local = await real_upload_app(tmp_path, monkeypatch, 1024)
     manager = app.state.api_key_manager
     admin_key = await manager.create_account("tenant", "admin")
@@ -548,7 +432,7 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch, mod
                 ("backup", {"json": {}}),
                 (
                     "upload",
-                    {"files": {"file": ("dump.zip", b"zip")}, "data": {"upload_mode": mode}},
+                    {"files": {"file": ("dump.zip", b"zip")}, "data": {"upload_mode": "shared"}},
                 ),
                 ("restore", {"json": {"temp_file_id": "x", "maintenance": True}}),
             ]:

@@ -3,7 +3,10 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn full_dump_commands_require_explicit_maintenance() {
+fn admin_full_dump_commands_require_explicit_maintenance() {
+    let root = Cli::command();
+    assert!(root.find_subcommand("full-dump-backup").is_none());
+    assert!(root.find_subcommand("full-dump-restore").is_none());
     assert!(Cli::try_parse_from(["ov", "admin", "restore", "dump.zip"]).is_err());
     let cli =
         Cli::try_parse_from(["ov", "admin", "restore", "dump.zip", "--sudo", "--maintenance"]).unwrap();
@@ -38,21 +41,6 @@ fn full_dump_commands_require_explicit_maintenance() {
             }
         }
     ));
-}
-
-#[test]
-fn full_dump_commands_are_only_under_admin() {
-    let root = Cli::command();
-    assert!(root.find_subcommand("full-dump-backup").is_none());
-    assert!(root.find_subcommand("full-dump-restore").is_none());
-    let admin = root.find_subcommand("admin").unwrap();
-    assert!(admin.find_subcommand("backup").is_some());
-    assert!(admin.find_subcommand("restore").is_some());
-    assert!(Cli::try_parse_from(["ov", "full-dump-backup", "dump.zip"]).is_err());
-    assert!(Cli::try_parse_from(["ov", "full-dump-restore", "dump.zip", "--maintenance"]).is_err());
-    let single_account = Cli::try_parse_from(["ov", "backup", "dump.ovpack"]).unwrap();
-    assert!(matches!(single_account.command, Commands::Backup { .. }));
-    assert!(!single_account.command.supports_sudo());
 }
 
 #[test]

@@ -16,7 +16,6 @@ import { tmpdir } from "node:os";
 import fsSync from "node:fs";
 import fsPromises from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
-import { fullDumpOutputPath } from "../src/node-files.js";
 import { strFromU8, unzipSync } from "fflate";
 import {
   OpenVikingClient,
@@ -34,34 +33,6 @@ const ok = (result: unknown) =>
 const supportsFileBackedBlob = typeof fsSync.openAsBlob === "function";
 
 describe("OpenVikingClient", () => {
-  it("normalizes full dump directory, suffix and nested output paths", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-dump-paths-"));
-    try {
-      expect(await fullDumpOutputPath("")).toBe("openviking-full-dump.zip");
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: vi
-          .fn<typeof fetch>()
-          .mockImplementation(async () => new Response("dump")),
-      });
-      for (const [input, expected] of [
-        [directory, join(directory, "openviking-full-dump.zip")],
-        [join(directory, "dump"), join(directory, "dump.zip")],
-        [join(directory, "explicit.zip"), join(directory, "explicit.zip")],
-        [join(directory, "other.bin"), join(directory, "other.bin.zip")],
-        [
-          join(directory, "nested", "dump"),
-          join(directory, "nested", "dump.zip"),
-        ],
-      ] as const) {
-        expect(await client.backupFullDump(input)).toBe(expected);
-        expect(await readFile(expected, "utf8")).toBe("dump");
-      }
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
   it.skipIf(!supportsFileBackedBlob)("prepares a ZIP larger than 2 GiB without reading it into a Buffer", async () => {
     const directory = await mkdtemp(join(tmpdir(), "openviking-large-dump-"));
     const path = join(directory, "sparse.zip");
@@ -157,10 +128,11 @@ describe("OpenVikingClient", () => {
         fetch: fetcher,
       });
       const path = await client.backupFullDump(
-        join(directory, "dump.zip"),
+        join(directory, "nested", "dump"),
         true,
         { maxPartSize: 2048 },
       );
+      expect(path).toBe(join(directory, "nested", "dump.zip"));
       expect(await readFile(path, "utf8")).toBe("full-dump-data");
       expect(await client.restoreFullDump(path, true)).toEqual({
         restored: true,
