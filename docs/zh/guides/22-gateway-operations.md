@@ -115,11 +115,11 @@ config:
 - `existingSecret` 指定的 Secret 中有 `management-key` 字段时，修改上游和上下文配置需要这把管理密钥。
 - 模型请求是流式的：Ingress 要关闭响应缓冲，允许至少 256 MiB 的请求体和 600 秒超时（见[反向代理和 HTTPS](#reverse-proxy-and-https)）。
 
-NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway)。
+NGINX annotations、创建 Secret 的命令和从 sidecar 版本升级的说明见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api)。
 
 独立部署使用 `deploy/helm/openviking-gateway`。它有自己的 80 端口 Service，转发到 1935，并运行 `openviking-gateway`。`config` 值是独立的 `gateway.conf` 对象，chart 固定 `host`、`port` 和 `storage_path`。
 
-在包含这些功能的版本发布之前，需要把 `image.tag` 设为包含它们的构建，见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-gateway)。
+在包含这些功能的版本发布之前，需要把 `image.tag` 设为包含它们的构建，见 [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-context-api)。
 
 ```bash
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
@@ -488,10 +488,10 @@ extraVolumeMounts:
 以下步骤适用于从早期版本的 sidecar 或独立网关迁移到嵌入网关。第 4 步和第 7 步的细节见列表后面的两张表。
 
 1. **先备份。** 备份 `storage_path`（两个数据库，以及存在的话 `encryption.key`）。停止旧的网关进程或 sidecar，再启用嵌入网关。
-2. **删掉旧字段。** 从 `ov.conf` 的 `gateway` 段删除 `host`、`port`、`workers`、`url`、`openviking_url`、`admin_token_env` 和 `encryption_key_env`。Server 会忽略这些字段并在启动时打印警告，旧的 `ov.conf` 仍能启动，但还是应该清理掉；`openviking-server init` → **Update gateway** 会自动删除它们。
+2. **删掉旧字段。** 从 `ov.conf` 的 `gateway` 段删除 `host`、`port`、`workers`、`url`、`openviking_url`、`admin_token_env` 和 `encryption_key_env`。Server 会忽略这些字段并在启动时打印警告，旧的 `ov.conf` 仍能启动，但还是应该清理掉；`openviking-server init` → **Update Context API** 会自动删除它们。
 
    想继续独立运行网关，就运行 `openviking-gateway init`，或者把设置移到单独的 `gateway.conf`，去掉 `gateway` 外层和 `enabled`。独立网关的命令不再接受 `--openviking-url`、`--host`、`--port`、`--workers` 和 `--storage-path`，这些设置改写到 `gateway.conf` 或环境变量中。
-3. **改对外地址。** 把 `public_url` 改为 Server 的对外地址（不带 `/gateway`），或者删掉。旧版快速开始把它设成了 `http://127.0.0.1:1935`，嵌入网关不再监听这个端口，接入指南和上传链接都会指向一个不存在的地址。`openviking-server init` → **Update gateway** 发现 `public_url` 指向别的端口时，会询问是否清除。
+3. **改对外地址。** 把 `public_url` 改为 Server 的对外地址（不带 `/gateway`），或者删掉。旧版快速开始把它设成了 `http://127.0.0.1:1935`，嵌入网关不再监听这个端口，接入指南和上传链接都会指向一个不存在的地址。`openviking-server init` → **Update Context API** 发现 `public_url` 指向别的端口时，会询问是否清除。
 4. **改客户端地址和部署配置。** 网关的所有 URL 现在都在 `/gateway` 下，所以客户端要同时改端口和路径，旧路径不再提供服务，见[新地址](#new-addresses)。移除旧的 1935 Service 和 Ingress 路由、Compose 的 `gateway` 服务和 profile，以及 Helm 的 sidecar 配置 `gateway.workers`、`gateway.port`、`gateway.resources`。
 5. **首次启动会转换已存数据。** v0.5 网关用自己的密钥加密数据。新版网关（嵌入或独立）首次启动时，用这把旧密钥解密，再按当前的[加密](#encryption)设置重新写入；加密关闭时写成明文，所以想让数据继续加密，要在这次启动前开启 OpenViking 加密。
 
@@ -511,7 +511,7 @@ extraVolumeMounts:
 | 火山方舟和 BytePlus 方舟 SDK | 旧的网关地址 | `http://host:1933/gateway/api/v3` |
 | 调用管理 API 的脚本 | `/api/v1/admin/gateway/...` | `/gateway/admin/...` |
 
-1935 仍是独立运行的默认端口，独立网关也使用同样的 `/gateway` 路径。在当前版本中，地址前缀已改为 `/context`（例如 `http://host:1933/context/v1` 和 `/context/admin/...`）；`/gateway` 将在不久后删除，请改用 `/context`。
+1935 仍是独立运行的默认端口，独立网关也使用同样的 `/gateway` 路径。地址前缀已改为 `/context`（例如 `http://host:1933/context/v1` 和 `/context/admin/...`）；`/gateway` 将在不久后删除，请改用 `/context`。
 
 ### 已存上游地址的变化 {#upstream-address-rewrite}
 

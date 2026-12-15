@@ -8,7 +8,7 @@ This page is for anyone issuing gateway keys: users issuing one for themselves, 
 
 ## What a gateway key is {#gateway-keys}
 
-In Studio: **OpenViking Context API** → **Keys**. A gateway key (`ovgw_…`) is what a client uses in place of a provider API key. Each key binds:
+In Studio: **Context API** → **Keys**. A gateway key (`ovgw_…`) is what a client uses in place of a provider API key. Each key binds:
 
 - **One OpenViking user.** The gateway recalls and saves memory as that user, with that user's own [OpenViking API key](../guides/22-gateway-operations.md#keys-and-credentials), so a key can never do more than its user; see [Isolation by user](11-security-and-data.md#isolation-by-user).
 - **One context profile**, which decides how its conversations recall and save memory.

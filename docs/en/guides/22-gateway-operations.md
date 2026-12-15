@@ -115,11 +115,11 @@ config:
 - With a `management-key` entry in the `existingSecret` Secret, changing upstreams and context profiles requires that management key.
 - Model requests stream: the Ingress must turn off response buffering and allow request bodies of at least 256 MiB and timeouts of 600 seconds (see [Reverse proxy and HTTPS](#reverse-proxy-and-https)).
 
-The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-gateway).
+The NGINX annotations, the commands to create the Secrets and the notes on upgrading from the sidecar chart are in the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#openviking-context-api).
 
 For an independent deployment, use `deploy/helm/openviking-gateway`. It has its own Service on port 80, forwards to port 1935, and runs `openviking-gateway`. Its `config` value is the standalone `gateway.conf` object; the chart fixes `host`, `port` and `storage_path`.
 
-Until a release containing these features is published, set `image.tag` to a build that includes them; see the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-gateway).
+Until a release containing these features is published, set `image.tag` to a build that includes them; see the [chart README](https://github.com/volcengine/OpenViking/blob/main/deploy/helm/README.md#standalone-openviking-context-api).
 
 ```bash
 helm upgrade --install gateway ./deploy/helm/openviking-gateway \
@@ -484,10 +484,10 @@ Set `snapshot_interval_seconds` (for example `60`) to have each gateway process 
 These steps apply when you move from the sidecar or standalone gateway of earlier releases to the embedded gateway. Steps 4 and 7 are detailed in the tables after the list.
 
 1. **Back up first.** Back up `storage_path` (both databases and `encryption.key`, if it is there). Stop the old gateway process or sidecar before you enable the embedded gateway.
-2. **Remove old fields.** Delete `host`, `port`, `workers`, `url`, `openviking_url`, `admin_token_env` and `encryption_key_env` from the `gateway` section of `ov.conf`. The server ignores them and logs a warning at startup, so an old `ov.conf` still starts, but clean them up; `openviking-server init` → **Update gateway** removes them for you. `capture_concurrency` and `capture_delivery_records` are ignored with the same warning, in `ov.conf` and in `gateway.conf`: the request that ends a turn saves it, and saving writes no records of its own; delete them too.
+2. **Remove old fields.** Delete `host`, `port`, `workers`, `url`, `openviking_url`, `admin_token_env` and `encryption_key_env` from the `gateway` section of `ov.conf`. The server ignores them and logs a warning at startup, so an old `ov.conf` still starts, but clean them up; `openviking-server init` → **Update Context API** removes them for you. `capture_concurrency` and `capture_delivery_records` are ignored with the same warning, in `ov.conf` and in `gateway.conf`: the request that ends a turn saves it, and saving writes no records of its own; delete them too.
 
    To keep running the gateway on its own instead, run `openviking-gateway init`, or move its settings to a separate `gateway.conf`, without the `gateway` wrapper and `enabled`. The standalone command no longer takes `--openviking-url`, `--host`, `--port`, `--workers` or `--storage-path`; set them in `gateway.conf` or as environment variables.
-3. **Fix the public address.** Point `public_url` at the server's public address, without `/gateway`, or remove it. The old quick start set it to `http://127.0.0.1:1935`, which the embedded gateway no longer listens on, so setup guides and upload links would point at nothing. When `public_url` points at another port, `openviking-server init` → **Update gateway** offers to clear it.
+3. **Fix the public address.** Point `public_url` at the server's public address, without `/gateway`, or remove it. The old quick start set it to `http://127.0.0.1:1935`, which the embedded gateway no longer listens on, so setup guides and upload links would point at nothing. When `public_url` points at another port, `openviking-server init` → **Update Context API** offers to clear it.
 4. **Update client addresses and deployment config.** Every gateway URL now lives under `/gateway`, so clients change both the port and the path, and the old paths are not served any more; see [New addresses](#new-addresses). Remove the old 1935 Service and Ingress routes, the Compose `gateway` service and profile, and the Helm sidecar settings `gateway.workers`, `gateway.port` and `gateway.resources`.
 5. **Let the first start convert stored data.** The v0.5 gateway encrypted its data with its own key. On the first start, the new gateway (embedded or standalone) decrypts it with that key and rewrites it under the current [encryption](#encryption) settings, or in plain text when encryption is off, so turn on OpenViking encryption before this start if you want the data to stay encrypted.
 
@@ -507,7 +507,7 @@ Replace `host` with your server's address:
 | Volcano Engine Ark and BytePlus ModelArk SDKs | The old gateway address | `http://host:1933/gateway/api/v3` |
 | Scripts that call the management API | `/api/v1/admin/gateway/...` | `/gateway/admin/...` |
 
-1935 is still the standalone default port, and a standalone gateway uses the same `/gateway` paths. In current releases, the prefix is now `/context` (such as `http://host:1933/context/v1` and `/context/admin/...`), and `/gateway` will be removed soon; switch to `/context`.
+1935 is still the standalone default port, and a standalone gateway uses the same `/gateway` paths. The prefix is now `/context` (such as `http://host:1933/context/v1` and `/context/admin/...`), and `/gateway` will be removed soon; switch to `/context`.
 
 ### How stored upstream addresses change {#upstream-address-rewrite}
 

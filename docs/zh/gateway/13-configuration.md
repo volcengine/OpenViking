@@ -1,8 +1,8 @@
 ---
-description: 查询 OpenViking 上下文 API的配置字段、环境变量、上下文配置设置和上游设置。
+description: 查询 OpenViking 上下文 API 的配置字段、环境变量、上下文配置设置和上游设置。
 ---
 
-# OpenViking 上下文 API配置参考
+# OpenViking 上下文 API 配置参考
 
 本页供修改 `ov.conf`、`gateway.conf` 或环境变量的运维人员查阅，也方便把 Studio 中的名称对应到管理 API 的字段名。每张表都列出名称、默认值和可选值；设置的作用和什么时候需要改，见各节链接的功能页面。
 

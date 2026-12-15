@@ -1,10 +1,10 @@
 ---
-description: 读懂 Studio 中 OpenViking 上下文 API的“概览”和“请求日志”标签页：卡片、列、请求类型和保存状态。
+description: 读懂 Studio 中 OpenViking 上下文 API 的“概览”和“请求日志”标签页：卡片、列、请求类型和保存状态。
 ---
 
 # 网关概览与请求日志
 
-本页逐一说明网关**概览**和**请求日志**两个标签页里的卡片、列、标签和保存状态，以及哪些数值说明网关运行正常。在 Studio 中打开 **OpenViking 上下文 API**，选择**概览**或**请求日志**标签页即可。客户端通过网关发出第一个请求之前，这两个标签页都没有数据，接入方法见[接入客户端](03-connect-clients.md#connect-clients)。
+本页逐一说明网关**概览**和**请求日志**两个标签页里的卡片、列、标签和保存状态，以及哪些数值说明网关运行正常。在 Studio 中打开 **上下文 API**，选择**概览**或**请求日志**标签页即可。客户端通过网关发出第一个请求之前，这两个标签页都没有数据，接入方法见[接入客户端](03-connect-clients.md#connect-clients)。
 
 ## 谁能看到哪些请求 {#requests-and-overview}
 
@@ -156,7 +156,7 @@ description: 读懂 Studio 中 OpenViking 上下文 API的“概览”和“请�
 
 ## 下一步 {#next-steps}
 
-- [OpenViking 上下文 API排障](12-troubleshooting.md#common-symptoms)：根据卡片、标签或状态找到原因和处理方法。
+- [OpenViking 上下文 API 排障](12-troubleshooting.md#common-symptoms)：根据卡片、标签或状态找到原因和处理方法。
 - [记忆原样放回与提示词缓存](01-how-it-works.md#replay)：为什么首次调用缓存命中率这么重要。
 - [观测](../guides/22-gateway-operations.md#monitoring)：在 Studio 之外检查网关的运行状态。
 - [安全与数据](11-security-and-data.md#what-request-logs-record)：日志记录什么、保留多久。

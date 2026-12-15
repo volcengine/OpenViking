@@ -1,6 +1,6 @@
 # Context API setup
 
-OpenViking Context API is a model API proxy that gives OpenViking context to any client that lets you change its base URL. It adds relevant memories to forwarded requests and saves conversations to OpenViking for later extraction and reuse, using the client's connection settings.
+OpenViking Context API is a model API proxy that gives OpenViking context to any client that lets you change its base URL. It adds relevant memories to forwarded requests and saves conversations to OpenViking for later extraction and reuse.
 
 > Formerly OpenViking Gateway. Only the name changed: gateway keys, the `openviking-gateway` command and the `gateway` config stay the same. The address prefix changed from `/gateway` to `/context`; `/gateway` will be removed soon, so please switch to `/context`.
 

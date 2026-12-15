@@ -243,9 +243,9 @@ setting only after switching to a remote vectordb backend such as VikingDB.
 - Point `config.gateway.public_url` at the server's public address, not port 1935, and
   move clients to the server port and the `/gateway` prefix: `http://host:1935/v1` becomes
   `https://ov.example.com/gateway/v1`. The management API moved from
-  `/api/v1/admin/gateway/...` to `/gateway/admin/...`. In current releases, the prefix is
-  now `/context` (`https://ov.example.com/context/v1` and `/context/admin/...`), and
-  `/gateway` will be removed soon; switch to `/context`.
+  `/api/v1/admin/gateway/...` to `/gateway/admin/...`. The prefix is now `/context`
+  (`https://ov.example.com/context/v1` and `/context/admin/...`), and `/gateway` will be
+  removed soon; switch to `/context`.
 - The shared admin token is gone and does not act as a management key. To restrict
   changes to upstreams and context profiles, add a `management-key` entry to
   `gateway.existingSecret`.

@@ -1,5 +1,5 @@
 ---
-description: 用 OpenViking 上下文 API把用户已登记和新输入的密钥挡在模型请求之外，客户端工具仍拿到真值。
+description: 用 OpenViking 上下文 API 把用户已登记和新输入的密钥挡在模型请求之外，客户端工具仍拿到真值。
 ---
 
 # 网关中的密钥封存

@@ -12,7 +12,7 @@
 
 **共享流程的宿主**。一套 OpenViking flow 处理召回、profile、采集、提交和离线投递。编码宿主包括 [Claude Code](./02-claude-code.md)、[Codex 与 TraeCode CLI 2.0](./04-codex.md)、[Cursor](./12-cursor.md)、[TRAE 与 TRAE CN](./13-trae.md)、[ZCode](./23-zcode.md)、[Kimi Code](./24-kimicode.md)、[CodeBuddy Code](./20-codebuddy.md)、[Qoder CLI](./21-qoder.md)、[GitHub Copilot](./22-copilot.md)、[Antigravity](./25-antigravity.md)、[OpenCode](./10-opencode.md)、[DSH](./17-dsh.md) 和 [pi](./11-pi.md)。[OpenClaw](./03-openclaw.md)、[Hermes 目录插件](./05-hermes.md) 和 [magpie](#magpie) 也运行这套流程，保留各自的安装、身份和工具连接方式。
 
-**自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 上下文 API使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
+**自带实现的集成**。[VikingBot](../guides/17-vikingbot.md)、[LangChain / LangGraph](./07-langchain-langgraph.md) 和 OpenViking 上下文 API 使用独立实现。旧版 Hermes 内置 provider 保留旧行为；本页描述当前目录插件。
 
 **只提供工具**。[MCP 客户端](./06-mcp-clients.md)、[Agent Plugins 插件包](./15-agent-plugins.md)和 [ov CLI](#ov-cli) 让模型或你自己调用 OpenViking，没有自动召回和捕获。
 

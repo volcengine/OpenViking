@@ -1,5 +1,5 @@
 ---
-description: 签发把客户端接入 OpenViking 上下文 API的网关密钥，并在之后管理它们。
+description: 签发把客户端接入 OpenViking 上下文 API 的网关密钥，并在之后管理它们。
 ---
 
 # 管理网关密钥
@@ -8,7 +8,7 @@ description: 签发把客户端接入 OpenViking 上下文 API的网关密钥，
 
 ## 什么是网关密钥 {#gateway-keys}
 
-在 Studio 中：**OpenViking 上下文 API** → **密钥**。网关密钥（`ovgw_…`）是客户端用来代替服务商 API Key 的凭证。每把密钥绑定：
+在 Studio 中：**上下文 API** → **密钥**。网关密钥（`ovgw_…`）是客户端用来代替服务商 API Key 的凭证。每把密钥绑定：
 
 - **一位 OpenViking 用户。** 网关以这位用户的身份、用其本人的 [OpenViking API 密钥](../guides/22-gateway-operations.md#keys-and-credentials)召回和保存记忆，所以密钥的权限永远不会超出用户本人，见[按用户隔离](11-security-and-data.md#isolation-by-user)。
 - **一份上下文配置**，决定用这把密钥的对话如何召回和保存记忆。
@@ -104,4 +104,4 @@ description: 签发把客户端接入 OpenViking 上下文 API的网关密钥，
 
 - [把客户端接入 OpenViking 上下文 API](03-connect-clients.md#connect-clients)：把密钥填进 Claude Code、Codex 或其他客户端。
 - [检查接入是否生效](03-connect-clients.md#check-the-connection)：确认请求和记忆都已到达。
-- [OpenViking 上下文 API安全与数据](11-security-and-data.md)：网关为每位用户保存什么、保存多久。
+- [OpenViking 上下文 API 安全与数据](11-security-and-data.md)：网关为每位用户保存什么、保存多久。

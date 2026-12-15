@@ -13,7 +13,7 @@ description: 把 Claude Code、Codex、聊天应用、SDK 等客户端接入 Ope
 
 ## 客户端设置一览 {#connect-clients}
 
-网关地址是服务地址加上 `/context`。在 Studio 中，OpenViking 上下文 API页面顶部和**接入**标签页都会显示它。下面的示例用 `https://ov.example.com/context`，请换成你自己的地址。Anthropic 客户端直接使用网关地址，OpenAI 兼容客户端在后面加 `/v1`，方舟 SDK 加 `/api/v3`。
+网关地址是服务地址加上 `/context`。在 Studio 中，OpenViking 上下文 API 页面顶部和**接入**标签页都会显示它。下面的示例用 `https://ov.example.com/context`，请换成你自己的地址。Anthropic 客户端直接使用网关地址，OpenAI 兼容客户端在后面加 `/v1`，方舟 SDK 加 `/api/v3`。
 
 | 客户端 | 上游协议 | Base URL | 对话识别方式 |
 | --- | --- | --- | --- |
@@ -394,4 +394,4 @@ client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway
 
 - [使用须知](01-how-it-works.md#what-to-expect)：客户端改走网关后，哪些行为会变化。
 - [上下文配置](08-context-profiles.md)：调整召回多少记忆、是否保存对话。
-- [OpenViking 上下文 API排障](12-troubleshooting.md)：处理报错、记忆缺失或对话没有保存等问题。
+- [OpenViking 上下文 API 排障](12-troubleshooting.md)：处理报错、记忆缺失或对话没有保存等问题。
