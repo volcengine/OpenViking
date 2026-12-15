@@ -1585,6 +1585,54 @@ class FSService:
             return results, matches[:limit], True
         return results, matches, skipped_scopes
 
+    async def rg(
+        self,
+        uri: str | Sequence[str],
+        pattern: str,
+        ctx: RequestContext,
+        *,
+        case_insensitive: bool = False,
+        files_with_matches: bool = False,
+        context: int = 0,
+        node_limit: int = 256,
+        level_limit: int = 10,
+    ) -> Dict:
+        """Strict filesystem search with line or matching-file results."""
+        if node_limit == 0:
+            viking_fs = self._ensure_initialized()
+            await viking_fs._validate_grep_scope(uri, ctx)
+            return {
+                "files" if files_with_matches else "matches": [],
+                "count": 0,
+                "files_scanned": 0,
+                "limit_reached": True,
+            }
+        result = await self.grep(
+            uri,
+            pattern,
+            ctx=ctx,
+            case_insensitive=case_insensitive,
+            node_limit=node_limit,
+            level_limit=level_limit,
+            before_context=0 if files_with_matches else context,
+            after_context=0 if files_with_matches else context,
+            strict=True,
+            include_file_depth=True,
+            **({"files_with_matches": True} if files_with_matches else {}),
+        )
+        if not files_with_matches:
+            return result
+        files = list(dict.fromkeys(match["uri"] for match in result.get("matches", [])))
+        return {
+            **{
+                key: value
+                for key, value in result.items()
+                if key not in {"matches", "count", "match_count"}
+            },
+            "files": files,
+            "count": len(files),
+        }
+
     async def grep(
         self,
         uri: str | Sequence[str],
@@ -1599,6 +1647,8 @@ class FSService:
         before_context: int = 0,
         after_context: int = 0,
         strict: bool = False,
+        files_with_matches: bool = False,
+        include_file_depth: bool = False,
     ) -> Dict:
         """Content search; strict bypasses full-text candidate retrieval."""
         viking_fs = self._ensure_initialized()
@@ -1618,6 +1668,10 @@ class FSService:
             "before_context": before_context,
             "after_context": after_context,
         }
+        if files_with_matches:
+            kwargs["files_with_matches"] = True
+        if include_file_depth:
+            kwargs["include_file_depth"] = True
 
         async def grep_batch(scopes: list[str], scope_ctx: RequestContext) -> Dict | None:
             memory_flags = {_may_include_memory_content(s) for s in scopes}
@@ -1643,7 +1697,9 @@ class FSService:
             validate_scope=lambda scope, scope_ctx: viking_fs._validate_grep_scope(
                 scope, scope_ctx
             ),
-            match_key=lambda match: (match["uri"], match["line"]),
+            match_key=lambda match: (
+                match["uri"] if files_with_matches else (match["uri"], match["line"])
+            ),
             node_limit=node_limit,
             uses_tags=bool(tags or include_tags),
             run_batch=grep_batch,

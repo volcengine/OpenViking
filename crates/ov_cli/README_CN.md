@@ -170,11 +170,19 @@ ov cp -r viking://resources/docs viking://resources/docs-backup
 - `find` - 语义检索。
 - `search` - 上下文感知检索，实验特性。
 - `grep` - 内容模式搜索。
+- `rg` - 文件系统正则搜索，默认展示 URI 和行号，支持仅返回命中文件。
 - `glob` - 文件 glob 搜索。
 
 `search --mode list`（默认）返回排序命中列表。`search --mode context` 按服务端默认配置组装上下文并输出文本；使用 `-o json` 可保留完整的 `entries`、`rendered`、`digest` 和 `stats` 结果。context 模式支持 `--events-time-decay-protection`，但拒绝 `--uri` 和 `--read-content`，服务端会忽略 `--level`。CLI 暂未提供 `max_tokens`、`detail` 等 context 专用选项。
 
 连接商业版 VikingDB 时，`find` 和 `search --mode list` 可用 `--search-as-item` 返回 [Item 根](../../docs/zh/api/06-retrieval.md#item-search-preview)。
+
+`rg` 提供 `-i`、`-l`、`-C`、`-u`、`-n`、`-L`。`-n` 是 OV 结果上限（默认 256），URI 和行号默认展示。`-l` 按唯一命中文件计数并忽略上下文。详见 [rg 参考](../../docs/zh/api/06-retrieval.md#ov-rg--文件系统搜索)。
+
+```bash
+ov rg "timeout|retry" -u viking://resources -i -C 2 -n 20
+ov rg "timeout" -u viking://resources -l -n 10 -L 4
+```
 
 ### Session 与记忆
 

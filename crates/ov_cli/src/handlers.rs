@@ -2248,6 +2248,53 @@ pub async fn handle_acl(action: crate::cli::AclCommands, ctx: CliContext) -> Res
     }
 }
 
+pub async fn handle_rg(
+    uri: Vec<String>,
+    pattern: String,
+    ignore_case: bool,
+    files_with_matches: bool,
+    context: i32,
+    node_limit: i32,
+    level_limit: i32,
+    ctx: CliContext,
+) -> Result<()> {
+    if uri
+        .iter()
+        .any(|scope| scope == "viking://" || scope == "viking:///")
+    {
+        return Err(Error::Client(
+            "Cannot rg from root directory 'viking://'. Specify a search scope with --uri."
+                .to_string(),
+        ));
+    }
+    let mut params: Vec<_> = uri.iter().map(|scope| format!("--uri={scope}")).collect();
+    params.extend([format!("-n {node_limit}"), format!("-L {level_limit}")]);
+    if ignore_case {
+        params.push("-i".to_string());
+    }
+    if files_with_matches {
+        params.push("-l".to_string());
+    }
+    if context > 0 {
+        params.push(format!("-C {context}"));
+    }
+    params.push(format!("\"{pattern}\""));
+    print_command_echo("ov rg", &params.join(" "), ctx.config.echo_command);
+    commands::search::rg(
+        &ctx.get_client(),
+        &uri,
+        &pattern,
+        ignore_case,
+        files_with_matches,
+        context,
+        node_limit,
+        level_limit,
+        ctx.output_format,
+        ctx.compact,
+    )
+    .await
+}
+
 pub async fn handle_grep(
     uri: Vec<String>,
     exclude_uri: Option<String>,

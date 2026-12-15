@@ -559,6 +559,7 @@ fn is_contextual_top_level_command(command: &str) -> bool {
             | "find"
             | "search"
             | "grep"
+            | "rg"
             | "glob"
             | "add-memory"
             | "export"

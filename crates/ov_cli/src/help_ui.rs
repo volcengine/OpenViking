@@ -77,7 +77,7 @@ const FILESYSTEM: &[HelpCommand] = help_commands![
 ];
 
 const SEARCH_CONTEXT: &[HelpCommand] = help_commands![
-    "find", "search", "grep", "glob", "abstract", "overview", "read"
+    "find", "search", "grep", "rg", "glob", "abstract", "overview", "read"
 ];
 
 const CONFIG_STATUS: &[HelpCommand] = help_commands![
@@ -569,6 +569,28 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
         next_steps: &[HelpItem {
             label: "ov session get-session-context <id>",
             description: "Inspect the session context directly.",
+        }],
+    },
+    CommandHelpSpec {
+        path: &["rg"],
+        purpose: "Search filesystem content with URI and line numbers by default, or list matching files.",
+        examples: &[
+            HelpItem {
+                label: "ov rg \"timeout\" -u viking://resources/project -i -n 20 -L 3",
+                description: "Find bounded matches; -n limits results and -L limits depth.",
+            },
+            HelpItem {
+                label: "ov rg \"timeout\" -u viking://resources/project -l -n 8",
+                description: "List matching file URIs without content or context.",
+            },
+            HelpItem {
+                label: "ov rg \"timeout\" -u viking://resources/project/order.py -C 3",
+                description: "Show three context lines before and after each match.",
+            },
+        ],
+        next_steps: &[HelpItem {
+            label: "ov read <uri>",
+            description: "Read a matching file after narrowing the search.",
         }],
     },
     CommandHelpSpec {
@@ -2461,6 +2483,7 @@ fn localized_command_description<'a>(
         "get" => "下载文件",
         "search" => "上下文感知检索",
         "grep" => "模式搜索",
+        "rg" => "文件内容搜索",
         "glob" => "Glob 路径搜索",
         "overview" => "生成资源概览",
         "abstract" => "生成资源摘要",
@@ -3097,7 +3120,7 @@ mod tests {
             );
         }
 
-        for command in ["ls", "tree", "find", "search", "grep", "glob"] {
+        for command in ["ls", "tree", "find", "search", "grep", "rg", "glob"] {
             let rendered = strip_ansi(
                 &render_command_help_request(&os_args(&["ov", command, "--help"]))
                     .expect("help should render"),

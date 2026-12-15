@@ -95,6 +95,8 @@ class _GrepMixin:
         before_context: int = 0,
         after_context: int = 0,
         force_fs: bool = False,
+        files_with_matches: bool = False,
+        include_file_depth: bool = False,
     ) -> Dict:
         """Content search by pattern or keywords.
 
@@ -137,6 +139,7 @@ class _GrepMixin:
         resolved_engine = (
             "fs"
             if force_fs
+            or files_with_matches
             or ctx.data_access is not None
             or content_transform is not None
             or any(is_session_uri(u) for u in uris)
@@ -207,6 +210,8 @@ class _GrepMixin:
                 before_context=before_context,
                 after_context=after_context,
                 is_dir_by_uri=is_dir_by_uri,
+                **({"files_with_matches": True} if files_with_matches else {}),
+                **({"include_file_depth": True} if include_file_depth else {}),
             )
         else:  # BM25 candidates followed by precise filesystem matching.
             route_kwargs = (
@@ -390,6 +395,8 @@ class _GrepMixin:
         before_context=0,
         after_context=0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
+        files_with_matches: bool = False,
+        include_file_depth: bool = False,
     ):
         """Filesystem grep path: prefer native agfs grep and fall back if unavailable."""
         data_access = self._ctx_or_default(ctx).data_access
@@ -413,7 +420,10 @@ class _GrepMixin:
                 # Preserve that public behavior when selecting the fast path.
                 native_level_limit = (
                     level_limit + 1
-                    if isinstance(uri, str) and is_session_uri(uri) and level_limit is not None
+                    if not include_file_depth
+                    and isinstance(uri, str)
+                    and is_session_uri(uri)
+                    and level_limit is not None
                     else level_limit
                 )
                 result = await self._grep_with_agfs(
@@ -426,6 +436,8 @@ class _GrepMixin:
                     ctx=ctx,
                     before_context=before_context,
                     after_context=after_context,
+                    **({"files_with_matches": True} if files_with_matches else {}),
+                    **({"include_file_depth": True} if include_file_depth else {}),
                 )
                 return dict(result, search_mode="filesystem")
             except (AttributeError, AGFSNotSupportedError, NotImplementedError) as e:
@@ -447,6 +459,8 @@ class _GrepMixin:
             before_context=before_context,
             after_context=after_context,
             is_dir_by_uri=is_dir_by_uri,
+            **({"files_with_matches": True} if files_with_matches else {}),
+            **({"include_file_depth": True} if include_file_depth else {}),
         )
         return dict(result, search_mode="filesystem")
 
@@ -722,6 +736,8 @@ class _GrepMixin:
         ctx: Optional[RequestContext] = None,
         before_context: int = 0,
         after_context: int = 0,
+        files_with_matches: bool = False,
+        include_file_depth: bool = False,
     ) -> Dict:
         """Grep using agfs native implementation.
 
@@ -766,22 +782,37 @@ class _GrepMixin:
         async def _run_agfs(path: str, scope_uri: str) -> Dict[str, Any]:
             scope_level_limit = (
                 level_limit + 1
-                if not single_scope and is_session_uri(scope_uri) and level_limit is not None
+                if not include_file_depth
+                and not single_scope
+                and is_session_uri(scope_uri)
+                and level_limit is not None
                 else level_limit
             )
-            return await self._async_agfs.grep(
-                path=path,
-                pattern=pattern,
-                recursive=True,
-                case_insensitive=case_insensitive,
-                stream=False,
-                node_limit=node_limit,
-                exclude_path=excluded_path,
-                level_limit=scope_level_limit,
-                before_context=before_context,
-                after_context=after_context,
-                max_threads=max_threads_by_scope.get(scope_uri),
-            )
+            try:
+                return await self._async_agfs.grep(
+                    path=path,
+                    pattern=pattern,
+                    recursive=True,
+                    case_insensitive=case_insensitive,
+                    stream=False,
+                    node_limit=node_limit,
+                    exclude_path=excluded_path,
+                    level_limit=scope_level_limit,
+                    before_context=before_context,
+                    after_context=after_context,
+                    max_threads=max_threads_by_scope.get(scope_uri),
+                    **({"files_with_matches": True} if files_with_matches else {}),
+                )
+            except TypeError as exc:
+                if (
+                    files_with_matches
+                    and "files_with_matches" in str(exc)
+                    and "unexpected keyword" in str(exc)
+                ):
+                    raise NotImplementedError(
+                        "AGFS binding does not support matching-file mode"
+                    ) from exc
+                raise
 
         try:
             raw_results = await asyncio.gather(
@@ -828,8 +859,8 @@ class _GrepMixin:
                 continue
 
             line_no = match.get("line", match.get("line_number", 0))
-            if not single_scope:
-                match_key = (file_uri, line_no)
+            if not single_scope or files_with_matches:
+                match_key = (file_uri, 0 if files_with_matches else line_no)
                 if match_key in seen_keys:
                     continue
                 seen_keys.add(match_key)
@@ -914,6 +945,8 @@ class _GrepMixin:
         before_context: int = 0,
         after_context: int = 0,
         is_dir_by_uri: Optional[Dict[str, bool]] = None,
+        files_with_matches: bool = False,
+        include_file_depth: bool = False,
     ) -> Dict:
         """Grep implementation for encrypted files.
 
@@ -941,7 +974,7 @@ class _GrepMixin:
         file_uris = await self._collect_grep_files(
             uri,
             excluded_prefix=excluded_prefix,
-            level_limit=level_limit,
+            level_limit=level_limit - 1 if include_file_depth else level_limit,
             ctx=ctx,
             allowed_uris=allowed_uris,
             is_dir_by_uri=is_dir_by_uri,
@@ -955,6 +988,7 @@ class _GrepMixin:
             before_context=before_context,
             after_context=after_context,
             authorized=True,
+            **({"files_with_matches": True} if files_with_matches else {}),
         )
 
         return {
@@ -1109,6 +1143,7 @@ class _GrepMixin:
         after_context: int = 0,
         *,
         authorized: bool = False,
+        files_with_matches: bool = False,
     ) -> tuple[List[Dict[str, Any]], int]:
         results: List[Dict[str, Any]] = []
         files_scanned = 0
@@ -1121,10 +1156,10 @@ class _GrepMixin:
                     entry_uri,
                     compiled_pattern,
                     ctx,
-                    node_limit=remaining_limit,
+                    node_limit=1 if files_with_matches else remaining_limit,
                     content_transform=content_transform,
-                    before_context=before_context,
-                    after_context=after_context,
+                    before_context=0 if files_with_matches else before_context,
+                    after_context=0 if files_with_matches else after_context,
                     authorized=authorized,
                 )
                 for entry_uri in batch_uris

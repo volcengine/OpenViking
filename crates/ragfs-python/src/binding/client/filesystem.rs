@@ -464,7 +464,7 @@ impl RAGFSBindingClient {
     ///
     /// Returns:
     ///     A dict with "matches" (list of match dicts) and "count" (total matches)
-    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None))]
+    #[pyo3(signature = (path, pattern, recursive=false, case_insensitive=false, stream=false, node_limit=None, exclude_path=None, level_limit=None, ctx=None, before_context=0, after_context=0, max_threads=None, files_with_matches=false))]
     #[allow(clippy::too_many_arguments)]
     fn grep(
         &self,
@@ -481,6 +481,7 @@ impl RAGFSBindingClient {
         before_context: i32,
         after_context: i32,
         max_threads: Option<i32>,
+        files_with_matches: bool,
     ) -> PyResult<Py<PyAny>> {
         if stream {
             return Err(PyRuntimeError::new_err(
@@ -510,6 +511,7 @@ impl RAGFSBindingClient {
                         before_context,
                         after_context,
                         max_threads,
+                        files_with_matches,
                     },
                 )
                 .await

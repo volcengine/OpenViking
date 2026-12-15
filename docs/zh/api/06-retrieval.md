@@ -1073,6 +1073,57 @@ HTTP `POST /api/v1/search/grep` 在不做过滤时可传 `include_tags: true` �
 
 ---
 
+### ov rg / 文件系统搜索
+
+`ov rg` 默认直接搜索文件系统内容，复用 Rust 搜索库和 ByteNAS 的并行目录遍历。普通输出默认包含文件 URI 和行号。MVP 提供以下六个命令参数，不会把任意参数转发给外部 `rg` 可执行文件。
+
+| 参数 | 含义 | 默认值 |
+|------|------|--------|
+| `-i`、`--ignore-case` | 正则匹配忽略大小写 | false |
+| `-l`、`--files-with-matches` | 仅返回唯一的命中文件 URI，每个文件首次命中后停止搜索 | false |
+| `-C`、`--context` | 每条匹配前后的上下文行数，`-l` 模式忽略此参数 | 0 |
+| `-u`、`--uri` | 搜索根 URI，可重复指定多个根 | `viking://` |
+| `-n`、`--node-limit`，别名 `--limit` | 全局匹配行数上限，`-l` 模式为命中文件数上限 | 256 |
+| `-L`、`--level-limit` | 相对于各搜索根的最大深度，直接子文件深度为 1 | 10 |
+
+`-i`、`-l`、`-C` 是 ripgrep 兼容子集。`-u`、`-n`、`-L` 是 OV 扩展；`-n` 表示结果上限，行号默认展示。上下文、结果上限和深度必须非负，结果上限为 0 时返回空结果。多个 URI 的结果合并去重，全局共享结果上限。并行搜索中具体返回哪些匹配可能变化。`limit_reached: true` 表示可能遗漏结果；ACL 过滤后可见结果少于上限时，也可能返回此标记。
+
+```bash
+ov rg 'timeout|connection refused' -u viking://resources -i -C 2 -n 20 -L 4
+ov rg 'timeout' -u viking://resources/docs -u viking://resources/sdk -l -n 10
+```
+
+CLI 与 `ov grep` 一样要求使用 `viking://` 下的具体搜索范围。使用 `-o json` 可保留结构化结果和截断信息。
+
+**HTTP**
+
+`POST /api/v1/search/rg` 支持 `uri`（字符串或列表）、`pattern`、`case_insensitive`、`files_with_matches`、`context`、`node_limit`、`level_limit`，默认值与 CLI 一致。权限校验和内容可见性规则与 strict grep 一致。普通响应包含 `matches`、`count`、`files_scanned`，每条匹配包含 `uri`、`line`、`content` 和请求的上下文。文件模式返回 `files`、`count`、`files_scanned`，不返回匹配行内容。
+
+```json
+{
+  "uri": "viking://resources/docs",
+  "pattern": "timeout",
+  "files_with_matches": true,
+  "node_limit": 10
+}
+```
+
+文件模式响应示例：
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "files": ["viking://resources/docs/network.md"],
+    "count": 1,
+    "files_scanned": 3,
+    "limit_reached": false
+  }
+}
+```
+
+---
+
 ### glob()
 
 通过 glob 模式匹配文件。

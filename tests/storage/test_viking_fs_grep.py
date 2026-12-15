@@ -33,6 +33,95 @@ class _DummyAgfs:
     pass
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("files_with_matches", [False, True])
+async def test_rg_uses_native_filesystem_with_bounded_disclosure(
+    monkeypatch, fs, files_with_matches
+):
+    native = AsyncMock(
+        return_value={
+            "matches": [{"file": "a.txt", "line": 2, "content": "HIT", "size": 8}],
+            "files_scanned": 1,
+        }
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep", native)
+    monkeypatch.setattr(fs, "_resolve_grep_engine", AsyncMock(side_effect=AssertionError))
+    ctx = RequestContext(user=UserIdentifier("acc", "user"), role=Role.ROOT)
+    result = await FSService(viking_fs=fs).rg(
+        "viking://resources",
+        "hit",
+        ctx,
+        case_insensitive=True,
+        files_with_matches=files_with_matches,
+        context=2,
+        node_limit=3,
+        level_limit=2,
+    )
+    kwargs = native.await_args.kwargs
+    assert kwargs["case_insensitive"] is True
+    assert kwargs["node_limit"] == 3
+    assert kwargs["level_limit"] == 2
+    assert kwargs["before_context"] == kwargs["after_context"] == (0 if files_with_matches else 2)
+    assert kwargs.get("files_with_matches", False) is files_with_matches
+    if files_with_matches:
+        assert result["files"] == ["viking://resources/a.txt"]
+        assert "matches" not in result
+        assert "match_count" not in result
+    else:
+        assert result["matches"][0]["uri"] == "viking://resources/a.txt"
+        assert result["matches"][0]["line"] == 2
+    assert result["count"] == 1
+
+
+@pytest.mark.asyncio
+async def test_rg_matching_files_fallback_limits_files_and_ignores_context(tmp_path, monkeypatch):
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    for path, content in {
+        "a.txt": "before\nHIT one\nHIT two\nafter\n",
+        "sub/b.txt": "hit three\nhit four\n",
+        "sub/deep/c.txt": "hit too deep\n",
+        "quiet.txt": "nothing\n",
+    }.items():
+        agfs.write(f"/local/account/resources/{path}", content)
+    fs = VikingFS(agfs=agfs)
+    # An installed older binding must fall back when the new keyword is unsupported.
+    native = AsyncMock(
+        side_effect=TypeError("grep() got an unexpected keyword argument 'files_with_matches'")
+    )
+    monkeypatch.setattr(fs._async_agfs, "grep", native)
+    service = FSService(viking_fs=fs)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.ROOT)
+    kwargs = {"case_insensitive": True, "files_with_matches": True, "context": 3, "level_limit": 2}
+    result = await service.rg(
+        ["viking://resources", "viking://resources/sub"], "hit", ctx, **kwargs
+    )
+    assert set(result["files"]) == {
+        "viking://resources/a.txt",
+        "viking://resources/sub/b.txt",
+        "viking://resources/sub/deep/c.txt",
+    }
+    assert result["count"] == 3
+    limited = await service.rg("viking://resources", "hit", ctx, node_limit=1, **kwargs)
+    assert limited["count"] == 1
+    assert limited["limit_reached"] is True
+    shallow = await service.rg("viking://resources", "hit", ctx, **kwargs)
+    assert set(shallow["files"]) == {"viking://resources/a.txt", "viking://resources/sub/b.txt"}
+    single = await service.rg("viking://resources/a.txt", "hit", ctx, **kwargs)
+    assert single["files"] == ["viking://resources/a.txt"]
+    single_zero_depth = await service.rg(
+        "viking://resources/a.txt", "hit", ctx, **{**kwargs, "level_limit": 0}
+    )
+    assert single_zero_depth["files"] == single["files"]
+    directory_zero_depth = await service.rg(
+        "viking://resources", "hit", ctx, **{**kwargs, "level_limit": 0}
+    )
+    assert directory_zero_depth["files"] == []
+    calls_before_zero = native.await_count
+    zero = await service.rg("viking://resources", "hit", ctx, node_limit=0, **kwargs)
+    assert zero["files"] == []
+    assert native.await_count == calls_before_zero
+
+
 class _DummyVectorStore:
     def __init__(self, results=None):
         self.calls = []
@@ -1492,8 +1581,9 @@ def _restricted_acl() -> EffectiveAcl:
 @pytest.mark.asyncio
 @pytest.mark.parametrize("node_limit", [10, 29, 30, None, 0])
 @pytest.mark.parametrize("deny_all", [False, True])
+@pytest.mark.parametrize("files_with_matches", [False, True])
 async def test_grep_with_agfs_denies_acl_restricted_content_without_grant(
-    monkeypatch, node_limit, deny_all
+    monkeypatch, node_limit, deny_all, files_with_matches
 ):
     """Preserve the backend cap signal without exposing ACL-denied matches."""
     granted = EffectiveAcl(
@@ -1520,7 +1610,11 @@ async def test_grep_with_agfs_denies_acl_restricted_content_without_grant(
     monkeypatch.setattr(viking_fs._async_agfs, "grep", fake_grep)
     ctx = RequestContext(user=UserIdentifier("acct1", "mallory"), role=Role.USER)
     result = await viking_fs._grep_with_agfs(
-        "viking://resources", pattern="needle", node_limit=node_limit, ctx=ctx
+        "viking://resources",
+        pattern="needle",
+        node_limit=node_limit,
+        ctx=ctx,
+        files_with_matches=files_with_matches,
     )
 
     expected_count = 0 if deny_all else (1 if node_limit == 10 else 20)

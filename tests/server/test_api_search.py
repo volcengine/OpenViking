@@ -1,24 +1,31 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
-"""Tests for search endpoints: find, search, grep, glob."""
+"""Tests for search endpoints: find, search, rg, grep, glob."""
 
 import json
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+import pytest_asyncio
 
 from openviking.models.embedder.base import EmbedResult
+from openviking.server.app import create_app
 from openviking.server.auth import get_request_context
+from openviking.server.config import ServerConfig
 from openviking.server.identity import RequestContext, Role
+from openviking.service.fs_service import FSService
 from openviking.storage.vectordb.collection.vikingdb_clients import VikingDBClient
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_vector_index_backend import _SingleAccountBackend
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.retrieve import ContextType, FindResult, MatchedContext
 from openviking_cli.session.user_id import UserIdentifier
+from openviking_cli.utils.config.open_viking_config import OpenVikingConfig
 from openviking_cli.utils.config.vectordb_config import VectorDBBackendConfig, VikingDBConfig
+from tests.utils.mock_agfs import MockLocalAGFS
 
 
 async def test_keyword_search_sends_args_to_vikingdb(
@@ -588,6 +595,112 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert body["status"] == "error"
     assert body["error"]["code"] == "INVALID_ARGUMENT"
     assert "events" in body["error"]["message"]
+
+
+@pytest_asyncio.fixture
+async def rg_client(tmp_path, monkeypatch):
+    """Exercise the production app and filesystem service without a vector index."""
+    agfs = MockLocalAGFS(root_path=tmp_path)
+    agfs.write(
+        "/local/account/resources/sample.md",
+        "# Sample Document\n\n## Introduction\nThis is a sample document.\n",
+    )
+    agfs.write("/local/account/resources/a.txt", "timeout one\ntimeout two\n")
+    agfs.write("/local/account/resources/b.txt", "timeout three\n")
+    service = SimpleNamespace(fs=FSService(viking_fs=VikingFS(agfs=agfs)))
+    config = OpenVikingConfig.from_dict(
+        {
+            "service_name": "rg-api-test",
+            "enable_default_resources": False,
+            "gateway": {"enabled": False},
+            "storage": {"workspace": str(tmp_path)},
+        }
+    )
+    monkeypatch.setattr("openviking.server.app.get_openviking_config", lambda: config)
+    monkeypatch.setattr("openviking.server.routers.search.get_service", lambda: service)
+    app = create_app(config=ServerConfig(), service=service)
+    ctx = RequestContext(user=UserIdentifier("account", "user"), role=Role.ROOT)
+    app.dependency_overrides[get_request_context] = lambda: ctx
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+    ) as client:
+        yield client, "viking://resources"
+
+
+@pytest.mark.parametrize("files_with_matches", [False, True])
+async def test_rg(rg_client, files_with_matches):
+    client, root = rg_client
+    resp = await client.post(
+        "/api/v1/search/rg",
+        json={
+            "uri": [root, root],
+            "pattern": "introduction",
+            "case_insensitive": True,
+            "files_with_matches": files_with_matches,
+            "context": 1,
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    result = resp.json()["result"]
+    assert result["count"] == 1
+    if files_with_matches:
+        assert result["files"] == [f"{root}/sample.md"]
+        assert "matches" not in result
+    else:
+        [match] = result["matches"]
+        assert match["uri"] == f"{root}/sample.md"
+        assert match["line"] == 3
+        assert match["before_context"] == [{"line": 2, "content": ""}]
+        assert match["after_context"][0]["line"] == 4
+
+
+@pytest.mark.parametrize("field", ["context", "node_limit", "level_limit"])
+async def test_rg_rejects_negative_limits(rg_client, field):
+    client, _ = rg_client
+    response = await client.post(
+        "/api/v1/search/rg",
+        json={
+            "uri": "viking://resources",
+            "pattern": "hit",
+            field: -1,
+        },
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "INVALID_ARGUMENT"
+
+
+async def test_rg_invalid_regex(rg_client):
+    client, root = rg_client
+    response = await client.post("/api/v1/search/rg", json={"uri": root, "pattern": "["})
+    assert response.status_code == 400, response.text
+
+
+async def test_rg_matching_files_global_limit(rg_client):
+    client, root = rg_client
+    response = await client.post(
+        "/api/v1/search/rg",
+        json={
+            "uri": [root, f"{root}/a.txt"],
+            "pattern": "timeout",
+            "files_with_matches": True,
+            "context": 3,
+            "node_limit": 1,
+        },
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["count"] == len(result["files"]) == 1
+    assert result["limit_reached"] is True
+    assert "matches" not in result
+
+
+async def test_rg_default_search_matches_strict_grep(rg_client):
+    client, root = rg_client
+    payload = {"uri": root, "pattern": "timeout", "node_limit": 2, "level_limit": 10}
+    rg_response = await client.post("/api/v1/search/rg", json=payload)
+    grep_response = await client.post("/api/v1/search/grep", json={**payload, "strict": True})
+    assert rg_response.status_code == grep_response.status_code == 200
+    assert rg_response.json()["result"]["matches"] == grep_response.json()["result"]["matches"]
 
 
 async def test_grep(client_with_resource, service):

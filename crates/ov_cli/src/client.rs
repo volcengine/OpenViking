@@ -1018,6 +1018,29 @@ impl HttpClient {
         self.post("/api/v1/search/search", &body).await
     }
 
+    pub async fn rg(
+        &self,
+        uri: &[String],
+        pattern: &str,
+        ignore_case: bool,
+        files_with_matches: bool,
+        context: i32,
+        node_limit: i32,
+        level_limit: i32,
+    ) -> Result<serde_json::Value> {
+        let mut body = serde_json::json!({
+            "uri": pattern_search_scope(uri),
+            "pattern": pattern,
+            "case_insensitive": ignore_case,
+            "files_with_matches": files_with_matches,
+            "context": context,
+            "node_limit": node_limit,
+            "level_limit": level_limit,
+        });
+        compact_request_body(&mut body);
+        self.post("/api/v1/search/rg", &body).await
+    }
+
     pub async fn grep(
         &self,
         uri: &[String],
@@ -3473,6 +3496,42 @@ mod tests {
             } if code == "PROCESSING_ERROR" && message == "Parse error: failed"
                 && details == json!({"source": "guide.md"})
         ));
+    }
+
+    #[tokio::test]
+    async fn rg_forwards_mvp_options_to_filesystem_search_endpoint() {
+        let (base_url, request_rx) = spawn_request_capture_server().await;
+        let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+        client
+            .rg(
+                &[
+                    "viking://resources/docs".into(),
+                    "viking://resources/sdk".into(),
+                ],
+                "timeout|retry",
+                true,
+                true,
+                2,
+                8,
+                3,
+            )
+            .await
+            .unwrap();
+        let request = request_rx.await.unwrap();
+        assert!(request.starts_with("POST /api/v1/search/rg HTTP/1.1"));
+        let (_, body) = request.split_once("\r\n\r\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(body).unwrap(),
+            json!({
+                "uri": ["viking://resources/docs", "viking://resources/sdk"],
+                "pattern": "timeout|retry",
+                "case_insensitive": true,
+                "files_with_matches": true,
+                "context": 2,
+                "node_limit": 8,
+                "level_limit": 3,
+            })
+        );
     }
 
     async fn spawn_request_capture_server() -> (String, oneshot::Receiver<String>) {

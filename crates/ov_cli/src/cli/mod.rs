@@ -980,6 +980,40 @@ pub(crate) enum Commands {
         #[command(flatten)]
         item: ItemSearchArgs,
     },
+    /// [Data] Search filesystem content with URI and line numbers, or list matching files
+    Rg {
+        /// Search root URI (repeat to search multiple roots)
+        #[arg(
+            short,
+            long,
+            default_value = "viking://",
+            value_name = "uri",
+            help_heading = "Common options"
+        )]
+        uri: Vec<String>,
+        /// Search pattern
+        #[arg(value_name = "pattern")]
+        pattern: String,
+        /// Case insensitive
+        #[arg(short, long, help_heading = "Common options")]
+        ignore_case: bool,
+        /// Print only matching file URIs; context is ignored
+        #[arg(
+            short = 'l',
+            long = "files-with-matches",
+            help_heading = "Common options"
+        )]
+        files_with_matches: bool,
+        /// Number of lines before and after each match
+        #[arg(short = 'C', long, default_value = "0", value_parser = clap::value_parser!(i32).range(0..), value_name = "n", help_heading = "Common options")]
+        context: i32,
+        /// Maximum results across all files (matching files with -l)
+        #[arg(short = 'n', long = "node-limit", alias = "limit", default_value = "256", value_parser = clap::value_parser!(i32).range(0..), value_name = "n", help_heading = "Common options")]
+        node_limit: i32,
+        /// Maximum search depth
+        #[arg(short = 'L', long = "level-limit", default_value = "10", value_parser = clap::value_parser!(i32).range(0..), value_name = "n", help_heading = "Advanced options")]
+        level_limit: i32,
+    },
     /// [Data] Run content pattern search
     Grep {
         /// Search root URI (repeat to search multiple roots)

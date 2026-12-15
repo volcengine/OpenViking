@@ -857,6 +857,97 @@ fn search_result_text(item: &Value, object: Option<&serde_json::Map<String, Valu
     }
 }
 
+pub async fn rg(
+    client: &HttpClient,
+    uri: &[String],
+    pattern: &str,
+    ignore_case: bool,
+    files_with_matches: bool,
+    context: i32,
+    node_limit: i32,
+    level_limit: i32,
+    output_format: OutputFormat,
+    compact: bool,
+) -> Result<()> {
+    let result = client
+        .rg(
+            uri,
+            pattern,
+            ignore_case,
+            files_with_matches,
+            context,
+            node_limit,
+            level_limit,
+        )
+        .await?;
+    if files_with_matches {
+        if let Some(rendered) = render_rg_files_for_table(&result, output_format) {
+            if !rendered.is_empty() {
+                println!("{rendered}");
+            }
+            if result.get("limit_reached").and_then(Value::as_bool) == Some(true) {
+                eprintln!(
+                    "{}",
+                    theme::warning("Result limit reached; matching files may be omitted.")
+                );
+            }
+        } else {
+            output_success(&result, output_format, compact);
+        }
+    } else {
+        output_grep_results(&result, output_format, compact, false);
+    }
+    Ok(())
+}
+
+fn render_rg_files_for_table(value: &Value, output_format: OutputFormat) -> Option<String> {
+    if matches!(output_format, OutputFormat::Json) {
+        return None;
+    }
+    let files = value.get("files")?.as_array()?;
+    Some(
+        files
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+}
+
+#[cfg(test)]
+mod rg_output_tests {
+    use super::*;
+
+    #[test]
+    fn matching_file_output_contains_only_uris() {
+        let result = serde_json::json!({
+            "files": ["viking://resources/a.txt", "viking://resources/b.txt"],
+            "count": 2, "limit_reached": true,
+        });
+        assert_eq!(
+            render_rg_files_for_table(&result, OutputFormat::Table).unwrap(),
+            "viking://resources/a.txt\nviking://resources/b.txt"
+        );
+        assert!(render_rg_files_for_table(&result, OutputFormat::Json).is_none());
+        assert_eq!(
+            render_rg_files_for_table(&serde_json::json!({"files": []}), OutputFormat::Table)
+                .unwrap(),
+            ""
+        );
+    }
+
+    #[test]
+    fn matching_line_output_discloses_uri_and_line_by_default() {
+        let result = serde_json::json!({"matches": [{
+            "uri": "viking://resources/a.txt", "line": 7, "content": "timeout",
+        }], "count": 1});
+        let output = render_grep_output_for_table(&result, OutputFormat::Table).unwrap();
+        assert!(output.contains("viking://resources/a.txt"));
+        assert!(output.contains("7"));
+        assert!(output.contains("timeout"));
+    }
+}
+
 pub async fn grep(
     client: &HttpClient,
     uri: &[String],

@@ -216,6 +216,72 @@ fn cli_parses_grep_context_lines() {
 }
 
 #[test]
+fn cli_parses_rg_mvp_options() {
+    let cli = Cli::try_parse_from([
+        "ov",
+        "rg",
+        "-u",
+        "viking://resources/project",
+        "-u",
+        "viking://resources/other",
+        "-i",
+        "-l",
+        "-C",
+        "3",
+        "-n",
+        "8",
+        "-L",
+        "2",
+        "timeout",
+    ])
+    .expect("rg MVP options should parse");
+    match cli.command {
+        Commands::Rg {
+            uri,
+            pattern,
+            ignore_case,
+            files_with_matches,
+            context,
+            node_limit,
+            level_limit,
+        } => {
+            assert_eq!(
+                uri,
+                ["viking://resources/project", "viking://resources/other"]
+            );
+            assert_eq!(pattern, "timeout");
+            assert!(ignore_case && files_with_matches);
+            assert_eq!((context, node_limit, level_limit), (3, 8, 2));
+        }
+        _ => panic!("expected rg command"),
+    }
+}
+
+#[test]
+fn cli_rg_defaults_and_validation() {
+    let cli = Cli::try_parse_from(["ov", "rg", "needle", "--uri", "viking://resources"])
+        .expect("rg defaults should parse");
+    assert!(matches!(
+        cli.command,
+        Commands::Rg {
+            ignore_case: false,
+            files_with_matches: false,
+            context: 0,
+            node_limit: 256,
+            level_limit: 10,
+            ..
+        }
+    ));
+    Cli::try_parse_from(["ov", "rg", "needle", "--limit", "5"]).unwrap();
+    for option in ["-C", "-n", "-L"] {
+        assert!(Cli::try_parse_from(["ov", "rg", "needle", option, "-1"]).is_err());
+    }
+    for option in ["-F", "--glob", "--files", "--strict", "--tags"] {
+        assert!(Cli::try_parse_from(["ov", "rg", "needle", option]).is_err());
+    }
+}
+
+#[test]
 fn cli_find_and_search_reject_removed_peer_id_flag() {
     assert!(Cli::try_parse_from(["ov", "find", "invoice", "--peer-id", "peer-a"]).is_err());
     assert!(Cli::try_parse_from(["ov", "search", "invoice", "--peer-id", "peer-a"]).is_err());

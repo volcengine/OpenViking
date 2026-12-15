@@ -152,7 +152,7 @@ fn canonical_plain_help_token(token: &str) -> &str {
 fn allows_plain_help_as_user_input(command: &str) -> bool {
     matches!(
         command,
-        "add-resource" | "add-skill" | "find" | "search" | "grep" | "glob" | "add-memory"
+        "add-resource" | "add-skill" | "find" | "search" | "grep" | "rg" | "glob" | "add-memory"
     )
 }
 
@@ -342,6 +342,7 @@ fn is_top_level_server_command(command: &str) -> bool {
             | "find"
             | "search"
             | "grep"
+            | "rg"
             | "glob"
             | "add-memory"
             | "export"

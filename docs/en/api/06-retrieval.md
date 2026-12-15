@@ -1074,6 +1074,57 @@ For HTTP `POST /api/v1/search/grep`, set `include_tags: true` to include tags wi
 
 ---
 
+### ov rg / filesystem search
+
+`ov rg` searches filesystem content directly, using the Rust search libraries and the existing parallel directory walk on ByteNAS. Match output includes the file URI and line number by default. The MVP exposes six command options; it does not forward arbitrary flags to an external `rg` executable.
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `-i`, `--ignore-case` | Case-insensitive regex matching | false |
+| `-l`, `--files-with-matches` | Return each matching file URI once; stop at its first match | false |
+| `-C`, `--context` | Lines before and after each match; ignored with `-l` | 0 |
+| `-u`, `--uri` | Search root; repeat for multiple roots | `viking://` |
+| `-n`, `--node-limit` (alias `--limit`) | Global matching-line limit, or matching-file limit with `-l` | 256 |
+| `-L`, `--level-limit` | Maximum depth relative to each root; direct child files have depth 1 | 10 |
+
+`-i`, `-l`, and `-C` follow ripgrep semantics. `-u`, `-n`, and `-L` are OV extensions: `-n` limits results; line numbers are already displayed. `context`, `node_limit`, and `level_limit` must be nonnegative. A zero result limit returns no matches. URI scopes are merged with duplicates removed and the limit applied globally. Match selection within a parallel search may vary. A returned `limit_reached: true` means the search may have omitted results, including when ACL filtering leaves fewer visible results than the limit.
+
+```bash
+ov rg 'timeout|connection refused' -u viking://resources -i -C 2 -n 20 -L 4
+ov rg 'timeout' -u viking://resources/docs -u viking://resources/sdk -l -n 10
+```
+
+The CLI requires a scope below `viking://`, as `ov grep` does. Use `-o json` to retain the structured response and truncation metadata.
+
+**HTTP**
+
+`POST /api/v1/search/rg` accepts `uri` (a string or a list), `pattern`, `case_insensitive`, `files_with_matches`, `context`, `node_limit`, and `level_limit`. Defaults match the CLI. It uses the same authorization and visible-content rules as strict grep. Ordinary responses contain `matches`, `count`, and `files_scanned`; each match contains `uri`, `line`, `content`, and any requested context. File mode contains `files`, `count`, and `files_scanned`, with no matching-line content.
+
+```json
+{
+  "uri": "viking://resources/docs",
+  "pattern": "timeout",
+  "files_with_matches": true,
+  "node_limit": 10
+}
+```
+
+Example file-mode response:
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "files": ["viking://resources/docs/network.md"],
+    "count": 1,
+    "files_scanned": 3,
+    "limit_reached": false
+  }
+}
+```
+
+---
+
 ### glob()
 
 Match files by glob pattern.

@@ -904,6 +904,27 @@ pub(super) async fn dispatch(
             )
             .await
         }
+        Commands::Rg {
+            uri,
+            pattern,
+            ignore_case,
+            files_with_matches,
+            context,
+            node_limit,
+            level_limit,
+        } => {
+            handlers::handle_rg(
+                uri,
+                pattern,
+                ignore_case,
+                files_with_matches,
+                context,
+                node_limit,
+                level_limit,
+                ctx,
+            )
+            .await
+        }
         Commands::Grep {
             uri,
             exclude_uri,

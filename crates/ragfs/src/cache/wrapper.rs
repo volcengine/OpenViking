@@ -813,6 +813,7 @@ impl FileSystem for CachedFileSystem {
             "level_limit": options.level_limit,
             "before_context": options.before_context,
             "after_context": options.after_context,
+            "files_with_matches": options.files_with_matches,
         })) {
             Ok(request) => request,
             Err(_) => {

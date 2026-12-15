@@ -371,6 +371,18 @@ class GrepRequest(BaseModel):
     )
 
 
+class RgRequest(BaseModel):
+    """Filesystem search with bounded matches or matching-file disclosure."""
+
+    uri: PatternSearchURI
+    pattern: str
+    case_insensitive: bool = False
+    files_with_matches: bool = False
+    context: int = Field(default=0, ge=0)
+    node_limit: int = Field(default=256, ge=0)
+    level_limit: int = Field(default=10, ge=0)
+
+
 class GlobRequest(BaseModel):
     """Request model for glob."""
 
@@ -591,6 +603,26 @@ async def recall(
         result=_sanitize_floats(result.to_dict()),
         telemetry=execution.telemetry,
     ).model_dump(exclude_none=True)
+
+
+@router.post("/rg")
+async def rg(
+    request: RgRequest,
+    _ctx: RequestContext = Depends(get_request_context),
+):
+    """Search filesystem content; disclose matching lines or unique file URIs."""
+    service = get_service()
+    result = await service.fs.rg(
+        _resolve_uri_list(request.uri, _ctx),
+        request.pattern,
+        ctx=_ctx,
+        case_insensitive=request.case_insensitive,
+        files_with_matches=request.files_with_matches,
+        context=request.context,
+        node_limit=request.node_limit,
+        level_limit=request.level_limit,
+    )
+    return Response(status="ok", result=result)
 
 
 @router.post("/grep")
