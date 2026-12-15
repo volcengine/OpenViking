@@ -23,8 +23,14 @@ import http from 'node:http';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { gzip as gzipCallback } from 'node:zlib';
 import { createConsoleApi } from './api.mjs';
 import { createRemoteSources } from './remote-sources.mjs';
+
+const gzip = promisify(gzipCallback);
+const GZIP_MIN_BYTES = 1024;
+const ACCEPTS_GZIP = /(?:^|,\s*)gzip(?:\s*;\s*q=(?!0(?:\.0+)?(?:\s*,|$))[\d.]+)?(?:\s*,|$)/i;
 
 const require = createRequire(import.meta.url);
 const { loadSecretsFile, resolveDeploymentManifestPath } = require('../../../../deployment-config.cjs');
@@ -96,13 +102,29 @@ function isLocalRequest(request, port) {
   return origin === undefined || origin === `http://${host.host}`;
 }
 
+function isCompressible(type) {
+  return type.startsWith('text/') || type.startsWith('application/json') || type === 'image/svg+xml';
+}
+
+function matchesEtag(header, etag) {
+  if (!header) return false;
+  return header.split(',').some((tag) => {
+    const clean = tag.trim().replace(/^W\//, '');
+    return clean === '*' || clean === etag;
+  });
+}
+
 // A path with an extension is a file of the frontend; any other path is one of
 // its pages, which index.html routes.
 async function readFrontend(publicDir, pathname) {
   const type = FILE_TYPES[path.extname(pathname) || '.html'];
   const file = path.join(publicDir, path.extname(pathname) ? pathname : 'index.html');
   if (!type || !file.startsWith(publicDir)) return null;
-  return fs.promises.readFile(file).then((body) => ({ type, body }), () => null);
+  return fs.promises.readFile(file).then((body) => ({
+    type,
+    body,
+    etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"`,
+  }), () => null);
 }
 
 export async function createConsoleServer({
@@ -181,7 +203,14 @@ export async function createConsoleServer({
       return api.handle(url);
     }
     const file = await readFrontend(frontendDir, url.pathname);
-    return file ? { status: 200, ...file } : { status: 404, body: { error: 'not_found' } };
+    if (!file) return { status: 404, body: { error: 'not_found' } };
+    // Frontend assets are static and versioned on release upgrades: revalidate
+    // with ETag so reloads transfer 0 bytes while upgrades take effect at once.
+    const cacheHeaders = { 'cache-control': 'no-cache', etag: file.etag };
+    if (matchesEtag(request.headers['if-none-match'], file.etag)) {
+      return { status: 304, headers: cacheHeaders, body: null };
+    }
+    return { status: 200, type: file.type, headers: cacheHeaders, body: file.body };
   }
 
   const server = http.createServer(async (request, response) => {
@@ -189,9 +218,24 @@ export async function createConsoleServer({
       logger?.error?.('console_request_failed', { path: request.url, error: String(error?.message ?? error) });
       return { status: 500, body: { error: 'internal_error' } };
     });
-    const payload = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
-    response.writeHead(status, { ...HEADERS, ...headers, 'content-type': type, 'content-length': payload.length });
-    response.end(payload);
+    if (status === 304) {
+      response.writeHead(304, { ...HEADERS, ...headers });
+      response.end();
+      return;
+    }
+    const raw = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
+    const responseHeaders = { ...HEADERS, ...headers, 'content-type': type };
+    let payload = raw;
+    if (isCompressible(type)) {
+      responseHeaders.vary = responseHeaders.vary ? `${responseHeaders.vary}, accept-encoding` : 'accept-encoding';
+      if (raw.length >= GZIP_MIN_BYTES && ACCEPTS_GZIP.test(request.headers['accept-encoding'] ?? '')) {
+        payload = await gzip(raw);
+        responseHeaders['content-encoding'] = 'gzip';
+      }
+    }
+    responseHeaders['content-length'] = payload.length;
+    response.writeHead(status, responseHeaders);
+    response.end(request.method === 'HEAD' ? undefined : payload);
   });
   server.once('close', () => remoteSources.close());
   await new Promise((resolve, reject) => {

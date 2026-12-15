@@ -14,6 +14,8 @@ const TIMEOUT_MS = 8_000;
 const MAX_BUFFER = 4 * 1024 * 1024;
 const MAX_PAGES = 3;
 const CACHE_MS = 60_000;
+const AVATAR_CACHE_MS = 10 * 60_000;
+const AVATAR_CACHE_MAX = 128;
 const AVATAR_BYTES = 512 * 1024;
 // Lark serves avatars from its own CDNs; the console fetches nothing else.
 const AVATAR_HOST = /(^|\.)(feishucdn\.com|larksuitecdn\.com|feishu\.cn|larksuite\.com|larkoffice\.com|byteimg\.com)$/;
@@ -108,6 +110,24 @@ async function settle(promise) {
 export function createLarkReader({ runner = null, env = process.env, now = Date.now } = {}) {
   const run = runner ?? defaultLarkRunner(env);
   const cache = new Map(); // instance id -> { at, promise }
+  const avatarCache = new Map(); // url -> { at, promise }
+
+  async function fetchAvatar(url, fetchImpl) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    try {
+      const response = await fetchImpl(url, { signal: controller.signal, redirect: 'follow' });
+      if (response.url && !httpsUrl(response.url)) return null;
+      const type = String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+      if (!response.ok || !/^image\/(png|jpeg|gif|webp)$/.test(type)) return null;
+      const body = Buffer.from(await response.arrayBuffer());
+      return body.length <= AVATAR_BYTES ? { type, body } : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
 
   async function load(agent) {
     const [bot, chats] = await Promise.all([settle(readBot(run, agent.profile)), settle(readChats(run, agent.profile))]);
@@ -157,20 +177,23 @@ export function createLarkReader({ runner = null, env = process.env, now = Date.
       if (!result) return null;
       const url = chatId ? result.chats.items.find((chat) => chat.id === chatId)?.avatarUrl : result.bot?.avatarUrl;
       if (!url) return null;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-      try {
-        const response = await fetchImpl(url, { signal: controller.signal, redirect: 'follow' });
-        if (response.url && !httpsUrl(response.url)) return null;
-        const type = String(response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-        if (!response.ok || !/^image\/(png|jpeg|gif|webp)$/.test(type)) return null;
-        const body = Buffer.from(await response.arrayBuffer());
-        return body.length <= AVATAR_BYTES ? { type, body } : null;
-      } catch {
-        return null;
-      } finally {
-        clearTimeout(timer);
+      const cached = avatarCache.get(url);
+      if (cached && now() - cached.at < AVATAR_CACHE_MS) {
+        // Refresh insertion order for LRU eviction.
+        avatarCache.delete(url);
+        avatarCache.set(url, cached);
+        return cached.promise;
       }
+      const entry = { at: now(), promise: fetchAvatar(url, fetchImpl) };
+      avatarCache.set(url, entry);
+      if (avatarCache.size > AVATAR_CACHE_MAX) {
+        const oldestKey = avatarCache.keys().next().value;
+        if (oldestKey !== undefined) avatarCache.delete(oldestKey);
+      }
+      entry.promise.then((image) => {
+        if (!image && avatarCache.get(url) === entry) avatarCache.delete(url);
+      });
+      return entry.promise;
     },
   };
 }

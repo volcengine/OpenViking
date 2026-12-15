@@ -24,8 +24,11 @@ export function namesFromTurns(reader, chatId, { since = null, until = null, lim
   const connectorScope = connector == null ? '' : `AND EXISTS (
     SELECT 1 FROM connector_events e WHERE e.seq=activities.inbound_seq AND e.connector_instance=?
   )`;
+  // When querying a narrow time window (<= 24h), steer SQLite to activities_time
+  // instead of scanning every turn_started/steered row via activities_kind.
+  const kindCol = since != null && until != null && until - since <= 86_400_000 ? '+kind' : 'kind';
   const rows = reader.all(`SELECT detail_json FROM activities
-    WHERE kind IN ('agent.turn_started', 'agent.steered') AND detail_json LIKE ? ${connectorScope} ${range}
+    WHERE ${kindCol} IN ('agent.turn_started', 'agent.steered') AND detail_json LIKE ? ${connectorScope} ${range}
     ORDER BY id DESC LIMIT ?`, `%chat=${chatId}%`, ...[connector, since, until].filter((value) => value != null), limit);
   const line = new RegExp(`\\[chat=${chatId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b[^\\]\\n]*\\]`, 'g');
   for (const row of rows) {

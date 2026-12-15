@@ -29,6 +29,8 @@ const LOG_LINES = 400;
 const LINE_CHARS = 4_000;
 const ERROR_CHARS = 600;
 const PM2_LIST_MS = 500;
+const PM2_IDLE_LIST_MS = 3_000;
+const LOG_PATH_TTL_MS = 30_000;
 const STREAMS = { out: 'pm_out_log_path', err: 'pm_err_log_path' };
 // pm2's own states, and two of ours: the app is not in pm2's list (`absent`),
 // or pm2 could not be asked (`unknown`).
@@ -154,14 +156,24 @@ export function createService({
   releaseLink = env.OV_SUPERAGENT_CONSOLE_RELEASE_LINK || defaultReleaseLink(platform.homeDir(env) || undefined),
   pm2Bin = env.PM2_BIN || 'pm2',
   execFileImpl = execFile,
-  listMs = PM2_LIST_MS,
+  listMs = undefined,
 } = {}) {
   const baseDir = path.dirname(path.resolve(releaseLink));
+  const explicitListMs = typeof listMs === 'number';
+  const activeListMs = explicitListMs ? listMs : PM2_LIST_MS;
+  const idleListMs = explicitListMs ? listMs : PM2_IDLE_LIST_MS;
+  const logPathTtlMs = activeListMs === 0 ? 0 : Math.max(idleListMs, LOG_PATH_TTL_MS);
   // A page that follows a job asks every second, and every open page asks:
-  // one `pm2 jlist` answers all of them for a moment.
+  // one `pm2 jlist` answers all of them for a moment (longer when idle).
   let listed = null;
+  const logPaths = new Map(); // `${agent.id}:${stream}` -> { file, at }
+  const invalidateProcessCache = () => {
+    listed = null;
+    logPaths.clear();
+  };
   const processes = () => {
-    if (!listed || Date.now() - listed.at >= listMs) {
+    const ttl = jobs?.busy?.() ? activeListMs : idleListMs;
+    if (!listed || Date.now() - listed.at >= ttl) {
       listed = { at: Date.now(), list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null) };
     }
     return listed.list;
@@ -170,6 +182,9 @@ export function createService({
     const list = await processes();
     return { asked: list !== null, info: list?.find((item) => item?.name === appOf(agent)) ?? null };
   };
+  const fallbackLogPath = (agent, stream) => path.join(
+    env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`,
+  );
 
   return {
     // { writable, controllable, process, installed, job, busy }.
@@ -211,6 +226,7 @@ export function createService({
       const started = jobs.start(action, all && action === 'upgrade' ? 'all' : agent.id);
       if (started.refused === 'upgrade_unavailable') throw new ServiceError(403, 'upgrade_unavailable');
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      invalidateProcessCache();
       return { job: jobView(started.job, appOf(agent)) };
     },
 
@@ -232,17 +248,30 @@ export function createService({
         },
       });
       if (started.refused) throw new ServiceError(started.refused === 'busy' ? 409 : 503, started.refused === 'busy' ? 'busy' : 'console_restarting');
+      invalidateProcessCache();
       return { job: jobView(started.job, appOf(agent)) };
     },
 
     // The end of one of the instance's two log files, or with `after` (the
     // `next` of the read before) what was written since.
     async logs(agent, { stream = 'out', after = null, before = null } = {}) {
-      const { info } = await findProcess(agent);
-      // pm2 names the files; an app it does not list still has its last ones.
-      const file = info?.pm2_env?.[STREAMS[stream]]
-        ?? path.join(env.PM2_HOME || path.join(baseDir, 'pm2'), 'logs', `${appOf(agent)}-${stream === 'err' ? 'error' : 'out'}.log`);
-      const tail = await readTail(file, after, before);
+      const key = `${agent.id}:${stream}`;
+      const cached = logPathTtlMs > 0 ? logPaths.get(key) : null;
+      let tail = null;
+      if (cached && Date.now() - cached.at < logPathTtlMs) {
+        tail = await readTail(cached.file, after, before);
+        if (tail.missing) {
+          logPaths.delete(key);
+          tail = null;
+        }
+      }
+      if (!tail) {
+        const { info } = await findProcess(agent);
+        // pm2 names the files; an app it does not list still has its last ones.
+        const file = info?.pm2_env?.[STREAMS[stream]] ?? fallbackLogPath(agent, stream);
+        tail = await readTail(file, after, before);
+        if (logPathTtlMs > 0 && !tail.missing) logPaths.set(key, { file, at: Date.now() });
+      }
       return {
         stream,
         missing: tail.missing,
