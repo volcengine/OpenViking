@@ -995,7 +995,7 @@ async def test_full_execution_never_touches_compile_storage_or_source_snapshots(
     assert plan["execution"] == {"mode": "full"}
     assert plan["head"] is plan["base"] is None
     assert plan["full_dirs"] == [source] and plan["diff_dirs"] == []
-    assert plan["skill_snapshot"]["snapshot_id"] is None
+    assert "skill_snapshot" not in plan
     setup.fs.output_changes = [{"uri": TARGET + "/page.md", "change_type": "added"}]
     outcome = await lifecycle.on_finish(task, ExternalTaskSnapshot(status="completed"))
     assert outcome.result == {"created": 1, "updated": 0, "deleted": 0}
@@ -1188,7 +1188,6 @@ async def test_changes_new_roots_and_updated_configuration_do_not_rewrite_frozen
         "processed_roots": [SOURCE],
         "instruction": None,
         "model_name": "",
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
     }
     record["from"] = [SOURCE, "viking://resources/added"]
     compile_name = await setup.store.create("acme", "alice", record, compile_name="wiki")
@@ -1229,7 +1228,6 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
         "processed_roots": [SOURCE],
         "instruction": None,
         "model_name": "",
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
     }
     compile_name = await setup.store.create("acme", "alice", record, compile_name="wiki")
     setup.fs.source_changes = [{"uri": SOURCE + "/a.md", "change_type": "modified"}]
@@ -1278,15 +1276,6 @@ async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered
     )
     assert results == ["proceed", "proceed"]
     assert setup.fs.commits == [[TARGET, SOURCE]]
-
-
-async def test_unchanged_skill_records_the_skills_own_commit(setup, registered):
-    _, compile_name, task = registered
-    task.meta["request"]["skill"] = "viking://user/alice/skills/custom"
-    setup.fs.log = AsyncMock(return_value=[{"oid": "a" * 40}])
-    await setup.lifecycle.on_start(task)
-    run = await setup.store.get_run("acme", "alice", compile_name, task.task_id)
-    assert run["meta"]["skill_snapshot_id"] == "a" * 40
 
 
 async def test_start_resumes_durable_checkpoint_despite_stale_cache(setup):
@@ -1486,30 +1475,6 @@ async def test_cleanup_keeps_run_while_snapshot_is_ref_tip(setup):
     deleted.side_effect = None
     assert await setup.lifecycle.delete_expired(now=now, limit=10) == 1
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
-
-
-async def test_cleanup_reclaims_reused_skill_snapshot_after_its_last_run(setup):
-    """An earlier run's output kept as a later run's Skill snapshot goes with that later run."""
-    setup.lifecycle.keep_success_runs = 0
-    record = new_record(PARAMS)
-    name = await setup.store.create("acme", "alice", record, compile_name="wiki")
-    first_task = make_task(setup, compile_name=name, record=record)
-    first = new_run(first_task)
-    first.update(status="completed", finished_at=100)
-    first["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
-    later_task = make_task(setup, compile_name=name, record=record)
-    setup.tracker.tasks[later_task.task_id].status = TaskStatus.COMPLETED
-    later = new_run(later_task)
-    later.update(status="completed", finished_at=100)
-    later["meta"].update(
-        start_snapshot="c" * 40, finish_snapshot="d" * 40, skill_snapshot_id="b" * 40
-    )
-    await setup.store.put_run("acme", "alice", name, first)
-    await setup.store.put_run("acme", "alice", name, later)
-    setup.files.files.pop(setup.store._run_path("acme", "alice", name, first_task.task_id))
-
-    await setup.lifecycle.delete_expired(now=HISTORY_RETENTION_SECONDS + 1000, limit=10)
-    assert setup.fs.delete_snapshots.await_args.kwargs["commit_ids"] == ["b" * 40, "c" * 40, "d" * 40]
 
 
 async def test_cleanup_keeps_recent_successful_runs(setup):
@@ -1755,20 +1720,13 @@ async def test_oneoff_snapshot_cleanup_keeps_reused_task_snapshots(setup):
 async def test_cleanup_keeps_progress_baseline(setup):
     setup.lifecycle.keep_success_runs = 0
     record = new_record(PARAMS)
-    record["progress"] = {
-        "source_commit": "a" * 40,
-        "skill_snapshot": {"uri": SKILL, "snapshot_id": "s" * 40},
-    }
+    record["progress"] = {"source_commit": "a" * 40}
     name = await setup.store.create("acme", "alice", record, compile_name="wiki")
     task = make_task(setup, compile_name=name, record=record)
     setup.tracker.tasks[task.task_id].status = TaskStatus.COMPLETED
     run = new_run(task)
     run.update(status="completed", finished_at=100)
-    run["meta"].update(
-        start_snapshot="a" * 40,
-        finish_snapshot="b" * 40,
-        skill_snapshot_id="s" * 40,
-    )
+    run["meta"].update(start_snapshot="a" * 40, finish_snapshot="b" * 40)
     await setup.store.put_run("acme", "alice", name, run)
 
     now = HISTORY_RETENTION_SECONDS + 1000
@@ -1878,7 +1836,6 @@ async def test_cancel_after_publication_still_restores_the_start_snapshot(
                 "processed_roots": [SOURCE],
                 "instruction": None,
                 "model_name": "",
-                "skill_snapshot": {"uri": SKILL, "snapshot_id": None},
             }
             if baseline == "partial":
                 record["execution_context"]["partial_compile"] = {

@@ -1547,29 +1547,6 @@ class CompileLifecycle:
         run["started_at"] = run["started_at"] or time.time()
         # Snapshot failures must retain the start time for terminal run publication.
         await self._save_run(task, run)
-        if (
-            compile_name
-            and not classify_uri(request["skill"]).is_system
-            and meta["skill_snapshot_id"] is None
-        ):
-            async with self._locked_output(request["skill"], ctx) as lease:
-                meta["skill_snapshot_id"] = await commit_snapshot(
-                    self._fs,
-                    [request["skill"]],
-                    f"compile {task.task_id} skill",
-                    ctx,
-                    wait_busy=False,
-                    lease_ref=lease,
-                )
-                if not meta["skill_snapshot_id"]:
-                    raise FailedPreconditionError("Compile Skill snapshot is unavailable")
-            # An unchanged Skill commits nothing and returns HEAD; keep the Skill's own commit.
-            try:
-                if history := await self._fs.log(paths=[request["skill"]], limit=1, ctx=ctx):
-                    meta["skill_snapshot_id"] = history[0]["oid"]
-            except Exception as exc:
-                logger.warning("Skill history unavailable error_type=%s", type(exc).__name__)
-            await self._save_run(task, run)
         if meta["start_snapshot"] is None:
             paths = [request["to"], *request["from"]] if compile_name else [request["to"]]
             async with self._locked_output(request["to"], ctx) as lease:
@@ -1584,27 +1561,13 @@ class CompileLifecycle:
             if not meta["start_snapshot"]:
                 raise FailedPreconditionError("Compile start snapshot is unavailable")
             await self._save_run(task, run)
-        previous = progress.get("skill_snapshot") or {}
+        # The Skill is read live, so its contents never decide between incremental and full.
         incremental = bool(
             compile_name
             and progress.get("source_commit")
             and (request.get("instruction") or "") == (progress.get("instruction") or "")
             and (request.get("args") or {}).get("model_name", "") == progress.get("model_name")
-            and previous.get("uri") == request["skill"]
         )
-        if incremental and not classify_uri(request["skill"]).is_system:
-            base, head = previous.get("snapshot_id"), meta["skill_snapshot_id"]
-            incremental = bool(
-                base
-                and head
-                and not await self._fs._async_agfs.run(
-                    "git_diff_paths",
-                    account=ctx.account_id,
-                    base=base,
-                    head=head,
-                    paths=[self._fs._uri_to_tree_path(request["skill"], ctx=ctx)],
-                )
-            )
         meta["mode"] = "incremental" if incremental else "full"
         meta["base_snapshot"] = progress.get("source_commit") if incremental else None
         processed = set(progress.get("processed_roots") or [])
@@ -1616,7 +1579,6 @@ class CompileLifecycle:
             "diff_dirs": diff_dirs,
             "full_dirs": full_dirs,
             "execution": {"mode": meta["mode"]},
-            "skill_snapshot": {"uri": request["skill"], "snapshot_id": meta["skill_snapshot_id"]},
         }
         changes = (
             await self._fs.diff_paths(dirs=diff_dirs, base=plan["base"], head=plan["head"], ctx=ctx)
@@ -2068,10 +2030,6 @@ class CompileLifecycle:
                         "instruction": run["params"].get("instruction"),
                         # Empty uses Runtime's default model selection.
                         "model_name": (run["params"].get("args") or {}).get("model_name", ""),
-                        "skill_snapshot": {
-                            "uri": run["params"]["skill"],
-                            "snapshot_id": run["meta"]["skill_snapshot_id"],
-                        },
                     }
                 if same_json_value(state, after):
                     return
