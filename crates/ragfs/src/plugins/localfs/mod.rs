@@ -109,8 +109,10 @@ impl Sink for LocalGrepSink<'_> {
 pub struct LocalFileSystem {
     /// Base path of the mounted directory
     base_path: PathBuf,
-    /// Use parallel metadata reads and directory grep for NAS-backed mounts.
+    /// Grep directories with a parallel walk (for NAS-backed mounts).
     parallel_grep: bool,
+    /// Read listing metadata in parallel for NAS-backed mounts.
+    parallel_stat: bool,
 }
 
 impl LocalFileSystem {
@@ -147,17 +149,24 @@ impl LocalFileSystem {
         Ok(Self {
             base_path: canonical,
             parallel_grep: false,
+            parallel_stat: false,
         })
     }
 
-    /// Enable parallel metadata reads and directory grep for this mount.
+    /// Enable the parallel grep walk for this mount.
     ///
     /// Intended for locally-mounted NAS volumes where per-file I/O latency
-    /// dominates: metadata reads use bounded parallelism and directory
-    /// traversal switches to `WalkBuilder::build_parallel()`
+    /// dominates: directory traversal switches from the sequential
+    /// `WalkBuilder::build()` iterator to `WalkBuilder::build_parallel()`
     /// with the shared grep concurrency window.
     pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
         self.parallel_grep = enabled;
+        self
+    }
+
+    /// Set bounded listing metadata reads using `enabled` and return this mount.
+    pub fn with_parallel_stat(mut self, enabled: bool) -> Self {
+        self.parallel_stat = enabled;
         self
     }
 
@@ -1173,7 +1182,7 @@ impl FileSystem for LocalFileSystem {
     ) -> Result<Vec<FileInfo>> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
-        let parallel_metadata = self.parallel_grep;
+        let parallel_metadata = self.parallel_stat;
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
@@ -1564,11 +1573,15 @@ mod tests {
     /// Verify listing results in both modes, path errors, and removed entries.
     #[tokio::test]
     async fn test_listing_skips_entry_removed_after_readdir() {
-        for (parallel, count) in [false, true].into_iter().flat_map(|parallel| {
-            [0, 1, 4, 5, 8, 17, 65].map(|count| (parallel, count))
-        }) {
+        for (stat, grep, count) in
+            [(false, false), (false, true), (true, false), (true, true)]
+                .into_iter()
+                .flat_map(|(stat, grep)| {
+                    [0, 1, 4, 5, 8, 17, 65].map(|count| (stat, grep, count))
+                })
+        {
             let (dir, fs) = localfs();
-            let fs = fs.with_parallel_grep(parallel);
+            let fs = fs.with_parallel_grep(grep).with_parallel_stat(stat);
             for index in (0..count).rev() {
                 if index == 0 {
                     std::fs::create_dir(dir.path().join("directory")).unwrap();
@@ -2413,7 +2426,13 @@ impl LocalFSPlugin {
                     "parallel_grep",
                     "bool",
                     "false",
-                    "Parallel metadata reads and directory grep for locally-mounted NAS volumes where per-file I/O latency dominates",
+                    "Grep directories with a parallel walk. Intended for locally-mounted NAS volumes where per-file I/O latency dominates",
+                ),
+                ConfigParameter::optional(
+                    "parallel_stat",
+                    "bool",
+                    "false",
+                    "Read directory entry metadata in parallel for NAS-backed mounts",
                 ),
             ],
         }
@@ -2456,6 +2475,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/mnt/nas/openviking"
     parallel_grep = true
+    parallel_stat = true
 
   Multiple local mounts:
   [plugins.localfs_home]
@@ -2519,12 +2539,12 @@ VERSION: 1.0.0
             )));
         }
 
-        // Validate parallel_grep type when present
-        if let Some(value) = config.params.get("parallel_grep") {
-            if !matches!(value, ConfigValue::Bool(_)) {
-                return Err(Error::config(
-                    "invalid parallel_grep: expected bool".to_string(),
-                ));
+        // Validate parallel options when present.
+        for name in ["parallel_grep", "parallel_stat"] {
+            if let Some(value) = config.params.get(name) {
+                if !matches!(value, ConfigValue::Bool(_)) {
+                    return Err(Error::config(format!("invalid {name}: expected bool")));
+                }
             }
         }
 
@@ -2551,7 +2571,15 @@ VERSION: 1.0.0
             })
             .unwrap_or(false);
 
-        let fs = LocalFileSystem::new(local_dir)?.with_parallel_grep(parallel_grep);
+        let parallel_stat = config
+            .params
+            .get("parallel_stat")
+            .and_then(ConfigValue::as_bool)
+            .unwrap_or(false);
+
+        let fs = LocalFileSystem::new(local_dir)?
+            .with_parallel_grep(parallel_grep)
+            .with_parallel_stat(parallel_stat);
         Ok(Box::new(fs))
     }
 
