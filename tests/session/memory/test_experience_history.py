@@ -95,3 +95,27 @@ def test_co_firing_pairs_skip_exclusive_and_independent_rules():
         )
     )
     assert co_firing_rule_pairs(compile_smt_dag(src)) == [("a", "b"), ("b", "c")]
+
+
+def test_separating_condition_and_indistinguishable_runs():
+    from openviking.session.memory.experience.experience_context import _separation_lines
+
+    src = (
+        '(set-info :applicability "x")\n'
+        "(declare-datatypes ((Kleene 0)) (((KTrue) (KFalse) (KUnknown))))\n"
+        "(declare-const _ack Bool)\n"
+        + "".join(
+            f'(declare-const {v} Kleene)\n(set-info :check-{v} "{v}?")\n' for v in ("dup", "status")
+        )
+        + '(set-info :tell-pick "pick")\n(assert (! (=> (= dup KTrue) _ack) :named pick))\n'
+    )
+    dag = compile_smt_dag(src)
+    useful = [("p1", {"dup": True, "status": True}), ("p2", {"dup": True, "status": True})]
+    harmful = [("n1", {"dup": True, "status": False}), ("n2", {"dup": True})]  # n2: status KUnknown
+    samples = [(i, v, {"pick": 1}) for i, v in useful] + [(i, v, {"pick": -1}) for i, v in harmful]
+    assert _separation_lines(dag, samples) == ["- pick (useful 2 / not_useful 2): (= status KTrue)"]
+    samples.append(("n3", {"dup": True, "status": True}, {"pick": -1}))
+    assert _separation_lines(dag, samples) == [
+        "- pick (useful 2 / not_useful 3): none; useful run p1 and not_useful run n3 recorded "
+        "identical values (2 such pair(s)), so a new variable is needed"
+    ]

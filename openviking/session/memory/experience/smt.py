@@ -1646,6 +1646,79 @@ def co_firing_rule_pairs(dag: Dag) -> list[tuple[str, str]]:
     ]
 
 
+def separating_condition(
+    dag: Dag,
+    positives: list[tuple[str, dict[str, Any]]],
+    negatives: list[tuple[str, dict[str, Any]]],
+    max_terms: int = 3,
+) -> tuple[str | None, list[tuple[str, str]]]:
+    """Smallest DNF over recorded value atoms true on every positive and no negative sample.
+
+    Returns (condition, []) on success, (None, clashes) when a positive and a negative sample
+    agree on every usable variable, and (None, []) when no DNF within max_terms exists.
+    """
+    samples = [values for _, values in (*positives, *negatives)]
+    # ponytail: Int variables are skipped; add threshold atoms if Int conditions matter.
+    usable = [
+        v
+        for v in dag.variables
+        if v.sort_kind in ("kleene", "bool", "enum")
+        and 2 * sum(v.name in s for s in samples) >= len(samples)
+    ]
+
+    def row(values: dict[str, Any]) -> tuple[str, ...]:
+        return tuple(_smt_value_literal(v, values.get(v.name), dag.enums) or "?" for v in usable)
+
+    pos = [row(values) for _, values in positives]
+    neg = [row(values) for _, values in negatives]
+    clashes = [
+        (pid, nid)
+        for (pid, _), prow in zip(positives, pos, strict=True)
+        for (nid, _), nrow in zip(negatives, neg, strict=True)
+        if prow == nrow
+    ]
+    if clashes:
+        return None, clashes
+    lits = [
+        (k, c, eq)
+        for k, c in sorted({(k, r[k]) for r in (*pos, *neg) for k in range(len(usable))})
+        if c != "?"
+        for eq in (True, False)
+    ]
+    ctx = z3.Context()
+    opt = z3.Optimize(ctx=ctx)
+    opt.set("timeout", Z3_TIMEOUT_MS)
+    active = [z3.Bool(f"a{t}", ctx=ctx) for t in range(max_terms)]
+    sel = [[z3.Bool(f"s{t}_{i}", ctx=ctx) for i in range(len(lits))] for t in range(max_terms)]
+
+    def holds(t: int, r: tuple[str, ...]) -> z3.BoolRef:
+        # A term holds on a sample iff it is active and selects no literal false there.
+        return z3.And(
+            [active[t]]
+            + [z3.Not(sel[t][i]) for i, (k, c, eq) in enumerate(lits) if (r[k] == c) != eq]
+        )
+
+    for r in pos:
+        opt.add(z3.Or([holds(t, r) for t in range(max_terms)]))
+    for r in neg:
+        opt.add(*[z3.Not(holds(t, r)) for t in range(max_terms)])
+    opt.minimize(z3.Sum([z3.If(s, 1, 0) for term in sel for s in term]))
+    if opt.check() != z3.sat:
+        return None, []
+    model = opt.model()
+    terms = []
+    for t in range(max_terms):
+        if not z3.is_true(model.eval(active[t], model_completion=True)):
+            continue
+        atoms = [
+            f"(= {usable[k].name} {c})" if eq else f"(not (= {usable[k].name} {c}))"
+            for i, (k, c, eq) in enumerate(lits)
+            if z3.is_true(model.eval(sel[t][i], model_completion=True))
+        ]
+        terms.append(atoms[0] if len(atoms) == 1 else "(and " + " ".join(atoms) + ")")
+    return (terms[0] if len(terms) == 1 else "(or " + " ".join(terms) + ")"), []
+
+
 def smt_rules_equivalent(dag_a: Dag, dag_b: Dag) -> bool:
     """Verify action slot/provider/schema identity and Z3 logical equivalence of trigger formulas."""
     slots_a = dag_a.action_slots()

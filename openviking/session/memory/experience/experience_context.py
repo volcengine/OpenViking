@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any
@@ -13,7 +15,11 @@ import yaml
 
 from openviking.session.memory.dataclass import MemoryFile, ResolvedOperations
 from openviking.session.memory.experience.feedback import action_feedback_for_content
-from openviking.session.memory.experience.smt import co_firing_rule_pairs, compile_smt_dag
+from openviking.session.memory.experience.smt import (
+    co_firing_rule_pairs,
+    compile_smt_dag,
+    separating_condition,
+)
 from openviking.session.memory.experience.version import validate_exp_oid
 from openviking.session.memory.extraction_output_protocol.python_protocol import quote_sdk_string
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
@@ -259,6 +265,34 @@ For no change, return only `sdk.commit()`."""
                 result["page_id"] = page_id
         return result
 
+    async def _label_samples(self) -> list[LabelSample]:
+        """Scored runs of this Experience: the batch plus the latest archived Trajectories."""
+        found = [(item.uri, item.metadata) for item in self.trajectories]
+        viking_fs, ctx = getattr(self, "_viking_fs", None), getattr(self, "_ctx", None)
+        if viking_fs is not None and ctx is not None:
+            root = (
+                f"viking://user/{ctx.user.user_id}/memories/trajectories/"
+                f"{_experience_name(self.target_uri)}/archive"
+            )
+            try:
+                matches = (await viking_fs.glob("**/*.md", uri=root, ctx=ctx)).get("matches", [])
+                uris = sorted(u for u in matches if re.search(r"/[SFU]_[^/]+\.md$", u))
+                uris = uris[-MAX_LABEL_HISTORY:]
+                raws = await asyncio.gather(
+                    *(viking_fs.read_file(u, ctx=ctx) for u in uris), return_exceptions=True
+                )
+                for uri, raw in zip(uris, raws, strict=True):
+                    if not isinstance(raw, BaseException):
+                        found.append((uri, MemoryFileUtils.read(raw, uri=uri).extra_fields))
+            except Exception:
+                pass  # hints only; a missing or unreadable archive must not block learning
+        samples: dict[str, LabelSample] = {}
+        for uri, metadata in found:
+            sample = _label_sample(uri, metadata, self.target_uri)
+            if sample is not None:
+                samples.setdefault(sample[0], sample)
+        return list(samples.values())
+
     async def prefetch(self) -> list[dict[str, Any]]:
         from dataclasses import asdict
 
@@ -326,6 +360,7 @@ For no change, return only `sdk.commit()`."""
             feedback_config=get_openviking_config().memory.action_feedback,
             content_binding=isinstance(result, dict) and isinstance(result.get("src"), str),
             baseline=self._baseline_description(),
+            label_samples=await self._label_samples(),
         )
         # Present the target after the Case and before its execution evidence.
         model_messages = [
@@ -385,19 +420,74 @@ def _trajectory_model_content(content: str) -> str:
 
 def _action_scores_block(metadata: dict[str, Any], target_uri: str) -> str:
     # History Trajectories are already aggregated and may score since-rewritten slot text.
-    name = target_uri.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+    name = _experience_name(target_uri)
     lines = [
         f"- {action['slot_name']}: {action['score']:+d} — {action['evidence']}"
         for group in metadata.get("action_scores") or []
         if isinstance(group, dict)
-        and str(group.get("experience_uri") or "").rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
-        == name
+        and _experience_name(str(group.get("experience_uri") or "")) == name
         for action in group.get("actions") or []
         if isinstance(action, dict) and action.get("score") in (-1, 1)
     ]
     if not lines:
         return ""
     return "\n\n# Action Scores (this Experience, this run)\n" + "\n".join(lines)
+
+
+LabelSample = tuple[str, dict[str, Any], dict[str, int]]
+MAX_LABEL_HISTORY = 50
+MAX_SEPARATIONS = 20
+
+
+def _experience_name(uri: str) -> str:
+    return uri.rstrip("/").rsplit("/", 1)[-1].removesuffix(".md")
+
+
+def _label_sample(uri: str, metadata: dict[str, Any], target_uri: str) -> LabelSample | None:
+    """(trajectory id, recorded variable values, slot -> ±1 score) for one Experience."""
+    name = _experience_name(target_uri)
+    execution = (metadata.get("experience_execution") or {}).get(name)
+    if not isinstance(execution, dict):
+        return None
+    scores = {
+        str(action["slot_name"]): action["score"]
+        for group in metadata.get("action_scores") or []
+        if isinstance(group, dict)
+        and _experience_name(str(group.get("experience_uri") or "")) == name
+        for action in group.get("actions") or []
+        if isinstance(action, dict) and action.get("slot_name") and action.get("score") in (-1, 1)
+    }
+    if not scores:
+        return None
+    ident = str(metadata.get("trajectory_name") or _experience_name(uri))
+    return ident, dict(execution.get("slot_values") or {}), scores
+
+
+def _separation_lines(dag: Any, samples: list[LabelSample]) -> list[str]:
+    lines = []
+    for slot in dict.fromkeys(a.slot_name for a in dag.assertions):
+        pos = [(i, v) for i, v, s in samples if s.get(slot) == 1]
+        neg = [(i, v) for i, v, s in samples if s.get(slot) == -1]
+        if not pos or not neg:
+            continue
+        try:
+            condition, clashes = separating_condition(dag, pos, neg)
+        except Exception:
+            continue
+        counts = f"useful {len(pos)} / not_useful {len(neg)}"
+        if condition:
+            lines.append(f"- {slot} ({counts}): {condition}")
+        elif clashes:
+            p, n = clashes[0]
+            lines.append(
+                f"- {slot} ({counts}): none; useful run {p} and not_useful run {n} recorded "
+                f"identical values ({len(clashes)} such pair(s)), so a new variable is needed"
+            )
+        else:
+            lines.append(f"- {slot} ({counts}): none within 3 terms over the current variables")
+        if len(lines) >= MAX_SEPARATIONS:
+            break
+    return lines
 
 
 def _trajectory_comparison_messages(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -461,6 +551,7 @@ def _existing_experience_message(
     feedback_config: ActionFeedbackConfig | None = None,
     content_binding: bool = False,
     baseline: str = "",
+    label_samples: list[LabelSample] = (),
 ) -> str:
     header = (
         "# Existing Experience\n\n"
@@ -510,9 +601,13 @@ def _existing_experience_message(
                     evidence = f" — {item['evidence']}" if item["evidence"] else ""
                     text += f"\n- {item['slot_name']}: {item['feedback']}{evidence}"
         try:
-            pairs = co_firing_rule_pairs(compile_smt_dag(content))
+            dag = compile_smt_dag(content)
+            pairs = co_firing_rule_pairs(dag)
         except Exception:
-            pairs = []  # an uncompilable stored Experience is repaired by the update itself
+            dag, pairs = (
+                None,
+                [],
+            )  # an uncompilable stored Experience is repaired by the update itself
         if pairs:
             text += (
                 "\n\n## Rules that can fire together (Z3, read-only)\n\n"
@@ -520,6 +615,17 @@ def _existing_experience_message(
                 "may receive both instructions at once. Make sure they do not contradict; if they "
                 "do, change an instruction or make the conditions mutually exclusive.\n"
                 + "\n".join(f"- {a} + {b}" for a, b in pairs[:MAX_CO_FIRING_PAIRS])
+            )
+        separations = _separation_lines(dag, label_samples) if dag is not None else []
+        if separations:
+            text += (
+                "\n\n## Conditions separating useful from not_useful (Z3, read-only)\n\n"
+                "For each action scored both useful and not_useful in recent Trajectories of this "
+                "Case: the smallest condition over recorded variable values that holds on every "
+                "useful run and on no not_useful run. It only fits past evidence; use it to narrow "
+                "or split the rule condition, not as ground truth. When no such condition exists "
+                "over the current variables, add a variable that tells the listed runs apart.\n"
+                + "\n".join(separations)
             )
         if editing:
             text += "\n\n## Editing\n\n" + editing
