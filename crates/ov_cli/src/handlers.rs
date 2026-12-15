@@ -622,30 +622,6 @@ use crate::cli::AdminCommands;
 pub async fn handle_admin(cmd: AdminCommands, ctx: CliContext) -> Result<()> {
     let client = ctx.get_client();
     match cmd {
-        AdminCommands::Backup {
-            to,
-            include_vectors,
-            max_part_size,
-        } => {
-            let result = client
-                .backup_full_dump(
-                    &to,
-                    include_vectors,
-                    max_part_size,
-                    matches!(ctx.output_format, crate::output::OutputFormat::Table),
-                )
-                .await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
-        AdminCommands::Restore {
-            source,
-            maintenance,
-        } => {
-            let result = client.restore_full_dump(&source, maintenance).await?;
-            crate::output::output_success(&result, ctx.output_format, ctx.compact);
-            Ok(())
-        }
         AdminCommands::CreateAccount {
             account_id,
             admin_user_id,

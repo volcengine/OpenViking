@@ -42,9 +42,12 @@ or cancellation. Abrupt process termination still requires operator cleanup.
 Configure client/proxy timeouts for the entire operation. There is no `wait=false`
 or task download contract for these endpoints.
 
-Cross-account CLI operations are `ov admin backup` and `ov admin restore`, using
-the admin namespace's `--sudo` support to select the ROOT key. Single-account
-`ov backup` and `ov restore` keep their existing OVPack behavior.
+Cross-account CLI operations are `ov backup --full` and `ov restore --full`.
+Both remain ROOT-only; `--sudo` selects the ROOT key only in full mode.
+Without `--full`, backup and restore keep their existing OVPack behavior.
+Full backup includes vectors by default; use `--include-vectors=false` to omit them.
+Full mode requires `--wait=true`; full backup does not accept `--max-download-mbps`,
+and full restore does not accept `--on-conflict` or `--vector-mode`.
 CLI and Python/Go/TypeScript full-dump downloads share the destination rules:
 an empty path means the current directory; an existing directory receives
 `openviking-full-dump.zip`; a file path without the `.zip` suffix gets it appended
@@ -62,8 +65,8 @@ Restore is retryable and can partially apply before a failure; it has no rollbac
 across providers. Retry the same immutable ZIP while writers remain stopped.
 
 ```bash
-ov admin backup ./full-dump.zip --sudo --max-part-size 256MB
-ov admin restore ./full-dump.zip --sudo --maintenance
+ov backup ./full-dump.zip --full --sudo --max-part-size 256MB
+ov restore ./full-dump.zip --full --sudo --maintenance
 ```
 
 `--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.

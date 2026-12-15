@@ -386,14 +386,34 @@ pub(super) async fn dispatch(
         }
         Commands::Backup {
             to,
+            full,
             include_vectors,
             max_part_size,
             max_download_mbps,
             wait,
         } => {
+            if full {
+                if !wait {
+                    return Err(error::Error::Client("--full requires --wait=true".into()));
+                }
+                let to = to.ok_or_else(|| {
+                    error::Error::Client("--full requires an output path".into())
+                })?;
+                let result = ctx
+                    .get_client()
+                    .backup_full_dump(
+                        &to,
+                        include_vectors.unwrap_or(true),
+                        max_part_size,
+                        matches!(ctx.output_format, OutputFormat::Table),
+                    )
+                    .await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
             handlers::handle_backup(
                 to,
-                include_vectors,
+                include_vectors.unwrap_or(false),
                 max_part_size,
                 max_download_mbps,
                 wait,
@@ -420,10 +440,25 @@ pub(super) async fn dispatch(
         }
         Commands::Restore {
             file_path,
+            full,
+            maintenance,
             on_conflict,
             vector_mode,
             wait,
-        } => handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await,
+        } => {
+            if full {
+                if !wait {
+                    return Err(error::Error::Client("--full requires --wait=true".into()));
+                }
+                let result = ctx
+                    .get_client()
+                    .restore_full_dump(&file_path, maintenance)
+                    .await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
+            handlers::handle_restore(file_path, on_conflict, vector_mode, wait, ctx).await
+        }
         Commands::Wait => {
             let client = ctx.get_client();
             commands::system::wait(&client, ctx.output_format, ctx.compact).await

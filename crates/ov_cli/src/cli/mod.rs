@@ -1164,14 +1164,17 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Back up public OpenViking scopes as a restore-only .ovpack
+    /// [Data] Back up public scopes, or all accounts with --full (ROOT only)
     Backup {
-        /// Output .ovpack file path (or bundle directory when --max-part-size is set)
-        #[arg(value_name = "output", required_if_eq("wait", "true"))]
+        /// Output .ovpack path or bundle directory; full mode writes a ZIP
+        #[arg(value_name = "output", required_if_eq("wait", "true"), required_if_eq("full", "true"))]
         to: Option<String>,
-        /// Include dense vector snapshot when compatible metadata is available
-        #[arg(long, default_value_t = false, help_heading = "Common options")]
-        include_vectors: bool,
+        /// Back up every account as a full dump ZIP (ROOT only; stop writers first)
+        #[arg(long, help_heading = "Common options")]
+        full: bool,
+        /// Include compatible vectors (default false; default true with --full)
+        #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
+        include_vectors: Option<bool>,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
@@ -1183,9 +1186,9 @@ pub(crate) enum Commands {
         )]
         max_part_size: Option<u64>,
         /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
-        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
+        #[arg(long, default_value_t = 20.0, conflicts_with = "full", value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
         max_download_mbps: f64,
-        /// Wait for OVPack processing to complete
+        /// Wait for processing to complete (full mode requires true)
         #[arg(
             long,
             default_value_t = true,
@@ -1229,11 +1232,17 @@ pub(crate) enum Commands {
         )]
         wait: bool,
     },
-    /// [Data] Restore a backup .ovpack file or multi-part bundle to original public scope roots
+    /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input backup .ovpack file, bundle directory, or manifest.json path
+        /// Input backup .ovpack, bundle directory, manifest.json, or full dump ZIP
         #[arg(value_name = "path")]
         file_path: String,
+        /// Restore every saved account from a full dump ZIP (ROOT only)
+        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode"], help_heading = "Common options")]
+        full: bool,
+        /// Assert writers remain stopped through full restore success or retry
+        #[arg(long, requires = "full", required_if_eq("full", "true"), help_heading = "Common options")]
+        maintenance: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
@@ -1250,7 +1259,7 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Wait for OVPack processing to complete
+        /// Wait for processing to complete (full mode requires true)
         #[arg(
             long,
             default_value_t = true,
@@ -1435,6 +1444,7 @@ impl Commands {
     pub(crate) fn supports_sudo(&self) -> bool {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
+            Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

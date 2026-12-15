@@ -3,29 +3,42 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn admin_full_dump_commands_require_explicit_maintenance() {
+fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
     let root = Cli::command();
     assert!(root.find_subcommand("full-dump-backup").is_none());
     assert!(root.find_subcommand("full-dump-restore").is_none());
+    assert!(Cli::try_parse_from(["ov", "admin", "backup", "dump.zip"]).is_err());
     assert!(Cli::try_parse_from(["ov", "admin", "restore", "dump.zip"]).is_err());
-    let cli =
-        Cli::try_parse_from(["ov", "admin", "restore", "dump.zip", "--sudo", "--maintenance"]).unwrap();
+    assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--full"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--maintenance"]).is_err());
+    assert!(Cli::try_parse_from([
+        "ov", "restore", "dump.zip", "--full", "--maintenance", "--on-conflict=fail",
+    ]).is_err());
+    assert!(Cli::try_parse_from([
+        "ov", "backup", "dump.zip", "--full", "--max-download-mbps=0",
+    ]).is_err());
+    for command in ["backup", "restore"] {
+        assert!(!Cli::try_parse_from(["ov", command, "dump.ovpack"])
+            .unwrap().command.supports_sudo());
+    }
+    let cli = Cli::try_parse_from([
+        "ov", "restore", "dump.zip", "--full", "--sudo", "--maintenance",
+    ]).unwrap();
     assert!(cli.sudo && cli.command.supports_sudo());
     assert!(matches!(
         cli.command,
-        Commands::Admin {
-            action: AdminCommands::Restore {
-                maintenance: true,
-                ..
-            }
+        Commands::Restore {
+            full: true,
+            maintenance: true,
+            ..
         }
     ));
     let cli = Cli::try_parse_from([
         "ov",
         "--sudo",
-        "admin",
         "backup",
         "dump.zip",
+        "--full",
         "--max-part-size",
         "2MB",
     ])
@@ -33,13 +46,19 @@ fn admin_full_dump_commands_require_explicit_maintenance() {
     assert!(cli.sudo && cli.command.supports_sudo());
     assert!(matches!(
         cli.command,
-        Commands::Admin {
-            action: AdminCommands::Backup {
-                include_vectors: true,
-                max_part_size: Some(2_097_152),
-                ..
-            }
+        Commands::Backup {
+            full: true,
+            include_vectors: None,
+            max_part_size: Some(2_097_152),
+            ..
         }
+    ));
+    let cli = Cli::try_parse_from([
+        "ov", "backup", "dump.zip", "--full", "--include-vectors=false",
+    ]).unwrap();
+    assert!(matches!(
+        cli.command,
+        Commands::Backup { include_vectors: Some(false), .. }
     ));
 }
 
@@ -756,7 +775,7 @@ fn cli_import_rejects_removed_force_flag() {
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
-            assert!(!include_vectors);
+            assert_eq!(include_vectors, None);
         }
         _ => panic!("expected backup command"),
     }

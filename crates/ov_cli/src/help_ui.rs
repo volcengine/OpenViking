@@ -879,11 +879,17 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["backup"],
-        purpose: "Create a restore-only backup .ovpack for public OpenViking scopes.",
-        examples: &[HelpItem {
-            label: "ov backup ./openviking-backup.ovpack --include-vectors",
-            description: "Create a backup with vectors when compatible.",
-        }],
+        purpose: "Back up public scopes as OVPack, or all accounts with --full (ROOT only; stop writers first).",
+        examples: &[
+            HelpItem {
+                label: "ov backup ./openviking-backup.ovpack --include-vectors",
+                description: "Create a backup with vectors when compatible.",
+            },
+            HelpItem {
+                label: "ov backup ./full-dump.zip --full --sudo --max-part-size 256MB",
+                description: "Back up all accounts with vectors and bounded inner OVPack parts.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov restore ./openviking-backup.ovpack",
             description: "Restore this backup later.",
@@ -909,11 +915,17 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore a backup .ovpack to its original public scope roots.",
-        examples: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
-            description: "Restore only if there are no conflicts.",
-        }],
+        purpose: "Restore public scopes, or all saved accounts with --full (ROOT only; requires --maintenance).",
+        examples: &[
+            HelpItem {
+                label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
+                description: "Restore only if there are no conflicts.",
+            },
+            HelpItem {
+                label: "ov restore ./full-dump.zip --full --sudo --maintenance",
+                description: "Keep writers stopped through success or retry; failures can partially apply.",
+            },
+        ],
         next_steps: &[
             HelpItem {
                 label: "ov status",
@@ -924,30 +936,6 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Inspect restored resources.",
             },
         ],
-    },
-    CommandHelpSpec {
-        path: &["admin", "backup"],
-        purpose: "Download all accounts as a full dump ZIP. ROOT only; stop all writers first.",
-        examples: &[HelpItem {
-            label: "ov admin backup ./full-dump.zip --sudo --max-part-size 256MB",
-            description: "Include vectors and limit inner OVPack part sizes.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov admin restore ./full-dump.zip --sudo --maintenance",
-            description: "Restore while all writers remain stopped.",
-        }],
-    },
-    CommandHelpSpec {
-        path: &["admin", "restore"],
-        purpose: "Restore all saved accounts. ROOT only; --maintenance asserts writers stay stopped through retry.",
-        examples: &[HelpItem {
-            label: "ov admin restore ./full-dump.zip --sudo --maintenance",
-            description: "Restore an immutable full dump; failed attempts can partially apply.",
-        }],
-        next_steps: &[HelpItem {
-            label: "ov status",
-            description: "Check service health before resuming writes.",
-        }],
     },
     CommandHelpSpec {
         path: &["tui"],
@@ -1418,7 +1406,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "List accounts with the root API key.",
             },
             HelpItem {
-                label: "ov admin backup ./full-dump.zip --sudo",
+                label: "ov backup ./full-dump.zip --full --sudo",
                 description: "Back up all accounts after stopping writers.",
             },
             HelpItem {
@@ -1773,7 +1761,10 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
         ["config", "add", "ov-service"] | ["config", "add", "custom"] | ["config", "edit"]
     );
     let include_sudo = spec.path.starts_with(&["admin"])
-        || matches!(spec.path, ["system"] | ["system", "backend"] | ["reindex"]);
+        || matches!(
+            spec.path,
+            ["system"] | ["system", "backend"] | ["reindex"] | ["backup"] | ["restore"]
+        );
 
     let mut root = Cli::command();
     root.build();
@@ -2505,10 +2496,8 @@ fn localized_command_description<'a>(
         "session" => "管理会话",
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
-        "backup" => "创建仅恢复备份",
-        "restore" => "恢复备份",
-        "admin backup" => "全量备份所有账号（仅 ROOT，先停止写入）",
-        "admin restore" => "全量恢复所有账号（仅 ROOT，保持停止写入直到成功或完成重试）",
+        "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
+        "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，要求 --maintenance）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
@@ -3028,19 +3017,20 @@ mod tests {
     }
 
     #[test]
-    fn admin_full_dump_help_uses_admin_namespace_and_sudo() {
+    fn full_dump_help_uses_backup_restore_flags_and_sudo() {
         let admin = strip_ansi(
             &render_command_help_request(&os_args(&["ov", "admin", "--help"]))
                 .expect("admin help should render"),
         );
-        assert!(admin.contains("backup <output.zip>"));
-        assert!(admin.contains("restore <input.zip>"));
+        assert!(!admin.contains("backup <output.zip>"));
+        assert!(!admin.contains("restore <input.zip>"));
         let restore = strip_ansi(
-            &render_command_help_request(&os_args(&["ov", "admin", "restore", "--help"]))
-                .expect("admin restore help should render"),
+            &render_command_help_request(&os_args(&["ov", "restore", "--help"]))
+                .expect("restore help should render"),
         );
         assert!(restore.contains("--sudo"));
         assert!(restore.contains("--maintenance"));
+        assert!(restore.contains("--full"));
     }
 
     #[test]
