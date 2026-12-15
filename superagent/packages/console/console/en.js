@@ -1527,4 +1527,9 @@ export default {
   "当前消息尚未人工评审 · 可点击右上角「评审」记录判断": "Not reviewed yet · Click “Review” in the header to judge",
   "已导出消息 #{0} 的输入 JSON": "Exported input JSON for message #{0}",
   "导出输入 JSON": "Export input JSON",
+  "{0}：{1}": "{0}: {1}",
+  "保存中…": "Saving…",
+  "已退回": "Handed back",
+  "已确认": "Delivered",
+  "已读取": "Seen",
 };

@@ -5,6 +5,8 @@ import { language, localized, t } from './i18n.js';
 import { inputSections, readableText, routerInputView } from './router-input.js';
 
 const REVIEW_PREFIX = 'vika-review:';
+const REVIEW_SUFFIX_RE = /^(?:routing:t\d+:\d+|decision:-:-):.+/;
+const CACHE_LIMIT = 64;
 const memoryReviews = new Map();
 
 export const VERDICT_META = localized(() => ({
@@ -71,6 +73,11 @@ const SECTION_LABELS = localized(() => ({
   handback: t("Worker 退回消息"), report: t("Worker 报告"),
 }));
 
+const INPUT_ROLES = localized(() => ({
+  owner: t("需处理的消息"),
+  context: t("背景资料"),
+}));
+
 const ICONS = {
   pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
@@ -91,7 +98,6 @@ function iconSvg(name, cls = 'act-ico') {
   return el;
 }
 
-const pad2 = (n) => String(n).padStart(2, '0');
 const instant = (ms) => ms ? new Date(ms).toLocaleString(language === 'zh' ? 'zh-CN' : 'en', { hour12: false }) : '—';
 const clockTime = (ms) => ms ? new Date(ms).toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
@@ -105,19 +111,61 @@ function reviewKeyPrefix(sourceId, instanceId, seq) {
   return `${REVIEW_PREFIX}${sourceId || 'local'}:${instanceId}:${seq}:`;
 }
 
-function findReviewKeyInStorage(sourceId, instanceId, seq) {
-  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
-  const pattern = /^(?:routing:t\d+:\d+|decision:-:-):.+/;
+function storageEntriesWithPrefix(prefix) {
   try {
+    const out = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i);
-      if (key?.startsWith(prefix) && pattern.test(key.slice(prefix.length))) return key;
+      if (key?.startsWith(prefix)) out.push([key, localStorage.getItem(key)]);
+    }
+    return out;
+  } catch {
+    return [...memoryReviews.entries()].filter(([key]) => key.startsWith(prefix));
+  }
+}
+
+function readStorageValue(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return memoryReviews.get(key) ?? null;
+  }
+}
+
+function parseReviewValue(key, raw) {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && (parsed.decision || parsed.expectedAction || parsed.delegation || parsed.note)) {
+      return { key, ...parsed };
     }
   } catch {}
-  for (const key of memoryReviews.keys()) {
-    if (key.startsWith(prefix)) return key;
+  return null;
+}
+
+function findReviewKeyInStorage(sourceId, instanceId, seq) {
+  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
+  for (const [key] of storageEntriesWithPrefix(prefix)) {
+    if (REVIEW_SUFFIX_RE.test(key.slice(prefix.length))) return key;
   }
   return null;
+}
+
+export function buildReviewIndex(sourceId, instanceId) {
+  const index = new Map();
+  if (!instanceId) return index;
+  const prefix = `${REVIEW_PREFIX}${sourceId || 'local'}:${instanceId}:`;
+  const seqPattern = /^(\d+):(?:routing:t\d+:\d+|decision:-:-):.+$/;
+  for (const [key, raw] of storageEntriesWithPrefix(prefix)) {
+    const match = seqPattern.exec(key.slice(prefix.length));
+    if (!match) continue;
+    const parsed = parseReviewValue(key, raw);
+    if (!parsed) continue;
+    const seq = Number(match[1]);
+    const prev = index.get(seq);
+    if (!prev || (!prev.decision && parsed.decision)) index.set(seq, parsed);
+  }
+  return index;
 }
 
 export function canonicalReviewKey({ sourceId, instanceId, seq, reviewCase, round }) {
@@ -145,39 +193,38 @@ export function readReviewForSeq({ sourceId, instanceId, seq, reviewCase = null,
     if (!keys.includes(fallback)) keys.push(fallback);
   }
   for (const key of keys) {
-    let raw = null;
-    try { raw = localStorage.getItem(key); } catch { raw = memoryReviews.get(key) ?? null; }
-    if (!raw && memoryReviews.has(key)) raw = memoryReviews.get(key);
-    if (!raw) continue;
-    try {
-      const parsed = JSON.parse(raw);
-      if (parsed && (parsed.decision || parsed.expectedAction || parsed.delegation || parsed.note)) {
-        return { key, ...parsed };
-      }
-    } catch {}
+    const parsed = parseReviewValue(key, readStorageValue(key));
+    if (parsed) return parsed;
   }
   return null;
 }
 
 export function writeReviewForSeq({ sourceId, instanceId, seq, reviewCase = null, round = null, values }) {
   const key = canonicalReviewKey({ sourceId, instanceId, seq, reviewCase, round });
-  const existing = findReviewKeyInStorage(sourceId, instanceId, seq);
-  const now = new Date();
+  const prefix = reviewKeyPrefix(sourceId, instanceId, seq);
+  // Keep exact 4-field schema shared with review-cases.js / router-review.js.
   const payload = {
     decision: values.decision || '',
     expectedAction: values.expectedAction || '',
     delegation: values.delegation || '',
     note: values.note || '',
-    savedAt: `${pad2(now.getMonth() + 1)}-${pad2(now.getDate())} ${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
   };
   const serialized = JSON.stringify(payload);
-  memoryReviews.set(key, serialized);
   let persisted = true;
   try {
-    if (existing && existing !== key) localStorage.removeItem(existing);
+    const stale = [];
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k?.startsWith(prefix) && k !== key) stale.push(k);
+    }
+    for (const k of stale) localStorage.removeItem(k);
     localStorage.setItem(key, serialized);
   } catch {
     persisted = false;
+    for (const k of [...memoryReviews.keys()]) {
+      if (k.startsWith(prefix) && k !== key) memoryReviews.delete(k);
+    }
+    memoryReviews.set(key, serialized);
   }
   return { key, saved: payload, persisted };
 }
@@ -194,20 +241,36 @@ export function clearReviewForSeq({ sourceId, instanceId, seq, reviewCase = null
       toRemove.push(`${REVIEW_PREFIX}${sourceId || 'local'}:${reviewCase.caseId}:${reviewCase.anchor.eventId}`);
     }
     for (const key of toRemove) localStorage.removeItem(key);
-  } catch {}
-  for (const key of [...memoryReviews.keys()]) {
-    if (key.startsWith(prefix)) memoryReviews.delete(key);
+  } catch {
+    for (const key of [...memoryReviews.keys()]) {
+      if (key.startsWith(prefix)) memoryReviews.delete(key);
+    }
   }
 }
 
 export function renderHighlightedJson(h, raw) {
   let formatted = '';
+  let isJson = false;
   if (typeof raw === 'string') {
-    try { formatted = JSON.stringify(JSON.parse(raw), null, 2); } catch { formatted = raw; }
+    try {
+      formatted = JSON.stringify(JSON.parse(raw), null, 2);
+      isJson = true;
+    } catch {
+      formatted = raw;
+    }
   } else if (raw != null) {
-    try { formatted = JSON.stringify(raw, null, 2); } catch { formatted = String(raw); }
+    try {
+      formatted = JSON.stringify(raw, null, 2);
+      isJson = true;
+    } catch {
+      formatted = String(raw);
+    }
   }
   const pre = h('pre', { class: 'act-json-block' });
+  if (!isJson) {
+    pre.textContent = formatted;
+    return pre;
+  }
   const tokenRegex = /("(?:\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)/g;
   let last = 0;
   for (const match of formatted.matchAll(tokenRegex)) {
@@ -262,16 +325,31 @@ function buildMilestoneTimeline(result) {
     tone: '',
   }];
   const add = (at, label, note = null, tone = '') => events.push({ at, label, note, tone });
+  const handbacks = (router.actionEvidence ?? []).filter((ev) =>
+    ev.kind === 'task.handed_back' && ev.inboundSeq === anchor.seq);
+  const usedHandbacks = new Set();
   for (const target of targets) {
     const taskNote = t("{0} · 第 {1} 轮", target.id, target.round);
     add(target.at, t("Router · {0}", routingLabel(target, anchor.seq)),
       target.title ? `${taskNote} · ${target.title}` : taskNote, 'router');
+    const taskHandbacks = handbacks.filter((ev) => ev.task === target.id && (ev.round == null || ev.round === target.round));
     for (const input of target.inputs.filter((i) => i.seq === anchor.seq)) {
-      if (input.handedBackAt) add(input.handedBackAt, t("Worker 退回消息"), taskNote, 'warn');
+      if (input.handedBackAt) {
+        const hb = taskHandbacks[0];
+        if (hb) usedHandbacks.add(hb.id);
+        const reason = hb?.summary?.text?.replace(/^t\d+ handed back \d+:\s*/, '');
+        add(input.handedBackAt, t("Worker 退回消息"), reason ? `${taskNote} · ${reason}` : taskNote, 'warn');
+      }
     }
     const endLabel = ROUND_END_LABELS[target.outcome];
     if (target.endedAt && endLabel) {
       add(target.endedAt, endLabel, taskNote, ['done', 'dropped'].includes(target.outcome) ? 'sent' : 'warn');
+    }
+  }
+  for (const hb of handbacks) {
+    if (!usedHandbacks.has(hb.id)) {
+      const reason = hb.summary?.text?.replace(/^t\d+ handed back \d+:\s*/, '');
+      add(hb.at, t("Worker 退回消息"), [hb.task, reason].filter(Boolean).join(' · ') || null, 'warn');
     }
   }
   if (point.tool && !(targets.length && ['task_route', 'task_create'].includes(point.tool.tool))
@@ -341,6 +419,9 @@ function downloadReviewBundle(result, sourceId, values, includeResults, displaye
 export function showConsoleToast(message, tone = 'ok') {
   const el = document.getElementById('console-toast');
   if (!el) return;
+  clearTimeout(el._timer);
+  clearTimeout(el._hideTimer);
+  el.dataset.tone = tone;
   el.replaceChildren();
   const dot = document.createElement('span');
   dot.className = `dot ${tone}`;
@@ -348,11 +429,14 @@ export function showConsoleToast(message, tone = 'ok') {
   text.textContent = message;
   el.append(dot, text);
   el.hidden = false;
+  try { if (!el.matches(':popover-open')) el.showPopover?.(); } catch {}
   el.classList.add('show');
-  clearTimeout(el._timer);
   el._timer = setTimeout(() => {
     el.classList.remove('show');
-    el._hideTimer = setTimeout(() => { el.hidden = true; }, 180);
+    el._hideTimer = setTimeout(() => {
+      try { if (el.matches(':popover-open')) el.hidePopover?.(); } catch {}
+      el.hidden = true;
+    }, 180);
   }, 2600);
 }
 
@@ -380,25 +464,62 @@ function roundReplyPlain(round, decisionLabel) {
   return decisionLabel;
 }
 
+function handleRadioGroupKeydown(event, keys, currentIdx, onPick) {
+  let nextIdx = null;
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (currentIdx + 1) % keys.length;
+  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIdx = (currentIdx - 1 + keys.length) % keys.length;
+  else if (event.key === 'Home') nextIdx = 0;
+  else if (event.key === 'End') nextIdx = keys.length - 1;
+  if (nextIdx == null) return;
+  event.preventDefault();
+  onPick(keys[nextIdx]);
+}
+
 export function createActivityInspector({
   h, api, getInstanceId, getSourceId, errorText, duration, tokens, runtimeLabel,
-  channelLabel, buildTrace, shortTool, pretty, deliveryText, deliverySummary,
+  channelLabel, buildTrace, shortTool, deliveryText, deliverySummary,
   decisionMeta, openRawDrawer, closeRawDrawer, reviewModalEl,
 }) {
   const reviewCaseCache = new Map();
   let activeDrawer = null;
   let modalReturnFocus = null;
   let modalOpen = false;
+  let modalGen = 0;
+
+  function cacheGet(key) {
+    if (!reviewCaseCache.has(key)) return undefined;
+    const value = reviewCaseCache.get(key);
+    reviewCaseCache.delete(key);
+    reviewCaseCache.set(key, value);
+    return value;
+  }
+
+  function cacheSet(key, value) {
+    if (reviewCaseCache.has(key)) reviewCaseCache.delete(key);
+    reviewCaseCache.set(key, value);
+    if (reviewCaseCache.size > CACHE_LIMIT) {
+      const oldest = reviewCaseCache.keys().next().value;
+      if (oldest !== undefined) reviewCaseCache.delete(oldest);
+    }
+  }
+
+  function invalidateCache() {
+    reviewCaseCache.clear();
+  }
 
   async function fetchReviewCase(instance, seq, phase = 'before', offset = 0) {
     const key = `${getSourceId()}:${getInstanceId()}:${seq}:${phase}:${offset}`;
-    if (offset === 0 && reviewCaseCache.has(key)) return reviewCaseCache.get(key);
+    if (offset === 0) {
+      const cached = cacheGet(key);
+      if (cached) return cached;
+    }
     const result = await instance.reviewCase({ seq, phase, offset: offset || undefined });
-    if (offset === 0) reviewCaseCache.set(key, result);
+    if (offset === 0) cacheSet(key, result);
     return result;
   }
 
   function closeReviewModal() {
+    modalGen += 1;
     if (!reviewModalEl?.open) return;
     modalOpen = false;
     reviewModalEl.close();
@@ -416,18 +537,24 @@ export function createActivityInspector({
     });
     reviewModalEl.addEventListener('close', () => {
       modalOpen = false;
+      modalGen += 1;
       const target = modalReturnFocus;
       modalReturnFocus = null;
-      if (target?.isConnected) target.focus({ preventScroll: true });
+      if (typeof target === 'function') {
+        const resolved = target();
+        if (resolved?.isConnected) resolved.focus({ preventScroll: true });
+      } else if (target?.isConnected) {
+        target.focus({ preventScroll: true });
+      }
     });
   }
 
   // ===================== CENTERED HUMAN REVIEW MODAL =====================
-  function openReviewModal({ round, rounds, triggerEl, onSaved, onOpenDrawer }) {
+  function openReviewModal({ round, triggerEl, restoreFocus = null, onSaved, onOpenDrawer }) {
     if (!reviewModalEl || !round || round.seq == null) return;
-    // Respect design.md: at most one drawer or modal open at a time.
     closeRawDrawer();
-    modalReturnFocus = triggerEl ?? null;
+    const myModalGen = ++modalGen;
+    modalReturnFocus = restoreFocus ?? triggerEl ?? null;
 
     const instanceId = getInstanceId();
     const sourceId = getSourceId();
@@ -438,18 +565,22 @@ export function createActivityInspector({
       ? { decision: existing.decision || '', expectedAction: existing.expectedAction || '', delegation: existing.delegation || '', note: existing.note || '' }
       : { decision: '', expectedAction: '', delegation: '', note: '' };
 
-    let loadedCase = reviewCaseCache.get(`${sourceId}:${instanceId}:${seq}:before:0`) ?? null;
+    let dirty = false;
+    let saving = false;
+    let loadedCase = cacheGet(`${sourceId}:${instanceId}:${seq}:before:0`) ?? null;
     const [, decisionLabel] = decisionMeta(round);
     const scopeText = roundScopePath(round, channelLabel);
     const execText = roundExecSummary(round, duration);
     const worker = round.tasks?.[0] ?? null;
 
-    if (!loadedCase) {
-      fetchReviewCase(instance, seq, 'before', 0).then((res) => {
+    const pendingCasePromise = loadedCase
+      ? Promise.resolve(loadedCase)
+      : fetchReviewCase(instance, seq, 'before', 0).then((res) => {
+        if (myModalGen !== modalGen) return res;
         loadedCase = res;
-        if (modalOpen && reviewModalEl.open) {
+        if (modalOpen && reviewModalEl.open && !dirty) {
           const canonical = readReviewForSeq({ sourceId, instanceId, seq, reviewCase: res, round });
-          if (canonical && !existing && !draft.decision && !draft.note) {
+          if (canonical && !existing) {
             Object.assign(draft, {
               decision: canonical.decision || '',
               expectedAction: canonical.expectedAction || '',
@@ -457,15 +588,22 @@ export function createActivityInspector({
               note: canonical.note || '',
             });
             renderModal();
+          } else if (res.targets?.length && !worker) {
+            // Reveal Worker evaluation section if reviewCase found a routed Worker task.
+            renderModal();
           }
         }
-      }).catch(() => {});
-    }
+        return res;
+      }).catch(() => null);
 
-    function renderModal() {
+    function renderModal(focusSelector = null) {
+      if (myModalGen !== modalGen) return;
       const isUnreasonable = draft.decision === 'unreasonable';
       const hasExisting = Boolean(existing?.decision);
       const replyPlain = roundReplyPlain(round, decisionLabel);
+      const effectiveWorker = worker ?? (loadedCase?.targets?.[0]
+        ? { id: loadedCase.targets[0].id, title: loadedCase.targets[0].title, reopened: loadedCase.targets[0].relation === 'reopen' }
+        : null);
 
       const head = h('header', { class: 'review-modal-head' },
         h('div', { class: 'review-modal-title-wrap' },
@@ -481,7 +619,7 @@ export function createActivityInspector({
         h('div', { class: 'review-modal-preview-row' },
           h('span', { class: 'review-modal-preview-tag' }, t("收到")),
           h('span', { class: 'review-modal-preview-text' },
-            `${round.sender || t("发言者未知")}：${round.text || `[${round.messageType || t("消息")}]`}`)),
+            t("{0}：{1}", round.sender || t("发言者未知"), round.text || `[${round.messageType || t("消息")}]`))),
         h('div', { class: 'review-modal-preview-row' },
           h('span', { class: 'review-modal-preview-tag' }, t("AI 回复")),
           h('span', { class: 'review-modal-preview-text muted' }, `[${decisionLabel}] ${replyPlain}`)),
@@ -496,21 +634,33 @@ export function createActivityInspector({
             },
           }, t("查看决策依据 ›"))));
 
+      const verdictKeys = ['reasonable', 'unreasonable', 'insufficient'];
       const verdictGroup = h('div', { class: 'review-field-group' },
         h('div', { class: 'review-field-label' },
           h('span', {}, t("本次 AI 处理是否合理？")),
           h('small', {}, t("点击快速判定"))),
         h('div', { class: 'review-verdict-grid', role: 'radiogroup', 'aria-label': t("本次 AI 处理是否合理？") },
-          ['reasonable', 'unreasonable', 'insufficient'].map((key) => {
+          verdictKeys.map((key, idx) => {
             const meta = VERDICT_META[key];
             const selected = draft.decision === key;
+            const tabIdx = selected || (!draft.decision && idx === 0) ? '0' : '-1';
             return h('button', {
               type: 'button',
               role: 'radio',
+              tabindex: tabIdx,
               'aria-checked': String(selected),
               'data-verdict': key,
               class: `review-verdict-btn${selected ? ` selected-${key}` : ''}`,
-              onclick: () => { draft.decision = key; renderModal(); },
+              onclick: () => {
+                dirty = true;
+                draft.decision = key;
+                renderModal(`[data-verdict="${key}"]`);
+              },
+              onkeydown: (event) => handleRadioGroupKeydown(event, verdictKeys, idx, (nextKey) => {
+                dirty = true;
+                draft.decision = nextKey;
+                renderModal(`[data-verdict="${nextKey}"]`);
+              }),
             }, h('span', { 'aria-hidden': 'true' }, meta.icon), h('span', {}, meta.label));
           })));
 
@@ -525,29 +675,39 @@ export function createActivityInspector({
             'aria-pressed': String(draft.expectedAction === id),
             class: `review-action-pill${draft.expectedAction === id ? ' active' : ''}`,
             onclick: () => {
+              dirty = true;
               draft.expectedAction = draft.expectedAction === id ? '' : id;
-              renderModal();
+              renderModal(`[data-action="${id}"]`);
             },
           }, label))));
 
-      const workerGroup = (worker || draft.delegation) ? h('div', { class: 'review-field-group' },
+      const workerGroup = (effectiveWorker || draft.delegation) ? h('div', { class: 'review-field-group' },
         h('div', { class: 'review-field-label' },
           h('span', {}, t("Worker 选择与任务范围是否合理")),
-          worker ? h('small', { class: 'num' }, [worker.id, worker.reopened ? t("开启新一轮") : t("新建 Worker")].join(' · ')) : null),
+          effectiveWorker ? h('small', { class: 'num' }, [effectiveWorker.id, effectiveWorker.reopened ? t("开启新一轮") : t("新建 Worker")].join(' · ')) : null),
         h('div', { class: 'review-worker-box' },
-          h('span', { class: 'review-worker-title' }, worker?.title || t("关联 Worker 任务")),
+          h('span', { class: 'review-worker-title' }, effectiveWorker?.title || t("关联 Worker 任务")),
           h('div', { class: 'review-worker-seg', role: 'radiogroup', 'aria-label': t("Worker 选择与任务范围是否合理") },
-            ['reasonable', 'unreasonable', 'insufficient'].map((key) => {
+            verdictKeys.map((key, idx) => {
               const selected = draft.delegation === key;
+              const tabIdx = selected || (!draft.delegation && idx === 0) ? '0' : '-1';
               return h('button', {
                 type: 'button',
                 role: 'radio',
+                tabindex: tabIdx,
                 'aria-checked': String(selected),
+                'data-delegation': key,
                 class: selected ? `active-${key}` : '',
                 onclick: () => {
+                  dirty = true;
                   draft.delegation = draft.delegation === key ? '' : key;
-                  renderModal();
+                  renderModal(`[data-delegation="${key}"]`);
                 },
+                onkeydown: (event) => handleRadioGroupKeydown(event, verdictKeys, idx, (nextKey) => {
+                  dirty = true;
+                  draft.delegation = nextKey;
+                  renderModal(`[data-delegation="${nextKey}"]`);
+                }),
               }, VERDICT_META[key].label);
             })))) : null;
 
@@ -556,7 +716,10 @@ export function createActivityInspector({
         rows: '3',
         placeholder: t("例如：群里明确在问 PR 状态，不应保持静默，应先查任务记录再直接回复"),
         'aria-label': t("纠正说明 / 判定依据"),
-        oninput: (event) => { draft.note = event.target.value; },
+        oninput: (event) => {
+          dirty = true;
+          draft.note = event.target.value;
+        },
       });
       noteInput.value = draft.note;
 
@@ -581,19 +744,25 @@ export function createActivityInspector({
       }, t("导出审阅包"));
 
       const saveBtn = h('button', {
-        type: 'button', class: 'btn small primary', disabled: !draft.decision,
-        onclick: () => {
-          if (!draft.decision) return;
+        type: 'button', class: 'btn small primary', disabled: !draft.decision || saving,
+        onclick: async () => {
+          if (!draft.decision || saving) return;
+          saving = true;
+          renderModal();
+          const resolvedCase = loadedCase ?? await pendingCasePromise;
+          if (myModalGen !== modalGen) return;
+          if (resolvedCase) loadedCase = resolvedCase;
           const { persisted } = writeReviewForSeq({
             sourceId, instanceId, seq, reviewCase: loadedCase, round, values: draft,
           });
+          saving = false;
           closeReviewModal();
           onSaved?.();
           showConsoleToast(persisted
             ? t("已保存对消息 #{0} 的人工评审（{1}）", seq, VERDICT_META[draft.decision].label)
             : t("浏览器无法保存，仍可导出当前标注。"), persisted ? 'ok' : 'warn');
         },
-      }, t("保存评审"));
+      }, saving ? t("保存中…") : t("保存评审"));
 
       const foot = h('footer', { class: 'review-modal-foot' },
         h('div', { class: 'review-modal-foot-left' },
@@ -615,7 +784,9 @@ export function createActivityInspector({
       const selStart = activeTag === 'TEXTAREA' ? document.activeElement.selectionStart : null;
       reviewModalEl.replaceChildren(head, h('div', { class: 'review-modal-body' },
         preview, verdictGroup, actionGroup, workerGroup, noteGroup), foot);
-      if (selStart != null) {
+      if (focusSelector) {
+        reviewModalEl.querySelector(focusSelector)?.focus({ preventScroll: true });
+      } else if (selStart != null) {
         noteInput.focus();
         noteInput.setSelectionRange(selStart, selStart);
       }
@@ -627,7 +798,10 @@ export function createActivityInspector({
   }
 
   // ===================== SINGLE-LAYER 3-TAB RIGHT DRAWER =====================
-  function openActivityDrawer({ round, rounds, initialTab = 'basis', triggerEl = null, onReviewChange, onClose }) {
+  function openActivityDrawer({
+    round, rounds, initialTab = 'basis', triggerEl = null,
+    onStateChange, onReviewChange, onClose, resolveReviewTrigger = null,
+  }) {
     if (!round || round.seq == null) return;
     closeReviewModal();
 
@@ -637,13 +811,19 @@ export function createActivityInspector({
     let currentRound = round;
     let currentTab = initialTab;
     let traceFilter = 'all';
-    let tokenGen = 0;
 
-    // Per-round state for context pagination & loaded data
+    // Separate generation counters so fast tab switches never lock another tab's loading state.
+    let roundGen = 0;
+    let beforeGen = 0;
+    let afterGen = 0;
+    let olderGen = 0;
+    let traceGen = 0;
+
     let caseBefore = null;
     let caseAfter = null;
-    let caseError = null;
-    let caseLoading = false;
+    let beforeError = null;
+    let beforeLoading = false;
+    let afterLoading = false;
     let beforeEntries = [];
     let beforeNextOffset = null;
     let loadingOlderContext = false;
@@ -664,16 +844,23 @@ export function createActivityInspector({
     openRawDrawer('', shell, triggerEl, 'wide act-drawer', {
       customHeader: true,
       onClose: () => {
+        roundGen += 1;
         activeDrawer = null;
         onClose?.();
       },
     });
 
     function resetRoundData() {
+      roundGen += 1;
+      beforeGen += 1;
+      afterGen += 1;
+      olderGen += 1;
+      traceGen += 1;
       caseBefore = null;
       caseAfter = null;
-      caseError = null;
-      caseLoading = false;
+      beforeError = null;
+      beforeLoading = false;
+      afterLoading = false;
       beforeEntries = [];
       beforeNextOffset = null;
       loadingOlderContext = false;
@@ -683,83 +870,110 @@ export function createActivityInspector({
       traceFilter = 'all';
     }
 
-    async function ensureReviewCases() {
-      if (caseBefore || caseLoading) return;
-      const myGen = ++tokenGen;
-      caseLoading = true;
-      caseError = null;
-      renderBody();
+    async function ensureReviewCaseBefore() {
+      if (caseBefore || beforeLoading) return;
+      const myRound = roundGen;
+      const myGen = ++beforeGen;
+      beforeLoading = true;
+      beforeError = null;
+      if (currentTab === 'context' || currentTab === 'basis') renderBody();
       try {
-        const [before, after] = await Promise.all([
-          fetchReviewCase(instance, currentRound.seq, 'before', 0),
-          fetchReviewCase(instance, currentRound.seq, 'after', 0).catch(() => null),
-        ]);
-        if (myGen !== tokenGen || !shell.isConnected) return;
+        const before = await fetchReviewCase(instance, currentRound.seq, 'before', 0);
+        if (myRound !== roundGen || myGen !== beforeGen || !shell.isConnected) return;
         caseBefore = before;
-        caseAfter = after;
         beforeEntries = [...(before?.localContext?.entries ?? [])];
         beforeNextOffset = before?.localContext?.nextOffset ?? null;
       } catch (err) {
-        if (myGen !== tokenGen || !shell.isConnected) return;
-        caseError = err;
+        if (myRound !== roundGen || myGen !== beforeGen || !shell.isConnected) return;
+        beforeError = err;
       } finally {
-        if (myGen === tokenGen && shell.isConnected) {
-          caseLoading = false;
-          renderHeader();
-          renderBody();
-          renderFooter();
+        if (myRound === roundGen && myGen === beforeGen) {
+          beforeLoading = false;
+          if (shell.isConnected) {
+            renderHeader();
+            if (currentTab === 'context' || currentTab === 'basis') renderBody();
+            renderFooter();
+          }
+        }
+      }
+    }
+
+    async function ensureReviewCaseAfter() {
+      if (caseAfter || afterLoading) return;
+      const myRound = roundGen;
+      const myGen = ++afterGen;
+      afterLoading = true;
+      try {
+        const after = await fetchReviewCase(instance, currentRound.seq, 'after', 0);
+        if (myRound !== roundGen || myGen !== afterGen || !shell.isConnected) return;
+        caseAfter = after;
+      } catch {
+        // After-context is supplemental for Tab 1; keep before + anchor + sideEffects intact.
+      } finally {
+        if (myRound === roundGen && myGen === afterGen) {
+          afterLoading = false;
+          if (shell.isConnected && currentTab === 'context') renderBody({ preserveScroll: true });
         }
       }
     }
 
     async function loadOlderContext() {
       if (loadingOlderContext || beforeNextOffset == null || !caseBefore) return;
-      const myGen = tokenGen;
+      const myRound = roundGen;
+      const myGen = ++olderGen;
+      const prevHeight = bodyEl.scrollHeight;
+      const prevTop = bodyEl.scrollTop;
       loadingOlderContext = true;
-      renderBody();
+      if (currentTab === 'context') renderBody({ preserveScroll: true });
       try {
         const older = await instance.reviewCase({ seq: currentRound.seq, phase: 'before', offset: beforeNextOffset });
-        if (myGen !== tokenGen || !shell.isConnected) return;
+        if (myRound !== roundGen || myGen !== olderGen || !shell.isConnected) return;
         beforeEntries = [...(older.localContext?.entries ?? []), ...beforeEntries];
         beforeNextOffset = older.localContext?.nextOffset ?? null;
       } catch (err) {
-        showConsoleToast(errorText(err), 'bad');
+        if (myRound === roundGen && myGen === olderGen) showConsoleToast(errorText(err), 'bad');
       } finally {
-        if (myGen === tokenGen && shell.isConnected) {
+        if (myRound === roundGen && myGen === olderGen) {
           loadingOlderContext = false;
-          renderBody();
+          if (shell.isConnected && currentTab === 'context') {
+            renderBody({ preserveScroll: true });
+            const delta = bodyEl.scrollHeight - prevHeight;
+            bodyEl.scrollTop = Math.max(0, prevTop + delta);
+          }
         }
       }
     }
 
     async function ensureTrace() {
       if (traceData || traceLoading) return;
-      const myGen = ++tokenGen;
+      const myRound = roundGen;
+      const myGen = ++traceGen;
       traceLoading = true;
       traceError = null;
-      renderBody();
+      if (currentTab === 'trace') renderBody();
       try {
         const page = await instance.activity({ seq: currentRound.seq });
-        if (myGen !== tokenGen || !shell.isConnected) return;
+        if (myRound !== roundGen || myGen !== traceGen || !shell.isConnected) return;
         traceData = page;
       } catch (err) {
-        if (myGen !== tokenGen || !shell.isConnected) return;
+        if (myRound !== roundGen || myGen !== traceGen || !shell.isConnected) return;
         traceError = err;
       } finally {
-        if (myGen === tokenGen && shell.isConnected) {
+        if (myRound === roundGen && myGen === traceGen) {
           traceLoading = false;
-          renderBody();
+          if (shell.isConnected && currentTab === 'trace') renderBody();
         }
       }
     }
 
-    function selectRound(nextRound) {
+    function selectRound(nextRound, focusStep = null) {
       if (!nextRound || nextRound.seq === currentRound.seq) return;
       currentRound = nextRound;
       resetRoundData();
       renderAll();
+      if (focusStep) headEl.querySelector(`[data-step="${focusStep}"]`)?.focus({ preventScroll: true });
       loadForTab();
-      onReviewChange?.();
+      onStateChange?.();
     }
 
     function switchTab(tab) {
@@ -768,12 +982,18 @@ export function createActivityInspector({
       renderTabs();
       renderBody();
       loadForTab();
-      onReviewChange?.();
+      onStateChange?.();
     }
 
     function loadForTab() {
-      if (currentTab === 'trace') void ensureTrace();
-      else void ensureReviewCases();
+      if (currentTab === 'trace') {
+        void ensureTrace();
+      } else if (currentTab === 'context') {
+        void ensureReviewCaseBefore();
+        void ensureReviewCaseAfter();
+      } else {
+        void ensureReviewCaseBefore();
+      }
     }
 
     function renderHeader() {
@@ -784,7 +1004,7 @@ export function createActivityInspector({
         : currentRound.decision === 'silent'
           ? h('span', { class: 'chip' }, t("已静默"))
           : null;
-      const workerId = currentRound.tasks?.[0]?.id;
+      const workerId = currentRound.tasks?.[0]?.id ?? caseBefore?.targets?.[0]?.id;
       const review = readReviewForSeq({ sourceId, instanceId, seq: currentRound.seq, reviewCase: caseBefore, round: currentRound });
       const idx = rounds.findIndex((r) => r.seq === currentRound.seq);
 
@@ -795,14 +1015,14 @@ export function createActivityInspector({
 
       const stepper = h('div', { class: 'act-turn-nav', 'aria-label': t("切换上下条消息") },
         h('button', {
-          type: 'button', title: t("上一条消息"), 'aria-label': t("上一条消息"),
+          type: 'button', 'data-step': 'prev', title: t("上一条消息"), 'aria-label': t("上一条消息"),
           disabled: idx <= 0,
-          onclick: () => { if (idx > 0) selectRound(rounds[idx - 1]); },
+          onclick: () => { if (idx > 0) selectRound(rounds[idx - 1], 'prev'); },
         }, iconSvg('up')),
         h('button', {
-          type: 'button', title: t("下一条消息"), 'aria-label': t("下一条消息"),
+          type: 'button', 'data-step': 'next', title: t("下一条消息"), 'aria-label': t("下一条消息"),
           disabled: idx < 0 || idx >= rounds.length - 1,
-          onclick: () => { if (idx >= 0 && idx < rounds.length - 1) selectRound(rounds[idx + 1]); },
+          onclick: () => { if (idx >= 0 && idx < rounds.length - 1) selectRound(rounds[idx + 1], 'next'); },
         }, iconSvg('down')));
 
       const reviewBtn = renderReviewButton(h, review, {
@@ -810,11 +1030,12 @@ export function createActivityInspector({
         seq: currentRound.seq,
         onClick: () => openReviewModal({
           round: currentRound,
-          rounds,
           triggerEl,
+          restoreFocus: resolveReviewTrigger ? () => resolveReviewTrigger(currentRound.seq) : triggerEl,
           onSaved: () => onReviewChange?.(),
           onOpenDrawer: (targetRound, tab, focus) => openActivityDrawer({
-            round: targetRound, rounds, initialTab: tab, triggerEl: focus, onReviewChange, onClose,
+            round: targetRound, rounds, initialTab: tab, triggerEl: focus,
+            onStateChange, onReviewChange, onClose, resolveReviewTrigger,
           }),
         }),
       });
@@ -874,18 +1095,17 @@ export function createActivityInspector({
     }
 
     function renderContextTab() {
-      if (caseLoading && !caseBefore) {
+      if (beforeLoading && !caseBefore) {
         return [h('div', { class: 'skeleton' })];
       }
-      if (caseError) {
+      if (beforeError) {
         return [h('section', { class: 'act-ev-card' },
           h('div', { class: 'act-ev-card-head' }, h('h3', {}, t("无法加载对话上下文"))),
-          h('p', { class: 'act-ev-note' }, errorText(caseError)),
-          h('button', { type: 'button', class: 'btn small', style: 'margin-top:10px', onclick: () => { caseError = null; void ensureReviewCases(); } }, t("重试")))];
+          h('p', { class: 'act-ev-note' }, errorText(beforeError)),
+          h('button', { type: 'button', class: 'btn small', style: 'margin-top:10px', onclick: () => { beforeError = null; void ensureReviewCaseBefore(); void ensureReviewCaseAfter(); } }, t("重试")))];
       }
       if (!caseBefore) return [h('div', { class: 'empty' }, t("暂无对话上下文记录。"))];
 
-      // Build unified chronological stream: beforeEntries + anchor + afterEntries (deduped)
       const seen = new Set();
       const stream = [];
       const pushRecord = (record, isAnchor = false) => {
@@ -897,7 +1117,6 @@ export function createActivityInspector({
       for (const rec of beforeEntries) pushRecord(rec, false);
       pushRecord(caseBefore.anchor, true);
       for (const rec of (caseAfter?.localContext?.entries ?? [])) pushRecord(rec, false);
-      // Ensure this anchor's own sent text replies are present even if after-context didn't include them
       for (const se of (caseBefore.router?.sideEffects ?? [])) {
         if (se.status === 'SENT' && (se.action === 'message.reply' || se.action === 'message.send')) {
           pushRecord(se, false);
@@ -944,14 +1163,14 @@ export function createActivityInspector({
     }
 
     function renderBasisTab() {
-      if (caseLoading && !caseBefore) {
+      if (beforeLoading && !caseBefore) {
         return [h('div', { class: 'skeleton' })];
       }
-      if (caseError) {
+      if (beforeError) {
         return [h('section', { class: 'act-ev-card' },
           h('div', { class: 'act-ev-card-head' }, h('h3', {}, t("无法加载决策依据"))),
-          h('p', { class: 'act-ev-note' }, errorText(caseError)),
-          h('button', { type: 'button', class: 'btn small', style: 'margin-top:10px', onclick: () => { caseError = null; void ensureReviewCases(); } }, t("重试")))];
+          h('p', { class: 'act-ev-note' }, errorText(beforeError)),
+          h('button', { type: 'button', class: 'btn small', style: 'margin-top:10px', onclick: () => { beforeError = null; void ensureReviewCaseBefore(); } }, t("重试")))];
       }
       if (!caseBefore) return [h('div', { class: 'empty' }, t("未找到决策依据记录。"))];
 
@@ -1061,20 +1280,32 @@ export function createActivityInspector({
               h('div', { class: 'muted num', style: 'font-size:var(--type-meta);' }, `${t("活动 #")}${m.id} · ${instant(m.at)}`),
               m.summary?.text ? h('p', { style: 'margin:4px 0 0;' }, m.summary.text) : null)))) : null));
 
-      // 5. Optional collapsible Worker round details (keeps full diagnostic parity without clutter!)
-      if (result.targets?.length) {
+      // 5. Optional collapsible Worker round details (keeps task_inputs, reports, and workerExcerpt parity)
+      if (result.targets?.length || result.workerExcerpt) {
         nodes.push(h('details', { class: 'act-ev-card act-ev-collapsible' },
           h('summary', {},
             h('span', {}, t("关联 Worker 轮次详情")),
-            h('span', { class: 'chip num' }, t("{0} 项", result.targets.length))),
+            h('span', { class: 'chip num' }, t("{0} 项", result.targets?.length ?? 0))),
           h('div', { class: 'act-worker-rounds-body' },
-            result.targets.map((target) => h('div', { class: 'act-fragment-item' },
+            ...(result.targets ?? []).map((target) => h('div', { class: 'act-fragment-item' },
               h('div', { class: 'act-fragment-head' },
                 h('span', { class: 'chip info num' }, `${target.id} · R${target.round}`),
                 h('strong', { style: 'font-size:var(--type-meta);' }, target.title),
                 target.outcome ? h('span', { class: 'chip' }, ROUND_END_LABELS[target.outcome] || target.outcome) : null),
               h('div', { class: 'act-fragment-body' },
-                target.routingNote?.text ? h('p', { class: 'act-ev-note' }, `${t("路由备注")}：${target.routingNote.text}`) : null,
+                target.routingNote?.text ? h('p', { class: 'act-ev-note' }, t("{0}：{1}", t("路由备注"), target.routingNote.text)) : null,
+                target.inputs?.length ? h('details', { class: 'act-prompt-block' },
+                  h('summary', {},
+                    h('span', {}, `${t("该轮的任务输入记录")} (${target.inputs.length})`),
+                    h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+                  h('div', { class: 'act-prompt-content' },
+                    target.inputs.map((inp) => h('div', { style: 'margin-bottom:8px;' },
+                      h('div', { class: 'muted num', style: 'font-size:var(--type-meta);' },
+                        [`task_inputs #${inp.id}`, INPUT_ROLES[inp.role] || inp.role,
+                          inp.seq != null ? `#${inp.seq}` : null,
+                          inp.handedBackAt ? t("已退回") : inp.deliveredAt ? t("已确认") : inp.seenAt ? t("已读取") : null]
+                          .filter(Boolean).join(' · ')),
+                      inp.content?.text ? h('pre', { style: 'margin-top:4px;' }, inp.content.text) : null)))) : null,
                 target.reports?.length ? target.reports.map((rep) => h('details', { class: 'act-prompt-block' },
                   h('summary', {},
                     h('span', {}, `${REPORT_STATES[rep.state] || rep.state} · ${clockTime(rep.at)}`),
@@ -1082,7 +1313,15 @@ export function createActivityInspector({
                   h('div', { class: 'act-prompt-content' },
                     rep.summary?.text ? h('p', {}, rep.summary.text) : null,
                     rep.draft?.text ? h('pre', {}, rep.draft.text) : null,
-                    rep.question?.text ? h('p', {}, rep.question.text) : null))) : h('p', { class: 'act-ev-note' }, t("没有观测到该轮报告。"))))))));
+                    rep.question?.text ? h('p', {}, rep.question.text) : null))) : h('p', { class: 'act-ev-note' }, t("没有观测到该轮报告。"))))),
+            result.workerExcerpt ? h('details', { class: 'act-prompt-block' },
+              h('summary', {},
+                h('span', {}, t("原生 Worker 会话片段")),
+                h('span', { class: 'act-expand-hint' }, t("展开 / 收起"))),
+              h('div', { class: 'act-prompt-content' },
+                (result.workerExcerpt.entries ?? []).map((entry) => h('div', { style: 'margin-bottom:8px;' },
+                  h('span', { class: 'chip', style: 'margin-bottom:4px;' }, entry.role),
+                  entry.content?.text ? h('pre', {}, entry.content.text) : null)))) : null)));
       }
 
       return nodes;
@@ -1189,11 +1428,16 @@ export function createActivityInspector({
       const renderStep = (step, toolIndex) => {
         const atStr = clockTime(step.row?.at ?? step.at);
         if (step.type === 'message') {
+          const rowSeq = step.row?.inboundSeq;
+          const matchedRound = rowSeq != null ? rounds.find((r) => r.seq === rowSeq) : null;
+          const label = matchedRound?.sender
+            || (rowSeq != null ? t("消息 #{0}", rowSeq) : (step.row?.sourceName || t("发言者未知")));
+          const preview = step.row?.summary || matchedRound?.text || '';
           return h('div', { class: 'act-trace-step flat' },
             h('div', { class: 'act-trace-step-flat' },
               h('span', { class: 'chip info' }, t("收到")),
-              h('b', { style: 'font-size:var(--type-label);' }, currentRound.sender || t("发言者未知")),
-              h('span', { class: 'act-trace-preview' }, step.row.summary || currentRound.text || ''),
+              h('b', { style: 'font-size:var(--type-label); flex:none;' }, label),
+              h('span', { class: 'act-trace-preview' }, preview),
               h('span', { class: 'act-trace-step-right num' }, atStr)));
         }
         if (step.type === 'input') {
@@ -1211,6 +1455,16 @@ export function createActivityInspector({
             h('summary', {},
               h('span', { class: 'chip' }, t("思考")),
               h('span', { class: 'act-trace-title' }, firstLine || t("思考过程")),
+              h('span', { class: 'act-trace-step-right num' }, atStr)),
+            h('div', { class: 'act-trace-step-body' },
+              h('div', { class: 'act-trace-prose' }, step.text)));
+        }
+        if (step.type === 'note') {
+          const firstLine = String(step.text || '').split('\n')[0].slice(0, 72);
+          return h('details', { class: 'act-trace-step' },
+            h('summary', {},
+              h('span', { class: 'chip' }, t("输出")),
+              h('span', { class: 'act-trace-title' }, firstLine || t("输出")),
               h('span', { class: 'act-trace-step-right num' }, atStr)),
             h('div', { class: 'act-trace-step-body' },
               h('div', { class: 'act-trace-prose' }, step.text)));
@@ -1287,8 +1541,8 @@ export function createActivityInspector({
       ].filter(Boolean);
     }
 
-    function renderBody() {
-      bodyEl.scrollTop = 0;
+    function renderBody({ preserveScroll = false } = {}) {
+      if (!preserveScroll) bodyEl.scrollTop = 0;
       const content = currentTab === 'context' ? renderContextTab()
         : currentTab === 'basis' ? renderBasisTab()
         : renderTraceTab();
@@ -1300,15 +1554,17 @@ export function createActivityInspector({
       const statusEl = review?.decision
         ? h('div', { class: 'act-drawer-foot-status' },
           t("当前评审："),
-          h('strong', {}, VERDICT_META[review.decision]?.label || review.decision),
-          review.savedAt ? h('span', { class: 'num' }, `（${review.savedAt}）`) : null)
+          h('strong', {}, VERDICT_META[review.decision]?.label || review.decision))
         : h('div', { class: 'act-drawer-foot-status' }, t("当前消息尚未人工评审 · 可点击右上角「评审」记录判断"));
 
       const exportPayload = async (includeResults) => {
         try {
           const res = caseBefore ?? await fetchReviewCase(instance, currentRound.seq, 'before', 0);
           caseBefore = res;
-          downloadReviewBundle(res, sourceId, review ?? {}, includeResults);
+          const displayedContext = includeResults && beforeEntries.length
+            ? { phase: 'before', entries: beforeEntries }
+            : null;
+          downloadReviewBundle(res, sourceId, review ?? {}, includeResults, displayedContext);
           showConsoleToast(includeResults
             ? t("已导出消息 #{0} 的审阅包", currentRound.seq)
             : t("已导出消息 #{0} 的输入 JSON", currentRound.seq));
@@ -1340,7 +1596,9 @@ export function createActivityInspector({
     openReviewModal,
     closeReviewModal,
     openActivityDrawer,
+    invalidateCache,
     getActiveDrawer: () => activeDrawer,
+    buildReviewIndex: () => buildReviewIndex(getSourceId(), getInstanceId()),
     readReview: (round) => readReviewForSeq({
       sourceId: getSourceId(),
       instanceId: getInstanceId(),

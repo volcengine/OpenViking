@@ -577,6 +577,7 @@ async function renderConversation(seq) {
   }
   const rounds = [...data.rounds];
   const current = data.currentEpoch;
+  activityInspector.invalidateCache();
   let filter = 'all';
   let sortDesc = true;
   let cursor = data.nextBefore;
@@ -645,6 +646,27 @@ async function renderConversation(seq) {
     }
   }
 
+  function syncActiveRowState() {
+    const activeDrawer = activityInspector.getActiveDrawer();
+    const activeSeq = activeDrawer?.seq != null ? String(activeDrawer.seq) : null;
+    for (const rowEl of listWrap.querySelectorAll('.conv-row[data-seq]')) {
+      const isRowActive = activeSeq !== null && rowEl.dataset.seq === activeSeq;
+      rowEl.classList.toggle('is-active', isRowActive);
+      const basisBtn = rowEl.querySelector('.drawer-trigger[data-drawer-tab="basis"]');
+      const traceBtn = rowEl.querySelector('.drawer-trigger[data-drawer-tab="trace"]');
+      const isBasis = isRowActive && (activeDrawer.tab === 'basis' || activeDrawer.tab === 'context');
+      const isTrace = isRowActive && activeDrawer.tab === 'trace';
+      if (basisBtn) {
+        basisBtn.classList.toggle('active', isBasis);
+        basisBtn.setAttribute('aria-expanded', String(isBasis));
+      }
+      if (traceBtn) {
+        traceBtn.classList.toggle('active', isTrace);
+        traceBtn.setAttribute('aria-expanded', String(isTrace));
+      }
+    }
+  }
+
   function drawList() {
     count.textContent = t("{0} 轮", rounds.length);
     const historyTarget = historyBannerTarget({ rounds, currentEpoch: current, loadedOlder });
@@ -657,9 +679,11 @@ async function renderConversation(seq) {
           t(" · 最早到 {0} · {1}", time(historyTarget.at, { date: true }), runtimeLabel(historyTarget.runtime)))),
         h('button', { class: 'btn small', type: 'button', onclick: () => { main.dataset.page = ''; render(); window.scrollTo?.(0, 0); } }, t("返回当前会话"))));
     }
+    const reviewIndex = activityInspector.buildReviewIndex();
+    const reviewOf = (round) => (round.seq != null ? reviewIndex.get(round.seq) ?? null : null);
     const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
     const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
-    const reviewedCount = rounds.filter((r) => Boolean(activityInspector.readReview(r)?.decision)).length;
+    const reviewedCount = rounds.filter((r) => Boolean(reviewOf(r)?.decision)).length;
     if (filter === 'reviewed' && !reviewedCount) filter = 'all';
     const filterItems = [
       ['all', t("全部"), rounds.length],
@@ -675,11 +699,12 @@ async function renderConversation(seq) {
     olderButton.hidden = !cursor;
 
     const filtered = rounds.filter((round) => {
-      if (filter === 'reviewed') return Boolean(activityInspector.readReview(round)?.decision);
+      if (filter === 'reviewed') return Boolean(reviewOf(round)?.decision);
       return filter === 'all' ? true : round.sourceType === filter;
     });
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
     const activeDrawer = activityInspector.getActiveDrawer();
+    const resolveReviewTrigger = (targetSeq) => listWrap.querySelector(`.conv-row[data-seq="${targetSeq}"] .review-action-btn`);
     const nodes = [];
     let lastGroup = '';
     let lastEpoch;
@@ -708,16 +733,18 @@ async function renderConversation(seq) {
           rounds: ordered.filter((item) => item.seq != null),
           initialTab: tab,
           triggerEl,
+          resolveReviewTrigger,
+          onStateChange: () => { if (seq === state.seq) syncActiveRowState(); },
           onReviewChange: () => { if (seq === state.seq) drawList(); },
-          onClose: () => { if (seq === state.seq) drawList(); },
+          onClose: () => { if (seq === state.seq) syncActiveRowState(); },
         });
-        drawList();
+        syncActiveRowState();
       };
       const openReviewFor = (targetRound, triggerEl) => {
         activityInspector.openReviewModal({
           round: targetRound,
-          rounds: ordered.filter((item) => item.seq != null),
           triggerEl,
+          restoreFocus: () => resolveReviewTrigger(targetRound.seq),
           onSaved: () => { if (seq === state.seq) drawList(); },
           onOpenDrawer: openDrawerFor,
         });
@@ -727,7 +754,7 @@ async function renderConversation(seq) {
         joinsNext,
         focused: focusSeq != null && round.seq === focusSeq,
         activeDrawer: activeDrawer?.seq === round.seq ? activeDrawer : null,
-        review: activityInspector.readReview(round),
+        review: reviewOf(round),
         onOpenDrawer: (tab, triggerEl) => openDrawerFor(round, tab, triggerEl),
         onOpenReview: (triggerEl) => openReviewFor(round, triggerEl),
       }));
@@ -1209,6 +1236,7 @@ function closeDrawer() {
   if (drawer.hidden) return;
   document.querySelector('.app').inert = false;
   drawer.hidden = true;
+  drawer.className = 'drawer';
   backdrop.hidden = true;
   drawer.replaceChildren();
   for (const card of main.querySelectorAll('.card.selected')) card.classList.remove('selected');
@@ -3176,7 +3204,6 @@ const activityInspector = createActivityInspector({
   channelLabel: reviewChannelLabel,
   buildTrace,
   shortTool,
-  pretty,
   deliveryText: DELIVERY_TEXT,
   deliverySummary,
   decisionMeta: roundDecisionMeta,
@@ -3630,6 +3657,7 @@ function pickInstance(id) {
   updateWaitingBadge(0);
   closeDrawer();
   activityInspector.closeReviewModal();
+  activityInspector.invalidateCache();
   main.dataset.page = '';
   render();
 }
@@ -3876,6 +3904,7 @@ async function changeSource(id, { resetRoute = true } = {}) {
   state.instances = [];
   state.instance = null;
   closePicker();
+  activityInspector.invalidateCache();
   updateWaitingBadge(0);
   updateDot('');
   renderPicker();
