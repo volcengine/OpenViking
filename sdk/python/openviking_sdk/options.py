@@ -59,7 +59,8 @@ class SearchContextOptions(_ExtraOptions, total=False):
     detail: Union[str, Dict[str, str]]
     dedup_turns: int
     exclude_uris: List[str]
-    peer_scope: Literal["actor", "all"]
+    peer_scope: Literal["actor", "all", "group"]
+    peer_group: List[str]
     other_peer_penalty: Union[float, Dict[str, float]]
     rewrite: Union[bool, Literal["auto"]]
     rewrite_max_bullets: int

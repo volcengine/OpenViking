@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from openviking.core.item_search import validate_item_search_options
 from openviking.core.path_variables import resolve_path_variables
+from openviking.core.peer_id import normalize_peer_id
 from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -215,6 +216,7 @@ CONTEXT_ONLY_FIELDS = (
     "dedup_turns",
     "exclude_uris",
     "peer_scope",
+    "peer_group",
     "other_peer_penalty",
     "rewrite",
     "rewrite_max_bullets",
@@ -263,7 +265,8 @@ class SearchRequest(_RetrievalRequestBase):
     detail: Optional[DetailRequest] = None
     dedup_turns: int = Field(default=0, ge=0, le=100)
     exclude_uris: List[str] = Field(default_factory=list, max_length=MAX_EXCLUDE_URIS)
-    peer_scope: Literal["actor", "all"] = "all"
+    peer_scope: Literal["actor", "all", "group"] = "all"
+    peer_group: Optional[List[str]] = Field(default=None, max_length=200)
     other_peer_penalty: Optional[Union[float, Dict[str, float]]] = None
     rewrite: Union[bool, Literal["auto"]] = False
     rewrite_max_bullets: int = Field(default=6, ge=1, le=20)
@@ -276,6 +279,16 @@ class SearchRequest(_RetrievalRequestBase):
             if error:
                 raise ValueError(error)
             return self
+        if (self.peer_scope == "group") != (self.peer_group is not None):
+            raise ValueError("peer_group and peer_scope='group' must be provided together")
+        if self.peer_group is not None:
+            peers = []
+            for value in self.peer_group:
+                peer = normalize_peer_id(value)
+                if not peer:
+                    raise ValueError("peer_group must contain nonempty peer IDs")
+                peers.append(peer)
+            self.peer_group = list(dict.fromkeys(peers))
         if self.read_content:
             raise ValueError("read_content is only supported in mode='list'")
         if self.target_uri:
@@ -472,6 +485,7 @@ async def _search_context(
         dedup_turns=request.dedup_turns,
         exclude_uris=_resolve_uri_list(request.exclude_uris, ctx),
         peer_scope=request.peer_scope,
+        peer_group=request.peer_group or (),
         other_peer_penalty=request.other_peer_penalty,
         rewrite=request.rewrite,
         rewrite_max_bullets=request.rewrite_max_bullets,
