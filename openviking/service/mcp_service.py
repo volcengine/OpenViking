@@ -139,6 +139,47 @@ class MCPService:
     def _lock(self, account_id: str) -> asyncio.Lock:
         return self._locks.setdefault(account_id, asyncio.Lock())
 
+    def require_mount_store(self, store: LiveContextMountStore) -> None:
+        if self._mount_store is not store:
+            from openviking_cli.exceptions import FailedPreconditionError
+
+            raise FailedPreconditionError(
+                "Full dump requires MCP and pack to share the mount store"
+            )
+
+    async def snapshot_registries(self, account_id: str, user_ids) -> dict:
+        """Capture registry documents under the service-owned account lock."""
+        async with self._lock(account_id):
+            return {
+                "agent" if owner is None else f"user/{owner}": await self._read_document(
+                    self._registry_path(account_id, owner)
+                )
+                for owner in [None, *user_ids]
+            }
+
+    @staticmethod
+    def validate_registry_snapshot(documents: dict, user_ids) -> None:
+        owners = {"agent", *(f"user/{user_id}" for user_id in user_ids)}
+        if (
+            not isinstance(documents, dict)
+            or set(documents) != owners
+            or any(
+                not isinstance(doc, dict)
+                or doc.get("version") != _REGISTRY_VERSION
+                or not isinstance(doc.get("servers"), dict)
+                for doc in documents.values()
+            )
+        ):
+            raise InvalidArgumentError("Invalid full dump MCP documents")
+
+    async def restore_registries(self, account_id: str, documents: dict, user_ids) -> None:
+        """Replay complete documents; a partial write is repaired by the next replay."""
+        self.validate_registry_snapshot(documents, user_ids)
+        async with self._lock(account_id):
+            for owner, document in documents.items():
+                user_id = None if owner == "agent" else owner[len("user/") :]
+                await self._write_document(self._registry_path(account_id, user_id), document)
+
     @staticmethod
     def _registry_path(account_id: str, user_id: str | None = None) -> str:
         if user_id is not None:

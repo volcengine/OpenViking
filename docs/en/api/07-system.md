@@ -344,7 +344,7 @@ Wait until the processing queues are drained. This check is not scoped to the ca
 
 No parameters are required. The optional JSON body accepts legacy `timeout`, which is deprecated and ignored. Empty-body calls continue to work. Configure HTTP timeouts on the client.
 
-Optional `scope`: `"account"` waits for the authenticated account's unfinished non-`Inline` Work; omitted or `"runtime"` keeps queue-drain behavior.
+Scope is determined automatically by caller role: `ROOT` waits for runtime queues to drain and receives raw queue error messages; non-`ROOT` callers wait only for the authenticated account's unfinished non-`Inline` Work and receive redacted `"Queue processing error"` messages.
 
 #### 3. Usage Examples
 

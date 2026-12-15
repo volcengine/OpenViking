@@ -5,20 +5,13 @@
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
-import hashlib
-import hmac
 import json
-import secrets
 from contextlib import asynccontextmanager
 from datetime import timezone
 from functools import lru_cache
 from typing import AsyncGenerator
 from uuid import uuid4
 
-from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from sqlalchemy import and_, bindparam, case, delete, func, insert, or_, select, update
 from sqlalchemy.engine import URL
 from sqlalchemy.exc import DBAPIError, IntegrityError
@@ -32,6 +25,9 @@ from sqlalchemy.ext.asyncio import (
 from openviking.core.identifiers import MAX_IDENTIFIER_LENGTH
 from openviking.observability.reporting.facts import report_registry_change
 from openviking.server.account_stores.base import AccountStore
+from openviking.server.account_stores.credential_codec import (
+    AccountCredentialCodec,
+)
 from openviking.server.account_stores.models import (
     AccountStateExport,
     AccountSummary,
@@ -125,15 +121,6 @@ def _substring_pattern(value: str) -> str:
     return f"%{escaped}%"
 
 
-def _credential_digest(api_key: str) -> str:
-    """Return the lookup digest for a high-entropy API key."""
-    return hashlib.sha256(api_key.encode()).hexdigest()
-
-
-_DIGEST_CREDENTIAL_PREFIX = "sha256:v1:"
-_ENCRYPTED_CREDENTIAL_PREFIX = "aesgcm:v1:"
-
-
 def _deletion(record) -> DeletionRecord | None:
     if record.deletion_task_id is None:
         return None
@@ -155,7 +142,7 @@ def _auth_snapshot_statement(has_account_hint: bool, has_user_hint: bool):
     """Reuse query structure; credentials and authorization are always read live."""
     predicates = [
         Credential.service_name == bindparam("auth_service_name"),
-        Credential.lookup_digest == bindparam("auth_lookup_digest"),
+        Credential.lookup_digest.in_(bindparam("auth_lookup_digests", expanding=True)),
         Credential.revoked.is_(False),
         Account.deletion_task_id.is_(None),
         User.deletion_task_id.is_(None),
@@ -242,13 +229,13 @@ class SQLAccountStore(AccountStore):
 
         credential_storage = values.pop("credential_storage", "hash")
         encryption_key = values.pop("credential_encryption_key", None)
-        self._credential_storage = self._validate_credential_storage(credential_storage)
-        self._credential_cipher = self._new_credential_cipher(encryption_key)
-        if self._credential_storage == "encrypted" and self._credential_cipher is None:
-            raise InvalidArgumentError(
-                f"encrypted {self.provider_name} credential storage requires "
-                "credential_encryption_key"
-            )
+        lookup_key = values.pop("credential_lookup_key", None)
+        self._credential_codec = AccountCredentialCodec(
+            credential_storage,
+            encryption_key,
+            lookup_key=lookup_key,
+            provider_name=self.provider_name,
+        )
         self._url, engine_options = self._connection_options(values)
         self._engine_options = engine_options
         self._sql_runtime = runtime or get_shared_sql_runtime()
@@ -256,65 +243,16 @@ class SQLAccountStore(AccountStore):
         self._engine: AsyncEngine | None = None
         self._sessions: async_sessionmaker[AsyncSession] | None = None
 
-    @staticmethod
-    def _validate_credential_storage(mode: object) -> str:
-        if mode not in {"hash", "encrypted"}:
-            raise InvalidArgumentError("credential_storage must be 'hash' or 'encrypted'")
-        return str(mode)
-
-    @staticmethod
-    def _new_credential_cipher(encryption_key: object) -> AESGCM | None:
-        if encryption_key is None:
-            return None
-        if not isinstance(encryption_key, str):
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded")
-        try:
-            key = base64.b64decode(encryption_key.encode(), altchars=b"-_", validate=True)
-        except (binascii.Error, ValueError, UnicodeError) as exc:
-            raise InvalidArgumentError("credential_encryption_key must be base64-encoded") from exc
-        if len(key) != 32:
-            raise InvalidArgumentError("credential_encryption_key must decode to exactly 32 bytes")
-        return AESGCM(key)
-
-    @staticmethod
-    def _credential_associated_data(account_id: str, user_id: str) -> bytes:
-        return f"{account_id}\0{user_id}".encode()
-
     def _encode_credential(self, account_id: str, user_id: str, api_key: str) -> str:
-        if self._credential_storage == "hash":
-            return _DIGEST_CREDENTIAL_PREFIX + _credential_digest(api_key)
-        assert self._credential_cipher is not None
-        nonce = secrets.token_bytes(12)
-        ciphertext = self._credential_cipher.encrypt(
-            nonce,
-            api_key.encode(),
-            self._credential_associated_data(account_id, user_id),
-        )
-        return _ENCRYPTED_CREDENTIAL_PREFIX + base64.urlsafe_b64encode(nonce + ciphertext).decode()
+        return self._credential_codec.encode(account_id, user_id, api_key)
 
     def _decrypt_credential(self, account_id: str, user_id: str, material: str) -> str | None:
-        if self._credential_cipher is None or not material.startswith(_ENCRYPTED_CREDENTIAL_PREFIX):
-            return None
-        try:
-            payload = base64.urlsafe_b64decode(
-                material[len(_ENCRYPTED_CREDENTIAL_PREFIX) :].encode()
-            )
-            return self._credential_cipher.decrypt(
-                payload[:12],
-                payload[12:],
-                self._credential_associated_data(account_id, user_id),
-            ).decode()
-        except (InvalidTag, ValueError, UnicodeError):
-            return None
+        return self._credential_codec.decrypt(account_id, user_id, material)
 
     def _matches_credential(
         self, account_id: str, user_id: str, material: str, api_key: str
     ) -> bool:
-        if material.startswith(_DIGEST_CREDENTIAL_PREFIX):
-            expected = _DIGEST_CREDENTIAL_PREFIX + _credential_digest(api_key)
-            return hmac.compare_digest(material, expected)
-        plaintext = self._decrypt_credential(account_id, user_id, material)
-        return plaintext is not None and hmac.compare_digest(plaintext, api_key)
+        return self._credential_codec.matches(account_id, user_id, material, api_key)
 
     def _new_credential(
         self,
@@ -331,7 +269,7 @@ class SQLAccountStore(AccountStore):
             user_pk=user_pk,
             active_user_pk=user_pk,
             material=self._encode_credential(account_id, user_id, api_key),
-            lookup_digest=_credential_digest(api_key),
+            lookup_digest=self._credential_codec.lookup_digest(api_key),
             prefix=api_key[:8],
             sequence=sequence,
         )
@@ -1602,7 +1540,9 @@ class SQLAccountStore(AccountStore):
                         Credential.service_name == self._service_name,
                         Credential.user_pk == user.user_pk,
                         Credential.revoked.is_(False),
-                        Credential.lookup_digest == _credential_digest(expected_api_key),
+                        Credential.lookup_digest.in_(
+                            self._credential_codec.lookup_candidates(expected_api_key)
+                        ),
                     )
                     .with_for_update()
                 )
@@ -1722,7 +1662,7 @@ class SQLAccountStore(AccountStore):
         statement = _auth_snapshot_statement(account_id_hint is not None, user_id_hint is not None)
         parameters = {
             "auth_service_name": self._service_name,
-            "auth_lookup_digest": _credential_digest(api_key),
+            "auth_lookup_digests": self._credential_codec.lookup_candidates(api_key),
         }
         if account_id_hint is not None:
             parameters["auth_account_id"] = account_id_hint
@@ -1761,7 +1701,7 @@ class SQLAccountStore(AccountStore):
     ) -> tuple[str, str] | None:
         predicates = [
             Credential.service_name == self._service_name,
-            Credential.lookup_digest == _credential_digest(api_key),
+            Credential.lookup_digest.in_(self._credential_codec.lookup_candidates(api_key)),
             Credential.revoked.is_(False),
             Account.deletion_task_id.is_(None),
             User.deletion_task_id.is_(None),
@@ -1855,4 +1795,4 @@ class SQLAccountStore(AccountStore):
                     User.deletion_task_id.is_(None),
                 )
             )
-        return hashlib.sha256(material.encode()).hexdigest() if material else None
+        return self._credential_codec.fingerprint(material) if material else None

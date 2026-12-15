@@ -379,9 +379,10 @@ A conversation is the series of requests the gateway treats as one chat: it keep
 3. `x-claude-code-session-id` (Claude Code)
 4. `x-opencode-session-id` (OpenCode)
 5. `x-deepseek-harness-session-id` (DSH with its built-in DeepSeek provider)
-6. `x-session-id`
-7. `session-id` (Codex CLI, pi over Responses)
-8. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
+6. `Ark-Agent-Session-Id` (managed agent runtimes that send it on each model call of an agent session)
+7. `x-session-id`
+8. `session-id` (Codex CLI, pi over Responses)
+9. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
 
 If none is present, the gateway looks at the latest assistant reply in the history. If exactly one earlier conversation produced that reply, the request joins it; otherwise it starts a new conversation. Two conversations that only share an opening message are never merged. This handles ordinary back-and-forth chat, but retries, regenerated answers and identical conversations are ambiguous and may start a new conversation. So send `X-OpenViking-Session` whenever your client lets you set headers.
 

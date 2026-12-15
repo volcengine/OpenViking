@@ -6,7 +6,7 @@
 
 ## 凭证和账号范围 {#credentials-and-account-scope}
 
-每个管理请求都要带 OpenViking API 密钥，放在 `X-API-Key` 或 `Authorization: Bearer` 中。网关向 OpenViking 确认这把密钥属于哪个账号、哪个用户、什么角色，确认结果最多缓存 30 秒。本地 dev 模式不需要密钥，调用方固定为 root 身份 `default/default`。网关不支持 trusted 认证。
+每个管理请求都要带 OpenViking API 密钥，放在 `X-API-Key` 或 `Authorization: Bearer` 中；其他认证方案的 `Authorization` 头不算密钥，两处携带不同密钥时返回 401 `credential_conflict`。网关向 OpenViking 确认这把密钥属于哪个账号、哪个用户、什么角色，确认结果最多缓存 30 秒。本地 dev 模式不需要密钥，调用方固定为 root 身份 `default/default`。网关不支持 trusted 认证。
 
 上游和上下文配置（API 中叫 `policies`）属于账号，同一账号的用户共用。请求默认作用于调用方所在的账号；root 可以用 query 参数 `account_id` 指定其他账号，admin 和 user 只能访问自己的账号。
 
@@ -363,6 +363,7 @@ curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
 | HTTP | `reason` | 含义和处理 |
 | --- | --- | --- |
 | 401 | `management_key_invalid` | 管理密钥不正确。向部署者确认当前的管理密钥，或者见[忘记网关管理密钥](../guides/22-gateway-operations.md#lost-the-management-key)。 |
+| 401 | `credential_conflict` | `X-API-Key` 和 `Authorization: Bearer` 携带了不同的密钥。只发送一把密钥，或在两处发送同一把。 |
 | 403 | `management_key_required` | 已设置管理密钥，修改上游或上下文配置时必须带上它。 |
 | 401 | `openviking_http_401` | OpenViking 拒绝了 API 密钥。换用当前有效的密钥。 |
 | 401 | `openviking_identity_missing` | OpenViking 没有返回这把密钥对应的用户。 |
@@ -390,6 +391,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 | 状态码 | 原因 | 来源 | 含义 |
 | --- | --- | --- | --- |
 | 401 | `gateway_key_invalid` | gateway | 网关密钥缺失、错误或已吊销。 |
+| 401 | `credential_conflict` | gateway | `X-API-Key` 和 `Authorization: Bearer` 携带了不同的密钥。 |
 | 401 | `openviking_key_invalid` | openviking | OpenViking 拒绝了客户端发送的 OpenViking API 密钥，或网关密钥背后的 OpenViking 密钥。 |
 | 401 | `openviking_identity_missing` | openviking | OpenViking 没有返回这把密钥的身份。 |
 | 402 | `openviking_not_ordered` | openviking | 这把密钥未订购 OpenViking 服务。 |

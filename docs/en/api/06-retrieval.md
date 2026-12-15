@@ -136,6 +136,7 @@ class MatchedContext:
     context_type: ContextType        # "resource", "memory", or "skill"
     level: int                       # Tier (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 content
+    size: Optional[int]              # Matched file size in bytes; unknown is null
     overview: Optional[str]          # L1 overview (optional for non-leaf nodes)
     category: str                    # Category
     score: float                     # Relevance score; scale depends on the retrieval pipeline
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` is not universally bounded to `[0, 1]`: its scale depends on the backend, metric and postprocessing. See [observer.vikingdb](18-observer.md#observer-vikingdb) for the runtime metric, pure-dense scale and its scope.
+
+List-mode `find`/`search` return `size` from indexed `description` metadata (`{"file_info":{"size":123}}`), without reading files during retrieval. Sizes consistently use storage `stat.size`, including encryption overhead when encryption is enabled. L0/L1 sizes refer to the corresponding `.abstract.md`/`.overview.md`; Item roots return `null`. Legacy or invalid metadata returns `null`; zero is a valid size. Reindex reuses stat sizes from the scanned inventory, falling back to stat when unavailable, to fill in missing sizes or correct mismatches for unchanged content. These repairs update metadata without recomputing vectors. Retrieval tags remain independent.
 
 #### 3. Usage Examples
 
@@ -887,7 +890,7 @@ The `grep()` method performs regex pattern matching search in the file system, u
 
 Each match includes `size` by default: the complete file content size in bytes, not the matched line length or the number of bytes scanned. Encrypted files use the decrypted size, calculated before content filtering. Matches from the same file carry the same size. Unavailable sizes are `null`; older servers may omit the field. An unknown size must not be treated as an empty file.
 
-The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field. CLI table output displays `size: 16384 bytes`; MCP displays `(size=16384 bytes)` once per file heading. Unknown sizes display as `unknown`. Agents can use this information to choose full reads or partial reads with the line-based `offset`/`limit` arguments to `read`. Bytes are not tokens, and partial reads do not necessarily reduce storage I/O.
+The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field. CLI table output displays `size: 16384 bytes`; MCP displays `(size=16384 bytes)` once per file heading. Unknown sizes are omitted from text output. Agents can use this information to choose full reads or partial reads with the line-based `offset`/`limit` arguments to `read`. Bytes are not tokens, and partial reads do not necessarily reduce storage I/O.
 
 **Processing Pipeline**:
 1. Traverse file system starting from specified URI

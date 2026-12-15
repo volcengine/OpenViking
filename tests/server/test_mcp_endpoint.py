@@ -529,7 +529,12 @@ def test_portable_schema_inlines_refs():
     }
 
 
-async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypatch):
+@pytest.mark.parametrize(
+    ("size", "size_suffix"), [(None, ""), (0, " (size=0 bytes)"), (16384, " (size=16384 bytes)")]
+)
+async def test_find_tool_combines_context_type_and_tag_filters(
+    service, monkeypatch, size, size_suffix
+):
     captured = {}
     target = "viking://resources/project"
 
@@ -543,6 +548,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
                     abstract="Guide",
                     score=0.8,
                     search_tags=["team=search", "env=prod"],
+                    size=size,
                 )
             ],
             skills=[],
@@ -572,7 +578,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
             {"op": "must", "field": "search_tags", "conds": ["env=prod"]},
         ],
     }
-    assert f'{target}/guide.md tags=["team=search", "env=prod"]' in result
+    assert f'{target}/guide.md{size_suffix} tags=["team=search", "env=prod"]' in result
 
 
 async def test_find_tool_skill_only_searches_both_skill_roots(service):
@@ -647,11 +653,13 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
             uri="viking://agent/skills/deploy/scripts/rollback.sh",
             abstract="Roll back the last release",
             score=0.44,
+            size=123,
         ),
         SimpleNamespace(
             uri="viking://agent/skills/deploy/.overview.md",
             abstract="How the deploy skill works",
             score=0.71,
+            size=456,
         ),
     ]
 
@@ -664,6 +672,8 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
 
     assert "Found 1 item(s)" in result
     assert "- [skill 71%] viking://agent/skills/deploy/SKILL.md" in result
+    assert "/SKILL.md tags=[]" in result
+    assert "size=" not in result
     assert "tags=[]" in result
     assert "How the deploy skill works" in result
 
@@ -2640,12 +2650,17 @@ async def test_grep_case_insensitive(service):
     uri = f"{root}/notes.md"
     await service.viking_fs.write_file(uri, "First line\na test result\n", ctx=DEFAULT_CTX)
     assert (await grep(uri=root, pattern="TEST")) == "No matches found for pattern(s): TEST"
-    assert f"\n{uri}\n  L2 [test]: a test result" in await grep(uri=root, pattern="test")
+    assert f"\n{uri} (size=25 bytes)\n  L2 [test]: a test result" in await grep(
+        uri=root, pattern="test"
+    )
     result = await grep(uri=root, pattern="TEST", case_insensitive=True)
-    assert f"\n{uri}\n  L2 [TEST]: a test result" in result
+    assert f"\n{uri} (size=25 bytes)\n  L2 [TEST]: a test result" in result
 
 
-async def test_grep_forwards_and_renders_tags(service, monkeypatch):
+@pytest.mark.parametrize(
+    ("size", "size_suffix"), [(None, ""), (0, " (size=0 bytes)"), (16, " (size=16 bytes)")]
+)
+async def test_grep_forwards_and_renders_tags(service, monkeypatch, size, size_suffix):
     captured = {}
 
     async def fake_grep(uri, pattern, **kwargs):
@@ -2657,6 +2672,7 @@ async def test_grep_forwards_and_renders_tags(service, monkeypatch):
                     "line": 3,
                     "content": "tagged text",
                     "tags": ["team=search"],
+                    "size": size,
                 }
             ]
         }
@@ -2672,7 +2688,7 @@ async def test_grep_forwards_and_renders_tags(service, monkeypatch):
 
     assert captured["tags"] == ["team=search"]
     assert captured["include_tags"] is True
-    assert '\nviking://resources/guide.md tags=["team=search"]' in result
+    assert f'\nviking://resources/guide.md{size_suffix} tags=["team=search"]' in result
 
 
 # ---------------------------------------------------------------------------

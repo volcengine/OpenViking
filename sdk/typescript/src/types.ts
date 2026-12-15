@@ -492,6 +492,7 @@ export interface MatchedContext {
   origin_score?: number | null;
   time_score?: number | null;
   tags?: string[];
+  size?: number | null;
   [key: string]: unknown;
 }
 /** Grouped semantic retrieval results. */
