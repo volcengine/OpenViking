@@ -554,7 +554,7 @@ curl -X GET "http://localhost:1933/api/v1/skills?node_limit=1000" \
 | `include_integrity` | `false` | Read a snapshot under a tree lock; requires `include_files=true` to produce file hashes and revision |
 | `include_source` | `false` | Include `.source.json` tracking; absent tracking returns `source.tracked=false` |
 
-Read, update, and delete share name resolution: by default, try the private user Skill, then the shared Skill. An explicit `target_uri` selects that parent directory exclusively. A miss returns `NOT_FOUND`; nested Skills must be addressed by their parent directory and single-segment name.
+Read, update, and delete share name resolution: by default, try the private user Skill, then the shared Skill. An explicit `target_uri` selects that parent directory exclusively. Empty or whitespace-only targets return 400; omitting the parameter preserves default lookup. A miss returns `NOT_FOUND`; nested Skills must be addressed by their parent directory and single-segment name.
 
 **Python SDK**
 

@@ -363,6 +363,18 @@ async def test_skills_api_update_requires_matching_name(client):
     )
     assert mismatch_response.status_code == 400
     assert mismatch_response.json()["error"]["code"] == "INVALID_ARGUMENT"
+    for target in ("", "   "):
+        rejected = await client.put(
+            "/api/v1/skills/update-skill",
+            json={
+                "data": _skill_md("update-skill", "Wrong target"),
+                "target_uri": target,
+                "wait": True,
+            },
+        )
+        assert rejected.status_code == 400, rejected.text
+        rejected = await client.delete("/api/v1/skills/update-skill", params={"target_uri": target})
+        assert rejected.status_code == 400, rejected.text
     unchanged = await client.get("/api/v1/skills/update-skill")
     assert unchanged.json()["result"]["description"] == "Original description"
 

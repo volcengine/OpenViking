@@ -269,6 +269,9 @@ async def _require_skill(
 ) -> str:
     from openviking.utils.skill_ownership import is_skill_package, resolve_skill_root
 
+    if target_uri is not None and not target_uri.strip():
+        raise InvalidArgumentError("target_uri cannot be blank", details={"field": "target_uri"})
+
     roots = (
         [_skill_root_uri(ctx, skill_name, target_uri)]
         if target_uri

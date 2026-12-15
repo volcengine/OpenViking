@@ -553,7 +553,7 @@ curl -X GET "http://localhost:1933/api/v1/skills?node_limit=1000" \
 | `include_integrity` | `false` | 在树锁内读取快照；与 `include_files=true` 一起使用才生成文件哈希与 revision |
 | `include_source` | `false` | 返回 `.source.json` 来源信息；没有记录时 `source.tracked=false` |
 
-按名称读取、更新、删除共用查找逻辑：默认先找用户私有 Skill，再找共享 Skill；显式指定 `target_uri` 时仅在该父目录寻址，未找到则返回 `NOT_FOUND`。嵌套 Skill 使用单段 name 和父目录共同定位，不递归猜测。
+按名称读取、更新、删除共用查找逻辑：默认先找用户私有 Skill，再找共享 Skill；显式指定 `target_uri` 时仅在该父目录寻址，未找到则返回 `NOT_FOUND`。显式传入空字符串或纯空白返回 400；省略参数时保留默认查找行为。嵌套 Skill 使用单段 name 和父目录共同定位，不递归猜测。
 
 **Python SDK**：
 
