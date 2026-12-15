@@ -25,6 +25,7 @@ from openviking.retrieve.context_assembler.pipeline import assemble_context
 from openviking.retrieve.context_assembler.quota_config import (
     QuotaBucket,
     RetrievalQuotaConfig,
+    invalidate_retrieval_quota_config,
     load_retrieval_quota_config,
     parse_retrieval_quota_config,
 )
@@ -50,6 +51,7 @@ __all__ = [
     "REPORTED_CATEGORY_KEYS",
     "RetrievalQuotaConfig",
     "assemble_context",
+    "invalidate_retrieval_quota_config",
     "load_retrieval_quota_config",
     "normalize_detail",
     "normalize_digest",

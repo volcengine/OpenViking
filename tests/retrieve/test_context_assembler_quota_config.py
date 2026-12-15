@@ -26,6 +26,7 @@ from openviking.core.namespace_policy import (
 from openviking.retrieve.context_assembler import (
     AssembleParams,
     assemble_context,
+    invalidate_retrieval_quota_config,
 )
 from openviking.retrieve.rerank_scoring import RerankScores
 from openviking.server.identity import RequestContext, Role
@@ -132,7 +133,7 @@ def _ctx(user_id: str = "alice") -> RequestContext:
 
 
 @pytest.mark.asyncio
-async def test_missing_system_file_falls_back_to_builtin_on_each_call() -> None:
+async def test_missing_system_file_negative_cached_and_reloaded_on_invalidation() -> None:
     vfs = _FakeVikingFS()
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
@@ -143,10 +144,67 @@ async def test_missing_system_file_falls_back_to_builtin_on_each_call() -> None:
 
     assert [e.uri for e in first.entries] == ["viking://resources/a.md"]
     assert [e.uri for e in second.entries] == ["viking://resources/a.md"]
-    assert vfs.read_calls == [
-        SYSTEM_CONTEXT_QUOTAS_URI,
-        SYSTEM_CONTEXT_QUOTAS_URI,
-    ]
+    # Second call hits the 404 negative cache instead of re-reading storage.
+    assert vfs.read_calls == [SYSTEM_CONTEXT_QUOTAS_URI]
+
+    # Explicit invalidation triggers a fresh read on the next call.
+    invalidate_retrieval_quota_config(vfs, ctx.account_id)
+    await assemble_context(service=service, ctx=ctx, params=AssembleParams(query="hello"))
+    assert vfs.read_calls == [SYSTEM_CONTEXT_QUOTAS_URI, SYSTEM_CONTEXT_QUOTAS_URI]
+
+
+@pytest.mark.asyncio
+async def test_quota_config_cache_isolates_accounts_and_skips_transient_errors() -> None:
+    class _AccountAwareFakeVikingFS:
+        def __init__(self) -> None:
+            self.files_by_account: Dict[str, str] = {}
+            self.fail_next = False
+            self.read_calls: List[str] = []
+
+        async def read_file(self, uri: str, ctx: RequestContext, **_kwargs: Any) -> str:
+            self.read_calls.append(ctx.account_id)
+            if self.fail_next:
+                self.fail_next = False
+                raise RuntimeError("transient storage timeout")
+            if ctx.account_id not in self.files_by_account:
+                raise NotFoundError(uri, "file")
+            return self.files_by_account[ctx.account_id]
+
+    vfs = _AccountAwareFakeVikingFS()
+    vfs.files_by_account["acct_a"] = json.dumps(
+        {"default": {"team_a": {"uri": ["viking://resources/a"], "limit": 1}}}
+    )
+    vfs.files_by_account["acct_b"] = json.dumps(
+        {"default": {"team_b": {"uri": ["viking://resources/b"], "limit": 1}}}
+    )
+    search = _FakeSearchService(
+        {
+            "viking://resources/a": [_FakeHit("viking://resources/a/1.md", 0.9, "a1")],
+            "viking://resources/b": [_FakeHit("viking://resources/b/1.md", 0.9, "b1")],
+            "": [_FakeHit("viking://resources/flat.md", 0.8, "flat")],
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+    ctx_a = RequestContext(user=UserIdentifier("acct_a", "alice"), role=Role.USER)
+    ctx_b = RequestContext(user=UserIdentifier("acct_b", "bob"), role=Role.USER)
+
+    res_a = await assemble_context(service=service, ctx=ctx_a, params=AssembleParams(query="q"))
+    res_b = await assemble_context(service=service, ctx=ctx_b, params=AssembleParams(query="q"))
+    assert [e.uri for e in res_a.entries] == ["viking://resources/a/1.md"]
+    assert [e.uri for e in res_b.entries] == ["viking://resources/b/1.md"]
+    assert vfs.read_calls == ["acct_a", "acct_b"]
+
+    # Transient I/O error fails open without polluting the cache.
+    invalidate_retrieval_quota_config(vfs, "acct_a")
+    vfs.fail_next = True
+    res_degraded = await assemble_context(
+        service=service, ctx=ctx_a, params=AssembleParams(query="q")
+    )
+    assert [e.uri for e in res_degraded.entries] == ["viking://resources/flat.md"]
+    res_recovered = await assemble_context(
+        service=service, ctx=ctx_a, params=AssembleParams(query="q")
+    )
+    assert [e.uri for e in res_recovered.entries] == ["viking://resources/a/1.md"]
 
 
 @pytest.mark.asyncio

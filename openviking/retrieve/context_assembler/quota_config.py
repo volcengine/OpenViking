@@ -25,10 +25,14 @@ File schema (top-level keys are purpose names such as ``default``, ``coding``,
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Mapping, Optional, Tuple
+from weakref import WeakKeyDictionary
 
 from openviking.core.namespace import resolve_current_user_uri
 from openviking.core.namespace_constants import SYSTEM_CONTEXT_QUOTAS_URI
@@ -44,6 +48,112 @@ logger = get_logger(__name__)
 MAX_BUCKETS_PER_PROFILE = 20
 MAX_BUCKET_LIMIT = 50
 MAX_QUOTA_CONFIG_BYTES = 64 * 1024
+QUOTA_CONFIG_CACHE_TTL_S = 30.0
+QUOTA_CONFIG_NEGATIVE_TTL_S = 30.0
+QUOTA_CONFIG_CACHE_MAXSIZE = 1024
+
+
+class _QuotaConfigCache:
+    """Per-VikingFS bounded TTL cache keyed by account_id, with singleflight."""
+
+    def __init__(
+        self,
+        *,
+        ttl_s: float = QUOTA_CONFIG_CACHE_TTL_S,
+        negative_ttl_s: float = QUOTA_CONFIG_NEGATIVE_TTL_S,
+        maxsize: int = QUOTA_CONFIG_CACHE_MAXSIZE,
+    ) -> None:
+        self._ttl_s = ttl_s
+        self._negative_ttl_s = negative_ttl_s
+        self._maxsize = maxsize
+        self._entries: OrderedDict[str, Tuple[float, Optional[RetrievalQuotaConfig]]] = OrderedDict()
+        self._inflight: Dict[str, asyncio.Future[Optional[RetrievalQuotaConfig]]] = {}
+
+    def get(self, account_id: str) -> Tuple[bool, Optional[RetrievalQuotaConfig]]:
+        entry = self._entries.get(account_id)
+        if entry is None:
+            return False, None
+        expires_at, value = entry
+        if expires_at <= time.monotonic():
+            self._entries.pop(account_id, None)
+            return False, None
+        self._entries.move_to_end(account_id)
+        return True, value
+
+    def set(
+        self,
+        account_id: str,
+        value: Optional[RetrievalQuotaConfig],
+        *,
+        is_negative: bool,
+    ) -> None:
+        ttl = self._negative_ttl_s if is_negative else self._ttl_s
+        self._entries[account_id] = (time.monotonic() + ttl, value)
+        self._entries.move_to_end(account_id)
+        while len(self._entries) > self._maxsize:
+            self._entries.popitem(last=False)
+
+    def invalidate(self, account_id: Optional[str] = None) -> None:
+        if account_id is None:
+            self._entries.clear()
+        else:
+            self._entries.pop(account_id, None)
+
+    async def get_or_load(
+        self,
+        account_id: str,
+        loader: Callable[[], Awaitable[Tuple[Optional[RetrievalQuotaConfig], bool]]],
+    ) -> Optional[RetrievalQuotaConfig]:
+        hit, cached = self.get(account_id)
+        if hit:
+            return cached
+
+        inflight = self._inflight.get(account_id)
+        if inflight is not None:
+            return await asyncio.shield(inflight)
+
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[Optional[RetrievalQuotaConfig]] = loop.create_future()
+        self._inflight[account_id] = future
+        try:
+            config, cacheable = await loader()
+            if cacheable:
+                self.set(account_id, config, is_negative=(config is None))
+            if not future.done():
+                future.set_result(config)
+            return config
+        except Exception as exc:
+            if not future.done():
+                future.set_exception(exc)
+            raise
+        finally:
+            self._inflight.pop(account_id, None)
+
+
+_caches: WeakKeyDictionary[Any, _QuotaConfigCache] = WeakKeyDictionary()
+
+
+def _cache_for(viking_fs: Any) -> Optional[_QuotaConfigCache]:
+    try:
+        cache = _caches.get(viking_fs)
+        if cache is None:
+            cache = _QuotaConfigCache()
+            _caches[viking_fs] = cache
+        return cache
+    except TypeError:
+        return None
+
+
+def invalidate_retrieval_quota_config(
+    viking_fs: Any, account_id: Optional[str] = None
+) -> None:
+    """Invalidate cached retrieval quota config for ``viking_fs`` (one account or all)."""
+    try:
+        cache = _caches.get(viking_fs)
+    except TypeError:
+        return
+    if cache is not None:
+        cache.invalidate(account_id)
 
 
 @dataclass(frozen=True)
@@ -201,15 +311,20 @@ async def _load_one_file(
     viking_fs: Any,
     uri: str,
     ctx: RequestContext,
-) -> Optional[RetrievalQuotaConfig]:
+) -> Tuple[Optional[RetrievalQuotaConfig], bool]:
+    """Read and parse config, returning ``(config, cacheable)``.
+
+    Transient I/O errors return ``(None, False)`` so they are not cached,
+    whereas explicit 404s return ``(None, True)`` for short negative caching.
+    """
     try:
         try:
             raw = await viking_fs.read_file(uri, ctx=ctx, max_bytes=MAX_QUOTA_CONFIG_BYTES)
         except TypeError:
             raw = await viking_fs.read_file(uri, ctx=ctx)
-        return parse_retrieval_quota_config(raw) if raw else None
+        return (parse_retrieval_quota_config(raw) if raw else None), True
     except (FileNotFoundError, NotFoundError):
-        return None
+        return None, True
     except Exception as exc:
         logger.log(
             logging.WARNING,
@@ -217,7 +332,7 @@ async def _load_one_file(
             uri,
             type(exc).__name__,
         )
-        return None
+        return None, False
 
 
 async def load_retrieval_quota_config(
@@ -230,8 +345,15 @@ async def load_retrieval_quota_config(
     if viking_fs is None or not callable(getattr(viking_fs, "read_file", None)):
         return None
 
-    return await _load_one_file(
-        viking_fs=viking_fs,
-        uri=SYSTEM_CONTEXT_QUOTAS_URI,
-        ctx=ctx,
-    )
+    async def _loader() -> Tuple[Optional[RetrievalQuotaConfig], bool]:
+        return await _load_one_file(
+            viking_fs=viking_fs,
+            uri=SYSTEM_CONTEXT_QUOTAS_URI,
+            ctx=ctx,
+        )
+
+    cache = _cache_for(viking_fs)
+    if cache is None:
+        config, _ = await _loader()
+        return config
+    return await cache.get_or_load(ctx.account_id, _loader)
