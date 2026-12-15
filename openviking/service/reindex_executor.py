@@ -41,25 +41,19 @@ from openviking.storage.abstract_overview import (
     body_for_preview,
 )
 from openviking.storage.errors import LockAcquisitionError, LockError
-from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.internal_names import is_storage_internal_name
 from openviking.storage.pathlock_transfer import PathLockGuard
-from openviking.storage.queuefs.embedding_msg import EmbeddingMsg
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 from openviking.storage.viking_fs import get_viking_fs
 from openviking.telemetry import get_current_telemetry
 from openviking.utils.embedding_utils import (
-    _apply_file_size,
-    _stat_for_index,
-    _stored_file_size,
     _truncate_abstract_bytes,
     vectorize_directory_meta,
     vectorize_file,
 )
 from openviking.utils.ingest_options import IngestOptions
-from openviking.utils.tags import FILE_SIZE_TAG, file_size_from_tags
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     NotFoundError,
@@ -418,9 +412,6 @@ class ReindexExecutor:
         tags: list[str] | None,
         tag_mode: str,
     ) -> IngestOptions | None:
-        from openviking.utils.tags import validate_user_tags
-
-        validate_user_tags(tags)
         if tags is None and tag_mode != "clear":
             return None
         if tag_mode not in {"replace", "append", "clear"}:
@@ -1140,38 +1131,6 @@ class ReindexExecutor:
             source_metadata=snapshot.source_metadata,
         )
         run.counters.scanned_records += len(snapshot.formal.entries)
-        # Unchanged sources have no embedding action, but legacy records still
-        # need their size. Reuse the complete plaintext already read by the snapshot.
-        rebuilt_ids = {
-            action.record_id
-            for action in plan.direct_index_actions
-            if action.action in {IndexAction.DELETE, IndexAction.UPSERT, IndexAction.MERGE}
-        }
-        for record_id, record in snapshot.vectors.records_by_id.items():
-            size = snapshot.source_sizes.get((record.uri, record.level))
-            if (
-                size is None
-                or record_id in rebuilt_ids
-                or file_size_from_tags(record.fields.get("search_tags")) is not None
-            ):
-                continue
-            await self._enqueue_reindex_embedding(
-                EmbeddingMsg.for_update_fields(
-                    record_id=record_id,
-                    context_data={
-                        "uri": record.uri,
-                        "level": record.level,
-                        "account_id": run.ctx.account_id,
-                        "owner_user_id": self._content_owner_ctx(record.uri, run.ctx).user.user_id,
-                        "context_type": context_type,
-                    },
-                    field_patch=FieldPatch(
-                        {"search_tags": [f"{FILE_SIZE_TAG}={size}"]},
-                        {"search_tags": "append"},
-                    ),
-                )
-            )
-            run.counters.rebuilt_records += 1
         if plan.direct_index_actions:
             owner_ctx = self._content_owner_ctx(uri, run.ctx)
             delete_actions = tuple(
@@ -1455,8 +1414,6 @@ class ReindexExecutor:
                     code="FAILED_PRECONDITION",
                     details={"uri": dir_uri},
                 )
-            stat = await _stat_for_index(f"{dir_uri}/{marker_name}", ctx, viking_fs)
-            _apply_file_size(msg, _stored_file_size(stat))
             await self._enqueue_reindex_embedding(msg)
         finally:
             await viking_fs._async_agfs.pathlock_release(lease)
