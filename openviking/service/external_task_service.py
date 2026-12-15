@@ -58,10 +58,13 @@ def get_external_task_service() -> ExternalTaskService:
 class ExternalTaskError(RuntimeError):
     """A classified provider failure used by the durable retry loop."""
 
-    def __init__(self, code: str, message: str, *, transient: bool) -> None:
+    def __init__(
+        self, code: str, message: str, *, transient: bool, http_status: int | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.transient = transient
+        self.http_status = http_status
 
 
 class ExternalTaskRetryExhaustedError(ExternalTaskError):

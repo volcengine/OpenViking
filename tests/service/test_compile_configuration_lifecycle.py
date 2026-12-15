@@ -8,9 +8,10 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 from uuid import uuid4
 
+import httpx
 import pytest
 
-from openviking.service.compile_service import CompileService
+from openviking.service.compile_service import CompileAPIClient, CompileService, _CompileEndpoint
 from openviking.service.compile_store_sqlite import SQLiteCompileStore
 from openviking.service.compile_targets import (
     CompileLifecycle,
@@ -1221,6 +1222,73 @@ async def test_unsuccessful_runs_preserve_baseline_and_redact_persisted_errors(
     assert await restarted._read_run(task) == run
     setup.fs.restore.assert_awaited_once()
     assert compile_metric_events == []
+
+
+@pytest.mark.parametrize(
+    ("http_status", "code"),
+    [(401, "AuthenticationError"), (401, "GatewayApiKeyExpired"), (403, "AccessDenied")],
+)
+async def test_runtime_auth_rejection_finishes_run_without_resubmission(
+    setup, registered, monkeypatch, http_status, code
+):
+    _, name, task = registered
+    assert await setup.lifecycle.on_start(task) == "proceed"
+    task.stage = "submitting"
+    message = "The API key in the request is missing or invalid"
+    request = AsyncMock(
+        return_value=httpx.Response(http_status, json={"error": {"code": code, "message": message}})
+    )
+    monkeypatch.setattr(httpx.AsyncClient, "request", request)
+    client = CompileAPIClient(_CompileEndpoint("http://runtime.invalid", "", 1, 100))
+    with pytest.raises(ExternalTaskError) as exc:
+        await client.create({}, connection={}, idempotency_key=task.task_id)
+
+    provider = SimpleNamespace(submit=AsyncMock(), cancel=AsyncMock())
+    cancellation = await CompileService.on_cancel(
+        provider,
+        task,
+        external_task_id=None,
+        payload={},
+        private_payload={},
+        connection={},
+        failure=exc.value,
+    )
+    provider.submit.assert_not_awaited()
+    provider.cancel.assert_not_awaited()
+    assert request.await_count == 1
+    assert exc.value.code == code and exc.value.http_status == http_status
+    assert cancellation.external_task_id is None
+    assert cancellation.snapshot.status == "failed"
+
+    outcome = await setup.lifecycle.on_finish(task, cancellation.snapshot)
+    run = await setup.store.get_run("acme", "alice", name, task.task_id)
+    assert run["status"] == outcome.status == "failed"
+    assert run["error"] == message and run["finished_at"] is not None
+
+
+async def test_transient_runtime_failure_still_recovers_uncertain_submission(setup):
+    task = make_task(setup)
+    task.stage = "submitting"
+    provider = SimpleNamespace(
+        submit=AsyncMock(return_value="session"),
+        cancel=AsyncMock(return_value=ExternalTaskSnapshot(status="cancelled")),
+    )
+    failure = ExternalTaskError(
+        "AuthenticationError", "upstream unavailable", transient=True, http_status=503
+    )
+    result = await CompileService.on_cancel(
+        provider,
+        task,
+        external_task_id=None,
+        payload={},
+        private_payload={},
+        connection={},
+        failure=failure,
+    )
+    provider.submit.assert_awaited_once()
+    provider.cancel.assert_awaited_once()
+    assert result.external_task_id == "session"
+    assert result.terminal_snapshot.status == "failed"
 
 
 async def test_duplicate_start_reuses_exact_snapshots_and_plan(setup, registered):
