@@ -123,12 +123,28 @@ VikingBot 的 Simple 和 Complex 模式均以首次任务 ID 创建本地会话�
 
 ### CLI 与 SDK
 
+如果 Agent 已安装完整版 `ov` CLI，可挂载整个 [ov-cli Skill 目录](https://github.com/volcengine/OpenViking/tree/main/examples/skills/ov-cli)，保留 `references/` 子目录，供 Agent 按需读取 Compile、Privacy 或 ACL 的操作说明。
+
 ```bash
 ov compile create --compile-name research-summary --from viking://resources/research \
   --to viking://resources/research-wiki --skill viking://agent/skills/llm-wiki \
   --args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10}}'
-ov compile --compile-name research-summary
+key=$(uuidgen)  # 只在新建一次提交时生成，重试时复用
+ov compile --compile-name research-summary --idempotency-key "$key"
+
+ov compile config list --limit 20
+ov compile config get --compile-name research-summary
+ov compile config update --compile-name research-summary \
+  --auto-update true --update-schedule '{"frequency":"daily","hour":9,"minute":0}'
+
+ov compile runs list --compile-name research-summary --limit 20
+ov compile runs get --compile-name research-summary --task-id "$task_id"
+ov compile runs outputs --compile-name research-summary --task-id "$task_id" --limit 20
 ```
+
+响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。配置列表默认只查本人，管理员可指定 `--scope account`。
+
+`config update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--args` 只替换给出的顶层键，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。请避免并发编辑同一配置，读写之间其他客户端提交的修改可能被覆盖。
 
 `--args` 是 JSON 对象。创建必须传入 `--compile-name` 并返回该配置名称；两种执行方式都返回任务 ID。
 

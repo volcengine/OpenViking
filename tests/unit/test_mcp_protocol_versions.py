@@ -91,9 +91,9 @@ async def test_proxy_negotiates_http_protocol_and_preserves_credentials(monkeypa
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
 async def test_openviking_http_supports_both_protocols_and_business_errors(monkeypatch, mode):
     write = AsyncMock(side_effect=PermissionDeniedError("write permission required"))
-    monkeypatch.setattr(
-        mcp_endpoint, "get_service", lambda: SimpleNamespace(fs=SimpleNamespace(write=write))
-    )
+    rm = AsyncMock()
+    service = SimpleNamespace(fs=SimpleNamespace(write=write, rm=rm))
+    monkeypatch.setattr(mcp_endpoint, "get_service", lambda: service)
     monkeypatch.setattr(mcp_endpoint.mcp._lowlevel_server, "_session_manager", None)
     app = Starlette(
         routes=[Route("/mcp", mcp_endpoint.create_mcp_app(), methods=["GET", "POST", "DELETE"])]
@@ -117,7 +117,46 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
         ) as client:
             assert client.protocol_version == ("2025-11-25" if mode == "legacy" else "2026-07-28")
             tools = await client.list_tools()
-            assert any(tool.name == "write" for tool in tools.tools)
+            names = {tool.name for tool in tools.tools}
+            assert {
+                "get_acl",
+                "write",
+                "remember",
+                "rule_search",
+                "rm",
+                "mv",
+                "session_history",
+                "find_mcp_tools",
+                "invoke_mcp_tool",
+            } <= names
+            removed = {
+                "forget",
+                "set_acl",
+                "list_users",
+                "list_groups",
+                "privacy_tree",
+                "privacy_resolve",
+                "privacy_upsert",
+                "health",
+                "list_watches",
+                "cancel_watch",
+            }
+            assert names.isdisjoint(removed)
+            for name in sorted(removed):
+                result = await client.call_tool(name, {})
+                assert result.is_error
+                assert result.content[0].text == f"Unknown tool: {name}"
+
+            schema = next(tool.input_schema for tool in tools.tools if tool.name == "rm")
+            assert set(schema["properties"]) == {"uri", "recursive"}
+            deleted = await client.call_tool("rm", {"uri": "viking://~/memories/note.md"})
+            assert not deleted.is_error
+            assert (
+                deleted.content[0].text == "Deleted: viking://user/protocol-user/memories/note.md"
+            )
+            rm.assert_awaited_once()
+            assert rm.await_args.kwargs["recursive"] is False
+
             result = await client.call_tool(
                 "write", {"uri": "viking://resources/a.md", "content": "denied"}
             )

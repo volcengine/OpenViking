@@ -137,7 +137,7 @@ None has a workspace key, so a repository's committed `.openviking/config.json` 
 
 With `sealSecrets` on, the extension calls the server at three points:
 
-- **What you type** (`input`): registered secrets are replaced with their references (`{{ov_privacy:…}}`), and tokens the server's detector recognises are stored under `viking://~/privacy/auto/…` and replaced too. pi stores and sends the sealed text. When a new secret was stored this way, the model gets a note for that turn telling it to save the secret under a proper name. Empty input is left alone; text starting with `/` is sealed as well, because everything that reaches `input` (skill and template arguments included) goes to the model. When sealing cannot be done, the message is not sent and you are told why.
+- **What you type** (`input`): registered secrets are replaced with their references (`{{ov_privacy:…}}`), and tokens the server's detector recognises are stored under `viking://~/privacy/auto/…` and replaced too. pi stores and sends the sealed text. For reusable secrets, a note asks the model to save the entry with `ov privacy upsert` if the CLI is available for this account. Otherwise the model keeps using the original reference. Empty input is left alone; text starting with `/` is sealed as well, because everything that reaches `input` (skill and template arguments included) goes to the model. When sealing cannot be done, the message is not sent and you are told why.
 - **Tool results** (`tool_result`): every text block, the persisted `details` and `structuredContent` are sealed (with `enroll` only when `enrollToolSecrets` is on); images are left as they are. When sealing cannot be done, the result is replaced with a short "withheld" text and marked as an error, so the model never sees the original.
 - **Tool arguments** (`tool_call`): a reference the model wrote is replaced with the real value for the tool that runs, after the server resolved it and a round trip through the seal endpoint gave the same reference back. pi keeps what the model wrote in the session. OpenViking's own tools (`openviking_*`), agent-spawning tools (`subagent`, `agent`) and any string containing an `ov privacy` command get the references as written. A reference the server does not know is left as it is; any other failure blocks the call with a reason.
 
@@ -202,7 +202,7 @@ Unlike Hermes's stale prefetch (recall from previous turn's query, injected one 
 
 The extension keeps no tool catalogue of its own. At session start it asks the server's `/mcp` endpoint for `tools/list` and registers one pi tool per descriptor it gets back, named `openviking_` + the server's own name, with the server's description and argument schema. A server that gains, drops or re-documents a tool changes pi's tool surface at the next session, with no extension release.
 
-Against a current server, that is these 16:
+The table shows examples of tools the server can provide.
 
 | Tool                        | Description                                                             |
 |-----------------------------|-------------------------------------------------------------------------|
@@ -216,14 +216,18 @@ Against a current server, that is these 16:
 | `openviking_write`          | Write text to a `viking://` file                                        |
 | `openviking_edit`           | Replace an exact string in an existing `viking://` file                 |
 | `openviking_add_resource`   | Ingest a URL, repository or local file as a resource                    |
-| `openviking_list_watches`   | List the auto-refresh watch tasks visible to this user                  |
-| `openviking_cancel_watch`   | Cancel a watch task by its target URI                                   |
 | `openviking_grep`           | Regex search inside `viking://` files                                   |
 | `openviking_glob`           | Find `viking://` files matching a glob pattern                          |
-| `openviking_forget`         | Permanently delete a `viking://` URI                                    |
-| `openviking_health`         | Check that the OpenViking server is healthy                             |
+| `openviking_rm`             | Permanently delete a resource or memory by exact URI                   |
+| `openviking_mv`             | Move or rename a resource or memory                                   |
 
-That table is a snapshot of one server, not a contract; `/viking` reports how many tools registered against your own.
+Use `/viking` to check how many tools registered for your server. Follow the names advertised by `tools/list`. Older servers may offer `openviking_forget` instead of `openviking_rm`. Check any tool allowlists or exclusions when upgrading.
+
+`openviking_rm(uri, recursive=false)` deletes a resource or memory immediately. Show the exact URI and wait for the user's approval before calling it. If the user cancels, skip the call. Set `recursive=true` only with explicit approval to delete the whole subtree.
+
+For `openviking_mv(from_uri, to_uri)`, include the new name in the full destination URI. This merges directories and overwrites files at matching paths. Delete skills with `ov skills remove <name>`.
+
+For auto-refresh watches, list tasks with `ov task watch ls` and cancel a specific watch with `ov task watch rm <target-uri>`.
 
 The extension also ships the `openviking-memory`, `openviking-skills`, `ov-experience-memory`, and `openviking-rule-search` skills, which tell the model when to use which of these tools, and `ov-memory-doctor`, which runs the extension's doctor. It adds them through pi's `resources_discover` event, and leaves them out when `mcpEnabled` is `false`.
 

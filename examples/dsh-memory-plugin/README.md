@@ -175,9 +175,11 @@ Workspace settings (peer, `recall.*`, `capture.*`) are loaded from `session.head
 
 ## Tools
 
-The model sees the OpenViking MCP tools under the bridge's server-qualified names — `mcp__openviking__search`, `mcp__openviking__read`, `mcp__openviking__list`, `mcp__openviking__tree`, `mcp__openviking__grep`, `mcp__openviking__glob`, `mcp__openviking__remember`, `mcp__openviking__write`, `mcp__openviking__edit`, `mcp__openviking__forget`, `mcp__openviking__add_resource`, `mcp__openviking__add_skill`, `mcp__openviking__rule_search`, and the rest of whatever the connected server advertises. The list re-syncs when the server announces a change, so a server upgrade adds tools without a bundle release.
+The model sees the OpenViking MCP tools under the bridge's server-qualified names — `mcp__openviking__search`, `mcp__openviking__read`, `mcp__openviking__list`, `mcp__openviking__tree`, `mcp__openviking__grep`, `mcp__openviking__glob`, `mcp__openviking__remember`, `mcp__openviking__write`, `mcp__openviking__edit`, `mcp__openviking__rm`, `mcp__openviking__mv`, `mcp__openviking__add_resource`, `mcp__openviking__add_skill`, `mcp__openviking__rule_search`, and the rest of whatever the connected server advertises. The list re-syncs when the server announces a change, so a server upgrade adds tools without a bundle release.
 
-`mcp__openviking__forget` performs permanent deletion. The calling model should use it only when the user explicitly requests deletion.
+Use the names returned by `tools/list`. `mcp__openviking__rm(uri, recursive=false)` (legacy `mcp__openviking__forget`) deletes a resource or memory immediately. Show the exact URI and wait for the user's approval before calling it. If the user cancels, skip the call. Set `recursive=true` only with explicit approval to delete the whole subtree.
+
+`mcp__openviking__mv(from_uri, to_uri)` moves or renames a resource or memory. Supply the full destination URI including the new name. Like `ov mv`, it merges directories and overwrites files at matching paths. To delete a skill, use `ov skills remove <name>`.
 
 The bundle also serves the shared `openviking-memory`, `openviking-skills`, `ov-experience-memory`, `openviking-rule-search`, and `ov-memory-doctor` skills from `skills/` through its own isolated `ctx.skills` provider, so the model gets the same guidance the other integrations ship: when to search, read, and write, how to find, use, create, share, and migrate OpenViking skills, and how to diagnose the bundle.
 

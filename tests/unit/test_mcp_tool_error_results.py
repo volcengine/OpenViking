@@ -294,17 +294,3 @@ async def test_grep_partial_failure_without_matches_stays_partial(monkeypatch):
     )
     assert result["isError"] is False
     assert result["content"] == [{"type": "text", "text": direct_result}]
-
-
-async def test_health_unavailable_remains_diagnostic_data(monkeypatch):
-    def unavailable():
-        raise RuntimeError("not initialized")
-
-    monkeypatch.setattr(mcp_endpoint, "get_service", unavailable)
-
-    result = await _call_tool("health", {})
-
-    assert result["isError"] is False
-    assert result["content"] == [
-        {"type": "text", "text": "OpenViking is unhealthy: not initialized"}
-    ]

@@ -633,6 +633,30 @@ describe('profile editor', () => {
     ])
   })
 
+  it.each([
+    ['forget', 'rm'],
+    ['rm', 'forget'],
+  ])(
+    'can re-enable a disabled %s when the catalog lists %s',
+    async (saved, listed) => {
+      api.listProfiles.mockResolvedValue([
+        { ...coding, disabled_tools: [saved, 'removed_tool'] },
+      ])
+      api.listTools.mockResolvedValue([{ name: listed, description: 'Delete' }])
+      renderAt('/admin/gateway/profiles/p1')
+      const box = await screen.findByRole('checkbox', {
+        name: toolName(listed),
+      })
+      expect(box.getAttribute('aria-checked')).toBe('false')
+      fireEvent.click(box)
+      fireEvent.click(saveButton())
+      await waitFor(() => expect(api.saveProfile).toHaveBeenCalledTimes(1))
+      expect(api.saveProfile.mock.calls[0][2].disabled_tools).toEqual([
+        'removed_tool',
+      ])
+    },
+  )
+
   it('allows disabling every tool', async () => {
     renderAt('/admin/gateway/profiles/p2')
     await screen.findByDisplayValue('Chat')

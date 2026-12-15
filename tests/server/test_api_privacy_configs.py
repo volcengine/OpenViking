@@ -999,12 +999,21 @@ async def test_privacy_auto_reference_resolves_and_is_managed_like_any_target(
     assert resolved.json()["result"]["category"] == "auto"
 
     # A Credential holding the same value wins, and its value is no longer temporary.
-    await client.post("/api/v1/privacy-configs/credential/named", json={"values": {"pat": token}})
+    await client.post(
+        "/api/v1/privacy-configs/credential/named",
+        json={"values": {"pat": token}, "labels": {"description": "GitHub PAT", "env": "prod"}},
+    )
     named = build_privacy_field_reference(ctx.user.user_id, "credential", "named", "pat")
     [span] = (await _seal(client, token)).json()["result"]["texts"][0]["replaced"]
     assert (span["reference"], span["temporary"]) == (named, False)
     # Saving by plain value keeps the auto entry; only a reference move removes it.
     assert await _auto_targets(client) == [target]
+    tree = await client.get("/api/v1/privacy-configs/tree")
+    assert tree.status_code == 200, tree.text
+    categories = tree.json()["result"]["categories"]
+    assert [node["category"] for node in categories] == ["auto", "credential"]
+    assert categories[1]["targets"][0]["description"] == "GitHub PAT"
+    assert '"env"' not in tree.text and token not in tree.text
 
     # The selector delete removes an auto entry and changes the revision.
     before = (await _seal(client, "x")).json()["result"]["revision"]

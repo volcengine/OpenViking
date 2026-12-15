@@ -205,7 +205,7 @@ failure leaves hooks and model management available. Reload the plugin after
 the server becomes available to populate the fixed catalog.
 
 `find`, `read`, `rule_search` and `remember` retain their base names with server
-parameters; `status` and `ls` become `health` and `list`. Other server tools,
+parameters. `ls` becomes `list`. Other server tools,
 including writes, appear automatically. Magpie adds installation-dependent
 prefixes. `session_history` requires the session argument explicitly. Calls
 recheck global enable and `mcpEnabled` immediately. MCP authentication/session

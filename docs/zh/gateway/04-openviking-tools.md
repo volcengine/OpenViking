@@ -35,7 +35,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 | 浏览和读取 | `list`、`tree`、`read` | 按 URI 展开召回条目的原文，浏览记忆和技能目录。 |
 | 写入 | `remember`、`write`、`edit` | 存一条长期记忆，写入或局部修改记忆文件。 |
 | 导入 | `add_resource`、`add_skill` | 按 URL 导入网页或代码仓库，导入对话附件，用一段文本新建技能，都不需要客户端有 shell。 |
-| 删除和权限 | `forget`、`set_acl` 等 | 永久删除记忆，修改共享资源的访问权限。 |
+| 文件管理和权限 | `rm`、`mv`、`get_acl` | 删除、移动或重命名记忆和资源，查看共享资源的访问权限。 |
 
 新建的上下文配置默认勾选哪些工具，见[选择工具](#choose-tools)。另有一项实验性设置 **Agent 自管上下文窗口**，会再给模型两个用于开启新上下文窗口的工具，见[实验性：Agent 自管上下文窗口](05-long-conversations.md#experimental-agent-managed-context-windows)。
 
@@ -70,7 +70,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 
 > **警告**：勾选的工具直接执行，不经过客户端的权限确认，写入和删除数据的工具也一样；工具调用提示只在调用之后报告，不是确认步骤。如果用户需要逐次确认工具调用，请改用 OpenViking 插件或 MCP 服务器（见[网关还是插件](../guides/15-gateway.md#gateway-or-plugin)）。模型能做的事以该用户自己的 OpenViking 权限为上限。
 
-会修改数据的工具（包括 `forget` 和 `set_acl`）默认也是勾选的，请先确认能接受这一点，否则取消勾选。给聊天应用用的配置，建议至少取消勾选 `forget` 和 `set_acl`。
+会修改数据的工具（包括 `rm` 和 `mv`）默认也是勾选的，请先确认能接受这一点，否则取消勾选。给聊天应用用的配置，建议至少取消勾选 `rm` 和 `mv`。
 
 管理员能控制的地方：
 
@@ -83,7 +83,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 
 ## 选择工具 {#choose-tools}
 
-[上下文配置](08-context-profiles.md#context-profiles)中 **OpenViking 工具**部分的**工具**清单，决定模型能拿到哪些 OpenViking 工具。新建的上下文配置默认开启 **OpenViking 工具**，用**使用推荐设置创建**新建的也一样；所有工具默认都勾选，包括 `remember`、`write`、`edit`、`add_resource`、`forget`、`set_acl` 等会修改数据的工具。
+[上下文配置](08-context-profiles.md#context-profiles)中 **OpenViking 工具**部分的**工具**清单，决定模型能拿到哪些 OpenViking 工具。新建的上下文配置默认开启 **OpenViking 工具**，用**使用推荐设置创建**新建的也一样；所有工具默认都勾选，包括 `remember`、`write`、`edit`、`add_resource`、`rm`、`mv` 等会修改数据的工具。
 
 不想让模型使用的工具取消勾选即可。决定让模型使用会修改数据的工具之前，请先看[风险和控制点](#risks-and-controls)中的警告。
 

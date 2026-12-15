@@ -112,30 +112,26 @@
 
 ### 服务端 MCP 工具
 
-所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前服务端有 28 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
+所有 MCP 集成都使用服务端定义的工具，不再维护各自的工具列表。多数编码宿主通过本地代理读取 `~/.openviking/ovcli.conf`；OpenClaw 为每个请求者解析 HTTP 连接，Hermes 使用 profile 中的 HTTP MCP 配置，magpie 在加载时将服务端工具列表桥接为 Magpie 工具。服务端升级可增加工具，无需插件发版；重新连接或重载客户端即可发现。当前开源服务端有 20 个工具，参数见 [MCP 工具与协议](../guides/06-mcp-integration.md#可用的-mcp-工具)。
 
 | 分组 | 工具 |
 |---|---|
 | 检索与浏览 | `find`、`search`、`rule_search`、`read`、`download`、`list`、`tree`、`grep`、`glob` |
 | 会话历史 | `session_history` |
 | 写入 | `remember`、`write`、`edit`、`add_resource`、`add_skill` |
-| 删除 | `forget` |
-| 隐私配置 | `privacy_tree`、`privacy_resolve`、`privacy_upsert` |
+| 删除与移动 | `rm`、`mv` |
 | 外部 MCP 工具 | `find_mcp_tools`、`invoke_mcp_tool` |
-| 监听资源 | `list_watches`、`cancel_watch`（商业版暂不支持） |
-| 账户与权限 | `list_users`、`list_groups`、`get_acl`、`set_acl` |
-| 状态 | `health` |
+| 权限查询 | `get_acl` |
 
 使用前需要了解的行为：
 
 - **`remember`** 会创建一个名为 `mcp-store-<id>` 的一次性会话，写入消息后立即提交。它是唯一会提交的 MCP 工具。提交被接受后它立刻返回，结果里带后台记忆提取任务的 `task_id`；提取过程再决定新建或更新哪些记忆。没有任何 MCP 工具会提交 Agent 当前的对话，那是自动 hook 的工作。
 - **`find` 与 `search`**：`find` 是不带会话上下文的快速检索。`search` 可以传 `session_id`，并做意图分析（`retrieval.enable_intent`，默认开启）。`find` 传 `context_type="skill"` 时，每个 skill 包只返回一条命中，指向它的 `SKILL.md`，范围包括用户自己的和账户共享的 skill。
 - **`session_history`** 在已保存的会话中查找和读取原始对话，压缩后的会话历史提示就指向它。
-- **`privacy_*`** 查看和保存 API key、token 等隐私字段。`privacy_tree` 只返回 <code v-pre>{{ov_privacy:…}}</code> 引用，不返回明文；需要真实值时用 `privacy_resolve`。
 - **`find_mcp_tools` 与 `invoke_mcp_tool`** 检索并调用在 OpenViking 中注册的外部 MCP 工具。上游工具可能有外部副作用，调用不重试。
 - **`write` 与 `edit`** 只能写 `viking://resources`、`viking://user` 和 `viking://agent`。新文件的扩展名必须是 `.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js` 或 `.ts`。用户的 `skills/`、`peers/`、`privacy/` 和 `sessions/` 目录只读。写入 `viking://agent/skills` 不会被拒绝，但会跳过 skill 安装流程，skill 请用 `add_skill`。
 - **`add_resource` 传本地路径**时返回一个签名上传 URL（默认 600 秒有效）。模型需要把文件上传到这个 URL，例如用一条 shell 命令；上传后自动开始入库。远程 URL 会直接入库。
-- **`forget`** 删除传入的任意 URI，默认不递归。它不检查 URI 是记忆、资源还是 skill，见[写入与删除限制](#写入与删除限制)。
+- **`rm` 和 `mv`** 仅用于普通资源和记忆。删除前的确认要求见[写入与删除限制](#写入与删除限制)。移动或重命名时，`from_uri` 指向源，`to_uri` 必须是包含最终名称的完整目标 URI。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准。
 - **Schema** 在服务端启动时被展平，只接受 OpenAPI 3.0 子集的客户端（如 Gemini）也能加载。校验仍按原始签名进行，例如 `read` 也接受单个字符串。所有客户端拿到的 schema 相同。
 - **身份**的解析方式与 REST 请求相同，见[认证](../guides/04-authentication.md)。
 
@@ -205,20 +201,20 @@ Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.op
 - `viking://` 和 `viking://user` 不能删除。删除 `viking://resources`、`viking://agent` 或整个用户根（如 `viking://user/<id>`）需要 ROOT 角色。非 root 调用方不能写 `viking://temp` 根。
 - 调用方的 actor-peer 视图中不可见的 URI 会被拒绝。
 
-这些检查保护的是命名空间，不区分内容类型。按类型的限制来自客户端：
+不同入口的删除范围和调用要求如下。
 
-| 入口 | 能删除 | 客户端限制 |
+| 入口 | 删除范围 | 调用要求 |
 |---|---|---|
-| MCP `forget`（所有 MCP 集成，包括共享流程的宿主） | 传入的任意 URI | 除非 `recursive=true`，否则不递归；不检查类型或分数 |
+| MCP `rm` | 普通资源和记忆 | 调用后立即删除。Agent 应先向用户确认完整 URI 和删除范围。递归删除需明确授权后再传 `recursive=true` |
 | `ov rm` | 任意 URI | 不确认；`-r` 递归删除 |
 | `ov tui` 的 `d` 键 | 根目录和 scope 目录以外的任意 URI | 需要确认 |
 | LangChain `viking_forget` | 任意 URI | 默认不提供 |
 | Open WebUI | 无 | 没有删除工具 |
 
-- **OpenClaw 和 Hermes** 现在使用服务端 MCP `forget`。旧客户端对特定上下文文件或高分搜索结果的限制不再适用；遵循宿主工具权限和服务端访问检查。
+- **OpenClaw 和 Hermes** 使用服务端提供的 MCP 工具。先查看 `tools/list`。部分旧版或商业版服务只提供 `forget` 用于删除，调用前必须向用户确认准确的 URI 和删除范围。
 - **LangChain `viking_forget`**：只在 `profile="admin"` 或 `allow_forget=True` 时提供；`recursive` 由模型决定。
 
-创建、安装或替换 skill 使用 MCP `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 使用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。MCP `forget` 和 `ov rm` 可以删除 skill 目录，但会留下其 privacy 配置。见[技能](../api/04-skills.md)。
+创建、安装或替换 skill 使用 MCP `add_skill`、`ov add-skill` 或 `POST /api/v1/skills`；`add_resource` 拒绝 skill URI。删除 skill 使用 `ov skills remove` 或 `DELETE /api/v1/skills/{name}`。直接删除目录会留下技能的隐私配置。见[技能](../api/04-skills.md)。
 
 <a id="_3-dimensions-in-detail"></a><a id="_3-2-automatic-recall-and-injection"></a>
 
@@ -678,7 +674,7 @@ Quick Local 保留服务管理。启动期间的写入可排队到之后的会�
 
 [magpie 插件](https://github.com/volcengine/OpenViking/tree/main/examples/magpie-memory-plugin) 在 Magpie 模型请求链路中运行共享 flow 的召回和采集。保留位置账本，后续请求在原位置重放先前上下文。工作区 peer 来自可用的客户端目录；工具拿不到客户端目录，只使用显式配置的 peer。
 
-- 工具**默认开启**，在插件加载时通过服务端 MCP 发现。`status`、`ls` 改为 `health`、`list`，参数和新增的写入工具均来自服务端。发现失败不影响 hook，但需重载插件才能恢复工具。
+- 工具**默认开启**，在插件加载时通过服务端 MCP 发现。`ls` 改为 `list`，参数和新增的写入工具均来自服务端。发现失败不影响 hook，但需重载插件才能恢复工具。
 - 不再每轮提交，而是设置服务端 token/空闲策略；短对话需要 `memory.session_auto_commit.enabled=true`，自托管服务默认关闭。
 - 投递为至少一次，确认丢失可能产生重复。接管已有采集游标并移除旧待发送快照；此后不再收到请求的对话可能丢失最后一个待发送轮次。召回账本格式保留。
 - 原生插件上下文块或 `nativeAgents` 名单会让插件在该会话停止召回和采集；只有 OpenViking MCP 工具不触发避让。Magpie 不提供请求头，所以无法使用 `X-OpenViking-Plugin` 信号。

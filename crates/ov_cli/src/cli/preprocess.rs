@@ -622,7 +622,12 @@ impl CliInvocation {
             }
         }
         let mut cli = parsed.and_then(|mut m| Cli::from_arg_matches_mut(&mut m));
-        let display_args = if trailing_arg(command).is_some() {
+        // A config update may include private values in its JSON arguments.
+        let private_update = path[1..] == ["compile", "config", "update"]
+            && args
+                .iter()
+                .any(|arg| arg == "--args" || arg.to_string_lossy().starts_with("--args="));
+        let display_args = if trailing_arg(command).is_some() || private_update {
             if let Err(error) = &mut cli
                 && error.use_stderr()
             {

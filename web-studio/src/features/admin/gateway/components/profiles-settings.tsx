@@ -49,6 +49,8 @@ import {
   PROFILE_LIMITS,
   QUOTA_LIMIT,
   RECALL_PEER_SCOPES,
+  offeredTools,
+  sameToolPermission,
 } from '#/features/admin/gateway/lib/profile-schema'
 import { useTools } from '#/features/admin/gateway/lib/use-gateway'
 import type {
@@ -303,6 +305,7 @@ export function ProfileSettingsForm({
 }: ProfileSettingsFormProps) {
   const { t, i18n } = useTranslation('gateway')
   const tools = useTools({ enabled: value.gateway_tools })
+  const enabledTools = offeredTools(value, tools.data ?? [])
   const locale = i18n.resolvedLanguage
   // Limits the admin turned off, restored if they turn the limit back on.
   const [lastQuotas, setLastQuotas] = React.useState(value.quotas)
@@ -366,7 +369,7 @@ export function ProfileSettingsForm({
   const toolOption = (tool: GatewayTool) => (
     <OptionCheckbox
       key={tool.name}
-      checked={!value.disabled_tools.includes(tool.name)}
+      checked={enabledTools.includes(tool)}
       label={tool.name}
       description={tool.description}
       badge={
@@ -383,7 +386,9 @@ export function ProfileSettingsForm({
       onCheckedChange={(checked) =>
         onChange({
           disabled_tools: toggleItem(
-            value.disabled_tools,
+            value.disabled_tools.filter(
+              (name) => !sameToolPermission(name, tool.name),
+            ),
             tool.name,
             !checked,
             (tools.data ?? []).map((entry) => entry.name),

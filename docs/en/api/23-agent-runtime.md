@@ -124,12 +124,28 @@ If a source directory has been deleted or moved, a new execution returns HTTP `4
 
 ### CLI and SDKs
 
+For agents with the full `ov` CLI, mount the entire [ov-cli Skill directory](https://github.com/volcengine/OpenViking/tree/main/examples/skills/ov-cli), including `references/`. The agent can then load guidance for Compile, Privacy or ACL as needed.
+
 ```bash
 ov compile create --compile-name research-summary --from viking://resources/research \
   --to viking://resources/research-wiki --skill viking://agent/skills/llm-wiki \
   --args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10}}'
-ov compile --compile-name research-summary
+key=$(uuidgen)  # Generate once per submission and reuse for retries
+ov compile --compile-name research-summary --idempotency-key "$key"
+
+ov compile config list --limit 20
+ov compile config get --compile-name research-summary
+ov compile config update --compile-name research-summary \
+  --auto-update true --update-schedule '{"frequency":"daily","hour":9,"minute":0}'
+
+ov compile runs list --compile-name research-summary --limit 20
+ov compile runs get --compile-name research-summary --task-id "$task_id"
+ov compile runs outputs --compile-name research-summary --task-id "$task_id" --limit 20
 ```
+
+After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. The configuration list defaults to your own jobs. Administrators can specify `--scope account`.
+
+`config update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--args` replaces only the top-level keys supplied, while `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run. Avoid concurrent edits to one configuration, as changes made between the read and write may be overwritten.
 
 `--args` is a JSON object. Creation requires `--compile-name` and returns that configuration name; either execution form returns a task ID.
 

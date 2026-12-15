@@ -172,11 +172,23 @@ export function validateProfile(settings: ProfileSettings): ValidationErrors {
   return errors
 }
 
+/** The gateway applies the same deletion policy to both names across upgrades. */
+export function sameToolPermission(a: string, b: string): boolean {
+  return (
+    a === b || (a === 'forget' && b === 'rm') || (a === 'rm' && b === 'forget')
+  )
+}
+
 /** OpenViking tools a new conversation can be offered under these settings. */
 export function offeredTools(
   settings: ProfileSettings,
   tools: GatewayTool[],
 ): GatewayTool[] {
   if (!settings.gateway_tools) return []
-  return tools.filter((tool) => !settings.disabled_tools.includes(tool.name))
+  return tools.filter(
+    (tool) =>
+      !settings.disabled_tools.some((name) =>
+        sameToolPermission(name, tool.name),
+      ),
+  )
 }
