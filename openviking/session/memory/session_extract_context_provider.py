@@ -252,16 +252,18 @@ class SessionExtractContextProvider(ExtractContextProvider):
         """获取或创建 ExtractContext 实例（缓存）"""
         from openviking.session.memory.memory_updater import ExtractContext
 
-        if self._extract_context is None:
-            self._extract_context = ExtractContext(
+        extract_context = self._extract_context
+        if extract_context is None:
+            extract_context = ExtractContext(
                 self.messages if isinstance(self.messages, list) else [],
                 split_long_text_messages=self.split_long_text_messages_for_extraction,
                 source_archive_uri=self._source_archive_uri,
                 extraction_scope=self._extraction_scope,
             )
+            self._extract_context = extract_context
             if not self.include_tool_parts_in_conversation:
-                self._project_evidence = _project_evidence(self._extract_context.messages)
-        return self._extract_context
+                self._project_evidence = _project_evidence(extract_context.messages)
+        return extract_context
 
     async def prepare_extraction_messages(self) -> None:
         """Prepare extraction-only messages before ranges and prompts are built."""
