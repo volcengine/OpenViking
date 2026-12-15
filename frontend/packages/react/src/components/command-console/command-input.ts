@@ -61,12 +61,21 @@ export function matchCommandConsoleCommandInput(
 
 // When either spelling starts a longer command, replacing the prefix may
 // turn an argument into part of that command.
-export function matchedInputPrefix(match: CommandConsoleCommandInputMatch) {
-  const text = getCommandConsoleCommandInputText(match.command);
+export function shouldPreserveMatchedInputPrefix(
+  match: CommandConsoleCommandInputMatch,
+): boolean {
   const preserve = match.command.preserveInputPrefix;
-  if (match.rest.trim() && (preserve?.(match.prefix) || preserve?.(text)))
+  if (!preserve) return false;
+  return (
+    preserve(match.prefix) ||
+    preserve(getCommandConsoleCommandInputText(match.command))
+  );
+}
+
+export function matchedInputPrefix(match: CommandConsoleCommandInputMatch) {
+  if (match.rest.trim() && shouldPreserveMatchedInputPrefix(match))
     return match.prefix;
-  return text;
+  return getCommandConsoleCommandInputText(match.command);
 }
 
 /** 仅用于接受候选或示例；不改写用户正在编辑/组合的文本。 */

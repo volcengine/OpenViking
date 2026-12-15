@@ -3,6 +3,7 @@ import type { KeyboardEvent, RefObject } from 'react';
 import {
   getCommandConsoleCommandInputText,
   matchCommandConsoleCommandInput,
+  shouldPreserveMatchedInputPrefix,
 } from './command-input.js';
 import type { CommandConsoleInlineCompletion } from './command-completion.js';
 import type { CommandConsoleCompletion } from './use-command-console-completion.js';
@@ -117,8 +118,7 @@ export function useCommandConsoleComposerKeyboard({
           event.key === ' ' && atEnd
             ? matchCommandConsoleCommandInput(value, options)
             : undefined;
-        if (spaceMatch?.command.preserveInputPrefix?.(spaceMatch.prefix))
-          return;
+        if (spaceMatch && shouldPreserveMatchedInputPrefix(spaceMatch)) return;
         const spaceCommand = spaceMatch?.command;
         if (
           event.key === 'Tab' ||
