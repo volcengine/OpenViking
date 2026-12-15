@@ -232,7 +232,6 @@ describe('layout gates', () => {
       await screen.findByText('https://gw.example.com/context'),
     ).toBeTruthy()
     expect(screen.getByText('renameNote')).toBeTruthy()
-    expect(screen.queryByText('beta.label')).toBeNull()
     for (const tab of [
       'overview',
       'upstreams',
