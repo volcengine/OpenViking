@@ -128,14 +128,12 @@ def _get_or_build_prompt_schema_artifacts(
     consolidation: bool,
     role_scope: Any,
 ) -> Tuple[Any, Any, Any]:
-    """Get the cached base artifacts for one complete prompt-schema input set."""
+    """Reuse base artifacts across requests when all construction inputs match."""
     cache_key = (
         _schemas_fingerprint(schemas),
         str(output_language),
-        str(output_format),
         bool(link_enabled),
         bool(consolidation),
-        _sorted_scope_ids(role_scope, "user_ids"),
         _sorted_scope_ids(role_scope, "peer_ids"),
     )
     with _PROMPT_SCHEMA_CACHE_LOCK:

@@ -150,7 +150,7 @@ def _clear_prompt_schema_cache():
 
 
 class TestPromptSchemaCache:
-    def test_reuses_only_complete_identical_inputs(self):
+    def test_unrelated_request_dimensions_share_cached_artifacts(self):
         schema = _schema()
         first = _artifacts(schemas=[schema])
         same = _artifacts(
@@ -161,6 +161,18 @@ class TestPromptSchemaCache:
         assert same[0] is first[0]
         assert same[1] is first[1]
         assert same[2] is not first[2]
+
+        other_user = _artifacts(
+            schemas=[schema],
+            role_scope=_scope(user_ids=("user_b",), peer_ids=()),
+        )
+        json_output = _artifacts(schemas=[schema], output_format="json")
+
+        assert other_user[0] is first[0]
+        assert other_user[1] is first[1]
+        assert json_output[0] is first[0]
+        assert json_output[1] is first[1]
+        assert json_output[2] is not first[2]
 
         same_order = _artifacts(
             schemas=[schema],
@@ -175,14 +187,27 @@ class TestPromptSchemaCache:
         variants = [
             _artifacts(schemas=[schema.model_copy(update={"description": "Changed."})]),
             _artifacts(schemas=[schema], output_language="en"),
-            _artifacts(schemas=[schema], output_format="json"),
             _artifacts(schemas=[schema], link_enabled=True),
             _artifacts(schemas=[schema], consolidation=True),
-            _artifacts(schemas=[schema], role_scope=_scope(user_ids=("user_b",))),
             _artifacts(schemas=[schema], role_scope=_scope(peer_ids=("peer_a",))),
         ]
         for variant in variants:
             assert variant[0] is not first[0]
+
+    def test_ten_user_round_robin_keeps_cache_hot(self):
+        schema = _schema()
+        first = _artifacts(schemas=[schema], role_scope=_scope(user_ids=("user-0",)))
+
+        for index in range(10):
+            artifacts = _artifacts(
+                schemas=[schema],
+                output_format="json" if index % 2 else "python",
+                role_scope=_scope(user_ids=(f"user-{index}",)),
+            )
+            assert artifacts[0] is first[0]
+            assert artifacts[1] is first[1]
+
+        assert len(extract_loop_module._PROMPT_SCHEMA_CACHE) == 1
 
     @pytest.mark.parametrize(
         ("link_enabled", "output_format"),
