@@ -293,8 +293,7 @@ def create_app(
 
         @app.middleware("http")
         async def dump_http_body(request: Request, call_next: Callable):
-            path = request.url.path
-            if path in GATEWAY_MOUNT_PATHS or path.startswith(_gateway_mount_prefixes):
+            if request.url.path.startswith(_gateway_mount_prefixes):
                 return await call_next(request)
             return await _dump_body_fn(request, call_next)
 
