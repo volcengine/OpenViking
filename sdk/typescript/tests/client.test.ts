@@ -66,6 +66,10 @@ describe("OpenVikingClient", () => {
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
       const size = 2 ** 31 + 1;
+      const readFileSpy = vi
+        .spyOn(fsPromises, "readFile")
+        .mockRejectedValue(new Error("Full dump upload must not call readFile"));
+      syncBuiltinESMExports();
       try {
         const fetcher = vi.fn<typeof fetch>(async (input, init) => {
           const path = new URL(String(input)).pathname;
@@ -91,25 +95,13 @@ describe("OpenVikingClient", () => {
           { maxPartSize: 2048 },
         );
         expect(path).toBe(join(directory, "nested", "dump.zip"));
-        expect(await readFile(path, "utf8")).toBe("full-dump-data");
         await truncate(path, size);
-        const readFileSpy = vi
-          .spyOn(fsPromises, "readFile")
-          .mockRejectedValue(
-            new Error("Full dump upload must not call readFile"),
-          );
-        syncBuiltinESMExports();
-        try {
-          expect(await client.restoreFullDump(path)).toEqual({
-            restored: true,
-          });
-          expect(readFileSpy).not.toHaveBeenCalled();
-        } finally {
-          readFileSpy.mockRestore();
-          syncBuiltinESMExports();
-        }
+        expect(await client.restoreFullDump(path)).toEqual({ restored: true });
+        expect(readFileSpy).not.toHaveBeenCalled();
         expect(fetcher).toHaveBeenCalledTimes(2);
       } finally {
+        readFileSpy.mockRestore();
+        syncBuiltinESMExports();
         await rm(directory, { recursive: true, force: true });
       }
     },

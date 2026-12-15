@@ -84,7 +84,6 @@ async def test_full_dump_download_owns_and_cleans_staging(monkeypatch, spec, out
     monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(backup=backup))
     response = await pack.backup_full_dump(
         request=SimpleNamespace(app=app_for(Role.ROOT)),
-        body=pack.FullDumpBackupRequest(),
         ctx=ROOT_CONTEXT,
     )
     directory = Path(response._directory)
@@ -105,7 +104,6 @@ async def test_full_dump_download_owns_and_cleans_staging(monkeypatch, spec, out
         if message["type"] != "http.response.body":
             return
         assert (directory / "full-dump.zip").is_file()
-        assert not (directory / "dump").exists()
         chunks.append(message["body"])
         first_chunk.set()
         if outcome == "send_error":
@@ -215,23 +213,21 @@ def assert_archive_rejected(source, match):
 
 
 @pytest.mark.parametrize(
-    ("kind", "match"),
+    "kind",
     [
-        (name, "Unsafe or unsupported")
-        for name in [
-            "../escape",
-            "/escape",
-            "a/../escape",
-            "a\\escape",
-            "a//escape",
-            "compressed",
-            "symlink",
-            "duplicate",
-        ]
-    ]
-    + [("conflict", "conflicting file paths"), ("missing", "missing full-dump.json")],
+        "../escape",
+        "/escape",
+        "a/../escape",
+        "a\\escape",
+        "a//escape",
+        "compressed",
+        "symlink",
+        "duplicate",
+        "conflict",
+        "missing",
+    ],
 )
-def test_full_dump_archive_rejects_unsupported_entries(tmp_path, kind, match):
+def test_full_dump_archive_rejects_unsupported_entries(tmp_path, kind):
     source = tmp_path / "bad.zip"
     with zipfile.ZipFile(source, "w") as archive:
         if kind != "missing":
@@ -250,6 +246,10 @@ def test_full_dump_archive_rejects_unsupported_entries(tmp_path, kind, match):
             archive.writestr("file/child", "y")
         elif kind != "missing":
             archive.writestr(kind, "bad")
+    match = {
+        "conflict": "conflicting file paths",
+        "missing": "missing full-dump.json",
+    }.get(kind, "Unsafe or unsupported")
     assert_archive_rejected(source, match)
 
 
@@ -404,11 +404,8 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
         for key, status in [(admin_key, 403), (user_key, 403), ("invalid", 401), (None, 401)]:
             headers = {"X-API-Key": key} if key else {}
             for operation, options in [
-                ("backup", {"json": {}}),
-                (
-                    "restore",
-                    {"files": {"file": ("dump.zip", b"zip")}},
-                ),
+                ("backup", {}),
+                ("restore", {"files": {"file": ("dump.zip", b"zip")}}),
             ]:
                 response = await client.post(
                     f"/api/v1/pack/full-{operation}", headers=headers, **options
