@@ -1458,6 +1458,8 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup, monkeypatch, 
     assert kwargs["commit_ids"] == ["a" * 40, "c" * 40]
     assert kwargs["dry_run"] is False and kwargs["ctx"].role == Role.ROOT
     assert remaining is None
+    held = await setup.lifecycle._snapshot_cleanup._load_tombstone("acme", "alice")
+    assert held["pending"] == {"b" * 40: [task.task_id]}
     full_calls = [
         c
         for c in list_runs.await_args_list

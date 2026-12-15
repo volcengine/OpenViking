@@ -1145,6 +1145,13 @@ class CompileLifecycle:
                         account_oids | config_keep_oids,
                     ):
                         continue
+                    # Held only by other configurations' baselines: retry once they move on.
+                    others = account_oids - config_keep_oids
+                    held = self._snapshot_cleanup.snapshot_oids(run) & others
+                    if held:
+                        await self._snapshot_cleanup.record_task_snapshot_gc(
+                            account_id, owner_user_id, task_id, held
+                        )
                     if await self._store.delete_run(
                         *scope,
                         expected={key: run[key] for key in ("status", "finished_at", "actor")},
