@@ -946,7 +946,9 @@ async def test_skills_api_validate_rfc_strict_and_loose_rules(client):
     assert any(issue["rule"] == "body_max_lines" for issue in long_body_result["warnings"])
 
 
-@pytest.mark.parametrize("parent", [None, "viking://agent/skills/team/tooling"])
+@pytest.mark.parametrize(
+    "parent", [None, "viking://agent/skills/team/tooling", "viking://~/skills/team/tooling"]
+)
 async def test_skill_package_indexes_nested_content_and_returns_actual_hit(client, service, parent):
     from openviking.storage.expr import Eq
 
@@ -1017,12 +1019,15 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(clien
             f"{root}/reference/nested/recovery-copy.md",
         }
         assert all(hit["uri"] in expected_uris and hit["level"] == 2 for hit in hits)
+        assert all("_skill_root_uri" not in hit and "skill_root_uri" not in hit for hit in hits)
         if endpoint == "/api/v1/skills/find":
             assert hits[0]["root_uri"] == root
             assert hits[0]["skill_md_uri"] == f"{root}/SKILL.md"
             assert hits[0]["description"] == "Root skill description"
             assert hits[0]["tags"] == ["test"]
             assert hits[0]["allowed_tools"] == ["Read", "Bash"]
+        else:
+            assert all(hit["size"] == len(b"Restore a backup in another region.") for hit in hits)
 
     listed = await client.get("/api/v1/skills", params={"target_uri": parent} if parent else {})
     assert [skill["name"] for skill in listed.json()["result"]["skills"]] == ["package-search"]
@@ -1186,12 +1191,24 @@ async def test_nested_skill_directory_crud_and_package_boundary(client, service)
         },
     )
     assert collision.status_code == 400
+    other = parent.replace("backend", "frontend")
+    await _add_skill(client, "nested-review", "Nested review", parent=other)
+    found = await client.post(
+        "/api/v1/skills/find",
+        json={"query": "Nested review", "target_uri": "viking://agent/skills/team", "limit": 10},
+    )
+    assert found.status_code == 200, found.text
+    assert {hit["root_uri"] for hit in found.json()["result"]["skills"]} == {
+        root,
+        other + "/nested-review",
+    }
     for target in (root, "viking://agent/skills/team"):
         rebuilt = await client.post(
             "/api/v1/content/reindex", json={"uri": target, "mode": "vectors_only", "wait": True}
         )
         assert rebuilt.status_code == 200, rebuilt.text
         assert rebuilt.json()["result"]["failed_records"] == 0
+        assert rebuilt.json()["result"]["rebuilt_records"] >= (3 if target == root else 6)
     updated = await client.put(
         "/api/v1/skills/nested-review",
         json={
