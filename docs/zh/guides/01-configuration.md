@@ -1320,7 +1320,7 @@ Session 搜索、需要内容投影或受委托数据访问范围约束的请求
 
 自定义 `CollectionAdapter` 可以通过 `supports_fulltext_grep = True` 启用此路径。需要在写入时存储 `content` 的 Adapter 可以设置 `USE_CONTENT_FIELD = True`；内容存储与全文读取能力相互独立。可选的 `fulltext_available()` 钩子返回 `True` 或 `False` 表示实际服务是否就绪；默认返回 `None`，沿用现有集合元数据检查和缓存。`fulltext_candidate_limit` 限制当前账户 Adapter 的候选召回数量，默认值为 `100000`；候选数达到实际预算时，grep 结果会包含 `candidate_limit_reached`。已有的 `prepare_content_for_write()` 钩子在写入向量库边界准备内容，grep 仍对文件原文匹配。
 
-对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；`local`、`cuvs`、`http` 不写入该字段。
+对于 VikingDB / Volcengine FullText grep，OpenViking 会写入 `content` text 字段用于 BM25 召回。源上下文中保留完整内容，仅在最终写入向量库 adapter payload 时将该字段截断到 **1 MB**，以满足后端 payload 限制。SQL 后端（`opengauss`、`pgvector`）也存储 `content`，其中 pgvector 的 grep 使用文件系统回退；本地后端也会存储 `content`，供本地关键词检索建立 SQLite FTS5 索引；cuVS 复用同一本地集合。`http` 不写入该字段。
 
 ### glob
 

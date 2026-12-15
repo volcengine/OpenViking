@@ -400,6 +400,7 @@ class LocalIndex(IIndex):
         self.field_type_converter = DataProcessor(self.meta.collection_meta.fields_dict)
         self.dense_search: Optional[CuVSDenseIndex] = None
         self._dense_search_lock = _ReadWriteLock()
+        self._filter_labels_lock = threading.Lock()
         self._auto_cuvs = False
         self._auto_background_rebuild = False
         self._dense_rebuild_debounce_seconds = 0.0
@@ -1019,6 +1020,70 @@ class LocalIndex(IIndex):
                     cuvs_telemetry.total_ms += (time.perf_counter() - telemetry_started) * 1000.0
                     self._record_cuvs_telemetry(cuvs_telemetry)
         return [], []
+
+    def filter_labels(
+        self,
+        labels: Iterable[int],
+        filters: Optional[Dict[str, Any]],
+    ) -> List[int]:
+        """Return the labels that satisfy the native filter DSL.
+
+        Native (non-cuVS) searches do not otherwise use the filter layout, so
+        the requested labels can be registered for this evaluation. cuVS keeps
+        its own layout; use that layout without replacing it and intersect.
+        """
+        ordered = list(labels)
+        if not ordered or not filters:
+            return ordered
+        if self.engine_proxy is None:
+            return []
+        if self.dense_search is not None:
+            return self._filter_labels_with_cuvs_layout(ordered, filters)
+        with self._filter_labels_lock:
+            self.engine_proxy.set_filter_layout(ordered)
+            words, _, _ = self.engine_proxy.evaluate_filter(filters)
+        allowed = set(self._labels_from_filter_words(words, ordered))
+        return [label for label in ordered if label in allowed]
+
+    def _filter_labels_with_cuvs_layout(
+        self,
+        labels: List[int],
+        filters: Dict[str, Any],
+    ) -> List[int]:
+        dense = self.dense_search
+        engine = self.engine_proxy
+        if dense is None or engine is None:
+            return []
+        for _ in range(3):
+            generation = dense._ensure_native_filter_layout(
+                lambda ordered: engine.set_filter_layout(list(ordered))
+            )
+            if generation is None:
+                return []
+            with dense._lock:
+                if dense._records_generation != generation:
+                    continue
+                layout_labels = list(dense._records)
+            words, _, _ = engine.evaluate_filter(filters)
+            with dense._lock:
+                if dense._records_generation != generation:
+                    continue
+            allowed = set(self._labels_from_filter_words(words, layout_labels))
+            return [label for label in labels if label in allowed]
+        return []
+
+    @staticmethod
+    def _labels_from_filter_words(words: List[int], labels: List[int]) -> List[int]:
+        matched: List[int] = []
+        for word_index, word in enumerate(words):
+            remaining = int(word)
+            while remaining:
+                lowest = remaining & -remaining
+                row = word_index * 32 + lowest.bit_length() - 1
+                if row < len(labels):
+                    matched.append(labels[row])
+                remaining ^= lowest
+        return matched
 
     def _search_cuvs(
         self,
