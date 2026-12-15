@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import hashlib
 import json
 import re
 import time
@@ -546,6 +547,32 @@ async def test_cut_records_are_inherited_and_immutable(setup_kernel, credential,
         one.scope, "other", "replacement", one.chain[0], {**cut, "text": "Changed"}
     )
     assert (await prepare(kernel, body, credential, policy, session="fork")).body == two.body
+
+
+async def test_managed_agent_runtime_session_header_identifies_the_conversation(
+    setup_kernel, credential, policy
+):
+    kernel, store, _, _ = setup_kernel
+    body = {
+        "messages": [
+            {"role": "user", "content": "Hello"},
+            {"role": "assistant", "content": "Hi, how can I help?"},
+            {"role": "user", "content": "Show my notes"},
+        ]
+    }
+
+    async def prepare_with(headers):
+        return await kernel.prepare(body, "chat", headers, credential, {"id": "u"}, policy)
+
+    first = await prepare_with({})
+    await store.replay.put(first.scope, "other-conversation", "reply", first.body_chain[1], {})
+    # Without a session header, the common opening reply joins the other conversation.
+    assert (await prepare_with({})).session == "other-conversation"
+    own = await prepare_with({"ark-agent-session-id": "agent-session-b"})
+    assert own.session == hashlib.sha256(b"agent-session-b").hexdigest()
+    assert not own.anonymous and own.metrics["session_source"] == "header"
+    chosen = {"x-openviking-session": "chosen", "ark-agent-session-id": "agent-session-b"}
+    assert (await prepare_with(chosen)).session == hashlib.sha256(b"chosen").hexdigest()
 
 
 async def test_encryption_and_whole_session_expiry(setup_kernel):

@@ -19,6 +19,20 @@ from openviking_cli.utils.config.open_viking_config import (
 from openviking_cli.utils.config.vlm_config import VLMConfig
 
 
+@pytest.mark.parametrize("sections", [{"embedding"}, {"vectordb"}])
+async def test_vector_config_refresh_releases_both_resources(sections):
+    from openviking.config.manager import ConfigChangeReason
+
+    service = SimpleNamespace(release_account_vector_resources=AsyncMock())
+    event = SimpleNamespace(
+        scope=SimpleNamespace(key="acct"),
+        changed_sections=sections,
+        reason=ConfigChangeReason.UPDATE,
+    )
+    await OpenVikingService._on_account_vector_config_change(service, event)
+    service.release_account_vector_resources.assert_awaited_once_with("acct")
+
+
 async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypatch) -> None:
     from openviking.service.task_tracker import set_task_tracker
 
@@ -52,6 +66,8 @@ async def test_service_applies_configured_queue_worker_limits(tmp_path, monkeypa
     OpenVikingConfigSingleton.reset_instance()
     service = OpenVikingService()
     try:
+        assert service.pack._mount_store is service._live_context_mount_store
+        assert service._mcp_service._mount_store is service._live_context_mount_store
         manager = get_queue_manager()
         assert manager._max_concurrent_for_queue(manager.EXTERNAL_PARSE) == 9
         assert manager._max_concurrent_for_queue(manager.ADD_RESOURCE) == 7

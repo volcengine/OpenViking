@@ -165,7 +165,7 @@ class OpenVikingService:
             resolve_mount_database_path(config.storage.workspace)
         )
         self._fs_service = FSService()
-        self._pack_service = PackService()
+        self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
@@ -358,12 +358,11 @@ class OpenVikingService:
             await self._embedding_provider.invalidate(account_id)
 
     async def _on_account_vector_config_change(self, event: Any) -> None:
-        """Retire cached resources after eviction or a VectorDB source refresh."""
+        """Retire cached resources after either vector configuration changes."""
         from openviking.config.manager import ConfigChangeReason
 
-        if (
-            event.reason is not ConfigChangeReason.EVICT
-            and "vectordb" not in event.changed_sections
+        if event.reason is not ConfigChangeReason.EVICT and {"embedding", "vectordb"}.isdisjoint(
+            event.changed_sections
         ):
             return
         account_id = event.scope.key
@@ -907,12 +906,12 @@ class OpenVikingService:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
         compile_store: CompileStore
-        sql_compile_store = config.storage.build_compile_store(config.service_name)
-        if sql_compile_store is not None:
-            await sql_compile_store.load()
-            self._close_compile_store = sql_compile_store.close
-            self.compile_config_cleanup = sql_compile_store.delete_config
-            compile_store = sql_compile_store
+        configured_compile_store = config.storage.build_compile_store(config.service_name)
+        if configured_compile_store is not None:
+            await configured_compile_store.load()
+            self._close_compile_store = configured_compile_store.close
+            self.compile_config_cleanup = configured_compile_store.delete_config
+            compile_store = configured_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
             self.compile_config_cleanup = compile_store.delete_config

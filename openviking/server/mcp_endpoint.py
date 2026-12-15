@@ -1168,6 +1168,7 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
                 "tags": getattr(m, "search_tags", []),
                 "origin_score": getattr(m, "origin_score", None),
                 "time_score": getattr(m, "time_score", None),
+                "size": getattr(m, "size", None) if uri == m.uri and item_uuid is None else None,
             }
             if item_uuid is not None:
                 item.update(
@@ -1202,7 +1203,8 @@ async def _format_search_result(result, *, service, ctx, read_content: bool = Fa
         uri = item["uri"]
         tag_suffix = _format_tags(item["tags"])
         score = f"score {item['score']:g}" if "item_uuid" in item else f"{item['score'] * 100:.0f}%"
-        line = f"- [{item['type']} {score}] {uri}{tag_suffix}\n    {abstract}"
+        size_suffix = f" (size={item['size']} bytes)" if item["size"] is not None else ""
+        line = f"- [{item['type']} {score}] {uri}{size_suffix}{tag_suffix}\n    {abstract}"
         if "item_uuid" in item:
             metadata = {
                 key: item[key]
@@ -2696,8 +2698,8 @@ async def grep(
 ) -> str:
     """Search content in viking:// files using regex patterns (like grep).
 
-    Each file heading includes its complete size in bytes after decryption,
-    or size=unknown when unavailable, to help choose full or partial reads.
+    Each file heading includes its complete size in bytes after decryption
+    when available, to help choose full or partial reads. Unknown sizes are omitted.
 
     Multiple patterns are searched concurrently, each with its own node_limit.
     If a pattern reaches the limit, more matches may exist. Increase node_limit
@@ -2810,8 +2812,8 @@ async def grep(
         hits.sort(key=lambda x: int(x[0]) if str(x[0]).isdigit() else 0)
         tag_suffix = _format_tags(tags_by_uri.get(m_uri)) if include_tags else ""
         size = sizes_by_uri.get(m_uri)
-        size_text = f"{size} bytes" if size is not None else "unknown"
-        lines.append(f"\n{m_uri} (size={size_text}){tag_suffix}")
+        size_suffix = f" (size={size} bytes)" if size is not None else ""
+        lines.append(f"\n{m_uri}{size_suffix}{tag_suffix}")
         for line_no, content, p in hits:
             lines.append(f"  L{line_no} [{p}]: {content}")
     if failures:

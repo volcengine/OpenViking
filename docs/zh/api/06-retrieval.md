@@ -136,6 +136,7 @@ class MatchedContext:
     context_type: ContextType        # "resource"、"memory" 或 "skill"
     level: int                       # 层级 (0=L0, 1=L1, 2=L2)
     abstract: str                    # L0 内容
+    size: Optional[int]              # 命中文件的字节数；未知时为 null
     overview: Optional[str]          # L1 概览（非叶子节点时可选）
     category: str                    # 分类
     score: float                     # 相关性分数，尺度取决于检索流程
@@ -146,6 +147,8 @@ class MatchedContext:
 ```
 
 `score` 并非总在 `[0, 1]` 内，其尺度取决于后端、metric 和后处理。运行时 metric、纯 dense 尺度及其适用范围见 [observer.vikingdb](18-observer.md#observer-vikingdb)。
+
+list 模式的 `find`/`search` 从索引的 `description` 元数据（`{"file_info":{"size":123}}`）返回 `size`，检索时不读取文件。大小统一采用存储的 `stat.size`，启用加密时包含加密存储开销。L0/L1 对应 `.abstract.md`/`.overview.md` 的大小；Item 根返回 `null`。旧记录或无效元数据返回 `null`，零字节有效。reindex 复用扫描得到的 stat 大小，缺失时补查 stat，为内容未变化的记录补齐或纠正大小；仅更新元数据，不重新计算向量。检索标签独立处理。
 
 #### 3. 使用示例
 
@@ -886,7 +889,7 @@ curl -X POST http://localhost:1933/api/v1/search/search \
 
 每条命中默认包含 `size`，表示完整文件内容的字节数，而非匹配行或已扫描部分的大小。加密文件使用解密后的字节数，内容过滤前计算；同一文件的多条命中携带相同大小。大小不可用时返回 `null`，旧版服务可能省略字段，不能将未知大小当作空文件。
 
-HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表格输出显示 `size: 16384 bytes`，MCP 在每个文件标题旁显示一次 `(size=16384 bytes)`；大小未知时显示 `unknown`。Agent 可以据此选择全文读取或使用 `read` 的按行 `offset`/`limit` 局部读取。字节数不是 token 数，也不保证局部读取会减少底层存储 I/O。
+HTTP API、Python/TypeScript/Go SDK 和 CLI JSON 输出保留该字段。CLI 表格输出显示 `size: 16384 bytes`，MCP 在每个文件标题旁显示一次 `(size=16384 bytes)`；大小未知时，文本输出省略大小提示。Agent 可以据此选择全文读取或使用 `read` 的按行 `offset`/`limit` 局部读取。字节数不是 token 数，也不保证局部读取会减少底层存储 I/O。
 
 **处理流程**：
 1. 从指定 URI 开始遍历文件系统

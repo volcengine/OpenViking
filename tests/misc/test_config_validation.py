@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Test if config validators work correctly"""
 
+import json
 import sys
 from pathlib import Path
 
@@ -116,7 +117,8 @@ def test_agfs_validation():
         print(f"   Fail: {e}")
 
 
-def test_agfs_local_to_nas_enables_parallel_grep_plugin_param(tmp_path):
+def test_agfs_local_to_nas_enables_parallel_plugin_params(tmp_path):
+    """Verify NAS mounts enable both parallel plugin options."""
     config = AGFSConfig(backend="local_to_nas")
 
     plugins = _generate_plugin_config(config, tmp_path)
@@ -124,9 +126,11 @@ def test_agfs_local_to_nas_enables_parallel_grep_plugin_param(tmp_path):
     localfs_config = plugins["localfs"]["config"]
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert localfs_config["parallel_grep"] is True
+    assert localfs_config["parallel_stat"] is True
 
 
-def test_agfs_local_backend_keeps_parallel_grep_disabled_by_default(tmp_path):
+def test_agfs_local_backend_keeps_parallel_plugin_params_disabled_by_default(tmp_path):
+    """Verify local mounts leave both parallel plugin options disabled."""
     config = AGFSConfig(backend="local")
 
     plugins = _generate_plugin_config(config, tmp_path)
@@ -134,6 +138,7 @@ def test_agfs_local_backend_keeps_parallel_grep_disabled_by_default(tmp_path):
     localfs_config = plugins["localfs"]["config"]
     assert localfs_config["local_dir"] == str(tmp_path / "viking")
     assert "parallel_grep" not in localfs_config
+    assert "parallel_stat" not in localfs_config
 
 
 def test_agfs_s3_normalize_encoding_chars_defaults_to_target_set():
@@ -1575,10 +1580,50 @@ def _mysql_watch_store_config(watch_params):
     }
 
 
-def test_watch_store_defaults_to_file_and_rejects_unknown_providers():
+def test_watch_store_defaults_to_file_and_rejects_unknown_providers(tmp_path):
+    from openviking.server.config import load_server_config
+
     assert OpenVikingConfig.from_dict({}).storage.watch_store.provider == "file"
-    with pytest.raises(ValueError, match="'file', 'mysql', 'postgres' or 'sqlite'"):
+    with pytest.raises(ValueError, match=r"watch_store\.provider must be"):
         OpenVikingConfig.from_dict({"storage": {"watch_store": {"provider": "unknown"}}})
+
+    key = "a" * 43 + "="
+    data = {
+        "storage": {
+            "meta_store": {
+                "provider": "http",
+                "params": {
+                    "base_url": "https://store.internal",
+                    "token": "service",
+                    "encryption_key": key,
+                },
+            },
+            "agfs": {"coordination": {"provider": "memory"}},
+        },
+        "server": {
+            "account_store": {"bootstrap_default_account": False, "params": {"read_only": True}}
+        },
+    }
+    config = OpenVikingConfig.from_dict(data)
+    serialized = config.to_dict()
+    assert not {"task_store", "watch_store", "compile_store"} & serialized["storage"].keys()
+    storage = OpenVikingConfig.from_dict(serialized).storage
+    assert storage.build_watch_store(service_name="test", viking_fs=None).provider == "http"
+    assert storage.build_compile_store("test") is not None
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data))
+    account = load_server_config(str(path)).account_store
+    assert account.provider == "http"
+    assert account.params["credential_encryption_key"].get_secret_value() == key
+    assert account.params["read_only"] and not account.bootstrap_default_account
+
+    data["server"]["account_store"]["provider"] = "file"
+    path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="only account policy"):
+        load_server_config(str(path))
+    data["storage"]["task_store"] = {"provider": "file"}
+    with pytest.raises(ValueError, match="cannot be combined"):
+        OpenVikingConfig.from_dict(data)
 
 
 def test_mysql_watch_store_requires_credential_encryption_key():
@@ -1633,6 +1678,11 @@ def test_legacy_watch_cache_selects_coordination_and_activates_shared_runtime(
         data["storage"]["watch_store"]["provider"] = store_provider
     if leader_provider is not None:
         data["watch_leader_provider"] = leader_provider
+    if leader_provider != "cache":
+        with pytest.raises(ValueError, match="watch_leader_provider|coordination.provider"):
+            OpenVikingConfig.from_dict(data)
+        data.pop("watch_leader_provider", None)
+        data["storage"]["agfs"] = {"coordination": {"provider": "cache"}}
     with pytest.raises(ValueError, match="top-level cache"):
         OpenVikingConfig.from_dict(data)
     data["cache"] = _redis_cache()
@@ -1658,6 +1708,10 @@ def test_explicit_coordination_provider_overrides_legacy_watch_cache(
     data["storage"]["agfs"] = {"coordination": coordination}
     if provider == "cache":
         data["cache"] = _redis_cache()
+    if leader_provider == "auto":
+        with pytest.raises(ValueError, match="watch_leader_provider"):
+            OpenVikingConfig.from_dict(data)
+        return
     config = OpenVikingConfig.from_dict(data)
     assert config.storage.agfs.coordination.provider == provider
 
@@ -1670,6 +1724,10 @@ def test_legacy_watch_local_selection_keeps_default_coordination(provider, store
         else {}
     )
     data["watch_leader_provider"] = provider
+    if provider == "auto":
+        with pytest.raises(ValueError, match="watch_leader_provider"):
+            OpenVikingConfig.from_dict(data)
+        return
     config = OpenVikingConfig.from_dict(data)
     assert config.storage.agfs.coordination.provider == "memory"
 

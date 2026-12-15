@@ -58,7 +58,11 @@ async def mysql_accounts(mysql_params):
             account_store_params={
                 **runtime_params,
                 "credential_storage": mode,
-                "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
+                **(
+                    {"credential_encryption_key": base64.b64encode(b"x" * 32).decode()}
+                    if mode == "encrypted"
+                    else {}
+                ),
                 "maxsize": 2,
             },
         )
@@ -170,6 +174,8 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
             )
             materials = cursor.fetchall()
             assert len(materials) == 2
+            prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
+            assert all(material.startswith(prefix) for (material,) in materials)
             assert all(
                 key not in material and admin_key not in material for (material,) in materials
             )

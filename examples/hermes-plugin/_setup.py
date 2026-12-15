@@ -99,6 +99,11 @@ def _confirm_replace_mcp(config: dict, select, cancelled) -> bool:
         return False
     if "openviking" not in servers:
         return True
+    entry = servers["openviking"]
+    endpoint = entry.get("url") if isinstance(entry, dict) else None
+    if isinstance(endpoint, str) and endpoint and "trust" not in entry and not _ov()._is_local_openviking_url(endpoint):
+        _say("Existing remote OpenViking MCP entry has no trust setting. Replace it to apply "
+             "`trust: untrusted`, or set that field manually.")
     return select(
         "  OpenViking MCP server already exists",
         [("Keep existing configuration", "cancel setup without changing it"),
@@ -149,7 +154,11 @@ def _mcp_entry(settings: dict, secrets: dict, *, key_env: str, trusted: bool) ->
     if key:
         headers["X-API-Key"] = "${" + key_env + "}"
         headers["Authorization"] = "Bearer ${" + key_env + "}"
-    return {"url": settings["endpoint"].rstrip("/") + "/mcp", "headers": headers}, writes
+    return {
+        "url": settings["endpoint"].rstrip("/") + "/mcp", "headers": headers,
+        # MCP tool trust is independent of OpenViking identity headers.
+        "trust": "full" if _ov()._is_local_openviking_url(settings["endpoint"]) else "untrusted",
+    }, writes
 
 
 def _save_mcp_config(config: dict, provider_config: dict, env_path: Path) -> bool:

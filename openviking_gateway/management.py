@@ -29,6 +29,7 @@ from .models import (
     UpstreamTestRequest,
     validation_detail,
 )
+from .observe import GatewayError
 from .overview import overview_summary
 from .protocols import text_content
 from .proxy import default_policy, fill_key, upstream_headers, upstream_key, upstream_url
@@ -150,9 +151,20 @@ async def read_body(request, model, prepare=None):
 
 
 def request_credential(request):
-    return request.headers.get("x-api-key") or request.headers.get(
-        "authorization", ""
-    ).removeprefix("Bearer ")
+    """The key in ``X-API-Key`` or a Bearer ``Authorization``; two different keys fail.
+
+    A front end may authorize a request by one of the headers while the gateway reads
+    the other, so the request must not name two keys.
+    """
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    bearer = token.strip() if scheme.lower() == "bearer" else ""
+    key = request.headers.get("x-api-key")
+    if key and bearer and key != bearer:
+        raise GatewayError(
+            "credential_conflict",
+            "X-API-Key and Authorization carry different keys; send one key.",
+        )
+    return key or bearer
 
 
 @dataclass

@@ -604,9 +604,9 @@ class SealSession:
         self.sealer, self.cache, self.metrics = sealer, sealer.cache, metrics
         self.key = credential["openviking_key"]
         self.user_id = credential["user_id"]
-        self.user = (
-            credential.get("openviking_account", credential["account"]) + "\0" + self.user_id
-        )
+        # The cache is partitioned by the gateway's tenant: under key-partitioned tenancy
+        # independent backends may all report the same OpenViking account and user.
+        self.user = credential["account"] + "\0" + self.user_id
         # The revision a call made for this request reported, so later passes need none.
         self.checked = None
         # References live calls of this request enrolled; only a statistic.
