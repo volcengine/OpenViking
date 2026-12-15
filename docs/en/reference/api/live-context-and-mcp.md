@@ -2,7 +2,7 @@
 description: API reference for registering, syncing, mounting, and invoking MCP servers and live context.
 ---
 
-# MCP & Live Context API
+# MCP & Live Context
 
 HTTP and SDK contract for OpenViking-registered Streamable HTTP MCP servers, semantic tool discovery, proxied invocation, and live context mounts. All routes start with `/api/v1/mcps` and use the [standard response envelope](overview.md). Does not cover the OpenViking MCP interface exposed to external clients or VikingBot `bot.tools.mcp_servers`.
 

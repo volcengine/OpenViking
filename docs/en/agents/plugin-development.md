@@ -69,7 +69,7 @@ Notes not captured by the table:
 
 | Integration | Tools | Recall & Session Start | Commits & Compaction |
 |---|---|---|---|
-| [OpenViking Gateway](gateway/overview.md) | Server MCP tools as `openviking_<tool>` | Every new message (2s budget); soul + profile at start | 100k tokens or 30m idle; gateway summarizes at 90% context window |
+| [OpenViking Context API](gateway/overview.md) | Server MCP tools as `openviking_<tool>` | Every new message (2s budget); soul + profile at start | 100k tokens or 30m idle; gateway summarizes at 90% context window |
 | [LangChain / LangGraph](langchain-langgraph.md) | 12 `viking_*` tools (`viking_forget` opt-in) | `OpenVikingContextMiddleware` before model calls | Caller `CommitPolicy` (default `never`); raises `OpenVikingPartialWriteError` |
 | [MCP Clients](mcp.md) / [Agent Plugins](#agent-plugins) | Server MCP tools | Model-driven only | `remember` one-shot session only |
 | [ov CLI](../reference/cli/ov.md) | Explicit commands | None | `ov session commit` / `ov add-memory` |

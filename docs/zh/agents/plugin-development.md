@@ -69,7 +69,7 @@ description: OpenViking Agent 插件的共享能力基线、Agent Plugins 1.0 �
 
 | 集成 | 工具 | 召回与会话初始上下文 | 提交与客户端压缩 |
 |---|---|---|---|
-| [OpenViking 网关](gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；会话开始注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
+| [OpenViking 上下文 API](gateway/overview.md) | 服务端 MCP 工具（`openviking_<tool>`） | 每条新消息（2 秒预算）；会话开始注入 soul 与 profile | 100k tokens 或空闲 30 分钟；上下文达 90% 时由网关摘要压缩 |
 | [LangChain / LangGraph](langchain-langgraph.md) | 12 个 `viking_*` 工具（`viking_forget` 需显式开启） | `OpenVikingContextMiddleware` 在模型调用前注入 | 由 `CommitPolicy` 控制（默认 `never`）；部分写入抛 `OpenVikingPartialWriteError` |
 | [MCP 客户端](mcp.md) / [Agent Plugins](#agent-plugins) | 服务端 MCP 工具 | 仅模型主动调用 | 仅 `remember` 一次性会话 |
 | [ov CLI](../reference/cli/ov.md) | 显式子命令 | 无 | `ov session commit` / `ov add-memory` |
