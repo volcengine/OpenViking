@@ -157,3 +157,8 @@ Rslint 插件位于 `rslint-plugins/props-contracts.mjs`。公开声明按身份
 ## 手写 TSX 接入验收
 
 在组件的公开值声明上提供可独立编译的 `@example` TSX 片段，包含公开导入和必要样式。新增主要入口时同步维护 `packages/react/test/handwritten.test.mjs` 的示例清单和对应类型用例。构建后从产物核对悬浮说明、业务字段与无效组合诊断。原生属性按真实宿主透传需求选择，不以候选数量代替验收。公开 CSS 导出均需提供精确的类型目标，禁止使用全局 CSS 通配声明跳过检查。
+
+## 样式入口和私有依赖
+
+- 公开 CSS 由 React 包 exports 枚举。相对 CSS 依赖使用独占一行的普通 @import，按入口展开一次。Fork 的 Less 由同目录 style.agentic.less 汇总，source 与 dist 复用，不通过 CSS 别名再次加载。构建后运行 packages/react/test/style-contract.test.mjs。
+- 独立激活面板用 modules/console/activation-card/style.css。对照真实控件类名检查表单、Portal、深浅色和键盘状态。默认输入不绑定可选工具。文件预览的通用格式与 CAD、3D 分开，完整资源构建使用 ensureAssets.mjs --all，保留各格式的伴随资源和许可。

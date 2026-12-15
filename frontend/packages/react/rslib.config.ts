@@ -1,12 +1,25 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { pluginLess } from '@rsbuild/plugin-less';
 import { pluginReact } from '@rsbuild/plugin-react';
 import { pluginSvgr } from '@rsbuild/plugin-svgr';
 import { defineConfig } from '@rslib/core';
 
-const { version } = JSON.parse(
+const { version, exports: publicEntries } = JSON.parse(
   readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
-) as { version: string };
+) as { version: string; exports: Record<string, unknown> };
+
+const styles = Object.keys(publicEntries)
+  .filter((path) => path.endsWith('.css'))
+  .map((path) => {
+    const name = path.slice(2, -4);
+    const css = './src/' + name + '.css';
+    const less = './src/' + name + '.agentic.less';
+    const entry = existsSync(new URL(less, import.meta.url))
+      ? [less, css]
+      : css;
+    return { name, entry };
+  });
 
 export default defineConfig({
   source: { define: { __OV_UI_VERSION__: JSON.stringify(version) } },
@@ -89,62 +102,23 @@ export default defineConfig({
       output: { distPath: { root: './dist/docs' }, emitCss: true },
     },
     // Build each stylesheet independently so every public CSS entry is complete.
-    ...Object.entries({
-      style: [
-        './src/components/file-preview/agentic-styles.less',
-        './src/components/viking-bot/agentic-styles.less',
-        './src/style.css',
-      ],
-      'components/context-picker/style':
-        './src/components/context-picker/style.css',
-
-      'modules/scope-cascade/style': './src/modules/scope-cascade/style.css',
-      'components/style': [
-        './src/components/file-preview/agentic-styles.less',
-        './src/components/viking-bot/agentic-styles.less',
-        './src/components/style.css',
-      ],
-      'components/file-tree/style': './src/components/file-tree/style.css',
-      'components/middle-ellipsis-path/style':
-        './src/components/middle-ellipsis-path/style.css',
-      'components/user-avatar/style': './src/components/user-avatar/style.css',
-      'components/file-preview/style': [
-        './src/components/file-preview/agentic-styles.less',
-        './src/components/file-preview/style.css',
-      ],
-      'components/command-console/style':
-        './src/components/command-console/style.css',
-      'components/scope-switcher/style':
-        './src/components/scope-switcher/style.css',
-      'components/agent-connect/style':
-        './src/components/agent-connect/style.css',
-      'components/viking-bot/style': [
-        './src/components/viking-bot/agentic-styles.less',
-        './src/components/viking-bot/style.css',
-      ],
-      'components/viking-bot/interaction/style':
-        './src/components/viking-bot/interaction/style.css',
-      'modules/style': [
-        './src/components/file-preview/agentic-styles.less',
-        './src/components/viking-bot/agentic-styles.less',
-        './src/modules/style.css',
-      ],
-      'modules/file-browser/style': [
-        './src/components/file-preview/agentic-styles.less',
-        './src/modules/file-browser/style.css',
-      ],
-      'components/wiki-dashboard/style':
-        './src/components/wiki-dashboard/style.css',
-      'components/experience-dashboard/style':
-        './src/components/experience-dashboard/style.css',
-      'modules/console/style': [
-        './src/components/file-preview/agentic-styles.less',
-        './src/components/viking-bot/agentic-styles.less',
-        './src/modules/console/style.css',
-      ],
-      'modules/console/stacked-notification/style':
-        './src/modules/console/stacked-notification/style.css',
-    }).map(([name, entry]) => ({
+    ...styles.map(({ name, entry }) => ({
+      tools: {
+        rspack: {
+          module: {
+            rules: [
+              {
+                test: /\.css$/,
+                include: fileURLToPath(new URL('./src/', import.meta.url)),
+                enforce: 'pre' as const,
+                loader: fileURLToPath(
+                  new URL('./scripts/style-graph.cjs', import.meta.url),
+                ),
+              },
+            ],
+          },
+        },
+      },
       id: name.replaceAll('/', '-'),
       format: 'esm' as const,
       dts: false,

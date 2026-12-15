@@ -46,7 +46,7 @@ export interface ConsoleActivationPanelProps {
  * ```tsx
  * import { useMemo } from 'react'
  * import { ConsoleActivationPanel } from '@openviking/react/modules/console'
- * import '@openviking/react/modules/console/style.css'
+ * import '@openviking/react/modules/console/activation-card/style.css'
  *
  * function Demo() {
  *   const activation = useMemo(() => {

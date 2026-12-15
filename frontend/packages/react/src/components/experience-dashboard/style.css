@@ -6,4 +6,5 @@
 @import '../../shared/empty-state/style.css';
 @import '../../shared/dashboard/dashboard.css';
 @import './experience-dashboard.css';
+@import './trajectory-list.css';
 @import './experience-trajectory-detail.css';

@@ -131,3 +131,14 @@ Pass `options`, `selectedKey` and `onSelectionChange` to ScopeSelector. The call
 ## TypeScript editor support
 
 Hover over a component for a TSX example and its imports. Public CSS paths support `noUncheckedSideEffectImports` without an ambient CSS wildcard. For managed chat, type the service as `ConsoleChatService` from `@openviking/react/modules/console` and keep the same instance across renders. For host-owned chat, omit that service. Root HTML props cover layout, identity, accessibility, focus and keyboard events. Use a wrapper for other native events. Use `onDraftChange` for text edits and `CommandConsole.onSubmit` to execute commands.
+
+## Standalone styles
+
+Load the host's Arco theme once and import one stylesheet for the surface you render. For a standalone activation panel use:
+
+```tsx
+import { ConsoleActivationPanel } from '@openviking/react/modules/console';
+import '@openviking/react/modules/console/activation-card/style.css';
+```
+
+The full Console already includes this panel. VikingBot and Console include the schedule form and its popups. Import the interaction stylesheet only when rendering the form on its own. FilePreview includes the common document formats. CAD and 3D belong to the host's full viewer.

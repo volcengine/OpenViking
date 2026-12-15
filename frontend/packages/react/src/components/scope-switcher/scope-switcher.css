@@ -18,7 +18,7 @@
    */
   --ov-ui-scope-switcher-divider: var(
     --ov-ui-color-text-disabled,
-    var(--ov-ui-text-disabled-default, #a5a7bb)
+    var(--ov-ui-text-disabled-default)
   );
   /*
    * 触发器上图标与展开箭头的颜色。取主题的次级文字色：亮色下是深灰，暗色下
@@ -30,23 +30,23 @@
    */
   --ov-ui-scope-switcher-icon: var(
     --ov-ui-color-text-2,
-    var(--ov-ui-text-2-default, #3f3f51)
+    var(--ov-ui-text-2-default)
   );
   /* 选项行首图标的颜色，同触发器图标。 */
   --ov-ui-scope-switcher-option-icon: var(--ov-ui-scope-switcher-icon);
   /* 选项行的悬停底色，取主题的悬停填充色。选中态走主色浅底。 */
   --ov-ui-scope-switcher-row-hover: var(
     --ov-ui-color-fill-hover,
-    var(--ov-ui-fill-hover-default, #f1f2f9)
+    var(--ov-ui-fill-hover-default)
   );
   /* 触发器末尾标记的底色与文字色，取主题的次级底色与次级文字色。 */
   --ov-ui-scope-switcher-tag-background: var(
     --ov-ui-color-bg-5,
-    var(--ov-ui-bg-5-default, #f1f2f9)
+    var(--ov-ui-bg-5-default)
   );
   --ov-ui-scope-switcher-tag-text: var(
     --ov-ui-color-text-2,
-    var(--ov-ui-text-2-default, #3f3f51)
+    var(--ov-ui-text-2-default)
   );
   /* 下拉面板宽度、选项行高度与相邻行间距。 */
   --ov-ui-scope-switcher-panel-width: 272px;
@@ -78,7 +78,7 @@
   max-width: 100%;
   box-sizing: border-box;
   min-height: 32px;
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   font-family: var(
     --ov-ui-font-family,
     'PingFang SC',
@@ -116,10 +116,7 @@
 .ov-scope-switcher__level + .ov-scope-switcher__level::before {
   content: '/';
   margin-right: 4px;
-  color: var(
-    --ov-ui-color-text-disabled,
-    var(--ov-ui-text-disabled-default, #a5a7bb)
-  );
+  color: var(--ov-ui-color-text-disabled, var(--ov-ui-text-disabled-default));
   font-size: 13px;
   font-weight: 500;
   line-height: 22px;
@@ -158,10 +155,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger {
 button:not(.arco-btn).ov-scope-switcher__trigger:hover:not(:disabled),
 button:not(.arco-btn).ov-scope-switcher__trigger:focus-visible,
 button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
-  border-color: var(
-    --ov-ui-color-primary,
-    var(--ov-ui-primary-default, #5252ff)
-  );
+  border-color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 .ov-scope-switcher__label {
@@ -196,8 +190,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
 .ov-scope-switcher__tag {
   flex-shrink: 0;
   padding: 1px 6px;
-  border: 1px solid
-    var(--ov-ui-color-border-2, var(--ov-ui-border-2-default, #e1e4f2));
+  border: 1px solid var(--ov-ui-color-border-2, var(--ov-ui-border-2-default));
   border-radius: 4px;
   background: var(--ov-ui-scope-switcher-tag-background);
   color: var(--ov-ui-scope-switcher-tag-text);
@@ -258,11 +251,10 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
   );
   overflow: hidden;
   padding: 8px;
-  border: 1px solid
-    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default, #f0f2fa));
+  border: 1px solid var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
   border-radius: 12px;
-  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default, #ffffff));
-  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default, #0b0b0f));
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
+  color: var(--ov-ui-color-text-1, var(--ov-ui-text-1-default));
   box-shadow:
     0 15px 35px -2px #0000000d,
     0 5px 15px #0000000d;
@@ -382,17 +374,16 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
 .ov-scope-switcher__option[aria-selected='true'] {
   background: var(
     --ov-ui-color-primary-light,
-    var(--ov-ui-primary-light-default, #f5f7ff)
+    var(--ov-ui-primary-light-default)
   );
 }
 .ov-scope-switcher__option .ov-scope-switcher__icon {
   flex: 0 0 var(--ov-ui-scope-switcher-option-icon-size);
   width: var(--ov-ui-scope-switcher-option-icon-size);
   height: var(--ov-ui-scope-switcher-option-icon-size);
-  border: 0.5px solid
-    var(--ov-ui-color-border-1, var(--ov-ui-border-1-default, #f0f2fa));
+  border: 0.5px solid var(--ov-ui-color-border-1, var(--ov-ui-border-1-default));
   border-radius: var(--ov-ui-scope-switcher-option-icon-radius);
-  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default, #ffffff));
+  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
   color: var(--ov-ui-scope-switcher-option-icon);
 }
 /**
@@ -422,7 +413,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
 }
 .ov-scope-switcher__option-text small {
   overflow: hidden;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default, #6e718c));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font-size: 12px;
   line-height: 20px;
   text-overflow: ellipsis;
@@ -450,7 +441,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
 .ov-scope-switcher__option mark {
   padding: 0;
   background: transparent;
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default, #5252ff));
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 .ov-scope-switcher__check {
@@ -460,7 +451,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
   justify-content: center;
   width: 16px;
   height: 16px;
-  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default, #5252ff));
+  color: var(--ov-ui-color-primary, var(--ov-ui-primary-default));
 }
 
 .ov-scope-switcher__state {
@@ -470,7 +461,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
   justify-content: center;
   min-height: 88px;
   padding: 12px;
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default, #6e718c));
+  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
   font-size: 13px;
   line-height: 22px;
   text-align: center;
@@ -493,8 +484,7 @@ button:not(.arco-btn).ov-scope-switcher__trigger[aria-expanded='true'] {
  * scrolling container never clips it.
  */
 .ov-scope-switcher :focus-visible {
-  outline: 2px solid
-    var(--ov-ui-color-primary, var(--ov-ui-primary-default, #5252ff));
+  outline: 2px solid var(--ov-ui-color-primary, var(--ov-ui-primary-default));
   outline-offset: 2px;
 }
 .ov-scope-switcher__trigger:focus-visible,

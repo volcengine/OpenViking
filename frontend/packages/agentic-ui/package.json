@@ -24,10 +24,12 @@
     "./activity-timeline": "./src/components/activity-timeline/index.ts",
     "./bubble": "./src/components/bubble/index.ts",
     "./config-provider": "./src/components/config-provider/index.ts",
-    "./conversation-history": "./src/components/conversation-history/index.ts",
     "./ellipsis-text": "./src/components/ellipsis-text/index.ts",
     "./error-card": "./src/components/error-card/index.ts",
     "./file-viewer": "./src/components/file-viewer/index.ts",
+    "./file-viewer/style/common.less": "./src/components/file-viewer/style/common.less",
+    "./file-viewer/style/markdown.less": "./src/components/file-viewer/style/markdown.less",
+    "./file-viewer/style/diff.less": "./src/components/file-viewer/style/diff.less",
     "./file-viewer/core": "./src/components/file-viewer/core/public.ts",
     "./file-viewer/adapters": "./src/components/file-viewer/adapters/index.ts",
     "./file-viewer/adapters/*": "./src/components/file-viewer/adapters/*/index.ts",
@@ -41,6 +43,7 @@
     "./resource-card": "./src/components/resource-card/index.ts",
     "./rich-text-block": "./src/components/rich-text-block/index.ts",
     "./scroll-area": "./src/components/scroll-area/index.ts",
+    "./sender/style/composer.less": "./src/components/sender/style/composer.less",
     "./sender": "./src/components/sender/index.ts",
     "./three-d-file-viewer": "./src/components/three-d-file-viewer/index.ts",
     "./tooltip": "./src/components/tooltip/index.ts",
@@ -61,10 +64,10 @@
     "xlsx"
   ],
   "scripts": {
-    "build": "node scripts/ensureAssets.mjs",
-    "prepare:assets": "node scripts/ensureAssets.mjs --force",
+    "build": "node scripts/ensureAssets.mjs --all",
+    "prepare:assets": "node scripts/ensureAssets.mjs --all --force",
     "test": "rs test",
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "node scripts/typecheck.mjs"
   },
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.2.4",

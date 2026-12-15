@@ -90,3 +90,9 @@ The [React package guide](./packages/react/README.md#minimal-integration) covers
 ## TypeScript consumer checks
 
 Build the React package before running the handwritten JSX checks in [handwritten.test.mjs](./packages/react/test/handwritten.test.mjs). They compile the public examples and verify strict CSS imports, valid host integrations and rejected prop combinations. See the [quick start](./docs/docs/en/guide/getting-started.mdx) for the entry points.
+
+## Stylesheet builds
+
+Each CSS export is independently loadable. Rslib discovers entries through the React manifest. Keep local, unconditional CSS imports on their own lines. The per-entry loader resolves their relative assets and expands shared files once. Put optional Agentic Less imports in the matching `style.agentic.less`, shared with `style.source.less`. Verify the built exports with `packages/react/test/style-contract.test.mjs`.
+
+The private Agentic UI fork prepares PDF and spreadsheet assets by default for React. Its full build uses `ensureAssets.mjs --all` for CAD and 3D as well. Keep the associated workers, fonts, and license files together. The sender uses named optional exports instead of attaching every tool to its component. The private ConversationHistory component was removed. MediaPreview remains available for attachments.

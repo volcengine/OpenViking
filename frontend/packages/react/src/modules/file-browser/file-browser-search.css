@@ -428,47 +428,67 @@
 }
 
 /* 复选框与单选框的行高由共享控件给出，这里只把它们的行撑到设计稿的 32。 */
-.ov-file-browser-search__advanced :is(.arco-checkbox, .arco-radio) {
+.ov-file-browser-search__advanced
+  :is(:is(.arco-checkbox, .ov-checkbox), :is(.arco-radio, .ov-radio)) {
   min-height: 32px;
   max-width: 100%;
 }
 
 .ov-file-browser-search__advanced
   :is(
-    .arco-checkbox:not(.arco-checkbox-disabled),
-    .arco-radio:not(.arco-radio-disabled)
+    :is(.arco-checkbox, .ov-checkbox):not(
+      :is(.arco-checkbox-disabled, .ov-checkbox--disabled)
+    ),
+    :is(.arco-radio, .ov-radio):not(
+      :is(.arco-radio-disabled, .ov-radio--disabled)
+    )
   ) {
   color: var(--ov-ui-color-text-2, var(--ov-ui-text-2-default));
 }
 
-.ov-file-browser-search__advanced :is(.arco-checkbox-mask, .arco-radio-mask) {
+.ov-file-browser-search__advanced
+  :is(
+    :is(.arco-checkbox-mask, .ov-checkbox__mask),
+    :is(.arco-radio-mask, .ov-radio__mask)
+  ) {
   border-width: 1px;
 }
 
 .ov-file-browser-search__advanced
-  .arco-checkbox:not(.arco-checkbox-checked, .arco-checkbox-disabled, :hover)
-  .arco-checkbox-mask {
+  :is(.arco-checkbox, .ov-checkbox):not(
+    :is(.arco-checkbox-checked, .ov-checkbox--checked),
+    :is(.arco-checkbox-disabled, .ov-checkbox--disabled),
+    :hover
+  )
+  :is(.arco-checkbox-mask, .ov-checkbox__mask) {
   border-color: transparent;
   box-shadow: 0 0 0 1px
     var(--ov-ui-color-border-2, var(--ov-ui-file-search-outline-default));
 }
 
 .ov-file-browser-search__options
-  .arco-radio:not(.arco-radio-checked, .arco-radio-disabled)
-  .arco-radio-mask {
+  :is(.arco-radio, .ov-radio):not(
+    :is(.arco-radio-checked, .ov-radio--checked),
+    :is(.arco-radio-disabled, .ov-radio--disabled)
+  )
+  :is(.arco-radio-mask, .ov-radio__mask) {
   border-color: var(
     --ov-ui-color-border-2,
     var(--ov-ui-file-search-radio-default)
   );
 }
 
-.ov-file-browser-search__row .arco-radio-mask {
+.ov-file-browser-search__row :is(.arco-radio-mask, .ov-radio__mask) {
   overflow: hidden;
 }
 
 .ov-file-browser-search__row
-  .arco-radio:not(.arco-radio-checked, .arco-radio-disabled, :hover)
-  .arco-radio-mask {
+  :is(.arco-radio, .ov-radio):not(
+    :is(.arco-radio-checked, .ov-radio--checked),
+    :is(.arco-radio-disabled, .ov-radio--disabled),
+    :hover
+  )
+  :is(.arco-radio-mask, .ov-radio__mask) {
   border-color: transparent;
   box-shadow: 0 0 0 1px
     var(--ov-ui-color-border-2, var(--ov-ui-file-search-radio-default));
@@ -602,13 +622,13 @@
   outline-offset: -2px;
 }
 
-.ov-file-browser-search__scope-row > :is(.arco-checkbox, .arco-radio) {
+.ov-file-browser-search__scope-row > :is(.ov-checkbox, .ov-radio) {
   min-width: 0;
   min-height: 32px;
   flex: 1;
 }
 
-.ov-file-browser-search__scope-row :is(.arco-checkbox-text, .arco-radio-text) {
+.ov-file-browser-search__scope-row :is(.ov-checkbox__text, .ov-radio__text) {
   display: flex;
   min-width: 0;
   align-items: center;
@@ -616,13 +636,13 @@
 }
 
 .ov-file-browser-search__scope-row
-  :is(.arco-checkbox-text, .arco-radio-text)
+  :is(.ov-checkbox__text, .ov-radio__text)
   > svg {
   flex: none;
 }
 
 .ov-file-browser-search__scope-row
-  :is(.arco-checkbox-text, .arco-radio-text)
+  :is(.ov-checkbox__text, .ov-radio__text)
   > span {
   overflow: hidden;
   text-overflow: ellipsis;

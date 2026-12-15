@@ -139,6 +139,10 @@
       "types": "./dist/modules/console/workbench-task-notice-stack.d.ts",
       "import": "./dist/modules/console/stacked-notification.js"
     },
+    "./modules/console/activation-card/style.css": {
+      "types": "./dist/style-entry.d.ts",
+      "default": "./dist/modules/console/activation-card/style.css"
+    },
     "./modules/console/stacked-notification/style.css": {
       "types": "./dist/style-entry.d.ts",
       "default": "./dist/modules/console/stacked-notification/style.css"

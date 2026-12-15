@@ -1,4 +1,5 @@
 @import '../../../shared/primitives/radio/radio.css';
+@import '../../../shared/primitives/select/style.css';
 @import '../../../shared/primitives/time-picker/style.css';
 @import '../../../shared/primitives/form-field/form-field.css';
 @import '../viking-bot-interaction.css';

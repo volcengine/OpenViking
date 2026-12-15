@@ -153,10 +153,6 @@ export const zhCN = {
       openDiffFor: "Open diff for {path}",
     },
   },
-  conversationHistory: {
-    searchPlaceholder: "搜索",
-    loadingText: "加载中...",
-  },
   media: {
     videoError: {
       description: "暂不支持预览",

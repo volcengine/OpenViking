@@ -48,6 +48,11 @@
 .ov-wiki-dashboard__repair-summary,
 .ov-experience-dashboard,
 .ov-agent-connect,
+.ov-file-browser-workflow,
+.ov-file-history,
+.ov-time-picker__popup,
+.ov-compile-picker,
+.ov-console-activation,
 .ov-console,
 .ov-console-skeleton,
 .ov-file-browser-action-bar,
@@ -65,6 +70,8 @@
 .ov-file-tree,
 .ov-file-tree__info-popover,
 .ov-module-placeholder,
+.ov-scope-switcher__panel,
+.ov-scope-switcher__panel-inner,
 .ov-scope-switcher,
 .ov-console__history-content,
 .ov-command-console,
@@ -237,6 +244,11 @@ html.dark .ov-wiki-dashboard__severity-popover,
 html.dark .ov-wiki-dashboard__repair-summary,
 html.dark .ov-experience-dashboard,
 .dark .ov-agent-connect,
+.dark .ov-file-browser-workflow,
+.dark .ov-file-history,
+.dark .ov-time-picker__popup,
+.dark .ov-compile-picker,
+.dark .ov-console-activation,
 .dark .ov-console,
 .dark .ov-console-skeleton,
 .dark .ov-file-browser-action-bar,
@@ -261,6 +273,8 @@ html.dark .ov-error-boundary,
 .dark .ov-file-tree,
 .dark .ov-file-tree__info-popover,
 .dark .ov-module-placeholder,
+.dark .ov-scope-switcher__panel,
+.dark .ov-scope-switcher__panel-inner,
 .dark .ov-scope-switcher,
 .dark .ov-console__history-content,
 .dark .ov-command-console,
@@ -345,6 +359,7 @@ html.dark .ov-error-boundary,
 .ov-file-browser-workflow,
 .ov-file-history,
 .ov-time-picker__popup,
+.ov-viking-bot__interaction,
 .ov-compile-picker {
   --ov-ui-bg-white-default: var(--ov-ui-bg-1-default);
   --ov-ui-bg-2-default: #fafbfd;
@@ -368,6 +383,7 @@ html.dark .ov-error-boundary,
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
+html.dark .ov-viking-bot__interaction,
 html.dark .ov-compile-picker {
   --ov-ui-bg-white-default: rgb(255 255 255 / 0.1%);
   --ov-ui-bg-2-default: rgb(252 253 254 / 1%);
@@ -400,6 +416,7 @@ html.dark .ov-compile-picker {
 html.dark .ov-file-browser-workflow,
 html.dark .ov-file-history,
 html.dark .ov-time-picker__popup,
+html.dark .ov-viking-bot__interaction,
 html.dark .ov-compile-picker {
   --ov-ui-bg-3-default: rgb(250 251 252 / 4%);
   --ov-ui-border-1-default: #353535;
@@ -643,17 +660,18 @@ html.dark .ov-file-browser {
 /* Persistent notice surface from the console Arco theme (MIT). */
 
 /* VikingBot activation cover, shown when the host supplies no tutorial media. */
-.ov-console {
+.ov-console-activation {
   --ov-ui-activation-preview-sky-default: #7ab7f6;
   --ov-ui-activation-preview-haze-default: #dce1f6;
 }
-.dark .ov-console {
+.dark .ov-console-activation {
   --ov-ui-activation-preview-sky-default: #315b92;
   --ov-ui-activation-preview-haze-default: #292841;
 }
 
 /* Arco keeps icon-only content in inline layout. Center custom SVGs inside library surfaces. */
 :where(
+    .ov-console-activation,
     .ov-console,
     .ov-viking-bot,
     .ov-viking-bot__session-history,

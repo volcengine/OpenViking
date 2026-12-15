@@ -145,10 +145,6 @@ export const en: Messages = {
       openDiffFor: "Open diff for {path}",
     },
   },
-  conversationHistory: {
-    searchPlaceholder: "Search",
-    loadingText: "Loading...",
-  },
   media: {
     videoError: {
       description: "Preview unavailable",
