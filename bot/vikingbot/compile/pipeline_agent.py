@@ -34,13 +34,23 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
     The target reader is returned as well because it records the revisions of the target
     files the worker saw, which the pipeline compares before it publishes.
     """
+    if not runtime.skill_dir:
+        raise ValueError("The compile pipeline must prepare the Skill before it starts workers")
     registry = ToolRegistry(config=runtime.loop.config)
+    # The task prepared the Skill once, so every worker reads its attachments from that copy.
+    read_roots = (runtime.skill_dir,)
     for name in ("read_file", "write_file", "edit_file"):
         tool = runtime.loop.tools.get(name)
         if tool is None:
             raise ValueError(f"Compile requires {name}")
         registry.register(
-            CompileChildTool(tool, output_root, merge_only=True, readonly_paths=readonly_paths)
+            CompileChildTool(
+                tool,
+                output_root,
+                merge_only=True,
+                readonly_paths=readonly_paths,
+                read_roots=read_roots,
+            )
         )
     reader = EvidenceReader(
         runtime.files,

@@ -12,11 +12,13 @@ from pydantic import ValidationError
 from vikingbot.agent.tools.base import ToolContext
 from vikingbot.agent.tools.compile import CompileChildTool
 from vikingbot.agent.tools.filesystem import WriteFileTool
+from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.bus.queue import MessageBus
 from vikingbot.compile import pipeline as compile_pipeline
 from vikingbot.compile import simple
 from vikingbot.compile.hashing import content_hash
 from vikingbot.compile.models import (
+    COMPILE_DRAFT_ROOT,
     CompileFailure,
     CompileLimits,
     CompileRequest,
@@ -27,16 +29,14 @@ from vikingbot.compile.ops import finalize
 from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
-from vikingbot.compile.pipeline_io import PipelineResume
-from vikingbot.compile.models import COMPILE_DRAFT_ROOT
 from vikingbot.compile.pipeline_agent import worker_tools
+from vikingbot.compile.pipeline_io import PipelineResume
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
-from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
@@ -74,8 +74,14 @@ class Provider(LLMProvider):
         raise AssertionError("A test response must be configured")
 
 
+SKILL_MD = (
+    "---\nname: wiki\ndescription: Compile fixture Skill\n---\n"
+    "Write Markdown with original source citations.\n"
+)
+
+
 @pytest.fixture
-async def pipeline(tmp_path):
+async def pipeline(tmp_path, monkeypatch):
     config = Config()
     key = SessionKey(type="cli", channel_id="test", chat_id="markdown")
     sandbox = DirectBackend(config.sandbox, key, tmp_path)
@@ -87,7 +93,24 @@ async def pipeline(tmp_path):
         read_raw=AsyncMock(return_value="source fact"),
         download_bytes=AsyncMock(side_effect=NotFoundError("file")),
         batch_write=AsyncMock(return_value={"created": ["viking://resources/wiki/topic.md"]}),
+        get_skill=AsyncMock(
+            return_value={
+                "root_uri": "viking://agent/skills/wiki",
+                "content": SKILL_MD,
+                "revision": "test",
+                "content_sha256": content_hash(SKILL_MD),
+                "files": [
+                    {
+                        "path": "SKILL.md",
+                        "uri": "viking://agent/skills/wiki/SKILL.md",
+                        "size": len(SKILL_MD.encode()),
+                        "sha256": content_hash(SKILL_MD),
+                    }
+                ],
+            }
+        ),
     )
+    monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=client))
     manager = SimpleNamespace(
         get_sandbox=AsyncMock(return_value=sandbox), to_workspace_id=lambda key: "test"
     )
@@ -114,11 +137,13 @@ async def pipeline(tmp_path):
             skill="viking://agent/skills/wiki",
             instruction="Compile facts.",
         ),
-        skill="Write Markdown with original source citations.",
+        skill=SKILL_MD,
         usage={},
     )
     pipeline.contract = contract()
     pipeline.timestamp = "2026-11-14T00:00:00Z"
+    # A worker started by a test reads the Skill from the task's prepared copy.
+    pipeline.skill_dir = ".remote-skill/test/wiki"
     yield pipeline
     await sandbox.stop()
 
@@ -1393,8 +1418,12 @@ def _skill_answer(pipeline):
         "revision": "test",
         "content_sha256": content_hash(skill),
         "files": [
-            {"path": "SKILL.md", "uri": f"{pipeline.request.skill}/SKILL.md",
-             "size": len(skill.encode()), "sha256": content_hash(skill)}
+            {
+                "path": "SKILL.md",
+                "uri": f"{pipeline.request.skill}/SKILL.md",
+                "size": len(skill.encode()),
+                "sha256": content_hash(skill),
+            }
         ],
     }
 
@@ -1418,10 +1447,18 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline, mo
             "revision": "test",
             "content_sha256": content_hash(skill),
             "files": [
-                {"path": "SKILL.md", "uri": f"{pipeline.request.skill}/SKILL.md",
-                 "size": len(skill.encode()), "sha256": content_hash(skill)},
-                {"path": "scripts/write_wiki.py", "uri": f"{pipeline.request.skill}/scripts/write_wiki.py",
-                 "size": len(script), "sha256": content_hash(script)},
+                {
+                    "path": "SKILL.md",
+                    "uri": f"{pipeline.request.skill}/SKILL.md",
+                    "size": len(skill.encode()),
+                    "sha256": content_hash(skill),
+                },
+                {
+                    "path": "scripts/write_wiki.py",
+                    "uri": f"{pipeline.request.skill}/scripts/write_wiki.py",
+                    "size": len(script),
+                    "sha256": content_hash(script),
+                },
             ],
         }
     )
@@ -1439,9 +1476,7 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline, mo
     assert pipeline.client.download_bytes.await_count == 1
     # The script is on disk in the task's sandbox, where every worker can run it.
     assert (
-        await pipeline.files.sandbox.read_file_bytes(
-            f"{pipeline.skill_dir}/scripts/write_wiki.py"
-        )
+        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
         == script
     )
     assert pipeline.skill_dir and pipeline.skill_dir.endswith("wiki")
@@ -1576,8 +1611,106 @@ async def test_a_single_file_and_a_list_of_files_are_not_mixed(pipeline):
     tool = _write_tool(pipeline, {})
 
     with pytest.raises(ValueError, match="either path and content"):
-        await tool.execute(None, path="a.md", content="# Page\n", pages=[{"path": "b.md", "content": "x"}])
+        await tool.execute(
+            None, path="a.md", content="# Page\n", pages=[{"path": "b.md", "content": "x"}]
+        )
     with pytest.raises(ValueError, match="path is required"):
         await tool.execute(None, content="# Page\n")
 
     tool.client.batch_write.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_worker_reads_a_skill_file_from_the_task_copy(agent_loop, pipeline):
+    loop, key, manager = agent_loop
+    skill_dir = ".remote-skill/task/wiki"
+    await pipeline.files.sandbox.write_file(f"{skill_dir}/references/checklist.md", "Check A")
+    options = {
+        "draft_root": "__compile_staging__/drafts/private/output",
+        "merge_only": True,
+        "read_roots": (skill_dir,),
+    }
+    read = CompileChildTool(loop.tools.get("read_file"), **options)
+    write = CompileChildTool(loop.tools.get("write_file"), **options)
+    context = ToolContext(session_key=key, sandbox_manager=manager)
+
+    assert await read.execute(context, path=f"{skill_dir}/references/checklist.md") == "Check A"
+    with pytest.raises(ValueError, match="read-only"):
+        await write.execute(context, path=f"{skill_dir}/references/checklist.md", content="x")
+    # A sibling name that only shares the prefix is not inside the read root.
+    assert "Check A" not in await read.execute(
+        context, path=".remote-skill/task/wiki2/references/checklist.md"
+    )
+
+
+@pytest.mark.asyncio
+async def test_file_worker_reads_a_skill_attachment_from_disk(pipeline):
+    skill_dir = ".remote-skill/task/wiki"
+    pipeline.skill_dir = skill_dir
+    await pipeline.files.sandbox.write_file(f"{skill_dir}/references/checklist.md", "Check A")
+    read = ToolCallRequest(
+        "skill", "read_file", {"path": f"{skill_dir}/references/checklist.md"}, 0
+    )
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic\n"}, 0)
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse("", tool_calls=[read]),
+            LLMResponse("", tool_calls=[write]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 3})
+
+    documents = await pipeline.generate(
+        "map-0",
+        "Generate Markdown",
+        {"inputs": [{"payload": {"source_ranges": ["source-1"]}}]},
+        ["source-1"],
+        stage="map",
+    )
+
+    first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
+    assert f"on disk under {skill_dir}" in first[0]["content"]
+    assert "read a Skill-relative path" in first[0]["content"]
+    results = {
+        message["tool_call_id"]: message["content"]
+        for message in pipeline.loop.provider.chat.await_args_list[1].kwargs["messages"]
+        if message["role"] == "tool"
+    }
+    assert results["skill"] == "Check A"
+    assert [document.path for document in documents] == ["topic.md"]
+
+
+@pytest.mark.asyncio
+async def test_a_compile_without_command_execution_still_prepares_the_skill(pipeline):
+    pipeline.exec_enabled = False
+    pipeline.skill_dir = None
+
+    await pipeline.prepare_skill()
+
+    assert pipeline.skill_dir and pipeline.skill_dir.endswith("wiki")
+    assert (
+        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/SKILL.md")
+        == SKILL_MD.encode()
+    )
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic\n"}, 0)
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse("", tool_calls=[write]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
+
+    await pipeline.generate(
+        "map-0",
+        "Generate Markdown",
+        {"inputs": [{"payload": {"source_ranges": ["source-1"]}}]},
+        ["source-1"],
+        stage="map",
+    )
+
+    system = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"][0]["content"]
+    assert f"Skill files are on disk under {pipeline.skill_dir}" in system
+    assert "run its scripts from there" not in system
+    await pipeline.close()
