@@ -4,6 +4,7 @@ import { inputSections, inputSummary, messageMemoryExcerpts, readableText, route
 import { routerFeedback } from './router-feedback.js';
 import { routerReviewView } from './router-review.js';
 import { createReviewCasePage, filteredReactionHint, reviewLookup } from './review-cases.js';
+import { createActivityInspector, expectedActionLabel, renderReviewButton } from './activity-inspector.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
@@ -658,10 +659,13 @@ async function renderConversation(seq) {
     }
     const p2pCount = rounds.filter((r) => r.sourceType === 'p2p').length;
     const groupCount = rounds.filter((r) => r.sourceType === 'group').length;
+    const reviewedCount = rounds.filter((r) => Boolean(activityInspector.readReview(r)?.decision)).length;
+    if (filter === 'reviewed' && !reviewedCount) filter = 'all';
     const filterItems = [
       ['all', t("全部"), rounds.length],
       ...(p2pCount ? [['p2p', t("私聊"), p2pCount]] : []),
       ...(groupCount ? [['group', t("群聊"), groupCount]] : []),
+      ...(reviewedCount ? [['reviewed', t("已评审"), reviewedCount]] : []),
     ];
     tabs.replaceChildren(...filterItems.map(([key, label, n]) => h('button', {
       class: `pill-tab ${filter === key ? 'active' : ''}`, type: 'button', role: 'tab', 'aria-selected': String(filter === key),
@@ -670,8 +674,12 @@ async function renderConversation(seq) {
     sortBtn.textContent = sortDesc ? t("最新在前 ↓") : t("最早在前 ↑");
     olderButton.hidden = !cursor;
 
-    const filtered = rounds.filter((round) => filter === 'all' ? true : round.sourceType === filter);
+    const filtered = rounds.filter((round) => {
+      if (filter === 'reviewed') return Boolean(activityInspector.readReview(round)?.decision);
+      return filter === 'all' ? true : round.sourceType === filter;
+    });
     const ordered = sortDesc ? [...filtered].reverse() : filtered;
+    const activeDrawer = activityInspector.getActiveDrawer();
     const nodes = [];
     let lastGroup = '';
     let lastEpoch;
@@ -694,9 +702,37 @@ async function renderConversation(seq) {
       const next = ordered[index + 1];
       const joinsPrev = round.group && prev?.group === round.group && prev.chat === round.chat;
       const joinsNext = round.group && next?.group === round.group && next.chat === round.chat;
-      nodes.push(roundView(round, { joinsPrev, joinsNext, focused: focusSeq != null && round.seq === focusSeq }));
+      const openDrawerFor = (targetRound, tab, triggerEl) => {
+        activityInspector.openActivityDrawer({
+          round: targetRound,
+          rounds: ordered.filter((item) => item.seq != null),
+          initialTab: tab,
+          triggerEl,
+          onReviewChange: () => { if (seq === state.seq) drawList(); },
+          onClose: () => { if (seq === state.seq) drawList(); },
+        });
+        drawList();
+      };
+      const openReviewFor = (targetRound, triggerEl) => {
+        activityInspector.openReviewModal({
+          round: targetRound,
+          rounds: ordered.filter((item) => item.seq != null),
+          triggerEl,
+          onSaved: () => { if (seq === state.seq) drawList(); },
+          onOpenDrawer: openDrawerFor,
+        });
+      };
+      nodes.push(roundView(round, {
+        joinsPrev,
+        joinsNext,
+        focused: focusSeq != null && round.seq === focusSeq,
+        activeDrawer: activeDrawer?.seq === round.seq ? activeDrawer : null,
+        review: activityInspector.readReview(round),
+        onOpenDrawer: (tab, triggerEl) => openDrawerFor(round, tab, triggerEl),
+        onOpenReview: (triggerEl) => openReviewFor(round, triggerEl),
+      }));
     });
-    if (!ordered.length) nodes.push(h('div', { class: 'empty' }, t("还没有收到消息。")));
+    if (!ordered.length) nodes.push(h('div', { class: 'empty' }, filter === 'reviewed' ? t("当前筛选下暂无活动记录") : t("还没有收到消息。")));
     listWrap.replaceChildren(...nodes);
   }
 
@@ -711,7 +747,7 @@ async function renderConversation(seq) {
       h('div', { class: 'conv-toolbar' },
         tabs,
         h('a', { class: 'link', href: '#/router-review' }, t("按群和话题查看 ›")),
-        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', {}, t("左：入站消息 · 右：Router 决策与投递")))),
+        h('div', { class: 'conv-toolbar-right' }, olderButton, sortBtn, h('span', {}, t("左：入站消息 · 右：AI 决策与回复")))),
       notice, listWrap));
   if (focusSeq != null) requestAnimationFrame(() => {
     if (seq !== state.seq) return;
@@ -762,15 +798,116 @@ function timeLines(ms) {
   return [h('div', {}, `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`), h('div', {}, hm)];
 }
 
-function roundView(round, { joinsPrev = false, joinsNext = false, focused = false } = {}) {
+function roundDecisionMeta(round) {
   const [icon, decisionLabel, tone] = DECISION[round.decision] ?? DECISION.unrecorded;
   const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const label = round.decision === 'reply' && said.some((reply) => reply.action !== 'message.reply')
     ? t("外发操作") : decisionLabel;
+  return [icon, label, tone];
+}
+
+function roundView(round, {
+  joinsPrev = false, joinsNext = false, focused = false,
+  activeDrawer = null, review = null, onOpenDrawer = null, onOpenReview = null,
+} = {}) {
+  const [icon, label, tone] = roundDecisionMeta(round);
+  const said = round.replies.filter((reply) => !reply.reaction && reply.state !== 'silent');
   const reactions = round.replies.filter((reply) => reply.reaction);
   const silent = round.replies.find((reply) => reply.state === 'silent');
-  const stateChip = said.length ? h('span', { class: `chip ${said.every((reply) => reply.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said)) : null;
+  const stateChip = said.length
+    ? h('span', { class: `chip ${said.every((reply) => reply.state === 'sent') ? 'ok' : 'warn'}` }, deliverySummary(said))
+    : round.decision === 'silent'
+      ? h('span', { class: 'chip' }, t("已静默"))
+      : null;
   const actionAt = round.decidedAt ?? said[0]?.at ?? silent?.at ?? reactions[0]?.at;
+
+  const responseBoxes = said.map((reply) => {
+    const action = DELIVERY_MODE[reply.action];
+    const text = reply.action && reply.action !== 'message.reply' && action
+      ? [action, reply.text].filter(Boolean).join(' · ') : reply.text || '—';
+    const showStatus = said.length > 1 || reply.state !== 'sent';
+    const compact = !text.includes('\n') && text.length <= 28 && showStatus;
+    return compact
+      ? h('div', { class: 'reply-box reply-box-inline' }, h('span', {}, text), h('span', { class: `state ${reply.state}`, style: 'margin-top:0' }, DELIVERY_TEXT[reply.state] ?? reply.state))
+      : h('div', { class: 'reply-box' }, longText(text), showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
+  });
+
+  const statusText = silent && round.decision === 'silent' ? (silent.reason || t("判定无需回复，保持静默。"))
+    : round.decision === 'processing' ? (round.started ? t("已记录模型输入，尚未找到本轮结束记录。") : t("还没有处理结果。"))
+    : round.decision === 'queued' ? t("这条消息还在 Router 收件箱中排队。")
+    : round.decision === 'unrecorded' ? t("这一轮已结束，但没有找到投递或决定记录。")
+    : round.decision === 'covered' ? t("与相邻消息在同一决策中合并处理。")
+    : null;
+
+  const responseStack = h('div', { class: 'ai-response-stack' },
+    ...responseBoxes,
+    !responseBoxes.length && statusText
+      ? h('div', { class: 'reply-box silent-box' }, statusText)
+      : (!responseBoxes.length && reactions.length
+        ? h('div', { class: 'reply-box silent-box' },
+          reactions.map((reply) => [t("表情 {0}", reply.reaction), DELIVERY_TEXT[reply.state] ?? reply.state].join(' · ')).join(' · '))
+        : null));
+
+  const reviewBtn = round.seq != null && onOpenReview
+    ? renderReviewButton(h, review, {
+      seq: round.seq,
+      onClick: (event) => onOpenReview(event.currentTarget),
+    })
+    : null;
+
+  const responseRow = (responseStack.childElementCount || reviewBtn)
+    ? h('div', { class: 'ai-response-row' },
+      responseStack.childElementCount ? responseStack : h('div', { class: 'ai-response-spacer' }),
+      reviewBtn)
+    : null;
+
+  let correctionStrip = null;
+  if (review && (review.decision === 'unreasonable' || review.decision === 'insufficient') && onOpenReview) {
+    const isAmber = review.decision === 'insufficient';
+    const expLabel = review.expectedAction ? expectedActionLabel(review.expectedAction) : '';
+    const prefix = isAmber ? t("评审备注")
+      : expLabel ? t("人工纠正 · 期望「{0}」", expLabel) : t("人工纠正");
+    correctionStrip = h('button', {
+      type: 'button',
+      class: `review-note-strip${isAmber ? ' tone-amber' : ''}`,
+      title: t("点击编辑评审"),
+      onclick: (event) => onOpenReview(event.currentTarget),
+    },
+    h('strong', {}, prefix),
+    h('span', { class: 'review-note-text' }, review.note || t("未填写详细依据")),
+    h('span', { class: 'review-edit-hint' }, t("编辑 ›")));
+  }
+
+  const execParts = [
+    round.tools ? t("{0} 次工具调用", round.tools) : '',
+    round.durationMs ? duration(round.durationMs) : '',
+    reactions.length && responseBoxes.length ? t("表情回应") : '',
+  ].filter(Boolean);
+
+  const isBasisActive = Boolean(activeDrawer && (activeDrawer.tab === 'basis' || activeDrawer.tab === 'context'));
+  const isTraceActive = Boolean(activeDrawer && activeDrawer.tab === 'trace');
+
+  const footBar = (execParts.length || (round.seq != null && onOpenDrawer)) && !(joinsNext && round.decision === 'covered')
+    ? h('div', { class: 'decision-foot' },
+      h('span', { class: 'exec-summary num' }, execParts.join(' · ')),
+      round.seq != null && onOpenDrawer ? h('div', { class: 'drawer-triggers' },
+        h('button', {
+          type: 'button',
+          class: `drawer-trigger${isBasisActive ? ' active' : ''}`,
+          'data-drawer-tab': 'basis',
+          'aria-expanded': String(isBasisActive),
+          onclick: (event) => onOpenDrawer('basis', event.currentTarget),
+        }, svgIcon(ICON_DOC, 'drawer-trigger-ico'), h('span', {}, t("决策依据 ›"))),
+        h('span', { class: 'trigger-sep', 'aria-hidden': 'true' }),
+        h('button', {
+          type: 'button',
+          class: `drawer-trigger${isTraceActive ? ' active' : ''}`,
+          'data-drawer-tab': 'trace',
+          'aria-expanded': String(isTraceActive),
+          onclick: (event) => onOpenDrawer('trace', event.currentTarget),
+        }, svgIcon(ICON_ACTIVITY, 'drawer-trigger-ico'), h('span', {}, t("执行轨迹 ›")))) : null)
+    : null;
+
   const right = h('div', { class: 'decision' },
     h('div', { class: 'decision-head' },
       h('span', { class: `decision-icon ${tone}` }, icon), h('b', {}, label), stateChip,
@@ -778,58 +915,29 @@ function roundView(round, { joinsPrev = false, joinsNext = false, focused = fals
     round.tasks.map((task) => h('button', { class: 'task-link', type: 'button', onclick: (event) => openTask(task.id, event.currentTarget) },
       h('div', {}, h('b', {}, task.title), h('div', { class: 'task-link-meta num' }, [task.id, task.reopened === true ? t("给已有任务开启新一轮") : task.reopened === false ? t("新建 Worker") : null, runtimeLabel(task.runtime)].filter(Boolean).join(' · '))),
       taskChip(task), h('span', { class: 'muted' }, '›'))),
-    said.map((reply) => {
-      const action = DELIVERY_MODE[reply.action];
-      const text = reply.action && reply.action !== 'message.reply' && action
-        ? [action, reply.text].filter(Boolean).join(' · ') : reply.text || '—';
-      const showStatus = said.length > 1 || reply.state !== 'sent';
-      const compact = !text.includes('\n') && text.length <= 28 && showStatus;
-      return compact
-        ? h('div', { class: 'reply-box reply-box-inline' }, h('span', {}, text), h('span', { class: `state ${reply.state}`, style: 'margin-top:0' }, DELIVERY_TEXT[reply.state] ?? reply.state))
-        : h('div', { class: 'reply-box' }, longText(text), showStatus ? h('div', { class: `state ${reply.state}` }, DELIVERY_TEXT[reply.state] ?? reply.state) : null);
-    }),
-    silent && round.decision === 'silent' ? h('div', { class: 'muted reason' }, silent.reason || '') : null,
-    round.decision === 'processing' ? h('div', { class: 'muted reason' }, round.started ? t("已记录模型输入，尚未找到本轮结束记录。") : t("还没有处理结果。")) : null,
-    round.decision === 'queued' ? h('div', { class: 'muted reason' }, t("这条消息还在 Router 收件箱中排队。")) : null,
-    round.decision === 'unrecorded' ? h('div', { class: 'muted reason' }, t("这一轮已结束，但没有找到投递或决定记录。")) : null,
-    round.seq != null ? conversationDecision(round.seq) : null,
-    reactions.length ? h('div', { class: 'reaction' }, reactions.map((reply) => h('span', { class: 'chip' }, [t("表情 {0}", reply.reaction), DELIVERY_TEXT[reply.state] ?? reply.state].join(' · ')))) : null,
-    (round.steps.length || round.durationMs) && !(joinsNext && round.decision === 'covered') ? h('details', { class: 'exec' },
-      h('summary', {}, h('span', { class: 'exec-meta' }, h('span', { class: 'muted num' }, [round.tools ? t("{0} 次工具调用", round.tools) : '', duration(round.durationMs)].filter(Boolean).join(' · ')),
-        round.seq != null ? h('a', { class: 'trace-link', href: `#/activity/${round.seq}`, title: t("看这一轮的思考、工具输入输出和投递") }, t("完整轨迹 ›")) : null)),
-      h('div', { class: 'steps' }, round.steps.map((step) => h('span', { class: 'chip' }, step.label)))) : null);
+    responseRow,
+    correctionStrip,
+    footBar);
   const grouped = joinsPrev || joinsNext;
   const sourceBadge = round.sourceType === 'p2p'
     ? h('span', { class: 'chip chip-brand' },
       CHANNEL_BRAND.has(round.source) ? h('span', { class: 'brand-ico channel', 'aria-hidden': 'true' }, h('img', { src: `/brand/${round.source}.svg`, alt: '' })) : null,
       t("私聊"))
     : null;
-  return h('div', { class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''}`,
+  return h('div', {
+    class: `conv-row ${grouped ? 'grouped' : ''} ${joinsPrev ? 'join-prev' : ''} ${joinsNext ? 'join-next' : ''} ${focused ? 'focused' : ''} ${activeDrawer ? 'is-active' : ''}`.trim(),
+    'data-seq': round.seq != null ? String(round.seq) : null,
     tabindex: focused ? '-1' : null,
-    title: grouped ? t("这些消息在同一批输入或同一项决策中出现") : null },
-    h('div', { class: 'incoming' },
-      h('span', { class: 'when num' }, timeLines(round.at)),
-      h('div', { style: 'min-width:0' },
-        h('div', { class: 'incoming-head' }, h('b', {}, round.sender || '—'), sourceBadge,
-          round.seq != null ? h('a', { class: 'link num', href: conversationHref(round.seq),
-            'aria-label': t("定位到消息 #{0}", round.seq), 'aria-current': focused ? 'location' : null }, `#${round.seq}`) : null),
-        longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5))),
-    right);
-}
-
-function conversationDecision(input) {
-  const seq = state.seq;
-  const instance = api();
-  const sourceId = sourceState.id || 'local';
-  const content = h('div', { class: 'conversation-evidence' });
-  const evidence = h('details', { class: 'conversation-decision' },
-    h('summary', { class: 'link' }, t("查看 Router 决策证据")), content);
-  evidence.addEventListener('toggle', () => {
-    if (!evidence.open || content.childElementCount || seq !== state.seq) return;
-    content.append(renderReviewPage({ identity: { kind: 'seq', value: input }, instance, sourceId,
-      alive: () => seq === state.seq && content.isConnected }));
-  });
-  return evidence;
+    title: grouped ? t("这些消息在同一批输入或同一项决策中出现") : null,
+  },
+  h('div', { class: 'incoming' },
+    h('span', { class: 'when num' }, timeLines(round.at)),
+    h('div', { style: 'min-width:0' },
+      h('div', { class: 'incoming-head' }, h('b', {}, round.sender || '—'), sourceBadge,
+        round.seq != null ? h('a', { class: 'link num', href: conversationHref(round.seq),
+          'aria-label': t("定位到消息 #{0}", round.seq), 'aria-current': focused ? 'location' : null }, `#${round.seq}`) : null),
+      longText(round.text || `[${round.messageType || t("消息")}]`, 280, 5))),
+  right);
 }
 
 function taskChip(task) {
@@ -1074,19 +1182,27 @@ function taskCard(task, key, { writable = false } = {}) {
   return h('button', { class: 'card', type: 'button', 'data-task': task.id, onclick: (event) => openTask(task.id, event.currentTarget) }, ...children);
 }
 
-function openDrawer(title, body, returnFocus, size = '') {
+function openDrawer(title, body, returnFocus, size = '', { customHeader = false, onClose = null } = {}) {
+  const previousClose = state.drawerOnClose;
+  state.drawerOnClose = null;
+  if (!drawer.hidden && previousClose) previousClose();
   state.drawerReturn = returnFocus ?? null;
-  drawer.className = `drawer ${size}`;
+  state.drawerOnClose = onClose;
+  drawer.className = `drawer ${size}`.trim();
   for (const card of main.querySelectorAll('.card.selected')) card.classList.remove('selected');
   returnFocus?.classList?.add('selected');
-  drawer.replaceChildren(
-    h('div', { class: 'drawer-head' }, h('span', { id: 'drawer-title' }, title),
-      h('button', { class: 'icon-btn', 'aria-label': t("关闭"), onclick: closeDrawer }, '✕')),
-    body);
+  if (customHeader) {
+    drawer.replaceChildren(body);
+  } else {
+    drawer.replaceChildren(
+      h('div', { class: 'drawer-head' }, h('span', { id: 'drawer-title' }, title),
+        h('button', { class: 'icon-btn', 'aria-label': t("关闭"), onclick: closeDrawer }, '✕')),
+      body);
+  }
   document.querySelector('.app').inert = true;
   drawer.hidden = false;
   backdrop.hidden = false;
-  drawer.querySelector('.icon-btn').focus();
+  drawer.querySelector('.icon-btn')?.focus();
 }
 
 function closeDrawer() {
@@ -1096,6 +1212,9 @@ function closeDrawer() {
   backdrop.hidden = true;
   drawer.replaceChildren();
   for (const card of main.querySelectorAll('.card.selected')) card.classList.remove('selected');
+  const onClose = state.drawerOnClose;
+  state.drawerOnClose = null;
+  onClose?.();
   const target = state.drawerReturn;
   state.drawerReturn = null;
   if (target?.isConnected) target.focus({ preventScroll: true });
@@ -3045,6 +3164,26 @@ function openReviewCase(kind, value, round) {
   location.hash = reviewHref(kind, value, round);
 }
 const renderReviewPage = createReviewCasePage({ h, errorText, select: openReviewCase, channelLabel: reviewChannelLabel, createSelect });
+const activityInspector = createActivityInspector({
+  h,
+  api,
+  getInstanceId: () => state.instance,
+  getSourceId: () => sourceState.id || 'local',
+  errorText,
+  duration,
+  tokens,
+  runtimeLabel,
+  channelLabel: reviewChannelLabel,
+  buildTrace,
+  shortTool,
+  pretty,
+  deliveryText: DELIVERY_TEXT,
+  deliverySummary,
+  decisionMeta: roundDecisionMeta,
+  openRawDrawer: openDrawer,
+  closeRawDrawer: closeDrawer,
+  reviewModalEl: document.getElementById('review-modal'),
+});
 
 function renderRouterReview(seq) {
   const instance = api();
@@ -3258,6 +3397,7 @@ function route() {
     return;
   }
   closeDrawer();
+  activityInspector.closeReviewModal();
   setupPage.leave();
   channelAddPage.leave();
   instanceNewPage.leave();
@@ -3314,6 +3454,7 @@ const ICON_SYNC = '<path d="M21 12a9 9 0 0 0-15.5-6.3L3 8M3 3v5h5M3 12a9 9 0 0 0
 const ICON_DATABASE = '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>';
 const ICON_SPARK = '<path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/>';
 const ICON_LAYERS = '<path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/>';
+const ICON_DOC = '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>';
 
 function chevronIcon() {
   const el = document.createElementNS(SVG, 'svg');
@@ -3488,6 +3629,7 @@ function pickInstance(id) {
   updateDot('');
   updateWaitingBadge(0);
   closeDrawer();
+  activityInspector.closeReviewModal();
   main.dataset.page = '';
   render();
 }
@@ -3591,6 +3733,7 @@ function showLogin(refused = Boolean(storage.getItem(KEY_STORE)), draftKey = '')
   state.seq += 1;
   clearInterval(state.timer);
   closeDrawer();
+  activityInspector.closeReviewModal();
   document.querySelector('.app').classList.add('locked');
   main.dataset.page = '';
   const input = h('input', { type: 'password', name: 'key', autocomplete: 'current-password', required: true, 'aria-label': 'API key', placeholder: 'API key' });

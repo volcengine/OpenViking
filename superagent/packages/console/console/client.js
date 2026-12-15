@@ -92,6 +92,7 @@ export class ConsoleError extends Error {
  * @typedef {object} Round  One inbound message and what the router did with it.
  * @property {number} id  The activity id; what `before` pages by.
  * @property {number | null} seq  Open its turn with activity({ seq }).
+ * @property {string | null} [eventId]  The connector event id, used to correlate browser review annotations.
  * @property {number} at
  * @property {string} chat  A key for grouping consecutive rounds of one chat.
  * @property {string | null} chatId
