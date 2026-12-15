@@ -101,8 +101,10 @@ tags: [topic-tag]
 ### Save Wiki pages
 
 Save every new or updated page, including `index.md`, through
-[`scripts/write_wiki.py`](scripts/write_wiki.py). For an OV-hosted skill, first
-save the bundled script locally at the same relative path.
+[`scripts/write_wiki.py`](scripts/write_wiki.py). The task names the directory that
+holds the Skill's files as `skill_dir`; the script is `scripts/write_wiki.py` inside it.
+Only when the task gives no such directory, read the script from the Skill and save it
+locally as `scripts/write_wiki.py`.
 
 Pass the complete Markdown page, including its trailing `CONFLICTS_CONTENT` block.
 Build the destination URI by joining the task's target directory URI (`to`) with
@@ -112,6 +114,21 @@ and `replace` for an existing page.
 ```bash
 python3 <skill-dir>/scripts/write_wiki.py <destination-uri> --from-file <page.md> --mode <create|replace>
 ```
+
+Save several pages with one call instead of one call per page: write a manifest that
+lists them, then run the script once with `--batch-manifest`.
+
+```json
+{"root_uri": "<to>",
+ "pages": [{"path": "index.md", "file": "drafts/index.md", "mode": "create"}]}
+```
+
+```bash
+python3 <skill-dir>/scripts/write_wiki.py --batch-manifest <manifest.json>
+```
+
+It prints one receipt per page. A receipt with `"content_updated": false` names a page
+that was not written.
 
 Keep the UTF-8 input file unchanged until the command exits. Report a nonzero
 exit as a failed write.
@@ -245,9 +262,10 @@ for recorded human repairs.
 | `conflict_type` | Exactly human_conclusion, opinion, or fact, as defined above.                                                                                                                                    |
 | `resolved_by` | Use `"compile_agent"` for an automatic repair and `""` for `unfixed`. For a retained human resolution, preserve its existing value.                                                              |
 
-Read real time from the execution environment at detection and after verification
-(for example, `date +%s`); never estimate, copy example timestamps, use milliseconds,
-or serialize times as strings.
+Use the current time the task gives (`time_unix`, in seconds). Read the clock again
+from the execution environment only for a time after verification, and only with one
+call (for example, `date +%s`); never estimate, copy example timestamps, use
+milliseconds, or serialize times as strings.
 
 Choose a complete sentence in the final Wiki body that states what the reader
 needs to know about the disputed point. If the rule is unclear, state exactly

@@ -1,11 +1,28 @@
-#!/usr/bin/env python3
-"""Write Wiki Markdown through ov with tags derived from its conflict trailer."""
+"""Write Wiki Markdown with tags derived from its conflict trailer.
+
+    write_wiki.py <uri> --from-file <page.md> [--mode create|replace|append]
+    write_wiki.py --batch-manifest <manifest.json>
+
+A batch manifest names the target and the pages to write, and the pages are sent
+together instead of one process and one request per page:
+
+    {"root_uri": "viking://resources/wiki",
+     "pages": [{"path": "index.md", "file": "drafts/index.md", "mode": "create"}]}
+
+Each page of a batch is reported as one JSON receipt on stdout:
+{"uri": ..., "content_updated": true}. A page that was not written reports
+"content_updated": false.
+
+Every page carries one closed, trailing CONFLICTS_CONTENT comment.
+"""
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
+import urllib.request
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -91,17 +108,155 @@ def prepare_page(content: str) -> tuple[str, int, int]:
     return content, unresolved, dropped
 
 
-def main() -> int:
-    """Parse CLI arguments, validate input, and return ov's exit status.
+BATCH_PAGES = 40
+BATCH_BYTES = 2 * 1024 * 1024
+_MODES = ("create", "replace", "append")
 
-    Exactly one inline content value or UTF-8 file path is required. The input file
-    stays intact when records are removed. Validation errors exit before any write.
-    """
+
+def tags_of(unresolved: int) -> list[str]:
+    return [f"has_conflict={'true' if unresolved else 'false'}", f"conflict_num={unresolved}"]
+
+
+def write_one(uri: str, content: str, mode: str, file: str = "") -> int:
+    """Write one page through ov and return the exit status."""
+    command = [
+        "ov", "write", uri, "--mode", mode, "--processing-mode", "semantic_and_vectors",
+        "--tags", ",".join(tags_of(content[1])), "--tag-mode", "append",
+    ]
+    try:
+        if file:
+            if content[2]:
+                # Records were dropped: write the cleaned page, not the file the caller kept.
+                with TemporaryDirectory(prefix="ov-wiki-") as directory:
+                    cleaned = Path(directory) / "page.md"
+                    cleaned.write_bytes(content[0].encode("utf-8"))
+                    return subprocess.run(
+                        [*command, "--from-file", str(cleaned)], check=False
+                    ).returncode
+            command.extend(["--from-file", file])
+        else:
+            command.append("--content=" + content[0])
+        return subprocess.run(command, check=False).returncode
+    except OSError as error:
+        print(f"write_wiki: {error}", file=sys.stderr)
+        return 1
+
+
+def batch_request(root: str, operations: list[dict]) -> dict | None:
+    """Send pages to the batch write API with the CLI's identity; None when it cannot be used."""
+    config_path = os.environ.get("OPENVIKING_CLI_CONFIG_FILE")
+    try:
+        config = json.loads(Path(config_path).read_text(encoding="utf-8")) if config_path else {}
+        url = str(config.get("url") or "").rstrip("/")
+        if not url:
+            raise ValueError("the CLI config has no url")
+        headers = {"Content-Type": "application/json"}
+        for key, header in (
+            ("account", "X-OpenViking-Account"),
+            ("user", "X-OpenViking-User"),
+            ("actor_peer_id", "X-OpenViking-Actor-Peer"),
+        ):
+            if config.get(key):
+                headers[header] = str(config[key])
+        if config.get("api_key"):
+            headers["X-API-Key"] = str(config["api_key"])
+        body = json.dumps(
+            {"root_uri": root, "operations": operations, "wait": True, "skip_conflicts": True},
+            ensure_ascii=False,
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            f"{url}/api/v1/content/batch-write", data=body, headers=headers, method="POST"
+        )
+        with urllib.request.urlopen(request, timeout=300) as response:
+            answer = json.loads(response.read().decode("utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"write_wiki: batch write is unavailable ({error}); writing pages one by one", file=sys.stderr)
+        return None
+    if isinstance(answer, dict) and isinstance(answer.get("result"), dict):
+        return answer["result"]
+    return answer if isinstance(answer, dict) else {}
+
+
+def batches(operations: list[dict]):
+    """Cut the pages into requests of a bounded count and size."""
+    current, size = [], 0
+    for operation in operations:
+        length = len(operation["content"].encode("utf-8"))
+        if current and (len(current) >= BATCH_PAGES or size + length > BATCH_BYTES):
+            yield current
+            current, size = [], 0
+        current.append(operation)
+        size += length
+    if current:
+        yield current
+
+
+def write_batch(manifest: dict) -> int:
+    """Write every page of a manifest and report one receipt per page."""
+    root = str(manifest.get("root_uri") or "").rstrip("/")
+    pages = manifest.get("pages")
+    if not root or not isinstance(pages, list) or not pages:
+        raise ValueError("the manifest needs root_uri and a non-empty pages list")
+    prepared = []
+    for page in pages:
+        if not isinstance(page, dict):
+            raise ValueError("each page is an object with a path and a file or content")
+        path = str(page.get("path") or "").strip("/")
+        mode = page.get("mode") or "replace"
+        file = str(page.get("file") or "")
+        if not path or mode not in _MODES:
+            raise ValueError(f"page {path!r} needs a path and a mode of {', '.join(_MODES)}")
+        content = (
+            Path(file).read_bytes().decode("utf-8")
+            if file
+            else str(page.get("content") or "")
+        )
+        content, unresolved, dropped = prepare_page(content)
+        if dropped:
+            print(f"write_wiki: dropped {dropped} invalid or duplicate conflict records in {path}", file=sys.stderr)
+        prepared.append((f"{root}/{path}", content, mode, unresolved, file))
+    failed = 0
+    operations = [
+        {
+            "uri": uri, "content": content, "mode": mode,
+            "tags": tags_of(unresolved), "tag_mode": "append",
+        }
+        for uri, content, mode, unresolved, _ in prepared
+    ]
+    pages_of = {id(operation): page for operation, page in zip(operations, prepared)}
+    for batch in batches(operations):
+        answer = batch_request(root, batch)
+        if answer is None:
+            # Without the batch API a page takes the path it always had, and ov reports it.
+            for operation in batch:
+                uri, content, mode, unresolved, file = pages_of[id(operation)]
+                failed += write_one(uri, (content, unresolved, 0), mode, file) != 0
+            continue
+        written = set()
+        for key in ("created", "updated"):
+            written.update(answer.get(key) or [])
+        unchanged = set(answer.get("unchanged") or [])
+        conflicts = {
+            item.get("uri") for item in answer.get("conflicts") or [] if isinstance(item, dict)
+        }
+        for operation in batch:
+            uri = operation["uri"]
+            if uri in written or uri in unchanged:
+                print(json.dumps({"uri": uri, "content_updated": uri in written}))
+                continue
+            failed += 1
+            print(json.dumps({"uri": uri, "content_updated": False, "conflict": uri in conflicts}))
+    return failed
+
+
+def main() -> int:
+    """Parse CLI arguments, validate input, and return ov's exit status."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("uri", help="target Viking URI")
-    source = parser.add_mutually_exclusive_group(required=True)
+    parser.add_argument("uri", nargs="?", help="target Viking URI")
+    source = parser.add_mutually_exclusive_group()
     source.add_argument("--content", help="complete Wiki Markdown")
     source.add_argument("--from-file", help="UTF-8 file containing complete Wiki Markdown")
+    source.add_argument("--batch-manifest", help="JSON file listing the pages to write in one request")
     parser.add_argument(
         "--mode",
         choices=("replace", "append", "create"),
@@ -109,51 +264,27 @@ def main() -> int:
         help="write mode; append counts conflicts in submitted content only",
     )
     args = parser.parse_args()
-
     try:
+        if args.batch_manifest is not None:
+            if args.uri or not Path(args.batch_manifest).is_file():
+                raise ValueError("--batch-manifest takes a manifest file and no uri")
+            return write_batch(json.loads(Path(args.batch_manifest).read_text(encoding="utf-8")))
+        if not args.uri:
+            raise ValueError("a target URI is required")
         content = (
             Path(args.from_file).read_bytes().decode("utf-8")
             if args.from_file is not None
             else args.content
         )
         # shortcut: append counts input only; read remote content if whole-page counts are needed.
-        content, count, dropped = prepare_page(content)
+        prepared = prepare_page(content)
     except (OSError, UnicodeError, ValueError) as error:
         parser.error(str(error))
-
-    if dropped:
+    if prepared[2]:
         print(
-            f"write_wiki: dropped {dropped} invalid or duplicate conflict records", file=sys.stderr
+            f"write_wiki: dropped {prepared[2]} invalid or duplicate conflict records", file=sys.stderr
         )
-    command = [
-        "ov",
-        "write",
-        args.uri,
-        "--mode",
-        args.mode,
-        "--processing-mode",
-        "semantic_and_vectors",
-        "--tags",
-        f"has_conflict={'true' if count else 'false'},conflict_num={count}",
-        "--tag-mode",
-        "append",
-    ]
-    try:
-        if args.from_file is not None and dropped:
-            with TemporaryDirectory(prefix="ov-wiki-") as directory:
-                cleaned = Path(directory) / "page.md"
-                cleaned.write_bytes(content.encode("utf-8"))
-                return subprocess.run(
-                    [*command, "--from-file", str(cleaned)], check=False
-                ).returncode
-        if args.from_file is not None:
-            command.extend(["--from-file", args.from_file])
-        else:
-            command.append("--content=" + content)
-        return subprocess.run(command, check=False).returncode
-    except OSError as error:
-        print(f"write_wiki: {error}", file=sys.stderr)
-        return 1
+    return write_one(args.uri, prepared, args.mode, args.from_file or "")
 
 
 if __name__ == "__main__":

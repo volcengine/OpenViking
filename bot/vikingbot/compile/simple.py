@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from bisect import bisect_right
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
@@ -74,7 +75,11 @@ stage task files in /tmp or other directories outside the workspace.
 Before drafting an output, determine its final path relative to the target
 from the task and the Skill. Use that path for the destination and resolve links against it.
 
+The assignment gives the current time as time_unix and, when the Skill has files on disk,
+their directory as skill_dir; use both instead of looking for them. A write receipt
+confirms a write: do not read the target back to check it.
 Use openviking_write to save completed text outputs at their target-relative paths by default.
+When several outputs are ready, pass them together as pages: they are then written with one request.
 If the request's to is a Skills root, prepare the complete Skill package in the workspace and
 publish it with openviking_add_skill, passing the package directory as path and the request's to as to.
 If the Skill specifies a script for saving an output and exec is available, run that script
@@ -238,15 +243,33 @@ class CompileWriteTool(Tool):
     """Write under one target with the authenticated client and retain confirmed outcomes by URI."""
 
     name = "openviking_write"
-    description = "Write one UTF-8 text file under the compile target and return its outcome."
+    description = (
+        "Write UTF-8 text files under the compile target and return the outcome of each. "
+        "Pass one file as path and content, or several files as pages to write them "
+        "together with one request."
+    )
     parameters = {
         "type": "object",
         "properties": {
             "path": {"type": "string", "description": "File path relative to the target."},
             "content": {"type": "string"},
             "mode": {"type": "string", "enum": ["replace", "append"], "default": "replace"},
+            "pages": {
+                "type": "array",
+                "minItems": 1,
+                "description": "Files to write together; use instead of path and content.",
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "File path relative to the target."},
+                        "content": {"type": "string"},
+                        "mode": {"type": "string", "enum": ["replace", "append"], "default": "replace"},
+                    },
+                    "required": ["path", "content"],
+                },
+            },
         },
-        "required": ["path", "content"],
+        "required": [],
     }
 
     def __init__(self, client, target, save_progress):
@@ -263,21 +286,122 @@ class CompileWriteTool(Tool):
         relative = validate_relative_file_path(path)
         return normalize_storage_target_uri(safe_join_viking_uri(self.target, relative))
 
-    async def execute(self, tool_context, path: str, content: str, mode: str = "replace"):
+    async def execute(
+        self, tool_context, path: str = "", content: str = "", mode: str = "replace", pages=None
+    ):
+        """Return the outcome of each file after OV acknowledges the write."""
+        if pages is not None:
+            if path or content or not isinstance(pages, list):
+                raise ValueError("Pass either path and content, or a non-empty pages list")
+            return await self.write_pages(pages)
+        if not path:
+            raise ValueError("path is required")
+        return await self.write_one(tool_context, path, content, mode)
+
+    async def _current(self, uri: str):
+        """The target's content, without the memory trailer a memory page carries."""
+        try:
+            old = await self.client.read_raw(uri)
+        except OpenVikingError as exc:
+            if exc.code != "NOT_FOUND":
+                raise
+            return None
+        if old is not None and classify_uri(uri).context_type == "memory":
+            return strip_memory_fields_trailer(old)
+        return old
+
+    async def write_pages(self, pages):
+        """Write several files with one request and return the outcome of each.
+
+        Every file is checked as a single write is before anything is sent. The
+        files are unconfirmed until the one receipt names them: a file the receipt
+        leaves out stays unconfirmed, unless the receipt names it as a conflict.
+        """
+        prepared = []
+        for page in pages:
+            if not isinstance(page, dict):
+                raise ValueError("each page is an object with path and content")
+            page_path = str(page.get("path") or "")
+            body = str(page.get("content") or "")
+            page_mode = page.get("mode") or "replace"
+            if not page_path or page_mode not in ("replace", "append"):
+                raise ValueError("each page needs a path and a mode of replace or append")
+            uri = self.target_uri(page_path)
+            if uri in self._active or uri in self.unconfirmed or any(uri == item[0] for item in prepared):
+                raise ValueError(f"Write already in flight or awaiting confirmation: {uri}")
+            self._active.add(uri)
+            try:
+                old = await self._current(uri)
+                candidate = (old or "") + body if page_mode == "append" else body
+                if classify_uri(uri).context_type == "resource":
+                    validate_declared_okf_markdown(uri, candidate.encode("utf-8"))
+                prepared.append((uri, body, page_mode))
+            except BaseException:
+                self._active.discard(uri)
+                raise
+        written = [uri for uri, _, _ in prepared]
+        self.unconfirmed.update(written)
+        await self.save_progress(self)
+        try:
+            try:
+                receipt = await self.client.batch_write(
+                    root_uri=self.target,
+                    operations=[
+                        {"uri": uri, "content": body, "mode": page_mode}
+                        for uri, body, page_mode in prepared
+                    ],
+                    wait=True,
+                    skip_conflicts=True,
+                )
+            except OpenVikingError as exc:
+                not_written = exc.code in {"INVALID_ARGUMENT", "UNAUTHENTICATED", "PERMISSION_DENIED"} or (
+                    exc.code == "CONFLICT"
+                    and exc.details.get("conflict_type") == "path_busy"
+                    and exc.details.get("retryable") is True
+                )
+                if not_written:
+                    self.unconfirmed.difference_update(written)
+                    await self.save_progress(self)
+                raise
+            reported = {
+                uri: outcome
+                for key, outcome in (("created", "created"), ("updated", "updated"), ("unchanged", "unchanged"))
+                for uri in (receipt or {}).get(key) or []
+            }
+            conflicts = {
+                str(item.get("uri"))
+                for item in (receipt or {}).get("conflicts") or []
+                if isinstance(item, dict)
+            }
+            lines = []
+            for uri, _, _ in prepared:
+                outcome = reported.get(uri)
+                if outcome is None:
+                    if uri in conflicts:
+                        self.unconfirmed.discard(uri)
+                        lines.append(f"conflict: {uri}")
+                    else:
+                        lines.append(f"unconfirmed: {uri}")
+                    continue
+                if outcome != "unchanged" and self.outcomes.get(uri) != "created":
+                    self.outcomes[uri] = outcome
+                else:
+                    self.outcomes.setdefault(uri, outcome)
+                self.unconfirmed.discard(uri)
+                lines.append(f"{outcome}: {uri}")
+            await self.save_progress(self)
+            return "\n".join(lines)
+        finally:
+            self._active.difference_update(written)
+
+    async def write_one(self, tool_context, path: str, content: str, mode: str = "replace"):
         """Return the file outcome after OV acknowledges the write. In-flight paths survive cancellation."""
         uri = self.target_uri(path)
         if uri in self._active or uri in self.unconfirmed:
             raise ValueError(f"Write already in flight or awaiting confirmation: {uri}")
         self._active.add(uri)
         try:
-            try:
-                old = await self.client.read_raw(uri)
-            except OpenVikingError as exc:
-                if exc.code != "NOT_FOUND":
-                    raise
-                old = None
-            if old is not None and classify_uri(uri).context_type == "memory":
-                old = strip_memory_fields_trailer(old)
+            old = await self._current(uri)
             candidate = (old or "") + content if mode == "append" else content
             if classify_uri(uri).context_type == "resource":
                 validate_declared_okf_markdown(uri, candidate.encode("utf-8"))
@@ -614,6 +738,7 @@ async def run(
         "instruction": request.instruction,
         "skill_uri": request.skill,
         "skill": skill,
+        "time_unix": int(time.time()),
     }
     registry = ToolRegistry(config=loop.config)
     # Bind file paths to the same task workspace that exec uses.
@@ -726,6 +851,10 @@ async def run(
                     "SKILL_INVALID", "Expected a remote Skill definition", stage="agent"
                 )
             assignment["skill"] = runtime.render_skill_content(active)
+            # The Skill's files are not in the workspace until the Skill is on disk.
+            # Name the directory, so the Skill's script is run where it is instead of
+            # being searched for or written again.
+            assignment["skill_dir"] = await runtime.materialize(active)
 
             async def execute(tool_context, command, **kwargs):
                 """Keep acknowledged writes even if a later model turn fails."""

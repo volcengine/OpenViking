@@ -1459,3 +1459,79 @@ async def test_a_copy_of_a_skill_script_inside_a_worker_output_is_not_an_output(
     pipeline.exec_enabled = False
     with pytest.raises(ValueError, match="nonempty Markdown: drafts/scripts/write_wiki.py"):
         await pipeline.collect_drafts(root, ["source-1"], "wrote one page")
+
+
+def _write_tool(pipeline, receipt):
+    pipeline.client.read_raw = AsyncMock(side_effect=NotFoundError("file"))
+    pipeline.client.batch_write = AsyncMock(return_value=receipt)
+    return simple.CompileWriteTool(pipeline.client, pipeline.request.to, AsyncMock())
+
+
+WIKI = "viking://resources/wiki"
+
+
+@pytest.mark.asyncio
+async def test_openviking_write_sends_several_files_in_one_request(pipeline):
+    tool = _write_tool(pipeline, {"created": [f"{WIKI}/index.md", f"{WIKI}/a.md"], "conflicts": []})
+
+    answer = await tool.execute(
+        None,
+        pages=[
+            {"path": "index.md", "content": "# Index\n"},
+            {"path": "a.md", "content": "# A\n", "mode": "append"},
+        ],
+    )
+
+    pipeline.client.batch_write.assert_awaited_once()
+    operations = pipeline.client.batch_write.await_args.kwargs["operations"]
+    assert [(operation["uri"], operation["mode"]) for operation in operations] == [
+        (f"{WIKI}/index.md", "replace"),
+        (f"{WIKI}/a.md", "append"),
+    ]
+    assert answer.splitlines() == [f"created: {WIKI}/index.md", f"created: {WIKI}/a.md"]
+    assert tool.outcomes == {f"{WIKI}/index.md": "created", f"{WIKI}/a.md": "created"}
+    assert tool.unconfirmed == set()
+
+
+@pytest.mark.asyncio
+async def test_a_file_the_batch_receipt_leaves_out_stays_unconfirmed(pipeline):
+    tool = _write_tool(
+        pipeline, {"created": [f"{WIKI}/a.md"], "conflicts": [{"uri": f"{WIKI}/b.md"}]}
+    )
+    pages = [{"path": name, "content": "# Page\n"} for name in ("a.md", "b.md", "c.md")]
+
+    answer = await tool.execute(None, pages=pages)
+
+    # A conflict was not written. A file the receipt does not name may have been.
+    assert answer.splitlines() == [
+        f"created: {WIKI}/a.md",
+        f"conflict: {WIKI}/b.md",
+        f"unconfirmed: {WIKI}/c.md",
+    ]
+    assert tool.outcomes == {f"{WIKI}/a.md": "created"}
+    assert tool.unconfirmed == {f"{WIKI}/c.md"}
+
+
+@pytest.mark.asyncio
+async def test_a_refused_batch_leaves_nothing_unconfirmed(pipeline):
+    tool = _write_tool(pipeline, {})
+    tool.client.batch_write = AsyncMock(
+        side_effect=OpenVikingError("denied", code="PERMISSION_DENIED")
+    )
+
+    with pytest.raises(OpenVikingError):
+        await tool.execute(None, pages=[{"path": "a.md", "content": "# Page\n"}])
+
+    assert tool.unconfirmed == set() and tool.outcomes == {}
+
+
+@pytest.mark.asyncio
+async def test_a_single_file_and_a_list_of_files_are_not_mixed(pipeline):
+    tool = _write_tool(pipeline, {})
+
+    with pytest.raises(ValueError, match="either path and content"):
+        await tool.execute(None, path="a.md", content="# Page\n", pages=[{"path": "b.md", "content": "x"}])
+    with pytest.raises(ValueError, match="path is required"):
+        await tool.execute(None, content="# Page\n")
+
+    tool.client.batch_write.assert_not_awaited()
