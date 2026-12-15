@@ -17,6 +17,7 @@ from openviking.storage.queuefs.process_result import ProcessOutcome
 from openviking.storage.queuefs.semantic_executor import SemanticTreeStats
 from openviking.storage.queuefs.semantic_lock import SemanticLockScope
 from openviking.storage.queuefs.semantic_msg import SemanticMsg
+from openviking.storage.queuefs.semantic_ops.directory_generation import DirectoryGeneration
 from openviking.storage.queuefs.semantic_processor import SemanticProcessor
 
 
@@ -34,13 +35,17 @@ class _FakePathLock:
     async def pathlock_release(self, lease):
         self.release_calls.append(lease["id"])
 
+    async def pathlock_abandon(self, handoff):
+        """Record cleanup of handoff; return None."""
+        self.release_calls.append(handoff["id"])
+
 
 class _FakeVikingFS:
     def __init__(self, pathlock=None):
         self._async_agfs = pathlock or _FakePathLock()
 
-    async def exists(self, uri, ctx=None):
-        del uri, ctx
+    async def exists(self, uri, ctx=None, *, bypass_cache=False):
+        del uri, ctx, bypass_cache
         return False
 
     async def ls(self, uri, node_limit=None, ctx=None):
@@ -58,19 +63,26 @@ async def test_memory_semantic_directory_does_not_release_borrowed_lock(monkeypa
     pathlock = _FakePathLock()
     borrowed_lease = {"id": "borrowed-lock", "owned": False}
 
-    monkeypatch.setattr(
-        "openviking.storage.queuefs.semantic_processor.get_viking_fs",
-        lambda: _FakeVikingFS(pathlock),
-    )
+    from openviking.server.identity import RequestContext, Role
+    from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
+    from openviking_cli.session.user_id import UserIdentifier
 
-    await processor._process_memory_directory(
-        SemanticMsg(
-            uri="viking://memory/demo",
-            context_type="memory",
-            recursive=False,
-        ),
-        lock=borrowed_lease,
+    fs = _FakeVikingFS(pathlock)
+    fs.read_file = AsyncMock(return_value="")
+    fs.write_file = AsyncMock()
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_executor.get_viking_fs", lambda: fs)
+    processor._generate_directory_semantics = AsyncMock(
+        return_value=DirectoryGeneration(abstract="", overview="Empty memory directory.")
     )
+    executor = SemanticTreeExecutor(
+        processor,
+        "memory",
+        1,
+        RequestContext(user=UserIdentifier("a", "u"), role=Role.USER),
+        lock=borrowed_lease,
+        skip_vectorization=True,
+    )
+    await executor.run("viking://user/u/memories")
 
     assert pathlock.release_calls == []
 
@@ -125,8 +137,10 @@ async def test_semantic_file_recovery_preserves_exact_or_uses_conservative_tree(
         "openviking.storage.queuefs.semantic_lock.get_viking_fs",
         lambda: _FakeVikingFS(pathlock),
     )
+    from openviking.observability.log_safety import safe_path_for_log
+
     warning = Mock()
-    monkeypatch.setattr("openviking.storage.queuefs.semantic_lock.logger.warning", warning)
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_lock.logger.info", warning)
     handoff = {"lock_paths": ["/local/default/resources/.exact.ovlock.file.md.123"]}
     if not historic:
         handoff["covered_paths"] = [{"path": path, "kind": "exact"}]
@@ -139,7 +153,8 @@ async def test_semantic_file_recovery_preserves_exact_or_uses_conservative_tree(
     )
     if historic:
         warning.assert_called_once_with(
-            "Recovering historic semantic handoff with conservative Tree coverage path=%s", path
+            "Recovering historic semantic handoff with conservative Tree coverage path=%s",
+            safe_path_for_log(path),
         )
     else:
         warning.assert_not_called()
@@ -222,6 +237,48 @@ async def test_missing_root_is_acked_before_lock_scope_is_resolved(monkeypatch, 
 
 
 @pytest.mark.asyncio
+async def test_cached_root_miss_is_confirmed_before_semantic_work_is_skipped(monkeypatch):
+    """A stale process-local miss must not ACK work for a root another instance wrote."""
+    from openviking.service.task_store import PersistentTaskStore
+    from openviking.service.task_tracker import TaskTracker
+    from tests.test_task_tracker import _FakeAgfs
+
+    monkeypatch.setattr(
+        "openviking.service.task_tracker._instance", TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    )
+    processor = _processor()
+    lookups = []
+
+    class FS(_FakeVikingFS):
+        async def exists(self, uri, ctx=None, *, bypass_cache=False):
+            lookups.append(bypass_cache)
+            return bypass_cache
+
+    monkeypatch.setattr("openviking.storage.queuefs.semantic_processor.get_viking_fs", FS)
+
+    locked = []
+
+    async def resolve(*args, **kwargs):
+        locked.append(True)
+        raise RuntimeError("stop after the existence check")
+
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.semantic_processor.SemanticLockScope.resolve", resolve
+    )
+    msg = SemanticMsg(
+        uri="viking://resources/uploaded",
+        context_type="resource",
+        recursive=True,
+        account_id="default",
+        user_id="alice",
+    )
+    result = await processor.on_dequeue(msg.to_dict())
+    assert lookups == [False, True]
+    assert locked == [True]
+    assert result.outcome is not ProcessOutcome.SUCCESS
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("context_type", "tracked", "fail_generation"),
     [
@@ -243,17 +300,9 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         bind_task_context,
         extract_task_metadata,
     )
-    from openviking.storage.context_update_plan import (
-        ContentState,
-        IndexAction,
-        IndexSlot,
-        SemanticAction,
-        SemanticPlan,
-        SemanticTreeEntry,
-        SemanticTreeSnapshot,
-    )
     from openviking.storage.queuefs.named_queue import NamedQueue
     from openviking.storage.queuefs.semantic_executor import SemanticTreeExecutor
+    from openviking.storage.queuefs.semantic_queue import SemanticQueue
     from openviking_cli.session.user_id import UserIdentifier
     from tests.storage.test_semantic_executor_skip_files import _FakeVikingFS as TreeFS
     from tests.test_task_tracker import _FakeAgfs, _owner_kwargs
@@ -277,10 +326,18 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
             if "id" in lease:
                 released.append(lease["id"])
 
-    fs = FS({root: [], warm_root: []})
+    fs = FS(
+        {
+            root: [{"name": "a.md", "isDir": False}] if context_type == "resource" else [],
+            warm_root: [],
+        }
+    )
     for module in ("semantic_processor", "semantic_executor", "semantic_lock"):
         monkeypatch.setattr(f"openviking.storage.queuefs.{module}.get_viking_fs", lambda: fs)
+    monkeypatch.setattr("openviking.storage.viking_fs.get_viking_fs", lambda: fs)
     agfs = _FakeAgfs()
+    agfs.revision_allocate_async = AsyncMock(return_value=1)
+    agfs.revision_publish_async = AsyncMock(return_value=1)
     tracker = TaskTracker(PersistentTaskStore(agfs))
     monkeypatch.setattr("openviking.service.task_tracker._instance", tracker)
     entered_embedding_drain = asyncio.Event()
@@ -299,6 +356,13 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         "Embedding",
         middlewares=[TaskWorkQueueMiddleware()],
     )
+    directory_queue = SemanticQueue(
+        agfs, "/queue", "Semantic", middlewares=[TaskWorkQueueMiddleware()]
+    )
+    monkeypatch.setattr(
+        "openviking.storage.queuefs.get_queue_manager",
+        lambda: SimpleNamespace(SEMANTIC="Semantic", get_queue=lambda *a, **kw: directory_queue),
+    )
     enqueued = asyncio.Event()
 
     async def vectorize(uri, **kwargs):
@@ -309,8 +373,19 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         return {0, 1}
 
     processor = _processor()
-    processor._generate_overview = AsyncMock(return_value="overview")
+    processor._generate_directory_semantics = AsyncMock(
+        return_value=DirectoryGeneration(overview="overview", abstract="abstract")
+    )
     processor._vectorize_directory = vectorize
+    processor._generate_single_file_summary = AsyncMock(
+        return_value={"name": "a.md", "summary": "file summary"}
+    )
+
+    async def vectorize_file(**kwargs):
+        await vectorize(kwargs["file_path"])
+        return True
+
+    processor._vectorize_single_file = vectorize_file
     ctx = RequestContext(UserIdentifier("acc", "alice"), Role(Role.USER))
     # Create the shared workers under a different Task, as happens across requests.
     with bind_task_context(source.task_id, **owner, enqueued_work=[]):
@@ -319,23 +394,7 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         )
     await tracker.complete(source.task_id, {"ok": True}, **owner)
 
-    plan = None
-    if context_type == "resource":
-        plan = SemanticPlan(
-            root,
-            context_type,
-            SemanticTreeSnapshot(
-                (
-                    SemanticTreeEntry(
-                        "",
-                        "directory",
-                        ContentState.UNCHANGED,
-                        SemanticAction.AGGREGATE,
-                        index_slots=(IndexSlot(0, "root-l0", action=IndexAction.UPSERT),),
-                    ),
-                )
-            ),
-        )
+    processor._generate_directory_semantics.reset_mock()
     msg = SemanticMsg(
         uri=root,
         context_type=context_type,
@@ -343,9 +402,9 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         user_id="alice",
         recursive=False,
         propagate_to_parent=False,
-        generation_trigger="parent_refresh",
+        generation_trigger="content_write" if context_type == "resource" else "parent_refresh",
         lock_handoff={"id": "message-lock"},
-        plan=plan,
+        changes={"modified": [f"{root}/a.md"]} if context_type == "resource" else None,
     )
     task = await tracker.create("content_write", **owner) if tracked else None
     task_context = (
@@ -360,6 +419,8 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
         await asyncio.wait_for(entered_embedding_drain.wait(), 1)
         assert not worker.done()
         assert released == []
+        directory_path = "/queue/Semantic/enqueue"
+        assert directory_path not in agfs.files
         payload = json.loads(agfs.files["/queue/Embedding/enqueue"])
         metadata = extract_task_metadata(payload)
         assert metadata is not None
@@ -377,6 +438,15 @@ async def test_shared_scheduler_drains_each_messages_embeddings_before_unlock(
             ProcessOutcome.FAILED if fail_generation else ProcessOutcome.SUCCESS
         )
         assert released == ["message-lock"]
+        if context_type == "resource":
+            directory = json.loads(agfs.files[directory_path])
+            assert directory["uri"] == root
+            assert directory["coalesce_key"]
+            assert directory["lock_handoff"] is None
+            directory_metadata = extract_task_metadata(directory)
+            assert directory_metadata is not None
+            assert directory_metadata.task_id != metadata.task_id
+            processor._generate_directory_semantics.assert_not_awaited()
         if not tracked:
             completed = await tracker.wait(metadata.task_id, **owner, timeout=0)
             assert completed.status is (

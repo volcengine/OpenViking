@@ -10,13 +10,18 @@ Because Claude Code may block installation scripts from unknown sources, automat
    ```
 
 2. The installer will ask which harnesses to install for (select **Claude Code**), your OpenViking credentials, and whether to enable the Statusline.
-3. In the OpenViking credential step, choose **VolcEngine OpenViking Cloud Service [api.vikingdb.cn-beijing.volces.com]** and enter the API KEY:
+3. In the OpenViking credential step, choose **OpenViking Managed Service**, then **Volcengine** or **BytePlus**.
+
+   - **Volcengine:** enter your service API key. The installer supplies the URL.
+   - **BytePlus:** enter your API key. See [BytePlus setup](https://docs.openviking.ai/en/guides/27-byteplus-setup).
+
+   Older installers use **Custom URL** for BytePlus. Use the API key for the selected instance:
 
    ```text
    {{OPENVIKING_API_KEY}}
    ```
 
-4. OpenViking StatusLine is the status strip under the input box. It shows the memory plugin runtime status in real time. Enable or skip it based on your preference. Example:
+4. OpenViking StatusLine is the status strip under the input box. It shows the OpenViking plugin runtime status in real time. Enable or skip it based on your preference. Example:
 
    ```text
    OV ✓ │ Fable 5 · ctx 42% │ ↪ 6 mem (0.92) · 50ms │ ✎ 573/20k · 2 arch
@@ -43,8 +48,7 @@ Because Claude Code may block installation scripts from unknown sources, automat
 4. Run `/openviking-memory:ov` and confirm the service status is healthy:
 
    ```text
-   OpenViking Memory Status
-     ✅ Status: OpenViking server is healthy and running
+   OpenViking — https://api.vikingdb.cn-beijing.volces.com/openviking  (✓ /health 85ms)
    ```
 
 ## Step 3: Start using
@@ -70,4 +74,4 @@ The agent checks the connection and walks you through the first use.
 
 - Docs on Manual Settings: [Claude Code](https://docs.openviking.net/en/agent-integrations/02-claude-code)
 - Blog about how it works: [OpenViking for coding agents](https://blog.openviking.ai/post/openviking-coding-agent/)
-- Code: [examples/claude-code-memory-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/claude-code-memory-plugin)
+- Code: [examples/agent-hook-plugin](https://github.com/volcengine/OpenViking/tree/main/examples/agent-hook-plugin)

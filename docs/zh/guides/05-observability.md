@@ -564,6 +564,79 @@ OpenViking 仓库里已经提供了可直接导入的 dashboard JSON：
 - 看某一次具体请求为什么慢、token 花在哪、资源处理卡在哪个阶段：看 `telemetry`
 - 看一段时间内请求量、错误率、时延是否持续恶化：看 `/metrics`
 
+## 可选事件上报
+
+在 `ov.conf` 中将 `server.observability.reporting.enabled` 设置为 `true`，并通过
+`server.observability.reporting.file_log.path` 指定 JSONL 文件路径。事件上报默认关闭。
+开启时如果无法初始化日志文件，记录错误并跳过 Dashboard 事件上报。
+
+包括空间和成员变更在内的事件先进入内存队列，再由后台线程写入和轮转。
+`server.observability.reporting.telemetry.queue_capacity` 默认是 `1024`。
+上报器记录写入失败和丢弃数量，业务调用可继续执行。停止服务时可预留优雅退出时间，
+等待队列处理完成。
+
+`space_change` 和 `membership_change` 的 `change_type=deleted` 对应首次保存删除标记。
+后台清理及其重试沿用该标记，删除事件只生成一次。VLM 返回结果但缺少用量时，
+`call_count` 仍为 `1`，缺失的 Token 字段为 `null`。Token 汇总只累加已知用量，全部未知时
+保留 `null`。`resources` 和 `agent` 范围内的新文件通过 `first_contributor_user_id`
+记录创建文件的用户。
+
+部署可在 `reporting.telemetry.deployment` 中设置 `account_id`、`resource_id` 和 `region`。
+`OV_METRICS_ACCOUNT_ID`、`OV_RESOURCE_ID` 和 `OV_REGION` 仍可用作后备值。
+原始数据空间和成员保留为 `ov_account_id`、`ov_user_id`。实际选中的 VLM／Embedding 凭据
+将 `cost_bearer`（`ov`、`customer` 或 `unknown`）带入成功及失败调用事件。候选凭据切换时
+使用当次凭据的归属，缺少归属时记录 `unknown`。上报不包含原文、提示词或 API Key。
+
+共享记忆批处理根据本批输入请求确定上报归属，不使用长期存活的定时协程继承的旧请求。
+多个提交共用的模型调用只上报一次，通过 `source_task_ids` 保留已知来源任务；无法确定
+唯一归属时，`task_id`、`request_id` 为空。不能将这次调用展开为多条，也不能把整次 Token
+用量重复计到每个来源任务。文件变更能明确匹配输入操作时，恢复该操作的完整任务来源；
+真正合并多个任务的写入也采用上述多来源表达。空间和成员身份仍来自本批请求上下文。
+资源增量重新导入的删除路径也会在计划删除成功后上报删除事件。
+
+空间级模型凭据通过 ROOT 的配置接口下发或轮换时，`cost_bearer` 与该凭据一同保存，
+并传递到实际 VLM／Embedding 客户端。模型配置章节仍只允许 ROOT 修改，空间管理员
+和普通成员不能通过配置接口指定费用归属。
+
+`ov.conf` 示例
+
+```json
+{
+  "server": {
+    "observability": {
+      "reporting": {
+        "enabled": true,
+        "file_log": {"path": "/var/log/metric_logs/dashboard.jsonl"},
+        "telemetry": {
+          "queue_capacity": 1024,
+          "deployment": {
+            "account_id": "cloud-account",
+            "resource_id": "library",
+            "region": "cn-beijing"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+每行包含一个 JSON 事件。将日志采集器指向当前文件和轮转副本。
+`server.observability.reporting.file_log` 可设置轮转间隔、备份数量和文件权限。
+修改配置后需重启 OpenViking。
+
+在 POSIX 系统上，新建日志目录（包括缺失的中间目录）默认使用 `0700`，日志文件默认
+使用 `0600`。文件在首次创建时就限制权限，轮转新建及其他 worker 重新打开文件时沿用
+同样的限制；重新打开已有当前文件也会收紧其权限。实现不会修改进程的全局 umask，
+新建目录的权限可能被部署方 umask 进一步收紧。
+
+默认仅服务用户及具有相应权限的采集器可读。如果采集器使用独立用户，部署方可以预先
+建立服务与采集器共享的专用日志组及目录，并在 `server.observability.reporting.file_log` 中将 `directory_mode` 设置为 `"0750"`、
+`file_mode` 配置为 `"0640"`；通过目录的 setgid 确保轮转新文件继承该专用组。文件只允许
+`0600`、`0640`，目录只允许 `0700`、`0750`，禁止向其他本机用户开放读取权限。
+已有父目录不会被自动 chmod，以免改变共享目录；升级时需由部署方检查已有目录和历史
+轮转文件的权限。Windows 上的访问范围由部署方配置的 ACL 控制。
+
 ## 相关文档
 
 - [使用 Prometheus 和 Grafana 查看 OpenViking 指标](11-grafana-prometheus.md) - 从 `/metrics` 到 Prometheus、Grafana dashboard 的完整操作流程

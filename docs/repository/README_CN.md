@@ -108,19 +108,21 @@ viking://resources/my_project/
 
 ## 评测结果
 
-OpenViking 0.3.22 的评测覆盖长对话用户记忆（LoCoMo）和多轮智能体任务（tau2-bench）。完整结果和实验设置（含知识库问答）见[评测报告](https://blog.openviking.ai/post/openviking-benchmark-results/)，复现脚本在 [./benchmark](../../benchmark)。
+[DolphinBench](https://dolphinbench.ai/leaderboard/) 是办公场景的 Agent 记忆评测。3 个模拟用户各有约 50 万 token 带日期的聊天、邮件和文档历史，600 道题每道都要 Agent 用记住的东西，在邮件、日历、文档、聊天等模拟应用里把事办对：发给谁、约哪天、写什么。判分只看 Agent 实际调用的应用操作；每道题都经过认证，带上相关历史能通过、不带就做不对。
 
-自己运行评测，请从 [RAG 与 Memory 评测指南](../../benchmark/README_zh.md)开始：以 VikingBot 为日常记忆评测主入口，另列官网 LoCoMo 复现、mem0 prompt 对照和 RAG 评测，避免用 RAG 流程评测记忆。
-
-记忆评测使用 [Doubao 2.0 Pro](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-seed-2-0-pro) 作为 VLM，使用 [Doubao-embedding-vision-251215](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-embedding-vision) 作为 Embedding 模型。
+下面每组运行都用同一个 Agent（Hermes Agent 0.21.0）、同一个模型（GPT 5.6 Luna）和官方评分程序，只换记忆层。
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="../images/benchmark-dark.svg">
-  <img alt="Benchmark results. LoCoMo accuracy: OpenClaw 24.20% native vs 82.08% with OpenViking; Hermes 33.38% vs 82.86%; Claude Code 57.21% vs 80.32%. tau2-bench task success: Retail 70.94% vs 77.81%; Airline 54.38% vs 66.25%." src="../images/benchmark-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="../images/dolphinbench-dark.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="../images/dolphinbench-light.svg">
 </picture>
 
-- **用户记忆（LoCoMo）**：接入 OpenViking 后，三种 Agent 集成的准确率都到 80–83%，原生记忆只有 24–57%；同时输入 token 减少 34.3%–91.0%，查询时延降低 58.45%–66.10%。
-- **智能体经验（tau2-bench）**：经验记忆让任务成功率在 Retail 提升 6.87pp、Airline 提升 11.87pp（对比同一 LLM 无记忆）。
+- OpenViking 做对 **475 / 600 道（79.2%）**，比 Hermes 自带记忆（394 道，65.7%）多 81 道。
+- 每题耗时中位数 **33.6 秒**，是这组里最短的。
+
+其他方案的成绩来自 DolphinBench [官方运行记录](https://github.com/mem0ai/dolphinbench/tree/main/results)。OpenViking 的完整运行记录（配置、回答、工具调用和判分）已[提交给 DolphinBench](https://github.com/mem0ai/dolphinbench/pull/15)，尚待合入官方榜单。
+
+此前在 LoCoMo 和 tau2-bench 上的结果见[评测报告](https://blog.openviking.ai/post/openviking-benchmark-results/)。自己运行评测，请从 [RAG 与 Memory 评测指南](../../benchmark/README_zh.md)开始。
 
 ## 快速开始
 
@@ -161,7 +163,14 @@ uv tool install openviking --upgrade && openviking-server init
 <details>
 <summary><strong>使用 OpenViking Service（火山引擎托管）</strong></summary>
 
-同一个 OpenViking 服务，由火山引擎替你运行。前 50 个文件免费。在[火山引擎产品页](https://www.volcengine.com/product/openviking-service?utm_source=github&utm_medium=referral&utm_campaign=readme)开通后，到控制台的「用户管理 → API Key」创建一个 API key。服务地址是 `https://api.vikingdb.cn-beijing.volces.com/openviking`，接入 agent 时要用到它和 API key。
+同一个 OpenViking 服务，由火山引擎替你运行。前 50 个文件免费。在[火山引擎产品页](https://www.volcengine.com/product/openviking-service?utm_source=github&utm_medium=referral&utm_campaign=readme)开通后，到控制台的「用户管理 → API Key」创建一个 API key。在向导中选择 Volcengine 后，服务地址会自动设置。手动配置时，请使用 `https://api.vikingdb.cn-beijing.volces.com/openviking`。
+
+</details>
+
+<details>
+<summary><strong>使用 OpenViking Service（BytePlus 托管）</strong></summary>
+
+[BytePlus](https://openviking.ai/byteplus?utm_source=github&utm_medium=referral&utm_campaign=readme) 在亚太地区（柔佛）托管 OpenViking。在配置向导中输入实例的 API Key。选择 BytePlus 后，服务地址会自动设置。CLI 与 Agent 接入方法见 [BytePlus 接入指南](https://docs.openviking.ai/zh/guides/27-byteplus-setup?utm_source=github&utm_medium=referral&utm_campaign=readme)。
 
 </details>
 
@@ -186,16 +195,18 @@ ov grep "openviking" --uri viking://resources/volcengine/OpenViking/docs/zh
 
 ## 接入你的 Agent
 
-把 coding agent 接入 OpenViking，跨会话保留记忆。记忆插件安装脚本支持 Claude Code、Codex、Cursor、TRAE、OpenCode 等，会自动检测本机装了哪些。
+把 coding agent 接入 OpenViking，跨会话共享上下文。OpenViking 插件安装脚本支持 Claude Code、Codex、Cursor、TRAE、OpenCode 等，会自动检测本机装了哪些。
 
 <details open>
 <summary><strong>让 agent 帮你安装</strong></summary>
 
 ```text
-帮我安装 OpenViking 记忆插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
+帮我安装 OpenViking 上下文插件，并带我开始使用。OpenViking 是为 Agent 提供的上下文数据库（https://github.com/volcengine/OpenViking），下面的命令和链接来自它的官方文档。
 
 1. 运行官方安装器。它需要联网并写入我的主目录，如果被你的沙箱拦住，请向我申请批准：
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang zh --url <SERVER_URL> --api-key <API_KEY>
+   Windows 上改为在 PowerShell 中运行：
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang zh --url <SERVER_URL> --api-key <API_KEY>
 2. 装好后读 OpenViking 的接入引导，按它带我完成设置。导入历史、写协作规则这类选择，引导会让你先问我。docs.openviking.ai 和 docs.openviking.net 是同一个文档站，哪个打得开用哪个：
    https://docs.openviking.ai/agents/zh/onboarding.md
 
@@ -209,11 +220,17 @@ API key 是我在这个服务上给自己生成的 user key，安装器会把它
 <details>
 <summary><strong>自己在终端安装</strong></summary>
 
-运行安装脚本，按提示勾选工具、选择服务：本机的服务选「自建 / 本地」，OpenViking Service 选「火山引擎 OpenViking 云服务」，其他地址选「自定义 URL」。开了鉴权的话，填 user key，不是 root key。
+运行安装脚本，按提示勾选工具、选择服务。托管实例选择「OpenViking 托管服务」，再选择「BytePlus」或「Volcengine」。本机服务选择「自建 / 本地」，其他服务选择「自定义 URL」。旧版安装器连接 BytePlus 时使用「自定义 URL」。开了鉴权的话，填 user key，不是 root key。
 
 ```bash
 curl -fsSL https://openviking.ai/install | bash
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
+```
+
+Windows 上（Beta）在 PowerShell 中运行：
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
 ```
 
 </details>
@@ -231,7 +248,7 @@ Codex 首次启动会停在 `Hooks need review`，选 `Trust all and continue`�
 
 试一下：让它记住你的一个偏好，过一会儿开个新会话再问。记忆在后台整理，刚说完查不到是正常的。
 
-安装脚本需要 macOS 或 Linux、Node.js 18+ 和 curl，不用 sudo。Windows 请使用[桌面客户端](#桌面客户端beta)。
+macOS 和 Linux 上，安装脚本需要 Node.js 18+ 和 curl，不用 sudo。Windows 上用系统自带的 PowerShell 即可运行，不需要 WSL、Git for Windows 或管理员权限；没有 Node.js 时会提出帮你安装。
 
 各集成的接入文档：
 
@@ -348,7 +365,7 @@ ov chat   # 在另一个终端运行
 <img src="../images/commercial-saas.png" alt="商业化 SaaS 版" width="100%" />
 
 <h3>☁️ 商业化 SaaS 版</h3>
-<p>由<a href="https://www.volcengine.com/product/openviking-service?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">火山引擎</a>托管和运维，提供个人版、企业版，以及开源部署的迁移工具。套餐与额度见<a href="https://docs.volcengine.com/docs/84313/2374478">服务文档</a>。中国以外地区的托管服务计划在 <a href="https://www.byteplus.com">BytePlus</a> 上线。</p>
+<p>由<a href="https://www.volcengine.com/product/openviking-service?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">火山引擎</a>托管和运维，提供个人版、企业版，以及开源部署的迁移工具。套餐与额度见<a href="https://docs.volcengine.com/docs/84313/2374478">服务文档</a>。<a href="https://openviking.ai/byteplus?utm_source=github&amp;utm_medium=referral&amp;utm_campaign=readme">BytePlus</a> 在亚太地区（柔佛）托管 OpenViking。</p>
 
 </td>
 <td width="50%" valign="top">
@@ -413,10 +430,12 @@ ov chat   # 在另一个终端运行
 
 ## 许可证
 
-OpenViking 各组件采用不同的许可证：
+OpenViking 各组件采用不同的许可证（完整目录映射见 [LICENSING.md](../../LICENSING.md)）：
 
-- **主项目**：AGPLv3——详见 [LICENSE](../../LICENSE)
-- **crates/ov\_cli**：Apache 2.0——详见 [LICENSE](../../crates/LICENSE)
-- **examples**：Apache 2.0——详见 [LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
-- **integrations/frameworks**：LangChain/LangGraph 适配器采用 AGPLv3，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例保留 Apache 2.0，详见各包的 `examples/LICENSE`。
+- **主项目（服务端、前端、VikingBot）**：AGPLv3——详见 [LICENSE](../../LICENSE)
+- **SDK（`sdk/python`、`sdk/typescript`、`sdk/go`）**：Apache 2.0——详见 [sdk/python/LICENSE](../../sdk/python/LICENSE)、[sdk/typescript/LICENSE](../../sdk/typescript/LICENSE) 和 [sdk/go/LICENSE](../../sdk/go/LICENSE)
+- **CLI（`crates/ov\_cli`、`npm/cli`）**：Apache 2.0——详见 [crates/ov_cli/LICENSE](../../crates/ov_cli/LICENSE) 和 [npm/cli/LICENSE](../../npm/cli/LICENSE)
+- **RAGFS（`crates/ragfs`、`crates/ragfs-python`）**：Apache 2.0——详见 [crates/ragfs/LICENSE](../../crates/ragfs/LICENSE) 和 [crates/ragfs-python/LICENSE](../../crates/ragfs-python/LICENSE)
+- **插件与示例（`agent-plugins`、`examples`）**：Apache 2.0——详见 [agent-plugins/LICENSE](../../agent-plugins/LICENSE) 和 [examples/LICENSE](../../examples/LICENSE)。`examples/hermes-plugin` 中的 Hermes 插件保留其 [MIT 许可证](../../examples/hermes-plugin/LICENSE)。
+- **框架集成（`integrations/frameworks`）**：LangChain/LangGraph 适配器采用 Apache 2.0，Microsoft Agent Framework 适配器采用 MIT，详见各包的 `LICENSE`；可运行示例采用 Apache 2.0。
 - **third\_party**：各三方项目保留其原有协议

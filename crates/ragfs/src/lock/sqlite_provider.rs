@@ -376,7 +376,7 @@ impl PathLockProvider for SQLitePathLockProvider {
         now: u128,
         stale_before: u128,
         source: Option<&str>,
-    ) -> PathLockResult<Option<AtomicAcquisitionResult>> {
+    ) -> PathLockResult<AtomicAcquisitionResult> {
         let requests = requests.to_vec();
         let (owner, holder, source) = (
             owner.to_owned(),
@@ -410,7 +410,7 @@ impl PathLockProvider for SQLitePathLockProvider {
             )?;
             tx.commit().map_err(db_error)?;
             result.stale_tokens_removed += cleaned;
-            Ok(Some(result))
+            Ok(result)
         })
         .await
     }

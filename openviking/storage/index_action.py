@@ -11,6 +11,7 @@ from typing import Any, Mapping
 from openviking.utils.tags import (
     merge_search_tags,
     normalize_search_tags,
+    preserve_internal_tags,
     preserve_memory_type_tag,
 )
 
@@ -75,7 +76,7 @@ class FieldPatch:
                 resolved[name] = (
                     merge_search_tags(existing.get(name), incoming)
                     if self.modes.get(name, "replace") == "append"
-                    else incoming
+                    else preserve_internal_tags(existing.get(name), incoming)
                 )
                 if existing.get("context_type") == "memory":
                     resolved[name] = preserve_memory_type_tag(

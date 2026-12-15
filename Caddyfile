@@ -7,7 +7,12 @@
 #       reverse_proxy openviking:{$OPENVIKING_SERVER_PORT:1933} {
 #           flush_interval -1
 #       }
-#       # tls {$OV_ACME_EMAIL}
+#       # ECDSA P-384 site key: avoids the P-256 keys being phased out of the
+#       # web PKI (Chrome/Edge stop trusting P-256 CA chains on 2027-03-15).
+#       # With an ACME email: tls {$OV_ACME_EMAIL} { key_type p384 }
+#       tls {
+#           key_type p384
+#       }
 #   }
 
 :1934 {

@@ -81,7 +81,6 @@ const internalRouterFiles = new Set([
   'console.py',
   'debug.py',
   'stats.py',
-  'user_settings.py',
 ])
 const routerFiles = fs.readdirSync(routerDir)
   .filter((name) => name.endsWith('.py') && !internalRouterFiles.has(name))
@@ -141,6 +140,15 @@ for (const routerFile of routerFiles) {
     )
     const query = new Map()
     for (const parameter of splitTopLevel(signature)) {
+      // Annotated Query declarations preserve constraints carried by shared parameter types.
+      const annotatedQuery = parameter.match(
+        /^([A-Za-z_]\w*)\s*:\s*Annotated\[[\s\S]*,\s*Query\(([\s\S]*)\)\s*,?\s*\](?:\s*=\s*([\s\S]+))?$/
+      )
+      if (annotatedQuery) {
+        const alias = annotatedQuery[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
+        query.set(alias ?? annotatedQuery[1], annotatedQuery[3] === undefined)
+        continue
+      }
       const queryMatch = parameter.match(/^([A-Za-z_]\w*)\s*:[\s\S]*?=\s*Query\(([\s\S]*)\)$/)
       if (queryMatch) {
         const alias = queryMatch[2].match(/\balias\s*=\s*["']([^"']+)["']/)?.[1]
@@ -196,7 +204,7 @@ for (const match of clientSource.matchAll(/^  (?:async )?([A-Za-z][A-Za-z0-9]*)\
 const errors = []
 let httpExamples = 0
 let typescriptCalls = 0
-const curlUrlPattern = String.raw`["']?https?:\/\/[^/\s"']+(\/[A-Za-z0-9_{}<>?=&./:-]+)`
+const curlUrlPattern = String.raw`["']?https?:\/\/[^/\s"']+(\/[A-Za-z0-9_{}<>?=&./:%+-]+)`
 const detailCoverage = new Map(locales.map((locale) => [locale, new Set()]))
 
 function findRoute(method, documentedPath) {
@@ -231,7 +239,7 @@ function tableReferences(source) {
       (match) => match[1]
     )
     const paths = Array.from(
-      cells[1].matchAll(/`(\/[A-Za-z0-9_{}./:-]+)`/g),
+      cells[1].matchAll(/`(\/[^`\s]+)`/g),
       (match) => match[1]
     )
     for (const method of methods) {
@@ -258,12 +266,7 @@ function curlReferences(source) {
       (item) => item[1]
     )
     if (queryNames.length) {
-      const existingNames = new Set(
-        (documentedPath.split('?')[1] ?? '')
-          .split('&')
-          .filter(Boolean)
-          .map((item) => item.split('=')[0])
-      )
+      const existingNames = new Set(new URLSearchParams(documentedPath.split('?')[1] ?? '').keys())
       const missing = queryNames.filter((name) => !existingNames.has(name))
       if (missing.length) {
         documentedPath += `${documentedPath.includes('?') ? '&' : '?'}${missing
@@ -319,12 +322,7 @@ for (const file of apiDocs) {
         }
       }
     }
-    const queryNames = new Set(
-      (documentedPath.split('?')[1] ?? '')
-        .split('&')
-        .filter(Boolean)
-        .map((item) => item.split('=')[0])
-    )
+    const queryNames = new Set(new URLSearchParams(documentedPath.split('?')[1] ?? '').keys())
     for (const name of queryNames) {
       if (!contract.query.has(name) && !middlewareQueryParameters.has(name)) {
         errors.push(`${relative}: ${route} has unknown query parameter ${name}`)

@@ -82,6 +82,68 @@ class DummyFS:
         return []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("encrypted", "size"), [(False, 0), (True, 123)])
+async def test_file_size_and_timestamps_share_one_stat(monkeypatch, encrypted, size):
+    from unittest.mock import AsyncMock
+
+    fs = DummyFS(b"")
+    fs._encryptor = object() if encrypted else None
+    mod_time = "2026-01-01T12:00:00+00:00"
+    fs.stat_raw = AsyncMock(return_value={"size": size, "modTime": mod_time})
+    queue = DummyQueue()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=100)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://resources/a.md",
+        summary_dict={"summary": "short preview"},
+        parent_uri="viking://resources",
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    fs.stat_raw.assert_awaited_once()
+    assert fs.read_file_bytes_calls == 0
+    assert fs.read_file_calls == 0
+    assert queue.items[0].message == "short preview"
+    assert queue.items[0].context_data["search_tags"] == [f"__file_size={size}"]
+    assert queue.items[0].context_data["updated_at"] == "2026-01-01T12:00:00.000Z"
+
+
+@pytest.mark.asyncio
+async def test_directory_size_counts_full_sidecar_before_preview_truncation():
+    from unittest.mock import AsyncMock
+
+    body = "汉" * 30_000
+    fs = DummyFS(b"")
+    fs.stat_raw = AsyncMock(side_effect=[{}, {"size": 100_001}, {"size": 100_002}])
+    queue = DummyQueue()
+    await embedding_utils.vectorize_directory_meta(
+        uri="viking://resources/demo",
+        abstract=body,
+        overview=body,
+        content_is_body=True,
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    assert len(queue.items) == 2
+    assert fs.read_file_bytes_calls == 0
+    assert [call.args[0] for call in fs.stat_raw.await_args_list] == [
+        "viking://resources/demo",
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+    ]
+    for msg, size in zip(queue.items, [100_001, 100_002], strict=True):
+        assert len(msg.context_data["abstract"].encode("utf-8")) <= 50_000
+        assert msg.context_data["search_tags"] == [f"__file_size={size}"]
+
+
 class DummyUser:
     account_id = "default"
     user_id = "default"
@@ -1026,6 +1088,36 @@ async def test_vectorize_file_bounds_content_before_enqueue(monkeypatch, content
     message = queue.items[0].message
     assert message == expected
     assert fs.read_file_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_fulltext_content_is_bounded_before_enqueue(monkeypatch):
+    from openviking.storage.viking_vector_index_backend import VIKINGDB_CONTENT_MAX_SIZE
+
+    bounded_content = "中文" * (VIKINGDB_CONTENT_MAX_SIZE // 2)
+    original = bounded_content + "尾部不应入队"
+    queue, fs = DummyQueue(), DummyFS(original)
+    monkeypatch.setattr(embedding_utils, "get_queue_manager", lambda: DummyQueueManager(queue))
+    monkeypatch.setattr(embedding_utils, "get_viking_fs", lambda: fs)
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=1000)
+        ),
+    )
+    ctx = DummyReq()
+    assert await embedding_utils.vectorize_file(
+        file_path="viking://user/default/resources/test.md",
+        summary_dict={"name": "test.md", "summary": "short embedding summary"},
+        parent_uri="viking://user/default/resources",
+        ctx=ctx,
+        file_content=original.encode("utf-8"),
+        materialize_content=True,
+    )
+    msg = queue.items[0]
+    assert msg.message == "short embedding summary"
+    assert msg.context_data["_materialized_content"] == bounded_content
 
 
 @pytest.mark.asyncio

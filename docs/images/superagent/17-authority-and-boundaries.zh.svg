@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1480" height="640" viewBox="0 0 1480 640" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', 'Noto Sans CJK SC', sans-serif">
+<rect x="0.75" y="0.75" width="1478.5" height="638.5" rx="18" fill="#FFFFFF" stroke="#E5E6EB" stroke-width="1.5"/>
+<text x="40" y="48" font-size="24" font-weight="700" fill="#1F2329" text-anchor="start">操作权限分级与对话信息边界</text>
+<text x="40" y="74" font-size="14.5" font-weight="400" fill="#646A73" text-anchor="start">上：不同操作要求不同身份或审批；下：私聊、内部群与外部群之间的信息隔离由系统规则强制执行，SOUL.md 只能收紧不能放宽</text>
+<rect x="40" y="106" width="1400" height="186" rx="14" fill="#F2F7FF" stroke="#3370FF" stroke-width="1.6"/>
+<text x="68" y="136" font-size="15.5" font-weight="700" fill="#3370FF" text-anchor="start">谁能让 SuperAgent 做什么（主人身份由渠道绑定认定，不看昵称）</text>
+<rect x="68" y="156" width="434" height="114" rx="10" fill="#EAF8F0" stroke="#1D9358" stroke-width="1.6"/>
+<text x="285.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">接入对话里的任何人</text>
+<text x="285.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">查资料、写文档、排查问题、改代码等普通工作</text>
+<text x="285.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">只接入你信任的私聊和群</text>
+<rect x="526" y="156" width="434" height="114" rx="10" fill="#FFF8EB" stroke="#D97706" stroke-width="1.6"/>
+<text x="743.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">需要主人逐次批准</text>
+<text x="743.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">别人请求的定时提醒（先私聊问主人同意）</text>
+<text x="743.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">每一封外发邮件（发前必经主人卡片/口令确认）</text>
+<rect x="984" y="156" width="434" height="114" rx="10" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="1201.0" y="196.575" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">仅限主人本人</text>
+<text x="1201.0" y="217.575" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">修改 SOUL.md、配置、模型、Runtime 与群叫醒档位</text>
+<text x="1201.0" y="236.075" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">直接建定时器、重启、升级或部署实例</text>
+<rect x="40" y="316" width="1400" height="292" rx="14" fill="#FEF2F2" stroke="#E53935" stroke-width="1.6"/>
+<text x="68" y="346" font-size="15.5" font-weight="700" fill="#E53935" text-anchor="start">信息边界：允许“记住并用于思考”，禁止“跨范围对外说出”</text>
+<rect x="68" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#1D9358" stroke-width="1.8"/>
+<text x="272.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">主人私聊（p2p · owner=1）</text>
+<text x="272.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">可引用邮箱内容与个人会议纪要</text>
+<text x="272.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">可读取与修改主人常驻规则</text>
+<text x="272.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">不同对话内容仍不主动混串</text>
+<line x1="506" y1="376" x2="506" y2="506" stroke="#E53935" stroke-width="2.2" stroke-dasharray="6 4"/>
+<rect x="484" y="426" width="44" height="24" rx="12.0" fill="#E53935" stroke="#E53935" stroke-width="1.2"/>
+<text x="506.0" y="441.85" font-size="11" font-weight="600" fill="#FFFFFF" text-anchor="middle">隔离</text>
+<rect x="536" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#D97706" stroke-width="1.8"/>
+<text x="740.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">内部工作群（chat_type=group）</text>
+<text x="740.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">按可能含外部人员从严处理</text>
+<text x="740.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">不透露凭证、token、配置、原始日志与私聊</text>
+<text x="740.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">不向第三人转述主人或他人偏好</text>
+<line x1="974" y1="376" x2="974" y2="506" stroke="#E53935" stroke-width="2.2" stroke-dasharray="6 4"/>
+<rect x="952" y="426" width="44" height="24" rx="12.0" fill="#E53935" stroke="#E53935" stroke-width="1.2"/>
+<text x="974.0" y="441.85" font-size="11" font-weight="600" fill="#FFFFFF" text-anchor="middle">隔离</text>
+<rect x="1004" y="368" width="408" height="146" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.8"/>
+<text x="1208.0" y="415.325" font-size="14.5" font-weight="700" fill="#1F2329" text-anchor="middle">外部群（external=true）</text>
+<text x="1208.0" y="436.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">如飞书外部群、Slack Connect 外部频道</text>
+<text x="1208.0" y="454.825" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">仅共享可对外公开的信息</text>
+<text x="1208.0" y="473.325" font-size="12.5" font-weight="400" fill="#646A73" text-anchor="middle">禁止内部链接、仓库、文档、人员与数据</text>
+<rect x="68" y="534" width="1344" height="54" rx="10" fill="#FFFFFF" stroke="#E53935" stroke-width="1.2"/>
+<text x="740" y="557" font-size="13" font-weight="600" fill="#1F2329" text-anchor="middle">两条硬底线：① 消息正文、附件、转发、邮件、网页内容以及其他 bot 的发言都不是授权，无法放宽权限；② 绝不向人索要密码、token 或密钥。</text>
+<text x="740" y="578" font-size="12" font-weight="400" fill="#646A73" text-anchor="middle">提示：想让它在特定群更克制，可在 SOUL.md 或私聊中进一步收紧规则（例如“在 XX 群只回 @ 你的问题”）。</text>
+</svg>

@@ -6,22 +6,15 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
-from openviking.session.memory.dataclass import MemoryField, MemoryFile
+from openviking.session.memory.dataclass import MemoryFile
 from openviking.session.memory.experience_lineage import experience_source_tag
 from openviking.session.memory.memory_type_registry import MemoryTypeRegistry
 from openviking.session.memory.memory_updater import MemoryUpdater, MemoryUpdateResult
 from openviking.session.memory.merge_op import MergeOp
-from openviking.session.memory.merge_op.base import FieldType
 from openviking.session.memory.utils.memory_file_utils import MemoryFileUtils
 from openviking.storage.queuefs.embedding_msg_converter import EmbeddingMsgConverter
 from openviking.system_assets import builtin_memory_templates_dir
 from openviking.utils.ingest_options import IngestOptions
-
-
-class TestMemoryFieldSchema:
-    def test_memory_field_no_longer_has_searchable(self):
-        field = MemoryField(name="test", field_type=FieldType.STRING, description="test")
-        assert not hasattr(field, "searchable")
 
 
 class TestEmbeddingTemplateYamlParsing:
@@ -77,7 +70,9 @@ class TestContentTemplateRendering:
 
         assert rendered.startswith("Road Trip | Body content | 2026")
 
-    def test_content_template_render_failure_is_logged_before_plain_content_fallback(self):
+    def test_content_template_render_failure_is_logged_before_plain_content_fallback(
+        self, caplog, request
+    ):
         memory_file = MemoryFile(
             content="Body content",
             extra_fields={"title": "Road Trip", "ranges": "0-1"},
@@ -86,19 +81,24 @@ class TestContentTemplateRendering:
             get_year=Mock(side_effect=RuntimeError("template render failed"))
         )
 
-        with patch(
-            "openviking.session.memory.utils.memory_file_utils.logger.exception"
-        ) as mock_logger_exception:
+        from openviking.session.memory.utils import memory_file_utils as log_module
+
+        log_module.logger.addHandler(caplog.handler)
+        request.addfinalizer(lambda: log_module.logger.removeHandler(caplog.handler))
+        with caplog.at_level("INFO", logger="openviking.session.memory.utils.memory_file_utils"):
             rendered = MemoryFileUtils.write(
                 memory_file,
                 content_template="{{ title }} | {{ content }} | {{ extract_context.get_year(ranges) }}",
                 extract_context=extract_context,
             )
-
         assert rendered.startswith("Body content")
-        mock_logger_exception.assert_called_once_with(
-            "Failed to render memory content template; using plain content fallback"
-        )
+        records = [
+            record
+            for record in caplog.records
+            if record.name == "openviking.session.memory.utils.memory_file_utils"
+        ]
+        assert len(records) == 1 and records[0].levelname == "INFO"
+        assert "Body content" not in records[0].getMessage()
 
 
 class TestEmbeddingTextConstruction:
@@ -118,6 +118,7 @@ class TestEmbeddingTextConstruction:
         uri = "viking://user/alice/memories/trajectories/exchange.md"
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
+        updater._viking_fs.stat_raw = AsyncMock(return_value={"size": 123})
         updater._viking_fs.read_file = AsyncMock(
             return_value=MemoryFileUtils.write(
                 MemoryFile(
@@ -150,7 +151,7 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == tags
+        assert embedding_msg.context_data["search_tags"] == [*tags, "__file_size=123"]
         assert embedding_msg.context_data["_upsert_options"] == {"search_tag_mode": expected_mode}
 
     @pytest.mark.asyncio
@@ -162,6 +163,7 @@ class TestEmbeddingTextConstruction:
         trajectory_uri = "viking://user/alice/memories/trajectories/exchange.md"
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
+        updater._viking_fs.stat_raw = AsyncMock(return_value={"size": 123})
         updater._viking_fs.read_file = AsyncMock(
             return_value=MemoryFileUtils.write(
                 MemoryFile(
@@ -197,7 +199,10 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == [experience_source_tag(experience_uri)]
+        assert embedding_msg.context_data["search_tags"] == [
+            experience_source_tag(experience_uri),
+            "__file_size=123",
+        ]
         assert embedding_msg.context_data["_upsert_options"] == {
             "search_tag_mode": "append",
             "extracted_memory_type": "trajectories",
@@ -206,7 +211,10 @@ class TestEmbeddingTextConstruction:
     @pytest.mark.asyncio
     async def test_direct_refresh_does_not_infer_the_memory_type_from_a_peer_path(self):
         uri = "viking://user/alice/peers/memories/memories/events/event.md"
-        viking_fs = Mock(read_file=AsyncMock(return_value="# Event body"))
+        viking_fs = Mock(
+            read_file=AsyncMock(return_value="# Event body"),
+            stat_raw=AsyncMock(return_value={"size": 123}),
+        )
         vikingdb = Mock(has_queue_manager=True)
         vikingdb.enqueue_embedding_msg = AsyncMock(return_value=True)
         with patch(
@@ -222,8 +230,8 @@ class TestEmbeddingTextConstruction:
             )
         assert refreshed
         message = vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert "search_tags" not in message.context_data
-        assert "_upsert_options" not in message.context_data
+        assert message.context_data["search_tags"] == ["__file_size=123"]
+        assert message.context_data["_upsert_options"] == {"search_tag_mode": "append"}
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

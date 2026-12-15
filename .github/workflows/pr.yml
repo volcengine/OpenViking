@@ -23,6 +23,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  security-scan:
+    uses: ./.github/workflows/_codeql.yml
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
   plugin-tests:
     needs: check-deps
     if: needs.check-deps.outputs.plugins_changed == 'true'
@@ -53,8 +60,9 @@ jobs:
       - name: Committed generator output must be up to date
         run: |
           # A module the closure grew reaches the committed lanes as an
-          # untracked file, which `git diff` does not see at all.
-          status=$(git status --porcelain --untracked-files=normal -- examples agent-plugins)
+          # untracked file, which `git diff` does not see at all. The gateway
+          # package holds a committed copy of the server feature table.
+          status=$(git status --porcelain --untracked-files=normal -- examples agent-plugins openviking_gateway)
           if [ -n "$status" ]; then
             printf '%s\n' "$status"
             exit 1
@@ -62,6 +70,10 @@ jobs:
           git diff --exit-code
 
       - name: Run memory plugin tests
+        env:
+          # The Windows replay runs the POSIX registrations here too, which
+          # exercises the replay harness without a Windows machine.
+          OPENVIKING_REPLAY_ANY_OS: '1'
         run: |
           # A pattern no plugin matches yet contributes nothing rather than
           # reaching node as a literal.
@@ -72,7 +84,11 @@ jobs:
             examples/*/servers/*.test.mjs \
             examples/*/tests/*.test.mjs \
             examples/*-plugin/*.test.mjs \
+            examples/*/hosts/*/*.test.mjs \
             examples/memory-plugin-shared/*.test.mjs \
+            examples/memory-plugin-shared/lib/install/*.test.mjs \
+            examples/memory-plugin-shared/installer/*.test.mjs \
+            examples/memory-plugin-shared/installer/hosts/*.test.mjs \
             agent-plugins/*.test.mjs \
             | grep -vFxf <(printf '%s\n' $INSTALLER_TESTS))
           node --test $files
@@ -86,10 +102,10 @@ jobs:
         run: |
           bash -n .github/scripts/stage-memory-plugin-marketplace.sh
           bash -n examples/memory-plugin-shared/install.sh
-          bash -n examples/claude-code-memory-plugin/setup-helper/install.sh
-          bash -n examples/claude-code-memory-plugin/setup-helper/tos-install.sh
-          bash -n examples/codex-memory-plugin/setup-helper/install.sh
-          bash -n examples/codex-memory-plugin/setup-helper/tos-install.sh
+          bash -n examples/agent-hook-plugin/hosts/claude-code/setup-helper/install.sh
+          bash -n examples/agent-hook-plugin/hosts/claude-code/setup-helper/tos-install.sh
+          bash -n examples/agent-hook-plugin/hosts/codex/setup-helper/install.sh
+          bash -n examples/agent-hook-plugin/hosts/codex/setup-helper/tos-install.sh
 
   openclaw-tests:
     needs: check-deps
@@ -112,17 +128,7 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Run the OpenClaw plugin Vitest suite
-        # The suite is otherwise never exercised by CI, so regressions in
-        # examples/openclaw-plugin only surface in user installs.
-        # tests/ut/architecture-boundaries.test.ts is excluded until its 2
-        # pre-existing failures are resolved (see #4720 / #4731 / #4732);
-        # every other file passes (42 files / 675 tests).
-        # The node_modules exclude restores vitest's default filters, which a
-        # custom --exclude replaces.
-        run: >
-          npm test --
-          --exclude "tests/ut/architecture-boundaries.test.ts"
-          --exclude "**/node_modules/**"
+        run: npm test
 
   plugin-versions:
     needs: check-deps
@@ -168,10 +174,14 @@ jobs:
           fi
       - name: Test packaging and CI selection contracts
         run: |
-          python3 -m pip install pytest
+          python3 -m pip install pytest PyYAML
           python3 -m pytest --noconftest -q -o addopts='' \
             tests/misc/test_abi3_packaging_config.py \
-            tests/misc/test_release_tag_selection.py
+            tests/misc/test_release_tag_selection.py \
+            tests/misc/test_linux_runner.py \
+            tests/misc/test_macos_wheel_cache.py \
+            tests/misc/test_cli_model_query_retry.py \
+            tests/misc/test_cache_maintenance.py
 
   build:
     needs: check-deps
@@ -179,6 +189,20 @@ jobs:
     uses: ./.github/workflows/_build.yml
     with:
       os_json: ${{ needs.check-deps.outputs.wheel_os }}
+
+  rust-svr-tests:
+    needs: check-deps
+    if: ${{ needs.check-deps.outputs.deps_changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+      - uses: ./.github/actions/compiler-cache
+      - name: Run unit and integration tests
+        run: cargo test --locked -p ov-svr-volcengine
 
   sdk-python-tests:
     needs: check-deps

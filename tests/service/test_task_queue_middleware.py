@@ -4,14 +4,18 @@
 
 import asyncio
 import json
-from unittest.mock import AsyncMock
+import struct
+import threading
+from unittest.mock import AsyncMock, Mock
+from uuid import UUID
 
 import pytest
 
-from openviking.pyagfs import AsyncAGFSClient
+from openviking.pyagfs import AGFSSyncClientProtocol, AsyncAGFSClient
 from openviking.service.task_domain import TaskStatus, WorkState
 from openviking.service.task_queue_middleware import TaskWorkQueueMiddleware
-from openviking.service.task_store import PersistentTaskStore
+from openviking.service.task_store import PersistentTaskStore, WorkRegistration
+from openviking.service.task_store_sqlite import SQLiteTaskWorkStore
 from openviking.service.task_tracker import TaskTracker, set_task_tracker
 from openviking.service.task_work_index import (
     TaskWorkRejected,
@@ -19,9 +23,13 @@ from openviking.service.task_work_index import (
     extract_task_metadata,
     get_task_context,
 )
+from openviking.storage.errors import HandoffRecoveryBlocked
 from openviking.storage.queuefs.named_queue import DequeueHandlerBase, NamedQueue
-from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
-from openviking.storage.queuefs.queue_middleware import ProcessContext
+from openviking.storage.queuefs.process_result import (
+    ProcessOutcome,
+    ProcessResult,
+)
+from openviking.storage.queuefs.queue_manager import QueueManager
 from openviking.telemetry import OperationTelemetry, bind_telemetry
 from openviking.utils.log_correlation import log_correlation
 from tests.test_task_tracker import _FakeAgfs
@@ -30,7 +38,17 @@ OWNER = {"account_id": "account", "user_id": "user"}
 
 
 @pytest.fixture
-async def tracked_queue(monkeypatch):
+def file_task_tracker():
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    set_task_tracker(tracker)
+    try:
+        yield tracker
+    finally:
+        set_task_tracker(None)
+
+
+@pytest.fixture
+async def tracked_queue(monkeypatch, file_task_tracker):
     transport = AsyncMock(spec=AsyncAGFSClient)
     transport.write.return_value = "message-1"
     transport.read.return_value = b"0"
@@ -44,18 +62,13 @@ async def tracked_queue(monkeypatch):
     monkeypatch.setattr(
         "openviking.storage.queuefs.named_queue.AsyncAGFSClient", lambda _client: transport
     )
-    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
-    set_task_tracker(tracker)
     queue = NamedQueue(
         object(),
         "/queue",
         "Embedding",
         middlewares=[TaskWorkQueueMiddleware()],
     )
-    try:
-        yield queue, tracker, transport
-    finally:
-        set_task_tracker(None)
+    return queue, file_task_tracker, transport
 
 
 async def create_task(tracker: TaskTracker, task_id: str = "task-1") -> None:
@@ -146,6 +159,26 @@ async def test_enqueue_does_not_stamp_task_owner_without_authoritative_context(t
     transport.write.assert_not_awaited()
 
 
+async def test_rejected_registration_does_not_write_or_clean_up(tracked_queue, monkeypatch):
+    queue, tracker, transport = tracked_queue
+    discard_work = AsyncMock(wraps=tracker.discard_work)
+    mark_work_failed = AsyncMock(wraps=tracker.mark_work_failed)
+    monkeypatch.setattr(tracker, "discard_work", discard_work)
+    monkeypatch.setattr(tracker, "mark_work_failed", mark_work_failed)
+    enqueued_work: list[tuple[str, str]] = []
+
+    with (
+        bind_task_context("missing", "account", "user", enqueued_work=enqueued_work),
+        pytest.raises(TaskWorkRejected, match="Task missing is unavailable"),
+    ):
+        await queue.enqueue({})
+
+    transport.write.assert_not_awaited()
+    discard_work.assert_not_awaited()
+    mark_work_failed.assert_not_awaited()
+    assert enqueued_work == []
+
+
 async def test_enqueue_failure_records_failed_work(tracked_queue):
     queue, tracker, transport = tracked_queue
     await create_task(tracker)
@@ -200,19 +233,137 @@ async def test_failed_replacement_enqueue_preserves_existing_work(tracked_queue,
     assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.COMPLETED
 
 
-async def test_cancelled_enqueue_discards_uncommitted_work(tracked_queue):
-    queue, tracker, transport = tracked_queue
+async def test_cancellation_after_sqlite_registration_discards_work(tmp_path, monkeypatch):
+    params: dict[str, object] = {"path": str(tmp_path / "tasks.db")}
+    tracker = TaskTracker(SQLiteTaskWorkStore(params=params))
+    client = Mock(spec=AGFSSyncClientProtocol)
+    queue = NamedQueue(client, "/queue", "Embedding", middlewares=[TaskWorkQueueMiddleware()])
+    registered, release = asyncio.Event(), asyncio.Event()
+    register_work = tracker.register_work
+    work_id = "registered-work"
+
+    async def pause_after_registration(*args, **kwargs):
+        registration = await register_work(*args, **kwargs)
+        assert registration is WorkRegistration.CREATED
+        registered.set()
+        await asyncio.wait_for(release.wait(), timeout=5)
+        return registration
+
+    monkeypatch.setattr(tracker, "register_work", pause_after_registration)
+    set_task_tracker(tracker)
+    try:
+        await tracker.load()
+        await create_task(tracker)
+        with bind_task_context("task-1", "account", "user"):
+            enqueue = asyncio.create_task(queue.enqueue({"_task_work_id": work_id}))
+            try:
+                await asyncio.wait_for(registered.wait(), timeout=5)
+                assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.PENDING
+                await tracker.complete("task-1", {"done": True}, **OWNER)
+                task = await tracker.get("task-1", **OWNER)
+                assert task is not None and task.status is TaskStatus.RUNNING
+                enqueue.cancel()
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await asyncio.wait_for(enqueue, timeout=5)
+            finally:
+                release.set()
+                await asyncio.wait_for(asyncio.gather(enqueue, return_exceptions=True), timeout=5)
+
+        client.write.assert_not_called()
+        assert await tracker.get_work_state("task-1", work_id, **OWNER) is None
+        task = await tracker.get("task-1", **OWNER)
+        assert task is not None and task.status is TaskStatus.COMPLETED
+    finally:
+        set_task_tracker(None)
+        await tracker.close()
+
+    reopened = TaskTracker(SQLiteTaskWorkStore(params=params))
+    try:
+        await reopened.load()
+        assert await reopened.get_work_state("task-1", work_id, **OWNER) is None
+        task = await reopened.get("task-1", **OWNER)
+        assert task is not None and task.status is TaskStatus.COMPLETED
+    finally:
+        await reopened.close()
+
+
+@pytest.mark.parametrize(
+    ("committed", "serial_key"),
+    [(False, None), (True, None), (True, "resource-1")],
+    ids=["write-failed", "plain-committed", "keyed-committed"],
+)
+async def test_cancellation_during_sync_enqueue(file_task_tracker, committed, serial_key):
+    tracker = file_task_tracker
+    client = Mock(spec=AGFSSyncClientProtocol)
+    queue = NamedQueue(client, "/queue", "Embedding", middlewares=[TaskWorkQueueMiddleware()])
     await create_task(tracker)
-    transport.write.side_effect = asyncio.CancelledError()
+    work_id = "writing-work"
+    if not committed:
+        await tracker.register_work("task-1", "existing-work", queue.name, **OWNER)
+    loop = asyncio.get_running_loop()
+    writing = asyncio.Event()
+    release = threading.Event()
+    messages = []
+    enqueued_work: list[tuple[str, str]] = []
 
-    with bind_task_context("task-1", "account", "user"):
-        with pytest.raises(asyncio.CancelledError):
-            await queue.enqueue({})
+    def write(path, data, *, ctx):
+        if committed:
+            messages.append((path, data))
+        loop.call_soon_threadsafe(writing.set)
+        assert release.wait(timeout=5), "test did not release the writer"
+        if not committed:
+            raise OSError("write failed before persistence")
+        return "message-1"
 
-    assert not await tracker.has_work("task-1", **OWNER)
-    task = await tracker.get("task-1", **OWNER)
-    assert task is not None and task.status is TaskStatus.FAILED
-    assert task.error == "Task operation interrupted before its result was persisted"
+    client.write.side_effect = write
+    with bind_task_context("task-1", "account", "user", enqueued_work=enqueued_work):
+        enqueue = asyncio.create_task(
+            queue.enqueue({"_task_work_id": work_id}, serial_key=serial_key)
+        )
+        try:
+            await asyncio.wait_for(writing.wait(), timeout=5)
+            assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.PENDING
+            enqueue.cancel()
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(enqueue, timeout=5)
+        finally:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(enqueue, return_exceptions=True), timeout=5)
+
+    assert client.write.call_count == 1
+    if not committed:
+        assert messages == []
+        assert await tracker.get_work_state("task-1", work_id, **OWNER) is None
+        assert await tracker.get_work_state("task-1", "existing-work", **OWNER) is WorkState.PENDING
+        assert enqueued_work == []
+        await tracker.mark_work_done("task-1", "existing-work", **OWNER)
+        task = await tracker.get("task-1", **OWNER)
+        assert task is not None and task.status is TaskStatus.FAILED
+        assert task.error == "Task operation interrupted before its result was persisted"
+        return
+
+    [(path, data)] = messages
+    message_id = "message-1"
+    if serial_key is None:
+        assert path == "/queue/Embedding/enqueue"
+    else:
+        assert path == "/queue/Embedding/enqueue_ext"
+        _, _, _, payload_offset, message_id_bytes = struct.unpack_from("!4sHHI16s", data)
+        message_id = str(UUID(bytes=message_id_bytes))
+        data = data[payload_offset:]
+    message = {"id": message_id, "data": data.decode()}
+    metadata = extract_task_metadata(message)
+    assert metadata is not None and metadata.work_id == work_id
+    assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.PENDING
+    assert enqueued_work == [("Embedding", work_id)]
+
+    handler = AsyncMock(spec=DequeueHandlerBase)
+    handler.on_dequeue.return_value = ProcessResult.success()
+    queue.set_dequeue_handler(handler)
+    assert (await queue.process_dequeued(message)).outcome is ProcessOutcome.SUCCESS
+    assert await tracker.get_work_state("task-1", work_id, **OWNER) is WorkState.DONE
 
 
 async def test_successful_process_records_context_and_vector_count(tracked_queue):
@@ -277,67 +428,65 @@ async def test_requeue_keeps_work_open_for_redelivery(tracked_queue):
     }
 
 
-async def test_terminal_task_settles_running_redelivery_without_handler(monkeypatch):
-    calls = []
-    settled = []
-    message = {
-        "id": "message-1",
-        "data": json.dumps(
-            {
-                "task_id": "task-1",
-                "_task_work_id": "work-1",
-                "_task_account_id": "account",
-                "_task_user_id": "user",
-            }
-        ),
-    }
+@pytest.mark.parametrize("failure", ["none", "work", "backend"])
+async def test_native_retry_persists_work_before_returning_original_delivery(
+    tracked_queue, monkeypatch, failure
+):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    assert metadata is not None
+    handler = AsyncMock(spec=DequeueHandlerBase)
+    handler.on_dequeue.return_value = ProcessResult.retry()
+    queue.set_dequeue_handler(handler)
+    transport.read.return_value = json.dumps(message).encode()
+    transport.write.reset_mock()
+    if failure == "work":
+        monkeypatch.setattr(
+            tracker, "mark_work_requeued", AsyncMock(side_effect=OSError("work save unavailable"))
+        )
+    else:
 
-    class FakeTracker:
-        async def get_work_state(self, task_id, work_id, *, account_id, user_id):
-            assert (task_id, work_id, account_id, user_id) == (
-                "task-1",
-                "work-1",
-                "account",
-                "user",
+        async def write(path, data):
+            assert path == "/queue/Embedding/retry"
+            assert data == b"message-1"
+            assert (
+                await tracker.get_work_state("task-1", metadata.work_id, **OWNER)
+                is WorkState.PENDING
             )
-            return WorkState.RUNNING
+            if failure == "backend":
+                raise OSError("backend unavailable")
+            return 0
 
-        async def get_task_status(self, task_id, *, account_id, user_id):
-            assert (task_id, account_id, user_id) == ("task-1", "account", "user")
-            return TaskStatus.COMPLETED
+        transport.write.side_effect = write
+    await queue.dequeue()
+    if failure == "work":
+        transport.write.assert_not_awaited()
+    else:
+        transport.write.assert_awaited_once_with("/queue/Embedding/retry", b"message-1")
+    assert await tracker.has_work("task-1", **OWNER)
 
-        async def settle_work(self, task_id, work_id, *, account_id, user_id):
-            settled.append((task_id, work_id, account_id, user_id))
 
-        async def reconcile_delivery(self, *args, **kwargs):
-            pytest.fail("terminal task delivery must not be reconciled")
+async def test_terminal_task_settles_redelivery_without_handler(tracked_queue):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    await tracker.complete("task-1", {"done": True}, **OWNER)
+    await tracker.mark_work_done("task-1", metadata.work_id, **OWNER)
+    before = await tracker.get_with_events("task-1", **OWNER)
+    handler = AsyncMock(spec=DequeueHandlerBase)
+    queue.set_dequeue_handler(handler)
+    transport.read.return_value = json.dumps(message).encode()
+    transport.write.reset_mock()
 
-        async def start_work(self, *args, **kwargs):
-            pytest.fail("terminal task delivery must not be restarted")
+    await queue.dequeue()
 
-        async def register_running_task(self, *args, **kwargs):
-            pytest.fail("terminal task delivery must not register running work")
-
-    monkeypatch.setattr(
-        TaskWorkQueueMiddleware,
-        "_tracker",
-        property(lambda _self: FakeTracker()),
-    )
-
-    middleware = TaskWorkQueueMiddleware()
-
-    async def call_next(ctx):
-        calls.append(ctx.message)
-        return ProcessResult.success()
-
-    result = await middleware.process(
-        ProcessContext("Embedding", message, cancel=AsyncMock()),
-        call_next,
-    )
-
-    assert result.outcome is ProcessOutcome.SUCCESS
-    assert calls == []
-    assert settled == [("task-1", "work-1", "account", "user")]
+    handler.on_dequeue.assert_not_awaited()
+    handler.on_cancelled.assert_not_awaited()
+    transport.write.assert_awaited_once_with("/queue/Embedding/ack", b"message-1")
+    after = await tracker.get_with_events("task-1", **OWNER)
+    assert after.to_dict(include_events=True) == before.to_dict(include_events=True)
+    assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.DONE
 
 
 async def test_clear_settles_committed_work(tracked_queue):
@@ -356,6 +505,8 @@ async def test_clear_settles_committed_work(tracked_queue):
 async def test_cancelled_task_uses_handler_cancellation_path(tracked_queue):
     queue, tracker, transport = tracked_queue
     message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    await tracker.start_work("task-1", metadata.work_id, **OWNER)
     calls = []
 
     class Handler(DequeueHandlerBase):
@@ -368,9 +519,205 @@ async def test_cancelled_task_uses_handler_cancellation_path(tracked_queue):
 
     queue.set_dequeue_handler(Handler())
     await tracker.cancel("task-1", **OWNER)
+    assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.CANCELLING
     result = await queue.process_dequeued(message)
 
     assert result.outcome is ProcessOutcome.CANCELLED
     assert calls == [message]
     task = await tracker.get("task-1", **OWNER)
     assert task is not None and task.status is TaskStatus.CANCELLED
+    assert await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.CANCELLED
+
+
+async def test_cancellation_between_precheck_and_start_rejects_handler(tracked_queue, monkeypatch):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    start = tracker.start_work
+    cleanup = []
+
+    async def cancel_before_start(*args, **kwargs):
+        await tracker.cancel("task-1", **OWNER)
+        return await start(*args, **kwargs)
+
+    monkeypatch.setattr(tracker, "start_work", cancel_before_start)
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            pytest.fail("rejected start reached business handler")
+
+        async def on_cancelled(self, data):
+            cleanup.append(data)
+            return ProcessResult.cancelled()
+
+    queue.set_dequeue_handler(Handler())
+    result = await queue.process_dequeued(message)
+    assert result.outcome is ProcessOutcome.CANCELLED
+    assert cleanup == [message]
+    assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.CANCELLED
+
+
+async def test_running_cancellation_waits_for_handler_cleanup(tracked_queue):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    entered, cleaning, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cleaning.set()
+                await release.wait()
+
+    queue.set_dequeue_handler(Handler())
+    executing = asyncio.create_task(queue.process_dequeued(message))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        await tracker.cancel("task-1", **OWNER)
+        await asyncio.wait_for(cleaning.wait(), 1)
+        assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.CANCELLING
+        assert (
+            await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.RUNNING
+        )
+        release.set()
+        assert (await asyncio.wait_for(executing, 1)).outcome is ProcessOutcome.CANCELLED
+        assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.CANCELLED
+        assert (
+            await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.CANCELLED
+        )
+    finally:
+        release.set()
+        executing.cancel()
+        await asyncio.gather(executing, return_exceptions=True)
+
+
+@pytest.mark.parametrize("worker", ["serial", "concurrent"])
+@pytest.mark.parametrize("failure", ["business", "handoff", "replacement", "persist", "shutdown"])
+async def test_worker_exception_ack_policy(tracked_queue, monkeypatch, worker, failure):
+    queue, tracker, transport = tracked_queue
+    message = await enqueue_task(queue, tracker, transport)
+    metadata = extract_task_metadata(message)
+    await tracker.complete("task-1", {"done": True}, **OWNER)
+    stop = threading.Event()
+    delivered = False
+
+    async def read(path):
+        nonlocal delivered
+        if path.endswith("/dequeue") and not delivered:
+            delivered = True
+            return json.dumps(message).encode()
+        return b"{}"
+
+    transport.read.side_effect = read
+    transport.write.reset_mock()
+    if failure == "replacement":
+
+        async def fail_replacement(path, data):
+            if path.endswith("/enqueue"):
+                raise OSError("replacement unavailable")
+            return "message-1"
+
+        transport.write.side_effect = fail_replacement
+    if failure == "persist":
+        write = tracker._store._agfs.write
+
+        async def fail_outcome(path, data, *args, **kwargs):
+            if json.loads(data)["status"] == "completed":
+                raise OSError("task outcome unavailable")
+            return await write(path, data, *args, **kwargs)
+
+        monkeypatch.setattr(tracker._store._agfs, "write", fail_outcome)
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            stop.set()
+            if failure == "business":
+                raise ValueError("invalid business input")
+            if failure == "handoff":
+                raise HandoffRecoveryBlocked("coverage busy")
+            if failure == "replacement":
+                await queue.enqueue(json.loads(message["data"]))
+            if failure == "shutdown":
+                raise asyncio.CancelledError()
+            return ProcessResult.success()
+
+    queue.set_dequeue_handler(Handler())
+    if worker == "serial":
+        if failure == "shutdown":
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(queue.dequeue(), timeout=2)
+        else:
+            await asyncio.wait_for(queue.dequeue(), timeout=2)
+    else:
+        manager = QueueManager(object())
+        manager._poll_interval = 0.001
+        manager._REQUEUE_POLL_INTERVAL = 0.001
+        await asyncio.wait_for(manager._worker_async_concurrent(queue, stop, 2), 1)
+
+    acks = [call for call in transport.write.await_args_list if call.args[0].endswith("/ack")]
+    task = await tracker.get("task-1", **OWNER)
+    assert stop.is_set()
+    assert acks == []
+    assert task.status is TaskStatus.RUNNING
+    assert task.error is None
+    if failure in ("business", "handoff", "replacement"):
+        work = await tracker._store.get_work("task-1", metadata.work_id, **OWNER)
+        assert work.state is WorkState.RUNNING
+        assert (
+            work.error
+            == {
+                "business": "invalid business input",
+                "handoff": "coverage busy",
+                "replacement": "replacement unavailable",
+            }[failure]
+        )
+    else:
+        assert (
+            await tracker.get_work_state("task-1", metadata.work_id, **OWNER) is WorkState.PENDING
+        )
+    summary = await tracker.build_queue_status("task-1", **OWNER)
+    assert summary["Embedding"]["error_count"] == 0
+    assert summary["Embedding"]["requeue_count"] == 0
+    if failure == "persist":
+        monkeypatch.setattr(tracker._store._agfs, "write", write)
+    transport.write.side_effect = None
+
+    class RetryHandler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            return ProcessResult.success()
+
+    queue.set_dequeue_handler(RetryHandler())
+    assert (await queue.process_dequeued(message)).outcome is ProcessOutcome.SUCCESS
+    assert (await tracker.get("task-1", **OWNER)).status is TaskStatus.COMPLETED
+
+
+async def test_recovered_delivery_is_reconstructed_and_started_atomically(tracked_queue):
+    queue, tracker, _transport = tracked_queue
+    await tracker.create("add_resource", task_id="recovered", **OWNER)
+    message = {
+        "id": "recovered-message",
+        "data": json.dumps(
+            {
+                "task_id": "recovered",
+                "_task_work_id": "recovered-work",
+                "_task_account_id": "account",
+                "_task_user_id": "user",
+            }
+        ),
+    }
+
+    class Handler(DequeueHandlerBase):
+        async def on_dequeue(self, data):
+            assert (
+                await tracker.get_work_state("recovered", "recovered-work", **OWNER)
+                is WorkState.RUNNING
+            )
+            assert (await tracker.get("recovered", **OWNER)).status is TaskStatus.RUNNING
+            await tracker.complete("recovered", {"done": True}, **OWNER)
+            return ProcessResult.success()
+
+    queue.set_dequeue_handler(Handler())
+    await queue.process_dequeued(message)
+    assert (await tracker.get("recovered", **OWNER)).status is TaskStatus.COMPLETED

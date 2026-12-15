@@ -23,13 +23,17 @@ class _FakeFS:
         self._async_agfs = self
         self._lock = asyncio.Lock()
         self.lock_timeouts = []
+        self.read_count = 0
+        self.write_count = 0
 
     async def read_file(self, uri, ctx=None):
+        self.read_count += 1
         if uri not in self.files:
             raise KeyError(uri)
         return self.files[uri]
 
     async def write_file(self, uri, content, ctx=None, lease_ref=None):
+        self.write_count += 1
         self.files[uri] = content
 
     def _uri_to_path(self, uri, ctx=None):
@@ -58,7 +62,7 @@ def _files(dir_uri, *, total=161, pending=3):
 
 
 @pytest.mark.asyncio
-async def test_pending_increment_and_threshold_decision_share_one_snapshot():
+async def test_refresh_decision_reuses_sidecar_reads_and_only_marks_large_directories():
     dir_uri = "viking://resources/wide"
     fs = _FakeFS(_files(dir_uri, pending=15))
 
@@ -83,8 +87,64 @@ async def test_pending_increment_and_threshold_decision_share_one_snapshot():
     assert first.action is FreshnessAction.MARK_PENDING
     assert second.action is FreshnessAction.REFRESH_NOW
     assert fs.lock_timeouts == [1.0, 0.0]
+    assert (fs.read_count, fs.write_count) == (8, 4)
     for raw in fs.files.values():
         assert parse_abstract_overview(raw).metadata["freshness"]["pending_child_changes"] == 17
+
+    small_uri = "viking://resources/small"
+    small_fs = _FakeFS(_files(small_uri, total=1, pending=0))
+    small = await plan_abstract_overview_refresh(
+        viking_fs=small_fs,
+        dir_uri=small_uri,
+        changed_entries=1,
+        ctx=None,
+    )
+
+    assert small.action is FreshnessAction.REFRESH_NOW
+    assert (small_fs.read_count, small_fs.write_count) == (4, 0)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overview_has_source", [False, True])
+async def test_write_abstract_prefers_supplied_document_source(overview_has_source):
+    dir_uri = "viking://resources/doc/chapter"
+    abstract_uri = f"{dir_uri}/.abstract.md"
+    overview_uri = f"{dir_uri}/.overview.md"
+    old_source = {"kind": "http", "uri": "https://example.com/old"}
+    new_source = {"kind": "http", "uri": "https://example.com/new"}
+    overview_metadata = {"source": old_source} if overview_has_source else None
+    files = {
+        overview_uri: render_abstract_overview(
+            ContextLevel.OVERVIEW, dir_uri, "overview", overview_metadata
+        ),
+        abstract_uri: render_abstract_overview(
+            ContextLevel.ABSTRACT, dir_uri, "abstract", {"source": old_source}
+        ),
+    }
+    fs = _FakeFS(files)
+
+    await write_abstract_overview(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        overview="overview",
+        abstract="abstract",
+        abstract_source=new_source,
+        ctx=None,
+    )
+
+    assert parse_abstract_overview(fs.files[abstract_uri]).metadata["source"] == new_source
+    assert fs.files[overview_uri] == files[overview_uri]
+
+    await write_abstract_overview(
+        viking_fs=fs,
+        dir_uri=dir_uri,
+        overview="overview",
+        abstract="refreshed abstract",
+        ctx=None,
+    )
+
+    assert parse_abstract_overview(fs.files[abstract_uri]).metadata["source"] == new_source
+    assert fs.files[overview_uri] == files[overview_uri]
 
 
 @pytest.mark.asyncio
@@ -98,7 +158,6 @@ async def test_write_result_ignores_metadata_only_changes_and_preserves_new_pend
         overview="overview",
         abstract="abstract",
         ctx=None,
-        is_stale=lambda: False,
         metadata={"freshness": freshness_metadata(160, 32)},
         consume_pending=3,
     )

@@ -1,6 +1,6 @@
 # Import Local Agent Logs (openviking-server ingest)
 
-`openviking-server ingest` reads local agent conversation logs, imports the messages into OpenViking sessions, and commits them for memory extraction. It supports one-time historical imports and ongoing log monitoring without changing the agent or installing a memory plugin.
+`openviking-server ingest` reads local agent conversation logs, imports the messages into OpenViking sessions, and commits them for memory extraction. It supports one-time historical imports and ongoing log monitoring without changing the agent or installing an OpenViking plugin.
 
 Run it on the machine that holds the logs. It connects to a local or remote OpenViking server through the SDK. Ingestion is disabled by default, so installing OpenViking does not scan local logs; enable both the main switch and the configuration for each chosen agent.
 
@@ -134,5 +134,5 @@ Cursor state persists in `~/.openviking/ingest/state.db`, so backfill and watch 
 ## See also
 
 - [Capability Reference](./16-capability-reference.md)
-- [Overview](./01-overview.md) — the per-harness memory plugins (real-time capture)
+- [Overview](./01-overview.md) — the per-harness plugins (real-time capture)
 - [Deployment guide → CLI](../guides/03-deployment.md#cli) — `ov.conf` / credential configuration

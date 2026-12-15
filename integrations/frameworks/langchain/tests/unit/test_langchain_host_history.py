@@ -342,3 +342,113 @@ async def test_concurrent_capture_hooks_keep_their_commit_policies(capture_mode,
     assert not client.sessions[committed]
     assert not client.archives[pending]
     assert client.sessions[pending][0]["parts"][0]["text"] == pending
+
+
+class _ParallelToolCalls:
+    """Chat model whose first turn calls two tools in the same graph step."""
+
+    @staticmethod
+    def build():
+        from langchain_core.language_models.chat_models import BaseChatModel
+        from langchain_core.outputs import ChatGeneration, ChatResult
+
+        class Model(BaseChatModel):
+            @property
+            def _llm_type(self):
+                return "parallel-tool-calls"
+
+            def bind_tools(self, tools, **kwargs):
+                return self
+
+            def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+                if messages[-1].type == "tool":
+                    reply = AIMessage(content="done")
+                else:
+                    reply = AIMessage(
+                        content="",
+                        tool_calls=[
+                            {"name": "first_worker", "args": {}, "id": "call-first"},
+                            {"name": "second_worker", "args": {}, "id": "call-second"},
+                        ],
+                    )
+                return ChatResult(generations=[ChatGeneration(message=reply)])
+
+        return Model()
+
+
+def _worker_tool(name, delivered):
+    from langchain.tools import ToolRuntime
+    from langchain_core.messages import ToolMessage
+    from langchain_core.tools import tool
+    from langgraph.types import Command
+
+    @tool(name)
+    def worker(runtime: ToolRuntime) -> Command:
+        """Return the state a finished sub-agent hands back to its parent."""
+        return Command(
+            update={
+                "openviking_captured_message_ids": delivered,
+                "messages": [
+                    ToolMessage(content=f"{name} done", tool_call_id=runtime.tool_call_id)
+                ],
+            }
+        )
+
+    return worker
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.asyncio
+async def test_parallel_state_updates_merge_captured_message_ids(asynchronous):
+    from langchain.agents import create_agent
+
+    agent = create_agent(
+        _ParallelToolCalls.build(),
+        tools=[
+            _worker_tool("first_worker", {"scope-a": ["a1", "a2"], "shared": ["s1"]}),
+            _worker_tool("second_worker", {"scope-b": ["b1"], "shared": ["s2", "s1"]}),
+        ],
+        middleware=[
+            OpenVikingContextMiddleware(
+                client=InMemoryOpenVikingClient(), capture_on_after_agent=False
+            )
+        ],
+    )
+    inputs = {"messages": [HumanMessage(content="run both workers")]}
+    config = {"configurable": {"thread_id": "parallel-workers"}}
+
+    state = await agent.ainvoke(inputs, config) if asynchronous else agent.invoke(inputs, config)
+
+    assert state["openviking_captured_message_ids"] == {
+        "scope-a": ["a1", "a2"],
+        "scope-b": ["b1"],
+        "shared": ["s1", "s2"],
+    }
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+@pytest.mark.asyncio
+async def test_captured_message_ids_accumulate_across_turns_without_parallel_updates(
+    asynchronous,
+):
+    from langchain.agents import create_agent
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    agent = create_agent(
+        FakeListChatModel(responses=["first", "second", "third"]),
+        middleware=[OpenVikingContextMiddleware(client=NoContextClient())],
+        checkpointer=InMemorySaver(),
+    )
+    config = {"configurable": {"thread_id": "sequential-turns"}}
+    seen = []
+
+    for text in ["one", "two", "three"]:
+        inputs = {"messages": [HumanMessage(content=text)]}
+        state = (
+            await agent.ainvoke(inputs, config) if asynchronous else agent.invoke(inputs, config)
+        )
+        (ids,) = state["openviking_captured_message_ids"].values()
+        seen.append(set(ids))
+
+    assert [len(ids) for ids in seen] == [2, 4, 6]
+    assert seen[0] < seen[1] < seen[2], "delivered ids only grow and are never replayed"

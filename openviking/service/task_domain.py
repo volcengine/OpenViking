@@ -14,6 +14,7 @@ from enum import Enum
 from typing import Any, Dict, Iterable, Optional
 
 from openviking.service.task_events import append_task_event
+from openviking_cli.exceptions import OpenVikingError, ProcessingError
 
 
 class TaskStatus(str, Enum):
@@ -30,6 +31,7 @@ class WorkState(str, Enum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class WorkRecoveryMode(str, Enum):
@@ -49,7 +51,7 @@ ACTIVE_TASK_STATUSES = (
     TaskStatus.RUNNING,
     TaskStatus.CANCELLING,
 )
-TERMINAL_WORK_STATES = (WorkState.DONE, WorkState.FAILED)
+TERMINAL_WORK_STATES = (WorkState.DONE, WorkState.FAILED, WorkState.CANCELLED)
 MAX_QUEUE_ERROR_DETAILS = 100
 
 
@@ -119,6 +121,7 @@ class DeletedTask:
     task_id: str
     account_id: str
     user_id: str
+    task_type: str = ""
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,7 @@ def make_work_error(
     message: str,
     uri: Optional[str] = None,
     err_brief: Optional[str] = None,
+    code: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Build one per-resource work error dict (the persisted/public shape).
 
@@ -178,12 +182,14 @@ def make_work_error(
         entry["uri"] = uri
     if err_brief:
         entry["err_brief"] = err_brief
+    if code:
+        entry["code"] = code
     return entry
 
 
 def project_work_error(raw: Any) -> Dict[str, Any]:
     """Project one work error (legacy string or shaped dict) into
-    ``{message, uri?, err_brief?}``, keeping known fields only.
+    ``{message, uri?, err_brief?, code?}``, keeping known fields only.
 
     Unknown types yield an empty ``message`` so callers drop them instead of
     fabricating a fake error; historical records are never back-filled.
@@ -196,6 +202,8 @@ def project_work_error(raw: Any) -> Dict[str, Any]:
             entry["uri"] = raw["uri"]
         if isinstance(raw.get("err_brief"), str) and raw["err_brief"]:
             entry["err_brief"] = raw["err_brief"]
+        if isinstance(raw.get("code"), str) and raw["code"]:
+            entry["code"] = raw["code"]
         return entry
     return {"message": ""}
 
@@ -254,6 +262,12 @@ class TaskRecord:
         public_meta = deepcopy(self.meta)
         public_meta.pop("submission_hash", None)
         public_meta.pop("submission_token", None)
+        request = public_meta.get("request")
+        if self.task_type == "compile" and isinstance(request, dict):
+            compile_meta = request.get("compile")
+            if isinstance(compile_meta, dict):
+                compile_meta.pop("input_signature", None)
+                compile_meta.pop("owner_user_id", None)
         return {
             **({"execution_events": deepcopy(self.execution_events)} if include_events else {}),
             "task_id": self.task_id,
@@ -270,6 +284,13 @@ class TaskRecord:
             "created_at_iso": datetime.fromtimestamp(self.created_at, tz=timezone.utc).isoformat(),
             "updated_at_iso": datetime.fromtimestamp(self.updated_at, tz=timezone.utc).isoformat(),
         }
+
+    def has_compile_dependency_failure(self) -> bool:
+        """A checkpointed Runtime failure takes precedence over a Compile cancellation."""
+        return self.task_type == "compile" and self.meta.get("compile_runtime_http_status") in (
+            404,
+            424,
+        )
 
     def is_terminal(self) -> bool:
         return self.status in TERMINAL_TASK_STATUSES
@@ -389,9 +410,7 @@ def append_task_events(task: TaskRecord, previous: Optional[TaskRecord]) -> None
             kind=kind,
             status=task.status.value,
             stage=sanitize_error(stage) if stage else None,
-            error=sanitize_error(task.error)
-            if kind == "error_recorded" and task.error
-            else None,
+            error=sanitize_error(task.error) if kind == "error_recorded" and task.error else None,
             recorded_at=recorded_at,
         )
 
@@ -403,10 +422,7 @@ def queue_result(summary: Optional[QueueWorkSummary]) -> Dict[str, Any]:
         "processed": summary.processed,
         "requeue_count": summary.requeue_count,
         "error_count": summary.error_count,
-        "errors": [
-            project_work_error(error)
-            for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]
-        ],
+        "errors": [project_work_error(error) for error in summary.errors[:MAX_QUEUE_ERROR_DETAILS]],
     }
 
 
@@ -430,12 +446,100 @@ def collect_queue_work_errors(result: Optional[Dict[str, Any]]) -> list[Dict[str
     return collected[:MAX_QUEUE_ERROR_DETAILS]
 
 
+def resolve_work_errors_code(
+    errors: Optional[Iterable[Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code when all entries agree, else *default*."""
+    codes = {
+        item["code"]
+        if isinstance(item, dict) and isinstance(item.get("code"), str) and item["code"]
+        else default
+        for item in (errors or ())
+    }
+    return next(iter(codes)) if len(codes) == 1 else default
+
+
+def resolve_queue_status_error_code(
+    queue_status: Optional[Dict[str, Any]],
+    *,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Return the shared error code across failed stages in *queue_status*."""
+    if not isinstance(queue_status, dict):
+        return default
+    collected: list[Any] = []
+    for stage in queue_status.values():
+        if not isinstance(stage, dict):
+            continue
+        stage_errors = stage.get("errors")
+        if isinstance(stage_errors, (list, tuple)) and stage_errors:
+            collected.extend(stage_errors)
+        elif int(stage.get("error_count", 0) or 0) > 0:
+            return default
+    return resolve_work_errors_code(collected, default=default) if collected else default
+
+
+def resolve_task_error_code(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default: str = "PROCESSING_ERROR",
+) -> str:
+    """Resolve the canonical error code for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    raw_code = effective_result.get("code")
+    if isinstance(raw_code, str) and raw_code:
+        return raw_code
+    return resolve_queue_status_error_code(effective_result.get("queue_status"), default=default)
+
+
+def task_failure_to_error(
+    task: TaskRecord,
+    *,
+    result: Optional[Dict[str, Any]] = None,
+    default_code: str = "PROCESSING_ERROR",
+    fallback_message: str = "Task processing failed",
+) -> OpenVikingError:
+    """Build the canonical public OpenVikingError for a failed Task."""
+    effective_result = (
+        result
+        if isinstance(result, dict)
+        else (task.result if isinstance(task.result, dict) else {})
+    )
+    code = resolve_task_error_code(task, result=effective_result, default=default_code)
+    details: Dict[str, Any] = {"task_id": task.task_id}
+    if isinstance(effective_result.get("details"), dict):
+        details.update(effective_result["details"])
+    work_errors = collect_queue_work_errors(effective_result)
+    if work_errors:
+        details["errors"] = work_errors
+    message = task.error or fallback_message
+    if code == "PROCESSING_ERROR":
+        err = ProcessingError(message)
+        err.details = details
+        return err
+    return OpenVikingError(message, code=code, details=details)
+
+
 def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
     """Apply the shared Task terminal-state and result projection rules."""
     works = list(works)
     if task.status not in ACTIVE_TASK_STATUSES or any(work.is_open() for work in works):
         return False
-    if task.status == TaskStatus.CANCELLING:
+    rollback_failed = (
+        task.task_type == "compile"
+        and isinstance(task.result, dict)
+        and task.result.get("rollback_incomplete") is True
+    )
+    if task.status == TaskStatus.CANCELLING and not (
+        task.error and (task.has_compile_dependency_failure() or rollback_failed)
+    ):
         task.status = TaskStatus.CANCELLED
     else:
         work_error = first_work_error(works)
@@ -449,6 +553,11 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
             task.error = "Task operation interrupted before its result was persisted"
             task.status = TaskStatus.FAILED
     if isinstance(task.result, dict):
+        if (
+            task.task_type in {"pack_import", "pack_restore"}
+            and task.status == TaskStatus.COMPLETED
+        ):
+            task.result.pop("target_may_be_partial", None)
         summary = summarize_works(works)
         projected = {
             queue_name: queue_result(summary.queues.get(queue_name))
@@ -462,11 +571,26 @@ def finalize_task(task: TaskRecord, works: Iterable[WorkRecord]) -> bool:
         ):
             if task.result.get(field_name) == "queued":
                 task.result[field_name] = (
-                    "failed"
-                    if projected.get(queue_name, {}).get("error_count", 0)
-                    else "complete"
+                    "failed" if projected[queue_name]["error_count"] else "complete"
                 )
-    task.stage = task.status.value
-    task.auth = {}
+        if task.status == TaskStatus.FAILED and not (
+            isinstance(task.result.get("code"), str) and task.result["code"]
+        ):
+            failed_entries = [
+                entry
+                for work in works
+                if work.state == WorkState.FAILED
+                for entry in (work.errors or ([work.error] if work.error else [""]))
+            ]
+            derived_code = (
+                resolve_work_errors_code(failed_entries, default="") if failed_entries else ""
+            )
+            if derived_code:
+                task.result["code"] = derived_code
+    # Cancelled deliveries still need their execution stage and private context
+    # for recovery and cleanup. Both expire with the Task record.
+    if task.status != TaskStatus.CANCELLED:
+        task.stage = task.status.value
+        task.auth = {}
     task.processing_seconds = processing_seconds(works)
     return True

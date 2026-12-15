@@ -313,15 +313,12 @@ RAGFS 通过一次原生 `metrics()` 调用读取文件系统、Cache、multi-ba
 |--------|------|----------|------|
 | `openviking_ragfs_operation_results_total` | Counter | `plugin, operation, status` | 操作成功和失败次数 |
 | `openviking_ragfs_operation_duration_seconds` | Histogram | `plugin, operation` | 操作耗时分布 |
-| `openviking_ragfs_cache_requests_total` | Counter | `kind, result` | 文件和目录缓存命中、未命中次数 |
+| `openviking_ragfs_cache_requests_total` | Counter | `kind, result` | 查询缓存命中、未命中次数；`kind="query"` |
 | `openviking_ragfs_cache_backend_fallbacks_total` | Counter | 无 | 缓存未命中后的后端读取次数 |
-| `openviking_ragfs_cache_operations_total` | Counter | `operation` | 缓存 put/delete 尝试次数 |
+| `openviking_ragfs_cache_operations_total` | Counter | `operation` | 缓存 get/put/delete 尝试次数 |
 | `openviking_ragfs_cache_invalidations_total` | Counter | 无 | 已完成的缓存失效次数 |
-| `openviking_ragfs_cache_errors_total` | Counter | 无 | 旁路模式下忽略的缓存错误数 |
-| `openviking_ragfs_cache_policy_bypasses_total` | Counter | 无 | 绕过缓存的读取次数 |
-| `openviking_ragfs_cache_bytes_total` | Counter | `source` | 来自后端和缓存的字节数 |
+| `openviking_ragfs_cache_errors_total` | Counter | 无 | provider 或缓存数据错误数 |
 | `openviking_ragfs_cache_operation_duration_seconds_total` | Counter | `operation` | get/put/delete 累计耗时 |
-| `openviking_ragfs_cache_inflight_events_total` | Counter | `event` | leader/follower/backend_saved 次数 |
 | `openviking_ragfs_multiwrite_background_tasks` | Gauge | 无 | 每个 mount 的活跃 flush runtime，值为 `0` 或 `1` |
 | `openviking_ragfs_multiwrite_pending_events` | Gauge | 无 | 已提交且正在排队、执行中或重试中的事件数 |
 | `openviking_ragfs_multiwrite_errors_total` | Counter | `worker` | `flush`、`checkpoint`、`catch_up`、`gc` 的最终失败次数 |
@@ -509,7 +506,7 @@ max by (job) (openviking_feedback_events_total{valid="0"})
 - `embedding`
 - `rerank`
 
-`openviking_model_provider_readiness=1` 不证明模型认证、额度或远端推理可用；它只检查客户端实例能否创建。模型调用错误和耗时应结合实际调用指标判断。
+全局向量和检索探针要求配置 Cluster VectorDB；模型 provider 探针要求配置 Cluster VLM。`openviking_model_provider_readiness=1` 只检查客户端创建，不验证凭证、额度或远端推理。
 
 ## 配置示例
 

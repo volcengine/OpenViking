@@ -1,0 +1,52 @@
+# 国际化
+
+组件库持有独立的 i18next 实例，通过 `openviking-ui` 命名空间查找文案，默认使用简体中文。初始化和切换语言不会影响宿主的 i18next 配置或词条。组件调用处提供中文默认文案，英文译文随组件库发布。
+
+## 设置语言
+
+在应用入口调用 `initI18n('en')` 可将界面初始化为英文；调用 `initI18n()` 使用中文。可以通过第二个参数传入词条，也可以在运行时加载后追加：
+
+```ts
+import { getI18n, initI18n } from '@openviking/react/i18n';
+
+await initI18n('en');
+getI18n().addResourceBundle(
+  'en',
+  'openviking-ui',
+  {
+    file_browser_search_title: 'Search library files',
+    file_browser_preview_workflow_weekly_schedule: 'Every {weekday}',
+  },
+  true,
+  true,
+);
+```
+
+组件库词条统一用单花括号 `{name}` 插入变量，通过 `initI18n` 或 `addResourceBundle` 提供的词条也使用相同写法。宿主自己的 i18next 配置保持独立。
+
+如需修改个别文案，使用组件的 `labels`。已有 `locale` 参数只用于日期、数字等格式和相关布局。[AgentConnect](../components/agent-connect) 的目录也跟随 i18next 的当前语言。
+
+## 覆盖文案
+
+组件或区块提供 `labels` 时，可以用它修改单条文案：
+
+- 传入的字段优先于当前语言的默认文案。
+- 省略或为 `undefined` 的字段使用当前语言的默认文案，切换语言后随之更新。
+- 空字符串保留为显式覆盖，对应文案显示为空。
+- 嵌套对象逐键合并，覆盖一个字段不会丢掉其他默认项。
+
+业务内容、插槽和回调里的文案由你提供，不随 `locale` 翻译。
+
+## 切换语言
+
+调用 `getI18n().changeLanguage('en')` 或补充词条后，已打开的组件会更新界面文案，已有记录、会话和草稿会保留。请求仍由业务条件控制，服务端返回的内容、错误原文、AI 回复和用户输入保持原样。AgentConnect 切换语言时会加载对应语言的目录。
+
+## 代码演示
+
+### 切换全局语言
+
+先提交 `ov read`，再切换语言，观察命令区块与文件树的界面文案。切换前后，请求、记录、草稿和服务端原文都保持不变。
+
+```tsx file="../../_demos/locale-inheritance.tsx" preview
+
+```

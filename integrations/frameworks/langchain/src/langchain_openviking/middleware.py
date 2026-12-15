@@ -1,5 +1,5 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
+# SPDX-License-Identifier: Apache-2.0
 """LangGraph agent middleware for OpenViking recall and capture."""
 
 from __future__ import annotations
@@ -81,10 +81,21 @@ class _PendingContext(TypedDict):
     parts: list[dict[str, Any]]
 
 
+def _merge_captured_message_ids(
+    current: dict[str, list[str]] | None, update: dict[str, list[str]] | None
+) -> dict[str, list[str]]:
+    # Delivery IDs only grow, so parallel updates (for example sub-agents that
+    # return their state to the same parent step) merge as a per-scope union.
+    merged = {scope: list(ids) for scope, ids in (current or {}).items()}
+    for scope, ids in (update or {}).items():
+        merged[scope] = sorted({*merged.get(scope, ()), *ids})
+    return merged
+
+
 class OpenVikingCaptureState(AgentState):
     # Persist delivery IDs in the host checkpointer, independently of message
     # retention, so a compacted tail is not recorded again after a restart.
-    openviking_captured_message_ids: dict[str, list[str]]
+    openviking_captured_message_ids: Annotated[dict[str, list[str]], _merge_captured_message_ids]
     # Recall is request-only, so keep the exact block separately and replay it
     # onto the same user message when the host rebuilds model-bound history.
     openviking_recall_ledger: Annotated[dict[str, dict[str, str]], PrivateStateAttr]
@@ -110,6 +121,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
         retriever: OpenVikingRetriever | None = None,
         url: str | None = None,
         api_key: str | None = None,
+        auth_mode: str | None = None,
         account: str | None = None,
         user: str | None = None,
         user_id: str | None = None,
@@ -141,6 +153,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             async_client=async_client,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,
@@ -153,6 +166,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             async_client=async_client,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,
@@ -168,6 +182,7 @@ class OpenVikingContextMiddleware(AgentMiddleware[OpenVikingCaptureState]):
             retriever=self.retriever,
             url=url,
             api_key=api_key,
+            auth_mode=auth_mode,
             account=account,
             user=user,
             user_id=user_id,

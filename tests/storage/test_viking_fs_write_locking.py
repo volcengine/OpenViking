@@ -1,10 +1,81 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.privacy.data_policy import UserDataPolicyService
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.viking_fs import VikingFS
 from openviking_cli.session.user_id import UserIdentifier
+
+
+@pytest.mark.asyncio
+async def test_admin_frozen_file_restore_checks_missing_final_destination():
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    raw = AsyncMock()
+    fs._async_agfs = raw
+    ctx = RequestContext(user=UserIdentifier("acme", "agent"), role=Role.USER)
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(
+        SimpleNamespace(
+            get_frozen_files=AsyncMock(return_value=("viking://user/agent/skills/a.md",))
+        )
+    )
+    fs.set_data_policy_service(policies)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_restore_plan_access(
+            {"diff": {"to_write": [{"path": "skills/a.md"}], "to_delete": []}},
+            tree_dir="user/agent",
+            ctx=ctx,
+        )
+    raw.stat.assert_not_awaited()
+
+
+async def test_frozen_checks_load_target_users_once_and_skip_other_namespaces():
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock(side_effect=lambda account, user: (f"viking://user/{user}/skills/keep.md",))
+    lister = AsyncMock()
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(SimpleNamespace(get_frozen_files=reader, list_frozen_files=lister))
+    fs.set_data_policy_service(policies)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    await fs._ensure_file_changes_allowed(["viking://resources/project/a.md"], ctx)
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(
+        [
+            "viking://user/alice/skills/a.md",
+            "viking://user/bob/skills/a.md",
+        ],
+        ctx,
+    )
+    assert reader.await_args_list == [(("acme", "alice"),), (("acme", "bob"),)]
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed(["viking://user/bob/skills/keep.md"], ctx)
+    assert reader.await_count == 2
+    lister.assert_not_awaited()
+
+
+@pytest.mark.parametrize("uri", ["viking://", "viking://user"])
+async def test_recursive_user_roots_check_all_users(uri):
+    from openviking_cli.exceptions import PermissionDeniedError
+
+    fs = VikingFS(agfs=_FakeAGFS())
+    reader = AsyncMock()
+    lister = AsyncMock(return_value={"alice": (), "bob": ("viking://user/bob/skills/keep.md",)})
+    policies = UserDataPolicyService(fs)
+    policies.bind_account_store(SimpleNamespace(get_frozen_files=reader, list_frozen_files=lister))
+    fs.set_data_policy_service(policies)
+    ctx = RequestContext(user=UserIdentifier("acme", "admin"), role=Role.ROOT)
+    with pytest.raises(PermissionDeniedError):
+        await fs._ensure_file_changes_allowed([uri], ctx, recursive=True)
+    lister.assert_awaited_once_with("acme")
+    reader.assert_not_awaited()
+    await fs._ensure_file_changes_allowed(["viking://user/alice/skills/a.md"], ctx)
+    reader.assert_not_awaited()
 
 
 class _FakeAGFS:
@@ -281,7 +352,6 @@ async def test_mv_extends_outer_lease_with_owned_capability(monkeypatch):
             else "/local/default/resources/target.md"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock())
 
@@ -320,7 +390,6 @@ async def test_directory_mv_locks_source_and_destination_subtrees(monkeypatch):
             else "/local/default/resources/target"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(fs, "_update_vector_store_uris", AsyncMock())
     monkeypatch.setattr(fs, "_copy_for_mv", AsyncMock())
@@ -343,6 +412,7 @@ async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkey
     fake = _AsyncMoveAGFS(source_is_dir=True)
     fs = VikingFS(agfs=_FakeAGFS())
     fs._async_agfs = fake  # type: ignore[assignment]
+    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
 
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
     monkeypatch.setattr(
@@ -354,7 +424,6 @@ async def test_directory_mv_reuses_target_tree_for_vector_failure_cleanup(monkey
             else "/local/default/resources/target"
         ),
     )
-    monkeypatch.setattr(fs, "_collect_uris", AsyncMock(return_value=[]))
     monkeypatch.setattr(fs, "_delete_from_vector_store", AsyncMock())
     monkeypatch.setattr(
         fs,
