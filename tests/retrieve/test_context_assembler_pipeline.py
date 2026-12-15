@@ -1118,6 +1118,7 @@ def _bucket_service(hits_by_target, finds=None):
 async def test_preset_scope_directories_are_not_served():
     project = "viking://resources/proj"
     doc = f"{USER_ROOT}/resources/doc.md"
+    resource_profile = "viking://resources/docs/profile.md"
     hits = [
         _hit("viking://resources/.overview.md", 0.6, "Resource storage root"),
         _hit(f"{USER_ROOT}/resources/.abstract.md", 0.6, "User resources"),
@@ -1125,6 +1126,7 @@ async def test_preset_scope_directories_are_not_served():
         _hit(f"{USER_ROOT}/privacy/.abstract.md", 0.6, "Privacy"),
         _hit(f"{project}/.overview.md", 0.5, "project overview"),
         _hit(doc, 0.4, "doc"),
+        _hit(resource_profile, 0.35, "Project profile"),
     ]
 
     async def fake_find(**kwargs):
@@ -1147,17 +1149,27 @@ async def test_preset_scope_directories_are_not_served():
         params=AssembleParams(query="q", quotas={"resources": 3}, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [project, doc]
+    assert [entry.uri for entry in result.entries] == [project, doc, resource_profile]
 
 
 async def test_flat_retrieval_skips_preset_directories():
     memory = f"{USER_ROOT}/memories/preferences/lang.md"
-    hits = [
+    entity_profile = f"{USER_ROOT}/memories/entities/profile.md"
+    resource_profile = "viking://resources/docs/profile.md"
+    memories = [
         _hit(f"{USER_ROOT}/memories/.overview.md", 0.7, "Memory root"),
         _hit("viking://agent/tools/.abstract.md", 0.7, "Tools"),
+        _hit(f"{USER_ROOT}/memories/profile.md", 0.9, "Personal profile"),
+        _hit(f"{USER_ROOT}/peers/current/memories/profile.md", 0.85, "Peer profile"),
         _hit(memory, 0.5, "prefers Python"),
+        _hit(entity_profile, 0.45, "Entity profile"),
     ]
-    service = _service(hits=hits, bodies={})
+    resources = [_hit(resource_profile, 0.6, "Project profile")]
+    skills = [_skill_hit(f"{DEPLOY}/references/profile.md", 0.55, "Skill profile ref")]
+    service = _service(hits=[], bodies={}, abstracts={DEPLOY: "name: deploy"})
+    service.search.find = AsyncMock(
+        return_value=_FakeFindResult(memories=memories, resources=resources, skills=skills)
+    )
 
     result = await assemble_context(
         service=service,
@@ -1165,24 +1177,12 @@ async def test_flat_retrieval_skips_preset_directories():
         params=AssembleParams(query="q", limit=5, peer_scope="actor"),
     )
 
-    assert [entry.uri for entry in result.entries] == [memory]
-
-
-@pytest.mark.parametrize("quotas", [None, {"resources": 3}])
-async def test_resource_profile_is_served_but_memory_profile_is_not(quotas):
-    doc = "viking://resources/docs/profile.md"
-    hits = _FakeFindResult(
-        memories=[_hit(f"{USER_ROOT}/memories/profile.md", 0.99, "Personal profile")],
-        resources=[_hit(doc, 0.9, "Project profile")],
-    )
-    service = _bucket_service({})
-    service.search.find = AsyncMock(return_value=hits)
-
-    result = await _assemble_flat(service, quotas=quotas)
-
-    assert [entry.uri for entry in result.entries] == [doc]
-    assert "Project profile" in result.rendered
-    assert "Personal profile" not in result.rendered
+    assert [entry.uri for entry in result.entries] == [
+        resource_profile,
+        f"{DEPLOY}/SKILL.md",
+        memory,
+        entity_profile,
+    ]
 
 
 async def test_unused_bucket_slots_backfill_with_the_best_remaining_hits():
