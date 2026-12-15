@@ -40,6 +40,7 @@ class _FakeHit:
     uri: str
     score: float
     abstract: str
+    level: int = 2
     is_leaf: bool = True
     context_type: str = "resource"
     search_tags: List[str] = field(default_factory=list)
@@ -180,10 +181,8 @@ async def test_default_fallback_and_coding_override_semantics() -> None:
     )
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
-    # No purpose -> uses default
-    res_none = await assemble_context(
-        service=service, ctx=ctx, params=AssembleParams(query="q", score_threshold=0.5)
-    )
+    # No purpose and no request score_threshold -> uses default profile and bucket min_score
+    res_none = await assemble_context(service=service, ctx=ctx, params=AssembleParams(query="q"))
     assert [e.uri for e in res_none.entries] == [
         "viking://user/alice/memories/events/e1.md",
         "viking://resources/team-experiences/std.md",
@@ -193,11 +192,21 @@ async def test_default_fallback_and_coding_override_semantics() -> None:
     res_chat = await assemble_context(
         service=service,
         ctx=ctx,
-        params=AssembleParams(query="q", purpose="chat", score_threshold=0.5),
+        params=AssembleParams(query="q", purpose="chat"),
     )
     assert [e.uri for e in res_chat.entries] == [
         "viking://user/alice/memories/events/e1.md",
         "viking://resources/team-experiences/std.md",
+    ]
+
+    # Request score_threshold takes precedence over bucket min_score
+    res_strict = await assemble_context(
+        service=service,
+        ctx=ctx,
+        params=AssembleParams(query="q", score_threshold=0.5),
+    )
+    assert [e.uri for e in res_strict.entries] == [
+        "viking://user/alice/memories/events/e1.md",
     ]
 
     # purpose="coding" exists in config -> full override (only resources, no team_experiences)
@@ -265,8 +274,10 @@ async def test_missing_uri_directory_ignored_and_single_rerank_shared() -> None:
     )
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
+    # Without request score_threshold: resources uses reranker.threshold (0.5),
+    # team_experiences uses config min_score (0.2).
     result = await assemble_context(
-        service=service, ctx=_ctx(), params=AssembleParams(query="deploy", score_threshold=0.5)
+        service=service, ctx=_ctx(), params=AssembleParams(query="deploy")
     )
     assert len(reranker.calls) == 1
     assert [e.uri for e in result.entries] == [
@@ -274,6 +285,12 @@ async def test_missing_uri_directory_ignored_and_single_rerank_shared() -> None:
         "viking://resources/team-experiences/std.md",
     ]
     assert "retrieval_errors" not in result.stats
+
+    # Explicit request score_threshold overrides config min_score (0.5 filters out 0.35).
+    result_strict = await assemble_context(
+        service=service, ctx=_ctx(), params=AssembleParams(query="deploy", score_threshold=0.5)
+    )
+    assert [e.uri for e in result_strict.entries] == ["viking://resources/main.md"]
 
 
 @pytest.mark.asyncio
@@ -398,3 +415,121 @@ def test_context_quotas_namespace_policy_and_system_permissions() -> None:
         assert _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.READ)
         assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.WRITE)
         assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.MANAGE)
+
+
+@pytest.mark.asyncio
+async def test_configured_bucket_root_directory_is_skipped_when_empty() -> None:
+    cfg = {
+        "default": {
+            "team_experiences": {
+                "uri": ["viking://resources/team-experiences/"],
+                "limit": 3,
+                "min_score": 0.2,
+            },
+            "single_file_bucket": {
+                "uri": ["viking://resources/pinned.md"],
+                "limit": 1,
+                "min_score": 0.2,
+            },
+        }
+    }
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService(
+        {
+            "viking://resources/team-experiences": [
+                _FakeHit(
+                    "viking://resources/team-experiences",
+                    0.25,
+                    "Team experiences directory overview",
+                    level=0,
+                    is_leaf=False,
+                ),
+                _FakeHit(
+                    "viking://resources/team-experiences/.abstract.md",
+                    0.24,
+                    "Team experiences directory abstract",
+                    level=0,
+                    is_leaf=False,
+                ),
+            ],
+            "viking://resources/pinned.md": [
+                _FakeHit(
+                    "viking://resources/pinned.md",
+                    0.8,
+                    "Pinned doc content",
+                    level=2,
+                    is_leaf=True,
+                ),
+            ],
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    result = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="xyz"))
+    # Empty directory root hits are skipped, while a file-targeted bucket hit is kept.
+    assert [e.uri for e in result.entries] == ["viking://resources/pinned.md"]
+
+
+@pytest.mark.asyncio
+async def test_request_quotas_override_config_buckets_including_custom_buckets() -> None:
+    cfg = {
+        "default": {
+            "events": {"uri": ["viking://~/memories/events"], "limit": 1},
+            "team_experiences": {
+                "uri": ["viking://resources/team-experiences/"],
+                "limit": 2,
+                "min_score": 0.2,
+            },
+        }
+    }
+    ctx = _ctx("alice")
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService(
+        {
+            "viking://user/alice/memories/events": [
+                _FakeHit("viking://user/alice/memories/events/e1.md", 0.9, "e1"),
+                _FakeHit("viking://user/alice/memories/events/e2.md", 0.8, "e2"),
+            ],
+            "viking://resources/team-experiences": [
+                _FakeHit("viking://resources/team-experiences/t1.md", 0.7, "t1"),
+                _FakeHit("viking://resources/team-experiences/t2.md", 0.6, "t2"),
+                _FakeHit("viking://resources/team-experiences/t3.md", 0.5, "t3"),
+            ],
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    # Override both standard and custom bucket limits via request quotas.
+    res_override = await assemble_context(
+        service=service,
+        ctx=ctx,
+        params=AssembleParams(query="q", quotas={"events": 2, "team_experiences": 1}),
+    )
+    assert [e.uri for e in res_override.entries] == [
+        "viking://user/alice/memories/events/e1.md",
+        "viking://user/alice/memories/events/e2.md",
+        "viking://resources/team-experiences/t1.md",
+    ]
+    assert res_override.stats["quotas"] == {"events": 2, "team_experiences": 1}
+
+    # Setting custom bucket quota to 0 disables it while keeping other configured buckets.
+    res_disable = await assemble_context(
+        service=service,
+        ctx=ctx,
+        params=AssembleParams(query="q", quotas={"team_experiences": 0}),
+    )
+    assert [e.uri for e in res_disable.entries] == [
+        "viking://user/alice/memories/events/e1.md",
+    ]
+    assert res_disable.stats["quotas"] == {"events": 1, "team_experiences": 0}
+
+
+def test_search_request_accepts_custom_bucket_quota_keys() -> None:
+    from openviking.server.routers.search import SearchRequest
+
+    req = SearchRequest(
+        query="hello",
+        mode="context",
+        quotas={"events": 2, "team_experiences": 0},
+    )
+    assert req.quotas == {"events": 2, "team_experiences": 0}

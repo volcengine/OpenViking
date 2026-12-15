@@ -78,8 +78,11 @@ def _abstract(item: Any) -> str:
 
 
 def _level(item: Any) -> int:
+    raw = _get_attr(item, "level", None)
+    if raw is None:
+        return 2
     try:
-        return int(_get_attr(item, "level", 2) or 2)
+        return int(raw)
     except (TypeError, ValueError):
         return 2
 
@@ -256,6 +259,11 @@ async def gather_candidates(
     cooled = cooled or set()
     planned = [q for q in queries if q] or [""]
     preset_dirs = preset_directory_uris(ctx)
+    configured_root_uris: Set[str] = (
+        {uri.rstrip("/") for bucket in configured_buckets for uri in bucket.uris}
+        if configured_buckets is not None
+        else set()
+    )
     # A request threshold is meant for final scores, so with a reranker it
     # filters after reranking instead of pre-filtering vector recall.
     recall_threshold = score_threshold if reranker is None else None
@@ -273,7 +281,14 @@ async def gather_candidates(
             if not uri:
                 continue
             base_uri, is_directory = strip_level_suffix(uri)
-            if base_uri.endswith("/profile.md") or base_uri in preset_dirs:
+            level = _level(item)
+            is_leaf = _get_attr(item, "is_leaf", None)
+            is_dir_entry = is_directory or is_leaf is False or level < 2
+            if (
+                base_uri.endswith("/profile.md")
+                or base_uri in preset_dirs
+                or (base_uri in configured_root_uris and is_dir_entry)
+            ):
                 continue
             category = category_for(item, bucket)
             abstract = _abstract(item)
@@ -308,7 +323,7 @@ async def gather_candidates(
                     category=category,
                     score=score,
                     ranked_score=score - penalty,
-                    level=_level(item),
+                    level=level,
                     abstract=abstract,
                     origin=origin,
                     is_directory=is_directory,
@@ -370,7 +385,7 @@ async def gather_candidates(
         bucket_threshold = (
             None
             if reranker is not None
-            else (threshold_override if threshold_override is not None else score_threshold)
+            else (score_threshold if score_threshold is not None else threshold_override)
         )
         context_type = {
             "resources": ContextType.RESOURCE,
@@ -519,7 +534,7 @@ async def gather_candidates(
         return candidates
 
     async def gather_custom_bucket(bucket: QuotaBucket) -> List[Candidate]:
-        threshold = bucket.min_score if bucket.min_score is not None else score_threshold
+        threshold = score_threshold if score_threshold is not None else bucket.min_score
         custom_width = (
             bucket.limit * RERANK_CANDIDATE_MULTIPLIER if reranker is not None else bucket.limit
         )
@@ -600,7 +615,7 @@ async def gather_candidates(
         active = [(b.name, b.limit) for b in cat_buckets]
         total = sum(b.limit for b in cat_buckets)
         custom_thresholds = [
-            b.min_score if b.min_score is not None else score_threshold for b in custom_buckets
+            score_threshold if score_threshold is not None else b.min_score for b in custom_buckets
         ]
 
         gathered = await asyncio.gather(
@@ -623,7 +638,8 @@ async def gather_candidates(
             if cat_buckets:
                 rerank_groups, capped = _cap_rerank_pool(active, cat_groups)
                 rerank_thresholds = [
-                    b.min_score if b.min_score is not None else score_threshold for b in cat_buckets
+                    score_threshold if score_threshold is not None else b.min_score
+                    for b in cat_buckets
                 ]
             if custom_buckets:
                 capped_custom_groups: List[List[Candidate]] = []
