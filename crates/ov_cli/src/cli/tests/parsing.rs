@@ -710,13 +710,26 @@ fn cli_import_rejects_removed_force_flag() {
         Commands::Backup {
             max_part_size,
             max_download_mbps,
+            include_vectors,
             ..
         } => {
             assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
+            assert!(!include_vectors);
         }
         _ => panic!("expected backup command"),
     }
+    assert!(Cli::try_parse_from(["ov", "backup", "./out", "--type", "account"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "restore", "./out", "--type", "account"]).is_err());
+    let restore = Cli::try_parse_from(["ov", "restore", "./out"]).unwrap();
+    assert!(matches!(
+        restore.command,
+        Commands::Restore {
+            on_conflict: None,
+            vector_mode: None,
+            ..
+        }
+    ));
 
     let custom_part = Cli::try_parse_from([
         "ov",

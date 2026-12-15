@@ -35,7 +35,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness codex
 On Windows (Beta), in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --harness codex
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness codex
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
@@ -49,7 +49,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness trae-cli
 On Windows (Beta), in PowerShell:
 
 ```powershell
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --harness trae-cli
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness trae-cli
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 

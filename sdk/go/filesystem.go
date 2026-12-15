@@ -215,6 +215,30 @@ func (c *Client) Read(ctx context.Context, uri string, offset int, limit int) (s
 	return result, err
 }
 
+// ReadResult contains text and stored metadata, including a timestamp version or nil.
+type ReadResult struct {
+	Content string   `json:"content"`
+	Meta    ReadMeta `json:"meta"`
+}
+
+// ReadMeta contains the stored timestamp version, or nil when unavailable.
+type ReadMeta struct {
+	TimestampVersion *int64 `json:"timestamp_version"`
+}
+
+// ReadMeta reads current content with stored metadata, including its timestamp version.
+func (c *Client) ReadMeta(ctx context.Context, uri string, offset int, limit int) (*ReadResult, error) {
+	query := url.Values{"uri": {NormalizeURI(uri)}, "with_meta": {"true"}}
+	queryInt(query, "offset", offset)
+	queryInt(query, "limit", limit)
+	var content string
+	env, err := c.doJSONEnvelope(ctx, http.MethodGet, "/api/v1/content/read", query, nil, &content)
+	if err != nil {
+		return nil, err
+	}
+	return &ReadResult{Content: content, Meta: env.Meta}, nil
+}
+
 // DownloadBytes downloads raw stored bytes.
 func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
@@ -248,7 +272,7 @@ func (c *Client) DownloadBytes(ctx context.Context, uri string) ([]byte, error) 
 	return data, nil
 }
 
-// Abstract reads L0 abstract content.
+// Abstract reads a directory's L0 summary or a file's stored index abstract.
 func (c *Client) Abstract(ctx context.Context, uri string) (string, error) {
 	query := url.Values{"uri": []string{NormalizeURI(uri)}}
 	var result string
@@ -281,6 +305,9 @@ func (c *Client) Write(ctx context.Context, uri string, content string, opts *Wr
 	}
 	if opts.UseSnapshot {
 		payload["use_snapshot"] = true
+	}
+	if opts.ExpectedTimestampVersion != nil {
+		payload["expected_timestamp_version"] = *opts.ExpectedTimestampVersion
 	}
 	setAny(payload, "telemetry", opts.Telemetry)
 	setString(payload, "processing_mode", opts.ProcessingMode)

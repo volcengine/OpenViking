@@ -102,6 +102,7 @@ class AccountCandidateContext(Generic[C, A]):
     old_view: Optional[AccountConfigView[C, A]]
     changed_sections: Optional[frozenset[str]]
     creating: bool
+    restoring: bool = False
 
 
 @dataclass(frozen=True)
@@ -388,6 +389,92 @@ class RuntimeConfigManager(Generic[C, A]):
         scope = ConfigScope.account(account_id)
         return await run_to_completion(lambda: self._delete_account(scope))
 
+    def validate_restore_settings(self, settings: dict) -> A:
+        """Validate a complete maintenance snapshot, including creation-only fields."""
+        if self._validate_request is not None:
+            self._validate_request(settings, True, True)
+        # Registry replay does not provision a new model service or transition
+        # an existing embedding contract. Validate the saved model as a whole.
+        return self._build_account_candidate(settings)
+
+    async def prepare_account_restore(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> A:
+        """Validate a snapshot against authoritative target settings before writes."""
+        self.validate_restore_settings(settings)
+        current = await self.get_settings(ConfigScope.account(account_id))
+        return self._build_account_candidate(
+            settings,
+            old_settings=current,
+            creating=creating,
+            changed_sections=frozenset(settings) | frozenset(current),
+            restoring=True,
+        )
+
+    async def resolve_account_restore(
+        self, account_id: str, settings: dict, selector, *, creating: bool = False
+    ):
+        candidate = await self.prepare_account_restore(account_id, settings, creating=creating)
+        with self._publication_lock:
+            return selector(AccountConfigView(candidate, self._get_config()))
+
+    async def restore_account_settings(
+        self, account_id: str, settings: dict, *, creating: bool = False
+    ) -> ConfigChangeEvent:
+        """Replace a maintenance snapshot and require every account consumer to refresh.
+
+        A failed consumer leaves persisted settings in place. Replaying an identical
+        snapshot delivers the refresh again before content restoration can proceed.
+        """
+        import copy
+
+        scope = ConfigScope.account(account_id)
+        snapshot = copy.deepcopy(settings)
+        await self.prepare_account_restore(account_id, snapshot, creating=creating)
+
+        async def restore():
+            candidate = None
+
+            def mutate(current):
+                nonlocal candidate
+                self.validate_restore_settings(snapshot)
+                candidate = self._build_account_candidate(
+                    snapshot,
+                    old_settings=current,
+                    creating=creating,
+                    changed_sections=frozenset(snapshot) | frozenset(current or {}),
+                    restoring=True,
+                )
+                return copy.deepcopy(snapshot)
+
+            async with self._lock_for(scope):
+                persisted = await self._source.update(scope, mutate)
+                if candidate is None:
+                    raise RuntimeError("config source update did not invoke its mutate callback")
+                with self._publication_lock:
+                    event = self._publish(
+                        scope, persisted, candidate, reason=ConfigChangeReason.UPDATE
+                    )
+                    # Include every registered section even on an identical retry.
+                    event = ConfigChangeEvent(
+                        scope=event.scope,
+                        changed_sections=event.changed_sections
+                        | frozenset(
+                            section
+                            for registration in self._consumers
+                            if registration.scope is scope.kind
+                            for section in registration.sections
+                        ),
+                        old_config=event.old_config,
+                        new_config=event.new_config,
+                        reason=event.reason,
+                    )
+                    notification = self._chain_notification(event)
+            await self._notify_in_order(notification, strict=True)
+            return event
+
+        return await run_to_completion(restore)
+
     async def _delete_account(self, scope: ConfigScope) -> ConfigChangeEvent:
         assert scope.key is not None
         async with self._lock_for(scope):
@@ -550,6 +637,7 @@ class RuntimeConfigManager(Generic[C, A]):
         changed_sections: Optional[frozenset[str]] = None,
         old_settings: Any = _NO_OLD_SETTINGS,
         creating: bool = False,
+        restoring: bool = False,
     ) -> A:
         """Build an Account model and run injected cross-publication checks."""
         account = self._build_account(settings)
@@ -569,6 +657,7 @@ class RuntimeConfigManager(Generic[C, A]):
             ),
             changed_sections=changed_sections,
             creating=creating,
+            restoring=restoring,
         )
         for validator in validators:
             validator.validate(context)
@@ -644,7 +733,7 @@ class RuntimeConfigManager(Generic[C, A]):
         return pending
 
     async def _notify_in_order(
-        self, pending: Optional[_PendingNotification]
+        self, pending: Optional[_PendingNotification], *, strict: bool = False
     ) -> None:
         """Deliver one event after its scope predecessor, without write locks."""
         if pending is None:
@@ -652,14 +741,14 @@ class RuntimeConfigManager(Generic[C, A]):
         if pending.predecessor is not None:
             await asyncio.wrap_future(pending.predecessor)
         try:
-            await self._notify(pending.event)
+            await self._notify(pending.event, strict=strict)
         finally:
             pending.completion.set_result(None)
             with self._publication_lock:
                 if self._notification_tails.get(pending.event.scope) is pending.completion:
                     self._notification_tails.pop(pending.event.scope, None)
 
-    async def _notify(self, event: ConfigChangeEvent) -> None:
+    async def _notify(self, event: ConfigChangeEvent, *, strict: bool = False) -> None:
         """Await matching consumers in registration order for one scope."""
         is_evict = event.reason is ConfigChangeReason.EVICT
         if not event.changed_sections and not is_evict:
@@ -672,6 +761,8 @@ class RuntimeConfigManager(Generic[C, A]):
             try:
                 await registration.consumer(event)
             except Exception:
+                if strict:
+                    raise
                 logger.exception("Config change consumer failed")
 
     def _lock_for(self, scope: ConfigScope):

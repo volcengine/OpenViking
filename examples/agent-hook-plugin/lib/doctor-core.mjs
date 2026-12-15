@@ -94,13 +94,10 @@ export function unsetEnvHint(name, platform = process.platform) {
   return platform === "win32" ? `Remove-Item Env:${name}` : `unset ${name}`;
 }
 
-/** Where the release process publishes the Windows launcher, install.ps1. */
-export const WINDOWS_LAUNCHER_URL = "https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1";
-
 /** The one-line installer for a harness: install.ps1 on Windows, install.sh elsewhere. */
 export function installHint(harness, platform = process.platform) {
   return platform === "win32"
-    ? `& ([scriptblock]::Create((irm ${WINDOWS_LAUNCHER_URL}))) --harness ${harness}`
+    ? `& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness ${harness}`
     : `curl -fsSL https://openviking.ai/install | bash -s -- --harness ${harness}`;
 }
 

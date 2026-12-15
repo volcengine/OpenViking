@@ -1,6 +1,5 @@
 import { isDoubleQuoteSafe, powershellArg } from "../lib/install/registrations.mjs";
 import { installSite } from "./bundle.mjs";
-import { WINDOWS_LAUNCHER_URL } from "./catalog.mjs";
 
 /**
  * A path as a command the user can paste. POSIX: `~`-shortened. win32: PowerShell does not expand `~` in a
@@ -23,7 +22,7 @@ export function nodeCommand(platform, script) {
 /** The published launcher for this OS; callers append the flags. */
 export function installCommand(platform, installSiteUrl) {
   if (!platform.isWindows) return `curl -fsSL ${installSiteUrl}/install | bash -s --`;
-  return `& ([scriptblock]::Create((irm ${WINDOWS_LAUNCHER_URL})))`;
+  return `& ([scriptblock]::Create((irm ${installSiteUrl}/install.ps1)))`;
 }
 
 export function uninstallCommand(ctx, harness) {

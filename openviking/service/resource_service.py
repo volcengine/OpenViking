@@ -27,6 +27,7 @@ from openviking.connector.auth import (
     is_external_feishu_auth,
     validate_feishu_auth_args,
 )
+from openviking.core.item_search import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.core.namespace import is_content_root_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.parse.backend import ParserBackend, normalize_parser_backend
@@ -73,7 +74,6 @@ from openviking.service.task_domain import (
     resolve_queue_status_error_code,
 )
 from openviking.storage.acl import AclAction, AclSpec
-from openviking.storage.catalog import ITEM_ATTRS_OMITTED, validate_item_declaration
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs import QueueManager, get_queue_manager
 from openviking.storage.queuefs.add_resource_msg import AddResourcePhase
@@ -305,6 +305,8 @@ class ResourceService:
             if key in {
                 "auth_config",
                 "lark_file",
+                FEISHU_APP_ID_ARG,
+                FEISHU_APP_SECRET_ARG,
                 FEISHU_ACCESS_TOKEN_ARG,
                 FEISHU_REFRESH_TOKEN_ARG,
                 OAUTH_REF_ARG,
@@ -534,6 +536,14 @@ class ResourceService:
 
         normalized = dict(args)
         validate_feishu_auth_args(normalized)
+        from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+        try:
+            explicit_auth = normalize_lark_file(normalized) or {}
+        except ValueError as exc:
+            raise InvalidArgumentError(str(exc)) from exc
+        if explicit_auth.get("user_access_token"):
+            normalized[FEISHU_ACCESS_TOKEN_ARG] = explicit_auth["user_access_token"]
         raw_parse_mode = normalized.pop("parse_mode", ParseMode.DEFAULT)
         try:
             parse_mode = normalize_parse_mode(raw_parse_mode)
@@ -543,7 +553,17 @@ class ResourceService:
         refresh_token = normalized.pop(FEISHU_REFRESH_TOKEN_ARG, None)
         app_id = normalized.pop(FEISHU_APP_ID_ARG, None)
         app_secret = normalized.pop(FEISHU_APP_SECRET_ARG, None)
-        has_app_credentials = app_id is not None or app_secret is not None
+        has_app_id = app_id is not None
+        has_app_secret = app_secret is not None
+        has_app_credentials = has_app_id or has_app_secret
+        if has_app_id and (not isinstance(app_id, str) or not app_id.strip()):
+            raise InvalidArgumentError("args.feishu_app_id must be a non-empty string.")
+        if has_app_secret and (not isinstance(app_secret, str) or not app_secret.strip()):
+            raise InvalidArgumentError("args.feishu_app_secret must be a non-empty string.")
+        if explicit_auth.get("tenant_access_token") and (has_app_credentials or watch_interval > 0):
+            raise InvalidArgumentError(
+                "A tenant access token cannot be combined with app credentials or Watch; use an App ID for Watch."
+            )
         watch_auth_state = None
         if token is not None:
             if not isinstance(token, str) or not token.strip():
@@ -555,6 +575,10 @@ class ResourceService:
                     raise InvalidArgumentError(
                         "args.feishu_refresh_token must be a non-empty string when "
                         "args.feishu_access_token is used with watch_interval > 0."
+                    )
+                if has_app_secret and not has_app_id:
+                    raise InvalidArgumentError(
+                        "args.feishu_app_secret requires args.feishu_app_id."
                     )
                 if self._runtime_config_manager is None:
                     raise RuntimeError("Runtime config manager is not initialized")
@@ -571,7 +595,7 @@ class ResourceService:
                     token,
                     refresh_token.strip(),
                     app_credentials,
-                    persist_app_secret=app_id is not None or app_secret is not None,
+                    persist_app_secret=has_app_secret,
                 )
             elif refresh_token is not None:
                 raise InvalidArgumentError(
@@ -587,11 +611,13 @@ class ResourceService:
             raise InvalidArgumentError(
                 "args.feishu_refresh_token requires args.feishu_access_token."
             )
-        elif has_app_credentials:
+        elif has_app_secret:
             raise InvalidArgumentError(
-                "args.feishu_app_id and args.feishu_app_secret require "
-                "args.feishu_access_token and watch_interval > 0."
+                "args.feishu_app_secret is only supported with args.feishu_access_token "
+                "and watch_interval > 0."
             )
+        elif has_app_id:
+            normalized[FEISHU_APP_ID_ARG] = app_id.strip()
 
         return _NormalizedAddResourceArgs(normalized, watch_auth_state, parse_mode)
 
@@ -601,27 +627,16 @@ class ResourceService:
         app_secret: Any,
         config,
     ) -> FeishuAppCredentials:
-        supplied = app_id is not None or app_secret is not None
-        if supplied and (
-            not isinstance(app_id, str)
-            or not app_id.strip()
-            or not isinstance(app_secret, str)
-            or not app_secret.strip()
-        ):
-            raise InvalidArgumentError(
-                "args.feishu_app_id and args.feishu_app_secret must be non-empty strings "
-                "and provided together."
-            )
         try:
             credentials = load_feishu_app_credentials(
                 config=config,
-                app_id=app_id.strip() if supplied else None,
-                app_secret=app_secret.strip() if supplied else None,
+                app_id=app_id.strip() if app_id is not None else None,
+                app_secret=app_secret.strip() if app_secret is not None else None,
             )
         except Exception as exc:
             raise InvalidArgumentError(
-                "Feishu user-token watch requires FEISHU_APP_ID and "
-                "FEISHU_APP_SECRET, or feishu.app_id and feishu.app_secret in ov.conf."
+                "Feishu application credentials must be non-empty strings and include an App ID; "
+                "provide App Secret or an available Client Assertion provider."
             ) from exc
         # A user refresh token is bound to the Feishu application that issued
         # it. Persist the effective app identity even when the caller used the
@@ -1065,6 +1080,14 @@ class ResourceService:
             auth_config = git_http_auth_config_from_state(task_auth, msg.path)
             watch_auth_state = dict(task_auth) if creating_watch else None
             return {"auth_config": auth_config}, watch_auth_state
+        if task_auth.get("provider") == "feishu_application":
+            from openviking.parse.accessors.feishu_auth import application_auth_args
+
+            try:
+                auth_kwargs = application_auth_args(task_auth)
+            except ValueError as exc:
+                raise InvalidArgumentError(str(exc)) from exc
+            return auth_kwargs, dict(task_auth) if creating_watch else None
         if is_feishu_auth_state(task_auth):
             token = task_auth.get("access_token")
             if not isinstance(token, str) or not token.strip():
@@ -1119,6 +1142,9 @@ class ResourceService:
         from openviking.resource.staged_source import stage_source
 
         source_name = processor_kwargs.get("source_name")
+        skip_parsing = mode is ParseMode.NONE
+        if skip_parsing:
+            source_name = processor_kwargs.get("resource_name") or source_name
         # A shared upload is already durable; reference it directly instead of
         # downloading + re-staging a second copy. Its identity comes from the
         # validated upload meta, so no accessor preflight is needed.
@@ -1133,6 +1159,14 @@ class ResourceService:
             source_format = (
                 Path(shared_source.original_filename).suffix.lower().lstrip(".") or "file"
             )
+            if skip_parsing:
+                from openviking.parse.understanding_api import UnderstandingAPI
+
+                doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+                    resolved_name or "resource", original_name=shared_source.original_filename
+                )
+                resolved_name = f"{doc_name}.{doc_type}"
+                source_format = content_type if content_type != "text" else doc_type
             return _SourcePlan(
                 path=path,
                 source_identity=_ResourceSourceInfo(
@@ -1166,6 +1200,7 @@ class ResourceService:
         understanding_response_id = None
         understanding_file_id = None
         defer_unnamed_target = False
+        original_document_name = Path(urlparse(path).path).name if skip_parsing else ""
 
         if git_source:
             reject_git_http_userinfo(path)
@@ -1221,11 +1256,29 @@ class ResourceService:
             )
             feishu_kwargs = dict(processor_kwargs)
             feishu_kwargs["feishu_config"] = feishu_config
+            from openviking.parse.accessors.feishu_auth import application_auth_state_for_request
+            from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+            explicit_auth = normalize_lark_file(processor_kwargs) or {}
+            if not explicit_auth:
+                task_auth = (
+                    application_auth_state_for_request(
+                        config=feishu_config, app_id=processor_kwargs.get(FEISHU_APP_ID_ARG)
+                    )
+                    or task_auth
+                )
             preflight = await FeishuAccessor().preflight_source(
                 path,
                 feishu_access_token=token.strip() if isinstance(token, str) else None,
                 feishu_config=feishu_config,
                 **({"feishu_recursive": True} if recursive else {}),
+                **(
+                    {
+                        key: processor_kwargs[key]
+                        for key in (FEISHU_APP_ID_ARG,)
+                        if key in processor_kwargs
+                    }
+                ),
                 **(
                     {"lark_file": processor_kwargs["lark_file"]}
                     if processor_kwargs.get("lark_file") is not None
@@ -1253,7 +1306,7 @@ class ResourceService:
                     ctx=ctx,
                     **feishu_kwargs,
                 )
-                if watch_auth_state is None:
+                if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
                     task_auth = {}
             else:
                 if preflight.doc_type in {"folder", "file", "slides"} or recursive:
@@ -1294,6 +1347,10 @@ class ResourceService:
                         source_name,
                         use_path_name=local_source,
                     )
+                    if skip_parsing:
+                        original_document_name = (
+                            prepared.meta.get("original_filename") or prepared.path.name
+                        )
                     if resolved_extension:
                         queued_args["resolved_extension"] = resolved_extension
                     if (
@@ -1323,6 +1380,15 @@ class ResourceService:
                 finally:
                     prepared.cleanup()
 
+        if skip_parsing:
+            from openviking.parse.understanding_api import UnderstandingAPI
+
+            doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+                source_info.source_name or original_document_name,
+                original_name=original_document_name,
+            )
+            source_info.source_name = f"{doc_name}.{doc_type}"
+            source_info.source_format = content_type if content_type != "text" else doc_type
         return _SourcePlan(
             path=path,
             source_identity=source_info,
@@ -1540,6 +1606,7 @@ class ResourceService:
                         processor_kwargs=self._watch_processor_kwargs(
                             {
                                 **processor_kwargs,
+                                **({"parse_mode": mode.value} if mode is ParseMode.NONE else {}),
                                 **(
                                     {"source_name": plan.source_identity.source_name}
                                     if plan.source_identity.source_name
@@ -1914,9 +1981,9 @@ class ResourceService:
         """Validate and route one resource ingestion request.
 
         Watch ownership:
-            Native Watches require an unoccupied resolved target and keep it while
-            paused. Connector Watches may share targets only with other Connector
-            Watches; repeating a source and target creates another independent task.
+            Native Watches exclusively own their resolved target among native
+            Watches, even while paused. Connector Watches may share targets with
+            any Watch; repeating a source and target creates another independent task.
             Re-importing never updates or resumes an existing Watch: use
             PATCH /api/v1/watches/{task_id}, or delete it before creating a replacement.
             URI lookup is ambiguous when multiple accessible Watches share a target;
@@ -2007,6 +2074,34 @@ class ResourceService:
                 "field and in args."
             )
         kwargs.update(normalized_args.processor_kwargs)
+        skip_parsing = mode is ParseMode.NONE
+        if skip_parsing:
+            from openviking.parse.accessors.feishu_accessor import FeishuAccessor
+
+            conflicting = [
+                key
+                for key in (
+                    "depth",
+                    "max_pages",
+                    "include_paths",
+                    "exclude_paths",
+                    "allow_external_links",
+                    "skip_download_links",
+                )
+                if key in kwargs
+            ]
+            if kwargs.get("site"):
+                conflicting.append("site")
+            if kwargs.get("parser_backend") is not None:
+                conflicting.append("parser_backend")
+            if conflicting:
+                raise InvalidArgumentError(
+                    "parse_mode='none' cannot be combined with: " + ", ".join(conflicting)
+                )
+            if add_type or is_git_repo_url(path) or FeishuAccessor._is_feishu_url(path):
+                raise InvalidArgumentError(
+                    "parse_mode='none' requires an uploaded result ZIP or a result ZIP URL; Connector, Git, and Feishu sources are unsupported."
+                )
         tos_signature = kwargs.get("tos_signature")
         tos_access = kwargs.get("tos_access")
         if tos_signature is not None or tos_access is not None:
@@ -2075,6 +2170,8 @@ class ResourceService:
             connector_args=normalized_args.processor_kwargs,
             kwargs=kwargs,
         )
+        if skip_parsing and delegate_to_connector:
+            raise InvalidArgumentError("parse_mode='none' does not support Connector sources.")
         if not delegate_to_connector and connector_auth_config:
             # A managed credential reference only resolves inside Connector
             # delegation; never drop it and silently degrade to an unauthorized
@@ -2087,6 +2184,13 @@ class ResourceService:
                     "parameters did not route to the Connector integration."
                 )
         if delegate_to_connector:
+            if any(
+                key in kwargs or key in (args or {})
+                for key in (FEISHU_APP_ID_ARG, FEISHU_APP_SECRET_ARG)
+            ):
+                raise InvalidArgumentError(
+                    "Native Feishu application credentials cannot be passed to a Connector; use its private auth configuration."
+                )
             if kwargs.get("as_item", False):
                 raise UnimplementedError(
                     "Connector-backed add_resource does not support as_item until the "
@@ -2211,6 +2315,34 @@ class ResourceService:
         async with feishu_auth_scope(
             connector, path=path, ctx=ctx, args=kwargs, state=normalized_args.watch_auth_state
         ) as watch_auth_state:
+            if (
+                watch_auth_state is None
+                and watch_interval > 0
+                and FeishuAccessor._is_feishu_url(path)
+            ):
+                from openviking.parse.accessors.feishu_auth import (
+                    application_auth_state_for_request,
+                )
+                from openviking.parse.accessors.feishu_session import normalize_lark_file
+
+                if not normalize_lark_file(kwargs):
+                    from openviking.config.feishu import get_effective_feishu_config
+
+                    if self._runtime_config_manager is None:
+                        raise RuntimeError("Runtime config manager is not initialized")
+                    config = await get_effective_feishu_config(
+                        self._runtime_config_manager, ctx.account_id
+                    )
+                    watch_auth_state = application_auth_state_for_request(
+                        config=config, app_id=kwargs.get(FEISHU_APP_ID_ARG)
+                    )
+            if (
+                isinstance(watch_auth_state, dict)
+                and watch_auth_state.get("provider") == "feishu_application"
+            ):
+                from openviking.parse.accessors.feishu_auth import application_auth_args
+
+                kwargs.update(application_auth_args(watch_auth_state))
             normalized_args.watch_auth_state = watch_auth_state
             # These sources derive their final file/title target during parsing.
             # A Watch must see that exact target before returning the first Task.
@@ -2362,7 +2494,7 @@ class ResourceService:
         """Execute an already-routed resource ingestion."""
         self._ensure_initialized()
         mode = normalize_parse_mode(parse_mode)
-        if mode is ParseMode.NO_SPLIT:
+        if mode is not ParseMode.DEFAULT:
             kwargs["parse_mode"] = mode.value
         telemetry = get_current_telemetry()
         telemetry_id = telemetry.telemetry_id
@@ -2662,14 +2794,14 @@ class ResourceService:
     ) -> Optional["WatchTask"]:
         """Create the watch task for the resolved target URI.
 
-        Native Watches require an unoccupied target; Connector Watches may share
-        only with other Connector Watches. Paused Watches retain ownership.
+        Native Watches cannot share a target with another native Watch, even
+        while paused. Connector Watches do not participate in target exclusivity.
         Callers using ``parent`` pass the root URI resolved after ingestion.
         *initial_run_id* creates the Watch occupied by the caller's ingestion
         Task; *lease_ref* is a PathLock lease the caller holds on the target.
 
         Raises:
-            ConflictError: If the target URI has an incompatible Watch
+            ConflictError: If another native Watch already owns the target URI
         """
         watch_manager = self._get_watch_manager()
         if not watch_manager:

@@ -429,7 +429,7 @@ Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、�
 服务器将完整 `content_template` 字符串与自己加载的部署默认值比较；完全相同时，
 沿用原部署渲染器及其过滤器、helper，不采信客户端或持久化文件中的“可信”标记。
 因此，仅改 description、空 PUT、正文未变的 GET `effective` → PUT 都不要求迁移默认正文。
-账户覆盖仍可显示 `status=custom`，但正文走继承路径。内置 Events YAML 及其原有日期表达式不变。
+账户覆盖仍可显示 `status=custom`，但正文走继承路径。
 
 比较是精确字符串比较，包含空白字符；修改过的正文即使以默认模板为基础，也必须通过受限校验。
 部署默认值后续变更时，下次抽取加载会重新比较，旧账户文件不会永久保留信任。
@@ -443,7 +443,10 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 
 | 类型 | 正文中可引用的字段 |
 | --- | --- |
-| events | event_name、goal、summary、ranges |
+| events | event_name、goal、summary、ranges、no_conversation_source |
+
+若事件从用户自己的现有档案迁出，且当前对话没有支持该事件的证据，`no_conversation_source` 为 true。
+此时 `ranges` 为空，内置模板只渲染摘要。
 
 `language` 属于说明模板的变量，不属于上述正文变量。
 正文不要引用其他 Account/User、请求上下文或任意 Python 对象。

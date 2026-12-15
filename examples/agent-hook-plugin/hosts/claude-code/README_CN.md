@@ -20,7 +20,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --harness claude
 Windows 上（Beta）在 PowerShell 中运行：
 
 ```powershell
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --harness claude
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --harness claude
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 

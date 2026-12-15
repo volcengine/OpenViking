@@ -4,6 +4,7 @@
 
 import asyncio
 import base64
+import hashlib
 import sqlite3
 import subprocess
 import sys
@@ -53,7 +54,30 @@ def test_sqlite_configuration(tmp_path):
         build_api_key_manager("root", None, account_store_provider="sqlite")
     store = SQLiteAccountStore(service_name="test", params={"path": tmp_path / "accounts.db"})
     assert store._url.drivername == "sqlite+aiosqlite"
-    assert store._credential_storage == "hash"
+    assert store._encode_credential("acme", "alice", "test-key") == (
+        "sha256:v1:" + hashlib.sha256(b"test-key").hexdigest()
+    )
+
+
+async def test_sqlite_registration_preserves_http_provider():
+    from openviking.server.account_stores.http import HTTPAccountStore
+
+    config = AccountStoreConfig(
+        provider=" HTTP ",
+        params={
+            "base_url": "https://accounts.example.com",
+            "token": "test-token",
+            "credential_storage": "encrypted",
+            "credential_encryption_key": base64.b64encode(b"x" * 32).decode(),
+        },
+    )
+    instance = build_api_key_manager(
+        "root", None, account_store_provider=config.provider, account_store_params=config.params
+    )
+    try:
+        assert isinstance(instance._store, HTTPAccountStore)
+    finally:
+        await instance.close()
 
 
 @pytest.mark.parametrize("params", [None, {}])
@@ -120,17 +144,19 @@ def test_explicit_path_overrides_workspace_without_mutating_params(tmp_path):
         (TrustedAuthPlugin, "openviking.server.auth.plugins.trusted", "trusted"),
     ],
 )
+@pytest.mark.parametrize("bootstrap_enabled", [False, True])
+@pytest.mark.parametrize("cluster_valid", [False, True])
 async def test_auth_initialization_supplies_workspace(
-    tmp_path, monkeypatch, plugin_class, module, mode
+    tmp_path, monkeypatch, plugin_class, module, mode, bootstrap_enabled, cluster_valid
 ):
     workspace = tmp_path / "workspace"
     cluster_config = SimpleNamespace(storage=SimpleNamespace(workspace=str(workspace)))
     monkeypatch.setattr(f"{module}.get_openviking_config", lambda: cluster_config)
-    monkeypatch.setattr(f"{module}.has_valid_cluster_resources", lambda _: False)
+    monkeypatch.setattr(f"{module}.has_valid_cluster_resources", lambda _: cluster_valid)
     config = ServerConfig(
         auth_mode=mode,
         root_api_key="root",
-        account_store={"provider": "sqlite"},
+        account_store={"provider": "sqlite", "bootstrap_default_account": bootstrap_enabled},
         trusted_identity_flush_interval_seconds=0,
     )
     app = SimpleNamespace(state=SimpleNamespace(service_name="test"))
@@ -143,6 +169,8 @@ async def test_auth_initialization_supplies_workspace(
         )
         assert (workspace / "_system" / "accounts.db").is_file()
         assert config.account_store.params == {}
+        default_account = await app.state.api_key_manager.get_account("default")
+        assert (default_account is not None) == (bootstrap_enabled and cluster_valid)
     finally:
         await plugin.shutdown()
 

@@ -16,6 +16,7 @@ from openviking.observability.log_safety import safe_uri_for_log
 from openviking.prompts import render_prompt
 from openviking.storage.abstract_overview import AbstractOverviewDocument, markdown_safe_viking_uri
 from openviking.system_assets import BUILTIN_SEMANTIC_TEMPLATES_DIR
+from openviking.utils.model_aimd import ModelRateLimited, raise_semantic_model_errors
 from openviking_cli.utils.config.parser_config import SemanticConfig
 from openviking_cli.utils.logger import get_logger
 
@@ -186,6 +187,8 @@ async def generate_directory_semantics(
             )
             return (await complete(prompt)).strip()
         except Exception as exc:
+            if isinstance(exc, ModelRateLimited) or raise_semantic_model_errors.get():
+                raise
             logger.info(
                 "Directory summary generation failed target=%s error_type=%s degraded=true",
                 safe_uri_for_log(dir_uri),

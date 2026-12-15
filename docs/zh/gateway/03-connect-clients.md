@@ -146,6 +146,8 @@ X-OpenViking-Session: <conversation-id>
 
 `X-OpenViking-Session` 请求头可选，但建议发送，它告诉网关请求属于哪段对话。取值在同一段对话内保持不变、不同对话之间互不相同，例如应用里的聊天 ID。不发送时，网关根据历史匹配对话，见[网关如何识别对话](#how-conversations-are-recognized)。
 
+嵌入网关的应用可以发送 `X-OpenViking-Session-Prefix: <prefix>`（例如 `vikingbot`），以便找到网关保存这段对话的 OpenViking 会话：这些会话会命名为 `<prefix>-<随机十六进制>`，而不是 `gateway-<随机十六进制>`。前缀为 1 到 32 个字母、数字、`_` 或 `-`，以字母或数字开头；其他值返回 400 `session_prefix_invalid`。它在网关第一次保存这段对话时确定：之后的请求换了前缀或不带前缀都不改变它，对话之后改存的新会话（例如[重置采集](../api/25-gateway.md#gateway-keys)后）也沿用它。与所有 `X-OpenViking-*` 请求头一样，它不会转发给服务商。
+
 用 OpenAI Python SDK：
 
 ```python
@@ -377,9 +379,10 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 3. `x-claude-code-session-id`（Claude Code）
 4. `x-opencode-session-id`（OpenCode）
 5. `x-deepseek-harness-session-id`（使用内置 DeepSeek 服务商的 DSH）
-6. `x-session-id`
-7. `session-id`（Codex CLI，以及使用 Responses 的 pi）
-8. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
+6. `Ark-Agent-Session-Id`（在一次 agent 会话的每次模型调用中都发送它的托管 agent 运行时）
+7. `x-session-id`
+8. `session-id`（Codex CLI，以及使用 Responses 的 pi）
+9. `session_id`（使用 Responses 的 DSH；网关前面的反向代理要放行带下划线的请求头，nginx 需设置 `underscores_in_headers on`）
 
 这些请求头都没有时，网关查看历史中最近一条助手回复：如果恰好有一段之前的对话产生过这条回复，请求就并入那段对话，否则开始一段新对话。开场消息相同的两段对话不会因此被合并。普通的一问一答这样就能识别，但重试、重新生成和内容完全相同的对话存在歧义，可能被当成新对话。所以只要客户端允许设置请求头，就发送 `X-OpenViking-Session`。
 

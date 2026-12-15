@@ -23,7 +23,7 @@ curl -fsSL https://openviking.ai/install | bash
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1 | iex
+irm https://openviking.ai/install.ps1 | iex
 # AI agent 如不确定是否执行，可先阅读脚本头部，其中写明了它会做什么、如何核实。
 ```
 
@@ -38,7 +38,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --yes --harness antigravit
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --yes --harness antigravity
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --harness antigravity
 ```
 
 :::
@@ -86,7 +86,7 @@ curl -fsSL https://openviking.ai/install | bash -s -- --uninstall --yes --harnes
 ```
 
 ```powershell [Windows PowerShell (Beta)]
-& ([scriptblock]::Create((irm https://docs.openviking.ai/dl/memory-plugin-shared/install.ps1))) --uninstall --yes --harness antigravity
+& ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --uninstall --yes --harness antigravity
 ```
 
 :::

@@ -165,7 +165,7 @@ class OpenVikingService:
             resolve_mount_database_path(config.storage.workspace)
         )
         self._fs_service = FSService()
-        self._pack_service = PackService()
+        self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
@@ -358,12 +358,11 @@ class OpenVikingService:
             await self._embedding_provider.invalidate(account_id)
 
     async def _on_account_vector_config_change(self, event: Any) -> None:
-        """Retire cached resources after eviction or a VectorDB source refresh."""
+        """Retire cached resources after either vector configuration changes."""
         from openviking.config.manager import ConfigChangeReason
 
-        if (
-            event.reason is not ConfigChangeReason.EVICT
-            and "vectordb" not in event.changed_sections
+        if event.reason is not ConfigChangeReason.EVICT and {"embedding", "vectordb"}.isdisjoint(
+            event.changed_sections
         ):
             return
         account_id = event.scope.key
@@ -626,6 +625,7 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
+        self._pack_service.set_account_manager(manager)
         if manager is not None:
             assert self._privacy_config_service is not None
             manager.bind_data_policy_service(self._privacy_config_service.data_policies)
@@ -655,6 +655,7 @@ class OpenVikingService:
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
+        self._pack_service.set_account_manager(None)
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
@@ -905,12 +906,12 @@ class OpenVikingService:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
         compile_store: CompileStore
-        sql_compile_store = config.storage.build_compile_store(config.service_name)
-        if sql_compile_store is not None:
-            await sql_compile_store.load()
-            self._close_compile_store = sql_compile_store.close
-            self.compile_config_cleanup = sql_compile_store.delete_config
-            compile_store = sql_compile_store
+        configured_compile_store = config.storage.build_compile_store(config.service_name)
+        if configured_compile_store is not None:
+            await configured_compile_store.load()
+            self._close_compile_store = configured_compile_store.close
+            self.compile_config_cleanup = configured_compile_store.delete_config
+            compile_store = configured_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
             self.compile_config_cleanup = compile_store.delete_config
@@ -986,13 +987,7 @@ class OpenVikingService:
         if not self._shared_initialized:
             raise RuntimeError("Prepare shared services before recovering work")
         if self._queue_manager:
-            tracker = get_task_tracker()
-            await self._queue_manager.prepare_task_tracking(tracker)
-            # Target reservations need recovery even when Work is already durable.
-            restored_tasks = await self._queue_manager.get_queued_tasks(
-                tracker, self._queue_manager.EXTERNAL_TASK
-            )
-            await self._external_task_service.restore_tasks(restored_tasks)
+            await self._queue_manager.prepare_task_tracking(get_task_tracker())
 
         self._recovered = True
 

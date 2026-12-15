@@ -324,6 +324,21 @@ hook 是非交互进程，因此这些文件不经确认即被信任；被拒绝
 | `OPENVIKING_CLI_CONFIG_FILE` | 指定要读取的 `ovcli.conf` 路径 |
 | `OPENVIKING_UPLOAD_MODE` | 指定临时上传模式：`local` 或 `shared` |
 
+在容器或云端运行时，可以在 `ovcli.conf` 中用 `${变量名}` 引用运行环境提供的地址和密钥。两个字段可以单独使用引用。
+
+```json
+{
+  "url": "${OPENVIKING_URL}",
+  "api_key": "${OPENVIKING_API_KEY}"
+}
+```
+
+引用必须占据整个字段值。`url` 变量应提供完整的 HTTP(S) 服务地址，可带路径前缀，不能含凭据、查询参数或片段。密钥变量的值首尾不能有空白字符。CLI 只解析命令实际使用的字段，变量缺失或为空时会提示变量名。运行 `ov config validate` 可检查配置，文件中仍保留引用。
+
+CLI 的 `root_api_key` 也支持引用。例如，`ov --sudo system status` 使用管理员密钥时，无需设置普通 `api_key` 引用的变量。请在提供密钥的系统中轮换密钥。
+
+如果其他客户端也读取默认配置，可以把含引用的配置单独存放，仅为本次 CLI 调用指定路径，例如 `OPENVIKING_CLI_CONFIG_FILE=/path/to/ovcli.conf ov system status`。
+
 `ov config add` 和 `ov config edit` 的 `--api-key-env <变量名>`、`--root-api-key-env <变量名>` 可以从指定环境变量读取密钥，并写入配置文件。
 
 Agent 插件读取 `OPENVIKING_AUTO_RECALL`、`OPENVIKING_RECALL_LIMIT`、`OPENVIKING_AUTO_CAPTURE`、`OPENVIKING_DEBUG` 等环境变量。不要把环境变量名直接写成 JSON 键；支持的文件配置使用 `plugin` 段中的对应字段。

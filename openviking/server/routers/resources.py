@@ -215,8 +215,8 @@ async def add_resource(
 ):
     """Add resource to OpenViking.
 
-    Native Watches require an unoccupied resolved target and keep it while paused.
-    Connector Watches may share targets only with other Connector Watches; repeating
+    Native Watches exclusively own their resolved target among native Watches, even
+    while paused. Connector Watches may share targets with any Watch; repeating
     a source and target creates another independent task. Re-importing never updates
     or resumes a Watch: use PATCH /api/v1/watches/{task_id}, or delete it first.
     URI lookups return 409 for multiple accessible Watches; address them by task_id.

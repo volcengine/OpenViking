@@ -1531,19 +1531,34 @@ async def test_terminal_event_waits_for_owned_work(tracker, outcome, monkeypatch
             await tracker.register_work(task.task_id, work_id, "Semantic", **owner)
             await tracker.start_work(task.task_id, work_id, **owner)
             await tracker.mark_work_done(task.task_id, work_id, **owner)
-        await getattr(tracker, outcome)(
-            task.task_id, {"done": True} if outcome == "complete" else "error", **owner
-        )
-        # Reporting must not reload growing Work details while the root remains open.
+        if outcome == "complete":
+            await tracker.complete(task.task_id, {"done": True}, **owner)
+        else:
+            await tracker.fail(
+                task.task_id, "error", result={"code": "RESOURCE_EXHAUSTED"}, **owner
+            )
+        # Reporting and metrics must not reload growing Work details while the root remains open.
         get_task.assert_not_awaited()
         assert not events
         snapshot = await tracker.get_with_events(task.task_id, **owner)
         assert snapshot.status == TaskStatus.RUNNING
         await tracker.mark_work_done(task.task_id, "child-work", **owner)
-        get_task.assert_awaited_once()
-        assert [(e.event_name, e.payload["task_id"], e.payload["status"]) for e in events] == [
-            ("task_terminal", task.task_id, "completed" if outcome == "complete" else "failed")
+        get_task.assert_not_awaited()
+        expected_status = "completed" if outcome == "complete" else "failed"
+        metric_events = [e for e in events if e.event_name == "task.terminal"]
+        report_events = [e for e in events if e.event_name == "task_terminal"]
+        assert [(e.payload["task_id"], e.payload["status"]) for e in report_events] == [
+            (task.task_id, expected_status)
         ]
+        assert len(metric_events) == 1
+        metric_payload = metric_events[0].payload
+        assert metric_payload["task_type"] == "add_resource"
+        assert metric_payload["status"] == expected_status
+        assert metric_payload["end_to_end_duration_seconds"] >= 0.0
+        if outcome == "fail":
+            assert metric_payload["error_code"] == "RESOURCE_EXHAUSTED"
+        else:
+            assert "error_code" not in metric_payload
         snapshot = await tracker.get_with_events(task.task_id, **owner)
     finally:
         bus.unregister("terminal-reporting")

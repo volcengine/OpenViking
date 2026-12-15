@@ -388,7 +388,7 @@ test("doctor paths and fixes speak Windows on win32", () => {
   assert.equal(homeShort("/home/jane/x", { home: "/home/jane", platform: "linux" }), "~/x");
   assert.equal(isWithin("C:/Users/Jane/.codex/plugins/cache/x", "c:\\users\\jane\\.codex\\plugins\\cache", "win32"), true);
   assert.equal(isWithin("/a/bc", "/a/b", "linux"), false);
-  assert.match(installHint("cursor", "win32"), /^& \(\[scriptblock\]::Create\(\(irm https:\/\/docs\.openviking\.ai\/dl\/memory-plugin-shared\/install\.ps1\)\)\) --harness cursor$/u);
+  assert.match(installHint("cursor", "win32"), /^& \(\[scriptblock\]::Create\(\(irm https:\/\/openviking\.ai\/install\.ps1\)\)\) --harness cursor$/u);
   assert.equal(installHint("cursor", "linux"), "curl -fsSL https://openviking.ai/install | bash -s -- --harness cursor");
   assert.equal(unsetEnvHint("OPENVIKING_MEMORY_ENABLED", "win32"), "Remove-Item Env:OPENVIKING_MEMORY_ENABLED");
   assert.equal(setEnvHint("OPENVIKING_URL", "http://x'y", "win32"), "$env:OPENVIKING_URL = 'http://x''y'");
