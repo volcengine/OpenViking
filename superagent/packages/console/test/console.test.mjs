@@ -1715,3 +1715,12 @@ test('console exposes latest roundOpenedAt on tasks list and detail for duration
     assert.equal(detail.roundOpenedAt, NOW - 15_000);
   });
 });
+
+test('console conversation rounds expose connector eventId for review correlation', async () => {
+  await withConsole(async ({ get }) => {
+    const { body: conversation } = await get('/api/instances/alpha/conversation');
+    const bySeq = new Map(conversation.rounds.map((item) => [item.seq, item]));
+    assert.equal(bySeq.get(7)?.eventId, 'e7');
+    assert.equal(bySeq.get(9)?.eventId, 'e9');
+  });
+});
