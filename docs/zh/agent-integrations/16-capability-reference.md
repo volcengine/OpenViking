@@ -131,7 +131,7 @@
 - **`find_mcp_tools` 与 `invoke_mcp_tool`** 检索并调用在 OpenViking 中注册的外部 MCP 工具。上游工具可能有外部副作用，调用不重试。
 - **`write` 与 `edit`** 只能写 `viking://resources`、`viking://user` 和 `viking://agent`。新文件的扩展名必须是 `.md`、`.txt`、`.json`、`.yaml`、`.yml`、`.toml`、`.py`、`.js` 或 `.ts`。用户的 `skills/`、`peers/`、`privacy/` 和 `sessions/` 目录只读。写入 `viking://agent/skills` 不会被拒绝，但会跳过 skill 安装流程，skill 请用 `add_skill`。
 - **`add_resource` 传本地路径**时返回一个签名上传 URL（默认 600 秒有效）。模型需要把文件上传到这个 URL，例如用一条 shell 命令；上传后自动开始入库。远程 URL 会直接入库。
-- **`rm` 和 `mv`** 仅用于普通资源和记忆。删除前的确认要求见[写入与删除限制](#写入与删除限制)。移动或重命名时，`from_uri` 指向源，`to_uri` 必须是包含最终名称的完整目标 URI。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准。
+- **`rm`** 沿用 `forget` 的文件系统权限检查。删除前的确认要求见[写入与删除限制](#写入与删除限制)。**`mv`** 仅支持资源和记忆目录的子路径。`from_uri` 指向源，`to_uri` 必须是包含最终名称的完整目标 URI。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准。
 - **Schema** 在服务端启动时被展平，只接受 OpenAPI 3.0 子集的客户端（如 Gemini）也能加载。校验仍按原始签名进行，例如 `read` 也接受单个字符串。所有客户端拿到的 schema 相同。
 - **身份**的解析方式与 REST 请求相同，见[认证](../guides/04-authentication.md)。
 
@@ -205,7 +205,7 @@ Hermes 目录插件使用当前 profile 的 `config.yaml` 中的 `mcp_servers.op
 
 | 入口 | 删除范围 | 调用要求 |
 |---|---|---|
-| MCP `rm` | 普通资源和记忆 | 调用后立即删除。Agent 应先向用户确认完整 URI 和删除范围。递归删除需明确授权后再传 `recursive=true` |
+| MCP `rm` | 文件服务允许当前用户删除的 URI | 调用后立即删除。Agent 应先向用户确认完整 URI 和删除范围。递归删除需明确授权后再传 `recursive=true` |
 | `ov rm` | 任意 URI | 不确认；`-r` 递归删除 |
 | `ov tui` 的 `d` 键 | 根目录和 scope 目录以外的任意 URI | 需要确认 |
 | LangChain `viking_forget` | 任意 URI | 默认不提供 |

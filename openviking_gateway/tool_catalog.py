@@ -94,9 +94,12 @@ def tool_block_reason(body, protocol, upstream, restores_reasoning=True):
 def select_tools(catalog, policy):
     """Freeze the MCP tools the policy leaves enabled, then any native tools, as functions."""
     disabled = set(policy.get("disabled_tools", []))
-    # Keep deletion disabled across the MCP rename, including on older servers.
-    if disabled.intersection({"forget", "rm"}):
-        disabled.update({"forget", "rm"})
+    # Legacy profiles could not opt out of mv, which removes the source and can
+    # overwrite a destination. New profiles can restrict rm and mv independently.
+    if "forget" in disabled:
+        disabled.update({"rm", "mv"})
+    elif "rm" in disabled:
+        disabled.add("forget")  # Older MCP servers still expose this name.
     selected = []
     for tool in catalog:
         name = tool["name"]

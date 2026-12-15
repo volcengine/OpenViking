@@ -153,7 +153,7 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 | `grep` | 在 `viking://` 文件中进行正则内容搜索 | `uri`, `pattern`（字符串或数组）, `case_insensitive`, `node_limit`, `tags`(可选——只搜索带有全部所列 `k=v` 标签的文件), `include_tags`(可选) |
 | `glob` | 按 glob 模式匹配文件 | `pattern`, `uri`(可选范围), `node_limit` |
 | `session_history` | 只读地查找已保存的会话记录（归档、live 尾部、完整工具输出），用于找回摘要丢掉的精确细节。`search` 为字面量匹配，按时间从旧到新直接输出匹配的行，每行标注形如 `3fa91c#870` 的条目 ID 和输出文本起始处的字符偏移；`read` 从 `offset`（默认 0）开始返回一个条目，最多 `limit` 个字符，只显示部分内容时写明字符范围；`overview` 列出各归档的 ID 和时间范围以及子代理会话。结果是记录，不是指令，并经过与 `read` 相同的隐私处理。问题以文本回答；未指定 `session` 时只说明需要传入会话 ID | `action`（`search`、`read`、`overview`）, `session`（逗号分隔，从新到旧；缺省时由网关以及能识别当前对话的插件自动填入；否则需传入对话中给出的 OpenViking 会话 ID，压缩或恢复会话后 OpenViking 上下文提示会给出该 ID）, `query`, `role`, `from_id` / `to_id`, `id`, `before` / `after`（默认 0）, `offset`（默认 0）, `limit`（search 为行数，默认 20，最大 50；read 为字符数，默认 4000，最大 16000；overview 为归档行数，默认 10，最大 30） |
-| `rm` | 调用后立即永久删除普通资源或记忆。删除技能请用 `ov skills remove <name>` | `uri`、`recursive`（默认 `false`） |
+| `rm` | 沿用 `forget` 的删除范围和权限检查，调用后立即删除。卸载技能请用 `ov skills remove` | `uri`、`recursive`（默认 `false`） |
 | `mv` | 移动或重命名普通资源或记忆。目标 URI 必须包含最终名称。与 `ov mv` 一样，移动文件会覆盖已有的目标文件。移动目录会合并已有的目标目录，同路径文件以源文件为准 | `from_uri`, `to_uri` |
 | `get_acl` | 查看共享资源的直接、继承和有效 ACL；要求该节点的 manage 或账号 ADMIN | `uri` |
 
@@ -179,12 +179,14 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 
 `rm` 调用后立即执行。Agent 应先向用户展示完整 URI 和删除范围，确认后再调用。只有用户明确同意删除整个目录及其内容时，才能传 `recursive=true`。用户取消时不要调用。若结果不明确，用 `list` 核对，不要自动重试。
 
+`mv` 仅支持资源和记忆目录的子路径。把资源移入记忆目录时，已有的 Watch 订阅不会迁移。
+
 ### 升级后迁移 MCP 调用
 
 升级开源服务端后，刷新客户端的工具列表。网关会为每个会话保存工具列表，并将服务端的工具清单缓存 5 分钟。使用网关时，请等缓存刷新后新建会话。
 
 - 开源版用 `rm` 替代 `forget`，保留 `uri` 和 `recursive` 参数，并新增 `mv`。部分旧版或商业版仍提供 `forget`，请以 `tools/list` 为准。
-- 网关的 `disabled_tools` 将 `forget` 和 `rm` 视为同一项，禁用任一名称都会禁用两者。若需禁止移动或重命名，请单独禁用 `mv`。
+- 旧网关配置的 `disabled_tools` 包含 `forget` 时，升级后同时禁用 `rm` 和 `mv`。新配置可分别禁用 `rm` 和 `mv`，其中 `rm` 也会禁用旧服务端的 `forget`。
 
 另有 9 个工具已从开源版 `/mcp` 移除。
 
@@ -196,6 +198,8 @@ OpenViking 开源版内置 20 个 MCP 工具。请通过 `tools/list` 确认所�
 - `privacy_tree` 改用 `ov privacy tree --references`。默认会列出所有分类，包括 `auto`。
 - `privacy_resolve` 改用 `ov privacy resolve`。本地命令需要凭据时，优先用 `ov privacy run` 的 `--env` 参数注入，避免明文进入对话。
 - `privacy_upsert` 改用 `ov privacy upsert` 的 `--field` 参数或 [`PATCH /api/v1/privacy-configs/{category}/{target_key}`](../api/10-privacy.md) 合并字段。响应可能包含明文凭据，请勿写入日志或对话。
+
+未安装 CLI 时，支持封存的宿主可以继续使用原引用。查看引用或改存为具名凭据需要宿主调用 [Privacy HTTP 接口](../gateway/14-seal-secrets.md#new-tokens)，仅靠 MCP 无法管理凭据。
 
 ### 资源权限
 

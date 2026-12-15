@@ -131,7 +131,7 @@ Behavior to know before relying on a tool:
 - **`find_mcp_tools` and `invoke_mcp_tool`** search and call external MCP tools registered in OpenViking. An upstream tool can have side effects outside OpenViking, so calls are not retried.
 - **`write` and `edit`** can write only under `viking://resources`, `viking://user`, and `viking://agent`. A new file must end in `.md`, `.txt`, `.json`, `.yaml`, `.yml`, `.toml`, `.py`, `.js`, or `.ts`. The user's `skills/`, `peers/`, `privacy/`, and `sessions/` directories are read-only. A write under `viking://agent/skills` is accepted but skips skill installation, so use `add_skill` for skills.
 - **`add_resource` with a local path** returns a signed upload URL (valid for 600 seconds by default). The model must upload the file to it, for example with a shell command; ingestion then starts on its own. Remote URLs are ingested directly.
-- Use **`rm` and `mv`** only for ordinary resources and memories. See [Write and delete limits](#write-and-delete-limits) for deletion approvals. To move or rename an item, pass its source as `from_uri` and its full destination, including the final name, as `to_uri`. Like `ov mv`, it merges directories and overwrites files at matching paths.
+- **`rm`** uses the same filesystem permission checks as `forget`. See [Write and delete limits](#write-and-delete-limits) for deletion approvals. **`mv`** accepts only paths below resource and memory roots. Pass the source as `from_uri` and its full destination, including the final name, as `to_uri`. Like `ov mv`, it merges directories and overwrites files at matching paths.
 - **Schemas** are flattened at server start so that clients accepting only the OpenAPI 3.0 subset, such as Gemini, can load them. Validation still follows the original signatures; `read`, for example, also accepts a single string. Every client receives the same schema.
 - **Identity** is resolved the same way as for REST requests. See [Authentication](../guides/04-authentication.md).
 
@@ -205,7 +205,7 @@ Deletion scope and approval requirements vary by entry point.
 
 | Entry point | Deletion scope | Requirements |
 |---|---|---|
-| MCP `rm` | Ordinary resources and memories | Deletes immediately. Confirm the exact URI and scope with the user before calling. Set `recursive=true` only with explicit approval for recursive deletion |
+| MCP `rm` | URIs the filesystem allows the caller to delete | Deletes immediately. Confirm the exact URI and scope with the user before calling. Set `recursive=true` only with explicit approval for recursive deletion |
 | `ov rm` | Any URI | No confirmation; `-r` deletes recursively |
 | `ov tui`, `d` key | Any URI except roots and scope directories | Asks for confirmation |
 | LangChain `viking_forget` | Any URI | Not offered by default |

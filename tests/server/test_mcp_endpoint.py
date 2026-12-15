@@ -2048,6 +2048,65 @@ async def test_rm_directory_requires_recursive(service):
 
 
 @pytest.mark.parametrize(
+    ("uri", "sentinel_uri", "expected_message"),
+    [
+        # 'viking://user' is the container of user spaces, never a deletable path.
+        (
+            "viking://user",
+            "viking://user/test_user/memories/rm_root_guard.md",
+            "Deleting viking://user is not supported",
+        ),
+        (
+            "viking://~",
+            "viking://user/test_user/memories/rm_home_guard.md",
+            "namespace root",
+        ),
+        (
+            "viking://resources",
+            "viking://resources/rm_root_guard/sentinel.md",
+            "namespace root",
+        ),
+    ],
+)
+async def test_rm_rejects_namespace_roots_for_non_root(
+    service, uri, sentinel_uri, expected_message
+):
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user("test_user"),
+        role=Role.USER,
+    )
+    parent_uri = sentinel_uri.rsplit("/", 1)[0]
+    await service.viking_fs.mkdir(parent_uri, ctx=ctx, exist_ok=True)
+    await service.viking_fs.write(sentinel_uri, "must survive", ctx=ctx)
+
+    token = _mcp_ctx.set(ctx)
+    try:
+        with pytest.raises(PermissionDeniedError, match=re.escape(expected_message)):
+            await rm(uri=uri, recursive=True)
+    finally:
+        _mcp_ctx.reset(token)
+
+    assert (await service.viking_fs.read(sentinel_uri, ctx=ctx)).decode("utf-8") == "must survive"
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "viking://agent/notes.md",
+        "viking://user/test_user/peers/demo/memories/note.md",
+    ],
+)
+async def test_rm_preserves_forget_workspace_paths(service, uri):
+    parent = uri.rsplit("/", 1)[0]
+    await service.viking_fs.mkdir(parent, ctx=DEFAULT_CTX, exist_ok=True)
+    await service.viking_fs.write(uri, "data", ctx=DEFAULT_CTX)
+
+    assert await rm(uri) == f"Deleted: {uri}"
+    assert not await service.viking_fs.exists(uri, ctx=DEFAULT_CTX)
+    assert await rm(uri) == f"Deleted: {uri}"
+
+
+@pytest.mark.parametrize(
     "uri",
     [
         "viking://user",
@@ -2065,24 +2124,21 @@ async def test_rm_directory_requires_recursive(service):
         "viking://resources/docs/.relations.json",
     ],
 )
-async def test_rm_and_mv_reject_roots_and_managed_paths(uri, service, monkeypatch):
+async def test_mv_rejects_roots_and_managed_paths(uri, service, monkeypatch):
     source = "viking://resources/keep.md"
-    monkeypatch.setattr(service.fs, "rm", AsyncMock())
     monkeypatch.setattr(service.fs, "mv", AsyncMock())
-    with pytest.raises(PermissionDeniedError):
-        await rm(uri, recursive=True)
     with pytest.raises(PermissionDeniedError):
         await mv(source, uri)
     with pytest.raises(PermissionDeniedError):
         await mv(uri, source)
-    service.fs.rm.assert_not_awaited()
     service.fs.mv.assert_not_awaited()
 
 
+@pytest.mark.parametrize("folder", ["memories", "peers/demo/memories"])
 @pytest.mark.parametrize("target_exists", [False, True])
-async def test_mv_resolves_home_aliases_and_overwrites_files(service, target_exists):
+async def test_mv_resolves_home_aliases_and_overwrites_files(service, folder, target_exists):
     ctx = RequestContext(DEFAULT_CTX.user, Role.USER)
-    root = "viking://user/test_user/memories"
+    root = f"viking://user/test_user/{folder}"
     fs = service.viking_fs
     await fs.mkdir(root, ctx=ctx, exist_ok=True)
     await fs.write(f"{root}/a.md", "source", ctx=ctx)
@@ -2090,7 +2146,7 @@ async def test_mv_resolves_home_aliases_and_overwrites_files(service, target_exi
         await fs.write(f"{root}/b.md", "old", ctx=ctx)
     token = _mcp_ctx.set(ctx)
     try:
-        result = await mv("viking://~/memories/a.md", "viking://~/memories/b.md")
+        result = await mv(f"viking://~/{folder}/a.md", f"viking://~/{folder}/b.md")
     finally:
         _mcp_ctx.reset(token)
     assert f"{root}/b.md" in result
@@ -2112,6 +2168,31 @@ async def test_mv_merges_directories_and_preserves_unrelated_files(service):
     assert not await fs.exists(source, ctx=DEFAULT_CTX)
     assert await fs.read_file(f"{target}/file.md", ctx=DEFAULT_CTX) == source
     assert await fs.read_file(f"{target}/keep.md", ctx=DEFAULT_CTX) == "keep"
+
+
+async def test_mv_failed_index_update_keeps_existing_destination_tree(service, monkeypatch):
+    fs = service.viking_fs
+    source = "viking://resources/incoming"
+    target = "viking://resources/archive"
+    for root in (source, target):
+        await fs.mkdir(f"{root}/shared", ctx=DEFAULT_CTX, exist_ok=True)
+    await fs.mkdir(f"{source}/new", ctx=DEFAULT_CTX, exist_ok=True)
+    await fs.write(f"{target}/shared/keep.md", "keep", ctx=DEFAULT_CTX)
+    await fs.write(f"{source}/shared/added.md", "added", ctx=DEFAULT_CTX)
+    await fs.write(f"{source}/new/item.md", "item", ctx=DEFAULT_CTX)
+    monkeypatch.setattr(fs, "_prepare_vector_store_uris", AsyncMock(return_value=object()))
+    monkeypatch.setattr(
+        fs, "_update_vector_store_uris", AsyncMock(side_effect=RuntimeError("index failed"))
+    )
+
+    with pytest.raises(RuntimeError, match="index failed"):
+        await mv(source, target)
+
+    assert await fs.read_file(f"{target}/shared/keep.md", ctx=DEFAULT_CTX) == "keep"
+    assert await fs.read_file(f"{source}/shared/added.md", ctx=DEFAULT_CTX) == "added"
+    assert await fs.read_file(f"{source}/new/item.md", ctx=DEFAULT_CTX) == "item"
+    assert not await fs.exists(f"{target}/shared/added.md", ctx=DEFAULT_CTX)
+    assert not await fs.exists(f"{target}/new", ctx=DEFAULT_CTX)
 
 
 async def test_rm_and_mv_respect_caller_permissions(service):

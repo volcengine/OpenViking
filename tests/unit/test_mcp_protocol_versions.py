@@ -147,8 +147,11 @@ async def test_openviking_http_supports_both_protocols_and_business_errors(monke
                 assert result.is_error
                 assert result.content[0].text == f"Unknown tool: {name}"
 
-            schema = next(tool.input_schema for tool in tools.tools if tool.name == "rm")
-            assert set(schema["properties"]) == {"uri", "recursive"}
+            by_name = {tool.name: tool for tool in tools.tools}
+            assert set(by_name["rm"].input_schema["properties"]) == {"uri", "recursive"}
+            assert by_name["rm"].annotations.destructive_hint is True
+            assert by_name["rm"].annotations.idempotent_hint is True
+            assert by_name["mv"].annotations.idempotent_hint is False
             deleted = await client.call_tool("rm", {"uri": "viking://~/memories/note.md"})
             assert not deleted.is_error
             assert (

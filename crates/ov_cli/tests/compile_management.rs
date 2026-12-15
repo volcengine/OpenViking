@@ -171,7 +171,7 @@ fn updating_arguments_and_pausing_preserves_other_inputs_and_omits_read_only_fie
     let saved = json!({
         "compile_name":"weekly", "from":["viking://resources/in"], "to":"viking://resources/out",
         "skill":"viking://agent/skills/wiki", "instruction":"retain references",
-        "args":{"model_name":"original", "options":{"format":"md"}},
+        "args":{"model_name":"original", "options":{"format":"md"}, "style":"old"},
         "auto_update":true, "update_schedule":{"frequency":"weekly", "weekday":2, "hour":9, "minute":0},
         "last_run_time":123, "next_triggered_slot":456
     });
@@ -186,6 +186,8 @@ fn updating_arguments_and_pausing_preserves_other_inputs_and_omits_read_only_fie
             "false",
             "--args",
             r#"{"model_name":"new"}"#,
+            "--unset-arg",
+            "style",
         ],
         vec![ok(&saved), ok(&json!({"compile_name":"weekly"}))],
     );
@@ -206,6 +208,39 @@ fn updating_arguments_and_pausing_preserves_other_inputs_and_omits_read_only_fie
             "auto_update":false
         })
     );
+}
+
+#[test]
+fn update_removes_selected_args_and_does_not_retry_a_stale_revision() {
+    let saved = json!({
+        "compile_name":"weekly", "from":["viking://resources/in"],
+        "skill":"viking://agent/skills/wiki", "auto_update":false,
+        "args":{"language":"zh", "style":"old", "limit":5}, "revision":"v1"
+    });
+    let (output, requests) = run(
+        &[
+            "compile",
+            "config",
+            "update",
+            "--compile-name",
+            "weekly",
+            "--unset-arg",
+            "style",
+            "--unset-arg",
+            "limit",
+        ],
+        vec![
+            ok(&saved),
+            (
+                409,
+                json!({"status":"error","error":{"code":"CONFLICT","message":"stale"}}),
+            ),
+        ],
+    );
+    assert!(!output.status.success());
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[1].body["expected_revision"], "v1");
+    assert_eq!(requests[1].body["args"], json!({"language":"zh"}));
 }
 
 #[test]
@@ -333,6 +368,7 @@ fn invalid_invocations_never_send_requests() {
         "compile config update --compile-name wiki",
         r#"compile config update --compile-name wiki --args {"auto_update":true}"#,
         r#"compile config update --compile-name wiki --args {"owner_user_id":"bob"}"#,
+        r#"compile config update --compile-name wiki --args {"style":"new"} --unset-arg style"#,
         "compile config update --compile-name wiki --update-schedule []",
         "compile config list --limit 0",
         "compile runs list --compile-name wiki --limit 101",

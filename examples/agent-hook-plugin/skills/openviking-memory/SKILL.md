@@ -68,15 +68,16 @@ filesystem tools.
 - `write` / `edit` — only for files you author at a known URI. Never use them to
   store a file, URL, or skill the user hands you: that skips parsing and
   installation.
-- Use the names advertised by `tools/list` for ordinary resources and memories.
+- Use the names advertised by `tools/list` for file operations.
   - `rm(uri, recursive=false)` (legacy `forget`) deletes immediately. Show the
     exact URI and wait for the user's approval before calling it. If the user
     cancels, skip the call. Set `recursive=true` only with explicit approval
     to delete the whole subtree. Never delete from a fuzzy match.
-  - `mv(from_uri, to_uri)` moves or renames the target. Include the new name in
+  - `mv(from_uri, to_uri)` moves a resource or memory. Include the new name in
     the full destination URI. Like `ov mv`, this merges directories and
     overwrites files at matching paths.
-- Use `ov skills remove <name>` to delete a skill.
+- For skills, follow the `openviking-skills` deletion steps to verify the
+  exact installation before calling `ov skills remove`.
 
 ## Where memories are filed
 

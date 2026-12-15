@@ -91,6 +91,12 @@ pub async fn run_saved(
 #[derive(serde::Deserialize, serde::Serialize)]
 struct CompileConfig {
     compile_name: String,
+    // Older servers omit the revision and reject unknown request fields.
+    #[serde(
+        rename(deserialize = "revision"),
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_revision: Option<String>,
     #[serde(rename = "from")]
     from_uris: Vec<String>,
     // The server preserves omitted target and schedule under its edit lock.
@@ -156,6 +162,11 @@ pub async fn config(
                         "omit args.owner_user_id to update your own configuration".into(),
                     ));
                 }
+                if changes.unset_args.iter().any(|key| args.contains_key(key)) {
+                    return Err(Error::Client(
+                        "cannot set and unset the same argument in one update".into(),
+                    ));
+                }
             }
             let mut saved: CompileConfig = client
                 .get(CONFIG, &query(Some(compile_name.clone()), None))
@@ -171,6 +182,13 @@ pub async fn config(
             saved.to = changes.to;
             saved.skill = changes.skill.unwrap_or(saved.skill);
             saved.instruction = changes.instruction.or(saved.instruction);
+            for key in changes.unset_args {
+                if saved.args.as_mut().and_then(|a| a.remove(&key)).is_none() {
+                    return Err(Error::Client(
+                        "--unset-arg requires a key shown in the saved args".into(),
+                    ));
+                }
+            }
             if let Some(args) = args {
                 saved.args.get_or_insert_with(Map::new).extend(args);
             }

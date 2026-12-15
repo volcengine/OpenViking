@@ -96,7 +96,7 @@ export function sealNote(references) {
     `OpenViking stored a secret from the user's message and replaced it with a reference: ${list}. ` +
     "You will not see the value. If the `ov` CLI is available for this account and the secret is for repeated use, save it under a proper name. " +
     "Pass the whole reference unchanged, for example `ov privacy upsert credential github --field token='" + first + "'`. " +
-    "After saving, use the returned reference because the temporary entry is removed. Otherwise keep using the original reference. " +
+    "After saving, use the returned reference because the temporary entry is removed. Otherwise reuse the original reference stored in `auto` with tools that support it. " +
     "Write the reference as is wherever the secret is needed, for example " +
     "`ov privacy run --env NAME='<reference>' -- sh -c '<command using \"$NAME\">'`; " +
     "do not resolve it to plain text or print any part of it. " +

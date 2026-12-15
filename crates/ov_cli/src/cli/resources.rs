@@ -172,6 +172,9 @@ pub(crate) struct CompileChanges {
     /// JSON object replacing only the supplied top-level argument keys
     #[arg(long, value_name = "json")]
     pub(crate) args: Option<String>,
+    /// Remove a top-level key shown in the saved args. Repeat for multiple keys
+    #[arg(long = "unset-arg", value_name = "key")]
+    pub(crate) unset_args: Vec<String>,
     /// Enable or disable automatic updates without removing the schedule
     #[arg(long)]
     pub(crate) auto_update: Option<bool>,

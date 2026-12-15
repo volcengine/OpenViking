@@ -49,8 +49,9 @@ import {
   PROFILE_LIMITS,
   QUOTA_LIMIT,
   RECALL_PEER_SCOPES,
+  disabledToolNames,
   offeredTools,
-  sameToolPermission,
+  toolPermission,
 } from '#legacy/features/admin/gateway/lib/profile-schema'
 import { useTools } from '#legacy/features/admin/gateway/lib/use-gateway'
 import type {
@@ -383,18 +384,21 @@ export function ProfileSettingsForm({
           </Badge>
         ) : undefined
       }
-      onCheckedChange={(checked) =>
+      onCheckedChange={(checked) => {
+        // Old gateways match literal names. Split a legacy exclusion only
+        // when granting one of the permissions it covers.
+        const disabled = value.disabled_tools
+        const permission = toolPermission(tool)
+        const split = checked && (permission === 'rm' || permission === 'mv')
         onChange({
           disabled_tools: toggleItem(
-            value.disabled_tools.filter(
-              (name) => !sameToolPermission(name, tool.name),
-            ),
-            tool.name,
+            split ? [...disabledToolNames(disabled)] : disabled,
+            split ? permission : tool.name,
             !checked,
             (tools.data ?? []).map((entry) => entry.name),
           ),
         })
-      }
+      }}
     />
   )
 

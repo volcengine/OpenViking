@@ -144,7 +144,11 @@ ov compile runs outputs --compile-name research-summary --task-id "$task_id" --l
 
 响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。配置列表默认只查本人，管理员可指定 `--scope account`。
 
-`config update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--args` 只替换给出的顶层键，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。请避免并发编辑同一配置，读写之间其他客户端提交的修改可能被覆盖。
+`config update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。
+
+`--args` 只替换给出的顶层键。用 `--unset-arg style` 删除已保存的顶层键 `style`，可重复传入来删除多个键。只能删除 `config get` 中可见的键，同一次更新不能同时设置和删除同一个键。
+
+服务端返回 `revision` 时，CLI 会在更新时自动带上该版本号，由服务端检查是否有并发修改。遇到冲突后先重新读取配置，核对变更再更新。旧服务端不返回版本，使用时请避免并发编辑。
 
 `--args` 是 JSON 对象。创建必须传入 `--compile-name` 并返回该配置名称；两种执行方式都返回任务 ID。
 
@@ -202,6 +206,8 @@ Python 示例使用 `SyncHTTPClient`；使用 `AsyncHTTPClient` 时添加 `await
 列表接受 `limit`（1–100，默认 20）及可选 `cursor`。原样传递 `next_cursor`；null 表示结束。产出项包含 `uri`、`snapshot_id`、`latest_snapshot_id`、`change_type`。`snapshot_id` 是本次运行的产出快照；`latest_snapshot_id` 为查询时该文件的最新变更版本，无历史时为 null。最近变更可能是后续删除，此时读取该版本正文返回 `404`。
 
 配置更新必填 `compile_name`、`from`、`skill` 和顶层 `auto_update`。可选的 `instruction` 和 `args` 替换已保存的值。省略 `to` 或传 null 时沿用已保存的目标目录；传入不同的目录会把配置切换到该目录。旧目录保留已生成的产物和 `compile_target=true` 标签，新目录不能是旧目录的祖先或后代。
+
+将配置查询返回的 `revision` 作为更新请求的顶层 `expected_revision` 传入。如果编译输入或调度设置已改变，服务端返回 HTTP 409 并保留当前配置。省略该字段时不检查版本。
 
 只有配置所属用户或该配置保存的执行者可以更新配置。`from`、`to`、`skill` 与已保存值一致时不会重新校验目录权限，因此目标目录权限被回收后仍可关闭定时任务；这些字段发生变化时仍会按新值校验。
 

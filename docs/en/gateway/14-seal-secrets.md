@@ -63,6 +63,11 @@ A token the user types in the latest message, that OpenViking's detector recogni
 
 The model receives the reference and instructions to save reusable credentials with `ov privacy upsert credential <target> --field <field>='<reference>'` if the CLI is configured for this account. Saving removes the `auto` entry. If the model does not save it, the entry stays in `auto`, still sealed under its temporary reference, and is not cleaned up automatically.
 
+Without the CLI, tools that support sealing can still use the original reference. To find a reference or name a credential, the host can call OpenViking directly as the same user. MCP alone cannot perform these operations.
+
+1. Call `GET /api/v1/privacy-configs/tree?category=auto` and read `fields[].reference` for the temporary entry. This does not expose the secret.
+2. Send `PATCH /api/v1/privacy-configs/credential/<target>` with a field such as `{"values":{"token":"<complete reference>"}}`. Use the new reference from the response after saving.
+
 Only the seal endpoint writes into `auto`; other write calls reject `category=auto`.
 
 Values stored from tool output, with **Also store secrets found in tool output** on, go to `auto` too, but never cause the note. They accumulate there, one entry per value, until someone deletes them. One call to the seal endpoint stores at most 1024 new values; a call that would store more fails, and the request is handled as in [When sealing cannot be done](#when-sealing-cannot-be-done).

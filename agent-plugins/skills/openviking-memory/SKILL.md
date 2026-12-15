@@ -17,7 +17,7 @@ Core tools, available on every supported deployment:
 - Persist: `remember`, `add_resource`
 
 Other tools depend on the server version and hosting mode. The current
-open-source server provides `rm` and `mv` for ordinary resources and memories.
+open-source server provides `rm` for deletion and `mv` for resources and memories.
 Some older or managed deployments offer only `forget` for deletion. Check the
 session's registered tools and read [references/optional-tools.md](references/optional-tools.md)
 before using any of these tools, `tree`, `write` or `edit`. Never call an
@@ -28,7 +28,8 @@ If no OpenViking tools are registered, continue without memory.
 
 Both `rm` and `forget` delete immediately. Show the exact URI to the user
 and wait for approval before calling either tool. Recursive deletion needs
-explicit approval for the entire subtree. Remove skills with `ov skills remove <name>`.
+explicit approval for the entire subtree. For skills, follow the deletion
+steps in `openviking-skills` to verify the exact installation.
 
 ## Recall: before you work
 

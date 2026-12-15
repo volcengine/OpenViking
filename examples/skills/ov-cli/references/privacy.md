@@ -1,5 +1,7 @@
 # Privacy credentials
 
+Without `ov`, reuse an existing sealed reference only if the host supports it. If lookup or saving is unavailable, say so. Never read Privacy files to recover a secret.
+
 ## Find and use a field
 
 For a field reference, run `reference` directly. If the target or field is unknown, discover it with `tree --references`. If the reference is unavailable, report that without opening the underlying files or retrieving the value.

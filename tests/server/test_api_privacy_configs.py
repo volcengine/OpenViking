@@ -851,7 +851,15 @@ async def test_privacy_upsert_accepts_reference_value_and_removes_enrolled_sourc
     token = _github_token("rename")
     sealed = (await _seal(client, {"text": token, "enroll": True})).json()["result"]
     reference = sealed["texts"][0]["replaced"][0]["reference"]
-    [temporary] = await _auto_targets(client)
+
+    # A host without the CLI can recover the reference without reading the secret.
+    tree = await client.get("/api/v1/privacy-configs/tree?category=auto")
+    assert tree.status_code == 200 and token not in tree.text
+    [category] = tree.json()["result"]["categories"]
+    [target] = category["targets"]
+    temporary = target["target_key"]
+    [field] = target["fields"]
+    assert field["reference"] == reference
 
     renamed = await client.patch(
         "/api/v1/privacy-configs/credential/github", json={"values": {"pat": reference}}

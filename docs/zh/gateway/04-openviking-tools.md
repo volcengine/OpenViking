@@ -93,6 +93,7 @@ description: 让模型通过 OpenViking 网关代为执行的工具检索、读�
 
 - **清单来源**：**工具**清单来自你的 OpenViking 服务，Studio 会说明每个工具的用途；OpenViking 为工具提供了标注时，还会在旁边显示**只读**或**会修改数据**。
 - **以后新增的工具**：OpenViking 以后新增的工具会默认可用，已有对话仍沿用开始时的工具清单。已有的上下文配置保留原来的勾选。没有保存 `default` 配置的账号使用部署的 `default_profile`，除非它设置了 `disabled_tools`，否则提供全部工具。
+- **旧版删除权限**　如果 `disabled_tools` 包含 `forget`，升级后会同时禁用 `rm` 和 `mv`，避免通过移动覆盖文件。需要单独控制时，在 Studio 中分别勾选这两项。
 - **root 看到的清单为空**：OpenViking 不允许 root API 密钥调用它的工具，所以 root 查看时，网关用当前账号中某把[网关密钥](09-gateway-keys.md#gateway-keys)背后的 OpenViking 密钥读取清单。账号里还没有网关密钥时，清单可能为空，Studio 显示提示“**签发网关密钥后即可加载工具清单。**”请先签发一把密钥，或者用用户、账号管理员的身份登录后再编辑配置。在此之前保存的配置沿用默认勾选。
 - **`download` 需要 shell**：`download` 返回一条一次性的 `curl` 命令，所以客户端需要有 shell 工具，而且客户端要能访问这条链接。哪些名称算 shell 工具、链接指向哪里，见[通过客户端的 shell 工具](#import-with-a-shell-tool)。
 

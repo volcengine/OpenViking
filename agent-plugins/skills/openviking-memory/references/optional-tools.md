@@ -39,8 +39,9 @@ SKILL.md describes.
 
 ## `rm(uri, recursive=false)` and `mv(from_uri, to_uri)`
 
-Use these tools only for ordinary resources and memories. To remove a skill,
-use `ov skills remove <name>`.
+`rm` follows the caller’s filesystem permissions. `mv` accepts only paths
+below resource and memory roots. For installed skills, follow the
+`openviking-skills` deletion steps to verify the exact installation.
 
 - Verify the exact URI with a read-only tool if needed. Show the user the URI
   and deletion scope. Only call `rm` (or `forget` on older servers) after

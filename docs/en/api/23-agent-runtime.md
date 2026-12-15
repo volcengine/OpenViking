@@ -145,7 +145,11 @@ ov compile runs outputs --compile-name research-summary --task-id "$task_id" --l
 
 After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. The configuration list defaults to your own jobs. Administrators can specify `--scope account`.
 
-`config update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--args` replaces only the top-level keys supplied, while `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run. Avoid concurrent edits to one configuration, as changes made between the read and write may be overwritten.
+`config update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run.
+
+`--args` replaces only the supplied top-level keys. Use `--unset-arg style` to remove the saved top-level key `style`. Repeat the flag to remove multiple keys. Only keys visible in `config get` can be removed. Do not set and remove the same key in one update.
+
+When the server returns a `revision`, the CLI sends it back so the server can detect concurrent edits. On conflict, read the configuration again and review the changes before updating. Avoid concurrent edits on older servers that omit the revision.
 
 `--args` is a JSON object. Creation requires `--compile-name` and returns that configuration name; either execution form returns a task ID.
 
@@ -203,6 +207,8 @@ Run history is scoped to the current account and user and is queried by `compile
 List endpoints accept `limit` (1–100, default 20) and an optional `cursor`. Pass `next_cursor` unchanged; null ends pagination. Output items contain `uri`, `snapshot_id`, `latest_snapshot_id` and `change_type`. `snapshot_id` is the run's output snapshot; `latest_snapshot_id` is the file's latest change version at query time (null if no history). It may identify a later deletion, in which case reading that version returns `404`.
 
 Configuration updates require `compile_name`, `from`, `skill`, and top-level `auto_update`. Optional `instruction` and `args` replace their saved values. Omit `to` or pass null to keep the saved output directory; providing a different directory switches the configuration to it. The old directory keeps its generated outputs and `compile_target=true` tag, and the new directory must not be an ancestor or descendant of the old one.
+
+Pass the configuration's `revision` as the top-level `expected_revision` in the update request. If execution inputs or scheduling settings have changed, the server returns HTTP 409 and leaves the current configuration intact. Omitting this field skips the revision check.
 
 Only the configuration owner or the executor saved on the configuration can update it. When `from`, `to`, and `skill` match their saved values, directory permissions are not revalidated, so a revoked target permission does not prevent disabling a scheduled task; changed values are still validated.
 

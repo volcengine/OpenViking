@@ -284,6 +284,12 @@ _DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
     idempotent_hint=False,
     open_world_hint=False,
 )
+_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
+    read_only_hint=False,
+    destructive_hint=True,
+    idempotent_hint=True,
+    open_world_hint=False,
+)
 _OPEN_WORLD_DESTRUCTIVE_TOOL_ANNOTATIONS = ToolAnnotations(
     read_only_hint=False,
     destructive_hint=True,
@@ -2670,14 +2676,18 @@ async def glob(pattern: str, uri: str = "viking://", node_limit: int = 100) -> s
 # -- rm / mv ---------------------------------------------------------------
 
 
-def _resolve_mcp_content_uri(uri: str, ctx: RequestContext) -> str:
-    """Limit destructive MCP operations to descendants of resource and memory roots."""
+def _resolve_mcp_mutation_uri(uri: str, ctx: RequestContext) -> str:
     # Validate before alias expansion, which can strip a query from a user URI.
     try:
         validate_safe_viking_uri_path(uri)
     except ValueError as exc:
         raise InvalidURIError(uri, str(exc)) from exc
-    resolved = _resolve_mcp_workspace_uri(uri, ctx)
+    return _resolve_mcp_workspace_uri(uri, ctx)
+
+
+def _resolve_mcp_move_uri(uri: str, ctx: RequestContext) -> str:
+    """Limit both ends of a move to descendants of resource and memory roots."""
+    resolved = _resolve_mcp_mutation_uri(uri, ctx)
     path = classify_uri(resolved)
     if is_watch_task_control_uri(resolved) or any(
         is_storage_internal_name(part)
@@ -2697,21 +2707,22 @@ def _resolve_mcp_content_uri(uri: str, ctx: RequestContext) -> str:
     ):
         return resolved
     raise PermissionDeniedError(
-        "Only resources and memories below their roots can be modified", resource=resolved
+        "Only resources and memories below their roots can be moved", resource=resolved
     )
 
 
 @_mcp_error_results()
-@mcp.tool(annotations=_DESTRUCTIVE_TOOL_ANNOTATIONS)
+@mcp.tool(annotations=_RETRY_SAFE_DESTRUCTIVE_TOOL_ANNOTATIONS)
 async def rm(uri: str, recursive: bool = False) -> str:
-    """Permanently delete a resource or memory at the given viking:// URI.
+    """Permanently delete a viking:// URI subject to the caller's filesystem permissions.
 
     This deletes immediately. Show the exact URI and get user approval before calling.
     Set recursive=true only with explicit approval to delete the directory and all its contents.
-    To remove a skill, use ov skills remove <name> instead.
+    Use the skill removal API for installed skills. Deleting a skill directory leaves its
+    stored privacy values behind.
     """
     ctx = _get_ctx()
-    resolved = _resolve_mcp_content_uri(uri, ctx)
+    resolved = _resolve_mcp_mutation_uri(uri, ctx)
     await get_service().fs.rm(resolved, ctx=ctx, recursive=recursive)
     return f"Deleted: {resolved}"
 
@@ -2722,10 +2733,11 @@ async def mv(from_uri: str, to_uri: str) -> str:
     """Move or rename a resource or memory. Supply the full destination URI including its name.
 
     Like ov mv, this merges directories and overwrites files at matching paths.
+    Moving a resource into memories does not transfer its Watch subscriptions.
     """
     ctx = _get_ctx()
-    source = _resolve_mcp_content_uri(from_uri, ctx)
-    target = _resolve_mcp_content_uri(to_uri, ctx)
+    source = _resolve_mcp_move_uri(from_uri, ctx)
+    target = _resolve_mcp_move_uri(to_uri, ctx)
     await get_service().fs.mv(source, target, ctx=ctx)
     return f"Moved: {source} -> {target}"
 
