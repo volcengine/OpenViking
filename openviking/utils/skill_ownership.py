@@ -29,7 +29,7 @@ def validated_skill_root(uri: str, root: object) -> str | None:
         return None
     try:
         shape = classify_uri(root)
-        parts, root_parts = uri_parts(uri), uri_parts(root)
+        parts, root_parts = uri_parts(uri), list(shape.parts)
     except (TypeError, ValueError):
         return None
     if (
@@ -37,7 +37,7 @@ def validated_skill_root(uri: str, root: object) -> str | None:
         or shape.content_index is None
         or len(root_parts) <= shape.content_index + 1
         or root != "viking://" + "/".join(root_parts)
-        or any(part in {".", ".."} or part.startswith(".") for part in root_parts)
+        or any(part.startswith(".") for part in root_parts)
         or parts[: len(root_parts)] != root_parts
     ):
         return None

@@ -278,9 +278,8 @@ class SkillProcessor:
 
             await run_to_completion(acquire_package_lock)
             await self.validate_target(viking_fs, ctx, effective_root_uri)
-            if existing_definition and not await viking_fs.exists(
-                skill_dir_uri + "/SKILL.md", ctx=ctx
-            ):
+            skill_exists = await viking_fs.exists(skill_dir_uri + "/SKILL.md", ctx=ctx)
+            if existing_definition and not skill_exists:
                 raise InvalidArgumentError(
                     "Skill destination changed to a grouping directory while waiting for its lock",
                     details={"uri": skill_dir_uri},
@@ -292,7 +291,6 @@ class SkillProcessor:
             )
 
             previous_history = await read_skill_history(viking_fs, ctx, skill_dir_uri)
-            skill_exists = await viking_fs.exists(f"{skill_dir_uri}/SKILL.md", ctx=ctx)
             operation = "update" if skill_exists else "create"
             if before_hash is None:
                 before_hash = (previous_history or {}).get("current_revision")

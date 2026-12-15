@@ -1352,11 +1352,10 @@ class SemanticTreeExecutor:
                     vectorize_kwargs["action"] = slot.action.value if slot is not None else "upsert"
                 elif action := self._file_vector_actions.get(file_path.rstrip("/")):
                     vectorize_kwargs["action"] = action
-                if self._context_type == "skill":
-                    vectorize_kwargs["skill_root_uri"] = self._skill_root_uri
                 enqueued = await self._processor._vectorize_single_file(
                     parent_uri=parent_uri,
                     context_type=self._context_type,
+                    skill_root_uri=self._skill_root_uri,
                     file_path=file_path,
                     summary_dict=summary_dict,
                     ctx=self._ctx,
@@ -1736,12 +1735,11 @@ class SemanticTreeExecutor:
                         }
                     if self._telemetry_id is not None:
                         directory_vector_kwargs["telemetry_id"] = self._telemetry_id
-                    if self._context_type == "skill":
-                        directory_vector_kwargs["skill_root_uri"] = self._skill_root_uri
                     if include_abstract or include_overview:
                         enqueued_levels = await self._processor._vectorize_directory(
                             dir_uri,
                             context_type=self._context_type,
+                            skill_root_uri=self._skill_root_uri,
                             abstract=abstract or "",
                             overview=overview or "",
                             ctx=self._ctx,
