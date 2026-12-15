@@ -513,8 +513,11 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/import` | 导入 `.ovpack` |
 | POST | `/api/v1/pack/backup` | 备份公开作用域 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
-| POST | `/api/v1/pack/backup-full` | 下载所有账号的全量备份 ZIP（仅 ROOT） |
-| POST | `/api/v1/pack/restore-full` | 提交 ZIP，恢复所有已备份账号；需先停止写入（仅 ROOT） |
+| POST | `/api/v1/pack/backup-full` | 提交所有账号的全量备份任务（仅 ROOT） |
+| GET | `/api/v1/pack/download-full/{task_id}` | 查询已完成的全量备份文件索引（仅 ROOT） |
+| GET | `/api/v1/pack/download-full/{task_id}/{position}` | 下载一个全量备份文件（仅 ROOT） |
+| POST | `/api/v1/pack/upload-full` | 上传一个全量恢复输入文件（仅 ROOT） |
+| POST | `/api/v1/pack/restore-full` | 使用已上传文件提交全量恢复任务；需先停止写入（仅 ROOT） |
 | GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |

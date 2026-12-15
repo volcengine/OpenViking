@@ -2612,31 +2612,53 @@ class AsyncHTTPClient:
         )
         return str(to_path)
 
-    async def backup_full_ovpack(self, to: str, *, max_part_size: Optional[int] = None) -> str:
-        """ROOT only. Download a full dump ZIP after quiescing all writers."""
-        path = Path(to or ".")
-        if path.is_dir():
-            path = path / "openviking-full-dump.zip"
-        elif not str(path).endswith(".zip"):
-            path = Path(str(path) + ".zip")
-        path.parent.mkdir(parents=True, exist_ok=True)
+    async def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
+        """ROOT only. Submit a full backup and return the accepted task."""
         body: Dict[str, Any] = {}
         if max_part_size is not None:
             body["max_part_size"] = max_part_size
-        await self._stream_to_file("POST", "/api/v1/pack/backup-full", path, json=body)
-        return str(path)
+        return self._handle_response(
+            await self._request("POST", "/api/v1/pack/backup-full", json=body)
+        )
 
-    async def restore_full_ovpack(self, file_path: str) -> Dict[str, Any]:
-        """ROOT only. Keep all writers stopped through success or retry."""
-        if not Path(file_path).is_file():
-            raise ValueError(f"Full dump ZIP is not a file: {file_path}")
+    async def upload_full_ovpack_file(self, file_path: str) -> str:
+        """ROOT only. Upload one full dump file for a subsequent restore."""
         with open(file_path, "rb") as file:
             response = await self._request(
                 "POST",
-                "/api/v1/pack/restore-full",
-                files={"file": (Path(file_path).name, file, "application/zip")},
+                "/api/v1/pack/upload-full",
+                files={"file": (Path(file_path).name, file, "application/octet-stream")},
             )
-        return self._handle_response(response)
+        return str(self._handle_response(response)["temp_file_id"])
+
+    async def restore_full_ovpack(self, uploads: Dict[str, str]) -> Dict[str, Any]:
+        """Submit a ROOT restore from relative path to upload ID mappings."""
+        files = [{"path": path, "temp_file_id": file_id} for path, file_id in uploads.items()]
+        return self._handle_response(
+            await self._request("POST", "/api/v1/pack/restore-full", json={"files": files})
+        )
+
+    async def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
+        """Get the file index of a completed full backup."""
+        return self._handle_response(
+            await self._request("GET", f"/api/v1/pack/download-full/{quote(task_id, safe='')}")
+        )
+
+    async def download_full_ovpack_file(
+        self, task_id: str, position: int, to: str, *, sha256: str
+    ) -> str:
+        """Download one indexed file and verify its SHA-256 before publishing it."""
+        if position < 0 or len(sha256) != 64:
+            raise ValueError("Full dump file requires a valid position and SHA-256 checksum")
+        path = Path(to)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        await self._stream_to_file(
+            "GET",
+            f"/api/v1/pack/download-full/{quote(task_id, safe='')}/{position}",
+            path,
+            expected_sha256=sha256,
+        )
+        return str(path)
 
     async def import_ovpack(
         self,
@@ -4145,13 +4167,24 @@ class SyncHTTPClient:
             )
         )
 
-    def backup_full_ovpack(self, to: str, *, max_part_size: Optional[int] = None) -> str:
-        """ROOT only. Download all accounts as a ZIP after quiescing writers."""
-        return run_async(self._async_client.backup_full_ovpack(to, max_part_size=max_part_size))
+    def backup_full_ovpack(self, *, max_part_size: Optional[int] = None) -> Dict[str, Any]:
+        return run_async(self._async_client.backup_full_ovpack(max_part_size=max_part_size))
 
-    def restore_full_ovpack(self, file_path: str) -> Dict[str, Any]:
-        """ROOT only. Keep all writers stopped through success or retry."""
-        return run_async(self._async_client.restore_full_ovpack(file_path))
+    def restore_full_ovpack(self, uploads: Dict[str, str]) -> Dict[str, Any]:
+        return run_async(self._async_client.restore_full_ovpack(uploads))
+
+    def upload_full_ovpack_file(self, file_path: str) -> str:
+        return run_async(self._async_client.upload_full_ovpack_file(file_path))
+
+    def get_full_ovpack_index(self, task_id: str) -> Dict[str, Any]:
+        return run_async(self._async_client.get_full_ovpack_index(task_id))
+
+    def download_full_ovpack_file(
+        self, task_id: str, position: int, to: str, *, sha256: str
+    ) -> str:
+        return run_async(
+            self._async_client.download_full_ovpack_file(task_id, position, to, sha256=sha256)
+        )
 
     def import_ovpack(
         self,

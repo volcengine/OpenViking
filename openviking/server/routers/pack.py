@@ -3,16 +3,14 @@
 """Pack endpoints for OpenViking HTTP Server."""
 
 import os
-import shutil
 import tempfile
 from typing import Literal, Optional
 from urllib.parse import quote
 
-import anyio
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.background import BackgroundTask
 
 from openviking.core.path_variables import resolve_path_variables
@@ -30,11 +28,6 @@ from openviking.server.models import Response
 from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
-from openviking.storage.ovpack.full_dump import FullDump, _disk
-from openviking.storage.ovpack.full_dump_archive import (
-    extract_full_dump_archive,
-    write_full_dump_archive,
-)
 from openviking_cli.exceptions import (
     InvalidArgumentError,
     PermissionDeniedError,
@@ -49,105 +42,79 @@ class FullDumpBackupRequest(BaseModel):
     max_part_size: Optional[int] = None
 
 
-def _full_dump() -> FullDump:
-    service = get_service()
-    return FullDump(service.pack, service.runtime_config_manager, service.mcps)
+class FullDumpUpload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    path: str = Field(min_length=1, max_length=1024)
+    temp_file_id: str = Field(min_length=1, max_length=128)
 
 
-async def _cleanup_full_dump(directory: str) -> None:
-    # Finish staging cleanup before propagating request cancellation.
-    with anyio.CancelScope(shield=True):
-        await _disk(shutil.rmtree, directory)
+class FullDumpRestoreRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    files: list[FullDumpUpload] = Field(min_length=1, max_length=100_000)
 
 
-class _FullDumpFileResponse(FileResponse):
-    """Own staging until streaming finishes, fails or the client disconnects."""
-
-    def __init__(self, path: str, directory: str):
-        super().__init__(path, media_type="application/zip", filename="openviking-full-dump.zip")
-        self._directory = directory
-
-    async def __call__(self, scope, receive, send):
-        # Stream bytes here rather than handing a temporary pathname to a server
-        # extension that might consume it after our response lifetime.
-        scope = {
-            **scope,
-            "extensions": {
-                key: value
-                for key, value in scope.get("extensions", {}).items()
-                if key != "http.response.pathsend"
-            },
-        }
-
-        async def unused_receive():
-            # Only our watcher reads disconnects, across Starlette/ASGI versions.
-            await anyio.sleep_forever()
-
-        try:
-            async with anyio.create_task_group() as group:
-
-                async def watch_disconnect():
-                    while True:
-                        if (await receive())["type"] == "http.disconnect":
-                            group.cancel_scope.cancel()
-                            return
-
-                group.start_soon(watch_disconnect)
-                await super().__call__(scope, unused_receive, send)
-                group.cancel_scope.cancel()
-        finally:
-            await _cleanup_full_dump(self._directory)
-
-
-@router.post("/backup-full")
+@router.post("/backup-full", status_code=202)
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
     request: Request,
     body: Optional[FullDumpBackupRequest] = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Download all registered accounts as a stored ZIP. Quiesce writers first."""
-    limit = normalize_max_part_size(body.max_part_size if body else None)
-    directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-dump-")
-    dump_path = os.path.join(directory, "dump")
-    archive_path = os.path.join(directory, "full-dump.zip")
-    try:
-        await _full_dump().backup(dump_path, ctx, include_vectors=True, max_part_size=limit)
-        await _disk(write_full_dump_archive, dump_path, archive_path)
-        # The ZIP is complete and closed. Keep only it during the download.
-        await _disk(shutil.rmtree, dump_path)
-        return _FullDumpFileResponse(archive_path, directory)
-    except BaseException:
-        await _cleanup_full_dump(directory)
-        raise
+    result = await get_service().pack_tasks.submit(
+        "backup_full", {"max_part_size": body.max_part_size if body else None}, ctx
+    )
+    return Response(status="ok", result=result)
 
 
-@router.post("/restore-full")
+@router.post("/upload-full")
 @require_auth_role(Role.ROOT)
-async def restore_full_dump(
+async def upload_full_dump_file(
     request: Request,
     file: UploadFile = File(...),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Restore every saved account. Keep writers stopped through success or retry."""
-    limit = request.app.state.config.temp_upload.shared_max_size_bytes
-    directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-restore-")
-    archive_path = os.path.join(directory, "full-dump.zip")
-    dump_path = os.path.join(directory, "dump")
-    try:
-        total = 0
-        with open(archive_path, "wb") as output:
-            while chunk := await file.read(1024 * 1024):
-                total += len(chunk)
-                if total > limit:
-                    raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
-                await _disk(output.write, chunk)
-        await _disk(os.mkdir, dump_path)
-        await _disk(extract_full_dump_archive, archive_path, dump_path)
-        await _full_dump().restore(dump_path, ctx, maintenance=True)
-        return Response(status="ok", result={"restored": True})
-    finally:
-        await _cleanup_full_dump(directory)
+    # The transport path comes from the restore request, never the multipart filename.
+    file.filename = "full-dump-part"
+    upload_id = await get_service().pack_tasks.upload_full_file(file, ctx)
+    return Response(status="ok", result={"temp_file_id": upload_id})
+
+
+@router.post("/restore-full", status_code=202)
+@require_auth_role(Role.ROOT)
+async def restore_full_dump(
+    request: Request,
+    body: FullDumpRestoreRequest,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    result = await get_service().pack_tasks.submit("restore_full", body.model_dump(), ctx)
+    return Response(status="ok", result=result)
+
+
+@router.get("/download-full/{task_id}")
+@require_auth_role(Role.ROOT)
+async def download_full_dump_index(
+    request: Request,
+    task_id: str,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    result = await get_service().pack_tasks.full_index(task_id, ctx)
+    return Response(status="ok", result=result)
+
+
+@router.get("/download-full/{task_id}/{position}")
+@require_auth_role(Role.ROOT)
+async def download_full_dump_file(
+    request: Request,
+    task_id: str,
+    position: int,
+    ctx: RequestContext = Depends(get_request_context),
+):
+    size, stream = await get_service().pack_tasks.download_full_file(task_id, position, ctx)
+    return StreamingResponse(
+        stream, media_type="application/octet-stream", headers={"Content-Length": str(size)}
+    )
 
 
 class ExportRequest(BaseModel):

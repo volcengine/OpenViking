@@ -1166,11 +1166,11 @@ pub(crate) enum Commands {
     },
     /// [Data] Back up public scopes, or all accounts with --full (ROOT only)
     Backup {
-        /// Output .ovpack path or bundle directory; full mode writes a ZIP
-        #[arg(value_name = "output", required_if_eq("wait", "true"), required_if_eq("full", "true"))]
+        /// Output .ovpack path or bundle directory for ordinary backup
+        #[arg(value_name = "output", required_if_eq("wait", "true"), required_unless_present_any(["full", "wait"]), conflicts_with = "full")]
         to: Option<String>,
-        /// Back up every account and vectors as a full dump ZIP (ROOT only; stop writers first)
-        #[arg(long, conflicts_with = "include_vectors", help_heading = "Common options")]
+        /// Submit a full backup of every account and its vectors (ROOT only; stop writers first)
+        #[arg(long, conflicts_with_all = ["include_vectors", "wait", "max_download_mbps"], help_heading = "Common options")]
         full: bool,
         /// Include compatible vectors in ordinary backup (default false)
         #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
@@ -1188,15 +1188,23 @@ pub(crate) enum Commands {
         /// Maximum download MB/s (default: 20; 1 MB = 1,000,000 bytes; 0 = unlimited)
         #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps, value_name = "MB/s", help_heading = "Common options")]
         max_download_mbps: f64,
-        /// Wait for processing to complete (full mode requires true)
+        /// Wait for ordinary backup to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
+    },
+    /// [Data] Download a completed full backup as one .ovpack file (ROOT only)
+    DownloadFull {
+        task_id: String,
+        #[arg(value_name = "output.ovpack")]
+        output_path: String,
+        /// Maximum download MB/s (0 = unlimited)
+        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps)]
+        max_download_mbps: f64,
     },
     /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
@@ -1234,11 +1242,11 @@ pub(crate) enum Commands {
     },
     /// [Data] Restore public scopes, or all saved accounts with --full (ROOT only)
     Restore {
-        /// Input backup .ovpack, bundle directory, manifest.json, or full dump ZIP
+        /// Input .ovpack file, bundle directory, or manifest.json; --full takes a full backup .ovpack
         #[arg(value_name = "path")]
         file_path: String,
-        /// Restore every saved account from a full dump ZIP (ROOT only)
-        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode"], help_heading = "Common options")]
+        /// Upload a full backup .ovpack and submit a restore (ROOT only)
+        #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode", "wait"], help_heading = "Common options")]
         full: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
@@ -1256,15 +1264,14 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         vector_mode: Option<String>,
-        /// Wait for processing to complete (full mode requires true)
+        /// Wait for ordinary restore to complete (default true)
         #[arg(
             long,
-            default_value_t = true,
             action = ArgAction::Set,
             value_name = "bool",
             help_heading = "Common options"
         )]
-        wait: bool,
+        wait: Option<bool>,
     },
     // --- Interactive Tools ---
     /// [Interactive] Interactive TUI file explorer
@@ -1442,6 +1449,7 @@ impl Commands {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
             Self::Backup { full, .. } | Self::Restore { full, .. } => *full,
+            Self::DownloadFull { .. } => true,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

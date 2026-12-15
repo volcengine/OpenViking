@@ -13,6 +13,7 @@ pub use crate::base_client::{BaseClient, FileUploader, TimeoutConfig};
 use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
+mod full_pack;
 mod pack_download;
 use pack_download::{DownloadLimiter, validate_download_mbps};
 pub(crate) use pack_download::parse_download_mbps;
@@ -2026,11 +2027,7 @@ impl HttpClient {
         }
 
         let to_path = Path::new(to);
-        let extension = if endpoint == "/api/v1/pack/backup-full" {
-            "zip"
-        } else {
-            "ovpack"
-        };
+        let extension = "ovpack";
         let final_path = if to_path.is_dir() {
             to_path.join(format!("{}.{}", default_name, extension))
         } else if !to.ends_with(&format!(".{}", extension)) {
@@ -2120,41 +2117,12 @@ impl HttpClient {
         .await
     }
 
-    pub async fn backup_full_dump(
-        &self,
-        to: &str,
-        max_part_size: Option<u64>,
-        show_progress: bool,
-    ) -> Result<Value> {
-        let to = if to.is_empty() { "." } else { to };
+    pub async fn backup_full_dump(&self, max_part_size: Option<u64>) -> Result<Value> {
         let mut body = json!({});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
-        self.request_pack(
-            "/api/v1/pack/backup-full",
-            body,
-            Some(to),
-            "openviking-full-dump",
-            None,
-            show_progress,
-        )
-        .await
-    }
-
-    pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
-        let path = Path::new(source);
-        if !path.is_file() {
-            return Err(Error::Client("Full dump ZIP must be a local file".into()));
-        }
-        self.create_uploader()
-            .upload_file(
-                path,
-                "/api/v1/pack/restore-full",
-                &[],
-                self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
-            )
-            .await
+        self.post("/api/v1/pack/backup-full", &body).await
     }
 
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
@@ -3588,30 +3556,71 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_dump_client_transfers_zip() {
+    async fn full_dump_client_submits_downloads_and_restores_without_polling() {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
         use std::time::Duration;
+        let backup_id = uuid::Uuid::new_v4().to_string();
+        let name = "accounts/acme/data/part-0001.ovpack";
+        let part = b"account data";
+        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+        let manifest = serde_json::to_vec(&json!({
+            "kind": "openviking.full-dump", "version": 1, "accounts": [],
+            "files": { (name): {"size": part.len(), "sha256": sha(part)} }
+        }))
+        .unwrap();
+        let accepted = json!({
+            "status": "ok", "result": {"task_id": backup_id, "status": "accepted"}
+        });
+        let index = json!({
+            "status": "ok", "result": {"files": [
+                {"path": "full-dump.json", "size": manifest.len(), "sha256": sha(&manifest)},
+                {"path": name, "size": part.len(), "sha256": sha(part)},
+            ]}
+        });
         let (url, server) = spawn_pack_download_server(vec![
-            (b"full-dump-zip".to_vec(), Duration::ZERO),
+            (accepted.to_string().into_bytes(), Duration::ZERO),
+            (index.to_string().into_bytes(), Duration::ZERO),
+            (manifest.clone(), Duration::ZERO),
+            (part.to_vec(), Duration::ZERO),
             (
-                br#"{"status":"ok","result":{"restored":true}}"#.to_vec(),
+                br#"{"status":"ok","result":{"temp_file_id":"shared_manifest"}}"#.to_vec(),
+                Duration::ZERO,
+            ),
+            (
+                br#"{"status":"ok","result":{"temp_file_id":"shared_part"}}"#.to_vec(),
+                Duration::ZERO,
+            ),
+            (
+                br#"{"status":"ok","result":{"task_id":"restore","status":"accepted"}}"#.to_vec(),
                 Duration::ZERO,
             ),
         ])
         .await;
         let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
         let directory = tempfile::tempdir().unwrap();
-        let result = client
-            .backup_full_dump(directory.path().to_str().unwrap(), Some(2048), false)
+        let dump = directory.path().join("dump.ovpack");
+        let result = client.backup_full_dump(Some(2048)).await.unwrap();
+        assert_eq!(result["task_id"], backup_id);
+        let download = client
+            .download_full_dump(&backup_id, dump.to_str().unwrap())
             .await
             .unwrap();
-        let path = directory.path().join("openviking-full-dump.zip");
-        assert_eq!(result["file"], path.to_string_lossy().as_ref());
-        assert_eq!(std::fs::read(&path).unwrap(), b"full-dump-zip");
-        let result = client
-            .restore_full_dump(path.to_str().unwrap())
-            .await
-            .unwrap();
-        assert_eq!(result["restored"], true);
+        assert_eq!(download["path"], dump.to_str().unwrap());
+        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&dump).unwrap()).unwrap();
+        for (name, expected) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
+            let mut bytes = Vec::new();
+            archive
+                .by_name(name)
+                .unwrap()
+                .read_to_end(&mut bytes)
+                .unwrap();
+            assert_eq!(bytes, expected);
+        }
+        drop(archive);
+        let result = client.restore_full_dump(dump.to_str().unwrap()).await.unwrap();
+        assert_eq!(result["task_id"], "restore");
         server.await.unwrap();
     }
 

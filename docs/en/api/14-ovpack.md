@@ -11,126 +11,68 @@ derived relations. Existing target API keys and target-only identities survive;
 saved accounts' content scopes, settings and MCP documents are replaced. Dumps may
 contain secrets from settings and MCP connections; protect them like source storage.
 
-These endpoints run synchronously and require ROOT in every auth mode that supports
-account management. In `api_key` mode, use the ROOT API key on these dedicated paths.
-The full HTTP routes are:
+All full dump routes require ROOT. Both submissions return HTTP 202 with
+`{"status":"ok","result":{"task_id":"…","status":"accepted"}}`. Query the task
+explicitly; submission never waits for execution. Full mode does not accept `wait`.
 
-| Method | Path | Input | Result |
-|---|---|---|---|
-| POST | `/api/v1/pack/backup-full` | Optional JSON `{"max_part_size":268435456}`; omitted body uses defaults | Downloadable `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/restore-full` | Multipart `file` | `result.restored=true` |
+| Method | Path | Input or result |
+|---|---|---|
+| POST | `/api/v1/pack/backup-full` | Optional JSON `{"max_part_size":268435456}`; always includes vectors |
+| GET | `/api/v1/tasks/{task_id}` | Status; a successful backup returns `result.download_path`, and a successful restore returns `result.restored=true` |
+| GET | `/api/v1/pack/download-full/{task_id}` | `result.files`: ordered entries with `path`, `size`, `sha256`, `download_path` |
+| GET | `/api/v1/pack/download-full/{task_id}/{position}` | Bytes for the zero-based position in the index |
+| POST | `/api/v1/pack/upload-full` | Multipart `file`; upload one file and keep its `result.temp_file_id` |
+| POST | `/api/v1/pack/restore-full` | JSON `{"files":[{"path":"full-dump.json","temp_file_id":"shared_…"},…]}`, with one entry for every file |
 
-Full backup always includes vectors; `max_part_size` limits each **inner** OVPack
-part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
-its root. Restore rejects compressed entries, duplicate paths, symlinks and unsafe
-paths, then validates every logical bundle and checksum before changing accounts.
-Before extracting, ZIP admission limits entries to 100,000 (including the manifest),
-the central directory to 64 MiB and `full-dump.json` to 32 MiB. The archive must
-contain exactly the files listed in the manifest; extra or missing files are rejected.
-ZIP64 is supported within these bounds. Backup enforces the same limits.
-Full restore enforces `temp_upload.shared_max_size_bytes`
-(default 512 MiB); `max_part_size` does not change this outer ZIP limit.
-Restore receives the ZIP and restores it in one request, without a separate upload
-endpoint or temporary file ID. It removes the staged ZIP and extraction directory
-on success, failure or cancellation. Retry by submitting the same unchanged ZIP again.
-Allow server disk space for both the dump directory and its ZIP while packaging, and for
-restore staging. The directory is deleted as soon as the ZIP is complete; downloads
-retain only the ZIP. Response cleanup runs on completion, disconnect, send failure
-or cancellation. Abrupt process termination still requires operator cleanup.
-Full backup and restore support synchronous execution only: backup completes when
-the ZIP download finishes; restore returns success after restoration completes.
-These endpoints do not accept a `wait` parameter or return a background task ID.
-Configure client/proxy timeouts for the entire operation.
+When using HTTP directly, download each indexed file and check its SHA-256. Keep
+the relative paths when storing or restoring `full-dump.json` and its referenced account bundles. Backup
+files are available to the submitter after completion and expire with the task.
+Restore uploads must belong to the submitting ROOT identity. The server validates
+the complete inventory, file checksums and account bundles before changing data.
 
-Cross-account CLI operations are `ov backup --full` and `ov restore --full`.
-Both remain ROOT-only; `--sudo` selects the ROOT key only in full mode.
-Without `--full`, backup and restore keep their existing OVPack behavior.
-Full backup always includes vectors; `--include-vectors=false` is unsupported in full mode.
-The CLI defaults to `--wait=true`, so no explicit `--wait` flag is needed.
-Full mode rejects `--wait=false` because it has no background task mode.
-Both backup modes support `--max-download-mbps`
-(default: 20 MB/s; 0 disables the limit). Full restore does not accept
-`--on-conflict` or `--vector-mode`.
-CLI and Python/Go/TypeScript full-dump downloads share the destination rules:
-an empty path means the current directory; an existing directory receives
-`openviking-full-dump.zip`; a file path without the `.zip` suffix gets it appended
-(including `name.bin` → `name.bin.zip`). Missing parent directories are created.
-SDK methods return the resulting path; CLI output includes it in the `file` field.
-TypeScript `restoreFullOVPack` requires `fs.openAsBlob` (use Node.js 20+) for a
-file-backed upload. It fails before upload if that capability is unavailable,
-instead of reading the complete ZIP into a Buffer. Other SDK methods retain their
-existing Node.js 18 compatibility. The server upload size limit still applies.
+The default limits are 512 MiB per file (`temp_upload.shared_max_size_bytes`),
+32 GiB per dump (`pack.full_dump_max_bytes`), 10,000 files
+(`pack.full_dump_max_files`) and 32 MiB for `full-dump.json`
+(`pack.full_dump_manifest_max_bytes`). `max_part_size` is a target for inner
+OVPack parts. A file that exceeds the upload limit causes the backup task to
+fail before it publishes any files. Allow server disk space to stage the dump.
+Full restore currently requires local VikingFS and an exclusive workspace
+process lock; shared or clustered filesystems are not supported for full restore.
 
-Stop all writers, background jobs and external storage writers before backup for
-a consistent snapshot. Before restore, stop all writers, background jobs and external
-storage writers and keep them stopped until restore succeeds, including retries.
-The server does not enforce this or pause jobs automatically.
-Restore is retryable and can partially apply before a failure; it has no rollback
-across providers. Retry the same immutable ZIP while writers remain stopped.
+Before submitting a backup or starting a restore, stop business writes,
+background writers and external storage writes. Keep them stopped through
+queueing and execution; the server does not stop them. If a restore fails after
+writing begins, the result can contain `target_may_be_partial: true`. There is
+no cross-provider rollback or automatic replay after that point. Keep writers
+stopped until the original task terminates and retry with the same unchanged dump.
 
 ```bash
-ov backup ./full-dump.zip --full --sudo --max-part-size 256MB
-ov restore ./full-dump.zip --full --sudo
+ov backup --full --sudo --max-part-size 256MB
+ov task status <backup-task-id> --sudo
+# After the backup task completes:
+ov download-full <backup-task-id> ./full-dump.ovpack --sudo
+ov restore ./full-dump.ovpack --full --sudo
+ov task status <restore-task-id> --sudo
 ```
 
-`--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.
+`--sudo` selects the configured `root_api_key`. `download-full` verifies each
+part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
+stored entries for `full-dump.json` and the account bundles. Use `restore --full`
+to restore it; the CLI uploads the entries individually. `download-full` supports
+`--max-download-mbps` (default 20 MB/s, 0 unlimited).
 
-Python async/sync clients expose `backup_full_ovpack(path,
-max_part_size=None)` and `restore_full_ovpack(path)`. Go clients
-expose `BackupFullOVPack(ctx, path, maxPartSize)` (0 disables splitting) and
-`RestoreFullOVPack(ctx, path)`. TypeScript exposes
-`backupFullOVPack(path, {maxPartSize})` and `restoreFullOVPack(path)`.
-Use an explicit local ZIP file path. Backup returns its path; restore returns
-`{"restored":true}`. The SDKs send the ZIP directly to the restore endpoint.
+SDK backup methods return the task; restore methods take a map of relative paths
+to IDs from the dedicated upload method and return the restore task. Query either
+task with the existing task status method.
 
-### backup_full_ovpack
+| SDK | Backup / restore | File transfer |
+|---|---|---|
+| Python | `backup_full_ovpack(max_part_size=…)`, `restore_full_ovpack(uploads)` | `get_full_ovpack_index`, `download_full_ovpack_file`, `upload_full_ovpack_file` |
+| Go | `BackupFullOVPack(ctx, maxPartSize)`, `RestoreFullOVPack(ctx, uploads)` | `GetFullOVPackIndex`, `DownloadFullOVPackFile`, `UploadFullOVPackFile` |
+| TypeScript | `backupFullOVPack({maxPartSize})`, `restoreFullOVPack(uploads)` | `getFullOVPackIndex`, `downloadFullOVPackFile`, `uploadFullOVPackFile` |
 
-`POST /api/v1/pack/backup-full` downloads all registered accounts as a full
-dump ZIP. ROOT authentication is required. Stop all writers before calling it.
-
-| JSON parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| max_part_size | integer | No | null | Positive maximum bytes per inner OVPack part; does not limit the outer ZIP |
-
-The JSON body is optional; omitted body or `{}` uses defaults. Unknown JSON fields are rejected.
-Success returns HTTP 200 with `Content-Type: application/zip` and attachment
-filename `openviking-full-dump.zip`, rather than a JSON envelope.
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/pack/backup-full \
-  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  --output full-dump.zip
-```
-
-### restore_full_ovpack
-
-`POST /api/v1/pack/restore-full` receives a ZIP and restores all saved accounts.
-ROOT authentication is required. Stop all writers before restore and keep them
-stopped until it succeeds, including retries; this request does not pause them automatically.
-
-| Multipart field | Type | Required | Default | Description |
-|---|---|---|---|---|
-| file | file | Yes | - | Full dump ZIP |
-
-Success returns the standard JSON envelope:
-
-```json
-{"status":"ok","result":{"restored":true}}
-```
-
-A failed restore can partially apply. Resubmit the same unchanged ZIP,
-keeping writers stopped. The archive validation and
-cleanup rules above apply before and during logical restore.
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/pack/restore-full \
-  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -F "file=@full-dump.zip"
-```
+Go uses the server default part size when `maxPartSize` is zero.
+TypeScript file upload uses `fs.openAsBlob` (Node.js 20+).
 
 ## Asynchronous operations
 

@@ -49,7 +49,7 @@ describe("OpenVikingClient", () => {
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      await expect(client.restoreFullOVPack(path)).rejects.toThrow(
+      await expect(client.uploadFullOVPackFile(path)).rejects.toThrow(
         "fs.openAsBlob",
       );
       expect(fetcher).not.toHaveBeenCalled();
@@ -62,7 +62,7 @@ describe("OpenVikingClient", () => {
   });
 
   it.skipIf(!supportsFileBackedBlob)(
-    "downloads a full dump and restores a ZIP over 2 GiB without buffering it",
+    "submits full dump tasks and uploads large entries without buffering them",
     async () => {
       const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
       const size = 2 ** 31 + 1;
@@ -77,28 +77,34 @@ describe("OpenVikingClient", () => {
             expect(JSON.parse(String(init?.body))).toEqual({
               max_part_size: 2048,
             });
-            return new Response("full-dump-data");
+            return ok({ task_id: "backup", status: "accepted" });
+          }
+          if (path === "/api/v1/pack/upload-full") {
+            const file = (init?.body as FormData).get("file") as Blob;
+            expect(file.size).toBe(size);
+            expect(await file.slice(0, 14).text()).toBe("full-dump-data");
+            return ok({ temp_file_id: "shared" });
           }
           expect(path).toBe("/api/v1/pack/restore-full");
-          const form = init?.body as FormData;
-          const file = form.get("file") as Blob;
-          expect(file.size).toBe(size);
-          expect(await file.slice(0, 14).text()).toBe("full-dump-data");
-          return ok({ restored: true });
+          expect(JSON.parse(String(init?.body))).toEqual({
+            files: [{ path: "full-dump.json", temp_file_id: "shared" }],
+          });
+          return ok({ task_id: "restore", status: "accepted" });
         });
         const client = new OpenVikingClient({
           baseUrl: "https://example.com",
           fetch: fetcher,
         });
-        const path = await client.backupFullOVPack(
-          join(directory, "nested", "dump"),
-          { maxPartSize: 2048 },
-        );
-        expect(path).toBe(join(directory, "nested", "dump.zip"));
+        expect(await client.backupFullOVPack({ maxPartSize: 2048 }))
+          .toEqual({ task_id: "backup", status: "accepted" });
+        const path = join(directory, "full-dump.json");
+        await writeFile(path, "full-dump-data");
         await truncate(path, size);
-        expect(await client.restoreFullOVPack(path)).toEqual({ restored: true });
+        const id = await client.uploadFullOVPackFile(path);
+        expect(await client.restoreFullOVPack({ "full-dump.json": id }))
+          .toEqual({ task_id: "restore", status: "accepted" });
         expect(readFileSpy).not.toHaveBeenCalled();
-        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect(fetcher).toHaveBeenCalledTimes(3);
       } finally {
         readFileSpy.mockRestore();
         syncBuiltinESMExports();

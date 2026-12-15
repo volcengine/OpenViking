@@ -1392,32 +1392,51 @@ export class OpenVikingClient {
       options.signal,
     );
   }
-  /** ROOT only. Download all accounts as a stored ZIP after quiescing writers. */
-  async backupFullOVPack(
-    to: string,
+  /** Submit a ROOT backup and return the accepted task. */
+  backupFullOVPack(
     options: ExportPackOptions = {},
-  ): Promise<string> {
-    return this.downloadToFile(
-      "/api/v1/pack/backup-full",
-      compact({
-        max_part_size: options.maxPartSize,
-      }),
-      await packOutputPath(to, undefined, "openviking-full-dump", ".zip"),
-      options.signal,
-    );
+  ): Promise<JsonObject> {
+    return this.request("POST", "/api/v1/pack/backup-full", {
+      body: compact({ max_part_size: options.maxPartSize }),
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
   }
 
-  /** ROOT only. Node.js 20+ file-backed ZIP upload; keep writers stopped through retry. */
-  async restoreFullOVPack(source: string): Promise<JsonObject> {
+  /** Upload one local file for a subsequent ROOT restore. */
+  async uploadFullOVPackFile(source: string): Promise<string> {
     const file = await nodePathToBlob(source, {
       allowDirectory: false,
       requireFileBackedBlob: true,
     });
     if (!file)
-      throw new Error("Full dump ZIP must be an existing Node.js local file");
+      throw new Error("Full dump entry must be an existing Node.js local file");
     const form = new FormData();
     form.set("file", file.blob, file.filename);
-    return this.request("POST", "/api/v1/pack/restore-full", { form });
+    const result = await this.request<{ temp_file_id: string }>(
+      "POST", "/api/v1/pack/upload-full", { form },
+    );
+    return result.temp_file_id;
+  }
+
+  /** Submit a ROOT restore from relative path to upload ID mappings. */
+  restoreFullOVPack(uploads: Record<string, string>): Promise<JsonObject> {
+    const files = Object.entries(uploads).map(([path, temp_file_id]) => ({ path, temp_file_id }));
+    return this.request("POST", "/api/v1/pack/restore-full", { body: { files } });
+  }
+
+  getFullOVPackIndex(taskId: string): Promise<JsonObject> {
+    return this.request("GET", `/api/v1/pack/download-full/${pathPart(taskId)}`);
+  }
+
+  /** Download one indexed file and verify its SHA-256 before publishing it. */
+  downloadFullOVPackFile(
+    taskId: string, position: number, to: string, sha256: string, signal?: AbortSignal,
+  ): Promise<string> {
+    if (!Number.isSafeInteger(position) || position < 0 || !/^[0-9a-f]{64}$/i.test(sha256))
+      throw new TypeError("Full dump file requires a valid position and SHA-256 checksum");
+    return this.downloadGetToFile(
+      `/api/v1/pack/download-full/${pathPart(taskId)}/${position}`, to, sha256, signal,
+    );
   }
 
   /** Import a local OVPack file or multi-part bundle under a parent URI. */

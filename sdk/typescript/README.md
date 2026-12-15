@@ -2,13 +2,10 @@
 
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
-ROOT clients can transfer all accounts with `backupFullOVPack("./full-dump.zip")`
-and `restoreFullOVPack("./full-dump.zip")`. Full backup always includes vectors. These methods use Node.js local files.
-`restoreFullOVPack` requires `fs.openAsBlob` (Node.js 20+) and never buffers the whole ZIP;
-it fails before upload on runtimes without this capability. The server upload size limit applies.
-Downloads accept an existing directory (default filename `openviking-full-dump.zip`)
-or a file path; an empty path uses the current directory, missing `.zip` suffixes
-are appended and missing parents are created, matching CLI and Python/Go SDKs.
+ROOT clients submit a full backup with `backupFullOVPack()` and query its task.
+Use `getFullOVPackIndex` and `downloadFullOVPackFile` to retrieve files. Upload
+each restore input with `uploadFullOVPackFile` (Node.js 20+ with `fs.openAsBlob`),
+then call `restoreFullOVPack(uploads)` to submit a restore task.
 Stop writers before backup and restore; keep them stopped until restore succeeds, including retries.
 See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
 

@@ -4,19 +4,30 @@ use clap::{CommandFactory, Parser};
 
 #[test]
 fn full_dump_commands_support_sudo() {
-    for command in ["backup", "restore"] {
-        let cli = Cli::try_parse_from([
-            "ov", "--sudo", command, "dump.zip", "--full",
-        ]).unwrap();
-        assert!(cli.sudo && cli.command.supports_sudo());
-        assert!(!Cli::try_parse_from(["ov", command, "dump.ovpack"])
-            .unwrap().command.supports_sudo());
-    }
-    for (command, option) in [
-        ("restore", "--on-conflict=fail"),
-        ("backup", "--include-vectors=false"),
+    for args in [
+        vec!["ov", "--sudo", "backup", "--full"],
+        vec!["ov", "--sudo", "restore", "dump.ovpack", "--full"],
+        vec!["ov", "--sudo", "download-full", "task", "dump.ovpack"],
     ] {
-        assert!(Cli::try_parse_from(["ov", command, "dump.zip", "--full", option]).is_err());
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(cli.sudo && cli.command.supports_sudo());
+    }
+    for command in ["backup", "restore"] {
+        assert!(
+            !Cli::try_parse_from(["ov", command, "dump.ovpack"])
+                .unwrap()
+                .command
+                .supports_sudo()
+        );
+    }
+    for args in [
+        vec!["ov", "restore", "dump", "--full", "--on-conflict=fail"],
+        vec!["ov", "backup", "--full", "--include-vectors=false"],
+        vec!["ov", "backup", "--full", "--wait=true"],
+        vec!["ov", "restore", "dump", "--full", "--wait=false"],
+        vec!["ov", "backup", "dump", "--full"],
+    ] {
+        assert!(Cli::try_parse_from(args).is_err());
     }
 }
 
@@ -780,7 +791,10 @@ fn cli_import_rejects_removed_force_flag() {
         vec!["ov", "backup", "./out"],
         vec!["ov", "export", "viking://resources/demo", "./out"],
     ] {
-        match Cli::try_parse_from(command.iter().copied()).unwrap().command {
+        match Cli::try_parse_from(command.iter().copied())
+            .unwrap()
+            .command
+        {
             Commands::Backup {
                 max_download_mbps, ..
             }

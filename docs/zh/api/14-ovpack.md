@@ -9,110 +9,59 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 恢复保留目标已有 API Key 和目标独有身份，替换已保存账号的内容范围、设置和 MCP 文档。
 设置和 MCP 连接信息可能包含秘密，应按源存储的要求保护备份。
 
-以下接口均同步执行，仅支持具备账号管理能力的鉴权模式，并要求 ROOT。
-`api_key` 模式使用 ROOT API Key。完整 HTTP 路由如下：
+全量接口都要求 ROOT。备份和恢复提交成功后都返回 HTTP 202：
+`{"status":"ok","result":{"task_id":"…","status":"accepted"}}`。
+提交后用任务 ID 查询进度；全量模式不接受 `wait`。
 
-| 方法 | 路径 | 输入 | 返回 |
-|---|---|---|---|
-| POST | `/api/v1/pack/backup-full` | 可选 JSON `{"max_part_size":268435456}`，不传请求体使用默认值 | 下载 `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/restore-full` | Multipart `file` | `result.restored=true` |
+| 方法 | 路径 | 输入或返回 |
+|---|---|---|
+| POST | `/api/v1/pack/backup-full` | 可选 JSON `{"max_part_size":268435456}`；固定包含向量 |
+| GET | `/api/v1/tasks/{task_id}` | 任务状态；备份成功返回 `result.download_path`，恢复成功返回 `result.restored=true` |
+| GET | `/api/v1/pack/download-full/{task_id}` | `result.files`，按序列出文件的 `path`、`size`、`sha256` 和 `download_path` |
+| GET | `/api/v1/pack/download-full/{task_id}/{position}` | 下载索引中指定位置的文件，位置从 0 开始 |
+| POST | `/api/v1/pack/upload-full` | Multipart `file`，逐文件上传，返回 `result.temp_file_id` |
+| POST | `/api/v1/pack/restore-full` | JSON `{"files":[{"path":"full-dump.json","temp_file_id":"shared_…"},…]}`，每个文件一条记录 |
 
-全量备份固定包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
-ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
-符号链接和不安全路径，并在修改账号前验证所有逻辑包及校验和。
-解压前限制最多 100,000 个条目（包含清单）、64 MiB 中央目录、32 MiB `full-dump.json`。
-归档文件必须与清单完全一致，多余或缺失文件均拒绝；在这些限制内支持 ZIP64。备份执行相同限制。
-全量恢复上传受 `temp_upload.shared_max_size_bytes` 限制，默认 512 MiB；
-`max_part_size` 不会改变外层 ZIP 的上传上限。
-恢复接口在一次请求内接收 ZIP 并恢复，不再使用独立上传接口或临时文件 ID。
-成功、失败或取消时删除暂存 ZIP 和解压目录；重试时重新提交同一份未修改的 ZIP。
-打包期间需为备份目录和 ZIP 预留磁盘空间，
-ZIP 完成后立即删除备份目录，下载期间只保留 ZIP。正常完成、断连、发送失败和取消时均执行清理。
-进程被强制终止仍需运维清理残留；恢复也需预留暂存空间。
-全量备份和恢复仅支持同步执行：备份等待 ZIP 下载完成，恢复执行完成后才返回成功。
-这两个 HTTP 接口不接受 `wait` 参数，也不返回后台任务 ID。
-客户端和代理超时应覆盖整个操作。
+直接调用 HTTP 时，按索引逐文件下载并校验 SHA-256，保存或恢复 `full-dump.json`
+及其引用的账号分片时保留相对路径。备份完成后才允许提交者下载，产物随任务过期。恢复提交者必须是上传文件的
+ROOT 身份；修改数据前会校验完整清单、文件校验和及账号包。
 
-跨账号 CLI 操作使用 `ov backup --full` 和 `ov restore --full`，仍然仅允许 ROOT 执行；
-`--sudo` 在全量模式下选择 ROOT Key。不带 `--full` 时保持原有 OVPack 行为。
-全量备份固定包含向量，全量模式不支持 `--include-vectors=false`。
-CLI 的 `--wait` 默认为 `true`，正常使用无需显式填写；全量模式不支持后台任务，
-因此显式传入 `--wait=false` 会报错。普通备份和全量备份均支持 `--max-download-mbps`
-（默认 20 MB/s，设为 0 则不限速）。全量恢复不接受 `--on-conflict` 或 `--vector-mode`。
-CLI 和 Python/Go/TypeScript SDK 的全量备份下载统一使用以下目标路径规则：
-空路径表示当前目录；已有目录下写入 `openviking-full-dump.zip`；文件路径没有 `.zip`
-后缀时追加（例如 `name.bin` → `name.bin.zip`）；自动创建缺失的父目录。
-SDK 返回实际路径，CLI 的 `file` 字段返回该路径。
-TypeScript `restoreFullOVPack` 要求 `fs.openAsBlob`（建议 Node.js 20+）进行文件支持的上传。
-缺少该能力会在上传前报错，不再将整份 ZIP 读入 Buffer；其他 SDK 方法保留既有的
-Node.js 18 兼容行为。服务端上传大小上限仍然生效。
+默认单个文件上限为 512 MiB（`temp_upload.shared_max_size_bytes`），整份归档上限
+32 GiB（`pack.full_dump_max_bytes`），最多 10,000 个文件（`pack.full_dump_max_files`），
+`full-dump.json` 上限 32 MiB（`pack.full_dump_manifest_max_bytes`）。
+`max_part_size` 是内部 OVPack 分片的目标大小。如果实际产物有单件超过上传上限，
+备份任务会失败且不发布产物。服务端需要预留整份归档的暂存空间。全量恢复目前仅支持
+启用了独占工作区进程锁的本地 VikingFS 部署。
 
-备份前停止所有写入、后台任务及外部存储写入，以保证一致性。恢复前同样停止这些写入，
-并持续停写直到恢复成功，包括失败后的重试期间。服务端不强制停写，也不会自动暂停任务。
-恢复可能在失败前部分生效，不提供跨提供者事务回滚；保持 ZIP 不变并在停写状态下重试。
+提交备份或启动恢复前，停止业务写入、后台写入和外部存储写入。排队和执行期间都要持续停写，
+服务端不会自动停写。恢复进入写入阶段后失败，任务结果可能标记 `target_may_be_partial: true`，
+此时没有跨提供者回滚，系统不会自动重放。保持停写，确认原任务已终止后，再用同一份未修改的归档重试。
 
 ```bash
-ov backup ./full-dump.zip --full --sudo --max-part-size 256MB
-ov restore ./full-dump.zip --full --sudo
+ov backup --full --sudo --max-part-size 256MB
+ov task status <备份任务ID> --sudo
+# 备份任务完成后：
+ov download-full <备份任务ID> ./full-dump.ovpack --sudo
+ov restore ./full-dump.ovpack --full --sudo
+ov task status <恢复任务ID> --sudo
 ```
 
-`--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。
+`--sudo` 使用配置中的 `root_api_key`。`download-full` 逐项校验，写入一个新的
+`.ovpack` 文件。外层使用 ZIP/ZIP64，直接封装 `full-dump.json` 和账号分片，不重新压缩。
+恢复时用 `restore --full`，CLI 会逐项上传。可用 `--max-download-mbps` 调整下载限速
+（默认 20 MB/s，0 表示不限速）。
 
-Python 异步和同步客户端提供 `backup_full_ovpack(path,
-max_part_size=None)`、`restore_full_ovpack(path)`。
-Go 提供 `BackupFullOVPack(ctx, path, maxPartSize)`（0 表示不分片）、
-`RestoreFullOVPack(ctx, path)`；TypeScript 提供
-`backupFullOVPack(path, {maxPartSize})`、`restoreFullOVPack(path)`。
-传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
-SDK 直接将 ZIP 提交给恢复接口。
+SDK 备份方法返回任务。恢复方法接收「归档相对路径 → 专用上传 ID」的映射，返回恢复任务。
+两类任务均使用已有的任务查询方法。
 
-### backup_full_ovpack
+| SDK | 提交备份／恢复 | 文件传输 |
+|---|---|---|
+| Python | `backup_full_ovpack(max_part_size=…)`、`restore_full_ovpack(uploads)` | `get_full_ovpack_index`、`download_full_ovpack_file`、`upload_full_ovpack_file` |
+| Go | `BackupFullOVPack(ctx, maxPartSize)`、`RestoreFullOVPack(ctx, uploads)` | `GetFullOVPackIndex`、`DownloadFullOVPackFile`、`UploadFullOVPackFile` |
+| TypeScript | `backupFullOVPack({maxPartSize})`、`restoreFullOVPack(uploads)` | `getFullOVPackIndex`、`downloadFullOVPackFile`、`uploadFullOVPackFile` |
 
-`POST /api/v1/pack/backup-full` 将所有已注册账号打包为全量备份 ZIP 下载。
-仅允许 ROOT 执行，调用前停止所有写入。
-
-| JSON 参数 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| max_part_size | integer | 否 | null | 内部 OVPack 分片最大字节数，必须为正数；不限制外层 ZIP |
-
-JSON 请求体可省略，不传或传 `{}` 使用默认值，不接受未知 JSON 字段。
-成功返回 HTTP 200，`Content-Type: application/zip`，附件文件名为
-`openviking-full-dump.zip`，不使用标准 JSON 响应包。
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/pack/backup-full \
-  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  --output full-dump.zip
-```
-
-### restore_full_ovpack
-
-`POST /api/v1/pack/restore-full` 直接接收 ZIP 并恢复所有已备份账号。
-仅允许 ROOT 执行。恢复前停止所有写入，并持续停写直到恢复成功，包括失败后的重试期间；
-接口不会自动暂停写入。
-
-| Multipart 字段 | 类型 | 必填 | 默认值 | 说明 |
-|---|---|---|---|---|
-| file | file | 是 | - | 全量备份 ZIP |
-
-成功返回标准 JSON 响应包：
-
-```json
-{"status":"ok","result":{"restored":true}}
-```
-
-恢复失败可能已部分生效。重试时重新提交同一份未修改的 ZIP，
-重试期间继续停止写入。逻辑恢复前和恢复期间均遵循前述 ZIP 校验与清理规则。
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/pack/restore-full \
-  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -F "file=@full-dump.zip"
-```
+Go 的 `maxPartSize=0` 使用服务端默认分片大小。TypeScript 文件上传使用
+`fs.openAsBlob`（Node.js 20+）。
 
 ## 异步执行
 

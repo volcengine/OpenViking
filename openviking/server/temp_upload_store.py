@@ -280,21 +280,31 @@ class TempUploadStore:
         upload_file: Any,
         upload_mode: str,
         ctx: RequestContext,
+        *,
+        purpose: str | None = None,
     ) -> str:
+        if purpose and (purpose != "full_dump" or upload_mode != "shared" or ctx.role != Role.ROOT):
+            raise PermissionDeniedError("A full dump upload requires ROOT and shared storage.")
         if upload_mode == "local":
             return await self._save_local(upload_file)
         if upload_mode == "shared":
-            return await self._save_shared(upload_file, ctx)
+            return await self._save_shared(upload_file, ctx, purpose=purpose)
         raise InvalidArgumentError("upload_mode must be 'local' or 'shared'.")
 
     async def resolve_for_consume(
         self,
         temp_file_id: str,
         ctx: RequestContext,
+        *,
+        purpose: str | None = None,
     ) -> ResolvedTempUpload:
         shared_id = _parse_shared_temp_file_id(temp_file_id)
         if shared_id is None:
+            if purpose:
+                raise PermissionDeniedError("A dedicated shared upload is required.")
             return await asyncio.to_thread(self._resolve_local, temp_file_id)
+        if purpose:
+            return await self._resolve_shared(temp_file_id, shared_id, ctx, purpose=purpose)
         return await self._resolve_shared(temp_file_id, shared_id, ctx)
 
     async def resolve_shared_reference(
@@ -334,7 +344,9 @@ class TempUploadStore:
         )
 
     @asynccontextmanager
-    async def hold_pack_uploads(self, temp_file_ids: Sequence[str], ctx: RequestContext):
+    async def hold_pack_uploads(
+        self, temp_file_ids: Sequence[str], ctx: RequestContext, *, purpose: str | None = None
+    ):
         """Serialize task admission with expiration for one or more shared uploads."""
         if not temp_file_ids:
             raise InvalidArgumentError("At least one temp_file_id is required.")
@@ -360,8 +372,30 @@ class TempUploadStore:
                 )
                 leases.append((uri, lease))
             for temp_file_id in temp_file_ids:
-                await self.resolve_shared_reference(temp_file_id, ctx)
+                if purpose:
+                    await self.full_dump_upload_size(temp_file_id, ctx, check_expiry=True)
+                else:
+                    await self.resolve_shared_reference(temp_file_id, ctx)
             yield leases
+
+    async def full_dump_upload_size(
+        self, temp_file_id: str, ctx: RequestContext, *, check_expiry: bool = False
+    ) -> int:
+        upload_id = _parse_shared_temp_file_id(temp_file_id)
+        if upload_id is None:
+            raise PermissionDeniedError("A dedicated shared upload is required.")
+        meta = await self._read_shared_meta(upload_id, ctx)
+        self._validate_shared_meta(meta, temp_file_id, ctx, purpose="full_dump")
+        created_at = meta.get("created_at")
+        ttl = self.temp_cfg.ttl_seconds
+        if check_expiry and (
+            type(created_at) not in {int, float} or (ttl and time.time() >= created_at + ttl)
+        ):
+            raise PermissionDeniedError("Temporary upload has expired.")
+        size = meta.get("size")
+        if type(size) is not int or not 0 <= size <= self.temp_cfg.shared_max_size_bytes:
+            raise InvalidArgumentError("Invalid full dump upload size.")
+        return size
 
     @asynccontextmanager
     async def hold_pack_upload(self, temp_file_id: str, ctx: RequestContext):
@@ -429,7 +463,9 @@ class TempUploadStore:
 
         return temp_filename
 
-    async def _save_shared(self, upload_file: Any, ctx: RequestContext) -> str:
+    async def _save_shared(
+        self, upload_file: Any, ctx: RequestContext, *, purpose: str | None = None
+    ) -> str:
         temp_path, total_size = await _stream_upload_to_local_temp(
             upload_file, self.temp_cfg.shared_max_size_bytes
         )
@@ -451,6 +487,9 @@ class TempUploadStore:
             "size": total_size,
             "storage_uri": content_uri,
         }
+        if purpose:
+            meta["purpose"] = purpose
+            meta["created_at"] = time.time()
 
         try:
             chunk_count = await write_shared_upload_from_file(
@@ -626,9 +665,11 @@ class TempUploadStore:
         temp_file_id: str,
         upload_id: str,
         ctx: RequestContext,
+        *,
+        purpose: str | None = None,
     ) -> ResolvedTempUpload:
         meta = await self._read_shared_meta(upload_id, ctx)
-        self._validate_shared_meta(meta, temp_file_id, ctx)
+        self._validate_shared_meta(meta, temp_file_id, ctx, purpose=purpose)
 
         content_uri = meta["storage_uri"]
         chunk_count = self._shared_chunk_count(meta)
@@ -650,7 +691,7 @@ class TempUploadStore:
                 internal_ctx,
                 chunk_count=chunk_count,
             )
-        except Exception:
+        except BaseException:
             with suppress(FileNotFoundError):
                 await asyncio.to_thread(os.unlink, temp_path)
             raise
@@ -696,11 +737,17 @@ class TempUploadStore:
         meta: dict[str, Any],
         temp_file_id: str,
         ctx: RequestContext,
+        *,
+        purpose: str | None = None,
     ) -> None:
         if meta.get("temp_file_id") != temp_file_id:
             raise PermissionDeniedError("Invalid temp_file_id.")
         if meta.get("account") != ctx.account_id:
             raise PermissionDeniedError("Temporary upload does not belong to current account.")
+        if meta.get("purpose") != purpose or (
+            purpose and (ctx.role != Role.ROOT or meta.get("user") != ctx.user.user_id)
+        ):
+            raise PermissionDeniedError("Temporary upload has the wrong owner or purpose.")
 
     async def _cleanup_shared_uploads(
         self, ctx: RequestContext
@@ -779,7 +826,11 @@ class TempUploadStore:
                 continue
             uri = str(entry.get("uri") or "").rstrip("/")
             name = uri.removeprefix(f"{_SHARED_UPLOAD_ROOT}/")
-            if not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/") or "/" in name:
+            if (
+                not uri.startswith(f"{_SHARED_UPLOAD_ROOT}/")
+                or "/" in name
+                or name == ".full-dump-artifacts"
+            ):
                 continue
             bucket_start = _shared_bucket_start(name)
             if bucket_start is not None:

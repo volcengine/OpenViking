@@ -85,17 +85,18 @@ const CONFIG_STATUS: &[HelpCommand] = help_commands![
 ];
 
 const IMPORT_EXPORT_SESSIONS: &[HelpCommand] = help_commands![
-    "import", "export", "backup", "restore", "snapshot", "session", "privacy"
+    "import",
+    "export",
+    "backup",
+    "download-full",
+    "restore",
+    "snapshot",
+    "session",
+    "privacy"
 ];
 
-const INTERACTIVE_ADMIN: &[HelpCommand] = help_commands![
-    "tui",
-    "chat",
-    "compile",
-    "admin",
-    "system",
-    "reindex",
-];
+const INTERACTIVE_ADMIN: &[HelpCommand] =
+    help_commands!["tui", "chat", "compile", "admin", "system", "reindex",];
 
 const HELP_SECTIONS: &[HelpSection] = &[
     HelpSection {
@@ -886,13 +887,31 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Create a backup with vectors when compatible.",
             },
             HelpItem {
-                label: "ov backup ./full-dump.zip --full --sudo --max-part-size 256MB",
-                description: "Back up all accounts with vectors and bounded inner OVPack parts.",
+                label: "ov backup --full --sudo --max-part-size 256MB",
+                description: "Submit a full backup and return its task ID.",
             },
         ],
+        next_steps: &[
+            HelpItem {
+                label: "ov download-full <task-id> ./full-dump.ovpack --sudo",
+                description: "Download a full backup after its task completes.",
+            },
+            HelpItem {
+                label: "ov restore ./openviking-backup.ovpack",
+                description: "Restore an ordinary OVPack backup.",
+            },
+        ],
+    },
+    CommandHelpSpec {
+        path: &["download-full"],
+        purpose: "Download a completed full backup as one .ovpack file (ROOT only).",
+        examples: &[HelpItem {
+            label: "ov download-full <task-id> ./full-dump.ovpack --sudo",
+            description: "Verify the downloaded parts and save them as one .ovpack file.",
+        }],
         next_steps: &[HelpItem {
-            label: "ov restore ./openviking-backup.ovpack",
-            description: "Restore this backup later.",
+            label: "ov restore ./full-dump.ovpack --full --sudo",
+            description: "Submit a full restore with writers stopped.",
         }],
     },
     CommandHelpSpec {
@@ -922,7 +941,7 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Restore only if there are no conflicts.",
             },
             HelpItem {
-                label: "ov restore ./full-dump.zip --full --sudo",
+                label: "ov restore ./full-dump.ovpack --full --sudo",
                 description: "Keep writers stopped through success or retry; failures can partially apply.",
             },
         ],
@@ -1759,7 +1778,12 @@ fn global_options_for(spec: &CommandHelpSpec) -> Vec<RenderedHelpItem> {
     let include_sudo = spec.path.starts_with(&["admin"])
         || matches!(
             spec.path,
-            ["system"] | ["system", "backend"] | ["reindex"] | ["backup"] | ["restore"]
+            ["system"]
+                | ["system", "backend"]
+                | ["reindex"]
+                | ["backup"]
+                | ["download-full"]
+                | ["restore"]
         );
 
     let mut root = Cli::command();
@@ -2493,6 +2517,7 @@ fn localized_command_description<'a>(
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
         "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
+        "download-full" => "下载已完成的全量备份（仅 ROOT）",
         "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，需先停止写入）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",

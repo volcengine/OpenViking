@@ -49,8 +49,14 @@ async def _disk(function, *args, **kwargs):
 
 
 def _read_json(path):
+    def without_duplicates(items):
+        result = dict(items)
+        if len(items) != len(result):
+            raise ValueError("Duplicate full dump JSON key")
+        return result
+
     try:
-        return json.loads(Path(path).read_bytes())
+        return json.loads(Path(path).read_bytes(), object_pairs_hook=without_duplicates)
     except (ValueError, UnicodeError) as exc:
         raise InvalidArgumentError(f"Invalid full dump JSON: {Path(path).name}") from exc
 
@@ -158,7 +164,13 @@ class FullDump:
             page += 1
 
     async def backup(
-        self, to: str, ctx: RequestContext, *, include_vectors=True, max_part_size=None
+        self,
+        to: str,
+        ctx: RequestContext,
+        *,
+        include_vectors=True,
+        max_part_size=None,
+        on_part_ready=None,
     ):
         """Publish a complete directory only after every account bundle succeeds."""
         self._require(ctx)
@@ -187,6 +199,7 @@ class FullDump:
                     backup_type="account",
                     account_snapshot=snapshot,
                     max_part_size=max_part_size or self.pack.default_part_size_bytes,
+                    on_part_ready=on_part_ready,
                     output_dir=str(staging / account_dir / "account"),
                 )
                 mounts = await self.pack.snapshot_full_dump_mounts(account_ctx)
@@ -196,6 +209,7 @@ class FullDump:
                     include_acl=True,
                     include_live_context=True,
                     max_part_size=max_part_size,
+                    on_part_ready=on_part_ready,
                     output_dir=str(staging / account_dir / "data"),
                 )
                 if {record.node_uri: asdict(record) for record in mounts} != await _disk(
@@ -224,7 +238,9 @@ class FullDump:
             if staging.exists():
                 await _disk(shutil.rmtree, staging)
 
-    async def restore(self, source: str, ctx: RequestContext, *, maintenance: bool = False):
+    async def restore(
+        self, source: str, ctx: RequestContext, *, maintenance: bool = False, before_write=None
+    ):
         """Caller asserts all writers are stopped and will stay stopped through retry."""
         self._require(ctx)
         if maintenance is not True:
@@ -232,9 +248,9 @@ class FullDump:
                 "Full dump restore requires quiesced writers and maintenance=True"
             )
         async with self.pack.full_dump_maintenance():
-            return await self._restore(source, ctx)
+            return await self._restore(source, ctx, before_write=before_write)
 
-    async def _restore(self, source: str, ctx: RequestContext):
+    async def _restore(self, source: str, ctx: RequestContext, *, before_write=None):
         """Validate every archive before creating identities or replacing any data."""
         self._require(ctx)
         self.pack.account_manager.require_writable()
@@ -387,6 +403,8 @@ class FullDump:
                 if required_files != set(manifest["files"]):
                     raise InvalidArgumentError("Full dump inventory does not match its bundles")
                 # All archive and configuration validation has completed before the first write.
+                if prepared and before_write is not None:
+                    await before_write()
                 for (
                     record,
                     account_ctx,

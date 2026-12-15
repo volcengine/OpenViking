@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,34 +53,65 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 	return outPath, err
 }
 
-// BackupFullOVPack downloads all accounts as a stored ZIP. ROOT only; quiesce writers first.
-// Always includes vectors. A positive maxPartSize limits the inner OVPack parts.
-func (c *Client) BackupFullOVPack(ctx context.Context, to string, maxPartSize int64) (string, error) {
+// BackupFullOVPack submits a ROOT backup and returns without waiting for it.
+func (c *Client) BackupFullOVPack(ctx context.Context, maxPartSize int64) (map[string]any, error) {
 	body := map[string]any{}
 	if maxPartSize > 0 {
 		body["max_part_size"] = maxPartSize
 	}
-	outPath := packOutputPath(to, "", "openviking-full-dump", ".zip")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup-full", body, outPath, "")
-	return outPath, err
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/backup-full", nil, body, &result)
+	return result, err
 }
 
-// RestoreFullOVPack requires ROOT. Keep writers stopped through success or retry.
-func (c *Client) RestoreFullOVPack(ctx context.Context, source string) (map[string]any, error) {
-	info, err := os.Stat(source)
+// UploadFullOVPackFile uploads one full dump file for a subsequent ROOT restore.
+func (c *Client) UploadFullOVPackFile(ctx context.Context, source string) (string, error) {
+	data, err := c.uploadFile(ctx, source, "/api/v1/pack/upload-full", nil)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("openviking: full dump ZIP must be a file")
+	var result struct {
+		ID string `json:"temp_file_id"`
 	}
-	data, err := c.uploadFile(ctx, source, "/api/v1/pack/restore-full", nil)
-	if err != nil {
-		return nil, err
-	}
-	var result map[string]any
 	err = json.Unmarshal(data, &result)
+	return result.ID, err
+}
+
+// RestoreFullOVPack submits a ROOT restore from relative path to upload ID mappings.
+func (c *Client) RestoreFullOVPack(ctx context.Context, uploads map[string]string) (map[string]any, error) {
+	files := make([]map[string]string, 0, len(uploads))
+	for path, id := range uploads {
+		files = append(files, map[string]string{"path": path, "temp_file_id": id})
+	}
+	body := map[string]any{"files": files}
+	var result map[string]any
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/pack/restore-full", nil, body, &result)
 	return result, err
+}
+
+type FullOVPackFile struct {
+	Path         string `json:"path"`
+	Size         int64  `json:"size"`
+	SHA256       string `json:"sha256"`
+	DownloadPath string `json:"download_path"`
+}
+
+// GetFullOVPackIndex lists the files of a completed full backup in download order.
+func (c *Client) GetFullOVPackIndex(ctx context.Context, taskID string) ([]FullOVPackFile, error) {
+	var index struct {
+		Files []FullOVPackFile `json:"files"`
+	}
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/pack/download-full/"+url.PathEscape(taskID), nil, nil, &index)
+	return index.Files, err
+}
+
+// DownloadFullOVPackFile verifies the supplied SHA-256 before publishing one file.
+func (c *Client) DownloadFullOVPackFile(ctx context.Context, taskID string, position int, to, expectedSHA256 string) error {
+	if len(expectedSHA256) != sha256.Size*2 {
+		return errors.New("openviking: full dump file requires a SHA-256 checksum")
+	}
+	path := fmt.Sprintf("/api/v1/pack/download-full/%s/%d", url.PathEscape(taskID), position)
+	return c.downloadPackArtifactWithRetry(ctx, path, to, expectedSHA256)
 }
 
 func packOutputPath(to, uri, fallback, extension string) string {

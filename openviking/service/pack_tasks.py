@@ -16,6 +16,11 @@ from zipfile import BadZipFile
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
+from openviking.service.full_dump_tasks import (
+    FULL_DUMP_ARTIFACT_DIR,
+    FULL_DUMP_TASK_TYPES,
+    FullDumpTransfer,
+)
 from openviking.service.task_domain import DeletedTask, TaskPatch, TaskStatus
 from openviking.service.task_tracker import get_task_tracker
 from openviking.service.task_tracker_concurrency import run_to_completion
@@ -49,6 +54,7 @@ logger = get_logger(__name__)
 _CHUNK_SIZE = 8 * 1024 * 1024
 _ARCHIVE_TASK_TYPES = {"pack_export", "pack_backup"}
 _UPLOAD_OPERATIONS = {"import", "restore"}
+_FULL_OPERATIONS = {"backup_full", "restore_full"}
 
 
 def build_store_part_resolver(
@@ -101,11 +107,44 @@ class PackTasks(DequeueHandlerBase):
         self.upload_store: Any = None
         self.resolve_role: Callable[[str, str], Awaitable[Role | None]] | None = None
         self.resolve_groups: Callable[[str, str], Awaitable[Iterable[str]]] | None = None
+        self.full_dump_factory: Callable[[], Any] | None = None
+        self.full_dump_config: Any = None
+        self.full_restore_exclusive: Callable[[], bool] = lambda: False
+        self._full_staging = asyncio.Lock()
+        self._full_upload = asyncio.Lock()
+
+    async def upload_full_file(self, file, ctx: RequestContext) -> str:
+        store = self._full_transfer("restore_full", ctx).store
+        limit = store.temp_cfg.shared_max_size_bytes
+        if file.size is not None and file.size > limit:
+            raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
+        async with self._full_upload:
+            return await run_to_completion(
+                lambda: store.save_upload(file, "shared", ctx, purpose="full_dump")
+            )
+
+    def _full_transfer(self, operation: str, ctx: RequestContext) -> FullDumpTransfer:
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        if self.full_dump_factory is None or self.upload_store is None:
+            raise NotInitializedError("Full dump task storage")
+        if operation == "restore_full" and not self.full_restore_exclusive():
+            raise FailedPreconditionError(
+                "Full restore requires local VikingFS and an exclusive workspace process lock."
+            )
+        return FullDumpTransfer(self.full_dump_factory(), self.upload_store, self.full_dump_config)
 
     async def submit(
         self, operation: str, args: dict[str, Any], ctx: RequestContext
     ) -> dict[str, str]:
-        if operation in _UPLOAD_OPERATIONS:
+        transfer = None
+        if operation in _FULL_OPERATIONS:
+            transfer = self._full_transfer(operation, ctx)
+            if operation == "backup_full":
+                normalize_max_part_size(args.get("max_part_size"))
+            else:
+                await transfer.uploaded_sizes(args["files"], ctx, check_expiry=True)
+        elif operation in _UPLOAD_OPERATIONS:
             if operation == "import":
                 validate_public_scope(args["parent"], operation="import", allow_root=True)
         elif operation == "export":
@@ -114,6 +153,8 @@ class PackTasks(DequeueHandlerBase):
             normalize_max_part_size(args.get("max_part_size"))
         elif operation == "backup":
             normalize_max_part_size(args.get("max_part_size"))
+        else:
+            raise InvalidArgumentError("Unknown OVPack operation")
 
         tracker = get_task_tracker()
         queue = get_queue_manager()
@@ -154,6 +195,10 @@ class PackTasks(DequeueHandlerBase):
                 raise
             return {"task_id": task.task_id, "status": "accepted"}
 
+        if operation == "restore_full":
+            upload_ids = [item["temp_file_id"] for item in args["files"]]
+            async with store.hold_pack_uploads(upload_ids, ctx, purpose="full_dump") as leases:
+                return await run_to_completion(lambda: dispatch(leases))
         if operation in _UPLOAD_OPERATIONS:
             if store is None:
                 raise NotInitializedError("OVPack upload storage")
@@ -213,7 +258,14 @@ class PackTasks(DequeueHandlerBase):
         task = await tracker.get(task_id, **owner)
         if task is None:
             return ProcessResult.failed("OVPack task is missing")
+        if not task.is_active():
+            return ProcessResult.success()
         result = dict(task.result or {})
+        if (task.task_type == "pack_restore_full" and result.get("restored") is True) or (
+            task.task_type == "pack_backup_full" and result.get("download_path")
+        ):
+            # The outcome was committed before the previous delivery was acknowledged.
+            return ProcessResult.success()
 
         async def record_write(uri: str, files_written: bool) -> None:
             next_result = dict(result)
@@ -237,6 +289,10 @@ class PackTasks(DequeueHandlerBase):
 
         try:
             if task.stage in {"writing", "files_written"}:
+                if task.task_type == "pack_restore_full":
+                    raise FailedPreconditionError(
+                        "Full restore was interrupted during writes; submit the unchanged dump again."
+                    )
                 raise FailedPreconditionError(
                     "OVPack write was interrupted; submit a fresh task with restore options to retry."
                 )
@@ -247,9 +303,43 @@ class PackTasks(DequeueHandlerBase):
             if ctx.role != Role.ROOT and self.resolve_groups is not None:
                 ctx.group_ids = tuple(await self.resolve_groups(ctx.account_id, ctx.user.user_id))
             operation = payload["operation"]
+            if task.task_type != f"pack_{operation}" or operation not in {
+                *_UPLOAD_OPERATIONS,
+                *_FULL_OPERATIONS,
+                "backup",
+                "export",
+            }:
+                raise InvalidArgumentError("Invalid OVPack task operation")
             args = dict(payload["args"])
             write_callbacks = {"on_write": record_write}
-            if operation in _UPLOAD_OPERATIONS:
+            if operation in _FULL_OPERATIONS:
+                transfer = self._full_transfer(operation, ctx)
+                async with self._full_staging:
+                    # The task may have changed while a previous delivery held the staging slot.
+                    current = await tracker.get(task_id, **owner)
+                    if current is None or not current.is_active():
+                        return ProcessResult.success()
+                    if current.stage == "writing":
+                        result = dict(current.result or {})
+                        raise FailedPreconditionError("Full restore was interrupted during writes.")
+                    if operation == "restore_full":
+
+                        async def before_write():
+                            await record_write("viking://", False)
+
+                        await transfer.restore(args["files"], ctx, before_write)
+                        result = {"restored": True}
+                    else:
+                        result = await transfer.archive(
+                            task_id,
+                            args,
+                            ctx,
+                            self._pack._ensure_initialized(),
+                            _write_file_chunks_to_vfs,
+                        )
+                    await tracker.complete(task_id, result, **owner)
+                    return ProcessResult.success()
+            elif operation in _UPLOAD_OPERATIONS:
                 store = self.upload_store
                 if store is None:
                     raise NotInitializedError("OVPack upload storage")
@@ -460,6 +550,45 @@ class PackTasks(DequeueHandlerBase):
 
         return stream()
 
+    async def _load_completed_full_backup(self, task_id: str, ctx: RequestContext):
+        if ctx.role != Role.ROOT:
+            raise PermissionDeniedError("Full dump requires ROOT")
+        tracker = get_task_tracker()
+        task = await tracker.get(task_id, account_id=ctx.account_id, user_id=ctx.user.user_id)
+        if task is None or task.task_type != "pack_backup_full":
+            raise NotFoundError(task_id, "Full dump task")
+        if task.status != TaskStatus.COMPLETED or not task.result:
+            raise FailedPreconditionError("Full dump files are available after backup completes.")
+        if time.time() >= task.updated_at + tracker.TTL_COMPLETED:
+            raise NotFoundError(task_id, "Full dump archive")
+        return task
+
+    async def full_index(self, task_id: str, ctx: RequestContext):
+        task = await self._load_completed_full_backup(task_id, ctx)
+        root = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
+        vfs = self._pack._ensure_initialized()
+        return json.loads(await vfs.read_file_bytes(f"{root}/index.json", ctx=ctx))
+
+    async def download_full_file(self, task_id: str, position: int, ctx: RequestContext):
+        task = await self._load_completed_full_backup(task_id, ctx)
+        if not 0 <= position < task.result["file_count"]:
+            raise NotFoundError(str(position), "Full dump file")
+        prefix = f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}/{position}"
+        vfs = self._pack._ensure_initialized()
+        index = json.loads(
+            await vfs.read_file_bytes(
+                f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}/index.json", ctx=ctx
+            )
+        )
+        size = index["files"][position]["size"]
+        if not size:
+
+            async def empty():
+                yield b""
+
+            return size, empty()
+        return size, await self._stream_vfs_chunks(prefix, size, ctx)
+
     async def download(
         self, task_id: str, ctx: RequestContext
     ) -> tuple[str, int, AsyncIterator[bytes]]:
@@ -499,9 +628,14 @@ class PackTasks(DequeueHandlerBase):
         return part_info["filename"], size, stream
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
-        if task.task_type in _ARCHIVE_TASK_TYPES:
+        if task.task_type in _ARCHIVE_TASK_TYPES or task.task_type in FULL_DUMP_TASK_TYPES:
+            if task.task_type == "pack_restore_full":
+                return
             ctx = RequestContext(user=UserIdentifier(task.account_id, task.user_id), role=Role.ROOT)
+            root = (
+                f"{FULL_DUMP_ARTIFACT_DIR}/{task.task_id}"
+                if task.task_type == "pack_backup_full"
+                else self._archive_uri(task.task_id, ctx)
+            )
             with suppress(AGFSNotFoundError):
-                await self._pack._ensure_initialized().remove_files(
-                    self._archive_uri(task.task_id, ctx), recursive=True, ctx=ctx
-                )
+                await self._pack._ensure_initialized().remove_files(root, recursive=True, ctx=ctx)

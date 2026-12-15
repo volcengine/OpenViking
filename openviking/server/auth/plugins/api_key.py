@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Optional
 
@@ -22,6 +23,7 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/debug/health",
     "/api/v1/pack/backup-full",
     "/api/v1/pack/restore-full",
+    "/api/v1/pack/upload-full",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
@@ -33,6 +35,11 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
 
 def _api_key_root_can_access_path(path: str) -> bool:
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
+        return True
+    if re.fullmatch(
+        r"/api/v1/pack/download-full/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:/[0-9]+)?",
+        path,
+    ):
         return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
