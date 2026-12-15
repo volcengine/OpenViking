@@ -88,11 +88,24 @@ def service(monkeypatch: pytest.MonkeyPatch, watch_tracker, watch_vfs) -> Resour
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("public_resource_dns")
-async def test_no_split_watch_replay_preserves_auto_bound_file_target(
+@pytest.mark.parametrize(
+    ("to", "parse_mode", "source_name"),
+    [
+        (None, ParseMode.NO_SPLIT, "guide.md"),
+        ("viking://resources/test", ParseMode.NO_SPLIT, "guide.md"),
+        ("viking://resources/test", ParseMode.NONE, "guide.pdf.zip"),
+        ("viking://resources/test", ParseMode.DEFAULT, "guide.md"),
+    ],
+    ids=["auto-bound-no-split", "explicit-no-split", "explicit-none", "explicit-default"],
+)
+async def test_watch_replay_preserves_target_and_parse_mode(
     watch_store,
     watch_vfs,
     service: ResourceService,
     ctx: RequestContext,
+    to: str | None,
+    parse_mode: ParseMode,
+    source_name: str,
 ):
     watch_manager = WatchManager(watch_store, viking_fs=watch_vfs, resource_service=service)
     service._watch_manager = watch_manager
@@ -106,10 +119,11 @@ async def test_no_split_watch_replay_preserves_auto_bound_file_target(
     )
 
     result = await service.add_resource(
-        path="https://example.com/guide.md",
+        path=f"https://example.com/{source_name}",
         ctx=ctx,
+        to=to,
         watch_interval=30.0,
-        args={"parse_mode": "no_split"},
+        args={"parse_mode": parse_mode.value},
     )
     assert result["root_uri"] == "viking://resources/test"
     message = service._enqueue_add_resource_job.await_args.args[0]
@@ -124,20 +138,26 @@ async def test_no_split_watch_replay_preserves_auto_bound_file_target(
     assert len(tasks) == 1
     task = tasks[0]
     assert task.to_uri == "viking://resources/test"
-    assert task.to_is_directory is False
-    assert task.processor_kwargs["parse_mode"] == "no_split"
-    assert service._resource_processor.calls[-1]["parse_mode"] == "no_split"
+    assert task.to_is_directory is (to is not None)
+    if to is None:
+        assert service._resource_processor.calls[-1]["parse_mode"] == parse_mode.value
+    else:
+        assert message.parse_mode == parse_mode.value
 
     first_run = await watch_store.get_state(task.task_id)
     await watch_manager.finish_run(
         task.task_id, first_run.current_run_id, WatchRunResult(status="completed")
     )
-    await watch_vfs.write_file(task.to_uri, "content", ctx=ctx)
+    if task.to_is_directory:
+        await watch_vfs.mkdir(task.to_uri, ctx=ctx)
+    else:
+        await watch_vfs.write_file(task.to_uri, "content", ctx=ctx)
     assert await watch_manager.trigger(task.task_id)
 
     replay_message = service._enqueue_add_resource_job.await_args.args[0]
     assert replay_message.root_uri == "viking://resources/test"
-    assert replay_message.to_is_directory is False
+    assert replay_message.to_is_directory is task.to_is_directory
+    assert replay_message.parse_mode == parse_mode.value
 
 
 @pytest.mark.asyncio

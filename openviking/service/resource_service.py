@@ -1606,7 +1606,11 @@ class ResourceService:
                         processor_kwargs=self._watch_processor_kwargs(
                             {
                                 **processor_kwargs,
-                                **({"parse_mode": mode.value} if mode is ParseMode.NONE else {}),
+                                **(
+                                    {"parse_mode": mode.value}
+                                    if mode is not ParseMode.DEFAULT
+                                    else {}
+                                ),
                                 **(
                                     {"source_name": plan.source_identity.source_name}
                                     if plan.source_identity.source_name
