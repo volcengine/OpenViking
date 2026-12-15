@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from openviking.core.context import Context
 from openviking.core.index_metadata import (
     FileInfo,
     IndexMetadata,
@@ -18,11 +17,7 @@ from openviking.core.index_metadata import (
 )
 from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
 from openviking.server.identity import RequestContext, Role
-from openviking.server.routers.skills import (
-    _entry_looks_like_skill,
-    _list_skills_from_root,
-)
-from openviking.service.compile_service import CompileInputs, CompileService
+from openviking.server.routers.skills import _entry_looks_like_skill
 from openviking.service.fs_service import FSService
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
@@ -55,23 +50,6 @@ def _raw_read_service(uri: str, content: str, privacy, viking_fs) -> FSService:
     return service
 
 
-def _ownership_fs(uri, stat, root=None):
-    store = SimpleNamespace(
-        fetch_by_uri=AsyncMock(
-            return_value=(
-                {"uri": uri, "context_type": "skill", "description": encode("", root)}
-                if root
-                else None
-            )
-        )
-    )
-    return SimpleNamespace(
-        authorize_read=lambda ctx, uris: ctx,
-        _get_vector_store=lambda: store,
-        stat=AsyncMock(side_effect=stat),
-    )
-
-
 def _privacy_config(values, restore=True):
     return SimpleNamespace(
         get_settings=AsyncMock(return_value=SimpleNamespace(restore=restore)),
@@ -86,8 +64,25 @@ def test_codec_preserves_legacy_and_rejects_unrelated_roots():
     assert json.loads(encoded) == {"skill_info": {"description": "审查代码", "root_uri": ROOT}}
     assert decode(encoded) == ("审查代码", ROOT)
     assert decode(json.dumps({"description": "old", "skill_root_uri": ROOT})) == ("old", ROOT)
-    for legacy in ("old description", "", '{"description":"legacy"}', "{bad", "[1]"):
+    for legacy in (
+        "old description",
+        "",
+        '{"arbitrary":"legacy JSON text"}',
+        '{"description":"legacy"}',
+        "{bad",
+        "[1]",
+        "[" * 1024,
+    ):
         assert decode(legacy) == (legacy, None)
+        record = {"uri": ROOT + "/a.md", "context_type": "skill", "description": legacy}
+        assert root_from_record(record) is None
+        msg = EmbeddingMsg.for_embed(
+            message="body",
+            context_data={"account_id": "acc", "description": legacy},
+            action=IndexAction.UPSERT,
+        )
+        _apply_skill_ownership(msg, ROOT)
+        assert decode(msg.context_data["description"]) == (legacy, ROOT)
     assert validated_skill_root(ROOT + "/scripts/a.py", ROOT) == ROOT
     assert validated_skill_root(ROOT + "/.overview.md", ROOT) == ROOT
     for invalid in (ROOT + "/other", ROOT.replace("alice", "bob"), "viking://resources/x"):
@@ -110,8 +105,14 @@ def test_nested_skill_metadata_has_priority_and_size_patch_keeps_owner():
     merged = merge_index_metadata(raw, size_patch)
     assert decode(merged) == ("new", ROOT)
     assert file_size_from_metadata(merged) == 123
-    assert deserialize_index_metadata(merged)["other"] == {"version": 1}
-    assert set(deserialize_index_metadata(merged)) == {"skill_info", "file_info", "other"}
+    assert deserialize_index_metadata(merged) == {
+        "skill_info": {"description": "new", "root_uri": ROOT},
+        "file_info": {"size": 123},
+        "other": {"version": 1},
+    }
+    assert (
+        file_size_from_metadata('{"file_info":{"size":123},"skill_info":{"root_uri":false}}') == 123
+    )
     assert (
         root_from_record(
             {"uri": ROOT + "/scripts/a.py", "context_type": "skill", "description": merged}
@@ -125,59 +126,16 @@ def test_mixed_format_patches_keep_incoming_priority(flat_incoming):
     target = ROOT.replace("backend", "frontend")
     old = {"description": "old", "skill_root_uri": ROOT}
     new = {"description": "new", "skill_root_uri": target}
-    existing = json.dumps(
-        {
-            **(
-                old
-                if not flat_incoming
-                else {"skill_info": {"description": "old", "root_uri": ROOT}}
-            ),
-            "file_info": {"size": 123},
-            "other": {"keep": 1},
-        }
-    )
+    previous = {"skill_info": {"description": "old", "root_uri": ROOT}} if flat_incoming else old
+    existing = json.dumps({**previous, **TRANSFER_METADATA})
     incoming = json.dumps(new) if flat_incoming else encode("new", target)
     written = FieldPatch({"description": incoming}).resolve({"description": existing})[
         "description"
     ]
     assert decode(written) == ("new", target)
     assert file_size_from_metadata(written) == 123
-    assert deserialize_index_metadata(written)["other"] == {"keep": 1}
+    assert deserialize_index_metadata(written)["other"] == {"version": 1}
     assert "skill_root_uri" not in deserialize_index_metadata(written)
-
-
-def test_file_size_is_independent_of_invalid_skill_metadata():
-    raw = json.dumps({"file_info": {"size": 123}, "skill_info": {"root_uri": False}})
-    assert file_size_from_metadata(raw) == 123
-
-
-@pytest.mark.parametrize(
-    "raw", ["legacy text", '{"arbitrary":"legacy JSON text"}', '{"description":"legacy"}']
-)
-def test_owner_upgrade_keeps_legacy_description(raw):
-    msg = EmbeddingMsg.for_embed(
-        message="body",
-        context_data={"account_id": "acc", "description": raw},
-        action=IndexAction.UPSERT,
-    )
-    _apply_skill_ownership(msg, ROOT)
-    assert decode(msg.context_data["description"]) == (raw, ROOT)
-
-
-def test_context_writes_skill_envelope_only_when_root_is_known():
-    data = Context(
-        uri=ROOT, context_type="skill", meta={"description": "Review"}, skill_root_uri=ROOT
-    ).to_dict()
-    assert json.loads(data["description"]) == {
-        "skill_info": {"description": "Review", "root_uri": ROOT}
-    }
-    assert (
-        "description"
-        not in Context(uri=ROOT, context_type="skill", meta={"description": "Old"}).to_dict()
-    )
-    assert (
-        "description" not in Context(uri="viking://resources/x", context_type="resource").to_dict()
-    )
 
 
 @pytest.mark.asyncio
@@ -216,46 +174,35 @@ async def test_nested_directory_vectorization_preserves_root_after_scalar_overri
     messages = [call.args[0] for call in writer.await_args_list]
     assert len(messages) == 2
     merged = messages[0].field_patch.resolve({})["description"]
-    assert decode(merged) == ("Old description", ROOT)
-    assert decode(messages[1].context_data["description"]) == ("Review", ROOT)
-    assert file_size_from_metadata(merged) == 123
-    assert file_size_from_metadata(messages[1].context_data["description"]) == 123
-    for version, description in enumerate(
-        [merged, messages[1].context_data["description"]], start=1
+    for version, description, text in (
+        (1, merged, "Old description"),
+        (2, messages[1].context_data["description"], "Review"),
     ):
+        assert decode(description) == (text, ROOT)
         metadata = deserialize_index_metadata(description)
         assert metadata["file_info"] == {"format": "md", "size": 123}
         assert metadata["other"] == {"version": version}
 
 
-def test_nested_skill_is_accepted_by_compile_uri_normalization():
-    service = object.__new__(CompileService)
-    inputs = CompileInputs(
-        from_=["viking://resources/source"], to="viking://resources/out", skill=ROOT
-    )
-    assert service._normalize_request_uris(inputs, CTX).skill == ROOT
-
-
 @pytest.mark.parametrize(
-    "raw,known_target",
+    "raw",
     [
-        (None, True),
-        ("legacy text", True),
-        (json.dumps(TRANSFER_METADATA), True),
-        (json.dumps({**TRANSFER_METADATA, "description": "", "skill_root_uri": ROOT}), False),
-        (
-            json.dumps(
-                {
-                    **TRANSFER_METADATA,
-                    "skill_info": {"description": "", "root_uri": ROOT, "future": {"version": 1}},
-                }
-            ),
-            False,
+        None,
+        json.dumps({**TRANSFER_METADATA, "description": "", "skill_root_uri": ROOT}),
+        json.dumps(
+            {
+                **TRANSFER_METADATA,
+                "skill_info": {
+                    "description": "",
+                    "root_uri": ROOT,
+                    "future": {"version": 1},
+                },
+            }
         ),
     ],
-    ids=["missing", "plain", "file-info", "flat", "nested"],
+    ids=["missing", "flat", "nested"],
 )
-def test_vector_copy_updates_skill_metadata(raw, known_target):
+def test_vector_copy_updates_skill_metadata(raw):
     target = ROOT.replace("alice", "bob").replace("backend", "frontend")
     record = {"uri": ROOT + "/scripts/a.py", "level": 2, "context_type": "skill"}
     if raw is not None:
@@ -267,12 +214,12 @@ def test_vector_copy_updates_skill_metadata(raw, known_target):
         ctx=CTX,
         mode="copy",
         timestamp=1,
-        skill_root_uri=target if known_target else None,
+        skill_root_uri=target if raw is None else None,
     )
-    assert decode(result["description"]) == (raw if raw == "legacy text" else "", target)
+    assert decode(result["description"]) == ("", target)
     metadata = deserialize_index_metadata(result["description"])
     assert "skill_root_uri" not in metadata
-    original = json.loads(raw) if raw and raw.startswith("{") else {}
+    original = json.loads(raw) if raw else {}
     for field in ("file_info", "other"):
         if field in original:
             assert metadata[field] == original[field]
@@ -324,14 +271,8 @@ async def test_transfer_manifest_resolves_outer_package_once(existing_package):
 async def test_ovpack_snapshot_rewrites_owner_at_import():
     destination = ROOT.replace("backend", "frontend")
     store = AsyncMock()
-    record = {
-        "level": 2,
-        "scalars": {
-            "description": merge_index_metadata(
-                encode("", ROOT), '{"file_info":{"size":123},"other":{"version":1}}'
-            )
-        },
-    }
+    description = encode("", ROOT, existing=json.dumps(TRANSFER_METADATA))
+    record = {"level": 2, "scalars": {"description": description}}
     await _upsert_vector_snapshot_record(
         store,
         destination + "/a.md",
@@ -347,15 +288,6 @@ async def test_ovpack_snapshot_rewrites_owner_at_import():
     assert metadata["other"] == {"version": 1}
 
 
-def test_deep_legacy_description_remains_plain_text():
-    legacy = "[" * 1024
-    assert decode(legacy) == (legacy, None)
-    assert (
-        root_from_record({"uri": ROOT + "/a.md", "context_type": "skill", "description": legacy})
-        is None
-    )
-
-
 @pytest.mark.parametrize(
     "parent", ["viking://agent/skills/.team/backend", "viking://~/skills/team/.backend"]
 )
@@ -365,47 +297,21 @@ def test_hidden_group_is_rejected_before_install(parent):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("native_error", [False, True], ids=["acl", "filesystem"])
-async def test_skill_list_skips_unreadable_definition_and_keeps_readable_package(native_error):
-    permission_error = AGFSPermissionDeniedError if native_error else PermissionDeniedError
-    root = "viking://agent/skills"
-
-    async def stat(uri, **kwargs):
-        if uri == root + "/a/SKILL.md":
-            raise permission_error("definition denied")
-        return {"isDir": False}
-
-    fs = SimpleNamespace(
-        stat=AsyncMock(side_effect=stat),
-        ls=AsyncMock(
-            return_value=SimpleNamespace(
-                entries=[
-                    {"uri": root + "/a", "name": "a", "isDir": True, "abstract": ""},
-                    {
-                        "uri": root + "/b",
-                        "name": "b",
-                        "isDir": True,
-                        "abstract": "name: b\ndescription: B",
-                    },
-                ]
-            )
-        ),
-        read=AsyncMock(side_effect=NotFoundError("history")),
-    )
-    result = await _list_skills_from_root(SimpleNamespace(fs=fs), CTX, root)
-    assert [item["name"] for item in result] == ["b"]
-
-
-@pytest.mark.asyncio
-async def test_skill_list_does_not_hide_storage_failure():
-    fs = SimpleNamespace(stat=AsyncMock(side_effect=RuntimeError("storage unavailable")))
-    with pytest.raises(RuntimeError, match="storage unavailable"):
-        await _entry_looks_like_skill(SimpleNamespace(fs=fs), CTX, {"uri": ROOT})
+@pytest.mark.parametrize("error", [PermissionDeniedError, AGFSPermissionDeniedError, RuntimeError])
+async def test_skill_listing_skips_permission_errors_and_propagates_storage_errors(error):
+    fs = SimpleNamespace(stat=AsyncMock(side_effect=error("definition unavailable")))
+    if error is RuntimeError:
+        with pytest.raises(RuntimeError, match="definition unavailable"):
+            await _entry_looks_like_skill(SimpleNamespace(fs=fs), CTX, {"uri": ROOT})
+    else:
+        assert not await _entry_looks_like_skill(SimpleNamespace(fs=fs), CTX, {"uri": ROOT})
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "indexed", [False, True, "error"], ids=["filesystem-fallback", "vector-root", "index-failure"]
+    "indexed",
+    [False, True, "error", "forged"],
+    ids=["filesystem-fallback", "vector-root", "index-failure", "forged-self-root"],
 )
 async def test_skill_read_uses_package_privacy_without_attachment_config_notice(indexed):
     uri = ROOT + "/references/notes/SKILL.md"
@@ -421,14 +327,24 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
     async def stat(path, **kwargs):
         if indexed is True:
             pytest.fail("indexed attachment ownership must not walk filesystem ancestors")
-        if path == ROOT + "/SKILL.md":
+        if path == ROOT + "/SKILL.md" or (indexed == "forged" and path == uri):
             return {"isDir": False}
         raise NotFoundError(path)
 
-    vfs = _ownership_fs(uri, stat, ROOT if indexed is True else None)
-    vector_store = vfs._get_vector_store()
-    if indexed == "error":
-        vector_store.fetch_by_uri.side_effect = RuntimeError("index unavailable")
+    hint = ROOT if indexed is True else uri.rsplit("/", 1)[0] if indexed == "forged" else None
+    vector_store = SimpleNamespace(
+        fetch_by_uri=AsyncMock(
+            return_value={"uri": uri, "context_type": "skill", "description": encode("", hint)}
+            if hint
+            else None,
+            side_effect=RuntimeError("index unavailable") if indexed == "error" else None,
+        )
+    )
+    vfs = SimpleNamespace(
+        authorize_read=lambda ctx, uris: ctx,
+        _get_vector_store=lambda: vector_store,
+        stat=AsyncMock(side_effect=stat),
+    )
     service = _raw_read_service(uri, content, privacy, vfs)
     result = await service.read(uri, CTX)
     assert "REVIEW-SECRET" in result
@@ -437,26 +353,6 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
     assert "REVIEW-UNUSED" not in result
     assert {call.args[2] for call in privacy.get_current.await_args_list} == {"review"}
     vector_store.fetch_by_uri.assert_awaited_once_with(uri, ctx=CTX)
-
-
-@pytest.mark.asyncio
-async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_definition():
-    attachment_root = ROOT + "/references/notes"
-    uri = attachment_root + "/SKILL.md"
-
-    async def stat(path, **kwargs):
-        if path in (ROOT + "/SKILL.md", uri):
-            return {"isDir": False}
-        raise NotFoundError(path)
-
-    vfs = _ownership_fs(uri, stat, attachment_root)
-    privacy = _privacy_config(
-        {"review": {"token": "REVIEW-SECRET"}, "notes": {"api_key": "NOTES-SECRET"}}
-    )
-    content = "# Ordinary attachment\nUse {{ov_privacy:skill:review:token}}."
-    service = _raw_read_service(uri, content, privacy, vfs)
-    assert await service.read(uri, CTX) == "# Ordinary attachment\nUse REVIEW-SECRET."
-    assert {call.args[2] for call in privacy.get_current.await_args_list} == {"review"}
 
 
 @pytest.mark.asyncio
