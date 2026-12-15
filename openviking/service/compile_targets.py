@@ -35,7 +35,16 @@ from typing import (
 )
 from urllib.parse import quote
 
-from pydantic import ConfigDict, Field, TypeAdapter, ValidationError, WithJsonSchema, with_config
+from pydantic import (
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictInt,
+    TypeAdapter,
+    ValidationError,
+    WithJsonSchema,
+    with_config,
+)
 from typing_extensions import NotRequired, TypedDict
 
 from openviking.core.identifiers import validate_user_id
@@ -99,17 +108,32 @@ _NAME_PATTERN = (
     r"^(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,63}|"
     rf"[A-Za-z0-9_{_HAN}][A-Za-z0-9_{_HAN}-]{{0,31}})$"
 )
+# Schema clients see the raw input, before normalization, so allow horizontal spaces.
+_SCHEMA_NAME_PATTERN = (
+    r"^[ \u3000]*(?:[A-Za-z0-9_][A-Za-z0-9_\- \u3000]{0,63}|"
+    rf"[A-Za-z0-9_{_HAN}][A-Za-z0-9_{_HAN}\- \u3000]{{0,31}})$"
+)
+
+
+def _normalize_compile_name(value: Any) -> Any:
+    """Trim horizontal spaces and join internal horizontal space runs with underscores."""
+    if isinstance(value, str):
+        return re.sub(r"[ \u3000]+", "_", value.strip(" \u3000"))
+    return value
+
+
 # Swagger UI applies top-level query patterns without Unicode mode. Some schema validators
 # also let $ match before a final newline, which is invalid in a configuration name.
 CompileName = Annotated[
     str,
+    BeforeValidator(_normalize_compile_name),
     Field(strict=True, pattern=_NAME_PATTERN),
     WithJsonSchema(
         {
             "type": "string",
             "minLength": 1,
             "maxLength": 64,
-            "allOf": [{"pattern": _NAME_PATTERN}],
+            "allOf": [{"pattern": _SCHEMA_NAME_PATTERN}],
             "not": {"pattern": r"\n"},
         }
     ),
@@ -139,7 +163,7 @@ STATE_FIELDS = frozenset(
 
 
 def validate_compile_name(compile_name: str) -> str:
-    """Return the name unchanged or raise InvalidArgumentError."""
+    """Return the normalized name or raise InvalidArgumentError."""
     try:
         return _COMPILE_NAME.validate_python(compile_name)
     except ValidationError as exc:
@@ -193,8 +217,8 @@ def execution_signature(record: Mapping[str, Any]) -> str:
 class ScheduleTime(TypedDict, total=False):
     """Beijing wall-clock time. Omit both parts to assign a minute before 04:00."""
 
-    hour: Annotated[int, Field(ge=0, le=23)]
-    minute: Annotated[int, Field(ge=0, le=59)]
+    hour: Annotated[StrictInt, Field(ge=0, le=23)]
+    minute: Annotated[StrictInt, Field(ge=0, le=59)]
 
 
 class DailySchedule(ScheduleTime):
@@ -207,7 +231,7 @@ class WeeklySchedule(ScheduleTime):
     """Run on one ISO weekday (Monday=1 through Sunday=7), assigned if omitted."""
 
     frequency: Literal["weekly"]
-    weekday: NotRequired[Annotated[int, Field(ge=1, le=7)]]
+    weekday: NotRequired[Annotated[StrictInt, Field(ge=1, le=7)]]
 
 
 UpdateSchedule = Annotated[Union[DailySchedule, WeeklySchedule], Field(discriminator="frequency")]
@@ -260,6 +284,9 @@ RUN_FIELDS = frozenset(
 )
 
 
+CompileConfigKey = tuple[str, str, str]  # account_id, compile_name, owner_user_id
+
+
 class CompileStore(Protocol):
     """Persistence for creator-scoped configs and runs.
 
@@ -294,8 +321,10 @@ class CompileStore(Protocol):
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         fresh: bool = False,
+        auto_update: bool | None = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, str, dict]]:
-        """Iterate configurations matching the filters and cursor."""
+        """Iterate matching configurations, strictly after the optional full key."""
 
     async def list_runs(
         self,
@@ -388,10 +417,16 @@ class CompileStateStore:
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         fresh: bool = False,
+        auto_update: bool | None = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, str, dict]]:
         if limit is not None and limit <= 0:
             return
+        if compile_name is not None:
+            compile_name = validate_compile_name(compile_name)
         if account_id is not None and user_id is not None and compile_name and cursor is None:
+            if after_key is not None and (account_id, compile_name, user_id) <= after_key:
+                return
             if fresh:
                 try:
                     await self._agfs.stat(
@@ -400,14 +435,24 @@ class CompileStateStore:
                 except (AGFSNotFoundError, FileNotFoundError):
                     return
             record = await self.get(account_id, user_id, compile_name)
-            if record is not None:
+            if record is not None and (
+                auto_update is None or record.get("auto_update") is auto_update
+            ):
                 yield account_id, compile_name, record
             return
-        accounts = [account_id] if account_id is not None else await self.list_accounts()
+        accounts = [account_id] if account_id is not None else sorted(await self.list_accounts())
         for account in accounts:
+            if after_key is not None and account < after_key[0]:
+                continue
             async for name, record in self.iter_records(
-                account, user_id=user_id, cursor=cursor, compile_name=compile_name
+                account,
+                user_id=user_id,
+                cursor=cursor,
+                compile_name=compile_name,
+                after_key=after_key,
             ):
+                if auto_update is not None and record.get("auto_update") is not auto_update:
+                    continue
                 yield account, name, record
                 if limit is not None:
                     limit -= 1
@@ -501,7 +546,7 @@ class CompileStateStore:
     @staticmethod
     def _name_segment(compile_name: str) -> str:
         """Encode case-sensitive names as lowercase filesystem path segments."""
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         if compile_name.isascii():
             return compile_name.encode("ascii").hex()
         encoded = base64.b32encode(compile_name.encode("utf-8")).decode("ascii")
@@ -628,14 +673,15 @@ class CompileStateStore:
         user_id: Optional[str] = None,
         cursor: Optional[str] = None,
         compile_name: Optional[str] = None,
+        after_key: CompileConfigKey | None = None,
     ) -> AsyncIterator[tuple[str, dict]]:
         """Yield matching configs in (name, owner) order; cursors are name or name:owner."""
         if compile_name is not None:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
         cursor_name, cursor_owner = None, None
         if cursor is not None:
             cursor_name, separator, owner = cursor.partition(":")
-            validate_compile_name(cursor_name)
+            cursor_name = validate_compile_name(cursor_name)
             if separator:
                 if validate_user_id(owner):
                     raise InvalidArgumentError("Invalid Compile cursor owner")
@@ -651,6 +697,8 @@ class CompileStateStore:
             for entry in entries:
                 name = self._segment_name(str(entry.get("name") or ""))
                 if name is None or (compile_name is not None and name != compile_name):
+                    continue
+                if after_key is not None and (account_id, name, owner_user_id) <= after_key:
                     continue
                 if cursor_name is not None:
                     if cursor_owner is None and name <= cursor_name:
@@ -843,7 +891,7 @@ class CompileLifecycle:
             await agfs.pathlock_release(lease)
 
     def _lock_config(self, account_id: str, owner_user_id: str, compile_name: str) -> Any:
-        validate_compile_name(compile_name)
+        compile_name = validate_compile_name(compile_name)
         if error := validate_user_id(owner_user_id):
             raise InvalidArgumentError(error)
         return self._lock_operation(
@@ -854,6 +902,7 @@ class CompileLifecycle:
     def _lock_run(
         self, account_id: str, owner_user_id: str, compile_name: str, task_id: str
     ) -> Any:
+        compile_name = validate_compile_name(compile_name)
         if isinstance(self._store, CompileStateStore):
             return self._store.lock_run(account_id, owner_user_id, compile_name, task_id)
         return self._lock_operation(
@@ -1252,9 +1301,7 @@ class CompileLifecycle:
     async def _source_has_files(self, uri: str, ctx: RequestContext) -> bool:
         """Confirm a zero vector count against the filesystem before skipping a run."""
         path = self._fs._uri_to_path(uri, ctx=ctx)
-        entries = await self._fs._async_agfs.tree_directory(
-            path, show_hidden=False, node_limit=1
-        )
+        entries = await self._fs._async_agfs.tree_directory(path, show_hidden=False, node_limit=1)
         return bool(entries)
 
     async def _sources_are_empty(self, task: Any) -> bool:
@@ -1267,7 +1314,7 @@ class CompileLifecycle:
         for uri in from_dirs:
             if classify_uri(uri).is_system:
                 raise InvalidArgumentError("Compile source must not be in the system namespace")
-            info = await self._fs.stat(uri, ctx=ctx, skip_count=False)
+            info = await self._fs.stat(uri, ctx=ctx, extra_fields=("count",))
             if not info.get("isDir"):
                 raise InvalidArgumentError(f"Compile source must be a directory: {uri}")
             count = info.get("count")

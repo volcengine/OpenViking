@@ -15,7 +15,7 @@ import type { FilePreviewCodeEditorProps } from './file-preview-code-editor.js';
 export interface FilePreviewEditorProps {
   draft: string;
   annotations?: FilePreviewCodeEditorProps['annotations'];
-  initialAnnotation?: string;
+  initialAnnotation?: FilePreviewCodeEditorProps['initialAnnotation'];
   readOnlySuffix?: string;
   source: FilePreviewSource;
   text: Required<FilePreviewLabels>;

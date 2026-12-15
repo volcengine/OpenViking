@@ -230,7 +230,8 @@ async def prepare(service, app, monkeypatch):
 
     async def indexed_stat(uri, *args, **kwargs):
         result = await stat(uri, *args, **kwargs)
-        if not kwargs.get("skip_count") and uri in {SOURCE, SOURCE + "-added"}:
+        extra_fields = kwargs.get("extra_fields") or ()
+        if "count" in extra_fields and uri in {SOURCE, SOURCE + "-added"}:
             result["count"] = result.get("count") or 1
         return result
 
@@ -322,12 +323,25 @@ async def test_creation_rejects_invalid_input_before_side_effects(
         {**INPUTS, "compile_name": ""},
         {**INPUTS, "compile_name": "a" * 32 + "汉"},
         {**INPUTS, "compile_name": "../state"},
+        {**INPUTS, "compile_name": "日报\n"},
+        {**INPUTS, "compile_name": "日报\t"},
     ):
         response = await client.post("/api/v1/compile/create", json=body)
         assert response.status_code == 400, response.text
         assert "compile_name" in response.text
     for args, reason in (
         ({"auto_update": "false"}, "args.auto_update must be a boolean"),
+        (
+            {
+                "auto_update": True,
+                "update_schedule": {"frequency": "daily", "hour": "2", "minute": 0},
+            },
+            "Invalid update_schedule:",
+        ),
+        (
+            {"auto_update": True, "update_schedule": {"frequency": "weekly", "weekday": True}},
+            "Invalid update_schedule:",
+        ),
         (
             {"mode": "full", "changes": {}, "last_compile_time": 1},
             "Compile execution controls are server-owned: changes, last_compile_time, mode",
@@ -363,9 +377,27 @@ def test_compile_name_openapi_contract(app):
     for schema in schemas:
         Draft202012Validator.check_schema(schema)
         validator = Draft202012Validator(schema)
-        for name in ("研发周报", "a" * 64, "𠀀" * 32, "a" * 31 + "〇"):
+        for name in (
+            "研发周报",
+            "a" * 64,
+            "𠀀" * 32,
+            "a" * 31 + "〇",
+            "research summary",
+            "研发 周报",
+            "  research summary  ",
+        ):
             assert validator.is_valid(name), (schema, name)
-        for name in ("", "a" * 65, "汉" * 33, "a" * 32 + "汉", "-日报", "日报。", "日报\n", "😀"):
+        for name in (
+            "",
+            "a" * 65,
+            "汉" * 33,
+            "a" * 32 + "汉",
+            "-日报",
+            "日报。",
+            "日报\n",
+            "日报\t",
+            "😀",
+        ):
             assert not validator.is_valid(name), (schema, name)
 
 
@@ -412,6 +444,28 @@ async def test_named_configuration_conflicts_and_lookup_permissions(
     )
     response = await client.post("/api/v1/compile", json={"compile_name": name})
     assert response.status_code == 403, response.text
+
+
+async def test_compile_name_spaces_are_normalized_across_api(service, app, client, monkeypatch):
+    await prepare(service, app, monkeypatch)
+    created = await client.post(
+        "/api/v1/compile/create", json={**INPUTS, "compile_name": "  research summary  "}
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["result"]["compile_name"] == "research_summary"
+    fetched = await client.get(
+        "/api/v1/compile/config", params={"compile_name": " research   summary "}
+    )
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["result"]["compile_name"] == "research_summary"
+    await client.post("/api/v1/compile/create", json={**INPUTS, "compile_name": "research zeta"})
+    page = await client.get(
+        "/api/v1/compile/configs", params={"cursor": "research summary", "limit": 10}
+    )
+    assert page.status_code == 200, page.text
+    assert [config["compile_name"] for config in page.json()["result"]["configs"]] == [
+        "research_zeta"
+    ]
 
 
 async def test_same_name_configuration_and_runs_are_user_scoped(service, app, client, monkeypatch):
@@ -761,7 +815,14 @@ async def test_compile_admission_rejects_invalid_inputs_before_publication(
 ):
     ctx, runtime = await prepare(service, app, monkeypatch)
     inputs = SAVED_INPUTS if endpoint.endswith("/create") else INPUTS
-    for target in (SOURCE, f"{SOURCE}/child", "viking://~/memories/experiences/project/"):
+    for target in (
+        SOURCE,
+        f"{SOURCE}/child",
+        "viking://~/memories/experiences/project/",
+        "viking://~/sessions/compile-out",
+        "viking://~/privacy/compile-out",
+        "viking://agent/custom/compile-out",
+    ):
         response = await client.post(endpoint, json={**inputs, "to": target})
         assert response.status_code == 400, response.text
     service.fs.ensure_compile_target.assert_not_awaited()

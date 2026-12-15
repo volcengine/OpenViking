@@ -40,6 +40,18 @@ export async function setTextarea(textarea, value) {
   });
 }
 
+async function waitForCommandPanel(container) {
+  const deadline = Date.now() + 5000;
+  while (container.querySelector('.ov-console-skeleton')) {
+    if (Date.now() >= deadline) {
+      throw new Error('Command panel did not finish loading');
+    }
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+  }
+}
+
 /**
  * 挂载一棵组件树并返回重新渲染与卸载。
  * Mounts a tree and returns a re-render and an unmount.
@@ -52,6 +64,7 @@ export async function mount(element) {
     root.render(element);
   });
   await settle();
+  await waitForCommandPanel(container);
   return {
     container,
     async render(next) {
@@ -59,6 +72,7 @@ export async function mount(element) {
         root.render(next);
       });
       await settle();
+      await waitForCommandPanel(container);
     },
     /**
      * 在 `startTransition` 里重新渲染，用来制造「这次渲染可能被放弃」的场景。

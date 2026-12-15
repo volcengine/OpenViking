@@ -15,6 +15,7 @@ from openviking.core.namespace import (
     is_hidden_by_actor_peer_view,
     may_include_hidden_actor_peers,
     resolve_uri,
+    uri_leaf_name,
 )
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
@@ -28,7 +29,7 @@ from openviking.server.auth import (
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
-from openviking.server.models import Response
+from openviking.server.models import ReadResponse, Response
 from openviking.server.telemetry import run_operation
 from openviking.storage.acl import AclSpec
 from openviking.storage.vector_ids import is_vector_record_id
@@ -39,11 +40,8 @@ from openviking_cli.utils import get_logger
 logger = get_logger(__name__)
 
 # Fast path for /read: return pre-encoded JSON instead of constructing,
-# validating, and re-serializing the pydantic Response. Enabled by default;
-# set OPENVIKING_READ_FAST_JSON=0 to fall back to the native Response path.
-# It only applies when the payload is a plain str; any other type falls back
-# to the native path so jsonable_encoder can handle non-JSON-native values
-# (datetime, bytes, UUID, nested models) instead of raising.
+# validating, and re-serializing the pydantic response. Enabled by default;
+# set OPENVIKING_READ_FAST_JSON=0 to use the native response path.
 _FAST_JSON_OFF_VALUES = {"0", "false", "off", "no", "disable", "disabled"}
 
 
@@ -74,6 +72,7 @@ class WriteContentRequest(BaseModel):
     # Mark this edit as conflict resolution.
     resolve_conflicts: bool = False
     defer_processing: bool = False
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
 
 
 class BatchWriteOperation(BaseModel):
@@ -85,6 +84,7 @@ class BatchWriteOperation(BaseModel):
     mode: Literal["replace", "append", "create", "upsert"] = "replace"
     # Optional byte revision, checked under the existing file locks before any writes.
     expected_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    expected_timestamp_version: int | None = Field(default=None, strict=True, ge=0)
     # Atomically create only when the target does not exist.
     if_absent: bool = False
     resolve_conflicts: bool = False
@@ -98,6 +98,8 @@ class BatchWriteOperation(BaseModel):
             raise ValueError("exactly one of content or content_base64 is required")
         if self.if_absent and self.expected_sha256 is not None:
             raise ValueError("if_absent cannot be combined with expected_sha256")
+        if self.if_absent and self.expected_timestamp_version is not None:
+            raise ValueError("if_absent cannot be combined with expected_timestamp_version")
         if self.if_absent and self.mode == "append":
             raise ValueError("if_absent cannot be combined with append mode")
         return self
@@ -192,11 +194,15 @@ def _authorize_reindex_uri(uri: str, ctx: RequestContext) -> str:
     return uri
 
 
-@router.get("/read", response_model=Response)
+@router.get("/read", response_model=ReadResponse)
 async def read(
     uri: str = Query(..., description="Viking URI"),
     offset: int = Query(0, description="Starting line number (0-indexed)"),
     limit: int = Query(-1, description="Number of lines to read, -1 means read to end"),
+    with_meta: bool = Query(
+        False,
+        description="Read fresh stored metadata, including timestamp_version, before the content",
+    ),
     raw: bool = Query(
         False,
         description="When true, return stored content without memory-field cleanup or live tool execution",
@@ -213,13 +219,22 @@ async def read(
         resolved = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
         if raw:
-            result = await service.fs.read(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
         else:
-            result = await service.fs.read_visible(resolved, ctx=_ctx, offset=offset, limit=limit)
+            read_result = await service.fs.read_visible(
+                resolved, ctx=_ctx, offset=offset, limit=limit, with_meta=with_meta
+            )
+        result = read_result.content if with_meta else read_result
+        meta = read_result.meta if with_meta else None
+        if not raw:
             if offset == 0 and limit == -1:
                 live_result = await service.mcps.read_live_context(result, _ctx)
                 if live_result is not None:
                     result = live_result
+                    if with_meta:
+                        meta = {"timestamp_version": None}
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
     except AGFSClientError as e:
@@ -229,23 +244,21 @@ async def read(
         raise
 
     if _fast_json_read_enabled() and type(result) is str:
-        # Serialize through the response model so the fast path keeps exactly the
-        # same top-level fields (including error/telemetry/profile as null) as
-        # the native path.
-        payload = Response(status="ok", result=result).model_dump()
+        # Keep the exact native response fields, including meta and null fields.
+        payload = ReadResponse(status="ok", result=result, meta=meta).model_dump()
         return FastAPIResponse(
             content=json.dumps(payload, ensure_ascii=False),
             media_type="application/json",
         )
-    return Response(status="ok", result=result)
+    return ReadResponse(status="ok", result=result, meta=meta)
 
 
 @router.get("/abstract")
 async def abstract(
-    uri: str = Query(..., description="Viking URI"),
+    uri: str = Query(..., description="File or directory Viking URI"),
     _ctx: RequestContext = Depends(get_request_context),
 ):
-    """Read L0 abstract."""
+    """Read a directory's L0 summary or a file's stored index abstract."""
     service = get_service()
     uri = validate_request_viking_uri(resolve_path_variables(uri), _ctx)
     try:
@@ -308,15 +321,7 @@ async def download(
             raise mapped from e
         raise
 
-    # Try to get filename from stat
-    filename = "download"
-    try:
-        stat = await service.fs.stat(uri, ctx=_ctx, skip_count=True)
-        if stat and "name" in stat:
-            filename = stat["name"]
-    except Exception:
-        pass
-    filename = quote(filename)
+    filename = quote(uri_leaf_name(uri) or "download")
     return FastAPIResponse(
         content=content,
         media_type="application/octet-stream",
@@ -348,6 +353,7 @@ async def write(
             resolve_conflicts=request.resolve_conflicts,
             use_snapshot=request.use_snapshot,
             defer_processing=request.defer_processing,
+            expected_timestamp_version=request.expected_timestamp_version,
         ),
     )
     return Response(

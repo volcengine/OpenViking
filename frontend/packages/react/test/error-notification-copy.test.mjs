@@ -34,7 +34,7 @@ test('copy includes the full message and existing diagnostics, without response 
   try {
     await click(button('Export'));
     const copy = button('Copy error details');
-    assert.ok(copy.closest('.arco-notification-btn-wrapper'));
+    assert.ok(copy.closest('.ov-notification__actions'));
     await click(copy);
     assert.deepEqual(copied, [
       `Export · Operation failed\n${message}\nError code: SERVER_ERROR\nHTTP status: 503\nRequest ID: request-42`,
@@ -186,7 +186,7 @@ test('copy labels follow locale and each notification copies only its own failur
     );
     await click(exports[1]);
     const second = [
-      ...document.querySelectorAll('.arco-notification-error'),
+      ...document.querySelectorAll('.ov-notification--error'),
     ].find((node) => node.textContent.includes('Second reason'));
     await click(
       second?.querySelector('button[aria-label="Copy error details"]') ??

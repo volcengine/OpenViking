@@ -126,13 +126,22 @@ test('a direct press on closed shadow host whitespace closes the assist', async 
   }
 });
 
-test('Escape closes the assist after focus leaves the input', async () => {
+test('Escape only intercepts events from the input area or assist panel without swallowing host modal Escape', async () => {
   const view = await mount({
     value: '/find',
     commands: [findCommand],
   });
+  const hostDialog = document.createElement('div');
   const outside = document.createElement('button');
-  document.body.append(outside);
+  hostDialog.append(outside);
+  document.body.append(hostDialog);
+  let hostEscapeHandled = 0;
+  const onHostKeyDown = (event) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      hostEscapeHandled++;
+    }
+  };
+  document.addEventListener('keydown', onHostKeyDown);
   try {
     await key(view.input, 'ArrowDown');
     await act(() => outside.focus());
@@ -140,7 +149,18 @@ test('Escape closes the assist after focus leaves the input', async () => {
     assert.ok(
       view.container.querySelector('.ov-command-console__assist-detail'),
     );
-    assert.equal((await key(outside, 'Escape')).defaultPrevented, true);
+    const outsideEscape = await key(outside, 'Escape');
+    assert.equal(outsideEscape.defaultPrevented, false);
+    assert.equal(hostEscapeHandled, 1);
+    assert.ok(
+      view.container.querySelector('.ov-command-console__assist-detail'),
+    );
+
+    const option = view.container.querySelector('[role="option"]');
+    assert.ok(option);
+    await act(() => option.focus());
+    const panelEscape = await key(option, 'Escape');
+    assert.equal(panelEscape.defaultPrevented, true);
     assert.ok(
       !view.container.querySelector('.ov-command-console__assist-detail'),
     );
@@ -151,7 +171,29 @@ test('Escape closes the assist after focus leaves the input', async () => {
       view.container.querySelector('.ov-command-console__assist-detail'),
     );
   } finally {
-    outside.remove();
+    document.removeEventListener('keydown', onHostKeyDown);
+    hostDialog.remove();
+    await view.dispose();
+  }
+});
+
+test('Escape inside a closed shadow root assist panel dismisses the assist', async () => {
+  const view = await mount(
+    {
+      value: '/find',
+      commands: [findCommand],
+    },
+    true,
+    { shadow: 'closed' },
+  );
+  try {
+    const option = view.container.querySelector('[role="option"]');
+    assert.ok(option);
+    await act(() => option.focus());
+    const panelEscape = await key(option, 'Escape');
+    assert.equal(panelEscape.defaultPrevented, true);
+    assert.ok(!view.container.querySelector('[role="listbox"]'));
+  } finally {
     await view.dispose();
   }
 });

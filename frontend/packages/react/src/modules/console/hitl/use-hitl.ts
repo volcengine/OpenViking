@@ -120,6 +120,9 @@ export function useHitl(
       () => owner.active && current.current.owner === owner,
       setDraft,
     );
+  const cancel = () => {
+    if (draftState && canAct()) setDraft({ ...draftState, closed: true });
+  };
   const confirmation =
     defaults && draftState && client && deliver
       ? confirmationInteraction({
@@ -127,6 +130,7 @@ export function useHitl(
           title: hitlLabels().confirmationTitle(flow?.output),
           rows: defaults.rows,
           locale,
+          onCancel: cancel,
           onEdit: () => {
             if (!canConfirm()) return;
             setDraft({ ...draftState, manual: true });
@@ -172,19 +176,15 @@ export function useHitl(
           labels: card.options?.createRequest
             ? undefined
             : compileInteractionLabels(locale, index, total),
-          onCancel: () => canAct() && setDraft({ ...draftState, closed: true }),
+          onCancel: cancel,
           onPrevious: answered.length
             ? () => {
-                if (!canAct()) {
-                  return;
-                }
+                if (!canAct()) return;
                 setDraft({ ...draftState, ...stepBack(answered, answers) });
               }
             : undefined,
           onSubmit: async (answer) => {
-            if (!canAct() || answer.kind !== card.request.kind) {
-              return;
-            }
+            if (!canAct() || answer.kind !== card.request.kind) return;
             const next = { ...answers, [card.id]: answer };
             // Later cards are still unanswered, so only remember this answer.
             if (group.cards.some(({ id }) => !next[id])) {

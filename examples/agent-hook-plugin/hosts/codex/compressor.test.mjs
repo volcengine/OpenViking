@@ -7,6 +7,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { expectExit, readRequestBody, runHookScript, withMockOpenViking, writeJson } from "../../../memory-plugin-shared/testing/support.mjs";
+import { homeEnv } from "../../../memory-plugin-shared/test-home.mjs";
 import { resolveCodexLaunch, trySpawnCodex } from "./codex-launch.mjs";
 
 const HOOK = fileURLToPath(new URL("../../scripts/hook.mjs", import.meta.url));
@@ -21,9 +22,13 @@ test("Windows Codex launch bypasses the npm POSIX shim", () => {
     pathExists: (candidate) => candidate === npmEntryPoint,
   });
 
+  // The whole launch, as the shared resolver (lib/cli-launch.mjs) describes it.
   assert.deepEqual(launch, {
+    kind: "node-entry",
     command: String.raw`C:\Program Files\nodejs\node.exe`,
     argsPrefix: [npmEntryPoint],
+    file: npmEntryPoint,
+    windowsVerbatimArguments: false,
   });
 });
 
@@ -47,7 +52,7 @@ async function runAutoRecall(input, env) {
   const result = expectExit(await runHookScript(HOOK, {
     argv: ["UserPromptSubmit", "codex"],
     input,
-    env: { HOME: env.OPENVIKING_HOME, OPENVIKING_PENDING_DIR: join(env.OPENVIKING_STATE_DIR, "pending"), OPENVIKING_HOOK_STATE_DIR: join(env.OPENVIKING_STATE_DIR, "hooks"), ...env },
+    env: { ...homeEnv(env.OPENVIKING_HOME), OPENVIKING_PENDING_DIR: join(env.OPENVIKING_STATE_DIR, "pending"), OPENVIKING_HOOK_STATE_DIR: join(env.OPENVIKING_STATE_DIR, "hooks"), ...env },
     inheritOpenVikingEnv: false,
   }));
   return result;
@@ -437,7 +442,7 @@ test("a failed local compressor is not relaunched for another peer in the same h
       `;
       await new Promise((resolve, reject) => {
         const child = spawn(process.execPath, ['--input-type=module', '-e', script], {
-          env: { ...process.env, ...env,
+          env: { ...process.env, ...env, ...homeEnv(stateDir),
             OPENVIKING_CODEX_STATE_DIR: stateDir, OPENVIKING_HOME: stateDir,
             OPENVIKING_CONFIG_FILE: join(stateDir, 'missing'), OPENVIKING_CLI_CONFIG_FILE: join(stateDir, 'missing-cli'),
             OPENVIKING_RECALL_COMPRESS: 'client', OPENVIKING_RECALL_COMPRESS_MODEL: 'test-model',

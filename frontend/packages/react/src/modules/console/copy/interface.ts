@@ -20,7 +20,7 @@ export const getInterfaceCopy = localizedCopy(() => ({
     '已达到搜索上限，可能还有其他匹配结果。',
   ),
   telemetryResult: (value: string) =>
-    i18next.t('console_telemetry_result', '遥测：{{value}}', { value }),
+    i18next.t('console_telemetry_result', '遥测：{value}', { value }),
   taskResult: i18next.t('console_task_result', '任务结果'),
   localResourceImportHelp: i18next.t(
     'console_local_resource_import_help',

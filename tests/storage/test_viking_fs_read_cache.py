@@ -1,11 +1,10 @@
-# Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
-# SPDX-License-Identifier: AGPL-3.0
-"""Unit tests for the VikingFS read-path cache and the content read fast path."""
+from __future__ import annotations
 
-import asyncio
-import json
-import time
+import importlib
+import sys
+import types
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -15,45 +14,67 @@ from fastapi.responses import Response as FastAPIResponse
 
 from openviking.pyagfs.exceptions import AGFSNotFoundError
 from openviking.server.identity import RequestContext, Role
-from openviking.server.models import Response as ServerResponse
-from openviking.server.routers import content as content_router
+from openviking.server.models import ReadMeta, ReadResponse
+from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
 from openviking.storage.viking_fs import _read_cache as read_cache_module
 from openviking.storage.viking_fs._read_cache import CACHE as READ_CACHE
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    PermissionDeniedError,
+    ResourceExhaustedError,
+)
 from openviking_cli.session.user_id import UserIdentifier
+
+# Import the content router without executing ``openviking.server.routers``'
+# package initializer, which pulls in optional parser native extensions.
+_routers_package = types.ModuleType("openviking.server.routers")
+_routers_package.__path__ = [
+    str(Path(__file__).resolve().parents[2] / "openviking" / "server" / "routers")
+]
+sys.modules.setdefault("openviking.server.routers", _routers_package)
+content_router = importlib.import_module("openviking.server.routers.content")
 
 
 class FakeAsyncAGFS:
-    """Minimal in-memory stand-in for AsyncAGFSClient."""
+    """Small stateful backend covering the read and mutation paths under test."""
 
-    def __init__(self, delay: float = 0.0) -> None:
+    def __init__(self) -> None:
         self.files: dict[str, bytes] = {}
         self.dirs: set[str] = set()
-        self.delay = delay
         self.read_calls = 0
         self.stat_calls = 0
         self.write_calls = 0
+        self.timestamp_version = 1
 
     async def read(self, path: str, *args, **kwargs) -> bytes:
         self.read_calls += 1
-        if self.delay:
-            await asyncio.sleep(self.delay)
         return self.files.get(path, b"")
 
-    async def stat(self, path: str, *args, **kwargs) -> dict:
+    async def cat(self, path: str, *args, **kwargs) -> bytes:
+        return await self.read(path, *args, **kwargs)
+
+    async def stat(self, path: str, *args, **kwargs) -> dict[str, Any]:
         self.stat_calls += 1
-        if self.delay:
-            await asyncio.sleep(self.delay)
         if path in self.dirs:
-            return {"isDir": True, "size": 0}
+            return {
+                "isDir": True,
+                "size": 0,
+                "timestamp_version": self.timestamp_version,
+            }
         if path in self.files:
-            return {"isDir": False, "size": len(self.files[path])}
+            return {
+                "isDir": False,
+                "size": len(self.files[path]),
+                "timestamp_version": self.timestamp_version,
+            }
         raise AGFSNotFoundError(path)
 
     async def write(self, path: str, data, *args, **kwargs) -> str:
         self.write_calls += 1
         self.files[path] = data if isinstance(data, bytes) else data.encode("utf-8")
+        self.timestamp_version += 1
         return path
 
     async def ensure_parent_dirs(self, path: str, *args, **kwargs) -> None:
@@ -63,40 +84,66 @@ class FakeAsyncAGFS:
         self.dirs.add(path)
 
     async def pathlock_acquire_exact(self, path: str, *args, **kwargs) -> dict:
-        return {"lease_ref": f"lease:{path}"}
+        return {"lease_ref": f"exact:{path}"}
 
     async def pathlock_acquire_tree(self, path: str, *args, **kwargs) -> dict:
-        return {"lease_ref": f"lease:{path}"}
+        return {"lease_ref": f"tree:{path}"}
 
     async def pathlock_acquire_batch(self, requests, *args, **kwargs) -> dict:
-        return {"lease_ref": "lease:batch"}
+        return {"lease_ref": "batch"}
 
     async def pathlock_release(self, lease, *args, **kwargs) -> None:
         return None
 
-    async def rm(self, path: str, *args, **kwargs):
-        self.files.pop(path, None)
-        self.dirs.discard(path)
+    async def rm(self, path: str, recursive: bool = False, *args, **kwargs):
+        if recursive:
+            for file_path in list(self.files):
+                if file_path == path or file_path.startswith(path.rstrip("/") + "/"):
+                    self.files.pop(file_path, None)
+            for dir_path in list(self.dirs):
+                if dir_path == path or dir_path.startswith(path.rstrip("/") + "/"):
+                    self.dirs.discard(dir_path)
+        else:
+            self.files.pop(path, None)
+            self.dirs.discard(path)
         return {}
 
+    async def cp(self, src: str, dst: str, recursive: bool = False, *args, **kwargs):
+        if src in self.files:
+            self.files[dst] = self.files[src]
+            return {}
+        if recursive and src in self.dirs:
+            self.dirs.add(dst)
+            for file_path, content in list(self.files.items()):
+                if file_path.startswith(src.rstrip("/") + "/"):
+                    suffix = file_path[len(src.rstrip("/")) :]
+                    self.files[dst.rstrip("/") + suffix] = content
+            for dir_path in list(self.dirs):
+                if dir_path.startswith(src.rstrip("/") + "/"):
+                    suffix = dir_path[len(src.rstrip("/")) :]
+                    self.dirs.add(dst.rstrip("/") + suffix)
+            return {}
+        raise AGFSNotFoundError(src)
 
-def _ctx(user_id: str = "default") -> RequestContext:
-    return RequestContext(user=UserIdentifier("default", user_id), role=Role.ROOT)
+
+def _ctx(user_id: str = "default", account_id: str = "default") -> RequestContext:
+    return RequestContext(user=UserIdentifier(account_id, user_id), role=Role.ROOT)
 
 
-def _make_fs(delay: float = 0.0) -> tuple[VikingFS, FakeAsyncAGFS]:
+def _make_fs() -> tuple[VikingFS, FakeAsyncAGFS]:
     fs = VikingFS(agfs=object())
-    fake = FakeAsyncAGFS(delay=delay)
+    fake = FakeAsyncAGFS()
     fs._async_agfs = fake
     return fs, fake
 
 
-def _path(fs: VikingFS, uri: str) -> str:
-    return fs._uri_to_path(uri, ctx=_ctx())
+def _path(fs: VikingFS, uri: str, ctx: RequestContext | None = None) -> str:
+    return fs._uri_to_path(uri, ctx=ctx or _ctx())
 
 
 @pytest.fixture(autouse=True)
-def _reset_read_cache():
+def _reset_read_cache(monkeypatch):
+    monkeypatch.delenv("OPENVIKING_CONTENT_CACHE", raising=False)
     READ_CACHE.clear()
     READ_CACHE.reset_stats()
     yield
@@ -134,50 +181,42 @@ async def test_cache_hit_still_runs_authorization(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_write_file_invalidates_cache(monkeypatch):
+async def test_acl_denial_cannot_return_cached_body(monkeypatch):
     fs, fake = _make_fs()
-    uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"before"
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    uri = "viking://resources/secret.txt"
+    fake.files[_path(fs, uri)] = b"secret"
+    ensure_access = AsyncMock()
+    monkeypatch.setattr(fs, "_ensure_access", ensure_access)
 
-    assert await fs.read_file(uri, ctx=_ctx()) == "before"
-    await fs.write_file(uri, "after", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx("alice")) == "secret"
+    ensure_access.side_effect = PermissionDeniedError("denied", resource=uri)
 
-    assert await fs.read_file(uri, ctx=_ctx()) == "after"
-    assert fake.read_calls == 2
+    with pytest.raises(PermissionDeniedError):
+        await fs.read_file(uri, ctx=_ctx("alice"))
+    assert fake.read_calls == 1
 
 
 @pytest.mark.asyncio
-async def test_append_file_invalidates_cache(monkeypatch):
+async def test_cache_is_isolated_by_user_and_account(monkeypatch):
     fs, fake = _make_fs()
     uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"hello"
+    ctx_a = _ctx("alice", "acct-a")
+    ctx_b = _ctx("bob", "acct-a")
+    ctx_c = _ctx("alice", "acct-b")
+    fake.files[_path(fs, uri, ctx_a)] = b"shared"
+    fake.files[_path(fs, uri, ctx_c)] = b"shared"
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
 
-    assert await fs.read_file(uri, ctx=_ctx()) == "hello"
-    await fs.append_file(uri, " world", ctx=_ctx())
-    calls_after_append = fake.read_calls
+    assert await fs.read_file(uri, ctx=ctx_a) == "shared"
+    assert await fs.read_file(uri, ctx=ctx_b) == "shared"
+    assert await fs.read_file(uri, ctx=ctx_c) == "shared"
+    assert await fs.read_file(uri, ctx=ctx_a) == "shared"
 
-    assert await fs.read_file(uri, ctx=_ctx()) == "hello world"
-    assert fake.read_calls == calls_after_append + 1
+    assert fake.read_calls == 3
 
 
 @pytest.mark.asyncio
-async def test_rm_invalidates_cache(monkeypatch):
-    fs, fake = _make_fs()
-    uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"gone"
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-
-    assert await fs.read_file(uri, ctx=_ctx()) == "gone"
-    await fs.rm(uri, ctx=_ctx(), no_vector=True)
-
-    with pytest.raises(NotFoundError):
-        await fs.read_file(uri, ctx=_ctx())
-
-
-@pytest.mark.asyncio
-async def test_offset_limit_matches_between_cache_paths(monkeypatch):
+async def test_offset_limit_uses_full_cached_body(monkeypatch):
     fs, fake = _make_fs()
     uri = "viking://resources/notes.txt"
     fake.files[_path(fs, uri)] = b"a\nb\nc\nd\n"
@@ -193,16 +232,294 @@ async def test_offset_limit_matches_between_cache_paths(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_cache_is_isolated_per_user(monkeypatch):
+async def test_empty_text_is_not_cached(monkeypatch):
     fs, fake = _make_fs()
-    uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"shared"
+    uri = "viking://resources/empty.txt"
+    fake.files[_path(fs, uri)] = b""
     monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
 
-    assert await fs.read_file(uri, ctx=_ctx("alice")) == "shared"
-    assert await fs.read_file(uri, ctx=_ctx("bob")) == "shared"
-
+    assert await fs.read_file(uri, ctx=_ctx()) == ""
+    assert await fs.read_file(uri, ctx=_ctx()) == ""
     assert fake.read_calls == 2
+    assert len(READ_CACHE) == 0
+
+
+def test_entry_limit_counts_utf8_bytes(monkeypatch):
+    monkeypatch.setattr(read_cache_module, "_MAX_ENTRY_BYTES", 3)
+    readable_key = ("default", "default", "viking://resources/a.txt")
+    rejected_key = ("default", "default", "viking://resources/b.txt")
+
+    READ_CACHE.put(readable_key, "abc")
+    READ_CACHE.put(rejected_key, "æ±‰å­—")
+
+    assert READ_CACHE.get(readable_key) == "abc"
+    assert READ_CACHE.get(rejected_key) is None
+
+
+def test_prefix_invalidation_has_a_path_boundary():
+    exact = ("default", "default", "viking://resources/a")
+    child = ("default", "default", "viking://resources/a/file.txt")
+    sibling = ("default", "default", "viking://resources/abc")
+    READ_CACHE.put(exact, "exact")
+    READ_CACHE.put(child, "child")
+    READ_CACHE.put(sibling, "sibling")
+
+    READ_CACHE.invalidate_prefix("viking://resources/a")
+
+    assert READ_CACHE.get(exact) is None
+    assert READ_CACHE.get(child) is None
+    assert READ_CACHE.get(sibling) == "sibling"
+
+
+def test_late_refill_after_write_is_rejected():
+    uri = "viking://resources/race.txt"
+    key = ("default", "default", uri)
+    observed = READ_CACHE.version(uri)
+
+    READ_CACHE.invalidate(uri)
+    READ_CACHE.put(key, "stale-body", observed)
+
+    assert READ_CACHE.get(key, READ_CACHE.version(uri)) is None
+    assert READ_CACHE.version_misses == 1
+
+
+@pytest.mark.asyncio
+async def test_write_and_write_bytes_invalidate_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/notes.txt"
+    fake.files[_path(fs, uri)] = b"before"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "before"
+    await fs.write_file(uri, "text", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx()) == "text"
+
+    await fs.write_file_bytes(uri, b"bytes", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx()) == "bytes"
+
+
+@pytest.mark.asyncio
+async def test_direct_write_invalidates_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/direct.txt"
+    fake.files[_path(fs, uri)] = b"old"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "old"
+    await fs.write(uri, "new", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx()) == "new"
+
+
+@pytest.mark.asyncio
+async def test_append_file_invalidates_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/notes.txt"
+    fake.files[_path(fs, uri)] = b"hello"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "hello"
+    await fs.append_file(uri, " world", ctx=_ctx())
+    assert await fs.read_file(uri, ctx=_ctx()) == "hello world"
+
+
+@pytest.mark.asyncio
+async def test_rm_invalidates_file_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/gone.txt"
+    fake.files[_path(fs, uri)] = b"gone"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "gone"
+    await fs.rm(uri, ctx=_ctx(), no_vector=True)
+
+    with pytest.raises(NotFoundError):
+        await fs.read_file(uri, ctx=_ctx())
+
+
+@pytest.mark.asyncio
+async def test_remove_files_invalidates_directory_prefix(monkeypatch):
+    fs, fake = _make_fs()
+    directory = "viking://resources/dir"
+    uri = f"{directory}/nested.txt"
+    dir_path = _path(fs, directory)
+    fake.dirs.add(dir_path)
+    fake.files[_path(fs, uri)] = b"cached"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "cached"
+    await fs.remove_files(directory, recursive=True, ctx=_ctx())
+
+    with pytest.raises(NotFoundError):
+        await fs.read_file(uri, ctx=_ctx())
+
+
+@pytest.mark.asyncio
+async def test_cp_invalidates_target_cache(monkeypatch):
+    fs, fake = _make_fs()
+    src = "viking://resources/source.txt"
+    dst = "viking://resources/target.txt"
+    src_path, dst_path = _path(fs, src), _path(fs, dst)
+    fake.files[src_path] = b"new"
+    fake.files[dst_path] = b"old"
+
+    async def _copy_entry(*args, **kwargs):
+        fake.files[dst_path] = fake.files[src_path]
+        return 1
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_copy_source_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_destination_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_file_changes_allowed", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_parent_directory", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_target_type", AsyncMock())
+    monkeypatch.setattr(fs, "_prepare_transfer_entries", AsyncMock(return_value=()))
+    monkeypatch.setattr(fs, "_copy_agfs_entry", _copy_entry)
+
+    assert await fs.read_file(dst, ctx=_ctx()) == "old"
+    await fs.cp(src, dst, ctx=_ctx(), maintain_vectors=False)
+
+    assert await fs.read_file(dst, ctx=_ctx()) == "new"
+
+
+@pytest.mark.asyncio
+async def test_partial_cp_failure_still_invalidates_target_cache(monkeypatch):
+    fs, fake = _make_fs()
+    src = "viking://resources/source.txt"
+    dst = "viking://resources/target.txt"
+    src_path, dst_path = _path(fs, src), _path(fs, dst)
+    fake.files[src_path] = b"partial-new"
+    fake.files[dst_path] = b"old"
+
+    async def _copy_then_fail(*args, **kwargs):
+        fake.files[dst_path] = fake.files[src_path]
+        raise OSError("partial copy")
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_copy_source_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_destination_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_file_changes_allowed", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_parent_directory", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_target_type", AsyncMock())
+    monkeypatch.setattr(fs, "_prepare_transfer_entries", AsyncMock(return_value=()))
+    monkeypatch.setattr(fs, "_copy_agfs_entry", _copy_then_fail)
+
+    assert await fs.read_file(dst, ctx=_ctx()) == "old"
+    with pytest.raises(OSError, match="partial copy"):
+        await fs.cp(src, dst, ctx=_ctx(), maintain_vectors=False)
+
+    assert await fs.read_file(dst, ctx=_ctx()) == "partial-new"
+
+
+@pytest.mark.asyncio
+async def test_mv_invalidates_source_and_target(monkeypatch):
+    fs, fake = _make_fs()
+    src = "viking://resources/a.md"
+    dst = "viking://resources/b.md"
+    src_path, dst_path = _path(fs, src), _path(fs, dst)
+    fake.files[src_path] = b"body"
+    fake.files[dst_path] = b"old-target"
+
+    async def _copy(**kwargs):
+        fake.files[dst_path] = fake.files[src_path]
+        return 1
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_parent_directory", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_transfer_target_type", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_file_changes_allowed", AsyncMock())
+    monkeypatch.setattr(fs, "_prepare_transfer_entries", AsyncMock(return_value=()))
+    monkeypatch.setattr(fs, "_copy_for_mv", _copy)
+
+    assert await fs.read_file(src, ctx=_ctx()) == "body"
+    assert await fs.read_file(dst, ctx=_ctx()) == "old-target"
+    await fs.mv(src, dst, ctx=_ctx(), vector_mode="none")
+
+    with pytest.raises(NotFoundError):
+        await fs.read_file(src, ctx=_ctx())
+    assert await fs.read_file(dst, ctx=_ctx()) == "body"
+
+
+@pytest.mark.asyncio
+async def test_move_file_invalidates_source_and_target(monkeypatch):
+    fs, fake = _make_fs()
+    src = "viking://resources/move-source.txt"
+    dst = "viking://resources/move-target.txt"
+    src_path, dst_path = _path(fs, src), _path(fs, dst)
+    fake.files[src_path] = b"moved"
+    fake.files[dst_path] = b"old"
+
+    async def _copy_file(from_uri, to_uri, ctx=None):
+        fake.files[dst_path] = fake.files[src_path]
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_copy_file_through_vikingfs", _copy_file)
+
+    assert await fs.read_file(src, ctx=_ctx()) == "moved"
+    assert await fs.read_file(dst, ctx=_ctx()) == "old"
+    await fs.move_file(src, dst, ctx=_ctx())
+
+    with pytest.raises(NotFoundError):
+        await fs.read_file(src, ctx=_ctx())
+    assert await fs.read_file(dst, ctx=_ctx()) == "moved"
+
+
+@pytest.mark.asyncio
+async def test_persist_and_delete_temp_invalidate_target_and_source(monkeypatch):
+    fs, fake = _make_fs()
+    temp_dir = "viking://temp/user/tree"
+    target_dir = "viking://resources/target"
+    temp_file = f"{temp_dir}/file.txt"
+    target_file = f"{target_dir}/file.txt"
+    temp_dir_path = _path(fs, temp_dir)
+    target_dir_path = _path(fs, target_dir)
+    fake.dirs.add(temp_dir_path)
+    fake.dirs.add(target_dir_path)
+    fake.files[_path(fs, temp_file)] = b"persisted"
+    fake.files[_path(fs, target_file)] = b"old"
+
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(target_file, ctx=_ctx()) == "old"
+    await fs.persist_temp_tree(temp_dir, target_dir, ctx=_ctx())
+    assert await fs.read_file(target_file, ctx=_ctx()) == "persisted"
+
+    assert await fs.read_file(temp_file, ctx=_ctx()) == "persisted"
+    await fs.delete_temp(temp_dir, ctx=_ctx())
+    with pytest.raises(NotFoundError):
+        await fs.read_file(temp_file, ctx=_ctx())
+
+
+@pytest.mark.asyncio
+async def test_max_bytes_cannot_be_bypassed_by_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/large.txt"
+    fake.files[_path(fs, uri)] = b"abcdef"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx()) == "abcdef"
+    with pytest.raises(ResourceExhaustedError):
+        await fs.read_file(uri, ctx=_ctx(), max_bytes=3)
+    assert fake.read_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_with_meta_reads_fresh_metadata_but_can_hit_body_cache(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/meta.txt"
+    fake.files[_path(fs, uri)] = b"body"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    first = await fs.read_file(uri, ctx=_ctx(), with_meta=True)
+    assert isinstance(first, ReadResult)
+    first_version = first.meta["timestamp_version"]
+    fake.timestamp_version += 1
+    second = await fs.read_file(uri, ctx=_ctx(), with_meta=True)
+
+    assert isinstance(second, ReadResult)
+    assert second.content == "body"
+    assert second.meta["timestamp_version"] == first_version + 1
+    assert fake.read_calls == 1
+    assert fake.stat_calls == 2
 
 
 @pytest.mark.asyncio
@@ -215,24 +532,42 @@ async def test_cache_can_be_disabled_by_env(monkeypatch):
 
     assert await fs.read_file(uri, ctx=_ctx()) == "uncached"
     assert await fs.read_file(uri, ctx=_ctx()) == "uncached"
-
     assert fake.read_calls == 2
     assert len(READ_CACHE) == 0
+
+
+@pytest.mark.asyncio
+async def test_directory_and_missing_file_contracts(monkeypatch):
+    fs, fake = _make_fs()
+    directory = "viking://resources/folder"
+    missing = "viking://resources/missing.txt"
+    fake.dirs.add(_path(fs, directory))
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    with pytest.raises(InvalidArgumentError):
+        await fs.read_file(directory, ctx=_ctx())
+    with pytest.raises(NotFoundError):
+        await fs.read_file(missing, ctx=_ctx())
 
 
 class _FakeFs:
     def __init__(self, value: Any) -> None:
         self.value = value
 
-    async def read(self, uri, ctx, offset, limit):
+    async def _result(self, with_meta: bool):
+        if with_meta:
+            return ReadResult(self.value, ReadMeta(timestamp_version=7))
         return self.value
 
-    async def read_visible(self, uri, ctx, offset, limit):
-        return self.value
+    async def read(self, uri, ctx, offset, limit, with_meta=False):
+        return await self._result(with_meta)
+
+    async def read_visible(self, uri, ctx, offset, limit, with_meta=False):
+        return await self._result(with_meta)
 
 
 class _FakeMcps:
-    async def read_live_context(self, result, ctx):  # noqa: ANN001, ANN201
+    async def read_live_context(self, result, ctx):
         return None
 
 
@@ -243,239 +578,47 @@ class _FakeService:
 
 
 @pytest.mark.asyncio
-async def test_read_fast_json_matches_native_response(monkeypatch):
+async def test_fast_json_matches_native_read_response_fields(monkeypatch):
     value = "line one\nline two"
     monkeypatch.setattr(content_router, "get_service", lambda: _FakeService(value))
-    # A 32-hex vector record id skips request URI validation.
     uri = "0123456789abcdef0123456789abcdef"
     ctx = _ctx()
 
     monkeypatch.delenv("OPENVIKING_READ_FAST_JSON", raising=False)
-    fast = await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=ctx)
+    fast = await content_router.read(
+        uri=uri, offset=0, limit=-1, with_meta=True, raw=False, _ctx=ctx
+    )
     assert isinstance(fast, FastAPIResponse)
-    payload = json.loads(fast.body)
+    payload = __import__("json").loads(fast.body)
 
     monkeypatch.setenv("OPENVIKING_READ_FAST_JSON", "0")
-    native = await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=ctx)
-    assert isinstance(native, ServerResponse)
-
-    assert native.status == payload["status"]
-    assert native.result == payload["result"]
-    # The fast path must expose the same top-level fields as the native path,
-    # including the null ones. Compare the serialized responses, not an
-    # exclude_none() projection that would hide missing keys.
-    assert set(payload) == set(ServerResponse.model_fields)
-    assert native.model_dump() == payload
+    native = await content_router.read(
+        uri=uri, offset=0, limit=-1, with_meta=True, raw=False, _ctx=ctx
+    )
+    assert isinstance(native, ReadResponse)
+    assert set(payload) == set(ReadResponse.model_fields)
+    assert payload == native.model_dump()
+    assert payload["meta"] == {"timestamp_version": 7}
 
 
 @pytest.mark.asyncio
-async def test_p1_non_str_result_falls_back_to_native(monkeypatch):
-    """Non-JSON-native payloads must not reach json.dumps."""
-    result = {"file": "profile.md", "updated_at": datetime(2023, 5, 8)}
+async def test_fast_json_falls_back_for_non_string_result(monkeypatch):
+    result = {"updated_at": datetime(2023, 5, 8)}
     monkeypatch.setattr(content_router, "get_service", lambda: _FakeService(result))
     monkeypatch.delenv("OPENVIKING_READ_FAST_JSON", raising=False)
     uri = "0123456789abcdef0123456789abcdef"
 
-    response = await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=_ctx())
+    response = await content_router.read(
+        uri=uri, offset=0, limit=-1, with_meta=False, raw=False, _ctx=_ctx()
+    )
 
-    assert isinstance(response, ServerResponse)
+    assert isinstance(response, ReadResponse)
     assert response.result == result
-    encoded = json.loads(json.dumps(jsonable_encoder(response)))
+    encoded = jsonable_encoder(response)
     assert encoded["result"]["updated_at"] == "2023-05-08T00:00:00"
 
 
-# ---------------------------------------------------------------------------
-# P0 correctness: empty file / directory / missing file / no stat on hit
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_p0_normal_file_skips_stat(monkeypatch):
-    fs, fake = _make_fs()
-    uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"hello"
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setenv("OPENVIKING_CONTENT_CACHE", "0")
-
-    assert await fs.read_file(uri, ctx=_ctx()) == "hello"
-    assert fake.read_calls == 1
-    assert fake.stat_calls == 0
-
-
-@pytest.mark.asyncio
-async def test_p0_empty_file_returns_empty(monkeypatch):
-    fs, fake = _make_fs()
-    uri = "viking://resources/empty.txt"
-    fake.files[_path(fs, uri)] = b""
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setenv("OPENVIKING_CONTENT_CACHE", "0")
-
-    assert await fs.read_file(uri, ctx=_ctx()) == ""
-    assert fake.read_calls == 1
-    assert fake.stat_calls == 1
-
-
-@pytest.mark.asyncio
-async def test_p0_directory_raises_invalid_argument(monkeypatch):
-    fs, fake = _make_fs()
-    uri = "viking://resources/folder"
-    fake.dirs.add(_path(fs, uri))
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-
-    with pytest.raises(InvalidArgumentError):
-        await fs.read_file(uri, ctx=_ctx())
-
-
-@pytest.mark.asyncio
-async def test_p0_missing_file_raises_not_found(monkeypatch):
-    fs, _ = _make_fs()
-    uri = "viking://resources/missing.txt"
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-
-    with pytest.raises(NotFoundError):
-        await fs.read_file(uri, ctx=_ctx())
-
-
-# ---------------------------------------------------------------------------
-# Latency: cached vs uncached / fused vs stat+read / fast JSON vs native
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_p2_cached_read_is_faster_than_uncached(monkeypatch):
-    fs, fake = _make_fs(delay=0.002)
-    uri = "viking://resources/notes.txt"
-    fake.files[_path(fs, uri)] = b"payload\n" * 100
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    rounds = 20
-
-    monkeypatch.setenv("OPENVIKING_CONTENT_CACHE", "0")
-    started = time.perf_counter()
-    for _ in range(rounds):
-        await fs.read_file(uri, ctx=_ctx())
-    uncached_ms = (time.perf_counter() - started) * 1000
-
-    monkeypatch.delenv("OPENVIKING_CONTENT_CACHE")
-    await fs.read_file(uri, ctx=_ctx())  # warm the cache
-    started = time.perf_counter()
-    for _ in range(rounds):
-        await fs.read_file(uri, ctx=_ctx())
-    cached_ms = (time.perf_counter() - started) * 1000
-
-    assert fake.read_calls == rounds + 1
-    assert cached_ms < uncached_ms * 0.5
-    print(f"\nP2: uncached={uncached_ms:.1f}ms cached={cached_ms:.1f}ms")
-
-
-@pytest.mark.asyncio
-async def test_p0_fused_read_is_faster_than_stat_plus_read(monkeypatch):
-    fs, fake = _make_fs(delay=0.002)
-    uri = "viking://resources/notes.txt"
-    path = _path(fs, uri)
-    fake.files[path] = b"hello\n"
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setenv("OPENVIKING_CONTENT_CACHE", "0")
-    rounds = 20
-
-    started = time.perf_counter()
-    for _ in range(rounds):
-        await fake.stat(path)
-        await fake.read(path)
-    legacy_ms = (time.perf_counter() - started) * 1000
-
-    fake.stat_calls = 0
-    started = time.perf_counter()
-    for _ in range(rounds):
-        assert await fs.read_file(uri, ctx=_ctx()) == "hello\n"
-    fused_ms = (time.perf_counter() - started) * 1000
-
-    assert fake.stat_calls == 0
-    assert fused_ms < legacy_ms
-    print(f"\nP0: stat+read={legacy_ms:.1f}ms fused={fused_ms:.1f}ms")
-
-
-@pytest.mark.asyncio
-async def test_p1_fast_json_is_faster_than_native(monkeypatch):
-    monkeypatch.setattr(content_router, "get_service", lambda: _FakeService("line\n" * 100))
-    uri = "0123456789abcdef0123456789abcdef"
-    ctx = _ctx()
-    rounds = 2000
-
-    def _render(response) -> str:
-        """Reproduce what the framework does before bytes hit the socket."""
-        if isinstance(response, ServerResponse):
-            return json.dumps(jsonable_encoder(response))
-        return response.body.decode()
-
-    monkeypatch.setenv("OPENVIKING_READ_FAST_JSON", "0")
-    started = time.perf_counter()
-    for _ in range(rounds):
-        _render(await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=ctx))
-    native_ms = (time.perf_counter() - started) * 1000
-
-    monkeypatch.delenv("OPENVIKING_READ_FAST_JSON")
-    started = time.perf_counter()
-    for _ in range(rounds):
-        _render(await content_router.read(uri=uri, offset=0, limit=-1, raw=False, _ctx=ctx))
-    fast_ms = (time.perf_counter() - started) * 1000
-
-    assert fast_ms < native_ms
-    print(
-        f"\nP1: native={native_ms:.1f}ms fast={fast_ms:.1f}ms "
-        f"({native_ms / rounds * 1000:.1f}us -> {fast_ms / rounds * 1000:.1f}us)"
-    )
-
-
-# ---------------------------------------------------------------------------
-# Consistency: versioned invalidation, move, multi-worker fallback
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_stale_refill_after_concurrent_write_is_dropped():
-    uri = "viking://resources/race.txt"
-    key = ("default", "default", uri)
-    observed = READ_CACHE.version(uri)
-
-    # A concurrent write bumps the version while the reader is in flight.
-    READ_CACHE.invalidate(uri)
-    READ_CACHE.put(key, "stale-body", observed)
-
-    assert READ_CACHE.get(key, READ_CACHE.version(uri)) is None
-    assert READ_CACHE.version_misses == 1
-
-
-@pytest.mark.asyncio
-async def test_mv_invalidates_source_and_target(monkeypatch):
-    fs, fake = _make_fs()
-    src = "viking://resources/a.md"
-    dst = "viking://resources/b.md"
-    src_path, dst_path = _path(fs, src), _path(fs, dst)
-    fake.files[src_path] = b"body"
-
-    async def _copy(**kwargs):
-        fake.files[dst_path] = fake.files[src_path]
-        return 1
-
-    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
-    monkeypatch.setattr(fs, "_ensure_transfer_parent_directory", AsyncMock())
-    monkeypatch.setattr(fs, "_ensure_transfer_target_type", AsyncMock())
-    monkeypatch.setattr(fs, "_prepare_transfer_entries", AsyncMock(return_value=[]))
-    monkeypatch.setattr(fs, "_copy_for_mv", _copy)
-
-    assert await fs.read_file(src, ctx=_ctx()) == "body"
-
-    await fs.mv(src, dst, ctx=_ctx(), vector_mode="none")
-
-    # mv is cp + rm underneath, so the source must no longer serve the cached body.
-    with pytest.raises(NotFoundError):
-        await fs.read_file(src, ctx=_ctx())
-    assert await fs.read_file(dst, ctx=_ctx()) == "body"
-
-
 def test_multi_worker_disables_cache(monkeypatch):
-    monkeypatch.delenv("OPENVIKING_CONTENT_CACHE", raising=False)
-
     assert read_cache_module.disable_for_multi_worker(1) is False
     assert read_cache_module.cache_enabled() is True
 

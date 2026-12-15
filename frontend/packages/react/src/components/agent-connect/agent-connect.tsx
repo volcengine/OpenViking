@@ -13,7 +13,10 @@ import { AgentConnectLoadState } from './agent-connect-load-state.js';
 import type { AgentConnectCatalogState } from './catalog.js';
 import { useAgentConnectScroll } from './use-agent-connect-scroll.js';
 import { useAgentConnectSelection } from './use-agent-connect-selection.js';
-import { DEFAULT_BASE_URL } from './agent-connect-instructions.js';
+import {
+  DEFAULT_BASE_URL,
+  PRELAUNCH_BASE_URL,
+} from './agent-connect-instructions.js';
 import type {
   AgentConnectItem,
   AgentConnectProps,
@@ -30,7 +33,8 @@ export function AgentConnectView({
   apiKey,
   state,
   onRetry,
-  baseUrl = DEFAULT_BASE_URL,
+  baseUrl: baseUrlProp,
+  isPrelaunch = false,
   isEnterprise = false,
   agreementUrl,
   showOverseasTag,
@@ -42,6 +46,9 @@ export function AgentConnectView({
   className,
   ...rest
 }: AgentConnectViewProps) {
+  const baseUrl = isPrelaunch
+    ? PRELAUNCH_BASE_URL
+    : (baseUrlProp ?? DEFAULT_BASE_URL);
   const track = useTrack();
   const exposure = useExposure('agent_connect_show');
   const id = useId();

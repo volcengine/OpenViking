@@ -10,7 +10,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from vikingbot.agent.context import ContextBuilder
 from vikingbot.agent.loop import AgentLoop, loop_tools
 from vikingbot.agent.loop import loop as loop_module
@@ -18,7 +20,8 @@ from vikingbot.agent.tools.base import MultimodalToolResult, Tool
 from vikingbot.agent.tools.registry import ToolExecutionResult
 from vikingbot.bus.events import InboundMessage, OutboundEventType
 from vikingbot.bus.queue import MessageBus
-from vikingbot.config.schema import AgentsConfig, Config, SessionKey
+from vikingbot.channels.openapi import OpenAPIChannel, OpenAPIChannelConfig
+from vikingbot.config.schema import AgentsConfig, BotChannelConfig, Config, SessionKey
 from vikingbot.hooks.builtins.openviking_hooks import OpenVikingCompactHook
 from vikingbot.hooks.manager import HookManager
 from vikingbot.openviking_mount.session_state import make_openviking_storage_session_id
@@ -746,6 +749,72 @@ async def test_agent_loop_interrupt_marks_active_and_current_queued_messages(mak
     finally:
         run_task.cancel()
         await asyncio.gather(run_task, return_exceptions=True)
+
+
+@pytest.mark.parametrize(
+    ("route", "options"),
+    [
+        ("/bot/v1/chat/stream", {}),
+        ("/bot/v1/chat/channel/stream", {"channel_id": "test-bot"}),
+    ],
+)
+async def test_chat_sse_preserves_tool_call_ids(make_loop, temp_dir, route, options):
+    bus = MessageBus()
+    config = Config(storage_workspace=str(temp_dir), channels=[BotChannelConfig(id="test-bot")])
+    provider_ids = ("call_first", "call_second", "call_first")
+    rounds = [
+        [
+            ToolCallRequest(id=call_id, name="wait_for_steer", arguments={}, tokens=1)
+            for call_id in ids
+        ]
+        for ids in (provider_ids[:2], provider_ids[2:])
+    ]
+    provider = _MediaProvider(rounds)
+    loop = make_loop(bus=bus, provider=provider, config=config)
+    tools = _BlockingSteerRegistry()
+    tools.release.set()
+    loop.tools = tools
+    channel = OpenAPIChannel(
+        OpenAPIChannelConfig(), bus, workspace_path=temp_dir, global_config=config, agent_loop=loop
+    )
+    app = FastAPI()
+    app.include_router(channel.get_router(), prefix="/bot/v1")
+
+    async def forward_events():
+        while True:
+            await channel.send(await bus.consume_outbound())
+
+    tasks = [asyncio.create_task(loop.run()), asyncio.create_task(forward_events())]
+    try:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+            response = await asyncio.wait_for(
+                client.post(route, json={"message": "Run the tool", **options}), timeout=10
+            )
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    calls = [frame for frame in frames if frame["event"] == "tool_call"]
+    results = [frame for frame in frames if frame["event"] == "tool_result"]
+    assert [frame["tool_call_id"] for frame in calls] == list(provider_ids)
+    assert [frame["tool_call_id"] for frame in results] == list(provider_ids)
+    assert [frame["data"] for frame in calls] == ["wait_for_steer({})"] * 3
+    assert [frame["data"] for frame in results] == ["tool result"] * 3
+    assert [
+        message["tool_call_id"] for message in provider.calls[-1] if message["role"] == "tool"
+    ] == list(provider_ids)
+    assert frames[-1]["event"] == "response"
+    assert frames[-1]["data"]["content"] == "done"
+    assert "tool_call_id" not in frames[-1]
 
 
 @pytest.mark.asyncio

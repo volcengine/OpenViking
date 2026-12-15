@@ -21,7 +21,7 @@ export const getCompileQuickInputsCopy = localizedCopy(() => ({
       ),
       description: i18next.t(
         'console_compile_quick_inputs_daily_report_description',
-        '支持指定数据源并编译为日报',
+        '支持指定数据源并编译为日报或周报',
       ),
       prompt: i18next.t(
         'console_compile_quick_inputs_daily_report_prompt',

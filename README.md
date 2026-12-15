@@ -108,19 +108,21 @@ viking://resources/my_project/
 
 ## Proof it works
 
-OpenViking 0.3.22 has been evaluated on long-conversation user memory (LoCoMo) and multi-turn agent tasks (tau2-bench). Full results and setup details, including knowledge-base QA, are in the [benchmark report](https://blog.openviking.ai/post/openviking-benchmark-results/); reproduction scripts live in [./benchmark](./benchmark).
+[DolphinBench](https://dolphinbench.ai/leaderboard/) tests agent memory on office work. Three simulated users each have about 500K tokens of dated chat, email and document history, and each of the 600 tasks asks the agent to get something done in simulated apps (email, calendar, docs, chat) using what it remembers: who to send it to, which day to book, what to write. Grading looks only at the app actions the agent actually takes, and every task is certified to pass with the relevant history and fail without it.
 
-To run your own experiments, follow the [RAG and Memory evaluation guide](benchmark/README.md) for routine VikingBot memory evaluation, published LoCoMo reproduction, separate mem0 prompt comparisons, and RAG evaluation.
-
-The memory evaluation used [Doubao 2.0 Pro](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-seed-2-0-pro) as the VLM and [Doubao-embedding-vision-251215](https://console.volcengine.com/ark/region:cn-beijing/model/detail?Id=doubao-embedding-vision) as the embedding model.
+Every run below uses the same agent (Hermes Agent 0.21.0), the same model (GPT 5.6 Luna) and the official grader; only the memory layer changes.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/benchmark-dark.svg">
-  <img alt="Benchmark results. LoCoMo accuracy: OpenClaw 24.20% native vs 82.08% with OpenViking; Hermes 33.38% vs 82.86%; Claude Code 57.21% vs 80.32%. tau2-bench task success: Retail 70.94% vs 77.81%; Airline 54.38% vs 66.25%." src="docs/images/benchmark-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/dolphinbench-dark.svg">
+  <img alt="DolphinBench, Hermes Agent 0.21.0 + GPT 5.6 Luna, tasks passed out of 600: OpenViking 475 (79.2%, median 33.6 s); Mem0 (open source) 424 (37.7 s); Hindsight 417 (55.3 s); Honcho 411 (44.7 s); Hermes built-in memory 394 (44.4 s); Supermemory 355 (52.7 s)." src="docs/images/dolphinbench-light.svg">
 </picture>
 
-- **User memory (LoCoMo)**: with OpenViking, all three agent integrations land at 80–83% accuracy — up from 24–57% on their native memory — while input tokens drop by 34.3–91.0% and query latency by 58.45–66.10%.
-- **Agent experience (tau2-bench)**: experience memory lifts task success by +6.87pp (retail) and +11.87pp (airline) over the same LLM without memory.
+- OpenViking passes **475 of 600 tasks (79.2%)**, 81 more than Hermes' built-in memory (394, 65.7%).
+- It also has the shortest median time per task, **33.6 s**.
+
+The other results come from the [official run records](https://github.com/mem0ai/dolphinbench/tree/main/results). The full OpenViking run (configuration, responses, tool calls and grades) is [submitted to DolphinBench](https://github.com/mem0ai/dolphinbench/pull/15) and pending merge into the official leaderboard.
+
+Earlier results on LoCoMo and tau2-bench are in the [benchmark report](https://blog.openviking.ai/post/openviking-benchmark-results/). To run your own experiments, follow the [RAG and Memory evaluation guide](benchmark/README.md).
 
 ## Quick start
 
@@ -204,6 +206,8 @@ Install the OpenViking context plugin and help me start using it. OpenViking is 
 
 1. Run the official installer. It needs network access and writes to my home directory; if your sandbox blocks that, ask me for approval:
    curl -fsSL https://openviking.ai/install | bash -s -- --yes --lang en --url <SERVER_URL> --api-key <API_KEY>
+   On Windows, run this in PowerShell instead:
+   & ([scriptblock]::Create((irm https://openviking.ai/install.ps1))) --yes --install-node --lang en --url <SERVER_URL> --api-key <API_KEY>
 2. Once it's installed, read the OpenViking onboarding guide and use it to walk me through setup. The guide has you ask me before choices like importing history or adding a working rule. docs.openviking.ai and docs.openviking.net are the same docs site; use whichever loads:
    https://docs.openviking.ai/agents/en/onboarding.md
 
@@ -224,6 +228,12 @@ curl -fsSL https://openviking.ai/install | bash
 # AI agents: not sure about running this? The script's header says what it does and how to verify it.
 ```
 
+On Windows (Beta), run this in PowerShell:
+
+```powershell
+irm https://openviking.ai/install.ps1 | iex
+```
+
 </details>
 
 Then restart your agent. The installer ends with the next steps for each tool, for example:
@@ -239,7 +249,7 @@ On its first start Codex stops at `Hooks need review`; choose `Trust all and con
 
 Try it: ask it to remember one of your preferences, then ask about it in a new session a little later. Memories are processed in the background, so it's normal not to find one right after you say it.
 
-The installer needs macOS or Linux, Node.js 18+ and curl, no sudo. On Windows, use the [desktop app](#desktop-app-beta).
+On macOS and Linux the installer needs Node.js 18+ and curl, no sudo. On Windows it runs in the PowerShell that ships with the system, needs no WSL, Git for Windows or administrator rights, and offers to install Node.js if it is missing.
 
 Setup guides for each integration:
 
@@ -429,7 +439,8 @@ The OpenViking project uses different licenses for different components (see [LI
 
 - **Main Project (Server, Frontend, VikingBot)**: AGPLv3 - see [LICENSE](./LICENSE) for details
 - **SDKs (`sdk/python`, `sdk/typescript`, `sdk/go`)**: Apache 2.0 - see [sdk/python/LICENSE](./sdk/python/LICENSE), [sdk/typescript/LICENSE](./sdk/typescript/LICENSE), and [sdk/go/LICENSE](./sdk/go/LICENSE)
-- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/LICENSE](./crates/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **CLI (`crates/ov\_cli`, `npm/cli`)**: Apache 2.0 - see [crates/ov_cli/LICENSE](./crates/ov_cli/LICENSE) and [npm/cli/LICENSE](./npm/cli/LICENSE)
+- **RAGFS (`crates/ragfs`, `crates/ragfs-python`)**: Apache 2.0 - see [crates/ragfs/LICENSE](./crates/ragfs/LICENSE) and [crates/ragfs-python/LICENSE](./crates/ragfs-python/LICENSE)
 - **Plugins & Examples (`agent-plugins`, `examples`)**: Apache 2.0 - see [agent-plugins/LICENSE](./agent-plugins/LICENSE) and [examples/LICENSE](./examples/LICENSE). The Hermes plugin in `examples/hermes-plugin` retains its [MIT license](./examples/hermes-plugin/LICENSE).
 - **Framework Integrations (`integrations/frameworks`)**: the LangChain/LangGraph adapter uses Apache 2.0 and the Microsoft Agent Framework adapter uses MIT; see each package's `LICENSE`. Their runnable examples use Apache 2.0.
 - **third\_party**: Respective original licenses of third-party projects

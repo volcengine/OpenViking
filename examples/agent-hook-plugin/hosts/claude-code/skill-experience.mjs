@@ -12,12 +12,13 @@ import { readFileSync } from "node:fs";
 import { basename, normalize, sep } from "node:path";
 import { loadAgentHookConfig, makeAgentFetchJSON, runHookStage } from "../../lib/agent-hook-runtime.mjs";
 import { createLogger } from "../../lib/debug-log.mjs";
+import { stringifyHookJson } from "../../lib/hook-io.mjs";
 import host from "./host.mjs";
 
 const loadConfig = (cwd) => loadAgentHookConfig("claude-code", cwd, host.config);
 const startCfg = loadConfig();
 if (startCfg.enabled === false || startCfg.configured === false) {
-  process.stdout.write(JSON.stringify({ decision: "approve" }) + "\n");
+  process.stdout.write(stringifyHookJson({ decision: "approve" }) + "\n");
   process.exit(0);
 }
 
@@ -28,7 +29,7 @@ const { fetchJSON } = makeAgentFetchJSON(startCfg, process.cwd(), {
 });
 
 function output(obj) {
-  process.stdout.write(JSON.stringify(obj) + "\n");
+  process.stdout.write(stringifyHookJson(obj) + "\n");
 }
 
 function approve(additionalContext) {

@@ -53,7 +53,6 @@ export function FilePreviewMenu({
   return (
     <Dropdown
       disabled={disabled}
-      triggerMode="hover"
       className="ov-file-preview__menu-surface"
       menuClassName="ov-file-preview__menu"
       trigger={

@@ -139,9 +139,14 @@ class ReadContentCache:
         text: str,
         version: Optional[CacheVersion] = None,
     ) -> None:
-        if not cache_enabled() or not text or len(text) > _MAX_ENTRY_BYTES:
+        if not cache_enabled() or not text or len(text.encode("utf-8")) > _MAX_ENTRY_BYTES:
             return
         with self._lock:
+            # Re-check inside the lock: a writer may have invalidated this URI
+            # between the cache miss and the backend read completing.
+            if version is not None and version != self.version(key[2]):
+                self.version_misses += 1
+                return
             self._data[key] = (
                 text,
                 time.monotonic() + _TTL_SECONDS,
@@ -178,10 +183,13 @@ class ReadContentCache:
             return len(keys)
 
     def invalidate_prefix(self, prefix: str) -> int:
-        """Invalidate a directory subtree (used by rm/mv): advance the prefix epoch."""
+        """Invalidate one URI and its subtree without matching sibling prefixes."""
+        root = prefix.rstrip("/")
         with self._lock:
             self._prefix_epoch += 1
-            keys = [k for k in self._data if k[2].startswith(prefix)]
+            keys = [
+                k for k in self._data if k[2].rstrip("/") == root or k[2].startswith(root + "/")
+            ]
             for k in keys:
                 self._data.pop(k, None)
                 self._discard_index(k)
@@ -192,6 +200,8 @@ class ReadContentCache:
         with self._lock:
             self._data.clear()
             self._by_uri.clear()
+            # Prevent an in-flight read from repopulating a cleared cache.
+            self._prefix_epoch += 1
 
     def reset_stats(self) -> None:
         with self._lock:

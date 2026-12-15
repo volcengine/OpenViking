@@ -5,14 +5,14 @@ export function harnessKey(harness: string): string;
 export function loadPluginSettings(
   harness: string,
   env?: Record<string, string | undefined>,
-  options?: { cwd?: string; clientVersion?: string; cliFile?: Record<string, any> | null },
+  options?: { cwd?: string | null; clientVersion?: string; cliFile?: Record<string, any> | null },
 ): Record<string, any>;
 
 export function resolveSettings(
   harness: string,
   options?: {
     env?: Record<string, string | undefined>;
-    cwd?: string;
+    cwd?: string | null;
     legacy?: Record<string, any>;
     clientVersion?: string;
     cliFile?: Record<string, any> | null;
@@ -27,7 +27,7 @@ export function resolveSettings(
 export function buildPluginConfig(
   harness: string,
   options?: {
-    cwd?: string;
+    cwd?: string | null;
     env?: Record<string, string | undefined>;
     legacy?: Record<string, any> | null;
     manifestUrl?: string | URL;

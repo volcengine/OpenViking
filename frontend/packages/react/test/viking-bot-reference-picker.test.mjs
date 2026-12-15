@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { act, createElement } from 'react';
+import { renderToString } from 'react-dom/server';
 import { mount } from './helpers/module-dom.mjs';
 
 const { ReferencePicker } = await import(
@@ -12,6 +13,27 @@ const { ReferencePicker } = await import(
 const { ComposerFooter, resolveVikingBotLabels } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'bot-composer-tools.js'))
 );
+
+test('the reference picker trigger renders under SSR without touching document', () => {
+  const labels = resolveVikingBotLabels();
+  const savedDocument = globalThis.document;
+  const savedHTMLElement = globalThis.HTMLElement;
+  delete globalThis.document;
+  delete globalThis.HTMLElement;
+  try {
+    const html = renderToString(
+      createElement(ComposerFooter, {
+        locale: 'en-US',
+        labels,
+        references: { rows: [], selected: [], onChange() {} },
+      }),
+    );
+    assert.match(html, new RegExp(`aria-label="${labels.reference}"`));
+  } finally {
+    globalThis.document = savedDocument;
+    globalThis.HTMLElement = savedHTMLElement;
+  }
+});
 
 test('the enabled reference trigger has one Tab stop on the button', async () => {
   const locale = 'en-US';

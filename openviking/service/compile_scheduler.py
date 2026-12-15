@@ -158,7 +158,7 @@ class CompileScheduler:
 
     async def scan_once(self, now: Optional[datetime] = None) -> None:
         now = now or datetime.now(TZ)
-        async for account_id, compile_name, record in self._store.list_configs():
+        async for account_id, compile_name, record in self._store.list_configs(auto_update=True):
             try:
                 owner_user_id = record["execution_context"]["owner_user_id"]
                 if is_due(record, now):
@@ -317,7 +317,7 @@ class _ExpiryHandler:
         identity = request.identity
         compile_name = identity.local_id
         try:
-            validate_compile_name(compile_name)
+            compile_name = validate_compile_name(compile_name)
             if error := validate_user_id(identity.user_id):
                 raise InvalidArgumentError(error)
         except InvalidArgumentError:

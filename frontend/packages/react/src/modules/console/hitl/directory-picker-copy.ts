@@ -11,10 +11,10 @@ export const directoryPickerCopy = () => ({
     '请选择具有写入权限的公共或个人 resources 目录',
   ),
   removeDirectory: (uri: string) =>
-    i18next.t('console_hitl_remove_directory', '移除 {{uri}}', { uri }),
+    i18next.t('console_hitl_remove_directory', '移除 {uri}', { uri }),
   clearSources: i18next.t('console_hitl_clear_sources', '清空'),
   selectedCustomDirectory: (name: string) =>
-    i18next.t('console_hitl_selected_custom_directory', '目录 · {{name}}', {
+    i18next.t('console_hitl_selected_custom_directory', '目录 · {name}', {
       name,
     }),
   createChildDirectory: i18next.t(
@@ -26,7 +26,7 @@ export const directoryPickerCopy = () => ({
     '子目录',
   ),
   createDirectoryParent: (uri: string) =>
-    i18next.t('console_hitl_create_directory_parent', '父目录：{{uri}}', {
+    i18next.t('console_hitl_create_directory_parent', '父目录：{uri}', {
       uri,
     }),
   createDirectoryName: i18next.t(
@@ -62,7 +62,7 @@ export const directoryPickerCopy = () => ({
     '请选择具有编辑或管理权限的目录',
   ),
   saveToDirectory: (uri: string) =>
-    i18next.t('console_hitl_save_to_directory', '保存至 {{uri}}', { uri }),
+    i18next.t('console_hitl_save_to_directory', '保存至 {uri}', { uri }),
   blockedTargetSuggestion: (
     source: string,
     relation: SourceOverlap['relation'],
@@ -70,17 +70,17 @@ export const directoryPickerCopy = () => ({
     ({
       same: i18next.t(
         'console_hitl_blocked_target_suggestion_same',
-        '{{source}} 已选为源目录，请另选保存位置。',
+        '{source} 已选为源目录，请另选保存位置。',
         { source },
       ),
       'inside-source': i18next.t(
         'console_hitl_blocked_target_suggestion_inside_source',
-        '保存目录在源目录 {{source}} 内，请另选位置。',
+        '保存目录在源目录 {source} 内，请另选位置。',
         { source },
       ),
       'contains-source': i18next.t(
         'console_hitl_blocked_target_suggestion_contains_source',
-        '保存目录包含源目录 {{source}}，请另选位置。',
+        '保存目录包含源目录 {source}，请另选位置。',
         { source },
       ),
     })[relation],

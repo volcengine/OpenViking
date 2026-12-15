@@ -146,6 +146,8 @@ X-OpenViking-Session: <conversation-id>
 
 The `X-OpenViking-Session` header is optional but recommended. It tells the gateway which conversation a request belongs to. Use a value that stays the same within a conversation and differs between conversations, such as your app's chat ID. Without it, the gateway matches conversations by their history; see [How conversations are recognized](#how-conversations-are-recognized).
 
+An app that embeds the gateway can find the OpenViking sessions it saves a conversation to by sending `X-OpenViking-Session-Prefix: <prefix>`, for example `vikingbot`. Those sessions are then named `<prefix>-<random hex>` instead of `gateway-<random hex>`. The prefix is 1 to 32 letters, digits, `_` and `-`, starting with a letter or digit; any other value gets 400 `session_prefix_invalid`. It is fixed when the gateway first saves the conversation: a later different or missing value changes nothing, and a new session the conversation moves to, as after a [capture reset](../api/25-gateway.md#gateway-keys), keeps it. Like every `X-OpenViking-*` header, it is not forwarded to the provider.
+
 With the OpenAI Python SDK:
 
 ```python
@@ -377,9 +379,10 @@ A conversation is the series of requests the gateway treats as one chat: it keep
 3. `x-claude-code-session-id` (Claude Code)
 4. `x-opencode-session-id` (OpenCode)
 5. `x-deepseek-harness-session-id` (DSH with its built-in DeepSeek provider)
-6. `x-session-id`
-7. `session-id` (Codex CLI, pi over Responses)
-8. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
+6. `Ark-Agent-Session-Id` (managed agent runtimes that send it on each model call of an agent session)
+7. `x-session-id`
+8. `session-id` (Codex CLI, pi over Responses)
+9. `session_id` (DSH over Responses; a reverse proxy in front of the gateway must pass header names with underscores, for nginx `underscores_in_headers on`)
 
 If none is present, the gateway looks at the latest assistant reply in the history. If exactly one earlier conversation produced that reply, the request joins it; otherwise it starts a new conversation. Two conversations that only share an opening message are never merged. This handles ordinary back-and-forth chat, but retries, regenerated answers and identical conversations are ambiguous and may start a new conversation. So send `X-OpenViking-Session` whenever your client lets you set headers.
 

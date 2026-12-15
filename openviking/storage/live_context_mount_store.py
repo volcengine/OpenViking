@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import AsyncIterator, Iterator
 
 from openviking.server.identity import RequestContext
+from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking_cli.exceptions import NotInitializedError, OpenVikingError
 
 _DATABASE_RELATIVE_PATH = Path("_system") / "live_context" / "live_context_nodes.db"
@@ -84,7 +85,7 @@ class LiveContextMountStore:
             return
         async with self._initialize_lock:
             if not self._initialized:
-                await asyncio.to_thread(self._initialize_sync)
+                await run_to_completion(lambda: asyncio.to_thread(self._initialize_sync))
                 self._initialized = True
 
     def _initialize_sync(self) -> None:
@@ -130,6 +131,9 @@ class LiveContextMountStore:
         return self._db_path.exists()
 
     async def get(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None:
+        return await run_to_completion(lambda: asyncio.to_thread(self._get_sync, uri, ctx))
+
+    def _get_sync(self, uri: str, ctx: RequestContext) -> LiveContextMountRecord | None:
         if not self._database_exists():
             return None
         with self._database() as connection:
@@ -150,6 +154,17 @@ class LiveContextMountStore:
     ) -> list[LiveContextMountRecord]:
         if not tools_roots:
             return []
+        return await run_to_completion(
+            lambda: asyncio.to_thread(self._list_sync, ctx, tools_roots, mcp_name, tool_name)
+        )
+
+    def _list_sync(
+        self,
+        ctx: RequestContext,
+        tools_roots: tuple[str, ...],
+        mcp_name: str | None,
+        tool_name: str | None,
+    ) -> list[LiveContextMountRecord]:
         if not self._database_exists():
             return []
         conditions = [
@@ -174,8 +189,56 @@ class LiveContextMountStore:
 
     async def upsert(self, record: LiveContextMountRecord, ctx: RequestContext) -> None:
         await self.initialize()
+        await run_to_completion(lambda: asyncio.to_thread(self._upsert_sync, record, ctx))
+
+    def _upsert_sync(self, record: LiveContextMountRecord, ctx: RequestContext) -> None:
         with self._mutation(record.node_uri) as connection:
             connection.execute(_UPSERT, (ctx.account_id, *astuple(record)))
+
+    async def snapshot(self, ctx: RequestContext) -> list[LiveContextMountRecord]:
+        """Read all users' bindings in the selected account for data backup."""
+        return await run_to_completion(lambda: asyncio.to_thread(self._snapshot_sync, ctx))
+
+    def _snapshot_sync(self, ctx: RequestContext) -> list[LiveContextMountRecord]:
+        if not self._database_exists():
+            return []
+        with self._database() as connection:
+            rows = connection.execute(
+                f"SELECT {_RECORD_COLUMNS} FROM live_context_nodes "
+                "WHERE account_id = ? ORDER BY node_uri",
+                (ctx.account_id,),
+            ).fetchall()
+        return [LiveContextMountRecord(**dict(row)) for row in rows]
+
+    async def restore_snapshot(
+        self,
+        records: list[LiveContextMountRecord],
+        scopes: list[str],
+        ctx: RequestContext,
+    ) -> None:
+        """Replace only restored scopes, atomically, without changing other accounts."""
+        if not records and not await asyncio.to_thread(self._database_exists):
+            return
+        await self.initialize()
+        # Keep the caller's mount lock held until the transaction commits or rolls back.
+        await run_to_completion(
+            lambda: asyncio.to_thread(self._restore_snapshot_sync, records, scopes, ctx)
+        )
+
+    def _restore_snapshot_sync(
+        self,
+        records: list[LiveContextMountRecord],
+        scopes: list[str],
+        ctx: RequestContext,
+    ) -> None:
+        with self._mutation("viking://") as connection:
+            for scope in scopes:
+                condition, parameters = self._scope(f"viking://{scope}", True)
+                connection.execute(
+                    f"DELETE FROM live_context_nodes WHERE account_id = ? AND ({condition})",
+                    [ctx.account_id, *parameters],
+                )
+            connection.executemany(_UPSERT, [(ctx.account_id, *astuple(r)) for r in records])
 
     @staticmethod
     def _scope(uri: str, recursive: bool) -> tuple[str, list[str | int]]:
@@ -189,6 +252,9 @@ class LiveContextMountStore:
         return condition, parameters
 
     async def remove(self, uri: str, ctx: RequestContext, *, recursive: bool) -> None:
+        await run_to_completion(lambda: asyncio.to_thread(self._remove_sync, uri, ctx, recursive))
+
+    def _remove_sync(self, uri: str, ctx: RequestContext, recursive: bool) -> None:
         if not self._database_exists():
             return
         condition, parameters = self._scope(uri, recursive)

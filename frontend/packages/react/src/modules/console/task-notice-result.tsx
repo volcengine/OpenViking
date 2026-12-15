@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 
-/** Show the complete read-only destination, wrapping long paths. */
+/** Show the complete read-only destination, wrapping long paths at slash boundaries. */
 export function TaskNoticeResult({
   description,
   uri,
@@ -8,6 +8,7 @@ export function TaskNoticeResult({
   description?: ReactNode;
   uri: string;
 }) {
+  const segments = uri.split(/(?<=\/)(?!\/|$)/);
   return (
     <div className="ov-console__task-result-summary">
       {description ? (
@@ -17,7 +18,14 @@ export function TaskNoticeResult({
           </span>{' '}
         </>
       ) : null}
-      <span className="ov-console__task-result-summary-uri">{uri}</span>
+      <span className="ov-console__task-result-summary-uri">
+        {segments.map((segment, index) => (
+          <Fragment key={index}>
+            {index > 0 ? <wbr /> : null}
+            {segment}
+          </Fragment>
+        ))}
+      </span>
     </div>
   );
 }

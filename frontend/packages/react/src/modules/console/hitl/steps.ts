@@ -63,6 +63,6 @@ export function stepBack(
   delete rest[previous.id];
   return {
     answers: rest,
-    earlier: { id: previous.id, answer: answers[previous.id]! },
+    earlier: { id: previous.id, answer: answers[previous.id] },
   };
 }

@@ -10,6 +10,7 @@ from typing import Any, Dict, Optional
 
 from openviking.observability.context import bind_execution_context
 from openviking.observability.log_safety import safe_uri_for_log, short_hash
+from openviking.server.error_mapping import mapped_error_result
 from openviking.server.identity import RequestContext, Role
 from openviking.service.task_domain import TaskPatch
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
@@ -31,7 +32,6 @@ from openviking.telemetry import (
 )
 from openviking.telemetry.resource_summary import record_resource_queue_metrics
 from openviking.utils.log_correlation import log_correlation
-from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.logger import get_logger
 
@@ -419,17 +419,13 @@ class AddResourceProcessor(DequeueHandlerBase):
                     short_hash(str(current_stage)),
                     type(exc).__name__,
                 )
-                failure_result = (
-                    {"code": exc.code} if isinstance(exc, OpenVikingError) and exc.code else {}
-                )
-                if isinstance(exc, OpenVikingError) and isinstance(exc.details, dict):
-                    failure_result["details"] = exc.details
+                failure_result = mapped_error_result(exc)
                 await tracker.fail(
                     msg.task_id,
                     str(exc),
                     account_id=ctx.account_id,
                     user_id=ctx.user.user_id,
-                    result=failure_result or None,
+                    result=failure_result,
                 )
                 await self._record_watch_execution(
                     msg,

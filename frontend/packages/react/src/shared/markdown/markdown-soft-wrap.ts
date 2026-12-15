@@ -118,8 +118,8 @@ export function projectParagraph(
   return {
     value,
     sourceRange: (start: number, end: number) => ({
-      start: offsets[start]!,
-      end: offsets[end - 1]! + 1,
+      start: offsets[start],
+      end: offsets[end - 1] + 1,
     }),
     markup,
     structure,

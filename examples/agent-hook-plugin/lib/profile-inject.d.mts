@@ -2,7 +2,7 @@ export function buildProfileBlock(
   fetchJSON: (path: string, init?: any, options?: any) => Promise<{ ok: boolean; status?: number; result?: any; error?: any }>,
   totalBudgetTokens: number,
   actorPeerId?: string,
-  options?: { skillCatalog?: boolean; skillCatalogTokenBudget?: number; sessionStartMaxBytes?: number },
+  options?: { peerOnly?: boolean; userOnly?: boolean; skillCatalog?: boolean; skillCatalogTokenBudget?: number; sessionStartMaxBytes?: number },
 ): Promise<null | {
   block: string;
   chars: number;

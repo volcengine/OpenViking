@@ -12,12 +12,15 @@ from weakref import WeakKeyDictionary
 
 from openviking.core.context import ContextLevel
 from openviking.core.namespace import classify_uri
+from openviking.models.model_error import brief_for, model_error_kind
 from openviking.observability.log_safety import safe_path_for_log, safe_uri_for_log, short_hash
 from openviking.observability.reporting.token_sources import (
     bind_dashboard_token_source_type,
     get_dashboard_token_source_type,
 )
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext
+from openviking.service.task_domain import make_work_error
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import (
     bind_task_context,
@@ -42,6 +45,12 @@ from openviking.telemetry import bind_ingestion_source_type, bind_telemetry, get
 from openviking.utils.content_hash import content_md5
 from openviking.utils.ingest_options import IngestOptions
 from openviking.utils.log_correlation import log_correlation
+from openviking.utils.model_aimd import (
+    explicit_model_error_kind,
+    raise_semantic_model_errors,
+    record_summary_degradation,
+)
+from openviking_cli.exceptions import OpenVikingError
 from openviking_cli.utils import VikingURI
 from openviking_cli.utils.config import get_openviking_config
 from openviking_cli.utils.logger import get_logger
@@ -99,6 +108,7 @@ class SemanticTreeStats:
     in_progress_nodes: int = 0
     done_nodes: int = 0
     failures: List[str] = field(default_factory=list)
+    failure_errors: List[Dict[str, Any]] = field(default_factory=list)
     indexed_records: int = 0
 
 
@@ -303,7 +313,7 @@ class SemanticTreeExecutor:
         self._root_done: Optional[asyncio.Event] = None
         self._scheduler: Optional[SemanticTreeScheduler] = None
         self._active_scheduled_work = 0
-        self._skill_node_tasks: Set[asyncio.Task] = set()
+        self._node_tasks: Set[asyncio.Task] = set()
         self._active_work_idle = asyncio.Event()
         self._active_work_idle.set()
         self._closed = False
@@ -380,10 +390,28 @@ class SemanticTreeExecutor:
         }
 
     def _handle_node_failure(self, uri: str, error: Exception) -> None:
-        if self._write_embedding is not None:
+        if self._write_embedding is not None or (
+            raise_semantic_model_errors.get() and explicit_model_error_kind(error) is None
+        ):
             raise error
         if self._context_type == "skill":
-            self._stats.failures.append(f"{uri}: {error}")
+            message = f"{uri}: {error}"
+            self._stats.failures.append(message)
+            kind = model_error_kind(error)
+            mapped = map_upstream_model_error(error)
+            code = (
+                mapped.code
+                if mapped is not None
+                else (error.code if isinstance(error, OpenVikingError) else None)
+            )
+            self._stats.failure_errors.append(
+                make_work_error(
+                    message=message,
+                    uri=uri,
+                    err_brief=brief_for(kind.value) if kind is not None else None,
+                    code=code,
+                )
+            )
 
     async def run_file(self, parent: str, uri: str) -> None:
         """Run just this file in the caller, with no directory traversal or scheduler."""
@@ -450,21 +478,17 @@ class SemanticTreeExecutor:
                     "cancelled" if isinstance(exc, asyncio.CancelledError) else "failed"
                 )
             self._closed = True
-            if self._context_type == "skill":
-                for task in self._skill_node_tasks:
-                    task.cancel()
-                await run_to_completion(
-                    lambda: asyncio.gather(*self._skill_node_tasks, return_exceptions=True)
-                )
-            await self._active_work_idle.wait()
+            for task in self._node_tasks:
+                task.cancel()
+            await run_to_completion(
+                lambda: asyncio.gather(*self._node_tasks, return_exceptions=True)
+            )
+            await run_to_completion(self._active_work_idle.wait)
             raise
         finally:
             self._closed = True
             try:
-                if self._context_type == "skill":
-                    await run_to_completion(self._active_work_idle.wait)
-                else:
-                    await self._active_work_idle.wait()
+                await run_to_completion(self._active_work_idle.wait)
             finally:
                 self._unregister_active()
                 self._log_parent_aggregations()
@@ -602,20 +626,16 @@ class SemanticTreeExecutor:
         return stats
 
     async def _run_work(self, work: SemanticTreeWork) -> None:
-        if self._context_type == "skill":
-            # Shared scheduler workers must not be cancelled with one package.
-            # Each Skill node has its own cancellable task and ownership context.
-            task = asyncio.create_task(self._run_work_with_context(work))
-            self._skill_node_tasks.add(task)
-            try:
-                await task
-            except asyncio.CancelledError:
-                if not self._closed:
-                    raise
-            finally:
-                self._skill_node_tasks.discard(task)
-        else:
-            await self._run_work_with_context(work)
+        # One Plan can cancel its own nodes without cancelling shared workers.
+        task = asyncio.create_task(self._run_work_with_context(work))
+        self._node_tasks.add(task)
+        try:
+            await task
+        except asyncio.CancelledError:
+            if not self._closed:
+                raise
+        finally:
+            self._node_tasks.discard(task)
 
     async def _run_work_with_context(self, work: SemanticTreeWork) -> None:
         task_context = (
@@ -1108,8 +1128,8 @@ class SemanticTreeExecutor:
         if not target_path:
             return True
         try:
-            current_stat = await self._viking_fs.stat(file_path, ctx=self._ctx, skip_count=True)
-            target_stat = await self._viking_fs.stat(target_path, ctx=self._ctx, skip_count=True)
+            current_stat = await self._viking_fs.stat_raw(file_path, ctx=self._ctx)
+            target_stat = await self._viking_fs.stat_raw(target_path, ctx=self._ctx)
             current_size = current_stat.get("size") if isinstance(current_stat, dict) else None
             target_size = target_stat.get("size") if isinstance(target_stat, dict) else None
             if current_size is not None and target_size is not None and current_size != target_size:
@@ -1279,6 +1299,7 @@ class SemanticTreeExecutor:
                 type(e).__name__,
             )
             self._handle_node_failure(file_path, e)
+            record_summary_degradation(e, summary_type="file", account_id=self._ctx.account_id)
             summary_dict = {"name": file_name, "summary": ""}
             semantic_succeeded = False
         finally:
@@ -1474,6 +1495,14 @@ class SemanticTreeExecutor:
         source_root = self._semantic_resource_root or self._root_uri
         if dir_uri == source_root and self._source and "kind" in self._source:
             metadata["source"] = self._source
+        abstract_source = (
+            self._source
+            if self._source
+            and self._source.get("scope") == "document"
+            and source_root
+            and dir_uri.startswith(source_root + "/")
+            else None
+        )
         if preset_abstract:
             metadata["maintenance"] = "manual"
         if existing_raw is None and self._source_raw_contents is not None:
@@ -1495,6 +1524,7 @@ class SemanticTreeExecutor:
                 lock=self._lock,
                 log_prefix="[SemanticTree]",
                 existing_raw=existing_raw,
+                abstract_source=abstract_source,
             )
         )
         if not wrote.wrote:
@@ -1628,6 +1658,7 @@ class SemanticTreeExecutor:
             if aggregation := self._parent_aggregation_stats.get(dir_uri):
                 aggregation.status = "failed"
             self._handle_node_failure(dir_uri, e)
+            record_summary_degradation(e, summary_type="directory", account_id=self._ctx.account_id)
         else:
             slots = {}
             if self._semantic_plan is not None:
@@ -1792,6 +1823,7 @@ class SemanticTreeExecutor:
             in_progress_nodes=self._stats.in_progress_nodes,
             done_nodes=self._stats.done_nodes,
             failures=list(self._stats.failures),
+            failure_errors=list(self._stats.failure_errors),
             indexed_records=self._stats.indexed_records,
         )
 
