@@ -1,5 +1,5 @@
 import { useTrack } from '../../shared/analytics/use-track.js';
-import { useRef, useState } from 'react';
+import { useRef } from 'react';
 
 import type {
   FileTreeEntryRow,
@@ -10,13 +10,7 @@ import type {
 
 type ActionProps = Pick<
   FileTreeProps,
-  | 'operations'
-  | 'onRowSelect'
-  | 'onToggleExpand'
-  | 'onLoadMore'
-  | 'onRetry'
-  | 'onSearch'
-  | 'onRefresh'
+  'operations' | 'onRowSelect' | 'onToggleExpand'
 >;
 
 /**
@@ -29,10 +23,8 @@ type ActionProps = Pick<
 export function useFileTreeActions(props: ActionProps) {
   const track = useTrack();
   const pending = useRef(new Set<string>());
-  const [refreshing, setRefreshing] = useState(false);
 
-  const { select, toggleExpand, loadMore, retry, search, refresh } =
-    props.operations ?? {};
+  const { select, toggleExpand, loadMore, retry } = props.operations ?? {};
 
   async function run<T>(
     key: string,
@@ -54,19 +46,6 @@ export function useFileTreeActions(props: ActionProps) {
   }
 
   return {
-    refreshing,
-    onSearch: search
-      ? () => void run('search', search, props.onSearch, undefined)
-      : props.onSearch,
-    onRefresh: refresh
-      ? () => {
-          if (pending.current.has('refresh')) return;
-          setRefreshing(true);
-          void run('refresh', refresh, props.onRefresh, undefined).finally(() =>
-            setRefreshing(false),
-          );
-        }
-      : props.onRefresh,
     onRowSelect: select
       ? (row: FileTreeEntryRow) =>
           void run(`select:${row.id}`, select, props.onRowSelect, row)
@@ -104,11 +83,11 @@ export function useFileTreeActions(props: ActionProps) {
         : undefined,
     onLoadMore: loadMore
       ? (row: FileTreeLoadMoreRow) =>
-          void run(`load:${row.id}`, loadMore, props.onLoadMore, row)
-      : props.onLoadMore,
+          void run(`load:${row.id}`, loadMore, undefined, row)
+      : undefined,
     onRetry: retry
       ? (row: FileTreeErrorRow) =>
-          void run(`retry:${row.id}`, retry, props.onRetry, row)
-      : props.onRetry,
+          void run(`retry:${row.id}`, retry, undefined, row)
+      : undefined,
   };
 }

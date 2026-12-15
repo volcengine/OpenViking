@@ -72,7 +72,6 @@ export function ContextPickerPanel(props: PickerPanelProps) {
         props.treeLoading ||
         props.loading ||
         !onConfirm ||
-        props.confirmDisabled ||
         !selection.length ||
         invalid
       }

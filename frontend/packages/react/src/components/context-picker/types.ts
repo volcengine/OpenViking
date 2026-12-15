@@ -36,8 +36,6 @@ export interface ContextPickerSlots extends Pick<
 > {
   /** 左下角操作；省略时多选展示已选数量。Lower-left actions or the default count. */
   footerStart?: ReactNode;
-  /** 目录框内固定的底部说明，独立于滚动列表。Fixed content below the scrolling results. */
-  treeFooter?: ReactNode;
   /** 树之后的补充内容，例如权限状态或上传面板。Content after the tree. */
   content?: ReactNode;
   /** 自定义已选区，传 null 隐藏。Overrides the selection strip, including in multi-select. Pass null to hide it. */
@@ -75,8 +73,6 @@ export interface ContextPickerProps extends Pick<
   confirming?: boolean;
   /** 禁用操作和关闭。Disables interaction and dismissal. */
   disabled?: boolean;
-  /** 单独禁用确认，保留选择和取消。Blocks confirmation only. */
-  confirmDisabled?: boolean;
   /** 展示宿主提供的错误内容。Host-provided error content. */
   error?: ReactNode;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */

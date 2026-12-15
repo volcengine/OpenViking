@@ -95,16 +95,6 @@ export const INDICATORS: Record<string, Indicator> = {
  */
 export const COPY = {
   'en-US': {
-    caseLabel: 'Refresh case (simulated)',
-    successCase: 'Success',
-    failureCase: 'Failure',
-    externalLoading: 'Host-controlled loading',
-    idle: 'Click search or refresh to see the triggered event.',
-    searched: 'onSearch triggered',
-    refreshing: 'Simulating refresh…',
-    refreshed: 'Refresh succeeded · onRefresh triggered',
-    failed: 'Simulated refresh failed. Click refresh to retry.',
-
     loading: 'Loading…',
     loadMore: 'Load more',
     empty: 'This folder is empty',
@@ -116,16 +106,6 @@ export const COPY = {
     treeLabel: 'File tree',
   },
   'zh-CN': {
-    caseLabel: '刷新结果（模拟）',
-    successCase: '成功',
-    failureCase: '失败',
-    externalLoading: '宿主控制 loading',
-    idle: '点击搜索或刷新，查看触发事件。',
-    searched: 'onSearch 已触发',
-    refreshing: '模拟刷新中…',
-    refreshed: '刷新成功 · onRefresh 已触发',
-    failed: '模拟刷新失败，可点击刷新重试。',
-
     loading: '加载中…',
     loadMore: '加载更多',
     empty: '该文件夹为空',

@@ -87,11 +87,6 @@
   line-height: 20px;
 }
 
-.ov-file-tree__toolbar {
-  flex: none;
-  padding: 4px 0 8px;
-}
-
 .ov-file-tree__body {
   flex: 1 1 auto;
   min-height: 0;

@@ -81,6 +81,8 @@ The host owns the dialog and directory data, then calls `select` to return the c
 
 ### ContextPicker
 
+Omit `onConfirm` to disable confirmation. Add a note after the tree with `slots.content`.
+
 | Property              | Description                                                               | Type                                                                | Default                          |
 | --------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
 | open                  | Controls whether the dialog is open                                       | `boolean`                                                           | Required                         |
@@ -93,7 +95,6 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | treeLoading           | Show the initial tree placeholder. Refreshing existing rows is separate.  | `boolean`                                                           | false                            |
 | confirming            | Locks selection, search and dismissal during confirmation                 | `boolean`                                                           | `false`                          |
 | disabled              | Disables selection, search and dismissal                                  | `boolean`                                                           | `false`                          |
-| confirmDisabled       | Disables confirmation independently                                       | `boolean`                                                           | `false`                          |
 | defaultRevealUri      | Initial directory when nothing is selected                                | `string`                                                            | -                                |
 | title                 | Dialog title                                                              | `string`                                                            | Select files or directories      |
 | error                 | Displays an error while retaining existing rows and selection             | `ReactNode`                                                         | -                                |
@@ -130,7 +131,6 @@ The host owns the dialog and directory data, then calls `select` to return the c
 | Property    | Description                                                                                             | Type                                           | Default                          |
 | ----------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | -------------------------------- |
 | footerStart | Lower-left actions or status; null hides default content                                                | `ReactNode`                                    | Selection count in multiple mode |
-| treeFooter  | Fixed content inside the directory frame, below scrolling results                                       | `ReactNode`                                    | -                                |
 | content     | Content after the tree, such as permissions or upload UI                                                | `ReactNode`                                    | -                                |
 | selection   | Override the selection strip. Pass `null` to hide it. By default only single selection shows a summary. | `ReactNode`                                    | -                                |
 | confirm     | Wrap the original confirmation button                                                                   | `ComponentType<ContextPickerConfirmSlotProps>` | -                                |

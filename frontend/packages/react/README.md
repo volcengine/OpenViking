@@ -153,3 +153,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 The full Console already includes this panel. VikingBot and Console include the schedule form and its popups. Import the interaction stylesheet only when rendering the form on its own. FilePreview includes the common document formats. CAD and 3D belong to the host's full viewer.
 
 Production builds prune retired component and block entry bundles using `exports`. After an entry migration, pack from a clean `dist` and verify the JavaScript, types and styles in the archive.
+
+Pass `rows` to FileTree. Use `FileBrowser` for a toolbar and preview. For host-controlled scope choices, pass `levels`.

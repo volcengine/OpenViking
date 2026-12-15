@@ -1,4 +1,3 @@
-import { Checkbox, Select } from '@arco-design/web-react';
 import { Indicator } from '#file-tree-basic-icons';
 
 import { useState } from 'react';
@@ -20,16 +19,7 @@ import {
 export default function FileTreeBasic() {
   const lang = useLang() === 'zh' ? 'zh-CN' : 'en-US';
   const t = COPY[lang];
-  const [failRefresh, setFailRefresh] = useState(false);
-  const [externalLoading, setExternalLoading] = useState(false);
   const [opened, setOpened] = useState('');
-  const [notice, setNotice] =
-    useState<
-      keyof Pick<
-        typeof t,
-        'idle' | 'searched' | 'refreshing' | 'refreshed' | 'failed'
-      >
-    >('idle');
   // Directories expanded on first paint already carry their first page, so the
   // initial view shows content instead of an empty or loading row.
   const [open, setOpen] = useState<ReadonlySet<string>>(
@@ -74,54 +64,12 @@ export default function FileTreeBasic() {
 
   return (
     <div>
-      <div
-        style={{
-          display: 'flex',
-          gap: 16,
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          marginBottom: 12,
-        }}
-      >
-        <div className="ov-demo-field">
-          {t.caseLabel}{' '}
-          <Select
-            aria-label={t.caseLabel}
-            style={{ width: 180, maxWidth: '100%' }}
-            value={failRefresh ? 'failure' : 'success'}
-            onChange={(value) => {
-              if (value !== undefined) setFailRefresh(value === 'failure');
-            }}
-          >
-            <Select.Option value="success">{t.successCase}</Select.Option>
-            <Select.Option value="failure">{t.failureCase}</Select.Option>
-          </Select>
-        </div>
-        <Checkbox
-          checked={externalLoading}
-          onChange={(next) => setExternalLoading(next)}
-        >
-          {' '}
-          {t.externalLoading}
-        </Checkbox>
-      </div>
       <div style={{ height: 420 }}>
         <FileTree
           rows={rows}
           selectedKey={selected}
-          refresh={{ loading: externalLoading }}
-          onSearch={() => setNotice('searched')}
-          onRefresh={() => setNotice('refreshed')}
           aria-label={t.treeLabel}
           operations={{
-            refresh: async () => {
-              setNotice('refreshing');
-              await new Promise((resolve) => window.setTimeout(resolve, 800));
-              if (failRefresh) {
-                setNotice('failed');
-                throw new Error('Demo refresh failure');
-              }
-            },
             select: (row) => {
               setSelected(row.uri);
               // 与宿主一致：点击行只展开，收起靠箭头。
@@ -156,7 +104,6 @@ export default function FileTreeBasic() {
           {opened}
         </div>
       )}
-      <p role={notice === 'failed' ? 'alert' : 'status'}>{t[notice]}</p>
     </div>
   );
 }

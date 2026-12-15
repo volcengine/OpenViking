@@ -396,10 +396,6 @@ export interface FileTreeInfoLabels {
  * Replaceable copy with built-in Chinese and English defaults.
  */
 export interface FileTreeLabels {
-  /** 搜索入口文案。Search trigger label. */
-  search?: string;
-  /** 刷新按钮的无障碍名称。Accessible refresh button label. */
-  refresh?: string;
   /**
    * 空树提示。
    * Empty tree message.
@@ -450,10 +446,7 @@ export interface FileTreeLabels {
   info?: FileTreeInfoLabels;
 }
 
-/**
- * 树的插槽。宿主可追加工具栏内容或替换加载指示器。
- * Tree slots for additional toolbar content and a custom loading indicator.
- */
+/** 行插槽。Row content slots. */
 export interface FileTreeRowSlotProps {
   row: FileTreeEntryRow;
 }
@@ -474,19 +467,6 @@ export interface FileTreeSlots {
   /** Return children to use the default type icon. */
   fileIcon?: import('react').ComponentType<FileTreeIconSlotProps>;
   directoryIcon?: import('react').ComponentType<FileTreeDirectoryIconSlotProps>;
-  /**
-   * 树上方的工具栏，例如搜索、导入来源、刷新。
-   * Toolbar above the tree, for example search, import sources or refresh.
-   */
-  toolbar?: ReactNode;
-  /**
-   * 替换目录加载子节点时展开箭头位置显示的转圈。省略时用内置的 CSS 圆环，
-   * 传入自己的节点可以换成图标或品牌化的加载态；其中的 SVG 按 12 × 12 显示。
-   * Replaces the spinner shown in the expand chevron slot while a directory
-   * loads its children. Omitted uses the built-in CSS ring; pass a node to swap
-   * in an icon or a branded loader. An SVG inside it renders at 12 × 12.
-   */
-  spinner?: ReactNode;
 }
 
 /**
@@ -519,10 +499,6 @@ export interface FileTreeHandle {
 
 /** 文件树操作的执行能力。File-tree operation capabilities. */
 export interface FileTreeOperations {
-  /** 打开宿主搜索界面。Opens the host's search interface. */
-  search?: () => Promise<void>;
-  /** 刷新目录；等待期间自动显示加载态。Refreshes the tree with a pending state. */
-  refresh?: () => Promise<void>;
   /** 选中条目。Selects an entry. */
   select?: (row: FileTreeEntryRow) => Promise<void>;
   /** 展开或折叠目录。Expands or collapses a directory. */
@@ -533,16 +509,7 @@ export interface FileTreeOperations {
   retry?: (row: FileTreeErrorRow) => Promise<void>;
 }
 
-/**
- * 目录树的公开接口。
- * Public interface of the file tree.
- *
- * 组件渲染行并通知成功的操作；工具栏、搜索、导入、权限流程都由页面层实现，
- * 通过 `toolbar` 插槽注入。
- * The component renders rows and reports successful operations. Toolbars, search,
- * import and permission flows belong to the page layer and are injected
- * through the `toolbar` slot.
- */
+/** 文件树渲染行，工具栏由宿主在树外组合。Compose toolbar actions outside the tree. */
 export type FileTreeProps = FileTreeBaseProps &
   (
     | {
@@ -582,10 +549,6 @@ interface FileTreeBaseProps extends RootAttributes {
    * `viewport-end-scroll` pins the slot while names scroll horizontally.
    */
   rowTrailingPosition?: 'row-end' | 'viewport-end' | 'viewport-end-scroll';
-  /** 搜索入口由搜索动作启用。Disable an available search action temporarily. */
-  search?: { disabled?: boolean };
-  /** 宿主控制的刷新状态。Async refresh also reports its own pending state. */
-  refresh?: { disabled?: boolean; loading?: boolean };
   /**
    * 是否正在首次加载。
    * Whether the initial tree load is pending.
@@ -610,10 +573,7 @@ interface FileTreeBaseProps extends RootAttributes {
   getRowAttributes?: (
     row: FileTreeRow,
   ) => HTMLAttributes<HTMLDivElement> & RefAttributes<HTMLDivElement>;
-  /**
-   * 自定义工具栏位于内置搜索与刷新上方，可放导入等宿主操作。
-   * A custom toolbar above built-in controls, for host actions such as import.
-   */
+  /** 行内容和状态插槽。Row and state slots. */
   slots?: FileTreeSlots;
   /**
    * 可替换文案，未提供的项使用当前语言的内置文案。
@@ -628,14 +588,6 @@ interface FileTreeBaseProps extends RootAttributes {
   onRowSelect?: (row: FileTreeEntryRow) => void;
   /** 展开或收起目录时通知宿主更新可见行。Update visible rows after toggling a directory. */
   onToggleExpand?: (row: FileTreeEntryRow) => void;
-  /** 以分页行标识下一页。Load more children for this row. */
-  onLoadMore?: (row: FileTreeLoadMoreRow) => void;
-  /** 针对失败行重试。Retry the failed row. */
-  onRetry?: (row: FileTreeErrorRow) => void;
-  /** 打开宿主的搜索入口。Open host search. */
-  onSearch?: () => void;
-  /** 刷新目录列表。Refresh the tree. */
-  onRefresh?: () => void;
 }
 
 /**

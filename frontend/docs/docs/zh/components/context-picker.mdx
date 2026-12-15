@@ -81,6 +81,8 @@ export default function Demo() {
 
 ### ContextPicker
 
+省略 `onConfirm` 时默认确认按钮禁用。需要在树后补充说明时使用 `slots.content`。
+
 | 参数                  | 说明                                             | 类型                                                                | 默认值               |
 | --------------------- | ------------------------------------------------ | ------------------------------------------------------------------- | -------------------- |
 | open                  | 控制弹窗是否展示                                 | `boolean`                                                           | 必填                 |
@@ -93,7 +95,6 @@ export default function Demo() {
 | treeLoading           | 首次加载时显示整树占位，已有数据刷新用独立状态。 | `boolean`                                                           | false                |
 | confirming            | 确认期间禁用选择、搜索和关闭                     | `boolean`                                                           | `false`              |
 | disabled              | 禁用选择、搜索和关闭                             | `boolean`                                                           | `false`              |
-| confirmDisabled       | 额外禁用确认按钮                                 | `boolean`                                                           | `false`              |
 | defaultRevealUri      | 未选中时的初始目录                               | `string`                                                            | -                    |
 | title                 | 弹窗标题                                         | `string`                                                            | 选择文件或目录       |
 | error                 | 显示错误，保留现有行和选中项                     | `ReactNode`                                                         | -                    |
@@ -130,7 +131,6 @@ export default function Demo() {
 | 参数        | 说明                                                  | 类型                                           | 默认值             |
 | ----------- | ----------------------------------------------------- | ---------------------------------------------- | ------------------ |
 | footerStart | 左下角操作或说明，`null` 隐藏默认内容                 | `ReactNode`                                    | 多选时显示已选数量 |
-| treeFooter  | 目录框内固定的底部说明，不随结果列表滚动              | `ReactNode`                                    | -                  |
 | content     | 树下方的补充内容，例如权限状态和上传面板              | `ReactNode`                                    | -                  |
 | selection   | 自定义已选区。`null` 隐藏，省略时仅单选展示默认内容。 | `ReactNode`                                    | -                  |
 | confirm     | 包装原确认按钮                                        | `ComponentType<ContextPickerConfirmSlotProps>` | -                  |

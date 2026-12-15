@@ -136,11 +136,6 @@ export function PickerTree({
           }}
         />
       </PickerRows.Provider>
-      {props.slots?.treeFooter != null ? (
-        <div className="ov-context-picker__tree-footer">
-          {props.slots.treeFooter}
-        </div>
-      ) : null}
     </div>
   );
 }

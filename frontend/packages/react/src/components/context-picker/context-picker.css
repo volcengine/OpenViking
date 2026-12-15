@@ -89,15 +89,6 @@
 .ov-context-picker .ov-file-tree__body {
   overflow: auto;
 }
-.ov-context-picker__tree-footer {
-  flex-shrink: 0;
-  padding: 4px 0 0;
-  background: var(--ov-ui-color-bg-1, var(--ov-ui-bg-1-default));
-  color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
-  font-size: 12px;
-  line-height: 20px;
-  overflow-wrap: anywhere;
-}
 .ov-context-picker .ov-file-tree__row {
   min-height: 32px;
 }

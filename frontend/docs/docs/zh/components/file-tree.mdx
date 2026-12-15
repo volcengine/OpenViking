@@ -14,7 +14,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 ### 何时使用
 
-- 数据由宿主加载和管理（分页、懒加载、权限裁剪）时：把树状态展平成有序的行传入，展开、选中和加载更多由宿主执行，组件在操作成功后通知。
+- 宿主按权限筛选数据，并把目录和分页状态展平成可见行。展开、选择、加载和重试都由宿主执行。
 - 需要自己决定搜索界面、导入入口和行尾操作时：组件只渲染并触发回调，不发起请求，也不需要 `OpenVikingProvider`。
 - 使用 [FileBrowser](../modules/file-browser) 时，文件树已经内置，不需要单独接入。
 
@@ -26,13 +26,13 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 ### 异步展开与分页
 
-宿主自己维护展开集合和分页状态，把树展平成 `FileTreeRow[]` 传入，演示异步加载、分页、空目录、内置目录说明、行尾图标和刷新。展开 `resources` 下的 `archive` 和 `empty-notes` 查看分页与空目录，选择刷新结果后点击刷新查看成功和失败状态。
+展开目录并加载下一页。点击文件查看选中状态，点击行尾标记查看当前操作对象。
 
 ```tsx file="../../_demos/file-tree-basic.tsx" preview
 
 ```
 
-只展示文件时传入 `rows` 即可。示例通过 `onSearch` 响应搜索，通过 `operations.refresh` 等待刷新完成。文件图标从名称推导。
+只展示文件时传入 `rows` 即可，图标从文件名推导。
 
 ### 展开与定位
 
@@ -72,9 +72,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 | slots.loadingFallback     | 首次加载期间显示的内容，省略时显示 `labels.loading`                                       | `ReactNode`                                            | -                |
 | slots.errorFallback       | 整树加载失败时显示的内容，通常包含标题和重试入口，省略时显示错误行的 `message`            | `ReactNode`                                            | -                |
 | slots.emptyFallback       | `rows` 为空时显示的内容，省略时显示 `labels.empty`                                        | `ReactNode`                                            | -                |
-| operations                | 异步操作。提供同名回调时仅在成功后通知。                                                  | `FileTreeOperations`                                   | -                |
-| search                    | 临时禁用已有搜索动作                                                                      | `{ disabled?: boolean }`                               | -                |
-| refresh                   | 禁用已有刷新动作或显示外部刷新进度                                                        | `{ disabled?: boolean; loading?: boolean }`            | -                |
+| operations                | 同一行同一操作防重，选择和展开可在成功后通知                                              | `FileTreeOperations`                                   | -                |
 | getRowAttributes          | 为每一行（包括加载、分页等状态行）追加 HTML 属性，`className` 和 `style` 与组件自身的合并 | `(row: FileTreeRow) => HTMLAttributes<HTMLDivElement>` | -                |
 | slots.rowTrailing         | 渲染行尾标记，例如看板入口或状态角标，返回 `null` 时不显示，内容和点击行为由宿主决定      | `ComponentType<FileTreeRowSlotProps>`                  | -                |
 | slots.directoryIcon       | 目录图标，children 为默认内容                                                             | `ComponentType<FileTreeDirectoryIconSlotProps>`        | -                |
@@ -82,11 +80,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 | slots.rowTooltip          | 渲染行的悬停浮层，提供后不再显示内置的目录说明，返回 `null` 时该行不显示浮层              | `FileTreeRowTooltip \| null`                           | -                |
 | onRowSelect               | 选中条目。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeEntryRow) => void`                      | -                |
 | onToggleExpand            | 展开或折叠目录。提供对应异步操作时仅在成功后通知。                                        | `(row: FileTreeEntryRow) => void`                      | -                |
-| onLoadMore                | 加载下一页。提供对应异步操作时仅在成功后通知。                                            | `(row: FileTreeLoadMoreRow) => void`                   | -                |
-| onRetry                   | 重试加载。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeErrorRow) => void`                      | -                |
-| onSearch                  | 打开搜索。提供对应异步操作时仅在成功后通知。                                              | `() => void`                                           | -                |
-| onRefresh                 | 刷新目录树。提供对应异步操作时仅在成功后通知。                                            | `() => void`                                           | -                |
-| slots                     | 自定义工具栏和加载转圈                                                                    | `FileTreeSlots`                                        | -                |
+| slots                     | 自定义行和状态展示                                                                        | `FileTreeSlots`                                        | -                |
 | labels                    | 覆盖界面文案                                                                              | `FileTreeLabels`                                       | -                |
 | className、style          | 根元素外观与布局，支持无障碍、焦点与键盘属性，`aria-label` 同时作为树的无障碍名称         | HTML 属性                                              | -                |
 | ref                       | 取得 `FileTreeHandle`，用于查找行元素或滚动到某一行                                       | `Ref<FileTreeHandle>`                                  | -                |
@@ -96,8 +90,6 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 | 参数         | 说明           | 类型                                          | 默认值 |
 | ------------ | -------------- | --------------------------------------------- | ------ |
-| search       | 打开搜索       | `() => Promise<void>`                         | -      |
-| refresh      | 刷新目录树     | `() => Promise<void>`                         | -      |
 | select       | 选中条目       | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
 | toggleExpand | 展开或折叠目录 | `(row: FileTreeEntryRow) => Promise<void>`    | -      |
 | loadMore     | 加载下一页     | `(row: FileTreeLoadMoreRow) => Promise<void>` | -      |
@@ -105,10 +97,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 ### FileTreeSlots
 
-| 参数    | 说明                                                                             | 类型        | 默认值        |
-| ------- | -------------------------------------------------------------------------------- | ----------- | ------------- |
-| toolbar | 显示在内置搜索和刷新上方，可放导入来源等宿主操作                                 | `ReactNode` | -             |
-| spinner | 替换展开箭头位置、加载行和「加载更多」行里的转圈，内置转圈是 12 × 12 的 CSS 圆环 | `ReactNode` | 内置 CSS 圆环 |
+使用 `loadingFallback`、`emptyFallback` 和 `errorFallback` 自定义状态。行内容使用 `rowLeading`、`rowTrailing`、`rowTooltip`、`fileIcon` 和 `directoryIcon`。加载图标由文件树统一显示。
 
 ### FileTreeHandle
 
@@ -216,21 +205,19 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 默认文案跟随 i18next 当前语言，下表列出中文默认值。
 
-| 参数           | 说明                                        | 类型                 | 默认值            |
-| -------------- | ------------------------------------------- | -------------------- | ----------------- |
-| search         | 搜索入口的文案                              | `string`             | `搜索文件 ⌘+K...` |
-| refresh        | 刷新按钮的提示文案和无障碍名称              | `string`             | `刷新文件树`      |
-| empty          | 整棵树为空时的提示                          | `string`             | `暂无文件`        |
-| emptyDirectory | 展开空文件夹时的提示                        | `string`             | `该文件夹为空`    |
-| shared         | 共享资源和 Agent 根目录标签，空字符串隐藏   | `string`             | `共享`            |
-| system         | 系统根目录的标签，空字符串可隐藏            | `string`             | `系统`            |
-| error          | 子节点或整树加载失败时的默认提示            | `string`             | `加载失败`        |
-| retry          | 「重试」按钮文案                            | `string`             | `重试`            |
-| loadMore       | 「加载更多」按钮文案                        | `string`             | `加载更多`        |
-| loading        | 加载中的提示                                | `string`             | `加载中…`         |
-| expand         | 展开按钮的无障碍名称，`{name}` 替换为节点名 | `string`             | `展开 {name}`     |
-| collapse       | 折叠按钮的无障碍名称，`{name}` 替换为节点名 | `string`             | `收起 {name}`     |
-| info           | 目录说明文案                                | `FileTreeInfoLabels` | -                 |
+| 参数           | 说明                                        | 类型                 | 默认值         |
+| -------------- | ------------------------------------------- | -------------------- | -------------- |
+| empty          | 整棵树为空时的提示                          | `string`             | `暂无文件`     |
+| emptyDirectory | 展开空文件夹时的提示                        | `string`             | `该文件夹为空` |
+| shared         | 共享资源和 Agent 根目录标签，空字符串隐藏   | `string`             | `共享`         |
+| system         | 系统根目录的标签，空字符串可隐藏            | `string`             | `系统`         |
+| error          | 子节点或整树加载失败时的默认提示            | `string`             | `加载失败`     |
+| retry          | 「重试」按钮文案                            | `string`             | `重试`         |
+| loadMore       | 「加载更多」按钮文案                        | `string`             | `加载更多`     |
+| loading        | 加载中的提示                                | `string`             | `加载中…`      |
+| expand         | 展开按钮的无障碍名称，`{name}` 替换为节点名 | `string`             | `展开 {name}`  |
+| collapse       | 折叠按钮的无障碍名称，`{name}` 替换为节点名 | `string`             | `收起 {name}`  |
+| info           | 目录说明文案                                | `FileTreeInfoLabels` | -              |
 
 ### FileTreeInfoLabels
 
@@ -303,11 +290,9 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 - 行是普通对象，传入前可以自行排序、过滤或按权限裁剪。
 - `rootOrder="context"` 按 URI 首段把根目录排成 `user → session → agent → resources`，接受单复数写法（如 `users`、`agents`），其他目录排在后面并保持相对顺序。只有根层的目录行参与排序，连同子树一起移动，根层的文件行和状态行（如分页行）保持原位置。
 
-### 操作与通知
+### 行操作
 
-- `operations` 的方法返回 `Promise<void>`，完成表示成功，被 reject 表示失败。成功后才触发对应的 `on…` 回调，失败时不触发。
-- 只传 `onRowSelect`、`onToggleExpand` 等回调即可响应操作。仅当需要等待异步结果、阻止重复触发或区分成功与失败时，才提供相应的 `operations` 方法。
-- 同一操作（同一行的选中、展开、加载更多、重试，或搜索、刷新）尚未完成时，重复触发会被忽略。
+选择和展开可直接传 `onRowSelect` 和 `onToggleExpand`。需要等待完成时，使用 `operations.select` 或 `operations.toggleExpand`，成功后才通知。分页和重试只传 `operations.loadMore` 和 `operations.retry`。同一行同一操作执行期间会忽略重复触发，失败后可重试。
 
 ### 选中、键盘与权限
 
@@ -323,10 +308,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 
 ### 搜索与刷新
 
-- 提供 `onSearch` 或 `operations.search` 才显示搜索按钮，刷新同理。未提供动作时隐藏对应按钮。`slots.toolbar` 独立展示。
-- `refresh.loading` 为真或异步刷新未结束时禁用刷新按钮，保留现有行。失败后可重试。
-- 刷新按钮悬停或聚焦时显示提示，按 Esc 关闭。`labels.refresh` 同时是提示文案和按钮的无障碍名称。
-- 搜索入口的默认文案带有 `⌘+K` 提示，组件不注册这个快捷键，也不过滤行。搜索界面、快捷键和结果处理由宿主通过 `onSearch` 或 `operations.search` 接入。
+把搜索和刷新操作放在树外。需要内置搜索、筛选、刷新和预览时使用 [FileBrowser](../modules/file-browser)。
 
 ### 目录说明
 

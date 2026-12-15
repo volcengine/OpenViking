@@ -40,8 +40,6 @@ export interface FileTreeRowContext {
   renderRowIcon?: (row: FileTreeEntryRow) => ReactNode;
   /** 行首目录图标。Leading icon for a directory row. */
   renderDirectoryIcon?: (row: FileTreeEntryRow, expanded: boolean) => ReactNode;
-  /** 加载转圈；省略时用内置的 CSS 圆环。Loading spinner; defaults to the CSS ring. */
-  renderSpinner?: () => ReactNode;
   /** 选中。Selects a row. */
   onRowSelect?: (row: FileTreeEntryRow) => void;
   /** 不可选目录行的整行点击是否切换展开。Whether an unselectable row click toggles expansion. */

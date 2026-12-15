@@ -11,7 +11,6 @@ export function rowSlots(
   | 'renderRowIcon'
   | 'renderDirectoryIcon'
   | 'renderRowTooltip'
-  | 'renderSpinner'
 > {
   const {
     rowLeading: Leading,
@@ -41,6 +40,5 @@ export function rowSlots(
           <FileTreeFolderIcon open={expanded} />
         </DirectoryIcon>
       )),
-    renderSpinner: slots?.spinner ? () => slots.spinner : undefined,
   };
 }

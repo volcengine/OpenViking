@@ -156,6 +156,10 @@ const mixed = {
 };
 // @ts-expect-error Loader ownership and host ownership are exclusive, including spread props.
 <ScopeCascade {...mixed} />;
+// @ts-expect-error The host composes its toolbar beside FileTree.
+<FileTree rows={rows} onSearch={() => {}} />;
+// @ts-expect-error Omit onConfirm to disable confirmation.
+<ContextPicker rows={rows} open confirmDisabled />;
 
 // @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
 <ScopeCascade levels={[{ ...choice, open: false }]} />;

@@ -49,7 +49,7 @@ for (const phase of ['child-layout', 'parent-layout', 'ref']) {
               : undefined,
           slots:
             phase === 'child-layout'
-              ? { toolbar: h(Child, { revision }) }
+              ? { rowTrailing: () => h(Child, { revision }) }
               : undefined,
         }),
       );

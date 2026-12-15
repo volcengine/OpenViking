@@ -153,3 +153,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 完整 Console 已包含激活面板。VikingBot 和 Console 均包含计划表单及浮层，只有单用表单才需要单独引入 interaction 样式。FilePreview 支持通用文档格式，CAD 和三维模型由宿主的完整查看器加载。
 
 生产构建根据 `exports` 清理已撤下的组件和区块入口文件。迁移后在干净的 `dist` 上打包，检查归档内的 JS、声明及样式。
+
+文件树只需 `rows`。需要完整工具栏和预览时使用 `FileBrowser`。受控作用域通过 `levels` 传入。

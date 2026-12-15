@@ -245,6 +245,18 @@ html:root {
   min-width: 0;
 }
 
+.dark .ov-demo-scope {
+  --ov-ui-color-bg-1: var(--color-bg-3);
+  --ov-ui-color-border-1: var(--color-border-3);
+  --ov-ui-color-text-1: var(--color-text-1);
+  --ov-ui-color-text-2: var(--color-text-2);
+  --ov-ui-color-text-3: var(--color-text-3);
+  --ov-ui-color-text-disabled: var(--color-text-4);
+  --ov-ui-color-fill-hover: var(--color-fill-2);
+  --ov-ui-color-primary: var(--rp-c-brand);
+  --ov-ui-color-primary-light: var(--color-fill-3);
+}
+
 .ov-demo-scope output,
 .ov-demo-scope p[role='status'] {
   display: block;

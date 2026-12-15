@@ -10,7 +10,6 @@ import { resolveFileTreeLabels } from './file-tree-labels.js';
 import { FileTreeBody } from './file-tree-body.js';
 import { handleRowKeyDown } from './file-tree-keyboard.js';
 import type { FileTreeRowContext } from './file-tree-row-context.js';
-import { FileTreeToolbar } from './file-tree-toolbar.js';
 import type {
   FileTreeComponent,
   FileTreeHandle,
@@ -69,8 +68,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
   selectedKey,
   selectedKeys,
   rowTrailingPosition = 'viewport-end',
-  search,
-  refresh,
   treeLoading = false,
   slots,
   labels,
@@ -78,10 +75,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
   expandOnUnselectableClick,
   onRowSelect,
   onToggleExpand,
-  onLoadMore,
-  onRetry,
-  onSearch,
-  onRefresh,
   className,
   ...rest
 }: FileTreeProps & { ref?: Ref<FileTreeHandle> }) {
@@ -103,10 +96,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
     operations,
     onRowSelect,
     onToggleExpand,
-    onLoadMore,
-    onRetry,
-    onSearch,
-    onRefresh,
   });
 
   useImperativeHandle(
@@ -153,17 +142,6 @@ const FileTreeView: FileTreeComponent = function FileTree({
       }}
       className={['ov-file-tree', className].filter(Boolean).join(' ')}
     >
-      {slots?.toolbar ? (
-        <div className="ov-file-tree__toolbar">{slots.toolbar}</div>
-      ) : null}
-      <FileTreeToolbar
-        search={search}
-        refresh={refresh}
-        text={text}
-        refreshing={actions.refreshing}
-        onSearch={actions.onSearch}
-        onRefresh={actions.onRefresh}
-      />
       <div
         role="tree"
         aria-multiselectable={selectedKeys ? true : undefined}
