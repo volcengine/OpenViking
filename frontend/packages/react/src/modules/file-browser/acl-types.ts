@@ -96,6 +96,5 @@ export interface FileBrowserAclLabels {
   stopDescription?: string;
   restoreTitle?: string;
   restoreDescription?: string;
-  restoreRemoved?: string;
   readOnly?: string;
 }

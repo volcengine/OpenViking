@@ -533,7 +533,6 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | cancel                      | 取消按钮                   | `string`                                   | 取消                                                           |
 | other                       | 自定义选项                 | `string`                                   | 其他                                                           |
 | submitted                   | 保留字段，内置表单不显示   | `string`                                   | 已提交                                                         |
-| cancelled                   | 保留字段，内置表单不显示   | `string`                                   | 已取消                                                         |
 | progress                    | 步骤进度，序号从 0 开始    | `(index: number, total: number) => string` | `${index + 1} / ${total}`                                      |
 | scheduleNone                | 不更新选项                 | `string`                                   | 不更新                                                         |
 | scheduleDaily               | 每日选项                   | `string`                                   | 每日                                                           |
@@ -544,7 +543,6 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | scheduleHour                | 小时列表标签               | `string`                                   | 小时                                                           |
 | scheduleMinute              | 分钟列表标签               | `string`                                   | 分钟                                                           |
 | required                    | 选项未完成提示             | `string`                                   | 请完成当前问题                                                 |
-| invalidAnswer               | 选项失效时的提示           | `string`                                   | 请选择有效选项后提交                                           |
 | timeInvalid                 | 时间格式错误提示           | `string`                                   | 请输入有效时间，格式为 HH:mm（00:00–23:59）                    |
 | weekdayRequired             | 更新日期未选提示           | `string`                                   | 请选择每周更新的日期                                           |
 | submitFailed                | 无错误详情时的提交失败提示 | `string`                                   | 提交失败，请重试                                               |
@@ -569,8 +567,6 @@ import '@openviking/react/components/viking-bot/interaction/style.css';
 | directoryNameInvalid        | 目录名校验错误             | `string`                                   | 请输入单个目录名称，不能包含路径分隔符、URL 保留字符或首尾空格 |
 | directoryCreateConfirm      | 确认创建按钮               | `string`                                   | 创建并选择                                                     |
 | directoryCreateFailed       | 创建子目录失败提示         | `string`                                   | 无法创建目录，请确认目录权限后重试                             |
-| directoryRetry              | 重试按钮                   | `string`                                   | 重试                                                           |
-| directoryLoadFailed         | 目录加载失败提示           | `string`                                   | 目录加载失败                                                   |
 | directoryParent             | 父目录说明                 | `(uri: string) => string`                  | `父目录：{uri}`                                                |
 
 ### VikingBotInteractionFields

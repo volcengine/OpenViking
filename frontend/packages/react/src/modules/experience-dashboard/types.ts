@@ -6,7 +6,6 @@ import type { DashboardStatus } from '../../shared/dashboard/dashboard-state.js'
 export interface ExperienceItem {
   uri: string;
   name: string;
-  description?: string;
   modTime?: string;
   /**
    * 是否在用户上次查看之后有更新，为真时名称右侧显示「更新」标记。
@@ -19,7 +18,6 @@ export interface ExperienceItem {
   isUpdated?: boolean;
   injectionCount?: number;
   recallCount?: number;
-  trajectoryCount?: number;
 }
 
 export interface ExperienceTrajectory {

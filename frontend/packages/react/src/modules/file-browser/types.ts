@@ -154,12 +154,6 @@ export interface FileBrowserLabels {
   searchDismiss?: string;
   /** 预览读取正文时的提示。Message shown while the preview reads a resource. */
   loading?: string;
-  /** 分段器里的「预览」。The "preview" segment label. */
-  previewMode?: string;
-  /** 分段器里的「源码」。The "source" segment label. */
-  sourceMode?: string;
-  /** 复制路径按钮的文案。Label of the copy-path button. */
-  copyPath?: string;
   /** 复制正文按钮的无障碍名称。Accessible name of the copy-content button. */
   copyContent?: string;
   copyContentCopied?: string;
@@ -175,8 +169,6 @@ export interface FileBrowserLabels {
   deleteFailed?: string;
   deleteCancel?: string;
   deleteConfirm?: string;
-  /** 视图切换分组的无障碍名称。Accessible name of the view-switch group. */
-  viewSwitch?: string;
   /** 树与详情之间分隔条的无障碍名称。Accessible name of the divider between the tree and the detail. */
   resizeTree?: string;
   /** 目录预览的 L0 摘要页签。The L0 summary tab of a directory preview. */

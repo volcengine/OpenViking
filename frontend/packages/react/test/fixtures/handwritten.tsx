@@ -120,6 +120,21 @@ void [regionalProvider, regionalNotices];
 // @ts-expect-error Service-managed views use the same navigation.
 <Console chatOptions={{ service }} conversation={{ onOpenUri() {} }} />;
 
+<FileBrowser
+  labels={{ preview: { copyPath: 'Copy URI', viewSwitch: 'View' } }}
+/>;
+// @ts-expect-error Preview controls have one override path.
+<FileBrowser labels={{ copyPath: 'Copy URI' }} />;
+type ExperienceRow =
+  import('@openviking/react/modules/experience-dashboard').ExperienceItem;
+const unusedMetric: ExperienceRow = {
+  uri: 'guide',
+  name: 'guide',
+  // @ts-expect-error The directory does not display trajectory counts.
+  trajectoryCount: 1,
+};
+void unusedMetric;
+
 const choice = { options: [], selectedKey: '', onSelectionChange() {} };
 <ScopeCascade levels={[choice]} />;
 // @ts-expect-error Scrolling belongs to an embedded level.

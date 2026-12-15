@@ -96,16 +96,14 @@ Directory and test slots receive the computed offset in `context.startIndex`. Cu
 
 ### ExperienceItem
 
-| Property        | Description                                                                                                                                                                   | Type      | Default  |
-| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------- |
-| uri             | URI of the experience file; also the list item key, so it must be unique                                                                                                      | `string`  | Required |
-| name            | Experience name; it selects the type icon and clicking it calls `onOpenUri`                                                                                                   | `string`  | Required |
-| modTime         | Last modified time, a string that `Date.parse` can read; shown as relative time under 3 days and as date and time after that, or as-is when it cannot be parsed               | `string`  | -        |
-| isUpdated       | Whether the experience changed since the user last looked at it; a true value shows the "Updated" tag beside the name. The host decides, the component compares no timestamps | `boolean` | -        |
-| injectionCount  | Times the experience was injected into context; shows "—" when omitted                                                                                                        | `number`  | -        |
-| recallCount     | Times the experience was recalled; shows "—" when omitted                                                                                                                     | `number`  | -        |
-| description     | Experience description; the list does not show it                                                                                                                             | `string`  | -        |
-| trajectoryCount | Number of related trajectories; the list does not show it                                                                                                                     | `number`  | -        |
+| Property       | Description                                                                                                                                                                   | Type      | Default  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------- | -------- |
+| uri            | URI of the experience file; also the list item key, so it must be unique                                                                                                      | `string`  | Required |
+| name           | Experience name; it selects the type icon and clicking it calls `onOpenUri`                                                                                                   | `string`  | Required |
+| modTime        | Last modified time, a string that `Date.parse` can read; shown as relative time under 3 days and as date and time after that, or as-is when it cannot be parsed               | `string`  | -        |
+| isUpdated      | Whether the experience changed since the user last looked at it; a true value shows the "Updated" tag beside the name. The host decides, the component compares no timestamps | `boolean` | -        |
+| injectionCount | Times the experience was injected into context; shows "—" when omitted                                                                                                        | `number`  | -        |
+| recallCount    | Times the experience was recalled; shows "—" when omitted                                                                                                                     | `number`  | -        |
 
 ### ExperienceTrajectory
 

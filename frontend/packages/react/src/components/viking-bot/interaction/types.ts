@@ -204,10 +204,6 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
   submitted?: string;
   /** 提交失败的通知标题。Title of the submission failure notification. */
   submitFailed?: string;
-  /** 无效选项的校验提示。Validation feedback for invalid options. */
-  invalidAnswer?: string;
-  /** 取消提示。Shown after cancelling. */
-  cancelled?: string;
   /** 步骤进度，接收当前序号与总数。Step progress, given index and total. */
   progress?: (index: number, total: number) => string;
   /** 不启用定时的选项文案。Label of the "no schedule" option. */

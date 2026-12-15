@@ -1,3 +1,4 @@
+import { getI18n } from '@openviking/react/i18n';
 import { waitForEditor, setEditor } from './helpers/preview-editor-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -7,12 +8,12 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 
 const uri = 'viking://resources/guide.md';
-function fixture(isDir = false) {
+function fixture(isDir = false, summary = '') {
   return recordingFetch(({ path, query }) => {
     if (path.endsWith('/fs/stat')) return ok({ isDir });
     if (path.endsWith('/fs/ls')) return ok([{ uri, isDir }]);
     if (/\/content\/(read|abstract|overview)$/.test(path))
-      return ok(query.limit === '-1' ? '# Guide' : '');
+      return ok(query.limit === '-1' ? '# Guide' : summary);
     return ok([]);
   });
 }
@@ -142,5 +143,26 @@ test('custom preview editing retains drafts after failure and respects readOnly'
     assert.equal(view.container.querySelector('.cm-content'), null);
   } finally {
     await view.unmount();
+  }
+});
+
+test('nested preview copy keeps FileBrowser defaults and updates without reloading the file', async () => {
+  const fetch = fixture(true, '# Summary');
+  const show = (copyPath) =>
+    tree(fetch, { labels: { preview: { copyPath, viewSwitch: undefined } } });
+  const view = await mount(show('Copy document URI'));
+  try {
+    const reads = fetch.countOf('/api/v1/content/abstract');
+    assert.ok(reads > 0);
+    assert.ok(view.container.querySelector('[aria-label="Copy document URI"]'));
+    await view.render(show(undefined));
+    assert.ok(view.container.querySelector('[aria-label="Copy path"]'));
+    assert.ok(view.container.querySelector('[aria-label="Switch view"]'));
+    await act(() => getI18n().changeLanguage('zh'));
+    assert.ok(view.container.querySelector('[aria-label="切换视图"]'));
+    assert.equal(fetch.countOf('/api/v1/content/abstract'), reads);
+  } finally {
+    await view.unmount();
+    await getI18n().changeLanguage('en');
   }
 });

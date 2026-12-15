@@ -84,6 +84,4 @@ export interface VikingBotInteractionDirectoryLabels {
   directoryNameInvalid?: string;
   directoryCreateConfirm?: string;
   directoryCreateFailed?: string;
-  directoryRetry?: string;
-  directoryLoadFailed?: string;
 }

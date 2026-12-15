@@ -320,6 +320,8 @@ The dashboard descriptor passed to `slots.dashboard`; you only read it.
 
 ### FileBrowserLabels
 
+Use `labels.preview` to override `previewMode`, `sourceMode`, `copyPath` and `viewSwitch` in the preview toolbar. Omitted fields keep their FileBrowser defaults.
+
 All fields are optional. Omitted text uses the current i18next language.
 
 | Property                     | Description                                                                                                              | Type                                       | Default                                                                                                             |
@@ -366,10 +368,6 @@ All fields are optional. Omitted text uses the current i18next language.
 | searchSwitchMode             | Entry that switches the retrieval mode                                                                                   | `string`                                   | `'Switch'`                                                                                                          |
 | searchAdvancedLabel          | Accessible name of the advanced-filter button                                                                            | `string`                                   | `'Advanced filters'`                                                                                                |
 | searchAdvancedLabelWithCount | Accessible name with active filters; receives the label and the formatted count                                          | `(label: string, count: string) => string` | `label + " (" + count + ")"`                                                                                        |
-| previewMode                  | Preview in the Preview / Source switch                                                                                   | `string`                                   | `'Preview'`                                                                                                         |
-| sourceMode                   | Source in the Preview / Source switch                                                                                    | `string`                                   | `'Source'`                                                                                                          |
-| viewSwitch                   | Accessible name of the view switch group                                                                                 | `string`                                   | `'Switch view'`                                                                                                     |
-| copyPath                     | Label of the Copy path button                                                                                            | `string`                                   | `'Copy path'`                                                                                                       |
 | copyContent                  | Label of the Copy content action                                                                                         | `string`                                   | `'Copy content'`                                                                                                    |
 | download                     | Label of the Download action                                                                                             | `string`                                   | `'Download'`                                                                                                        |
 | history                      | Label of the Version history action, also the dialog title                                                               | `string`                                   | `'Version history'`                                                                                                 |
@@ -537,7 +535,6 @@ All fields are optional. Omitted text uses the current i18next language.
 | stopDescription          | Description of the stop-inheriting confirmation                 | `string` | `'This node will stop inheriting parent permissions and use the grants shown here.'`   |
 | restoreTitle             | Title of the restore-inheritance confirmation                   | `string` | `'Restore parent permission inheritance?'`                                             |
 | restoreDescription       | Description of the restore-inheritance confirmation             | `string` | `'Direct grants on this node will be cleared and parent permissions inherited again.'` |
-| restoreRemoved           | Lead-in before the direct grants that stop applying on restore  | `string` | `'These direct grants will no longer apply:'`                                          |
 | readOnly                 | Message in the dialog when `acl.readOnly` is on                 | `string` | `'Permission changes are disabled by the host.'`                                       |
 
 :::

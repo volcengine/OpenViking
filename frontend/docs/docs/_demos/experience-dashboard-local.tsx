@@ -10,21 +10,18 @@ const data = {
       uri: uri + '/release-check.md',
       injectionCount: 28,
       recallCount: 42,
-      trajectoryCount: 6,
     },
     {
       name: 'API review',
       uri: uri + '/api-review.md',
       injectionCount: 12,
       recallCount: 23,
-      trajectoryCount: 4,
     },
     {
       name: 'UI regression',
       uri: uri + '/regression.md',
       injectionCount: 8,
       recallCount: 15,
-      trajectoryCount: 3,
     },
   ],
 };
