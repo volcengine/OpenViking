@@ -80,6 +80,26 @@ test('a lock is judged by the process that wrote it', async (t) => {
   }
 });
 
+test('an old record recognizes a Windows path with backslashes and spaces', () => {
+  const { dir, lockPath } = workspace();
+  const noProc = path.join(dir, 'no-proc');
+  const described = (cmdline) => ({ state: 'running', startMs: 1, cmdline });
+  const holders = [
+    ['C:\\Program Files\\nodejs\\node.exe', '"C:\\Users\\John', 'Doe\\.ov-superagent\\releases\\x\\packages\\daemon\\src\\main.mjs"'],
+    ['C:\\Program Files\\nodejs\\node.exe', 'D:\\OpenViking\\superagent\\packages\\console\\src\\main.mjs'],
+    ['C:\\Program Files\\nodejs\\node.exe', 'D:\\OpenViking\\superagent\\bin\\ov-superagent.mjs'],
+  ];
+  for (const cmdline of holders) {
+    put(lockPath, oldRecord);
+    const options = { procRoot: noProc, describe: () => described(cmdline) };
+    assert.deepEqual([inspect(lockPath, options).state, inspect(lockPath, options).reason], ['live', 'same-program-this-boot']);
+    assert.throws(() => new InstanceLock(lockPath, options).acquire(), { code: 'lock_held' });
+  }
+  put(lockPath, oldRecord);
+  const other = { procRoot: noProc, describe: () => described(['C:\\Windows\\System32\\notepad.exe']) };
+  assert.equal(inspect(lockPath, other).reason, 'pid-runs-another-program');
+});
+
 test('a lock being written right now is waited for, not taken', () => {
   const { lockPath, procRoot } = workspace();
   put(lockPath, '', { ageMs: 0 });
