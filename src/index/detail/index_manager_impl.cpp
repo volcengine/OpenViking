@@ -994,7 +994,9 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       candidates = plan.candidates.get();
     }
   }
-  if (candidates->empty()) return render(roots, options);
+  std::vector<uint32_t> members;
+  candidates->get_set_list(members);
+  if (members.empty()) return render(roots, options);
 
   const auto* l0 = fields->get_bitmap("level", "0");
   const auto ids = fields->find_field_group("item_uuids");
@@ -1004,14 +1006,23 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   // Restrict L0 before grouping so hidden roots cannot consume the limit.
   const auto visible_roots = dsl.HasMember("root_filter")
       ? filter_bitmap(dsl["root_filter"], fields) : nullptr;
-  // Resolve member paths and possible roots in one walk of the URI index.
-  std::unordered_map<uint32_t, const std::string*> member_paths, root_rows;
+  // Keep bitmap order for vector reads and sum. For sparse offsets, index paths
+  // by position in the sorted bitmap output to bound memory by candidate count.
+  const auto base = members.front();
+  const uint64_t span = static_cast<uint64_t>(members.back()) - base + 1;
+  const bool direct = span <= kFilterLayoutInverseMaxSpanFactor * members.size();
+  std::vector<const std::string*> member_paths(direct ? span : members.size());
+  std::unordered_map<uint32_t, const std::string*> root_rows;
   std::vector<uint32_t> offsets;
   const auto collect = [&](const std::string& uri, const Bitmap& posting) {
-    offsets.clear();
     posting.get_set_list(offsets);
     for (auto n : offsets) {
-      if (candidates->Isset(n)) member_paths.emplace(n, &uri);
+      if (candidates->Isset(n)) {
+        const size_t row = direct
+            ? n - base
+            : std::lower_bound(members.begin(), members.end(), n) - members.begin();
+        member_paths[row] = &uri;
+      }
       if (l0->Isset(n) && account->Isset(n) &&
           (!visible_roots || visible_roots->Isset(n))) {
         root_rows.emplace(n, &uri);
@@ -1037,13 +1048,13 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
       }
     }
   }
-  if (root_rows.empty() || member_paths.empty()) return render(roots, options);
+  if (root_rows.empty()) return render(roots, options);
 
   // Read a bounded set of L0 records for narrow scopes. For larger scopes
   // join UUID postings in memory to avoid a large Store read.
   constexpr size_t kScopeProbeLimit = 128;
-  if (!paths.empty() && candidates->nbit() <= kScopeProbeLimit &&
-      root_rows.size() + member_paths.size() <= kScopeProbeLimit && options.fetch_root_fields) {
+  if (!paths.empty() && root_rows.size() + members.size() <= kScopeProbeLimit &&
+      options.fetch_root_fields) {
     std::vector<uint64_t> labels;
     for (const auto& row : root_rows) {
       labels.push_back(vector_index_->get_label_by_offset(row.first));
@@ -1071,7 +1082,6 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   } else {
     ids->visit_postings([&](const std::string& uuid, const Bitmap& posting) {
       if (uuid.empty()) return;
-      offsets.clear();
       posting.get_set_list(offsets);
       for (auto n : offsets) {
         auto row = root_rows.find(n);
@@ -1082,30 +1092,35 @@ std::string IndexManagerImpl::search_items(const SearchRequest& req,
   if (roots.empty()) return render(roots, options);
   VectorRecallRequest request{
       .dense_vector = req.query.data(),
-      .topk = 0,
-      .bitmap = candidates,
       .sparse_terms = req.sparse_raw_terms.empty() ? nullptr : &req.sparse_raw_terms,
       .sparse_values = req.sparse_values.empty() ? nullptr : &req.sparse_values};
-  vector_index_->visit_scores(request, [&](uint32_t offset, float score) {
-    auto member = member_paths.find(offset);
-    if (member == member_paths.end() || !std::isfinite(score)) return;
-    const auto* uri = member->second;
+  const auto score_member = vector_index_->make_scorer(request);
+  for (size_t i = 0; i < members.size(); ++i) {
+    const auto offset = members[i];
+    const auto* uri = member_paths[direct ? offset - base : i];
+    if (!uri) continue;
+    std::optional<float> score;
     std::string_view path(*uri);
     while (!path.empty()) {
       auto root = roots.find(path);
       if (root != roots.end() && (!plan.matches || plan.matches(root->second, offset))) {
+        // Nested Items may share a member. Score it once, on the first matching root.
+        if (!score) {
+          score = score_member(offset);
+          if (!score || !std::isfinite(*score)) break;
+        }
         auto& total = root->second.score;
         if (!total) {
-          total = score;
+          total = *score;
         } else {
-          total = options.sum ? *total + score : std::max<double>(*total, score);
+          total = options.sum ? *total + *score : std::max<double>(*total, *score);
         }
       }
       const auto slash = path.rfind('/');
       if (slash == std::string_view::npos) break;
       path = path.substr(0, slash);
     }
-  });
+  }
   return render(roots, options);
 }
 
