@@ -31,7 +31,7 @@ from openviking.retrieve.rerank_scoring import RerankScores
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._access import _AccessMixin
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -533,3 +533,68 @@ def test_search_request_accepts_custom_bucket_quota_keys() -> None:
         quotas={"events": 2, "team_experiences": 0},
     )
     assert req.quotas == {"events": 2, "team_experiences": 0}
+
+
+@pytest.mark.asyncio
+async def test_unknown_request_quota_keys_are_rejected_with_and_without_config() -> None:
+    ctx = _ctx("alice")
+    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
+
+    # Without context_quotas.json, unknown keys raise InvalidArgumentError instead of returning empty.
+    service_no_cfg = SimpleNamespace(viking_fs=_FakeVikingFS(), search=search, fs=_FakeFSService())
+    with pytest.raises(InvalidArgumentError, match="unknown quota keys: typo"):
+        await assemble_context(
+            service=service_no_cfg,
+            ctx=ctx,
+            params=AssembleParams(query="q", quotas={"typo": 3}),
+        )
+
+    # With context_quotas.json, unknown keys not in CATEGORY_KEYS or configured buckets are rejected.
+    cfg = {
+        "default": {
+            "team_experiences": {
+                "uri": ["viking://resources/team-experiences/"],
+                "limit": 2,
+            }
+        }
+    }
+    service_with_cfg = SimpleNamespace(
+        viking_fs=_FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)}),
+        search=search,
+        fs=_FakeFSService(),
+    )
+    with pytest.raises(InvalidArgumentError, match="unknown quota keys: team_exp"):
+        await assemble_context(
+            service=service_with_cfg,
+            ctx=ctx,
+            params=AssembleParams(query="q", quotas={"team_exp": 0}),
+        )
+
+
+@pytest.mark.asyncio
+async def test_request_quota_overrides_are_clamped_to_max_bucket_limit() -> None:
+    from openviking.retrieve.context_assembler.quota_config import MAX_BUCKET_LIMIT
+
+    cfg = {
+        "default": {
+            "events": {"uri": ["viking://~/memories/events"], "limit": 1},
+            "team_experiences": {
+                "uri": ["viking://resources/team-experiences/"],
+                "limit": 2,
+            },
+        }
+    }
+    ctx = _ctx("alice")
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService({})
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    res = await assemble_context(
+        service=service,
+        ctx=ctx,
+        params=AssembleParams(
+            query="q",
+            quotas={"team_experiences": 9999, "events": True},  # type: ignore[dict-item]
+        ),
+    )
+    assert res.stats["quotas"] == {"events": 0, "team_experiences": MAX_BUCKET_LIMIT}

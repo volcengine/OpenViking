@@ -32,6 +32,7 @@ from openviking.retrieve.context_assembler.params import (
     normalize_quotas,
 )
 from openviking.retrieve.context_assembler.quota_config import (
+    MAX_BUCKET_LIMIT,
     QuotaBucket,
     load_retrieval_quota_config,
 )
@@ -41,7 +42,7 @@ from openviking.retrieve.context_assembler.tiers import needs_content, prefetch_
 from openviking.retrieve.rerank_scoring import Reranker
 from openviking.server.identity import RequestContext
 from openviking.utils.time_decay import validate_event_time_decay_request
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -91,6 +92,28 @@ def _context_reranker(service: Any, params: AssembleParams) -> Optional[Reranker
         return None
 
 
+def _validate_request_quota_keys(
+    request_quotas: Mapping[str, Any],
+    configured_buckets: Optional[Tuple[QuotaBucket, ...]],
+) -> None:
+    """Reject unknown quota keys once account-level buckets are known."""
+    allowed = set(CATEGORY_KEYS)
+    if configured_buckets is not None:
+        allowed.update(bucket.name for bucket in configured_buckets)
+    unknown = []
+    for key in request_quotas:
+        if not isinstance(key, str) or not key.strip():
+            raise InvalidArgumentError("quota keys must be non-empty strings")
+        stripped = key.strip()
+        if stripped not in allowed:
+            unknown.append(stripped)
+    if unknown:
+        raise InvalidArgumentError(
+            f"unknown quota keys: {', '.join(sorted(set(unknown)))}; "
+            f"allowed: {', '.join(sorted(allowed))}"
+        )
+
+
 def _apply_request_quota_overrides(
     configured_buckets: Tuple[QuotaBucket, ...],
     request_quotas: Mapping[str, Any],
@@ -101,8 +124,11 @@ def _apply_request_quota_overrides(
     for key, value in request_quotas.items():
         if not isinstance(key, str) or not key.strip():
             continue
+        if isinstance(value, bool):
+            overrides[key.strip()] = 0
+            continue
         try:
-            overrides[key.strip()] = max(0, int(value))
+            overrides[key.strip()] = min(MAX_BUCKET_LIMIT, max(0, int(value)))
         except (TypeError, ValueError):
             overrides[key.strip()] = 0
 
@@ -138,14 +164,14 @@ async def assemble_context(
     validate_event_time_decay_request(params.events_time_decay_protection)
     if params.search_type == "keywords":
         if params.image_url:
-            from openviking_cli.exceptions import InvalidArgumentError
-
             raise InvalidArgumentError("image_url is not supported when search_type='keywords'")
         await service.search.ensure_keywords_search_supported(ctx)
     configured_buckets = None
     quota_config = await load_retrieval_quota_config(service=service, ctx=ctx)
     if quota_config is not None:
         configured_buckets = quota_config.select_profile(params.purpose, ctx)
+    if params.quotas is not None:
+        _validate_request_quota_keys(params.quotas, configured_buckets)
     if configured_buckets is not None and params.quotas is not None:
         configured_buckets = _apply_request_quota_overrides(configured_buckets, params.quotas, ctx)
     quotas = (
