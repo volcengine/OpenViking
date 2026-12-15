@@ -588,6 +588,7 @@ const workspace = {
         completed: '已完成',
         running: '进行中',
         failed: '失败',
+        empty: '未处理任何项',
         pending: '等待中',
       },
       step: {
