@@ -543,6 +543,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
                     abstract="Guide",
                     score=0.8,
                     search_tags=["team=search", "env=prod"],
+                    size=123,
                 )
             ],
             skills=[],
@@ -573,6 +574,7 @@ async def test_find_tool_combines_context_type_and_tag_filters(service, monkeypa
         ],
     }
     assert f'{target}/guide.md tags=["team=search", "env=prod"]' in result
+    assert "(size=123)" in result
 
 
 async def test_find_tool_skill_only_searches_both_skill_roots(service):
@@ -652,6 +654,7 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
             uri="viking://agent/skills/deploy/.overview.md",
             abstract="How the deploy skill works",
             score=0.71,
+            size=456,
         ),
     ]
 
@@ -666,6 +669,7 @@ async def test_find_tool_collapses_several_hits_from_one_skill_package(service, 
     assert "- [skill 71%] viking://agent/skills/deploy/SKILL.md" in result
     assert "tags=[]" in result
     assert "How the deploy skill works" in result
+    assert "(size=null)" in result
 
 
 @pytest.mark.parametrize(
@@ -685,7 +689,7 @@ async def test_find_tool_leaves_a_uri_outside_a_skill_package_alone(service, mon
 
     result = await mcp_endpoint.find(query="review", context_type=["skill", "memory"])
 
-    assert f"- [skill 40%] {hit_uri} tags=[]\n" in result
+    assert f"- [skill 40%] {hit_uri} tags=[] (size=null)\n" in result
     assert "SKILL.md/SKILL.md" not in result
 
 

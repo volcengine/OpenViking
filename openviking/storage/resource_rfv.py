@@ -59,6 +59,7 @@ class RFVSnapshot:
     vectors: VectorIndexSnapshot
     source_contents: Mapping[tuple[str, int], str | bytes] = field(default_factory=dict)
     source_raw_contents: Mapping[tuple[str, int], str | bytes] = field(default_factory=dict)
+    source_sizes: Mapping[tuple[str, int], int] = field(default_factory=dict)
     source_metadata: Mapping[str, Any] | None = None
     input_only_paths: frozenset[str] = frozenset()
 
@@ -101,7 +102,7 @@ async def build_rfv_snapshot(
     the root resolves to an orphan and is deleted during the same reindex.
     """
     root = target_uri.rstrip("/")
-    projection = request_intent.required_vector_fields() | {"abstract"}
+    projection = request_intent.required_vector_fields() | {"abstract", "search_tags"}
     if target_uri.rstrip("/").startswith(("viking://user/", "viking://agent/skills/")):
         projection = projection | {"name", "description", "tags"}
 
@@ -210,6 +211,7 @@ async def build_rfv_snapshot(
 
     source_contents: dict[tuple[str, int], str | bytes] = {}
     source_raw_contents: dict[tuple[str, int], str | bytes] = {}
+    source_sizes: dict[tuple[str, int], int] = {}
     level_md5s: dict[str, dict[int, str]] = {path: {} for path in nodes}
     source_jobs: list[tuple[str, str, int, bool]] = []
     for path, (uri, is_dir) in nodes.items():
@@ -235,6 +237,7 @@ async def build_rfv_snapshot(
                 return
             raise
         node_uri = nodes[path][0]
+        source_sizes[(node_uri, level)] = len(raw)
         if is_sidecar:
             source_raw_contents[(node_uri, level)] = raw
             body = body_for_preview(raw)
@@ -313,6 +316,7 @@ async def build_rfv_snapshot(
         vectors=VectorIndexSnapshot(vector_records, projection, complete=True),
         source_contents=source_contents,
         source_raw_contents=source_raw_contents,
+        source_sizes=source_sizes,
         source_metadata=source_metadata,
         input_only_paths=frozenset(
             path for path in nodes if include_direct_children and path and "/" not in path

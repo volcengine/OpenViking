@@ -45,6 +45,7 @@ from openviking.storage.viking_fs import LS_ALL_NODES, get_viking_fs
 from openviking.utils.embedding_input import truncate_embedding_input
 from openviking.utils.image_search import image_bytes_to_model_data_uri
 from openviking.utils.ingest_options import IngestOptions
+from openviking.utils.tags import FILE_SIZE_TAG, merge_search_tags
 from openviking.utils.time_utils import parse_iso_datetime
 from openviking_cli.utils import VikingURI, get_logger
 from openviking_cli.utils.config import get_openviking_config
@@ -62,6 +63,42 @@ logger = get_logger(__name__)
 # not retrievable). Cap it with headroom, mirroring
 # memory_updater._truncate_memory_abstract introduced for the memory path (#2774).
 _ABSTRACT_MAX_BYTES = 50_000
+
+
+async def _stat_for_index(uri: str, ctx: RequestContext, viking_fs: Any = None) -> dict[str, Any]:
+    try:
+        fs = viking_fs if viking_fs is not None else get_viking_fs()
+        return await fs.stat_raw(uri, ctx=ctx) or {}
+    except Exception as exc:
+        logger.debug(
+            "index metadata unavailable uri=%s error_type=%s",
+            safe_uri_for_log(uri),
+            type(exc).__name__,
+        )
+        return {}
+
+
+def _stored_file_size(stat: dict[str, Any]) -> int | None:
+    size = stat.get("size")
+    return size if type(size) is int and size >= 0 else None
+
+
+def _apply_file_size(msg: EmbeddingMsg, size: int | None) -> None:
+    if size is None:
+        return
+    tag = [f"{FILE_SIZE_TAG}={size}"]
+    patch = getattr(msg, "field_patch", None)
+    if patch is not None and "search_tags" in patch.values:
+        msg.payload.field_patch = FieldPatch(
+            {**patch.values, "search_tags": merge_search_tags(patch.values["search_tags"], tag)},
+            patch.modes,
+            patch.seed_fields,
+        )
+    else:
+        msg.context_data["search_tags"] = merge_search_tags(
+            msg.context_data.get("search_tags"), tag
+        )
+        msg.context_data.setdefault("_upsert_options", {}).setdefault("search_tag_mode", "append")
 
 
 def _truncate_abstract_bytes(abstract: str) -> str:
@@ -195,19 +232,11 @@ async def _get_existing_created_at(
 async def _resolve_context_timestamps(
     uri: str,
     ctx: Optional[RequestContext],
+    stat: dict[str, Any],
     *,
     preserve_existing_created_at: bool = False,
-    viking_fs: Any = None,
 ) -> tuple[datetime, datetime]:
-    updated_at = datetime.now(timezone.utc)
-    try:
-        fs = viking_fs if viking_fs is not None else get_viking_fs()
-        stat_result = await fs.stat_raw(uri, ctx=ctx)
-        stat_mod_time = _coerce_datetime((stat_result or {}).get("modTime"))
-        if stat_mod_time is not None:
-            updated_at = stat_mod_time
-    except Exception:
-        pass
+    updated_at = _coerce_datetime(stat.get("modTime")) or datetime.now(timezone.utc)
 
     created_at = updated_at
     if preserve_existing_created_at:
@@ -495,7 +524,8 @@ async def vectorize_directory_meta(
         parent_uri = VikingURI(uri).parent.uri
         owner_space = owner_space_for_uri(uri)
 
-        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, viking_fs=viking_fs)
+        stat = await _stat_for_index(uri, ctx, viking_fs)
+        created_at, updated_at = await _resolve_context_timestamps(uri, ctx, stat)
         # Cap the abstract scalar below the bytes_row 65535-byte limit. #2774
         # added this for the memory path; the resource indexing paths (here and
         # index_resource, which feeds this function) were missed, so an
@@ -538,6 +568,9 @@ async def vectorize_directory_meta(
             _apply_ingest_options(msg, ingest_options)
             if not msg:
                 continue
+            sidecar = ".abstract.md" if level is ContextLevel.ABSTRACT else ".overview.md"
+            stat = await _stat_for_index(f"{uri.rstrip('/')}/{sidecar}", ctx, viking_fs)
+            _apply_file_size(msg, _stored_file_size(stat))
             if level is ContextLevel.ABSTRACT:
                 item_root = ingest_options.item_root if ingest_options else None
                 if item_root and item_root["uri"].rstrip("/") == uri.rstrip("/"):
@@ -615,6 +648,7 @@ async def vectorize_file(
 
         submit = write_embedding or queued_embedding_writer()
         resolved_fs = viking_fs if viking_fs is not None else get_viking_fs()
+        stat = await _stat_for_index(file_path, ctx, resolved_fs)
 
         file_name = summary_dict.get("name") or os.path.basename(file_path)
         summary = summary_dict.get("summary", "")
@@ -624,8 +658,8 @@ async def vectorize_file(
         created_at, updated_at = await _resolve_context_timestamps(
             file_path,
             ctx,
+            stat,
             preserve_existing_created_at=preserve_existing_created_at,
-            viking_fs=resolved_fs,
         )
         context = Context(
             uri=file_path,
@@ -812,6 +846,7 @@ async def vectorize_file(
                 file_content
             )[:VIKINGDB_CONTENT_MAX_SIZE]
         _apply_planned_field_patch(embedding_msg, field_patch)
+        _apply_file_size(embedding_msg, _stored_file_size(stat))
         enqueued = await submit(embedding_msg)
         if not enqueued:
             return False

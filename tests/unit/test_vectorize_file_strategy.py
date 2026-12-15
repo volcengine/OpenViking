@@ -82,6 +82,68 @@ class DummyFS:
         return []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("encrypted", "size"), [(False, 0), (True, 123)])
+async def test_file_size_and_timestamps_share_one_stat(monkeypatch, encrypted, size):
+    from unittest.mock import AsyncMock
+
+    fs = DummyFS(b"")
+    fs._encryptor = object() if encrypted else None
+    mod_time = "2026-01-01T12:00:00+00:00"
+    fs.stat_raw = AsyncMock(return_value={"size": size, "modTime": mod_time})
+    queue = DummyQueue()
+    monkeypatch.setattr(
+        embedding_utils,
+        "get_openviking_config",
+        lambda: types.SimpleNamespace(
+            embedding=types.SimpleNamespace(text_source="summary_first", max_input_tokens=100)
+        ),
+    )
+    await embedding_utils.vectorize_file(
+        file_path="viking://resources/a.md",
+        summary_dict={"summary": "short preview"},
+        parent_uri="viking://resources",
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    fs.stat_raw.assert_awaited_once()
+    assert fs.read_file_bytes_calls == 0
+    assert fs.read_file_calls == 0
+    assert queue.items[0].message == "short preview"
+    assert queue.items[0].context_data["search_tags"] == [f"__file_size={size}"]
+    assert queue.items[0].context_data["updated_at"] == "2026-01-01T12:00:00.000Z"
+
+
+@pytest.mark.asyncio
+async def test_directory_size_counts_full_sidecar_before_preview_truncation():
+    from unittest.mock import AsyncMock
+
+    body = "汉" * 30_000
+    fs = DummyFS(b"")
+    fs.stat_raw = AsyncMock(side_effect=[{}, {"size": 100_001}, {"size": 100_002}])
+    queue = DummyQueue()
+    await embedding_utils.vectorize_directory_meta(
+        uri="viking://resources/demo",
+        abstract=body,
+        overview=body,
+        content_is_body=True,
+        ctx=DummyReq(),
+        viking_fs=fs,
+        write_embedding=queue.enqueue,
+    )
+    assert len(queue.items) == 2
+    assert fs.read_file_bytes_calls == 0
+    assert [call.args[0] for call in fs.stat_raw.await_args_list] == [
+        "viking://resources/demo",
+        "viking://resources/demo/.abstract.md",
+        "viking://resources/demo/.overview.md",
+    ]
+    for msg, size in zip(queue.items, [100_001, 100_002], strict=True):
+        assert len(msg.context_data["abstract"].encode("utf-8")) <= 50_000
+        assert msg.context_data["search_tags"] == [f"__file_size={size}"]
+
+
 class DummyUser:
     account_id = "default"
     user_id = "default"

@@ -118,6 +118,7 @@ class TestEmbeddingTextConstruction:
         uri = "viking://user/alice/memories/trajectories/exchange.md"
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
+        updater._viking_fs.stat_raw = AsyncMock(return_value={"size": 123})
         updater._viking_fs.read_file = AsyncMock(
             return_value=MemoryFileUtils.write(
                 MemoryFile(
@@ -150,7 +151,7 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == tags
+        assert embedding_msg.context_data["search_tags"] == [*tags, "__file_size=123"]
         assert embedding_msg.context_data["_upsert_options"] == {"search_tag_mode": expected_mode}
 
     @pytest.mark.asyncio
@@ -162,6 +163,7 @@ class TestEmbeddingTextConstruction:
         trajectory_uri = "viking://user/alice/memories/trajectories/exchange.md"
         updater = MemoryUpdater(registry=registry, vikingdb=Mock())
         updater._viking_fs = Mock()
+        updater._viking_fs.stat_raw = AsyncMock(return_value={"size": 123})
         updater._viking_fs.read_file = AsyncMock(
             return_value=MemoryFileUtils.write(
                 MemoryFile(
@@ -197,7 +199,10 @@ class TestEmbeddingTextConstruction:
             )
 
         embedding_msg = updater._vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert embedding_msg.context_data["search_tags"] == [experience_source_tag(experience_uri)]
+        assert embedding_msg.context_data["search_tags"] == [
+            experience_source_tag(experience_uri),
+            "__file_size=123",
+        ]
         assert embedding_msg.context_data["_upsert_options"] == {
             "search_tag_mode": "append",
             "extracted_memory_type": "trajectories",
@@ -206,7 +211,10 @@ class TestEmbeddingTextConstruction:
     @pytest.mark.asyncio
     async def test_direct_refresh_does_not_infer_the_memory_type_from_a_peer_path(self):
         uri = "viking://user/alice/peers/memories/memories/events/event.md"
-        viking_fs = Mock(read_file=AsyncMock(return_value="# Event body"))
+        viking_fs = Mock(
+            read_file=AsyncMock(return_value="# Event body"),
+            stat_raw=AsyncMock(return_value={"size": 123}),
+        )
         vikingdb = Mock(has_queue_manager=True)
         vikingdb.enqueue_embedding_msg = AsyncMock(return_value=True)
         with patch(
@@ -222,8 +230,8 @@ class TestEmbeddingTextConstruction:
             )
         assert refreshed
         message = vikingdb.enqueue_embedding_msg.await_args.args[0]
-        assert "search_tags" not in message.context_data
-        assert "_upsert_options" not in message.context_data
+        assert message.context_data["search_tags"] == ["__file_size=123"]
+        assert message.context_data["_upsert_options"] == {"search_tag_mode": "append"}
 
     @pytest.mark.asyncio
     async def test_embedding_template_overrides_plain_content(self):

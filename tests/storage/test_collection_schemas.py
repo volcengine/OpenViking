@@ -2514,7 +2514,10 @@ async def test_single_account_backend_update_returns_not_found_when_adapter_repo
 
 
 @pytest.mark.asyncio
-async def test_single_account_backend_upsert_partial_update_reads_then_upserts_existing_record():
+@pytest.mark.parametrize("incoming_tags", [None, [], ["team=new"], ["__file_size=9"]])
+async def test_single_account_backend_upsert_partial_update_reads_then_upserts_existing_record(
+    incoming_tags,
+):
     calls = []
 
     class _Collection:
@@ -2524,6 +2527,7 @@ async def test_single_account_backend_upsert_partial_update_reads_then_upserts_e
                     {"FieldName": "id", "FieldType": "string"},
                     {"FieldName": "uri", "FieldType": "path"},
                     {"FieldName": "abstract", "FieldType": "string"},
+                    {"FieldName": "search_tags", "FieldType": "list<string>"},
                     {"FieldName": "account_id", "FieldType": "string"},
                 ]
             }
@@ -2541,6 +2545,7 @@ async def test_single_account_backend_upsert_partial_update_reads_then_upserts_e
                 {
                     "id": "rec-1",
                     "abstract": "before",
+                    "search_tags": ["team=old", "__file_size=8"],
                     "account_id": "acc1",
                     "uri": "viking://resources/old",
                 }
@@ -2556,11 +2561,19 @@ async def test_single_account_backend_upsert_partial_update_reads_then_upserts_e
         shared_adapter=_Adapter(),
     )
 
+    data = {"id": "rec-1", "abstract": "patched"}
+    if incoming_tags is not None:
+        data["search_tags"] = incoming_tags
     result = await backend.upsert(
-        {"id": "rec-1", "abstract": "patched"},
+        data,
         options=UpsertOptions(partial_update=True),
     )
 
+    expected_tags = ["team=old", "__file_size=8"]
+    if incoming_tags is not None:
+        expected_tags = (
+            incoming_tags if incoming_tags == ["__file_size=9"] else ["__file_size=8", *incoming_tags]
+        )
     assert result == "rec-1"
     assert calls == [
         ("get", ["rec-1"]),
@@ -2569,6 +2582,7 @@ async def test_single_account_backend_upsert_partial_update_reads_then_upserts_e
             {
                 "id": "rec-1",
                 "abstract": "patched",
+                "search_tags": expected_tags,
                 "account_id": "acc1",
                 "uri": "viking://resources/old",
             },
@@ -3033,7 +3047,7 @@ async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_
                     "context_type": "resource",
                     "level": 2,
                     "vector": [1.0, 0.0, 0.0, 0.0],
-                    "search_tags": ["existing=1"],
+                    "search_tags": ["existing=1", "__file_size=8"],
                 }
                 for identifier, uri in uris.items()
             ],
@@ -3048,9 +3062,16 @@ async def test_viking_vector_index_backend_update_search_tags_updates_exact_uri_
 
         records = await backend.get(list(uris), ctx=ctx)
         assert {record["id"]: record["search_tags"] for record in records} == {
-            "doc": ["existing=1", "target=doc"],
-            "neighbor": ["existing=1"],
+            "doc": ["existing=1", "__file_size=8", "target=doc"],
+            "neighbor": ["existing=1", "__file_size=8"],
         }
+        await backend.update_search_tags(uris["doc"], ["target=new"], mode="replace", ctx=ctx)
+        assert (await backend.get(["doc"], ctx=ctx))[0]["search_tags"] == [
+            "__file_size=8",
+            "target=new",
+        ]
+        await backend.update_search_tags(uris["doc"], [], mode="replace", ctx=ctx)
+        assert (await backend.get(["doc"], ctx=ctx))[0]["search_tags"] == ["__file_size=8"]
     finally:
         await backend.close()
 

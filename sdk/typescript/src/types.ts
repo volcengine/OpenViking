@@ -485,6 +485,8 @@ export interface UpdateWatchOptions {
  * `search_tags` is surfaced under `tags` to match the tags filter parameter. */
 export interface MatchedContext {
   uri?: string;
+  /** File size in bytes as stored in RAGFS; null when unknown or the hit is an Item root. */
+  size?: number | null;
   context_type?: string;
   level?: number;
   abstract?: string;

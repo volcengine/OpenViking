@@ -622,6 +622,7 @@ type SearchContextResult struct {
 // to match the tags filter parameter accepted by Find and Search.
 type MatchedContext struct {
 	URI         string   `json:"uri,omitempty"`
+	Size        *int64   `json:"size"`
 	ContextType string   `json:"context_type,omitempty"`
 	Level       int      `json:"level,omitempty"`
 	Abstract    string   `json:"abstract,omitempty"`
