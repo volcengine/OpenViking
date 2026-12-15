@@ -222,7 +222,12 @@ class _SnapshotMixin:
                 f"limit {self._OVGITIGNORE_MAX_BYTES} bytes"
             )
         await self._ensure_parent_dirs(path, ctx=ctx)
-        await self._async_agfs.write(path, data)
+        try:
+            await self._async_agfs.write(path, data)
+        finally:
+            # The backend may fail after a partial write. Never let a cached
+            # ignore file survive any attempted mutation.
+            self._read_cache.invalidate("viking://.ovgitignore")
 
     async def delete_gitignore(self, ctx: Optional[RequestContext] = None) -> None:
         """Delete the account-level .ovgitignore control file. Missing is success."""
@@ -238,6 +243,10 @@ class _SnapshotMixin:
             if mapped is not None:
                 raise mapped from exc
             raise
+        finally:
+            # Missing means the file may have been removed outside this
+            # process; a stale cached copy must not survive that path either.
+            self._read_cache.invalidate("viking://.ovgitignore")
 
     async def commit(
         self,
@@ -604,9 +613,18 @@ class _SnapshotMixin:
                     ctx=real_ctx,
                 )
             try:
-                result = await self._async_agfs.run(
-                    "git_restore", **kwargs, ctx=self._pathlock_fs_ctx(real_ctx, lease)
-                )
+                try:
+                    result = await self._async_agfs.run(
+                        "git_restore", **kwargs, ctx=self._pathlock_fs_ctx(real_ctx, lease)
+                    )
+                finally:
+                    # git_restore writes directly through AGFS and may leave a
+                    # partial writeback before raising. Invalidate after every
+                    # non-dry-run attempt, including failures.
+                    if project_dir is None:
+                        self._read_cache.clear()
+                    else:
+                        self._read_cache.invalidate_prefix(self._tree_path_to_uri(tree_dir or ""))
             except GitRestoreWritebackPartialError as exc:
                 # The ref already advanced — capture the exception and
                 # finish the lock scope cleanly. Reindex scheduling and

@@ -1,67 +1,22 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Read-only content cache for the VikingFS read path (in-memory LRU + versions + TTL).
+"""Instance-local cache for complete text bodies read through VikingFS.
 
-Design notes:
-  1. Only text returned by read_file is cached. URI resolution and the
-     authorization check (_ensure_access) still run on every read; the cache is
-     consulted only after authorization passes, so a hit skips path mapping and
-     the AGFS read.
-  2. The key is (account, user, uri), which isolates users from each other.
-  3. Writes, appends, deletes and moves invalidate by bumping the URI version
-     instead of only dropping entries. Each entry stores the version observed
-     before the underlying read, and a mismatch is treated as a miss. This
-     prevents a stale value from surviving a "read miss -> concurrent write ->
-     late refill" race.
-  4. Consistency is guaranteed within a single process only. With multiple
-     workers (workers > 1) the cache disables itself at startup because worker
-     processes cannot see each other's invalidations. For cross-process caching
-     use the upstream CacheFS (storage.agfs.cachefs).
-
-Disable with OPENVIKING_CONTENT_CACHE=0 (false/off/no/disable also work).
-TTL can be overridden with OPENVIKING_CONTENT_CACHE_TTL (read at import time).
+The cache is opt-in. Callers must resolve the URI and pass ACL/namespace
+authorization before consulting it. Writes bump a per-URI version so an
+in-flight read cannot repopulate stale content after a mutation. Each
+``VikingFS`` owns its own cache, isolating workspaces that share a process.
 """
 
 from __future__ import annotations
 
-import os
 import threading
 import time
 from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
-_ENV = "OPENVIKING_CONTENT_CACHE"
-_OFF_VALUES = {"0", "false", "off", "no", "disable", "disabled"}
-_TTL_SECONDS = float(os.getenv("OPENVIKING_CONTENT_CACHE_TTL", "600.0"))
-_MAX_ENTRIES = int(os.getenv("OPENVIKING_CONTENT_CACHE_MAX_ENTRIES", "4096"))
-_MAX_ENTRY_BYTES = int(os.getenv("OPENVIKING_CONTENT_CACHE_MAX_ENTRY_BYTES", str(256 * 1024)))
-_MAX_VERSION_ENTRIES = 65536
-
 CacheKey = Tuple[str, str, str]
 CacheVersion = Tuple[int, int]  # (per-uri version, prefix epoch)
-
-
-def cache_enabled() -> bool:
-    """Enabled by default; only an explicit off value takes the native path."""
-    return os.getenv(_ENV, "").strip().lower() not in _OFF_VALUES
-
-
-def disable_for_multi_worker(workers: int) -> bool:
-    """Disable the content cache when more than one worker is configured.
-
-    Each worker is a separate process with its own in-memory cache and cannot
-    observe writes performed by its peers, so we fall back to the uncached path.
-    A single process (workers <= 1) is untouched, and an explicit
-    OPENVIKING_CONTENT_CACHE setting always wins.
-
-    Returns True when the cache was disabled by this call.
-    """
-    if workers <= 1:
-        return False
-    if os.getenv(_ENV) is not None:
-        return False
-    os.environ[_ENV] = "0"
-    return True
 
 
 def make_key(ctx: Any, uri: str) -> CacheKey:
@@ -73,11 +28,24 @@ def make_key(ctx: Any, uri: str) -> CacheKey:
 
 
 class ReadContentCache:
-    """TTL-bounded LRU text cache; entries carry a version, invalidation bumps it."""
+    """TTL-bounded LRU text cache owned by one VikingFS instance."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        enabled: bool = False,
+        ttl_seconds: float = 600.0,
+        max_entries: int = 4096,
+        max_entry_bytes: int = 256 * 1024,
+        max_version_entries: int = 65536,
+    ) -> None:
+        self._enabled = enabled
+        self._ttl_seconds = float(ttl_seconds)
+        self._max_entries = max_entries
+        self._max_entry_bytes = max_entry_bytes
+        self._max_version_entries = max_version_entries
         self._data: "OrderedDict[CacheKey, Tuple[str, float, CacheVersion]]" = OrderedDict()
-        self._by_uri: Dict[str, set] = {}
+        self._by_uri: Dict[str, set[CacheKey]] = {}
         self._ver: Dict[str, int] = {}
         self._prefix_epoch = 0
         self._lock = threading.RLock()
@@ -88,8 +56,13 @@ class ReadContentCache:
         self.version_misses = 0
         self.bumps = 0
 
+    @property
+    def enabled(self) -> bool:
+        return self._enabled
+
     def __len__(self) -> int:
-        return len(self._data)
+        with self._lock:
+            return len(self._data)
 
     # ---------- versions ----------
 
@@ -99,20 +72,20 @@ class ReadContentCache:
             return (self._ver.get(uri, 0), self._prefix_epoch)
 
     def bump(self, uri: str) -> None:
-        """Called after a successful write; invalidates cached and in-flight entries."""
+        """Invalidate cached and in-flight entries for one URI."""
         with self._lock:
             self._ver[uri] = self._ver.get(uri, 0) + 1
             self.bumps += 1
-            if len(self._ver) > _MAX_VERSION_ENTRIES:
-                # Bound memory usage: clearing the table and moving the prefix
-                # epoch forward makes every older entry mismatch.
+            if len(self._ver) > self._max_version_entries:
+                # Bound version memory. Moving the prefix epoch forward makes
+                # every entry captured before this point a version miss.
                 self._ver.clear()
                 self._prefix_epoch += 1
 
     # ---------- read / write ----------
 
     def get(self, key: CacheKey, version: Optional[CacheVersion] = None) -> Optional[str]:
-        if not cache_enabled():
+        if not self._enabled:
             return None
         with self._lock:
             item = self._data.get(key)
@@ -139,23 +112,23 @@ class ReadContentCache:
         text: str,
         version: Optional[CacheVersion] = None,
     ) -> None:
-        if not cache_enabled() or not text or len(text.encode("utf-8")) > _MAX_ENTRY_BYTES:
+        if not self._enabled or not text or len(text.encode("utf-8")) > self._max_entry_bytes:
             return
         with self._lock:
-            # Re-check inside the lock: a writer may have invalidated this URI
-            # between the cache miss and the backend read completing.
+            # A writer may have invalidated this URI while the backend read was
+            # in flight. Refuse to publish content captured before that write.
             if version is not None and version != self.version(key[2]):
                 self.version_misses += 1
                 return
             self._data[key] = (
                 text,
-                time.monotonic() + _TTL_SECONDS,
+                time.monotonic() + self._ttl_seconds,
                 version if version is not None else (0, 0),
             )
             self._by_uri.setdefault(key[2], set()).add(key)
             self._data.move_to_end(key)
             self.stores += 1
-            while len(self._data) > _MAX_ENTRIES:
+            while len(self._data) > self._max_entries:
                 oldest, _ = self._data.popitem(last=False)
                 self._discard_index(oldest)
 
@@ -177,8 +150,8 @@ class ReadContentCache:
         with self._lock:
             self.bump(uri)
             keys = self._by_uri.pop(uri, set())
-            for k in keys:
-                self._data.pop(k, None)
+            for key in keys:
+                self._data.pop(key, None)
             self.invalidations += len(keys)
             return len(keys)
 
@@ -188,11 +161,13 @@ class ReadContentCache:
         with self._lock:
             self._prefix_epoch += 1
             keys = [
-                k for k in self._data if k[2].rstrip("/") == root or k[2].startswith(root + "/")
+                key
+                for key in self._data
+                if key[2].rstrip("/") == root or key[2].startswith(root + "/")
             ]
-            for k in keys:
-                self._data.pop(k, None)
-                self._discard_index(k)
+            for key in keys:
+                self._data.pop(key, None)
+                self._discard_index(key)
             self.invalidations += len(keys)
             return len(keys)
 
@@ -212,7 +187,7 @@ class ReadContentCache:
         with self._lock:
             total = self.hits + self.misses
             return {
-                "enabled": cache_enabled(),
+                "enabled": self._enabled,
                 "entries": len(self._data),
                 "hits": self.hits,
                 "misses": self.misses,
@@ -221,9 +196,6 @@ class ReadContentCache:
                 "version_misses": self.version_misses,
                 "bumps": self.bumps,
                 "hit_rate": (self.hits / total) if total else 0.0,
-                "ttl_s": _TTL_SECONDS,
-                "max_entries": _MAX_ENTRIES,
+                "ttl_s": self._ttl_seconds,
+                "max_entries": self._max_entries,
             }
-
-
-CACHE = ReadContentCache()

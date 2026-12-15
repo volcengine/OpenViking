@@ -523,15 +523,6 @@ def _main(recovery):
 
             workers = config.workers
             if workers > 1:
-                from openviking.storage.viking_fs._read_cache import disable_for_multi_worker
-
-                if disable_for_multi_worker(workers):
-                    print(
-                        "OpenViking content cache disabled: multi-worker mode cannot "
-                        "share in-process invalidation; set OPENVIKING_CONTENT_CACHE "
-                        "explicitly to override.",
-                        flush=True,
-                    )
                 # Multi-worker mode requires an import string so each worker
                 # can independently import the application.  We stash the
                 # resolved config path in an env-var so that the factory can

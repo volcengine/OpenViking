@@ -739,6 +739,7 @@ class OpenVikingService:
             vlm_resolver=self._vlm_resolver,
             embedding_provider=self._embedding_provider,
             vector_config_resolver=self._vector_config_resolver,
+            content_cache_config=config.storage.agfs.content_cache,
         )
         if enable_recorder:
             logger.info("VikingFS IO Recorder enabled")

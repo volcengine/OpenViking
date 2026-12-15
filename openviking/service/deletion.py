@@ -435,17 +435,22 @@ class DeletionService:
         agfs = self._service.viking_fs._async_agfs
         path = f"/local/{account_id}"
         try:
-            await agfs.rm(path, recursive=True, auto_pathlock=False)
-        except Exception as exc:
-            if not is_not_found_error(exc):
+            try:
+                await agfs.rm(path, recursive=True, auto_pathlock=False)
+            except Exception as exc:
+                if not is_not_found_error(exc):
+                    raise
+            try:
+                await agfs.stat(path)
+            except Exception as exc:
+                if is_not_found_error(exc):
+                    return
                 raise
-        try:
-            await agfs.stat(path)
-        except Exception as exc:
-            if is_not_found_error(exc):
-                return
-            raise
-        raise RuntimeError("Account directory still exists after deletion")
+            raise RuntimeError("Account directory still exists after deletion")
+        finally:
+            # Account cleanup bypasses VikingFS mutation paths and may be
+            # partially applied before an error, so clear every cached body.
+            self._service.viking_fs._read_cache.clear()
 
     async def _cancel_tasks(self, account_id: str, user_id: str | None) -> None:
         tracker = get_task_tracker()
