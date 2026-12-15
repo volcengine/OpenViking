@@ -757,40 +757,33 @@ class MarkdownParser(BaseParser):
         prefix = "\n".join(lines[:table_start]).strip()
         header = lines[table_start : table_start + 2]
         rows = lines[table_start + 2 : table_end]
-        header_text = "\n".join(header)
-        repeat_header = (
-            len(header_text) <= self.TABLE_HEADER_REPEAT_MAX_CHARS and len(header_text) < max_chars
-        )
+        header_chars = len("\n".join(header))
+        repeat_header = header_chars <= self.TABLE_HEADER_REPEAT_MAX_CHARS
 
         parts: List[str] = []
-        current_lines: List[str] = []
-
-        def flush() -> None:
-            nonlocal current_lines
-            if current_lines:
-                parts.append("\n".join(current_lines).strip())
-                current_lines = []
-
         if prefix:
             parts.extend(prefix[i : i + max_chars] for i in range(0, len(prefix), max_chars))
 
-        # Keep the header and separator together until the first data row is handled.
-        current_lines.extend(header)
+        # Count the separating newline without joining the entire chunk for every row.
+        current_lines = header.copy()
+        current_chars = header_chars
         for index, row in enumerate(rows):
-            candidate = "\n".join([*current_lines, row])
-            if current_lines and len(candidate) > max_chars:
-                if index == 0 and len(row) > max_chars:
-                    current_lines = [*header, row]
-                    continue
-                flush()
-                if len(row) > max_chars or (
-                    repeat_header and len(header_text) + 1 + len(row) <= max_chars
-                ):
-                    current_lines.extend(header)
+            next_chars = current_chars + 1 + len(row)
+            # An indivisible first row stays with its header even if it exceeds the budget.
+            if next_chars > max_chars and not (index == 0 and len(row) > max_chars):
+                parts.append("\n".join(current_lines).strip())
+                with_header = header_chars + 1 + len(row)
+                if len(row) > max_chars or (repeat_header and with_header <= max_chars):
+                    current_lines = header.copy()
+                    next_chars = with_header
+                else:
+                    current_lines = []
+                    next_chars = len(row)
             current_lines.append(row)
+            current_chars = next_chars
 
-        flush()
-        return parts or None
+        parts.append("\n".join(current_lines).strip())
+        return parts
 
     async def _ingest_local_images(
         self,
