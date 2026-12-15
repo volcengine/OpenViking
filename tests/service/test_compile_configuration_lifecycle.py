@@ -1429,6 +1429,8 @@ async def test_cleanup_deletes_expired_snapshots_before_run(setup):
     assert kwargs["dry_run"] is False
     assert kwargs["ctx"].role == Role.ROOT
     assert await setup.store.get_run("acme", "alice", name, task.task_id) is None
+    held = await setup.lifecycle._snapshot_cleanup._load_tombstone("acme", "alice")
+    assert held["pending"] == {"b" * 40: [task.task_id]}
     full_calls = [
         call
         for call in list_runs.await_args_list
