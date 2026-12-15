@@ -7,7 +7,7 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { FilePreviewCommandProvider } from './file-preview-command-state.js';
 import { mediaKind } from './file-preview-media.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { mergeLabels } from '../../shared/locale.js';
 import { FilePreviewPanels } from './file-preview-panels.js';
@@ -92,15 +92,15 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
   const editing = useFilePreviewEditing(identity);
   const actions = useFilePreviewActions();
 
-  // Notify the host's navigation guard after editor state commits. Edits can
-  // start or finish asynchronously and the host must clear its guard on unmount.
+  const editingListener = useRef(onEditingStateChange);
+  // The host's route guard needs the committed editor state, including when
+  // a listener subscribes mid-edit. Replacing it does not end the draft.
   useEffect(() => {
+    editingListener.current = onEditingStateChange;
     onEditingStateChange?.(editing.editing, editing.dirty);
   }, [editing.editing, editing.dirty, onEditingStateChange]);
-  useEffect(
-    () => () => onEditingStateChange?.(false, false),
-    [onEditingStateChange],
-  );
+  // Release the host guard only when the preview itself unmounts.
+  useEffect(() => () => editingListener.current?.(false, false), []);
 
   const tabText = mergeLabels<typeof text>(text, activeTab.labels);
   const leave = useFilePreviewLeave(
@@ -114,21 +114,6 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
   const contentTab: FilePreviewContentTab | undefined =
     fileTab || directoryTab ? undefined : (activeTab as FilePreviewContentTab);
   // 文件页签恒显示 URI 行——路径、复制、视图切换与编辑都在那一行。
-
-  const navigation = useFilePreviewNavigation(ref, {
-    tabs,
-    activeTab,
-    currentKey,
-    levelKey,
-    selectLevel,
-    editing,
-    onSelect: activeKey === undefined ? setInternalKey : undefined,
-    onActiveChange,
-    setViewMode,
-    setViewModes,
-    viewerHandle,
-    confirmLeave: leave.confirm,
-  });
 
   // Inline Markdown summaries have both modes before the new viewer reports them.
   // Keep their toolbar mounted when directory levels swap viewers.
@@ -189,6 +174,21 @@ export const FilePreviewContent: FilePreviewComponent = function FilePreview({
     confirmLeave: leave.confirm,
   });
 
+  const navigation = useFilePreviewNavigation(ref, {
+    actionContext,
+    tabs,
+    activeTab,
+    currentKey,
+    levelKey,
+    selectLevel,
+    editing,
+    onSelect: activeKey === undefined ? setInternalKey : undefined,
+    onActiveChange,
+    setViewMode,
+    setViewModes,
+    viewerHandle,
+    confirmLeave: leave.confirm,
+  });
   return (
     <div
       {...rest}

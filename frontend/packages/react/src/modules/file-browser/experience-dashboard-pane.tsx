@@ -15,7 +15,7 @@ import {
   isExperienceDirectory,
 } from './experience-data.js';
 
-type Props = Pick<ExperienceDashboardProps, 'uri' | 'onOpenUri' | 'slots'> & {
+type Props = Pick<ExperienceDashboardProps, 'uri' | 'onOpenUri'> & {
   requestOptions?: OvRequestOptions;
   dataSource?: FileBrowserExperienceDataSource;
   refreshGeneration?: number;
@@ -23,7 +23,6 @@ type Props = Pick<ExperienceDashboardProps, 'uri' | 'onOpenUri' | 'slots'> & {
 export function ExperienceDashboardPane({
   uri,
   dataSource,
-  slots,
   requestOptions,
   refreshGeneration,
   onOpenUri,
@@ -70,62 +69,73 @@ export function ExperienceDashboardPane({
     <>
       <ExperienceDashboard
         uri={uri}
-        kind={directory ? 'directory' : 'file'}
-
-        slots={slots}
         onOpenUri={onOpenUri}
-        onOpenTrajectory={
-          loadMessages
-            ? (trajectory, trigger) => {
-                triggerRef.current = trigger;
-                trigger.focus({ preventScroll: true });
-                setSelection({ experienceUri: uri, trajectory });
-              }
-            : undefined
-        }
-        data={{
-          experiences: browser.list.data?.items,
-          total: directory
-            ? browser.list.data?.total
-            : browser.tests.data?.total,
-          effect: effect.data,
-          outcomes: browser.outcomes.data,
-          trajectories: trajectories.data?.items,
-          trajectoryTotal: trajectories.data?.total,
-          sources: browser.sources.data?.items,
-          sourceGroups: browser.sources.data?.groups,
-          testMaterials:
-            !directory && dataSource?.tests
-              ? (browser.tests.data?.items ?? [])
-              : undefined,
-        }}
-        activeKey={browser.tab}
-        days={browser.days}
-        page={browser.page}
-        pageSize={EXPERIENCE_PAGE_SIZE}
-        hasMore={Boolean(
-          directory ? browser.list.data?.hasMore : trajectories.hasMore,
-        )}
-        loadingMore={trajectories.loadingMore}
-        states={{
-          effect: status(effect),
-          list: status(browser.list),
-          sources: status(browser.sources),
-          tests: status(browser.tests),
-          outcomes: status(browser.outcomes),
-          trajectories: {
-            loading: trajectories.loading,
-            error: trajectories.error,
-            onRetry: trajectories.retry,
-          },
-        }}
-        onActiveChange={(tab) => {
-          setSelection(undefined);
-          browser.setTab(tab);
-        }}
-        onDaysChange={browser.setDays}
-        onPageChange={browser.setPage}
-        onLoadMore={trajectories.loadMore}
+        {...(directory
+          ? {
+              kind: 'directory' as const,
+              data: {
+                experiences: browser.list.data?.items,
+                total: browser.list.data?.total,
+              },
+              states: { list: status(browser.list) },
+              page: browser.page,
+              pageSize: EXPERIENCE_PAGE_SIZE,
+              hasMore: Boolean(browser.list.data?.hasMore),
+              onPageChange: browser.setPage,
+            }
+          : {
+              kind: 'file' as const,
+              activeKey: browser.tab,
+              onActiveChange: (tab: typeof browser.tab) => {
+                setSelection(undefined);
+                browser.setTab(tab);
+              },
+              days: browser.days,
+              onDaysChange: browser.setDays,
+              ...(dataSource?.tests
+                ? {
+                    page: browser.page,
+                    pageSize: EXPERIENCE_PAGE_SIZE,
+                    onPageChange: browser.setPage,
+                  }
+                : {}),
+              hasMore: Boolean(trajectories.hasMore),
+              loadingMore: trajectories.loadingMore,
+              onLoadMore: trajectories.loadMore,
+              onOpenTrajectory: loadMessages
+                ? (
+                    trajectory: ExperienceTrajectory,
+                    trigger: HTMLButtonElement,
+                  ) => {
+                    triggerRef.current = trigger;
+                    trigger.focus({ preventScroll: true });
+                    setSelection({ experienceUri: uri, trajectory });
+                  }
+                : undefined,
+              data: {
+                total: browser.tests.data?.total,
+                effect: effect.data,
+                outcomes: browser.outcomes.data,
+                trajectories: trajectories.data?.items,
+                trajectoryTotal: trajectories.data?.total,
+                sources: browser.sources.data?.items,
+                sourceGroups: browser.sources.data?.groups,
+                testMaterials: dataSource?.tests
+                  ? (browser.tests.data?.items ?? [])
+                  : undefined,
+              },
+              states: {
+                effect: status(effect),
+                sources: status(browser.sources),
+                tests: status(browser.tests),
+                outcomes: status(browser.outcomes),
+                trajectories: {
+                  loading: trajectories.loading,
+                  error: trajectories.error,
+                  onRetry: trajectories.retry,
+                },
+              },
+            })}
       />
       {loadMessages &&
       selection?.experienceUri === uri &&

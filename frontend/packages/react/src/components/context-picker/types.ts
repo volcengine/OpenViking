@@ -45,7 +45,7 @@ export interface ContextPickerSlots extends Pick<
 }
 
 /** 文件与目录选择弹窗；宿主提供数据并处理请求。The host owns requests and the confirmed value. */
-export interface ContextPickerProps extends Pick<
+interface ContextPickerBaseProps extends Pick<
   FileTreeProps,
   'rows' | 'treeLoading' | 'rootOrder'
 > {
@@ -71,8 +71,6 @@ export interface ContextPickerProps extends Pick<
   loading?: boolean;
   /** 确认期间阻止重复操作与关闭。Locks the picker during confirmation. */
   confirming?: boolean;
-  /** 禁用操作和关闭。Disables interaction and dismissal. */
-  disabled?: boolean;
   /** 展示宿主提供的错误内容。Host-provided error content. */
   error?: ReactNode;
   /** 没有已选条目时，打开后展开并定位到这个目录。Reveals this directory instead. */
@@ -84,7 +82,7 @@ export interface ContextPickerProps extends Pick<
   /** 确认时收到选中条目，宿主保存并关闭弹窗。省略时默认按钮禁用。Save the selection and close the picker. */
   onConfirm?: (value: readonly ContextPickerEntry[]) => void;
   /** 取消或请求关闭时触发。宿主关闭弹窗并保留上次已确认值。Close without saving changes. */
-  onCancel?: () => void;
+  onCancel: () => void;
   /** 点击已选条目时打开资源，区别于确认。Open a selected resource without confirming. */
   onOpenEntry?: (entry: ContextPickerEntry) => void;
   /** 关闭后用于恢复焦点的触发元素。Focus target after dismissal. */
@@ -93,7 +91,22 @@ export interface ContextPickerProps extends Pick<
   className?: string;
 }
 
+/** 默认暂存选择。受控选择和搜索均须回写。The picker stages selection unless controlled. Pair each controlled value with its writer. */
+export type ContextPickerProps = ContextPickerBaseProps &
+  (
+    | { value?: never }
+    | {
+        value: readonly ContextPickerEntry[];
+        defaultValue?: never;
+        onChange: (value: readonly ContextPickerEntry[]) => void;
+      }
+  ) &
+  (
+    | { query?: never; onQueryChange?: never }
+    | { query: string; onQueryChange: (query: string) => void }
+  );
+
 /** Resolved by the public dialog or supplied by an embedded, controlled panel. */
-export type PickerPanelProps = ContextPickerProps & {
+export type PickerPanelProps = ContextPickerBaseProps & {
   value: readonly ContextPickerEntry[];
 };

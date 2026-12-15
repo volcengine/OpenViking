@@ -119,7 +119,7 @@ In controlled mode, `onActiveChange` requests a switch. The editor remains activ
 | Property             | Description                                                                                                | Type                                                                | Default   |
 | -------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------- |
 | tabs                 | Tab list, at least one; `kind` tells file, directory and content tabs apart                                | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | Required  |
-| activeKey            | Controlled active tab; the first tab is shown when none matches                                            | `string`                                                            | -         |
+| activeKey            | Requires onActiveChange. Omit defaultActiveKey.                                                            | `string`                                                            | -         |
 | defaultActiveKey     | Initial tab when uncontrolled                                                                              | `string`                                                            | First tab |
 | toolbar              | Combine tab and component exclusions via excludedActions.                                                  | `FilePreviewToolbarOptions`                                         | -         |
 | onActiveChange       | Requests a tab by key. In controlled mode the host updates activeKey.                                      | `(key: string) => void`                                             | -         |
@@ -429,6 +429,7 @@ Obtained through `ref`, to switch tabs and reach FileViewer imperatively.
 | setActiveTab    | Switches to the given tab. Returns `false` if the tab is missing, disabled or already active, if a save is running, or while a discard decision is pending                       | `(key: string) => boolean`          | -       |
 | confirmLeave    | Asks whether to discard a modified draft. Returns `true` when there are no unsaved changes and `false` during a save or confirmation already in progress                         | `() => boolean \| Promise<boolean>` | -       |
 | getActiveTab    | Returns the `key` of the active tab                                                                                                                                              | `() => string`                      | -       |
+| getEditor       | Read the committed draft, path and editing state in an event handler. Call save() to save.                                                                                       | `FilePreviewHandle["getEditor"]`    |
 | getViewerHandle | Returns the FileViewer handle of the active file tab for paging, search and zoom; `null` when the active tab is not a file tab, is an image or video, or FileViewer is not ready | `() => ViewerHandle \| null`        | -       |
 
 If the user confirms discarding a draft, `setActiveTab` resumes the switch. Before changing a controlled tab or leaving the page, a host can call `await previewRef.current?.confirmLeave()` and proceed on `true`.

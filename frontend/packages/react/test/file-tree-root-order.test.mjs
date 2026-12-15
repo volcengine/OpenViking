@@ -74,7 +74,7 @@ test('FileBrowser displays user first even when fs/ls returns it last', async ()
         baseUrl: 'https://ov.test',
         fetch: () => ok(uris.map((uri) => ({ uri, isDir: true }))),
       },
-      createElement(FileBrowser, { dashboardKinds: [] }),
+      createElement(FileBrowser, { slots: { dashboard: null } }),
     ),
   );
   try {
@@ -115,8 +115,7 @@ test('FileBrowser badges shared and system roots and labels an expanded empty fo
       },
       createElement(FileBrowser, {
         locale: 'zh-CN',
-        dashboardKinds: [],
-        labels: { tree: { empty: '暂无文件' } },
+        slots: { dashboard: null },
       }),
     ),
   );

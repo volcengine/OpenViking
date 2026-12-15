@@ -31,7 +31,7 @@
 
 `OpenVikingProvider` 通过 Context 下发通用配置，并在 Provider 实例内复用稳定的 Client。宿主传的是字段值（`baseURL`、`apiKey`、`accountId`、`userId`、`resourceId`、`credentials`），请求头由 Client 组装；区块通过内部 Hook 取用客户端，不自己拼请求。Context 不缓存业务数据。Provider 挂载本身不取数，也不读取浏览器中保存的凭证。每个字段及其请求头见 Client README 的[配置字段](../client/README_CN.md#配置字段)。
 
-`FileBrowserProps` 与 `ConsoleProps` 声明同一个可选的 `requestOptions` 覆盖，类型是 `OvRequestOptions`，按字段解析：**区块显式配置 → 最近的 Provider 配置 → 库默认值**。嵌套的 Provider 只覆盖它声明的字段。不传字段或传 `undefined` 表示继承，`baseURL: ''` 明确切回同源。覆盖里省略的身份字段继承 Provider 的值，显式传空字符串则清除它。覆盖不会修改父 Provider，也不影响其他区块实例。大部分接入只配置一次 Provider。`ScopeCascade` 没有 `requestOptions`：它通过宿主传入的三个加载函数工作。
+FileBrowser 使用最近的 Provider。`ConsoleProps` 声明可选的 `requestOptions` 覆盖，类型是 `OvRequestOptions`，按字段解析：**区块显式配置 → 最近的 Provider 配置 → 库默认值**。嵌套的 Provider 只覆盖它声明的字段。不传字段或传 `undefined` 表示继承，`baseURL: ''` 明确切回同源。覆盖里省略的身份字段继承 Provider 的值，显式传空字符串则清除它。覆盖不会修改父 Provider，也不影响其他区块实例。大部分接入只配置一次 Provider。`ScopeCascade` 没有 `requestOptions`：它通过宿主传入的三个加载函数工作。
 
 宿主在应用根部配置一次 Provider：
 
@@ -94,10 +94,10 @@ const rows = await client.request<FsEntry[]>({
 
 ## 区块边界
 
-- **当前资源由 FileBrowser 协调**：它在目录、搜索和预览之间同步当前 URI。宿主传入 `uri` 与 `onUriChange` 即可受控地决定 URI，例如打开 `Console` 通过 `onOpenUri` 上报的链接。区块只上报变化，不直接操作其他区块的状态或路由。
+- **当前资源由 FileBrowser 协调**：它在目录、搜索和预览之间同步当前 URI。宿主传入 `uri` 与 `onNavigate` 即可受控地决定 URI，例如打开 `Console` 通过 `onOpenUri` 上报的链接。区块只上报变化，不直接操作其他区块的状态或路由。
 - **身份由宿主提供**：切换库、空间或用户，与切换登录账号是不同的操作。`ScopeCascade` 提供库、空间与用户的选择；登录、账号保存、API Key 管理与失效处理仍归宿主。
-- **看板**。Wiki 冲突视图只在 FileBrowser 内使用。独立经验分析使用 `modules/experience-dashboard`。文件浏览场景由 FileBrowser 读取数据并复用该视图。用 `dashboardKinds` 限定识别范围，在 `slots.dashboard` 中返回 `children` 保留默认展示。
-- **预览底部元信息**：`previewSlots.footerMeta` 将宿主内容与已有字符数和更新时间并排展示，仅对已加载的文件或目录预览调用。回调收到预览 URI、类型和可选的服务端到期时间 `expiresAt`；`null` 表示服务端明确没有到期时间，`undefined` 表示未提供。
+- **看板**。Wiki 冲突视图只在 FileBrowser 内使用。独立经验分析使用 `modules/experience-dashboard`。文件浏览场景由 FileBrowser 读取数据并复用该视图。传 `slots.dashboard` 为 null 关闭看板发现，在 `slots.dashboard` 中返回 `children` 保留默认展示。
+- **预览底部元信息**：`slots.footerMeta` 将宿主内容与已有字符数和更新时间并排展示，仅对已加载的文件或目录预览调用。回调收到预览 URI、类型和可选的服务端到期时间 `expiresAt`；`null` 表示服务端明确没有到期时间，`undefined` 表示未提供。
 - **布局**：每个区块负责自己内部区域的布局，宿主通过 props 和插槽定制。外部布局以及区块在页面中的位置由宿主决定。
 
 ## 新增或修改区块

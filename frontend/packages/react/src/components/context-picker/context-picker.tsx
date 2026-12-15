@@ -24,7 +24,6 @@ export function ContextPickerPanel(props: PickerPanelProps) {
     onConfirm,
     multiple = false,
     confirming = false,
-    disabled = false,
     slots,
   } = props;
   useI18nRevision();
@@ -39,7 +38,7 @@ export function ContextPickerPanel(props: PickerPanelProps) {
   };
   const tree = useRef<FileTreeHandle>(null);
   const stopReveal = useContextReveal(props, tree);
-  const blocked = disabled || confirming;
+  const blocked = confirming;
   const selection = multiple ? value : value.slice(0, 1);
   const selected = new Set(selection.map((entry) => normalizeUri(entry.uri)));
   const select = (row: FileTreeEntryRow) => {
@@ -148,7 +147,7 @@ export function ContextPickerPanel(props: PickerPanelProps) {
               : null}
         </div>
         <div className="ov-context-picker__actions">
-          <Button disabled={blocked || !onCancel} onClick={onCancel}>
+          <Button disabled={blocked} onClick={onCancel}>
             {text.cancel}
           </Button>
           {slots?.confirm ? (
@@ -184,7 +183,7 @@ function Picker(props: ContextPickerProps) {
       }}
 
       triggerRef={props.triggerRef ?? anchor}
-      onClose={props.disabled || props.confirming ? undefined : props.onCancel}
+      onClose={props.confirming ? undefined : props.onCancel}
       className={[
         'ov-context-picker',
         props.multiple && 'ov-context-picker--multiple',

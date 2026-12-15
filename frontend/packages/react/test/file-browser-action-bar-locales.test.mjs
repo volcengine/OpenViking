@@ -18,7 +18,7 @@ test(`FileBrowser keeps its drawer open when the shared language changes`, async
   mockAgentConnectCatalog(t);
   await initI18n();
   let imports = 0;
-  const render = (locale, labels) => {
+  const render = (locale) => {
     const props = {
       locale,
       agentConnect: { apiKey: 'demo-key' },
@@ -27,7 +27,6 @@ test(`FileBrowser keeps its drawer open when the shared language changes`, async
         importResources: ({ trigger }) =>
           createElement('span', { 'data-import-anchor': '' }, trigger),
       },
-      labels: { actionBar: labels },
     };
     return createElement(
       OpenVikingProvider,
@@ -56,8 +55,10 @@ test(`FileBrowser keeps its drawer open when the shared language changes`, async
     assert.equal(importButton().textContent, 'Import resources');
     assert.equal(content.lang, 'en-US');
 
-    await host.render(render('en-US', { importResources: '' }));
-    assert.equal(importButton().textContent, '');
+    await act(() =>
+      initI18n('en', { file_browser_action_bar_import_resources: 'Add file' }),
+    );
+    assert.equal(importButton().textContent, 'Add file');
     assert.equal(row().querySelector('button').textContent, 'Connect Agent');
     await act(() => importButton().click());
     assert.equal(imports, 1);

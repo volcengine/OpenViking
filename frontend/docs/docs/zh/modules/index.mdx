@@ -87,7 +87,7 @@ ScopeCascade 不走共享 Client，没有 `requestOptions`，也不需要 Provid
 
 ### 当前用户目录
 
-个人工作台只需要展示当前用户时，设置 `userRootMode="current"`，并通过 Provider 的 `userId` 或区块的 `requestOptions.userId` 提供身份：
+个人工作台只需要展示当前用户时，设置 `userRootMode="current"`，并通过 Provider 的 `userId` 提供身份：
 
 ```tsx
 <OpenVikingProvider userId={userId} userRootMode="current">
@@ -145,17 +145,17 @@ export function AppRoot({ children }: { children: React.ReactNode }) {
 
 ### 覆盖请求配置
 
-FileBrowser 和 Console 有可选的 `requestOptions` 属性，类型是 `@openviking/react/client` 导出的 `OvRequestOptions`，用来只改这一个区块的请求配置，例如让它访问另一个库：
+FileBrowser 的连接和身份配置由最近的 `OpenVikingProvider` 提供。Console 还支持 `requestOptions`。以下示例只切换文件区块使用的库。
 
 ```tsx
-const otherLibrary = { resourceId: 'library-b' };
-
-<FileBrowser requestOptions={otherLibrary} />;
+<OpenVikingProvider resourceId="library-b">
+  <FileBrowser />
+</OpenVikingProvider>
 ```
 
 `OvRequestOptions` 包含 `baseURL`、`apiKey`、`accountId`、`userId`、`resourceId` 和 `signal`，含义与上表相同；`credentials` 和 `fetch` 只能在 Provider 上设置。覆盖规则如下：
 
-- 逐字段解析，优先级从高到低：区块的 `requestOptions`、最近的 `OpenVikingProvider`、库默认值。
+- 逐字段解析，优先级从高到低：Console 的 `requestOptions`、最近的 `OpenVikingProvider`、库默认值。
 - 嵌套 Provider 时，内层只覆盖自己声明的字段，其余继承外层。
 - 字段省略或为 `undefined` 表示继承；`baseURL` 传 `''` 则明确表示同源。
 - 身份字段传 `''` 清除继承到的值，请求不再发送对应请求头。
@@ -180,7 +180,7 @@ const otherLibrary = { resourceId: 'library-b' };
 
 ```
 
-示例使用模拟数据。宿主通过 `FileBrowser.onRowSelect` 替换引用列表，并通过 `Console.conversation.references` 传入。`@` 选择器和移除按钮通过 `references.onChange` 更新同一列表。发送后可在面板下方查看本次提交的 URI。
+示例使用模拟数据。宿主通过 `FileBrowser.onNavigate` 替换引用列表，并通过 `Console.conversation.references` 传入。`@` 选择器和移除按钮通过 `references.onChange` 更新同一列表。发送后可在面板下方查看本次提交的 URI。
 
 :::
 

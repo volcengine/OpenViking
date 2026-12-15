@@ -83,38 +83,37 @@ The host owns the dialog and directory data, then calls `select` to return the c
 
 Omit `onConfirm` to disable confirmation. Add a note after the tree with `slots.content`.
 
-| Property              | Description                                                               | Type                                                                | Default                          |
-| --------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------- | -------------------------------- |
-| open                  | Controls whether the dialog is open                                       | `boolean`                                                           | Required                         |
-| rows                  | Visible tree rows; the host owns expansion and pagination                 | `readonly FileTreeRow[]`                                            | Required                         |
-| value                 | Controlled selection matched by URI. Omit for local state.                | `readonly ContextPickerEntry[]`                                     | -                                |
-| defaultValue          | Initial selection on open. Ignored with value.                            | `readonly ContextPickerEntry[]`                                     | []                               |
-| multiple              | Checks each entry independently without cascading                         | `boolean`                                                           | `false`                          |
-| query                 | Controlled search query                                                   | `string`                                                            | `''`                             |
-| loading               | Search or refresh pending state                                           | `boolean`                                                           | `false`                          |
-| treeLoading           | Show the initial tree placeholder. Refreshing existing rows is separate.  | `boolean`                                                           | false                            |
-| confirming            | Locks selection, search and dismissal during confirmation                 | `boolean`                                                           | `false`                          |
-| disabled              | Disables selection, search and dismissal                                  | `boolean`                                                           | `false`                          |
-| defaultRevealUri      | Initial directory when nothing is selected                                | `string`                                                            | -                                |
-| title                 | Dialog title                                                              | `string`                                                            | Select files or directories      |
-| error                 | Displays an error while retaining existing rows and selection             | `ReactNode`                                                         | -                                |
-| operations            | Host handlers for expansion, paging and retry                             | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                                |
-| rootOrder             | Root ordering                                                             | `'input' \| 'context'`                                              | `'input'`                        |
-| slots.loadingFallback | Initial loading content                                                   | `ReactNode`                                                         | FileTree loading state           |
-| slots.errorFallback   | Initial error content                                                     | `ReactNode`                                                         | -                                |
-| slots.emptyFallback   | Empty-state content                                                       | `ReactNode`                                                         | No matching files or directories |
-| triggerRef            | Theme anchor; restores the invoking element’s focus on close              | `RefObject<HTMLElement \| null>`                                    | -                                |
-| className             | Additional dialog root class                                              | `string`                                                            | -                                |
-| onChange              | Reports edits. A controlled selection without a callback stays read-only. | `(value: readonly ContextPickerEntry[]) => void`                    | -                                |
-| onQueryChange         | Reports query changes; supplying it enables search                        | `(query: string) => void`                                           | -                                |
-| onConfirm             | Reports confirmation; the host saves and closes                           | `(value: readonly ContextPickerEntry[]) => void`                    | -                                |
-| onCancel              | The parent handles cancellation and closing. Omit to disable Cancel.      | `() => void`                                                        | -                                |
-| onOpenEntry           | Opens a selected entry from the strip                                     | `(entry: ContextPickerEntry) => void`                               | -                                |
-| slots.fileIcon        | File icon renderer                                                        | `ComponentType<FileTreeIconSlotProps>`                              | -                                |
-| slots.rowTooltip      | Row tooltip renderer                                                      | `FileTreeRowTooltip \| null`                                        | -                                |
-| slots.rowTrailing     | Trailing row content                                                      | `ComponentType<FileTreeRowSlotProps>`                               | -                                |
-| slots                 | Action and content slots                                                  | `ContextPickerSlots`                                                | -                                |
-| labels                | Copy overrides                                                            | `ContextPickerLabels`                                               | -                                |
+| Property              | Description                                                              | Type                                                                | Default                          |
+| --------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------- | -------------------------------- |
+| open                  | Controls whether the dialog is open                                      | `boolean`                                                           | Required                         |
+| rows                  | Visible tree rows; the host owns expansion and pagination                | `readonly FileTreeRow[]`                                            | Required                         |
+| value                 | Controlled selection matched by URI. Omit for local state.               | `readonly ContextPickerEntry[]`                                     | -                                |
+| defaultValue          | Initial selection on open. Omit value.                                   | `readonly ContextPickerEntry[]`                                     | []                               |
+| multiple              | Checks each entry independently without cascading                        | `boolean`                                                           | `false`                          |
+| query                 | Controlled search text. Requires onQueryChange.                          | `string`                                                            | `''`                             |
+| loading               | Search or refresh pending state                                          | `boolean`                                                           | `false`                          |
+| treeLoading           | Show the initial tree placeholder. Refreshing existing rows is separate. | `boolean`                                                           | false                            |
+| confirming            | Locks selection, search and dismissal during confirmation                | `boolean`                                                           | `false`                          |
+| defaultRevealUri      | Initial directory when nothing is selected                               | `string`                                                            | -                                |
+| title                 | Dialog title                                                             | `string`                                                            | Select files or directories      |
+| error                 | Displays an error while retaining existing rows and selection            | `ReactNode`                                                         | -                                |
+| operations            | Host handlers for expansion, paging and retry                            | `Pick<FileTreeOperations, 'toggleExpand' \| 'loadMore' \| 'retry'>` | -                                |
+| rootOrder             | Root ordering                                                            | `'input' \| 'context'`                                              | `'input'`                        |
+| slots.loadingFallback | Initial loading content                                                  | `ReactNode`                                                         | FileTree loading state           |
+| slots.errorFallback   | Initial error content                                                    | `ReactNode`                                                         | -                                |
+| slots.emptyFallback   | Empty-state content                                                      | `ReactNode`                                                         | No matching files or directories |
+| triggerRef            | Theme anchor; restores the invoking element’s focus on close             | `RefObject<HTMLElement \| null>`                                    | -                                |
+| className             | Additional dialog root class                                             | `string`                                                            | -                                |
+| onChange              | Reports selection changes. Required with value.                          | `(value: readonly ContextPickerEntry[]) => void`                    | -                                |
+| onQueryChange         | Provide with query to enable search. Update query and rows in the host.  | `(query: string) => void`                                           | -                                |
+| onConfirm             | Reports confirmation; the host saves and closes                          | `(value: readonly ContextPickerEntry[]) => void`                    | -                                |
+| onCancel              | Required. Close the dialog without applying the draft.                   | `() => void`                                                        | -                                |
+| onOpenEntry           | Opens a selected entry from the strip                                    | `(entry: ContextPickerEntry) => void`                               | -                                |
+| slots.fileIcon        | File icon renderer                                                       | `ComponentType<FileTreeIconSlotProps>`                              | -                                |
+| slots.rowTooltip      | Row tooltip renderer                                                     | `FileTreeRowTooltip \| null`                                        | -                                |
+| slots.rowTrailing     | Trailing row content                                                     | `ComponentType<FileTreeRowSlotProps>`                               | -                                |
+| slots                 | Action and content slots                                                 | `ContextPickerSlots`                                                | -                                |
+| labels                | Copy overrides                                                           | `ContextPickerLabels`                                               | -                                |
 
 :::details Related types and labels
 

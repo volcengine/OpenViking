@@ -157,3 +157,13 @@ Production builds prune retired component and block entry bundles using `exports
 Pass `rows` to FileTree. Use `FileBrowser` for a toolbar and preview. For host-controlled scope choices, pass `levels`.
 
 Use `VikingBot` with `messages` for a transcript. Add `onSend` for a local draft. Use `VikingBotComposer` with `value` and `onChange` for a controlled editor and `files` for attachments. Import standalone forms and their types from `@openviking/react/components/viking-bot/interaction`. Use `Console` for managed chat.
+
+### File browser selection and drafts
+
+Use `defaultUri` for a starting resource or pair `uri` with `onNavigate` for routing. Pass `null` to clear a controlled selection. Persist the complete `onExpansionSnapshotChange` value per account and root. Supply it as `defaultExpansion` or pass an initial directory path. Store selectedUri with the snapshot to distinguish new links from a restored selection.
+
+`confirmResourceLeave` covers resource, dashboard and preview tab changes. Read `ref.current?.getEditor()` inside a save shortcut or draft recovery handler. Menu renderers must stay pure. Use the built-in `agentConnect` drawer or the host's `slots.connectAgent` flow.
+
+`ContextPicker` requires `open`, `rows` and `onCancel`. Use `onConfirm` to accept a selection. Pair controlled `value` with `onChange` and `query` with `onQueryChange`. Use `confirming` only during submission.
+
+`onNavigate` receives a single intent. Commit `intent.uri` only for `row` and `resource`. Keep the view on `reselect`. Handle `missing` only if the controlled selection still targets that file. Only `row` and `reselect` carry an entry. Pass preview regions through `slots`. Use `previewActions.exportPackEnabled` to offer directory exports. To hide denied rows without enabling grant management, pass `acl={{ enabled: false, deniedEntries: 'hide' }}`.

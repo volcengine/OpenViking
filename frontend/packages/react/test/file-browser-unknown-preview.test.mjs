@@ -37,7 +37,11 @@ for (const status of [200, 503]) {
       h(
         OpenVikingProvider,
         { fetch, baseUrl: 'https://ov.test' },
-        h(FileBrowser, { rootUri: root, uri: file, dashboardKinds: [] }),
+        h(FileBrowser, {
+          rootUri: root,
+          uri: file,
+          slots: { dashboard: null },
+        }),
       ),
     );
     const icon = () =>

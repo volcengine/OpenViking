@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -53,16 +54,13 @@ test('a host popover receives the native import button and ref through FileBrows
       importResources: ({ trigger }) =>
         createElement(HostPopover, null, trigger),
     },
-    labels: { importResources: 'Import with host' },
   };
-  const host = await mount(
-    renderModule({ ...props, labels: { actionBar: props.labels } }),
-  );
+  const host = await mount(renderModule(props));
   try {
     const button = host.container.querySelector('button');
     assert.equal(anchor.current, button);
     assert.equal(button.type, 'button');
-    assert.equal(button.textContent, 'Import with host');
+    assert.equal(button.textContent, 'Import resources');
     assert.ok(button.classList.contains('ov-file-browser-action-bar__action'));
     await act(() => button.click());
     assert.deepEqual(clicks, { entry: 1, host: 1 });
@@ -77,6 +75,10 @@ test('a host popover receives the native import button and ref through FileBrows
 
 test('FileBrowser owns entry visibility and passes localized entry copy', async () => {
   let imports = 0;
+  await initI18n('en', {
+    file_browser_action_bar_import_resources: '点击导入',
+    file_browser_action_bar_connect_agent: '连接我的 Agent',
+  });
   const host = await mount(renderModule({}));
   const actionBar = () =>
     host.container.querySelector('.ov-file-browser-action-bar');
@@ -85,7 +87,6 @@ test('FileBrowser owns entry visibility and passes localized entry copy', async 
     await host.render(
       renderModule({
         onImportResources: () => imports++,
-        labels: { actionBar: { importResources: '点击导入' } },
       }),
     );
     const button = actionBar().querySelector('button');
@@ -96,7 +97,6 @@ test('FileBrowser owns entry visibility and passes localized entry copy', async 
       renderModule({
         agentConnect: { apiKey: 'demo-api-key' },
         slots: { importResources: null },
-        labels: { actionBar: { connectAgent: '连接我的 Agent' } },
       }),
     );
     assert.equal(
@@ -135,7 +135,7 @@ test('renderer-only imports are visible, and null removes the entry and divider'
     assert.equal(host.container.querySelector('.ov-divider'), null);
     await host.render(
       createElement(FileBrowserActionBar, {
-        onConnectAgent() {},
+        connectAgent: ({ trigger }) => trigger,
         onImportResources() {},
         importResources: null,
       }),

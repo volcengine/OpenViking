@@ -184,7 +184,7 @@ export type ExperienceDashboardSections = Partial<
   >
 >;
 
-export interface ExperienceDashboardProps extends RootAttributes {
+interface ExperienceDashboardBaseProps extends RootAttributes {
   /** 目录展示列表，文件展示单项效果和来源。Directory list or file detail. */
   kind: 'directory' | 'file';
   /** 宿主提供的数据，目录列表从 experiences 开始。Host data, starting with experiences for a directory. */
@@ -231,6 +231,25 @@ export interface ExperienceDashboardProps extends RootAttributes {
     trigger: HTMLButtonElement,
   ) => void;
 }
+
+/** 目录列表与文件详情。目录和测试按页码翻页，轨迹按游标追加。Directories and tests use numbered pages, trajectories use a cursor. */
+export type ExperienceDashboardProps = ExperienceDashboardBaseProps &
+  (
+    | {
+        activeKey?: never;
+        onActiveChange?: never;
+        days?: never;
+        onDaysChange?: never;
+        loadingMore?: never;
+        onLoadMore?: never;
+        onOpenTrajectory?: never;
+      }
+    | ({ kind: 'file' } & (
+        | { activeKey?: never }
+        | { onActiveChange: (tab: ExperienceDashboardTab) => void }
+      ) &
+        ({ days?: never } | { onDaysChange: (days: number) => void }))
+  );
 
 export type ExperienceDashboardTab = 'impact' | 'source' | 'test';
 export type ExperienceDashboardState = DashboardStatus;

@@ -32,9 +32,7 @@ export function useDirectoryTree({
   filterDeniedEntries,
   cacheScopeKey,
   defaultExpandedPathUri,
-  defaultExpandedUris,
   defaultExpansionSnapshot,
-  onExpandedUrisChange,
   onExpansionSnapshotChange,
   requestOptions,
 }: UseDirectoryTreeOptions) {
@@ -68,7 +66,6 @@ export function useDirectoryTree({
     rootUri,
     cacheScopeKey,
     defaultExpandedPathUri,
-    defaultExpandedUris,
     defaultExpansionSnapshot,
   });
   const { expanded, isExpanded, edit, identifyUri } = expansion;
@@ -179,7 +176,6 @@ export function useDirectoryTree({
     unresolved,
     expansion,
     reconciling,
-    onExpandedUrisChange,
     onExpansionSnapshotChange,
   );
   return {

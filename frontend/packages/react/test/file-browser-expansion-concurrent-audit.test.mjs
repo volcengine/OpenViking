@@ -46,13 +46,17 @@ for (const strict of [false, true]) {
       return h(
         Suspense,
         { fallback: h('p', {}, 'Account transition pending') },
-        h(FileBrowser, {
-          rootUri: root,
-          dashboardKinds: [],
-          defaultExpandedUris: [],
-          requestOptions: { accountId: account },
-          onExpandedUrisChange: (uris) => reports.push([...uris]),
-        }),
+        h(
+          OpenVikingProvider,
+          { accountId: account },
+          h(FileBrowser, {
+            rootUri: root,
+            slots: { dashboard: null },
+            defaultExpansion: { expandedUris: [], collapsedUris: [] },
+            onExpansionSnapshotChange: ({ expandedUris: uris }) =>
+              reports.push([...uris]),
+          }),
+        ),
         h(Hold, { account }),
       );
     }

@@ -63,8 +63,8 @@ test('a completed Console add-resource link reveals its directory in a controlle
         provider,
         h(FileBrowser, {
           uri,
-          onUriChange: (nextUri) => setUri(nextUri || ''),
-          defaultExpandedPathUri: home,
+          onNavigate: ({ uri: nextUri }) => setUri(nextUri || ''),
+          defaultExpansion: home,
         }),
       ),
       h(

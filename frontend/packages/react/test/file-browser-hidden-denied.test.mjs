@@ -37,8 +37,10 @@ test('hiding denied entries is opt-in and keeps traversal-only directories usabl
       { fetch, accountId: 'demo' },
       h(FileBrowser, {
         rootUri: ROOT,
-        filterDeniedEntries,
-        dashboardKinds: [],
+        acl: filterDeniedEntries
+          ? { enabled: false, deniedEntries: 'hide' }
+          : false,
+        slots: { dashboard: null },
       }),
     );
   const view = await mount(element(undefined));

@@ -14,7 +14,7 @@ const FileBrowserView: FileBrowserComponent = function FileBrowser({
   ref,
   ...props
 }: FileBrowserProps & { ref?: Ref<FileBrowserHandle> }) {
-  const { slots, ...contentProps } = props;
+  const { slots } = props;
   return (
     <ErrorBoundary
       fallback={slots?.errorFallback}
@@ -22,14 +22,14 @@ const FileBrowserView: FileBrowserComponent = function FileBrowser({
       resetKeys={[props.rootUri, props.uri]}
     >
       <NotificationScope isolateRequests>
-        <FileBrowserContent {...contentProps} slots={slots} ref={ref} />
+        <FileBrowserContent {...props} ref={ref} />
       </NotificationScope>
     </ErrorBoundary>
   );
 };
 
 /**
- * 浏览与预览。通过 OpenVikingProvider 设置服务和身份，给容器留出高度。初次展开用 defaultExpandedPathUri，后续定位用 uri。
+ * 浏览与预览。通过 OpenVikingProvider 设置服务和身份，给容器留出高度。初次展开用 defaultExpansion，后续定位用 uri。
  * Configure the service once in OpenVikingProvider. Omit uri for local navigation or pass null to clear.
  *
  * @example

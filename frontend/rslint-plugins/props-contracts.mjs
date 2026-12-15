@@ -73,7 +73,7 @@ function check(kind, members, report, slots = false) {
         /^default[A-Z]/.test(name) &&
         names.has('on' + name.slice(7) + 'Change') &&
         !key &&
-        !['defaultExpandedUris', 'defaultExpansionSnapshot'].includes(name)
+        name !== 'defaultExpansionSnapshot'
       )
         fail(
           'Declare the matching controlled value or name the notification explicitly.',

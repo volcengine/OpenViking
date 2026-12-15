@@ -36,6 +36,7 @@ import type * as OvClientModule from '#/shared/api/ov-client'
 const mocks = vi.hoisted(() => ({
   provider: 'opensource',
   preview: vi.fn(),
+  getEditor: vi.fn(),
   saveDocument: vi.fn(),
   agent: vi.fn(),
   console: vi.fn(),
@@ -141,20 +142,25 @@ vi.mock(
     WorkbenchFileBrowser: (
       props: FileBrowserProps & { ref?: Ref<FileBrowserHandle> },
     ) => {
-      useImperativeHandle(props.ref, () => ({ openResource: mocks.reveal }))
+      useImperativeHandle(props.ref, () => ({
+        openResource: mocks.reveal,
+        getEditor: mocks.getEditor,
+      }))
       useEffect(() => {
         mocks.mountBrowser()
       }, [])
       mocks.preview(props)
       return (
         <>
-          <div data-testid="preview">{props.uri}</div>
+          <div data-testid="preview" onKeyDownCapture={props.onKeyDownCapture}>
+            {props.uri}
+          </div>
           {props.slots?.importResources && (
             <props.slots.importResources
               disabled={Boolean(props.readOnly)}
               trigger={
-                <button type="button" disabled={props.readOnly}>
-                  Import data
+                <button type="button" disabled={props.readOnly === true}>
+                  Fixture import
                 </button>
               }
             />
@@ -174,7 +180,7 @@ vi.mock(
                 editing: props.readOnly
                   ? undefined
                   : { save: mocks.saveDocument },
-                slots: { extraActions: props.previewSlots?.extraActions },
+                slots: { extraActions: props.slots?.extraActions },
                 actions: (context) => {
                   const actionItems = props.previewActions?.items
                   return typeof actionItems === 'function'
@@ -290,6 +296,7 @@ describe('filesystem workbench', () => {
   beforeEach(() => {
     mocks.provider = 'opensource'
     mocks.preview.mockClear()
+    mocks.getEditor.mockReset()
     mocks.saveDocument.mockReset().mockResolvedValue(undefined)
     mocks.agent.mockReset().mockReturnValue(null)
     mocks.console.mockReset().mockReturnValue(null)
@@ -307,6 +314,23 @@ describe('filesystem workbench', () => {
     mocks.dataManagement.mockReset()
     mocks.addResource.mockReset()
   })
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])(
+    'saves only the current idle editor on the save shortcut (%j)',
+    async (modifier) => {
+      renderFilesystem()
+      const preview = await screen.findByTestId('preview')
+      const save = vi.fn()
+      const press = () => fireEvent.keyDown(preview, { key: 's', ...modifier })
+      expect(press()).toBe(true)
+      mocks.getEditor.mockReturnValue({ editing: true, busy: true, save })
+      expect(press()).toBe(false)
+      expect(save).not.toHaveBeenCalled()
+      mocks.getEditor.mockReturnValue({ editing: true, busy: false, save })
+      expect(press()).toBe(false)
+      expect(save).toHaveBeenCalledTimes(1)
+    },
+  )
 
   it.each([{ metaKey: true }, { ctrlKey: true }])(
     'reserves K for FileBrowser and opens the current-directory palette with F (%j)',
@@ -459,7 +483,9 @@ describe('filesystem workbench', () => {
         expect.objectContaining({ readOnly: true }),
       ),
     )
-    await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Fixture import' }),
+    )
     expect(
       screen.queryByRole('menuitem', { name: 'importMenu.manageSync' }),
     ).toBeNull()
@@ -476,7 +502,9 @@ describe('filesystem workbench', () => {
 
   it('places sync task management below remote file in the sync submenu with a distinct icon', async () => {
     renderFilesystem()
-    await userEvent.click(screen.getByRole('button', { name: 'Import data' }))
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Fixture import' }),
+    )
     const syncTrigger = await screen.findByRole('menuitem', {
       name: 'importMenu.sync',
     })

@@ -87,7 +87,7 @@ An omitted field inherits from the outer Provider; in the outermost Provider it 
 
 ### Current-user directories
 
-For a personal workspace that shows only the current user, set `userRootMode="current"` and supply the identity through the Provider's `userId` or a block's `requestOptions.userId`:
+For a personal workspace that shows only the current user, set `userRootMode="current"` and supply the identity through the Provider's `userId`:
 
 ```tsx
 <OpenVikingProvider userId={userId} userRootMode="current">
@@ -145,17 +145,17 @@ Search debouncing belongs to the block, outside QueryClient configuration. FileB
 
 ### Overriding the request configuration
 
-FileBrowser and Console accept an optional `requestOptions` prop of type `OvRequestOptions`, exported from `@openviking/react/client`. Use it to change the request configuration of one block only, for example to point it at another library:
+FileBrowser inherits connection settings from the nearest `OpenVikingProvider`. Console also accepts `requestOptions`. To use a different library for the browser, nest a provider.
 
 ```tsx
-const otherLibrary = { resourceId: 'library-b' };
-
-<FileBrowser requestOptions={otherLibrary} />;
+<OpenVikingProvider resourceId="library-b">
+  <FileBrowser />
+</OpenVikingProvider>
 ```
 
 `OvRequestOptions` contains `baseURL`, `apiKey`, `accountId`, `userId`, `resourceId` and `signal`, with the same meanings as in the table above; `credentials` and `fetch` can be set on the Provider only. The rules:
 
-- Fields are resolved one by one, from highest priority to lowest: the block's `requestOptions`, the nearest `OpenVikingProvider`, then the library defaults.
+- Fields are resolved one by one, from highest priority to lowest: Console's `requestOptions`, the nearest `OpenVikingProvider`, then the library defaults.
 - With nested Providers, the inner one overrides only the fields it declares and inherits the rest from the outer one.
 - An omitted or `undefined` field inherits; `baseURL: ''` explicitly means same-origin.
 - Passing `''` for an identity field clears the inherited value, and the request no longer sends that header.
@@ -180,7 +180,7 @@ Places FileBrowser and Console side by side. Use `@` to add references. The comp
 
 ```
 
-The example uses simulated data. The host replaces the selection through `FileBrowser.onRowSelect` and passes the list to `Console.conversation.references`. The `@` picker and removal controls update the same list through `references.onChange`. Send the draft to see the submitted URIs below the panels.
+The example uses simulated data. The host replaces the selection through `FileBrowser.onNavigate` and passes the list to `Console.conversation.references`. The `@` picker and removal controls update the same list through `references.onChange`. Send the draft to see the submitted URIs below the panels.
 
 :::
 

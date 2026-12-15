@@ -76,7 +76,12 @@ test('current mode expands the user group locally through its single-directory c
 
 for (const treeOptions of [
   { defaultExpandedPathUri: ALICE },
-  { defaultExpandedUris: [USER, ALICE] },
+  {
+    defaultExpansionSnapshot: {
+      expandedUris: [USER, ALICE],
+      collapsedUris: [],
+    },
+  },
 ]) {
   test(`current mode restores ${JSON.stringify(treeOptions)} without listing all users`, async () => {
     const state = harness({

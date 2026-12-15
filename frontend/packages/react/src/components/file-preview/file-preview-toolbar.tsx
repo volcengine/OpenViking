@@ -27,7 +27,6 @@ export function FilePreviewToolbar({
   extraActions?: ReactNode;
 }) {
   const commands = useFilePreviewCommands();
-  // Hosts also receive draft updates through the action source while editing.
   const entries =
     typeof actionItems === 'function' ? actionItems(actions) : actionItems;
   if (actions.editing) {

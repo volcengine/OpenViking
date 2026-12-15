@@ -85,7 +85,7 @@ for (const accepts of [false, true]) {
           ref: handle,
           rootUri: ROOT,
           uri: accepts ? ROOT : FILE,
-          dashboardKinds: [],
+          slots: { dashboard: null },
         }),
       ),
     );
@@ -115,7 +115,7 @@ test('a canonical root target refreshes an alias root without inventing a row', 
       h(FileBrowser, {
         ref: handle,
         rootUri: alias,
-        dashboardKinds: [],
+        slots: { dashboard: null },
       }),
     ),
   );

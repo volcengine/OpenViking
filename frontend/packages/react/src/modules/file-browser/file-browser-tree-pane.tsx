@@ -17,7 +17,6 @@ import { FileTree } from '../../components/file-tree/index.js';
 import type {
   FileTreeHandle,
   FileTreeLabels,
-  FileTreeProps,
 } from '../../components/file-tree/index.js';
 import { FileBrowserToolbar } from './file-browser-toolbar.js';
 import { WikiBookIcon } from '../../icons/index.js';
@@ -42,10 +41,7 @@ export interface FileBrowserTreePaneProps {
   entries: Pick<
     FileBrowserActionBarProps,
     | 'agentConnect'
-    | 'agentConnectOpen'
-    | 'onAgentConnectOpenChange'
-    | 'onConnectAgent'
-    | 'onConnectAgentIntent'
+    | 'connectAgent'
     | 'onImportResources'
     | 'importDisabled'
     | 'importResources'
@@ -58,7 +54,6 @@ export interface FileBrowserTreePaneProps {
   browser: FileBrowserApi;
   rootUri: string;
   treeLabels: FileTreeLabels | undefined;
-  getTreeRowAttributes?: FileTreeProps['getRowAttributes'];
   footer?: ReactNode;
   searchPlaceholder: string;
   advancedLabel: string;
@@ -78,7 +73,6 @@ function FileBrowserTreePaneContent({
   browser,
   rootUri,
   treeLabels,
-  getTreeRowAttributes,
   searchPlaceholder,
   advancedLabel,
   refreshLabel,
@@ -136,7 +130,6 @@ function FileBrowserTreePaneContent({
           selectedKey={browser.selectedId}
           treeLoading={!browser.isReady}
           labels={treeLabels}
-          getRowAttributes={getTreeRowAttributes}
           slots={{
             directoryIcon: ({ row, children }) => {
               const dashboard = browser.dashboards.get(row.uri);

@@ -1,9 +1,10 @@
+import { scopeKeyOf } from '../../shared/request/fs-scope.js';
 import { useFileBrowserNavigation } from './use-file-browser-navigation.js';
 import { useFileBrowserSelection } from './use-file-browser-selection.js';
 import { getFileChangedDuringEdit } from './built-in-labels.js';
 import { useLocale } from '../../shared/locale-context.js';
 import { resolveLabels, resolveSummaryLabels } from './file-browser-labels.js';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
 import { useOvClient } from '../../client/provider.js';
@@ -14,7 +15,7 @@ import { useBrowserDashboards } from './use-browser-dashboards.js';
 import { useFsTree } from './use-fs-tree.js';
 import { useFileBrowserTreeActions } from './use-file-browser-tree-actions.js';
 import { useFileBrowserResourceActions } from './use-file-browser-resource-actions.js';
-import { findSelectedRowId } from './fs-uri.js';
+import { useSelectedRowId } from './use-selected-row-id.js';
 import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
 import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
 import type { useFileBrowserAcl } from './use-file-browser-acl.js';
@@ -126,6 +127,7 @@ export function useFileBrowser(
     useDirectoryPreviewLevels(activeUri);
   const { rows } = tree;
   const navigation = useFileBrowserNavigation({
+    scope: scopeKeyOf(client, requestOptions, rootUri),
     tree,
     activeUri,
     requestUri,
@@ -206,16 +208,13 @@ export function useFileBrowser(
     callerSignal: requestOptions?.signal ?? navigation.providerSignal,
     onAnchorChange: navigation.recordAnchor,
     inRoot,
-    confirmLeave,
+    confirmNavigation,
     setActiveKey,
     selectUri: navigation.selectUri,
     onSelect,
   });
 
-  const selectedId = useMemo(
-    () => findSelectedRowId(rows, activeUri, identifyUri),
-    [rows, activeUri, identifyUri],
-  );
+  const selectedId = useSelectedRowId(rows, activeUri, identifyUri);
   const previewError = blocked
     ? new Error(text[blocked === 'denied' ? 'accessDenied' : 'traverseOnly'])
     : preview.error;
@@ -241,6 +240,7 @@ export function useFileBrowser(
     error: tree.error ?? previewError,
     treeError: tree.error,
     previewError,
+    fileReadFailed: !blocked && preview.fileReadFailed,
     dashboards: boards.dashboards,
     previewDashboard: boards.current,
     previewIsCompile: preview.isCompileOutput,

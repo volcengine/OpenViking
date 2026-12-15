@@ -31,7 +31,6 @@ export function useContextReveal(
       props.query?.trim() ||
       props.loading ||
       props.treeLoading ||
-      props.disabled ||
       props.confirming
     )
       return;

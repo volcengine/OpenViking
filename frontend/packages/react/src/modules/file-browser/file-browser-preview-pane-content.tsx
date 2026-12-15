@@ -1,3 +1,4 @@
+import { openPreviewUri } from './preview-open-uri.js';
 import {
   fileBrowserPreviewPresentation,
   PreviewActionsContext,
@@ -29,7 +30,6 @@ export function FileBrowserPreviewPaneContent({
   canEditCompileSkill,
   previewSlots,
   systemFileEditing: systemEditing,
-  requestPreviewTabChange: requestTabChange,
   onEditingStateChange,
   requestOptions,
   repairFile,
@@ -59,15 +59,27 @@ export function FileBrowserPreviewPaneContent({
     previewTabs?.find(({ key }) => key === previewKey) ?? previewTabs?.[0];
 
   const { setPreviewKey } = browser.actions;
-  const onActiveChange = requestTabChange
-    ? (key: string) => {
-        if (key === tab?.key) {
-          setPreviewKey(key);
-        } else {
-          requestTabChange(() => setPreviewKey(key));
-        }
-      }
-    : setPreviewKey;
+  const onActiveChange = (key: string) => {
+    if (key === tab?.key) {
+      setPreviewKey(key);
+      return;
+    }
+    const { allowed: decision, current } = browser.confirmNavigation(
+      browser.currentUri ?? '',
+      'tab',
+    );
+    if (decision === true) {
+      if (current()) setPreviewKey(key);
+    } else if (decision)
+      void decision.then(
+        (allowed) => {
+          if (allowed && current()) setPreviewKey(key);
+        },
+        () => {
+          /* Keep the current tab. */
+        },
+      );
+  };
   const previewFooter = renderPreviewFooter(
     browser,
     tab,
@@ -141,15 +153,9 @@ export function FileBrowserPreviewPaneContent({
             locateDirectoryRepair={previewActions?.locateDirectoryRepair}
             onActiveChange={onActiveChange}
             onEditingStateChange={onEditingStateChange}
-            onOpenUri={async (target, options) => {
-              const decision = browser.confirmNavigation(target);
-              if (decision !== true && !(await decision)) return false;
-              // Forward the options: a cross-document fragment travels there, and dropping it
-              // opens the file without locating the anchor.
-              //
-              // 透传 options：跨文档片段在它里面，丢掉就只打开文件、不定位锚点。
-              return browser.actions.openResource(target, options);
-            }}
+            onOpenUri={(target, options) =>
+              openPreviewUri(browser, target, options)
+            }
             onSave={() => {
               if (browser.previewDashboard?.kind === 'wiki')
                 browser.refreshWikiConflicts();

@@ -115,7 +115,8 @@ test('Skill editing policy follows the selected configuration and preserves its 
   const fetch = backend([team, config('personal')]);
   const view = await mount(
     tree(fetch, target, {
-      canEditCompileSkill: (skill) => skill !== team.skill,
+      readOnly: (target) =>
+        target.kind === 'compileSkill' && target.skillUri === team.skill,
     }),
   );
   const skillButton = () =>

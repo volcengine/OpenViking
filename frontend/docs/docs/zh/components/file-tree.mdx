@@ -78,7 +78,7 @@ FileTree 把宿主提供的行渲染成可展开、可键盘操作的文件树�
 | slots.directoryIcon       | 目录图标，children 为默认内容                                                             | `ComponentType<FileTreeDirectoryIconSlotProps>`        | -                |
 | slots.fileIcon            | 自定义文件图标。默认按文件名推导，目录使用文件夹图标。                                    | `ComponentType<FileTreeIconSlotProps>`                 | -                |
 | slots.rowTooltip          | 渲染行的悬停浮层，提供后不再显示内置的目录说明，返回 `null` 时该行不显示浮层              | `FileTreeRowTooltip \| null`                           | -                |
-| onRowSelect               | 选中条目。提供对应异步操作时仅在成功后通知。                                              | `(row: FileTreeEntryRow) => void`                      | -                |
+| onRowSelect               | 直接处理选择，若提供 operations.select 则仅在操作成功且该行仍有效时通知                   | `(row: FileTreeEntryRow) => void`                      | -                |
 | onToggleExpand            | 展开或折叠目录。提供对应异步操作时仅在成功后通知。                                        | `(row: FileTreeEntryRow) => void`                      | -                |
 | slots                     | 自定义行和状态展示                                                                        | `FileTreeSlots`                                        | -                |
 | labels                    | 覆盖界面文案                                                                              | `FileTreeLabels`                                       | -                |

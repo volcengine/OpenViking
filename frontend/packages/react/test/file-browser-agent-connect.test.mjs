@@ -20,50 +20,27 @@ const moduleEntry = (props) =>
     OpenVikingProvider,
     { fetch: () => ok([]) },
     createElement(FileBrowser, {
-      locale: 'en-US',
       agentConnect: { apiKey: 'demo-key' },
       ...props,
     }),
   );
 
-test('FileBrowser lets an external entry open the same drawer and handle close requests', async (t) => {
+test('the built-in drawer opens, closes and can reopen without external state', async (t) => {
   mockAgentConnectCatalog(t);
-  const requests = [];
-  const render = (open) =>
-    moduleEntry({
-      agentConnectOpen: open,
-      onAgentConnectOpenChange: (next) => requests.push(next),
-    });
-  const host = await mount(render(false));
+  const host = await mount(moduleEntry({}));
   const trigger = host.container.querySelector('[aria-haspopup="dialog"]');
   try {
     await click(trigger);
-    assert.deepEqual(requests, [true]);
-    assert.equal(drawer(), null, 'the host decides whether to open');
-
-    await host.render(render(true));
-    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
     assert.ok(drawer());
-    assert.ok(
-      drawer()
-        .querySelector('.ov-agent-connect__copy')
-        .classList.contains('arco-btn-primary'),
-    );
-    assert.deepEqual(requests, [true], 'prop updates do not echo events');
-
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
     await click(drawer().querySelector('.ov-drawer__close'));
-    assert.deepEqual(requests, [true, false]);
-    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
-
-    await host.render(render(false));
     await finishTransition();
-    assert.equal(drawer(), null);
-    assert.deepEqual(requests, [true, false]);
-
-    await host.render(render(true));
-    assert.ok(drawer());
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+    await click(trigger);
+    assert.equal(trigger.getAttribute('aria-expanded'), 'true');
     await click(document.querySelector('.ov-drawer__mask'));
-    assert.deepEqual(requests, [true, false, false]);
+    await finishTransition();
+    assert.equal(trigger.getAttribute('aria-expanded'), 'false');
   } finally {
     await host.unmount();
   }

@@ -14,7 +14,7 @@ import SearchIcon from '../../../../icons/svg/scope-switcher/search.svg?react';
 import { FileTree } from '../file-tree/index.js';
 import type { FileTreeHandle, FileTreeEntryRow } from '../file-tree/types.js';
 import { normalizeUri } from './use-context-reveal.js';
-import type { ContextPickerProps } from './types.js';
+import type { ContextPickerProps, PickerPanelProps } from './types.js';
 
 export function PickerTree({
   props,
@@ -27,7 +27,7 @@ export function PickerTree({
   emptyLabel,
   clearLabel,
 }: {
-  props: ContextPickerProps;
+  props: PickerPanelProps;
   selected: ReadonlySet<string>;
   select: (row: FileTreeEntryRow) => void;
   blocked: boolean;

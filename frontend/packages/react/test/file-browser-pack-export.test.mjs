@@ -5,25 +5,33 @@ import {
   tree,
   mount,
   rootUri,
-  click,
 } from './helpers/preview-native-dom.mjs';
 
-for (const [name, isDir] of [
+for (const [name, isDir, enabled = true] of [
   ['guide.md', false],
   ['README', false],
   ['folder', true],
+  ['disabled-folder', true, false],
   ['folder.with.dots', true],
 ]) {
   test(`the native menu exports only directories: ${name}`, async () => {
     const uri = `${rootUri}/${name}`;
-    const view = await mount(tree(fixture(uri, isDir), uri));
+    let commands;
+    const view = await mount(
+      tree(fixture(uri, isDir), uri, {
+        previewActions: enabled ? { exportPackEnabled: true } : undefined,
+        slots: {
+          actions: ({ defaultActions }) => {
+            commands = defaultActions.flat().map((action) => action.key);
+            return null;
+          },
+        },
+      }),
+    );
     try {
-      await click(view.container.querySelector('[aria-haspopup="menu"]'));
-      const commands = [...document.querySelectorAll('[role="menuitem"]')].map(
-        (item) => item.textContent.trim(),
-      );
-      assert.equal(commands.includes('Export .ovpack'), isDir);
-      assert.equal(commands.includes('Download'), !isDir);
+      assert.ok(commands);
+      assert.equal(commands.includes('exportPack'), isDir && enabled);
+      assert.equal(commands.includes('download'), !isDir);
     } finally {
       await view.unmount();
     }

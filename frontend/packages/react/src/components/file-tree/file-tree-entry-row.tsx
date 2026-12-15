@@ -67,14 +67,16 @@ export function FileTreeRowView({
 
   const rowNode = (
     <div
+      {...extraAttributes}
       role="treeitem"
       tabIndex={0}
       aria-level={row.depth + 1}
       aria-selected={row.selectable === false ? undefined : isSelected}
       aria-expanded={canExpand ? isExpanded : undefined}
-      aria-disabled={row.disabled || undefined}
+      aria-disabled={
+        row.disabled || extraAttributes['aria-disabled'] || undefined
+      }
       title={hasTooltip ? undefined : title}
-      {...extraAttributes}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__row', extraClassName]
         .filter(Boolean)
@@ -82,6 +84,7 @@ export function FileTreeRowView({
       data-selected={isSelected || undefined}
       data-disabled={row.disabled || undefined}
       data-kind={row.kind}
+      data-entry-type={row.type}
       data-trailing-position={ctx.rowTrailingPosition}
       style={{ ...rowStyle(row.depth, pinTrailing), ...extraStyle }}
       onClick={handleClick}

@@ -17,6 +17,12 @@ export interface FileBrowserOpenResourceOptions {
 }
 
 export interface FileBrowserHandle {
+  /** 事件内读取当前预览编辑器，加载和无预览时为空。Read the committed editor, if mounted. */
+  getEditor: () =>
+    | ReturnType<
+        import('../../components/file-preview/index.js').FilePreviewHandle['getEditor']
+      >
+    | undefined;
   /** Ask before leaving the current preview with an unsaved edit. */
   confirmLeave?: () => boolean | Promise<boolean>;
   /** Reload the tree and preview, or only the given directory listing. */

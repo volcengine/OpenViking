@@ -61,8 +61,7 @@ export default function FileBrowserAclDemo() {
       <div style={{ height: 580 }}>
         <OpenVikingProvider fetch={demo.fetch} accountId="demo" userId="alice">
           <FileBrowser
-            acl
-            filterDeniedEntries={filterDeniedEntries}
+            acl={{ deniedEntries: filterDeniedEntries ? 'hide' : 'show' }}
             rootUri="viking://resources"
             defaultUri={ACL_URI}
           />

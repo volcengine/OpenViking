@@ -15,7 +15,6 @@ export const getBuiltInLabels = localizedCopy((): Required<ShellLabels> => ({
     i18next.t('file_browser_format_preview_updated_at', '更新于 {time}', {
       time,
     }),
-  previewModelNotice: '',
   accessDenied: i18next.t('file_browser_access_denied', '无权查看此节点。'),
   traverseOnly: i18next.t(
     'file_browser_traverse_only',

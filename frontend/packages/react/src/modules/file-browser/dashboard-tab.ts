@@ -1,4 +1,3 @@
-import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import { createElement } from 'react';
 import type { OvRequestOptions } from '../../client/types.js';
 import type { FilePreviewTab } from '../../components/file-preview/index.js';
@@ -20,7 +19,6 @@ export function createDashboardTab(
     isFile,
     wikiQuery,
     experienceDataSource,
-    experienceDashboardSlots,
     renderDashboard,
     onOpenUri,
     onOpenDashboard,
@@ -31,7 +29,6 @@ export function createDashboardTab(
     isFile: boolean;
     wikiQuery: ReturnType<typeof useWikiDashboard>;
     experienceDataSource?: FileBrowserExperienceDataSource;
-    experienceDashboardSlots?: ExperienceDashboardProps['slots'];
     renderDashboard?: NonNullable<
       import('./types.js').FileBrowserProps['slots']
     >['dashboard'];
@@ -54,7 +51,6 @@ export function createDashboardTab(
         ...common,
         requestOptions,
         dataSource: experienceDataSource,
-        slots: experienceDashboardSlots,
         refreshGeneration: generation,
       })
     : createElement(WikiDashboardView, {

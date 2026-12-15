@@ -95,7 +95,8 @@ for (const [uri, isDir, targets, actions, editable] of cases) {
     let context;
     const view = await mount(
       tree(fetch, uri, {
-        previewSlots: {
+        previewActions: { exportPackEnabled: true },
+        slots: {
           actions(value) {
             context = value;
             return null;
@@ -134,7 +135,7 @@ test('boolean visibility hides defaults without granting resources a capability 
   const fetch = fixture(uri, false);
   let context;
   const props = {
-    previewSlots: {
+    slots: {
       actions(value) {
         context = value;
         return null;
@@ -152,7 +153,6 @@ test('boolean visibility hides defaults without granting resources a capability 
             'edit',
             'copyPath',
             'download',
-            'exportPack',
             'delete',
             'history',
           ],

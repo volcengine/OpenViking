@@ -67,7 +67,7 @@ export function defaultPreviewActions({
       icon: <ImportIcon />,
       onClick: () => show('importPack'),
     });
-  if (policy.exportPack && !options?.excludedActions?.includes('exportPack'))
+  if (policy.exportPack && options?.exportPackEnabled)
     packActions.push({
       key: 'exportPack',
       label: text.exportPack,

@@ -57,9 +57,14 @@ export default function ModulesBasic() {
           ref={browser}
           rootUri={ROOT}
           readOnly
-          dashboardKinds={[]}
+          slots={{ dashboard: null }}
           style={{ height: 460 }}
-          onRowSelect={({ uri, name, type }) => {
+          onNavigate={(intent) => {
+            if (intent.kind === 'resource' || intent.kind === 'missing') return;
+            const {
+              uri,
+              entry: { name, type },
+            } = intent;
             if (mode === 'conversation' && type === 'directory')
               setSelected([{ uri, name, type }]);
           }}

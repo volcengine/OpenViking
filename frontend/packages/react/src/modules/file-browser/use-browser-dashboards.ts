@@ -1,5 +1,4 @@
 import { markDashboardConflicts } from './mark-dashboard-conflicts.js';
-import type { ExperienceDashboardProps } from '../experience-dashboard/index.js';
 import type { FileBrowserExperienceDataSource } from './experience-data-source.js';
 import { useDashboardTab } from './use-dashboard-tab.js';
 import type { FileBrowserDashboardLabels, FileBrowserProps } from './types.js';
@@ -34,7 +33,6 @@ export function useBrowserDashboards({
   wikiDashboardRequiresWrite,
   listedWritableUris,
   experienceDataSource,
-  experienceDashboardSlots,
   renderDashboard,
   dashboardLabels,
 }: {
@@ -50,7 +48,6 @@ export function useBrowserDashboards({
   wikiDashboardRequiresWrite?: (uri: string) => boolean;
   listedWritableUris?: ReadonlySet<string>;
   experienceDataSource?: FileBrowserExperienceDataSource;
-  experienceDashboardSlots?: ExperienceDashboardProps['slots'];
   renderDashboard?: NonNullable<FileBrowserProps['slots']>['dashboard'];
   requestOptions?: OvRequestOptions;
   onOpenUri: (uri: string) => Promise<void>;
@@ -172,7 +169,6 @@ export function useBrowserDashboards({
     conflictRevision,
     isFile,
     experienceDataSource,
-    experienceDashboardSlots,
     renderDashboard,
     onOpenUri: (target) => {
       close();

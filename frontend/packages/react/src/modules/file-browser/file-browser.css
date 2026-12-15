@@ -581,9 +581,3 @@ html.dark .ov-file-browser__empty-art {
 .ov-file-browser__preview-extra-meta:not(:first-child, :empty)::before {
   content: '·' / '';
 }
-
-.ov-file-browser__preview-model {
-  margin-inline-start: auto;
-  text-align: end;
-  line-height: 20px;
-}

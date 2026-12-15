@@ -62,8 +62,8 @@ for (const foldWhilePending of [false, true]) {
         h(FileBrowser, {
           rootUri: root,
           uri,
-          dashboardKinds: [],
-          defaultExpansionSnapshot: {
+          slots: { dashboard: null },
+          defaultExpansion: {
             expandedUris: [sibling, parent, child],
             collapsedUris: [],
           },

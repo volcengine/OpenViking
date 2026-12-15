@@ -20,8 +20,7 @@ import { toastContent } from './helpers/feedback-dom.mjs';
 test('equivalent request options preserve confirmation and requests during locale changes', async (t) => {
   t.after(() => initI18n('en'));
   const fetch = fixture();
-  const render = (locale) =>
-    tree(fetch, { locale, requestOptions: { resourceId: 'shared' } });
+  const render = (locale) => tree(fetch, { locale }, { resourceId: 'shared' });
   const view = await mount(render('en-US'));
   try {
     await open();
@@ -49,11 +48,14 @@ test('equivalent request options do not cancel a pending save or lose its succes
     call.init.method === 'PUT' ? pending.promise : undefined,
   );
   const render = (locale) =>
-    tree(fetch, {
-      locale,
-      requestOptions: { userId: 'alice', resourceId: 'shared' },
-      acl: { onChange: notify },
-    });
+    tree(
+      fetch,
+      {
+        locale,
+        acl: { onChange: notify },
+      },
+      { userId: 'alice', resourceId: 'shared' },
+    );
   const view = await mount(render('en-US'));
   try {
     await open();
@@ -159,12 +161,10 @@ test('a failed ACL save does not announce success', async () => {
   }
 });
 
-test('the ACL success toast respects host-provided copy', async () => {
-  const view = await mount(
-    tree(fixture(), {
-      labels: { acl: { saved: 'Custom permissions saved' } },
-    }),
-  );
+test('the ACL success toast uses app copy', async (t) => {
+  t.after(() => initI18n('en'));
+  await initI18n('en', { file_browser_acl_saved: 'Custom permissions saved' });
+  const view = await mount(tree(fixture()));
   try {
     await open();
     await level('group:research', 'Can edit');

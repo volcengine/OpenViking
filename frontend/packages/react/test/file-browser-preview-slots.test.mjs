@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import { getI18n } from '@openviking/react/i18n';
 import { waitForEditor, setEditor } from './helpers/preview-editor-dom.mjs';
 import assert from 'node:assert/strict';
@@ -30,7 +31,7 @@ for (const isDir of [false, true]) {
       value: { writeText: async (value) => (copied = value) },
     });
     const extraActions = h('button', { type: 'button' }, 'Host action');
-    const view = await mount(tree(fetch, { previewSlots: { extraActions } }));
+    const view = await mount(tree(fetch, { slots: { extraActions } }));
     const area = () =>
       view.container.querySelector('.ov-file-preview__header-actions');
     try {
@@ -39,7 +40,7 @@ for (const isDir of [false, true]) {
       const reads = fetch.calls.length;
       await view.render(
         tree(fetch, {
-          previewSlots: {
+          slots: {
             extraActions,
             actions: (value) => {
               actions = value;
@@ -56,7 +57,7 @@ for (const isDir of [false, true]) {
       assert.equal(actions.canCopyPath, true);
       await act(async () => area().querySelector('button').click());
       assert.equal(copied, uri);
-      await view.render(tree(fetch, { previewSlots: { actions: null } }));
+      await view.render(tree(fetch, { slots: { actions: null } }));
       assert.equal(area(), null);
       assert.ok(view.container.querySelector('[aria-label="Copy path"]'));
       assert.equal(fetch.calls.length, reads);
@@ -105,7 +106,7 @@ test('custom preview editing retains drafts after failure and respects readOnly'
       return h('span', null, value.editing ? 'Host editing' : 'Host actions');
     },
   };
-  const view = await mount(tree(fetch, { previewSlots }));
+  const view = await mount(tree(fetch, { slots: previewSlots }));
   try {
     assert.equal(actions.canEdit, true);
     await act(async () => actions.startEditing());
@@ -137,7 +138,7 @@ test('custom preview editing retains drafts after failure and respects readOnly'
     await settle();
     assert.equal(actions.editing, false);
     assert.equal(writes, 2);
-    await view.render(tree(fetch, { previewSlots, readOnly: true }));
+    await view.render(tree(fetch, { slots: previewSlots, readOnly: true }));
     assert.equal(actions.canEdit, false);
     await act(async () => actions.startEditing());
     assert.equal(view.container.querySelector('.cm-content'), null);
@@ -146,16 +147,15 @@ test('custom preview editing retains drafts after failure and respects readOnly'
   }
 });
 
-test('nested preview copy keeps FileBrowser defaults and updates without reloading the file', async () => {
+test('shared preview copy keeps FileBrowser defaults and updates without reloading the file', async () => {
   const fetch = fixture(true, '# Summary');
-  const show = (copyPath) =>
-    tree(fetch, { labels: { preview: { copyPath, viewSwitch: undefined } } });
-  const view = await mount(show('Copy document URI'));
+  await initI18n('en', { file_browser_copy_path: 'Copy document URI' });
+  const view = await mount(tree(fetch));
   try {
     const reads = fetch.countOf('/api/v1/content/abstract');
     assert.ok(reads > 0);
     assert.ok(view.container.querySelector('[aria-label="Copy document URI"]'));
-    await view.render(show(undefined));
+    await act(() => initI18n('en'));
     assert.ok(view.container.querySelector('[aria-label="Copy path"]'));
     assert.ok(view.container.querySelector('[aria-label="Switch view"]'));
     await act(() => getI18n().changeLanguage('zh'));

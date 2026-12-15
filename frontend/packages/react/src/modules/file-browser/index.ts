@@ -1,9 +1,6 @@
 export { FileBrowser } from './file-browser.js';
 export { createMarkdownAnchorLocator } from '../../shared/markdown/locate-markdown-anchor.js';
 export type {
-  FileBrowserLabels,
-  FileBrowserWorkflowLabels,
-  FileBrowserDashboardLabels,
   FileBrowserProps,
   FileBrowserDashboardSlotProps,
   FileBrowserImportResourcesSlotProps,
@@ -11,7 +8,10 @@ export type {
   FileBrowserComponent,
   FileBrowserHandle,
   FileBrowserOpenResourceOptions,
-  FileBrowserPreviewSlots,
+  FileBrowserNavigation,
+  FileBrowserWriteTarget,
+  FileBrowserSlots,
+  FileBrowserConnectSlotProps,
   FileBrowserPreviewActions,
   FileBrowserPreviewActionContext,
 } from './types.js';
@@ -26,9 +26,7 @@ export type {
   FileBrowserAclContext,
   FileBrowserAclPrincipalPage,
   FileBrowserAclOptions,
-  FileBrowserAclLabels,
 } from './acl-types.js';
-export type { FileBrowserActionBarLabels } from '../../components/file-browser-action-bar/types.js';
 
 export type {
   FileBrowserPreviewActionsSlotProps,

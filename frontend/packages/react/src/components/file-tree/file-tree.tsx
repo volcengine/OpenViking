@@ -93,6 +93,7 @@ const FileTreeView: FileTreeComponent = function FileTree({
   );
   const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
+    rows,
     operations,
     onRowSelect,
     onToggleExpand,

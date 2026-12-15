@@ -119,7 +119,7 @@ FilePreview 已内置 FileViewer 正文渲染器。
 | 参数                 | 说明                                                                              | 类型                                                                | 默认值     |
 | -------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------- |
 | tabs                 | 页签列表，至少一个，用 `kind` 区分文件、目录和内容页签                            | `readonly [FilePreviewTab, ...FilePreviewTab[]]`                    | 必填       |
-| activeKey            | 受控的当前页签，找不到对应页签时显示第一个                                        | `string`                                                            | -          |
+| activeKey            | 受控时须提供 onActiveChange，不可同时传 defaultActiveKey                          | `string`                                                            | -          |
 | defaultActiveKey     | 非受控时的初始页签                                                                | `string`                                                            | 第一个页签 |
 | toolbar              | 通过 excludedActions 排除操作，页签与组件取并集。                                 | `FilePreviewToolbarOptions`                                         | -          |
 | onActiveChange       | 上报目标页签的 key，受控时由宿主更新 activeKey                                    | `(key: string) => void`                                             | -          |
@@ -429,6 +429,7 @@ FilePreview 已内置 FileViewer 正文渲染器。
 | setActiveTab    | 切换到指定页签，页签不存在、被禁用、已是当前页签、正在保存或等待放弃确认时返回 `false`                          | `(key: string) => boolean`          | -      |
 | confirmLeave    | 询问是否放弃已修改的草稿。没有未保存的改动时返回 `true`，正在保存或已有待处理确认时返回 `false`                 | `() => boolean \| Promise<boolean>` | -      |
 | getActiveTab    | 返回当前页签的 `key`                                                                                            | `() => string`                      | -      |
+| getEditor       | 在事件中读取已挂载编辑器的草稿、路径、编辑和保存状态，调用 save() 保存                                          | `FilePreviewHandle["getEditor"]`    |
 | getViewerHandle | 返回当前文件页签的 FileViewer 句柄，用于翻页、搜索和缩放，当前不是文件页签、是图片或视频、尚未就绪时返回 `null` | `() => ViewerHandle \| null`        | -      |
 
 用户确认放弃草稿后，`setActiveTab` 继续切换页签。宿主可在改变受控页签或离开页面前调用 `await previewRef.current?.confirmLeave()`，返回 `true` 后继续。

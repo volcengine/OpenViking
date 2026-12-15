@@ -16,8 +16,8 @@ const requestOptions = { userId: 'search-user' };
 const render = (fetch, locale = 'en-US') =>
   h(
     OpenVikingProvider,
-    { fetch, baseUrl: 'https://ov.test' },
-    h(FileBrowser, { locale, rootUri: scope, requestOptions }),
+    { fetch, baseUrl: 'https://ov.test', ...requestOptions },
+    h(FileBrowser, { rootUri: scope }),
   );
 const trigger = () =>
   document.querySelector('.ov-file-browser__search-trigger');

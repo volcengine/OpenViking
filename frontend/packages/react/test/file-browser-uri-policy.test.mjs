@@ -22,7 +22,7 @@ for (const [uri, history, edit, canDelete] of cases) {
     const view = await mount(
       tree(fixture(uri, false, undefined, [{ to: target }]), uri, {
         rootUri: 'viking://',
-        previewSlots: {
+        slots: {
           actions: (value) => {
             context = value;
             return null;

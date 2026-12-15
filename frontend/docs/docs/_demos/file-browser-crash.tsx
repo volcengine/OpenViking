@@ -25,14 +25,12 @@ function Browser({
     <OpenVikingProvider fetch={preview.fetch}>
       <div style={{ height: 480, display: 'flex' }}>
         <FileBrowser
-          defaultExpandedPathUri={MEMORIES}
+          defaultExpansion={MEMORIES}
           defaultUri={PROFILE}
           onImportResources={() => undefined}
           slots={{
             importResources: ({ trigger }) =>
               target === 'tree' ? <Fault>{trigger}</Fault> : trigger,
-          }}
-          previewSlots={{
             // 预览操作区由组件内的错误边界接住，和目录树是两个独立区域。
             actions:
               target === 'preview'

@@ -1,6 +1,6 @@
 import { isSystemUri } from '../../shared/resource-uri.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
-import type { FileBrowserPreviewSlots } from './types.js';
+import type { FileBrowserPreviewSlots } from './preview-types.js';
 
 export function withSystemPreviewSlots(
   tabs: FileBrowserApi['previewTabs'],

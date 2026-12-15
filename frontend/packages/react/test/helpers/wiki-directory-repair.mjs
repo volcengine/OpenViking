@@ -54,8 +54,8 @@ export async function mountDirectory(
       acl: true,
       ...browserProps,
       ref: browserRef,
-      defaultExpandedPathUri: target,
-      onUriChange: setUri,
+      defaultExpansion: target,
+      onNavigate: ({ uri }) => setUri(uri),
     });
   }
   const view = await mount(h(Browser));

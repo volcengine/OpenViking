@@ -62,7 +62,7 @@ test('a changed default directory does not restart tree loading after mount', as
       { fetch },
       h(browser.FileBrowser, {
         rootUri: root,
-        defaultExpandedPathUri: root + '/' + name,
+        defaultExpansion: root + '/' + name,
       }),
     );
   const view = await mount(page('a'));

@@ -36,7 +36,7 @@ const element = (fetch, accountId = 'A') =>
   h(
     OpenVikingProvider,
     { fetch, accountId, baseUrl: 'https://ov.test' },
-    h(FileBrowser, { rootUri: root, dashboardKinds: [] }),
+    h(FileBrowser, { rootUri: root, slots: { dashboard: null } }),
   );
 
 test('opening one folder expands its single-directory chain and can still fold it', async () => {

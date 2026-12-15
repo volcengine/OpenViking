@@ -9,13 +9,11 @@ export function PreviewCompilePicker({
   field,
   requestOptions,
   ...props
-}: Omit<ContextPickerProps, 'rows'> & {
+}: Omit<ContextPickerProps, 'rows' | 'query' | 'onQueryChange' | 'value'> & {
   field: 'from' | 'skill';
   requestOptions?: OvRequestOptions;
 }) {
-  const [initialExpandedUri] = useState(
-    () => (props.value ?? props.defaultValue)?.[0]?.uri,
-  );
+  const [initialExpandedUri] = useState(() => props.defaultValue?.[0]?.uri);
   const tree = useFsTree({
     client: useOvClient(),
     rootUri: 'viking://',

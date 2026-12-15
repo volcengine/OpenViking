@@ -36,7 +36,11 @@ export function PreviewCompileDetails(props: Props & { compileName?: string }) {
   const [editing, setEditing] = useState<CompileField>();
   const config = saved ?? query.data;
   const skillReadOnly =
-    config && props.canEditCompileSkill?.(config.skill) === false;
+    config &&
+    props.canEditCompileSkill?.(
+      config.skill,
+      config.compile_name || props.compileName,
+    ) === false;
   const canEditField =
     props.canWrite && !(editing === 'skill' && skillReadOnly);
   if (editing && !canEditField) {

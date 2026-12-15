@@ -65,32 +65,30 @@ export default function FileBrowserBasic() {
         <FileBrowser
           ref={browserRef}
           uri={uri}
-          onUriChange={setUri}
-          defaultExpandedPathUri={MEMORIES}
+          onNavigate={(intent) => {
+            if (intent.kind === 'row' || intent.kind === 'resource')
+              setUri(intent.uri);
+          }}
+          defaultExpansion={MEMORIES}
           agentConnect={{ apiKey: 'demo-api-key' }}
           onImportResources={() => setImported(true)}
           experienceDataSource={customExperience ? demoMetrics : undefined}
-          experienceDashboardSlots={
-            customExperience
-              ? {
-                  sections: {
-                    effect: ({ children: content }) => (
-                      <div>
-                        <p>
-                          {componentLocale === 'zh-CN'
-                            ? '宿主模拟统计'
-                            : 'Simulated host metrics'}
-                        </p>
-                        {content}
-                      </div>
-                    ),
-                  },
-                }
-              : undefined
-          }
-          previewSlots={preview.previewSlots}
           previewActions={preview.previewActions}
           slots={{
+            ...preview.previewSlots,
+            dashboard: ({ dashboard, children }) =>
+              customExperience && dashboard.kind === 'experience' ? (
+                <div>
+                  <p>
+                    {componentLocale === 'zh-CN'
+                      ? '宿主模拟统计'
+                      : 'Simulated host metrics'}
+                  </p>
+                  {children}
+                </div>
+              ) : (
+                children
+              ),
             importResources: ({ trigger }) => (
               <span data-file-browser-import-trigger>{trigger}</span>
             ),

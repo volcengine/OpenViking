@@ -4,7 +4,7 @@ const identity =
 const data =
   /^(rows|records|history|messages|attachments|references|sessions|quickInputs|options|visibleOptions|total|items|data|tabs|steps|features|notices|trackedTasks|extraNotices|commands|commandGroups|quickCommands|modes|name|title|description|details|text|output|request|status|activation|apiKey|rootUri|dashboardKinds|userId|accountId|resourceId)$/;
 const controlled =
-  /^(value|selectedKeys?|activeKey|step|query|draft|mode|uri|open|agentConnectOpen|days|page)$/;
+  /^(value|selectedKeys?|activeKey|step|query|draft|mode|uri|open|days|page)$/;
 function owner(name) {
   if (name === 'onChange') return 'value';
   if (name === 'onActiveChange') return 'activeKey';

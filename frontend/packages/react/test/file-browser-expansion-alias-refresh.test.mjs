@@ -51,9 +51,13 @@ async function fixture(saved) {
       { fetch, baseUrl: 'https://ov.test', queryClient: client },
       h(FileBrowser, {
         rootUri: root,
-        dashboardKinds: [],
-        defaultExpandedUris: saved ? [saved] : [],
-        onExpandedUrisChange: (uris) => snapshots.push([...uris]),
+        slots: { dashboard: null },
+        defaultExpansion: {
+          expandedUris: saved ? [saved] : [],
+          collapsedUris: [],
+        },
+        onExpansionSnapshotChange: ({ expandedUris: uris }) =>
+          snapshots.push([...uris]),
       }),
     ),
   );

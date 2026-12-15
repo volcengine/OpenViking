@@ -6,7 +6,7 @@ import type { ResolvedLabels } from './file-browser-labels.js';
 import type {
   FileBrowserPreviewActions,
   FileBrowserPreviewSlots,
-} from './types.js';
+} from './preview-types.js';
 
 // Keep the action component mounted when permissions or draft metadata change.
 type Binding = {
@@ -56,7 +56,8 @@ export function fileBrowserPreviewPresentation(
     ? { component: customActions, extend: getContext }
     : undefined;
   const slots = {
-    ...previewSlots,
+    hiddenPathMenu: previewSlots?.hiddenPathMenu,
+    extraActions: previewSlots?.extraActions,
     breadcrumbPending,
     actions: customActions ? PreviewActions : customActions,
   };

@@ -101,7 +101,7 @@ const activeReply = { streaming: { parts: [], iteration: 0 }, onCancel() {} };
 // @ts-expect-error Expiration actions belong to the host's rowTrailing slot.
 <FileTree rows={rows} onOpenRetentionSettings={() => {}} />;
 // @ts-expect-error Loading, query and selection drive the opening reveal.
-<ContextPicker rows={rows} open autoRevealDisabled />;
+<ContextPicker rows={rows} open onCancel={() => {}} autoRevealDisabled />;
 
 // @ts-expect-error The application owns locale through @openviking/react/i18n.
 <FileBrowser locale="en-US" />;
@@ -124,11 +124,8 @@ void [regionalProvider, regionalNotices];
 // @ts-expect-error Service-managed views use the same navigation.
 <Console chatOptions={{ service }} conversation={{ onOpenUri() {} }} />;
 
-<FileBrowser
-  labels={{ preview: { copyPath: 'Copy URI', viewSwitch: 'View' } }}
-/>;
-// @ts-expect-error Preview controls have one override path.
-<FileBrowser labels={{ copyPath: 'Copy URI' }} />;
+// @ts-expect-error FileBrowser uses application translations.
+<FileBrowser labels={{}} />;
 type ExperienceRow =
   import('@openviking/react/modules/experience-dashboard').ExperienceItem;
 const unusedMetric: ExperienceRow = {
@@ -163,7 +160,7 @@ const mixed = {
 // @ts-expect-error The host composes its toolbar beside FileTree.
 <FileTree rows={rows} onSearch={() => {}} />;
 // @ts-expect-error Omit onConfirm to disable confirmation.
-<ContextPicker rows={rows} open confirmDisabled />;
+<ContextPicker rows={rows} open onCancel={() => {}} confirmDisabled />;
 
 // @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
 <ScopeCascade levels={[{ ...choice, open: false }]} />;

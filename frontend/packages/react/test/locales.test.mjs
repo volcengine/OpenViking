@@ -30,12 +30,11 @@ for (const [Component, props, zh, en] of cases) {
   });
 }
 
-test('changing the shared language updates copy while preserving host overrides', async () => {
+test('changing the shared language updates both entry labels', async () => {
   await initI18n();
   const props = {
-    onConnectAgent() {},
+    slots: { connectAgent: ({ trigger }) => trigger },
     onImportResources() {},
-    labels: { actionBar: { connectAgent: 'Host agent' } },
   };
   const view = await mount(
     h(
@@ -49,12 +48,12 @@ test('changing the shared language updates copy while preserving host overrides'
   );
   assert.equal(
     view.container.querySelector('.ov-file-browser-action-bar').textContent,
-    'Host agent导入资源',
+    '连接 Agent导入资源',
   );
   await act(() => getI18n().changeLanguage('en'));
   assert.equal(
     view.container.querySelector('.ov-file-browser-action-bar').textContent,
-    'Host agentImport resources',
+    'Connect AgentImport resources',
   );
   await view.unmount();
 });

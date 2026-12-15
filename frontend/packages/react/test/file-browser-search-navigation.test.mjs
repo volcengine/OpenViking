@@ -26,7 +26,10 @@ test('ranked results highlight by keyboard and open without fetching a search pr
     h(
       OpenVikingProvider,
       { baseUrl: 'https://ov.test', fetch },
-      h(FileBrowser, { uri: null, onUriChange: (uri) => opened.push(uri) }),
+      h(FileBrowser, {
+        uri: null,
+        onNavigate: ({ uri: uri }) => opened.push(uri),
+      }),
     ),
   );
   const wait = (ms) =>

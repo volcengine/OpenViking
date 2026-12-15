@@ -7,7 +7,6 @@ export function splitFileBrowserOptions({
   aclLabels,
   dashboardKinds,
   experienceDataSource,
-  experienceDashboardSlots,
   renderDashboard,
   dashboardLabels,
   controlled = false,
@@ -29,7 +28,6 @@ export function splitFileBrowserOptions({
     dashboard: {
       dashboardKinds,
       experienceDataSource,
-      experienceDashboardSlots,
       renderDashboard,
       dashboardLabels,
     },

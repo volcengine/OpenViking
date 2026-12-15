@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { offlineFetch } from '#file-browser-basic-data';
 import type {
   FileBrowserPreviewActions,
-  FileBrowserPreviewSlots,
+  FileBrowserSlots,
 } from '@openviking/react/modules/file-browser';
 
 export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
@@ -89,6 +89,7 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
     [],
   );
   const previewActions: FileBrowserPreviewActions = {
+    exportPackEnabled: true,
     items:
       mode === 'append'
         ? (context) => [
@@ -108,7 +109,7 @@ export function usePreviewControls(locale: 'zh-CN' | 'en-US') {
       ? { excludedActions: ['copyContent', 'edit', 'delete'] as const }
       : {}),
   };
-  const previewSlots: FileBrowserPreviewSlots = {
+  const previewSlots: Pick<FileBrowserSlots, 'extraActions' | 'actions'> = {
     actions:
       mode === 'hidden'
         ? null

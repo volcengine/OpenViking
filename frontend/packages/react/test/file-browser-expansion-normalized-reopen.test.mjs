@@ -55,8 +55,8 @@ test('an unresolved reopen survives normalized listings and serialized fold edit
         },
         h(FileBrowser, {
           rootUri: root,
-          dashboardKinds: [],
-          defaultExpansionSnapshot: copy(saved),
+          slots: { dashboard: null },
+          defaultExpansion: copy(saved),
           onExpansionSnapshotChange: (snapshot) => {
             saved = copy(snapshot);
           },

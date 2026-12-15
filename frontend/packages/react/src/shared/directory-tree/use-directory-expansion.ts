@@ -34,7 +34,6 @@ export function useDirectoryExpansion({
   rootUri,
   cacheScopeKey,
   defaultExpandedPathUri,
-  defaultExpandedUris,
   defaultExpansionSnapshot,
 }: {
   session: DirectoryQueries | undefined;
@@ -43,7 +42,6 @@ export function useDirectoryExpansion({
   rootUri: string;
   cacheScopeKey?: string;
   defaultExpandedPathUri?: string;
-  defaultExpandedUris?: readonly string[];
   defaultExpansionSnapshot?: DirectoryExpansionSnapshot;
 }) {
   const { identifyUri, readHome, resolveHome } = useResourceUriIdentity(
@@ -58,7 +56,6 @@ export function useDirectoryExpansion({
     state: ExpansionState;
   }>();
   const [initialPath] = useState(defaultExpandedPathUri);
-  const [legacySnapshot] = useState(defaultExpandedUris);
   const [structuredSnapshot] = useState(defaultExpansionSnapshot);
   const seedSession = useRef<DirectoryQueries>(undefined);
   // Bind the host's mount snapshot to the first committed query scope. A later
@@ -68,9 +65,7 @@ export function useDirectoryExpansion({
   }, [session]);
   const initialScope = !seedSession.current || seedSession.current === session;
   const seed = initialScope ? structuredSnapshot : undefined;
-  const savedExpansion = initialScope
-    ? (seed?.expandedUris ?? legacySnapshot)
-    : undefined;
+  const savedExpansion = seed?.expandedUris;
   const savedCollapses = seed?.collapsedUris;
   const savedEdits = seed?.pendingEdits;
   const initial = useMemo<ExpansionState>(() => {

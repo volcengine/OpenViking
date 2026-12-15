@@ -46,7 +46,7 @@ const laterPage = ({ path, uri, query }, folder) =>
 const listingFailure = () =>
   Promise.resolve(new Response('Listing failed', { status: 500 }));
 
-function browser(fetch, defaultExpandedUris, onExpandedUrisChange) {
+function browser(fetch, initialUris, onExpansionSnapshotChange) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -57,9 +57,13 @@ function browser(fetch, defaultExpandedUris, onExpandedUrisChange) {
       h(FileBrowser, {
         rootUri: root,
         uri,
-        dashboardKinds: [],
-        defaultExpandedUris,
-        onExpandedUrisChange,
+        slots: { dashboard: null },
+        defaultExpansion: initialUris && {
+          expandedUris: initialUris,
+          collapsedUris: [],
+        },
+        onExpansionSnapshotChange: ({ expandedUris }) =>
+          onExpansionSnapshotChange?.(expandedUris),
       }),
     );
 }

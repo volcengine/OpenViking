@@ -39,8 +39,8 @@ test('a deep-linked file keeps its preview when the restored tree discovers it',
       h(FileBrowser, {
         rootUri: root,
         uri: file,
-        defaultExpandedPathUri: directory,
-        dashboardKinds: [],
+        defaultExpansion: directory,
+        slots: { dashboard: null },
       }),
     ),
   );

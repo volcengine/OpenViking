@@ -27,7 +27,7 @@ const row = (view, uri) =>
   view.container.querySelector(`[data-file-tree-row-id="${uri}"]`);
 const expanded = (view, uri) => row(view, uri)?.getAttribute('aria-expanded');
 
-function element(fetch, defaultExpansionSnapshot, onExpansionSnapshotChange) {
+function element(fetch, defaultExpansion, onExpansionSnapshotChange) {
   return h(
     OpenVikingProvider,
     {
@@ -39,8 +39,8 @@ function element(fetch, defaultExpansionSnapshot, onExpansionSnapshotChange) {
     },
     h(FileBrowser, {
       rootUri: root,
-      dashboardKinds: [],
-      defaultExpansionSnapshot,
+      slots: { dashboard: null },
+      defaultExpansion,
       onExpansionSnapshotChange,
     }),
   );

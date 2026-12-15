@@ -51,22 +51,19 @@ export interface FileBrowserDetailProps {
 
 export interface FileBrowserPreviewPaneProps extends Pick<
   FileBrowserProps,
-  | 'readOnly'
-  | 'previewActions'
-  | 'previewSlots'
-  | 'systemFileEditing'
-  | 'canEditCompileSkill'
-  | 'requestPreviewTabChange'
-  | 'onEditingStateChange'
-  | 'requestOptions'
+  'previewActions' | 'systemFileEditing' | 'onEditingStateChange'
 > {
+  requestOptions?: import('../../client/types.js').OvRequestOptions;
+  previewSlots?: import('./preview-types.js').FileBrowserPreviewSlots;
+  readOnly?: boolean;
+  canEditCompileSkill?: import('./preview-workflow-types.js').CanEditCompileSkill;
   browser: FileBrowserApi;
   previewRef: RefObject<FilePreviewHandle | null>;
   permissions: ReturnType<typeof useFileBrowserAcl>;
   rootUri: string;
   locale: Locale;
   text: ResolvedLabels;
-  previewLabels: NonNullable<FileBrowserProps['labels']>['preview'];
+  previewLabels: FileBrowserLabels['preview'];
   repairFile?: (_uri: string) => void;
   takeDirectoryRepair?: () => boolean;
 }

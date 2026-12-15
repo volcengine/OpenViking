@@ -105,7 +105,7 @@ export default function FileBrowserNavigation() {
         <FileBrowser
           ref={handle}
           rootUri={ROOT}
-          dashboardKinds={[]}
+          slots={{ dashboard: null }}
           style={{ height: 480 }}
         />
       </OpenVikingProvider>

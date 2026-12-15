@@ -107,14 +107,14 @@ function Preview() {
     >
       <FileBrowser
         ref={browser}
-        locale="zh-CN"
         readOnly
-        dashboardKinds={[]}
+        slots={{ dashboard: null }}
         uri={uri}
-        onUriChange={(next) => {
+        onNavigate={({ uri: next, kind }) => {
+          if (kind === 'missing' || kind === 'reselect') return;
           if (next) setUri(next);
         }}
-        defaultExpandedPathUri="viking://user/default/sessions"
+        defaultExpansion="viking://user/default/sessions"
       />
       <ConversationBot
         messages={chat.messages}

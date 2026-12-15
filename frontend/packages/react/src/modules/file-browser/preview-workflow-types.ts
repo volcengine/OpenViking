@@ -1,7 +1,10 @@
 import type { OvRequestOptions } from '../../client/types.js';
 import type { Locale } from '../../shared/locale.js';
 
-export type CanEditCompileSkill = (_skillUri: string) => boolean;
+export type CanEditCompileSkill = (
+  _skillUri: string,
+  _compileName?: string,
+) => boolean;
 
 export interface FileBrowserWorkflowLabels {
   configure: string;

@@ -1,7 +1,4 @@
-import type {
-  FilePreviewAction,
-  FilePreviewActions,
-} from '@openviking/react/components/file-preview'
+import type { FilePreviewAction } from '@openviking/react/components/file-preview'
 import type {
   FileBrowserHandle,
   FileBrowserImportResourcesSlotProps,
@@ -139,7 +136,6 @@ export function FilesystemRoute() {
   const selectedFileRef = useRef(selectedFile)
   selectedFileRef.current = selectedFile
   const browserRef = useRef<FileBrowserHandle>(null)
-  const previewActionsRef = useRef<FilePreviewActions>(null)
   const textEditorRef = useRef<WorkbenchTextEditorHandle>(null)
   const refreshPending = useRef(false)
   const [refreshKey, setRefreshKey] = useState(0)
@@ -167,7 +163,6 @@ export function FilesystemRoute() {
       handleDirtyChange(dirty)
       if (editing) return
 
-      previewActionsRef.current = null
       if (refreshPending.current) {
         refreshPending.current = false
         setRefreshKey((key) => key + 1)
@@ -195,7 +190,8 @@ export function FilesystemRoute() {
         return false
       if (textEditorRef.current?.active) return !confirmTextEditorLeave()
       return (
-        Boolean(previewActionsRef.current?.busy) || !confirmDocumentNavigation()
+        Boolean(browserRef.current?.getEditor()?.busy) ||
+        !confirmDocumentNavigation()
       )
     },
     enableBeforeUnload: () => dirtyRef.current,
@@ -251,7 +247,10 @@ export function FilesystemRoute() {
   rightWidthRef.current = rightWidth
 
   const refreshBrowser = useCallback(() => {
-    if (previewActionsRef.current?.editing || textEditorRef.current?.active) {
+    if (
+      browserRef.current?.getEditor()?.editing ||
+      textEditorRef.current?.active
+    ) {
       refreshPending.current = true
       return
     }
@@ -388,7 +387,7 @@ export function FilesystemRoute() {
           if (
             opened !== true &&
             (dirtyRef.current ||
-              previewActionsRef.current?.busy ||
+              browserRef.current?.getEditor()?.busy ||
               textEditorRef.current?.busy)
           )
             return
@@ -842,7 +841,7 @@ export function FilesystemRoute() {
             onEditingStateChange={handleEditingStateChange}
             onDocumentSaved={handleDocumentSaved}
             onKeyDownCapture={(event) => {
-              const actions = previewActionsRef.current
+              const actions = browserRef.current?.getEditor()
               if (
                 !actions?.editing ||
                 !(event.metaKey || event.ctrlKey) ||
@@ -850,15 +849,10 @@ export function FilesystemRoute() {
               )
                 return
               event.preventDefault()
-              if (!actions.busy) void actions.saveEditing()
-            }}
-            dashboardKinds={canUseLocalTools ? undefined : []}
-            requestPreviewTabChange={(proceed) => {
-              if (confirmTextEditorLeave()) proceed()
+              if (!actions.busy) void actions.save()
             }}
             previewActions={{
               items: (actions) => {
-                previewActionsRef.current = actions
                 return [
                   ...actions.defaultActions,
                   ...(selectedFile ? [resourceActions, transferActions] : []),
@@ -866,14 +860,11 @@ export function FilesystemRoute() {
                   deleteActions,
                 ]
               },
-              excludedActions: [
-                'delete',
-                'history',
-                'importPack',
-                'exportPack',
-              ],
+              excludedActions: ['delete', 'history', 'importPack'],
             }}
-            previewSlots={{
+            slots={{
+              dashboard: canUseLocalTools ? undefined : null,
+              importResources: canUseLocalTools ? ImportEntry : undefined,
               extraActions:
                 canEditFile && !nativeTextEditor ? (
                   <WorkbenchTextEditor
@@ -892,17 +883,14 @@ export function FilesystemRoute() {
                 ) : undefined,
             }}
             uri={normalizeFileUri(selectedUri)}
-            defaultExpandedPathUri={normalizeFileUri(currentUri)}
-            onUriChange={(uri) => {
+            onNavigate={({ uri, kind }) => {
+              if (kind === 'missing' || kind === 'reselect') return
               if (
                 uri &&
                 normalizeFileUri(uri) !==
                   normalizeFileUri(selectedFileRef.current?.uri ?? selectedUri)
               )
                 void revealResource(uri)
-            }}
-            slots={{
-              importResources: canUseLocalTools ? ImportEntry : undefined,
             }}
           />
         </ImportEntryContext.Provider>

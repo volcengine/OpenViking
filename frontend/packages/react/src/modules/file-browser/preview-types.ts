@@ -11,6 +11,8 @@ import type {
 
 /** Optional visibility flags; true never grants an unsupported capability. */
 export interface FileBrowserPreviewActions {
+  /** 仅对支持的目录开放导出。Opt in to export for supported directories. */
+  exportPackEnabled?: boolean;
   /** Replace the command list; a factory can reuse or reorder defaultActions. */
   items?:
     | FilePreviewActionItems
@@ -24,7 +26,6 @@ export interface FileBrowserPreviewActions {
     | 'download'
     | 'history'
     | 'importPack'
-    | 'exportPack'
     | 'delete'
     | 'configure'
   )[];

@@ -7,7 +7,6 @@ import type {
 import '@openviking/react/modules/file-browser/style.css'
 import { useCallback } from 'react'
 import type { RefObject } from 'react'
-import { useTranslation } from 'react-i18next'
 
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { requestStudioModule } from '#/shared/api/module-request'
@@ -19,10 +18,13 @@ export function WorkbenchFileBrowser({
   onDocumentSaved,
   ...props
 }: FileBrowserProps & {
+  defaultUri?: never
+  uri: string | null
+  onNavigate: NonNullable<FileBrowserProps['onNavigate']>
+  slots?: NonNullable<FileBrowserProps['slots']> & { connectAgent?: never }
   ref?: RefObject<FileBrowserHandle | null>
   onDocumentSaved: () => void
 }) {
-  const { t } = useTranslation('filesystem')
   const { connection, serverMode } = useAppConnection()
   const showAgentConnect =
     resolveConfiguredServiceProvider(
@@ -65,12 +67,6 @@ export function WorkbenchFileBrowser({
                 }
               : undefined
           }
-          labels={{
-            actionBar: {
-              connectAgent: t('ide.connectAgent'),
-              importResources: t('importMenu.trigger'),
-            },
-          }}
         />
       </div>
     </OpenVikingProvider>

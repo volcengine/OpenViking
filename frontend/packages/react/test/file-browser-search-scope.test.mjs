@@ -1,3 +1,4 @@
+import { initI18n } from '@openviking/react/i18n';
 import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -23,16 +24,16 @@ test('choosing a subdirectory limits the search and clearing restores the root',
     if (path === '/api/v1/search/find') return ok({ resources: [] });
     return ok([]);
   });
+  await initI18n('en', {
+    file_browser_search_advanced_label_with_count:
+      '{label} — {formattedCount} selected',
+  });
   const view = await mount(
     h(
       OpenVikingProvider,
       { baseUrl: 'https://ov.test', fetch },
       h(FileBrowser, {
         rootUri,
-        labels: {
-          searchAdvancedLabelWithCount: (label, count) =>
-            `${label} — ${count} selected`,
-        },
       }),
     ),
   );

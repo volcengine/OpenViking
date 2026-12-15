@@ -68,11 +68,16 @@ for (const mode of ['list', 'snapshot', 'path']) {
     const fetch = listing();
     const defaults =
       mode === 'list'
-        ? { defaultExpandedUris: [folder] }
+        ? {
+            defaultExpansion: {
+              expandedUris: [folder],
+              collapsedUris: [],
+            },
+          }
         : mode === 'path'
-          ? { defaultExpandedPathUri: folder }
+          ? { defaultExpansion: folder }
           : {
-              defaultExpansionSnapshot: {
+              defaultExpansion: {
                 expandedUris: [folder],
                 collapsedUris: [],
               },

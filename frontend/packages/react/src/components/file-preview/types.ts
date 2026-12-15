@@ -571,6 +571,15 @@ export interface FilePreviewFileTabSlots extends FilePreviewHeaderSlots {
  * base component's imperative capabilities.
  */
 export interface FilePreviewHandle {
+  /** 从已提交的视图读取编辑状态与保存命令。Read the committed editor when handling an event. */
+  getEditor: () => {
+    editing: boolean;
+    busy: boolean;
+    dirty: boolean;
+    draft?: string;
+    path?: string;
+    save: () => Promise<boolean>;
+  };
   /**
    * 切到指定 key 的页签。等待放弃草稿确认时返回 `false`，确认后继续切换。
    * Switches to the tab with the given key. Returns `false` when the tab does not
@@ -598,7 +607,7 @@ export interface FilePreviewHandle {
  * content and actions per tab; file tabs also support editing options and status
  * content.
  */
-export interface FilePreviewProps extends RootAttributes {
+interface FilePreviewBaseProps extends RootAttributes {
   /**
    * 页签列表，至少一个。每个页签用 `source` 交给组件按格式渲染，或用 `content`
    * 完全自定义渲染。
@@ -636,6 +645,13 @@ export interface FilePreviewProps extends RootAttributes {
   /** Reports editing state to hosts that guard navigation outside this component. */
   onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
 }
+
+/** 默认打开首个页签。受控时回写 activeKey。Pair activeKey with onActiveChange or use defaultActiveKey. */
+export type FilePreviewProps = FilePreviewBaseProps &
+  (
+    | { activeKey?: never }
+    | { defaultActiveKey?: never; onActiveChange: (key: string) => void }
+  );
 
 /**
  * 文件预览组件，可通过 ref 切换或查询当前页签。

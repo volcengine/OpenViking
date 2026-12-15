@@ -51,9 +51,7 @@ export interface UseDirectoryTreeOptions {
    * Omitting it leaves only the root expanded.
    */
   defaultExpandedPathUri?: string;
-  defaultExpandedUris?: readonly string[];
   defaultExpansionSnapshot?: DirectoryExpansionSnapshot;
-  onExpandedUrisChange?: (uris: readonly string[]) => void;
   onExpansionSnapshotChange?: (snapshot: DirectoryExpansionSnapshot) => void;
   requestOptions?: OvRequestOptions;
 }

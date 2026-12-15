@@ -146,7 +146,6 @@ function Example({ mode, isZh }: { mode: Mode; isZh: boolean }) {
                 ? '目录名称'
                 : 'Directory name',
         }}
-        disabled={disabled}
         confirming={confirming}
         error={
           error ||

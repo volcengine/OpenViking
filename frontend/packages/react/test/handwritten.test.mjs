@@ -119,6 +119,7 @@ test('published types support hand-written JSX and only exported stylesheet path
         join(dir, 'empty-types'),
         file,
         join(root, 'test/fixtures/handwritten.tsx'),
+        join(root, 'test/fixtures/file-browser-types.tsx'),
         ...examples,
       ],
       { encoding: 'utf8' },

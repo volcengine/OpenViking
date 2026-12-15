@@ -26,11 +26,11 @@ export function FileTreeStateRow({
 
   const shell = (children: ReactNode, busy = false) => (
     <div
+      {...extraAttributes}
       role="treeitem"
       aria-level={row.depth + 1}
       aria-selected={false}
       aria-busy={busy || undefined}
-      {...extraAttributes}
       {...{ [FILE_TREE_ROW_ATTRIBUTE]: row.id }}
       className={['ov-file-tree__state-row', extraClassName]
         .filter(Boolean)
