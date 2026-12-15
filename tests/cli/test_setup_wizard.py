@@ -1028,9 +1028,14 @@ class TestGatewayWizard:
     def test_local_enable_needs_no_management_key(self):
         from openviking_cli.setup_wizard import _wizard_gateway
 
-        with patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True) as prompt:
+        with (
+            patch("openviking_cli.setup_wizard._prompt_confirm", return_value=True) as prompt,
+            patch("openviking_cli.setup_wizard._rule") as rule,
+        ):
             assert _wizard_gateway({"host": "127.0.0.1"}) == {"enabled": True}
+        rule.assert_called_once_with("OpenViking Context API")
         assert prompt.call_count == 1
+        assert prompt.call_args.args[0] == "Enable OpenViking Context API on the same port?"
 
     def test_remote_restricted_generates_key_and_preserves_it_on_update(self):
         from openviking_cli.setup_wizard import _wizard_gateway
@@ -1177,7 +1182,7 @@ class TestGatewayWizard:
         # Shown once when generated; never in the summary.
         assert output.count(key) == 1
         assert "root-secret" not in output
-        assert "Gateway:       enabled on server port · management key required" in output
+        assert "Context API:   enabled on server port · management key required" in output
 
 
 class TestCurrentConfigSeeding:
@@ -1551,14 +1556,20 @@ class TestRunInitExistingConfigMenu:
         config_path.write_text(json.dumps(_existing_config()), encoding="utf-8")
         with (
             patch.dict(os.environ, {"OPENVIKING_CONFIG_FILE": str(config_path)}, clear=False),
-            patch("openviking_cli.setup_wizard._prompt_choice", return_value=choice),
+            patch("openviking_cli.setup_wizard._prompt_choice", return_value=choice) as mock_choice,
             patch(
                 "openviking_cli.setup_wizard._update_existing_config", return_value=0
             ) as mock_update,
-            patch("builtins.print"),
+            patch("builtins.print") as mock_print,
         ):
             assert run_init() == 0
         mock_update.assert_called_once_with(config_path, section)
+        menu_labels = [label for label, _ in mock_choice.call_args.args[1]]
+        assert menu_labels[4] == "Update Context API"
+        printed = "\n".join(
+            " ".join(str(arg) for arg in call.args) for call in mock_print.call_args_list
+        )
+        assert "    Context API:   disabled" in printed
 
     def test_cancel_leaves_config_untouched(self, tmp_path):
         config_path = tmp_path / "ov.conf"

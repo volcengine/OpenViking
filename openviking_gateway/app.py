@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Gateway ASGI app and the small API its hosts use.
 
-Hosts mount ``create_app`` at ``MOUNT_PATH`` and call ``seed_defaults``,
+Hosts mount ``create_app`` at ``MOUNT_PATHS`` and call ``seed_defaults``,
 ``import_vlm_objects`` and ``delete_data``; ``standalone`` and the OpenViking server add
 their own routes and startup checks.
 """
