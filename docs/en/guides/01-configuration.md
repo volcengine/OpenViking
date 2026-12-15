@@ -1724,10 +1724,11 @@ superseded semantic work. Participating nodes must share the backend and top-lev
 | `sqlite_path` | str / null | Required for `sqlite`: absolute path to a shared database on local disk, outside EFS/NFS | `null` |
 | `operation_timeout_ms` | int | Deadline per cache coordination operation in milliseconds; cache only, must be positive | `5000` |
 
-`watch_leader_provider` is deprecated and will be removed in the next version.
-Without an explicit coordination provider, `auto` (default) selects `memory` for File
-WatchStore and `cache` for MySQL; `local` maps to `memory`, and `cache` maps to `cache`.
-Migrate by setting `storage.agfs.coordination.provider` and removing the legacy field.
+`watch_leader_provider: auto` has been removed. When running the scheduler
+with MySQL, PostgreSQL, or HTTP Watch storage, set
+`storage.agfs.coordination.provider` explicitly. Use `cache` for multiple
+nodes and `memory` for a single process. The deprecated explicit
+`watch_leader_provider` values `local` and `cache` still map to `memory` and `cache`.
 
 ##### Multi-Write Storage Configuration
 
@@ -2494,8 +2495,15 @@ When running OpenViking as an HTTP service, add a `server` section to `ov.conf`:
 | `user_config_defaults.privacy` | object | Deployment default privacy settings used when the User has not explicitly configured `privacy`. | `mode=off`, `restore=true` |
 | `agent_evolution.enabled` | bool | Startup cluster default for Agent Evolution. Account and Cluster Admin settings may override it at runtime. When enabled, session commits may generate or update cases, trajectories, and experiences according to the session `memory_policy`. Existing memories remain readable and searchable when disabled. | `false` |
 
-The MySQL provider stores a versioned SHA-256 digest of each high-entropy API
-key by default and uses a separate digest index for constant-cost lookup. Set
+The MySQL and PostgreSQL providers default to `credential_storage="hash"` without
+requiring a key. With neither credential key configured, new credentials retain
+the `sha256:v1` material and SHA256 lookup index; startup, account creation, user
+registration and key rotation continue to work with existing configuration.
+Explicitly configure `credential_lookup_key` (base64-encoded 32 bytes), or
+`credential_encryption_key`, to derive an HMAC-SHA256 lookup key with HKDF. Keyed
+hash mode stores versioned HMAC material; old SHA256 records remain readable
+through dual-candidate lookup and conditional key rotation. All nodes must share
+the configured keys. No schema change is required. Set
 `credential_storage` to `"encrypted"` to retain keys in AES-GCM encrypted form
 instead; this requires `credential_encryption_key`, a base64-encoded 32-byte
 key. MySQL never persists API-key plaintext. Hash mode exposes only key prefixes
@@ -2505,6 +2513,52 @@ existing rows are decoded from their `material` prefix. When migrating from
 encrypted storage to hash storage, retain `credential_encryption_key` until all
 encrypted credentials have been rotated. Replacing that encryption key directly
 is not supported because `aesgcm:v1` records do not carry a key identifier.
+The lookup key must also remain stable until all credentials have been migrated
+or rotated. Converting legacy hash material changes its fingerprint and
+invalidates OAuth tokens authorized by that fingerprint.
+
+Configure HTTP Task, Watch, Compile and Account storage together:
+
+```json
+{
+  "storage": {
+    "meta_store": {
+      "provider": "http",
+      "params": {
+        "base_url": "https://kernel.example.internal",
+        "token": "<deployment token>",
+        "encryption_key": "<existing account credential key>",
+        "http_timeout_seconds": 30
+      }
+    },
+    "agfs": {"coordination": {"provider": "cache", "instance": "default"}}
+  }
+}
+```
+
+The coordination example assumes an existing shared cache instance named
+`default`. The timeout is optional and defaults to 30 seconds. The key must
+decode to 32 bytes in Base64. Keep the original account key and the same
+`service_name` and database when switching from SQL Account storage. Configure
+only `storage.meta_store` for backend selection. Optional account policies stay
+at `server.account_store.bootstrap_default_account` and
+`server.account_store.params.read_only`.
+
+The HTTP AccountStore uses the supplied key for AES-GCM credentials. Task and
+Watch derive a dedicated field key from it. New protected fields are encrypted;
+legacy fields without an encryption marker remain readable. A marked field
+that fails decryption is rejected. Older MySQL clients may not read newly
+encrypted fields after switching back.
+
+The Account lookup
+index uses HMAC derived from that encryption key. It keeps the deployed
+single-digest AccountService protocol: an HMAC lookup miss falls back to the
+legacy SHA256 index, and conditional rotation sends the observed digest in one
+atomic CAS write. Existing encrypted credentials and legacy SHA256 hash records
+remain readable. The HTTP wire protocol and database schema are unchanged.
+HTTP storage does not configure account, user, peer or request IDs as shared
+client headers. Each call sends `X-Request-ID` from the current logging context,
+or generates a new ID when no context is available, alongside service credentials.
 
 Install the MySQL extra and configure the top-level `service_name`. Its value is
 stored in the `service_name` column on every account-store table and is the
