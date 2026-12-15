@@ -2062,7 +2062,7 @@ def _visible_experience_snapshot_uris(
         if not uri or uri in seen:
             continue
         if item.kind == "upsert":
-            applied = uri in written_uris
+            applied = uri in written_uris and uri not in deleted_uris
         elif item.kind == "delete":
             applied = uri in deleted_uris
         else:

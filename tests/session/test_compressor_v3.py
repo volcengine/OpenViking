@@ -1746,3 +1746,48 @@ async def test_v3_training_commits_snapshot_without_rewriting_link_endpoints(mon
             "ctx": _ctx(),
         }
     ]
+
+
+def test_visible_experience_snapshot_uris_excludes_upsert_deleted_in_same_batch():
+    root = "viking://user/u/memories/experiences"
+    merged_then_deleted_uri = f"{root}/merged_then_deleted.md"
+    kept_uri = f"{root}/kept.md"
+    deleted_uri = f"{root}/deleted.md"
+    plan = PolicyUpdatePlan(
+        items=[
+            PolicyPlanItem(
+                kind="upsert",
+                memory_type="experiences",
+                target_name="merged_then_deleted",
+                target_uri=merged_then_deleted_uri,
+                before_content="",
+                after_content="# merged and deleted\ncontent",
+            ),
+            PolicyPlanItem(
+                kind="upsert",
+                memory_type="experiences",
+                target_name="kept",
+                target_uri=kept_uri,
+                before_content="before",
+                after_content="after",
+            ),
+            PolicyPlanItem(
+                kind="delete",
+                memory_type="experiences",
+                target_name="deleted",
+                target_uri=deleted_uri,
+                before_content="old content",
+                after_content=None,
+            ),
+        ]
+    )
+    apply_result = PolicyApplyResult(
+        updated_policy_set=ExperienceSet(root_uri=root, policies=[]),
+        written_uris=[merged_then_deleted_uri, kept_uri],
+        deleted_uris=[merged_then_deleted_uri, deleted_uri],
+    )
+
+    assert _visible_experience_snapshot_uris(
+        plan=plan,
+        apply_result=apply_result,
+    ) == [kept_uri, deleted_uri]
