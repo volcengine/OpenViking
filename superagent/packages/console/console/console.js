@@ -10,6 +10,7 @@ import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversat
 import { renderSessionEntries } from './session-transcript.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
+import { AVATAR_DECODE_WAIT_MS, AVATAR_WAIT_MS, createAvatarCache, waitBriefly } from './avatar-cache.js';
 
 // SuperAgent console: views over one instance at a time, and the setup that adds and changes them.
 // Everything is built with DOM calls; no server text is ever parsed as HTML.
@@ -129,6 +130,15 @@ const show = (...nodes) => {
   }
   main.replaceChildren(...flat);
 };
+
+function activeScrollContainer() {
+  const body = main.querySelector('.page-workspace-body');
+  if (body && typeof getComputedStyle === 'function') {
+    const oy = getComputedStyle(body).overflowY;
+    if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return body;
+  }
+  return null;
+}
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -775,7 +785,13 @@ async function renderConversation(seq) {
       history.append(h('div', { class: 'history-bar' },
         h('span', {}, h('b', {}, t("正在浏览历史会话")), h('span', { class: 'muted' },
           t(" · 最早到 {0} · {1}", time(historyTarget.at, { date: true }), runtimeLabel(historyTarget.runtime)))),
-        h('button', { class: 'btn small', type: 'button', onclick: () => { main.dataset.page = ''; render(); window.scrollTo?.(0, 0); } }, t("返回当前会话"))));
+        h('button', { class: 'btn small', type: 'button', onclick: () => {
+          main.dataset.page = '';
+          const scroller = activeScrollContainer();
+          if (scroller) scroller.scrollTop = 0;
+          else window.scrollTo?.(0, 0);
+          render();
+        } }, t("返回当前会话"))));
     }
     const reviewIndex = activityInspector.buildReviewIndex();
     const reviewOf = (round) => (round.seq != null ? reviewIndex.get(round.seq) ?? null : null);
@@ -863,12 +879,14 @@ async function renderConversation(seq) {
   }
 
   function preserveScrollDuring(updateFn) {
-    const scrollY = window.scrollY ?? 0;
+    const scroller = activeScrollContainer();
+    const scrollTop = scroller ? scroller.scrollTop : (window.scrollY ?? 0);
+    const viewportTop = scroller ? scroller.getBoundingClientRect().top : 0;
     let anchor = null;
-    if (scrollY > 8) {
+    if (scrollTop > 8) {
       for (const rowEl of listWrap.querySelectorAll('.conv-row[data-seq]')) {
         const rect = rowEl.getBoundingClientRect();
-        if (rect.bottom > 0) {
+        if (rect.bottom > viewportTop) {
           anchor = { seq: rowEl.dataset.seq, top: rect.top };
           break;
         }
@@ -879,11 +897,17 @@ async function renderConversation(seq) {
       const nextRow = listWrap.querySelector(`.conv-row[data-seq="${anchor.seq}"]`);
       if (nextRow) {
         const delta = nextRow.getBoundingClientRect().top - anchor.top;
-        if (Math.abs(delta) > 0.5) window.scrollBy?.(0, delta);
+        if (Math.abs(delta) > 0.5) {
+          if (scroller) scroller.scrollTop += delta;
+          else window.scrollBy?.(0, delta);
+        }
         return;
       }
     }
-    if (scrollY > 0) window.scrollTo?.(0, scrollY);
+    if (scrollTop > 0) {
+      if (scroller) scroller.scrollTop = scrollTop;
+      else window.scrollTo?.(0, scrollTop);
+    }
   }
 
   drawList();
@@ -2120,7 +2144,7 @@ async function renderChannelList(seq) {
   const mayHaveLark = !Array.isArray(knownConnectors) || knownConnectors.some((id) => channelType(id) === 'lark');
   const startLarkRead = () => {
     const p = api().lark().then((profile) => {
-      larkProfiles.set(cacheKey, profile);
+      larkCache.setProfile(cacheKey, profile);
       return profile;
     });
     p.catch(() => {});
@@ -2132,7 +2156,7 @@ async function renderChannelList(seq) {
   if (channels.status === 'rejected') throw channels.reason;
   const data = channels.value;
   const hasLark = data.connectors.some((item) => channelType(item.id) === 'lark');
-  let lark = hasLark ? (larkProfiles.get(cacheKey) ?? null) : null;
+  let lark = hasLark ? larkCache.getProfile(cacheKey) : null;
   let larkSettled = !hasLark;
   if (hasLark) {
     if (!larkPromise) larkPromise = startLarkRead();
@@ -2145,7 +2169,7 @@ async function renderChannelList(seq) {
       larkSettled = true;
       if (resolved.ok) lark = resolved.profile;
     }
-    if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+    if (lark?.bot?.avatar && !larkCache.hasFreshAvatar(avatarCacheKey(null))) {
       await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
       if (seq !== state.seq) return;
     }
@@ -2180,7 +2204,7 @@ async function renderChannelList(seq) {
   let fresh = null;
   try { fresh = await larkPromise; } catch { return; }
   if (seq !== state.seq) return;
-  if (fresh?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+  if (fresh?.bot?.avatar && !larkCache.hasFreshAvatar(avatarCacheKey(null))) {
     await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
     if (seq !== state.seq) return;
   }
@@ -2234,7 +2258,7 @@ async function renderChannel(seq, source) {
   const isLark = source === 'lark';
   const larkPromise = isLark
     ? api().lark().then((profile) => {
-      larkProfiles.set(cacheKey, profile);
+      larkCache.setProfile(cacheKey, profile);
       return profile;
     })
     : null;
@@ -2250,7 +2274,7 @@ async function renderChannel(seq, source) {
     return;
   }
   const local = chats.status === 'fulfilled' ? chatsBySource(chats.value.chats, source) : [];
-  let lark = isLark ? (larkProfiles.get(cacheKey) ?? null) : null;
+  let lark = isLark ? larkCache.getProfile(cacheKey) : null;
   let larkSettled = !isLark;
   if (isLark) {
     const resolved = await waitBriefly(larkPromise.then(
@@ -2262,7 +2286,7 @@ async function renderChannel(seq, source) {
       larkSettled = true;
       lark = resolved.ok ? resolved.profile : { error: resolved.error };
     }
-    if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+    if (lark?.bot?.avatar && !larkCache.hasFreshAvatar(avatarCacheKey(null))) {
       await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
       if (seq !== state.seq) return;
     }
@@ -2342,7 +2366,7 @@ async function renderChannel(seq, source) {
   if (!isLark || larkSettled) return;
   try { lark = await larkPromise; } catch (error) { lark = { error }; }
   if (seq !== state.seq) return;
-  if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+  if (lark?.bot?.avatar && !larkCache.hasFreshAvatar(avatarCacheKey(null))) {
     await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
     if (seq !== state.seq) return;
   }
@@ -2356,13 +2380,16 @@ const LARK_READ = localized(() => ({
   unknown: t("这个实例没有配置 lark-cli profile，读不到机器人资料。"),
 }));
 
-// Cached Lark profiles and decoded avatar blob URLs so refreshes paint directly
-// with the ready bitmap instead of flashing monogram -> blank <img> -> avatar.
-const larkProfiles = new Map();
-const avatarSrcs = new Map();
-const avatarLoads = new Map();
-const AVATAR_WAIT_MS = 200;
-const AVATAR_DECODE_WAIT_MS = 150;
+// Cached Lark profiles and decoded avatar blob URLs (TTL-bounded) so refreshes
+// paint directly with the ready bitmap instead of flashing blank <img> frames.
+function decodeImageSrc(src) {
+  if (typeof Image === 'undefined') return Promise.resolve();
+  const probe = new Image();
+  probe.src = src;
+  return typeof probe.decode === 'function' ? probe.decode().catch(() => {}) : Promise.resolve();
+}
+
+const larkCache = createAvatarCache({ decode: decodeImageSrc });
 
 function larkCacheKey() {
   return `${sourceState.id ?? ''}/${state.instance ?? ''}`;
@@ -2372,44 +2399,21 @@ function avatarCacheKey(chatId) {
   return `${sourceState.id ?? ''}/${state.instance ?? ''}/${chatId ?? ''}`;
 }
 
-function waitBriefly(promise, ms = AVATAR_WAIT_MS) {
-  return Promise.race([
-    promise.catch(() => null),
-    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
-  ]);
-}
-
-function decodeImageSrc(src) {
-  if (typeof Image === 'undefined') return Promise.resolve();
-  const probe = new Image();
-  probe.src = src;
-  return typeof probe.decode === 'function' ? probe.decode().catch(() => {}) : Promise.resolve();
-}
-
 function preloadAvatar(chatId) {
-  const key = avatarCacheKey(chatId);
-  if (avatarSrcs.has(key)) return Promise.resolve(avatarSrcs.get(key));
-  if (!avatarLoads.has(key)) {
-    const load = api().larkAvatar(chatId)
-      .then(async (blob) => {
-        const src = URL.createObjectURL(blob);
-        await decodeImageSrc(src);
-        avatarSrcs.set(key, src);
-        return src;
-      })
-      .catch((error) => {
-        if (avatarLoads.get(key) === load) avatarLoads.delete(key);
-        throw error;
-      });
-    avatarLoads.set(key, load);
-  }
-  return avatarLoads.get(key);
+  return larkCache.preload(avatarCacheKey(chatId), () => api().larkAvatar(chatId));
 }
 
 function avatarImg(chatId, fallback) {
-  const key = avatarCacheKey(chatId);
-  const cached = avatarSrcs.get(key);
-  if (cached) return h('img', { alt: '', src: cached });
+  const cached = larkCache.getAvatar(avatarCacheKey(chatId));
+  if (cached) {
+    const img = h('img', { alt: '', src: cached.src });
+    if (!cached.fresh) {
+      preloadAvatar(chatId).then((src) => {
+        if (img.isConnected && src && img.src !== src) img.src = src;
+      }, () => {});
+    }
+    return img;
+  }
   const placeholder = fallback instanceof Node ? fallback : h('span', {}, fallback);
   preloadAvatar(chatId).then((src) => {
     if (!placeholder.isConnected) return;

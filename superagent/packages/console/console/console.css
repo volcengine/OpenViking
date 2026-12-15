@@ -1,28 +1,28 @@
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#f6f7f9, #0f1115);
-  --panel: light-dark(#ffffff, #17191e);
-  --panel-2: light-dark(#f1f3f6, #1e2128);
-  --surface-inset: light-dark(#f7f8fa, #13151a);
-  --hover: light-dark(#e9edf3, #262a33);
-  --nav-active: light-dark(#e8ecf4, #262932);
-  --line: light-dark(#e4e7ec, #262a33);
-  --line-2: light-dark(#8b95a5, #5b6373);
-  --line-strong: light-dark(#64748b, #6f788a);
+  --bg: var(--conv-shell);
+  --panel: var(--conv-list);
+  --panel-2: var(--conv-elevated);
+  --surface-inset: light-dark(#f4f6fa, #0d1017);
+  --hover: var(--conv-shell-hover);
+  --nav-active: var(--conv-canvas);
+  --line: var(--conv-border-hairline);
+  --line-2: light-dark(#8995a8, #5c667a);
+  --line-strong: light-dark(#64748b, #738099);
   --text: light-dark(#111827, #f3f4f6);
   --muted: light-dark(#4b5563, #9ca3af);
   --faint: light-dark(#6b7280, #6d7584);
-  --blue: light-dark(#2563eb, #60a5fa);
+  --blue: var(--conv-accent);
   --blue-hover: light-dark(#1d4ed8, #93c5fd);
-  --blue-bg: light-dark(#eef4ff, #172338);
+  --blue-bg: var(--conv-accent-soft);
   --green: light-dark(#15803d, #34d399);
-  --green-bg: light-dark(#ecfdf3, #112720);
+  --green-bg: light-dark(#ecfdf3, rgb(52 211 153 / 11%));
   --amber: light-dark(#b45309, #fbbf24);
-  --amber-bg: light-dark(#fef9e7, #292112);
+  --amber-bg: light-dark(#fef9e7, rgb(251 191 36 / 11%));
   --red: light-dark(#be123c, #f87171);
-  --red-bg: light-dark(#fff1f2, #2b171b);
+  --red-bg: light-dark(#fff1f2, rgb(248 113 113 / 11%));
   --orange: light-dark(#c2410c, #fb923c);
-  --orange-bg: light-dark(#fff4ed, #2c1c14);
+  --orange-bg: light-dark(#fff4ed, rgb(251 146 60 / 11%));
   --lane-info-bg: light-dark(#eef4ff, #131b2b);
   --lane-info-border: light-dark(#d8e5fc, #1e2c45);
   --lane-info-card: light-dark(#ffffff, #192438);
@@ -62,11 +62,11 @@
   --log-null: light-dark(#6b7280, #94a3b8);
   --log-punc: light-dark(#64748b, #6d7584);
   --on-primary: light-dark(#ffffff, #0f1115);
-  --green-border: color-mix(in srgb, var(--green) 36%, var(--panel));
-  --amber-border: color-mix(in srgb, var(--amber) 36%, var(--panel));
-  --red-border: color-mix(in srgb, var(--red) 36%, var(--panel));
-  --blue-border: color-mix(in srgb, var(--blue) 38%, var(--panel));
-  --orange-border: color-mix(in srgb, var(--orange) 36%, var(--panel));
+  --green-border: light-dark(#a7f3d0, rgb(52 211 153 / 24%));
+  --amber-border: light-dark(#fde68a, rgb(251 191 36 / 24%));
+  --red-border: light-dark(#fecdd3, rgb(248 113 113 / 26%));
+  --blue-border: var(--conv-border-agent);
+  --orange-border: light-dark(#fed7aa, rgb(251 146 60 / 24%));
   --scrim: light-dark(rgb(15 23 42 / 32%), rgb(0 0 0 / 64%));
   --shadow: light-dark(rgb(15 23 42 / 12%), rgb(0 0 0 / 48%));
   --shadow-sm: 0 1px 2px light-dark(rgb(15 23 42 / 4%), rgb(0 0 0 / 24%));
@@ -1275,41 +1275,6 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
 .prompt-raw summary { cursor: pointer; border-radius: 3px; padding: 4px 0; }
 .prompt-raw pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; max-height: 32dvh; }
 /* Conversations unified workspace & collapsible 3rd-column review drawer */
-.app:has(> .main > .conv-workspace) {
-  background: var(--conv-shell);
-}
-.app:has(> .main > .conv-workspace) > .sidebar {
-  background: var(--conv-shell);
-  border-right-color: transparent;
-}
-.app:has(> .main > .conv-workspace) > .sidebar .nav a.active {
-  background: var(--conv-canvas);
-  box-shadow: inset 0 0 0 1px var(--conv-border-subtle), var(--shadow-sm);
-}
-.app:has(> .main > .conv-workspace) > .sidebar .nav a.active .nav-icon {
-  stroke: var(--conv-accent-text);
-}
-.app:has(> .main > .conv-workspace) > .sidebar .instance-trigger,
-.app:has(> .main > .conv-workspace) > .sidebar .source-picker .select-trigger,
-.app:has(> .main > .conv-workspace) > .sidebar .source-picker .btn {
-  background: light-dark(#ffffff, rgb(13 16 23 / 55%));
-  border-color: var(--conv-border-subtle);
-  box-shadow: none;
-}
-.app:has(> .main > .conv-workspace) > .sidebar .instance-trigger:hover,
-.app:has(> .main > .conv-workspace) > .sidebar .source-picker .select-trigger:hover,
-.app:has(> .main > .conv-workspace) > .sidebar .source-picker .btn:hover {
-  background: light-dark(#f8fafc, rgb(13 16 23 / 82%));
-}
-.main:has(> .conv-workspace) {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  padding: 0 14px 14px 4px;
-  overflow: hidden;
-  background: var(--conv-shell);
-}
-
 .conv-shell-head {
   height: 46px;
   min-height: 46px;
@@ -1317,6 +1282,11 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   padding: 0 4px 0 6px;
   align-items: center;
   flex: none;
+}
+.conv-shell-head:has(.review-lookup) {
+  height: auto;
+  min-height: 46px;
+  padding-block: 6px;
 }
 .conv-shell-head-left {
   display: flex;
@@ -1338,11 +1308,70 @@ html.kbd-nav .log-list:focus-visible { outline: 2px solid color-mix(in srgb, var
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.conv-shell-subtitle .crumb {
+  color: var(--muted);
+}
+.conv-shell-subtitle .crumb:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+.conv-shell-subtitle .sep::before {
+  content: "·";
+  margin: 0 6px;
+  color: var(--faint);
+}
 .conv-shell-head-right {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
+}
+.conv-shell-head-right .btn {
+  height: 29px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: 1px solid var(--conv-border-subtle);
+  background: var(--conv-input);
+  color: var(--muted);
+  font-size: var(--type-meta);
+  font-weight: 500;
+  box-shadow: none;
+}
+.conv-shell-head-right .btn:hover {
+  color: var(--text);
+  background: var(--conv-shell-hover);
+  border-color: var(--conv-border-canvas);
+}
+.conv-shell-head-right .btn.primary {
+  background: var(--conv-accent-soft);
+  border-color: var(--conv-border-agent);
+  color: var(--conv-accent-text);
+  font-weight: 600;
+}
+.conv-shell-head-right .btn.primary:hover {
+  background: light-dark(rgb(37 99 235 / 16%), rgb(94 139 255 / 20%));
+  border-color: var(--conv-accent);
+  color: light-dark(#1d4ed8, #b2ccff);
+}
+.conv-shell-head-right .btn.active-toggle {
+  background: var(--conv-elevated);
+  border-color: var(--conv-border-agent);
+  color: var(--text);
+}
+.conv-shell-head-right .chip {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+}
+.conv-shell-head .review-lookup :is(input, button) {
+  height: 29px;
+  font-size: var(--type-meta);
+}
+.conv-shell-head .review-lookup [role="alert"] {
+  font-size: 11.5px;
+  color: var(--red);
+  margin-top: 2px;
 }
 .conv-sync-meta {
   display: inline-flex;
@@ -4032,29 +4061,6 @@ html.kbd-nav .sess-tool-row:focus-visible {
    established by the Sessions (#/router-review) page.
    ========================================================================== */
 
-:root {
-  --bg: var(--conv-shell);
-  --panel: var(--conv-list);
-  --panel-2: var(--conv-elevated);
-  --surface-inset: light-dark(#f4f6fa, #0d1017);
-  --hover: var(--conv-shell-hover);
-  --nav-active: var(--conv-canvas);
-  --line: var(--conv-border-hairline);
-  --line-2: var(--conv-border-subtle);
-  --line-strong: light-dark(#94a3b8, rgb(255 255 255 / 16%));
-  --blue: var(--conv-accent);
-  --blue-bg: var(--conv-accent-soft);
-  --green-bg: light-dark(#ecfdf3, rgb(52 211 153 / 11%));
-  --amber-bg: light-dark(#fef9e7, rgb(251 191 36 / 11%));
-  --red-bg: light-dark(#fff1f2, rgb(248 113 113 / 11%));
-  --orange-bg: light-dark(#fff4ed, rgb(251 146 60 / 11%));
-  --green-border: light-dark(#a7f3d0, rgb(52 211 153 / 24%));
-  --amber-border: light-dark(#fde68a, rgb(251 191 36 / 24%));
-  --red-border: light-dark(#fecdd3, rgb(248 113 113 / 26%));
-  --blue-border: var(--conv-border-agent);
-  --orange-border: light-dark(#fed7aa, rgb(251 146 60 / 24%));
-}
-
 /* Global App Shell & Sidebar */
 html, body {
   background: var(--conv-shell);
@@ -4102,7 +4108,7 @@ html, body {
   border-top-color: var(--conv-border-hairline);
 }
 
-/* Main Container & Single-Line 46px Topbar */
+/* Main Container */
 .main {
   display: flex;
   flex-direction: column;
@@ -4118,104 +4124,6 @@ html, body {
 
 .page-head-slot {
   flex: none;
-}
-
-.conv-shell-head {
-  height: 46px;
-  min-height: 46px;
-  margin-bottom: 0;
-  padding: 0 4px 0 6px;
-  align-items: center;
-  flex: none;
-}
-
-.conv-shell-head-left {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.conv-shell-head h1 {
-  font-size: 14.5px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  flex: none;
-}
-
-.conv-shell-subtitle {
-  font-size: var(--type-meta);
-  color: var(--faint);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.conv-shell-subtitle .crumb {
-  color: var(--muted);
-}
-
-.conv-shell-subtitle .crumb:hover {
-  color: var(--text);
-  text-decoration: underline;
-}
-
-.conv-shell-subtitle .sep::before {
-  content: "·";
-  margin: 0 6px;
-  color: var(--faint);
-}
-
-.conv-shell-head-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: none;
-}
-
-.conv-shell-head-right .btn {
-  height: 29px;
-  padding: 0 10px;
-  border-radius: 7px;
-  border: 1px solid var(--conv-border-subtle);
-  background: var(--conv-input);
-  color: var(--muted);
-  font-size: var(--type-meta);
-  font-weight: 500;
-  box-shadow: none;
-}
-
-.conv-shell-head-right .btn:hover {
-  color: var(--text);
-  background: var(--conv-shell-hover);
-  border-color: var(--conv-border-canvas);
-}
-
-.conv-shell-head-right .btn.primary {
-  background: var(--conv-accent-soft);
-  border-color: var(--conv-border-agent);
-  color: var(--conv-accent-text);
-  font-weight: 600;
-}
-
-.conv-shell-head-right .btn.primary:hover {
-  background: light-dark(rgb(37 99 235 / 16%), rgb(94 139 255 / 20%));
-  border-color: var(--conv-accent);
-  color: light-dark(#1d4ed8, #b2ccff);
-}
-
-.conv-shell-head-right .btn.active-toggle {
-  background: var(--conv-elevated);
-  border-color: var(--conv-border-agent);
-  color: var(--text);
-}
-
-.conv-shell-head-right .chip {
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 7px;
-  font-size: 11.5px;
 }
 
 /* Unified Rounded Workspace Canvas */
@@ -4651,16 +4559,19 @@ html, body {
   border-color: var(--conv-border-agent);
 }
 
-.page-workspace[data-view-page="activity"] .review-action-btn {
+:where(.page-workspace[data-view-page="activity"]) .review-action-btn {
   height: 26px;
   padding: 0 9px;
   border-radius: 6px;
-  border-color: var(--conv-border-subtle);
-  background: var(--conv-input);
   font-size: 11.5px;
 }
 
-.page-workspace[data-view-page="activity"] .review-action-btn:hover {
+:where(.page-workspace[data-view-page="activity"]) .review-action-btn:not(.verdict-reasonable, .verdict-unreasonable, .verdict-insufficient) {
+  border-color: var(--conv-border-subtle);
+  background: var(--conv-input);
+}
+
+:where(.page-workspace[data-view-page="activity"]) .review-action-btn:not(.verdict-reasonable, .verdict-unreasonable, .verdict-insufficient):hover {
   background: var(--conv-shell-hover);
   border-color: var(--conv-border-canvas);
 }
@@ -4834,7 +4745,8 @@ html, body {
 /* ---- Page 4: Channels (#/channels) & Sub-views ---- */
 .page-workspace[data-view-page="channels"] .page-workspace-body,
 .page-workspace[data-view-page="channel-detail"] .page-workspace-body,
-.page-workspace[data-view-page="chat"] .page-workspace-body {
+.page-workspace[data-view-page="chat"] .page-workspace-body,
+.page-workspace[data-view-page="router-review"] .page-workspace-body {
   padding: 18px 20px;
 }
 
@@ -4928,10 +4840,17 @@ html, body {
   border-bottom: 1px solid var(--conv-border-hairline);
 }
 
-.page-workspace[data-view-page="timers"] .timers-panel > .table-scroll {
+.page-workspace[data-view-page="timers"] .timers-panel > .table-scroll,
+.page-workspace[data-view-page="timers"] .timers-panel > .panel-body,
+.page-workspace[data-view-page="timers"] .timers-panel > .empty {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.page-workspace[data-view-page="timers"] .timers-panel > .table-scroll[hidden],
+.page-workspace[data-view-page="timers"] .timers-panel > .empty[hidden] {
+  display: none;
 }
 
 .page-workspace[data-view-page="timers"] table thead th {
@@ -5168,16 +5087,26 @@ html, body {
 }
 
 .page-workspace[data-view-page="settings"] .worker-settings {
+  margin: 0;
   padding: 12px 16px 14px;
   gap: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
   grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr) minmax(0, 1fr);
 }
 
 .page-workspace[data-view-page="settings"] .worker-cell {
   background: var(--conv-canvas);
-  border-color: var(--conv-border-hairline);
+  border: 1px solid var(--conv-border-hairline);
   border-radius: 9px;
   padding: 10px 12px;
+}
+
+.page-workspace[data-view-page="settings"] .worker-cell + .worker-cell {
+  border-left: 1px solid var(--conv-border-hairline);
+  border-top: 1px solid var(--conv-border-hairline);
 }
 
 .page-workspace[data-view-page="settings"] .worker-cell .mono {
@@ -5221,7 +5150,14 @@ html, body {
   border: 1px solid var(--conv-border-canvas);
   border-radius: 14px;
   box-shadow: 0 24px 64px light-dark(rgb(15 23 42 / 22%), rgb(0 0 0 / 62%));
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+@media (max-height: 420px) {
+  #system-dialog {
+    overflow: auto;
+  }
 }
 
 #system-dialog::backdrop {
@@ -5326,6 +5262,26 @@ html, body {
   }
 }
 
+@media (max-width: 860px) {
+  .app:has(> .main > .conv-workspace) {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+  .main:has(> .conv-workspace) {
+    height: auto;
+    overflow: visible;
+    padding: 8px 12px 24px;
+  }
+  .conv-shell-head {
+    height: auto;
+    min-height: 44px;
+    padding: 6px 2px 10px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 @media (max-width: 760px) {
   .app {
     height: auto;
@@ -5389,6 +5345,7 @@ html, body {
   .page-workspace[data-view-page="channels"] .page-workspace-body,
   .page-workspace[data-view-page="channel-detail"] .page-workspace-body,
   .page-workspace[data-view-page="chat"] .page-workspace-body,
+  .page-workspace[data-view-page="router-review"] .page-workspace-body,
   .page-workspace[data-view-page="settings"] .page-workspace-body,
   .page-workspace[data-view-page="channels-new"] .page-workspace-body,
   .page-workspace[data-view-page="instances-new"] .page-workspace-body,
