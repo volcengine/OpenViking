@@ -1135,6 +1135,7 @@ class ResourceService:
         allow_local_path_resolution: bool,
         processor_kwargs: Dict[str, Any],
         watch_auth_state: Optional[Dict[str, Any]],
+        instruction: str = "",
         shared_source: Optional["SharedSource"] = None,
     ) -> Optional[_SourcePlan]:
         """Freeze one durable standard-pipeline source before it crosses QueueFS."""
@@ -1304,6 +1305,7 @@ class ResourceService:
                 understanding_response_id = await self._resource_processor.submit_understanding(
                     path,
                     ctx=ctx,
+                    instruction=instruction,
                     **feishu_kwargs,
                 )
                 if watch_auth_state is None and task_auth.get("provider") != "feishu_application":
@@ -1368,6 +1370,7 @@ class ResourceService:
                                 await self._resource_processor.submit_understanding(
                                     prepared,
                                     ctx=ctx,
+                                    instruction=instruction,
                                     **processor_kwargs,
                                 )
                             )
@@ -2361,6 +2364,7 @@ class ResourceService:
                     allow_local_path_resolution=allow_local_path_resolution,
                     processor_kwargs=kwargs,
                     watch_auth_state=normalized_args.watch_auth_state,
+                    instruction=instruction,
                     shared_source=shared_source,
                 )
         if source_plan is not None:
