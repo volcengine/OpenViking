@@ -40,7 +40,11 @@ from openviking.core.namespace_policy import is_system_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.identity import RequestContext
-from openviking_cli.exceptions import NotFoundError
+from openviking_cli.exceptions import (
+    InvalidArgumentError,
+    NotFoundError,
+    ResourceExhaustedError,
+)
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
@@ -66,8 +70,12 @@ class _QuotaConfigCache:
         self._ttl_s = ttl_s
         self._negative_ttl_s = negative_ttl_s
         self._maxsize = maxsize
-        self._entries: OrderedDict[str, Tuple[float, Optional[RetrievalQuotaConfig]]] = OrderedDict()
-        self._inflight: Dict[str, asyncio.Future[Optional[RetrievalQuotaConfig]]] = {}
+        self._entries: OrderedDict[str, Tuple[float, Optional[RetrievalQuotaConfig]]] = (
+            OrderedDict()
+        )
+        self._inflight: Dict[str, asyncio.Task[Optional[RetrievalQuotaConfig]]] = {}
+        self._generation: Dict[str, int] = {}
+        self._global_generation = 0
 
     def get(self, account_id: str) -> Tuple[bool, Optional[RetrievalQuotaConfig]]:
         entry = self._entries.get(account_id)
@@ -93,11 +101,18 @@ class _QuotaConfigCache:
         while len(self._entries) > self._maxsize:
             self._entries.popitem(last=False)
 
+    def _current_generation(self, account_id: str) -> Tuple[int, int]:
+        return (self._global_generation, self._generation.get(account_id, 0))
+
     def invalidate(self, account_id: Optional[str] = None) -> None:
         if account_id is None:
+            self._global_generation += 1
             self._entries.clear()
+            self._inflight.clear()
         else:
+            self._generation[account_id] = self._generation.get(account_id, 0) + 1
             self._entries.pop(account_id, None)
+            self._inflight.pop(account_id, None)
 
     async def get_or_load(
         self,
@@ -108,26 +123,24 @@ class _QuotaConfigCache:
         if hit:
             return cached
 
-        inflight = self._inflight.get(account_id)
-        if inflight is not None:
-            return await asyncio.shield(inflight)
+        task = self._inflight.get(account_id)
+        if task is None:
+            start_gen = self._current_generation(account_id)
 
-        loop = asyncio.get_running_loop()
-        future: asyncio.Future[Optional[RetrievalQuotaConfig]] = loop.create_future()
-        self._inflight[account_id] = future
-        try:
-            config, cacheable = await loader()
-            if cacheable:
-                self.set(account_id, config, is_negative=(config is None))
-            if not future.done():
-                future.set_result(config)
-            return config
-        except Exception as exc:
-            if not future.done():
-                future.set_exception(exc)
-            raise
-        finally:
-            self._inflight.pop(account_id, None)
+            async def _run() -> Optional[RetrievalQuotaConfig]:
+                try:
+                    config, cacheable = await loader()
+                    if cacheable and self._current_generation(account_id) == start_gen:
+                        self.set(account_id, config, is_negative=(config is None))
+                    return config
+                finally:
+                    if self._inflight.get(account_id) is task:
+                        self._inflight.pop(account_id, None)
+
+            task = asyncio.create_task(_run())
+            self._inflight[account_id] = task
+
+        return await asyncio.shield(task)
 
 
 _caches: WeakKeyDictionary[Any, _QuotaConfigCache] = WeakKeyDictionary()
@@ -144,9 +157,7 @@ def _cache_for(viking_fs: Any) -> Optional[_QuotaConfigCache]:
         return None
 
 
-def invalidate_retrieval_quota_config(
-    viking_fs: Any, account_id: Optional[str] = None
-) -> None:
+def invalidate_retrieval_quota_config(viking_fs: Any, account_id: Optional[str] = None) -> None:
     """Invalidate cached retrieval quota config for ``viking_fs`` (one account or all)."""
     try:
         cache = _caches.get(viking_fs)
@@ -315,7 +326,9 @@ async def _load_one_file(
     """Read and parse config, returning ``(config, cacheable)``.
 
     Transient I/O errors return ``(None, False)`` so they are not cached,
-    whereas explicit 404s return ``(None, True)`` for short negative caching.
+    whereas explicit 404s and deterministic invalid configs (oversized, malformed
+    JSON / UTF-8, or directory at path) return ``(None, True)`` for short
+    negative caching.
     """
     try:
         try:
@@ -324,6 +337,19 @@ async def _load_one_file(
             raw = await viking_fs.read_file(uri, ctx=ctx)
         return (parse_retrieval_quota_config(raw) if raw else None), True
     except (FileNotFoundError, NotFoundError):
+        return None, True
+    except (
+        ResourceExhaustedError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+        InvalidArgumentError,
+    ) as exc:
+        logger.log(
+            logging.WARNING,
+            "ignoring invalid retrieval quota config uri=%s error_type=%s",
+            uri,
+            type(exc).__name__,
+        )
         return None, True
     except Exception as exc:
         logger.log(

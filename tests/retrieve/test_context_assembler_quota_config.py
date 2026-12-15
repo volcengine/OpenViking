@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -20,7 +21,7 @@ from openviking.core.namespace_constants import (
 from openviking.core.namespace_policy import (
     NamespaceProcessingMode,
     is_system_context_quotas_uri,
-    is_system_strategy_uri,
+    is_system_strategy_asset_uri,
     namespace_policy_for_uri,
 )
 from openviking.retrieve.context_assembler import (
@@ -32,7 +33,7 @@ from openviking.retrieve.rerank_scoring import RerankScores
 from openviking.server.identity import RequestContext, Role
 from openviking.storage.acl import AclAction
 from openviking.storage.viking_fs._access import _AccessMixin
-from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError, ResourceExhaustedError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -55,13 +56,18 @@ class _FakeVikingFS:
         self._error = error
         self.read_calls: List[str] = []
 
-    async def read_file(self, uri: str, ctx: RequestContext) -> str:
+    async def read_file(
+        self, uri: str, ctx: RequestContext, *, max_bytes: Optional[int] = None
+    ) -> str:
         self.read_calls.append(uri)
         if self._error is not None:
             raise self._error
         if uri not in self._files:
             raise NotFoundError(uri, "file")
-        return self._files[uri]
+        content = self._files[uri]
+        if max_bytes is not None and len(content.encode("utf-8")) > max_bytes:
+            raise ResourceExhaustedError(f"file exceeds max_bytes={max_bytes}")
+        return content
 
 
 class _FakeSearchService:
@@ -457,9 +463,9 @@ def test_context_quotas_namespace_policy_and_system_permissions() -> None:
     assert SYSTEM_STRATEGY_SEARCH_ROOT in SYSTEM_FIXED_DIRECTORIES
     assert SYSTEM_CONTEXT_QUOTAS_URI == "viking://system/strategy/search/context_quotas.json"
     assert is_system_context_quotas_uri(SYSTEM_CONTEXT_QUOTAS_URI)
-    assert is_system_strategy_uri(SYSTEM_STRATEGY_ROOT)
-    assert is_system_strategy_uri(SYSTEM_STRATEGY_SEARCH_ROOT)
-    assert is_system_strategy_uri(SYSTEM_CONTEXT_QUOTAS_URI)
+    assert not is_system_strategy_asset_uri(SYSTEM_STRATEGY_ROOT)
+    assert not is_system_strategy_asset_uri(SYSTEM_STRATEGY_SEARCH_ROOT)
+    assert is_system_strategy_asset_uri(SYSTEM_CONTEXT_QUOTAS_URI)
     assert (
         namespace_policy_for_uri(SYSTEM_CONTEXT_QUOTAS_URI).processing_mode
         is NamespaceProcessingMode.FILE_ONLY
@@ -780,6 +786,108 @@ async def test_oversized_quota_config_fails_open() -> None:
 
     res = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
     assert [e.uri for e in res.entries] == ["viking://resources/a.md"]
+    # Second call hits negative cache instead of repeatedly triggering ResourceExhaustedError.
+    res2 = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert [e.uri for e in res2.entries] == ["viking://resources/a.md"]
+    assert vfs.read_calls == [SYSTEM_CONTEXT_QUOTAS_URI]
+
+
+@pytest.mark.asyncio
+async def test_malformed_json_quota_config_is_negative_cached() -> None:
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: "{not valid json"})
+    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    first = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
+    second = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert [e.uri for e in first.entries] == ["viking://resources/a.md"]
+    assert [e.uri for e in second.entries] == ["viking://resources/a.md"]
+    assert vfs.read_calls == [SYSTEM_CONTEXT_QUOTAS_URI]
+
+
+@pytest.mark.asyncio
+async def test_singleflight_leader_cancellation_does_not_hang_follower() -> None:
+    from openviking.retrieve.context_assembler.quota_config import load_retrieval_quota_config
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+    cfg = {"default": {"team_docs": {"uri": ["viking://resources/team"], "limit": 2}}}
+
+    class _SlowVikingFS:
+        def __init__(self) -> None:
+            self.read_calls = 0
+
+        async def read_file(
+            self, uri: str, ctx: RequestContext, *, max_bytes: Optional[int] = None
+        ) -> str:
+            self.read_calls += 1
+            started.set()
+            await release.wait()
+            return json.dumps(cfg)
+
+    vfs = _SlowVikingFS()
+    service = SimpleNamespace(viking_fs=vfs)
+    ctx = _ctx("alice")
+
+    leader = asyncio.create_task(load_retrieval_quota_config(service=service, ctx=ctx))
+    await started.wait()
+    follower = asyncio.create_task(load_retrieval_quota_config(service=service, ctx=ctx))
+    await asyncio.sleep(0)
+
+    leader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await leader
+
+    release.set()
+    result = await asyncio.wait_for(follower, timeout=2.0)
+    assert result is not None
+    assert "default" in result.profiles
+    assert vfs.read_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_invalidation_during_inflight_load_prevents_stale_cache_write() -> None:
+    from openviking.retrieve.context_assembler.quota_config import load_retrieval_quota_config
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    class _UpdatingVikingFS:
+        def __init__(self) -> None:
+            self.version = 1
+            self.read_calls = 0
+
+        async def read_file(
+            self, uri: str, ctx: RequestContext, *, max_bytes: Optional[int] = None
+        ) -> str:
+            self.read_calls += 1
+            v = self.version
+            if self.read_calls == 1:
+                started.set()
+                await release.wait()
+            return json.dumps(
+                {"default": {f"v{v}": {"uri": [f"viking://resources/v{v}"], "limit": 1}}}
+            )
+
+    vfs = _UpdatingVikingFS()
+    service = SimpleNamespace(viking_fs=vfs)
+    ctx = _ctx("alice")
+
+    first_task = asyncio.create_task(load_retrieval_quota_config(service=service, ctx=ctx))
+    await started.wait()
+    vfs.version = 2
+    invalidate_retrieval_quota_config(vfs, ctx.account_id)
+    release.set()
+
+    first_result = await first_task
+    assert first_result is not None
+    assert first_result.profiles["default"][0].name == "v1"
+
+    # Next read must NOT see stale cached v1 because invalidation bumped generation.
+    second_result = await load_retrieval_quota_config(service=service, ctx=ctx)
+    assert second_result is not None
+    assert second_result.profiles["default"][0].name == "v2"
+    assert vfs.read_calls == 2
 
 
 @pytest.mark.asyncio

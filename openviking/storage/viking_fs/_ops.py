@@ -264,12 +264,13 @@ class _OpsMixin:
         return result
 
     def _invalidate_strategy_caches(self, uri: str, ctx: Optional[RequestContext]) -> None:
-        if ctx is not None and is_system_context_quotas_uri(uri):
+        if is_system_context_quotas_uri(uri):
             from openviking.retrieve.context_assembler.quota_config import (
                 invalidate_retrieval_quota_config,
             )
 
-            invalidate_retrieval_quota_config(self, ctx.account_id)
+            real_ctx = self._ctx_or_default(ctx)
+            invalidate_retrieval_quota_config(self, real_ctx.account_id)
 
     async def _notify_post_write(
         self,
@@ -623,6 +624,7 @@ class _OpsMixin:
                     "restored": vector_result.restored,
                     "batches": vector_result.batches,
                 }
+            self._invalidate_strategy_caches(new_uri, ctx)
             report_copied_files(
                 manifest, observed_targets, ctx, copy_semantic_sidecars=copy_semantic_sidecars
             )
