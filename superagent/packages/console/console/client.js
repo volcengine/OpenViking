@@ -155,7 +155,9 @@ export class ConsoleError extends Error {
  *   hasSession: boolean }} Task
  *
  * @typedef {{ runtime: string | null, state: 'ok' | 'none' | 'missing' | 'unsupported',
- *   entries: { role: 'input' | 'worker' | 'tool' | string, text: string }[] }} TaskSession
+ *   entries: { role: 'input' | 'worker' | 'tool' | string, text: string,
+ *     totalCalls?: number, omittedCalls?: number, toolCounts?: Record<string, number>,
+ *     calls?: { name: string, args: unknown }[] }[] }} TaskSession
  *
  * @typedef {{ reachable: boolean, failure: string | null, displayName: string, connectors: Connector[] }} Channels
  *
@@ -231,11 +233,15 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
   }
 
   // `body`, when given, is sent as JSON with POST.
-  async function request(path, query, body) {
+  async function request(path, query, body, extraHeaders = null) {
     const key = typeof apiKey === 'function' ? apiKey() : apiKey;
     try {
       return await fetch(url(path, query), {
-        headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        headers: {
+          ...(key ? { authorization: `Bearer ${key}` } : {}),
+          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+          ...(extraHeaders ?? {}),
+        },
         ...(body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }),
       });
     } catch {
@@ -304,6 +310,23 @@ export function createConsoleClient({ baseUrl = '', source = null, apiKey = null
         runtime: () => get(`${base}/runtime`),
         dsh: () => get(`${base}/dsh`),
         saveDsh: payload => get(`${base}/dsh`, null, payload),
+        /** Conditional conversation read with weak ETag / 304 support for lightweight polling. */
+        conversationSnapshot: async ({ before, ifNoneMatch } = {}) => {
+          const response = await request(
+            `${base}/conversation`,
+            { before },
+            undefined,
+            ifNoneMatch ? { 'if-none-match': ifNoneMatch } : null,
+          );
+          const etag = response.headers?.get?.('etag') ?? null;
+          if (response.status === 304) {
+            return { unchanged: true, etag: etag ?? ifNoneMatch ?? null, data: null };
+          }
+          const body = await response.json().catch(() => null);
+          if (!response.ok) throw new ConsoleError(response.status, body?.error ?? 'error', body);
+          if (!body || typeof body !== 'object') throw new ConsoleError(response.status, 'malformed');
+          return { unchanged: false, etag, data: body };
+        },
         /** The page ending at a message seq, or an older page by receipt activity id. @returns {Promise<Conversation | null>} */
         conversation: async ({ before, seq } = {}) => {
           if (seq == null) return get(`${base}/conversation`, { before });

@@ -1597,7 +1597,14 @@ test('console reads active agy worker sessions via last_session before native_se
     assert.equal(session.body.runtime, 'agy');
     assert.deepEqual(session.body.entries, [
       { role: 'input', text: '[task t244] export frontend' },
-      { role: 'tool', text: 'run_command {"CommandLine":"npm test"}' },
+      {
+        role: 'tool',
+        text: 'run_command {"CommandLine":"npm test"}',
+        totalCalls: 1,
+        omittedCalls: 0,
+        toolCounts: { run_command: 1 },
+        calls: [{ name: 'run_command', args: { CommandLine: 'npm test' } }],
+      },
       { role: 'worker', text: 'Tests are passing.' },
     ]);
 
