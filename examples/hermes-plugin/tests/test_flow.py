@@ -36,6 +36,20 @@ def executable(home, body):
 
 def test_process_contract_and_profile_environment(external_provider, monkeypatch):
     home, provider, bridge = wired(external_provider)
+    unrelated = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "CUSTOM_SECRET",
+                 "GATEWAY_TOKEN", "NODE_OPTIONS", "NODE_PATH", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES")
+    for key in unrelated:
+        monkeypatch.setenv(key, "test-secret" if key.endswith(("KEY", "TOKEN", "SECRET")) else "")
+    runtime = {
+        "PATH": os.environ.get("PATH", ""), "HOME": str(home), "USERPROFILE": str(home),
+        "TMPDIR": str(home), "TEMP": str(home), "TMP": str(home), "LANG": "C", "TZ": "UTC",
+        "HTTPS_PROXY": "http://proxy.test:8080", "https_proxy": "http://proxy.test:8080",
+        "NO_PROXY": "localhost,127.0.0.1", "NODE_USE_ENV_PROXY": "1",
+        "NODE_EXTRA_CA_CERTS": str(home / "ca.pem"), "SSL_CERT_FILE": str(home / "ca.pem"),
+    }
+    for key, value in runtime.items():
+        monkeypatch.setenv(key, value)
+    provider._extra_headers = {"X-Gateway-Token": "resolved-profile-token"}
     monkeypatch.setenv("OPENVIKING_API_KEY", "other-profile")
     monkeypatch.setenv("OPENVIKING_PEER_ID", "other-peer")
     monkeypatch.setenv("OPENVIKING_RECALL_TIMEOUT_MS", "500000")
@@ -51,6 +65,10 @@ print(json.dumps({'event': sys.argv[2], 'payload': json.load(sys.stdin), 'cwd': 
     assert result["payload"] == {"query": "tea"}
     assert result["cwd"] == str(home)
     env = result["env"]
+    assert not set(unrelated).intersection(env)
+    assert {key: env[key] for key in runtime} == runtime
+    assert env["HERMES_HOME"] == str(home)
+    assert json.loads(env["OPENVIKING_EXTRA_HEADERS"]) == {"X-Gateway-Token": "resolved-profile-token"}
     assert env["OPENVIKING_INTEGRATION_VERSION"] == "3.0.2"
     assert env["OPENVIKING_API_KEY"] == "profile-key"
     assert "OPENVIKING_PEER_ID" not in env and "OV_HOOK_WORKER" not in env

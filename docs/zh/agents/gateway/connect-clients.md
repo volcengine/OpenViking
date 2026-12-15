@@ -228,9 +228,10 @@ client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway
 3. `x-claude-code-session-id`（Claude Code）
 4. `x-opencode-session-id`（OpenCode）
 5. `x-deepseek-harness-session-id`（内置 DeepSeek 服务商的 DSH）
-6. `x-session-id`
-7. `session-id`（Codex CLI、使用 Responses 的 pi）
-8. `session_id`（使用 Responses 的 DSH；nginx 等反向代理需配置 `underscores_in_headers on`）
+6. `Ark-Agent-Session-Id`（在每次模型调用携带会话标识的托管 Agent 运行时）
+7. `x-session-id`
+8. `session-id`（Codex CLI、使用 Responses 的 pi）
+9. `session_id`（使用 Responses 的 DSH；nginx 等反向代理需配置 `underscores_in_headers on`）
 
 若均不存在，网关根据历史中最近一条助手回复反查唯一匹配对话。重试、重新生成或内容相同会引发歧义，能设置请求头的客户端建议始终发送 `X-OpenViking-Session`。
 

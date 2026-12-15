@@ -159,13 +159,12 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 `POST /api/v1/system/wait` · 权限：`已认证用户`
 
-等待全局处理队列排空，或等待当前认证账号未完成的非 `Inline` Work 结束。本接口不限定为最近一次请求，须检查各队列的 `error_count` 与 `errors`；确认单次导入或提交请轮询 `task_id`。
+等待后台处理队列排空。作用域按调用方角色自动隔离：`ROOT` 等待全局运行态队列并返回原始队列错误信息；非 `ROOT` 调用方仅等待当前认证账号未完成的非 `Inline` Work，并返回脱敏后的 `"Queue processing error"`。本接口不限定为最近一次请求，须检查各队列的 `error_count` 与 `errors`；确认单次导入或提交请轮询 `task_id`。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
-| `scope` | Body | string | 否 | `"runtime"` | `"runtime"` 等待全局队列排空；`"account"` 等待当前认证账号未完成的非 `Inline` Work |
 | `timeout` | Body | number | 否 | `null` | 已废弃并忽略，请在 HTTP 客户端侧配置超时 |
 
 **请求示例**
@@ -174,7 +173,7 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 curl -X POST http://localhost:1933/api/v1/system/wait \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"scope": "account"}'
+  -d '{}'
 ```
 
 **返回示例**
@@ -354,25 +353,24 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 
 ## 运行观测（Observer）
 
-提供各组件的即时状态快照。所有端点均支持 `format=table`（默认可读文本）或 `format=json`（结构化对象）；支持 `scope` 的端点接受 `runtime`（默认）或 `account`（非法值返回 `422`）。Python 的 `client.observer.*` 为属性访问（不加括号），每次访问发起一次 HTTP 请求。
+提供各组件的即时状态快照。所有端点均支持 `format=table`（默认可读文本）或 `format=json`（结构化对象）。`queue`、`lock`、`retrieval` 与 `system` 端点按调用方角色自动隔离：`ROOT` 查看全局运行态，非 `ROOT` 调用方自动查看当前认证账号。Python 的 `client.observer.*` 为属性访问（不加括号），每次访问发起一次 HTTP 请求。
 
 ### 观测队列状态
 
 `GET /api/v1/observer/queue` · 权限：`已认证用户`
 
-返回 Embedding 与 Semantic 队列的待处理、处理中、已处理、重试与错误计数。`scope=account` 下 `pending`/`in_progress` 统计该账号全部用户的未完成非 `Inline` Work，累计计数来自当前进程内存。
+返回 Embedding 与 Semantic 队列的待处理、处理中、已处理、重试与错误计数。非 `ROOT` 调用方下 `pending`/`in_progress` 统计当前认证账号全部用户的未完成非 `Inline` Work，累计计数来自当前进程内存。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `format` | Query | string | 否 | `"table"` | `"table"`（文本表格）或 `"json"`（结构化对象） |
-| `scope` | Query | string | 否 | `"runtime"` | `"runtime"`（进程 QueueFS）或 `"account"`（当前认证账号） |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/queue?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/queue?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -517,12 +515,11 @@ curl "http://localhost:1933/api/v1/observer/models?format=json" \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `format` | Query | string | 否 | `"table"` | `"table"` 或 `"json"` |
-| `scope` | Query | string | 否 | `"runtime"` | `"runtime"` 或 `"account"` |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/lock?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/lock?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -559,12 +556,11 @@ curl "http://localhost:1933/api/v1/observer/lock?format=json&scope=account" \
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `format` | Query | string | 否 | `"table"` | `"table"` 或 `"json"` |
-| `scope` | Query | string | 否 | `"runtime"` | `"runtime"` 或 `"account"` |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/retrieval?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/retrieval?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -635,19 +631,18 @@ curl "http://localhost:1933/api/v1/observer/filesystem?format=json" \
 
 `GET /api/v1/observer/system` · 权限：`已认证用户`
 
-汇总全部 6 个 Observer 组件（`queue`、`vikingdb`、`models`、`lock`、`retrieval`、`filesystem`）的健康状态、错误列表与快照。`scope=account` 下 `components` 仍保留 `filesystem`，但不计入顶层 `is_healthy` 与 `errors`。
+汇总全部 6 个 Observer 组件（`queue`、`vikingdb`、`models`、`lock`、`retrieval`、`filesystem`）的健康状态、错误列表与快照。非 `ROOT` 调用方下 `components` 仍保留 `filesystem`，但不计入顶层 `is_healthy` 与 `errors`。
 
 **请求参数**
 
 | 参数 | 位置 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|---|
 | `format` | Query | string | 否 | `"table"` | 应用于所有组件快照的格式（`"table"` 或 `"json"`） |
-| `scope` | Query | string | 否 | `"runtime"` | `"runtime"` 或 `"account"` |
 
 **请求示例**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/system?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/system?format=json" \
   -H "X-API-Key: your-key"
 ```
 

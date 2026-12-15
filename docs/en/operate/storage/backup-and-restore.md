@@ -32,19 +32,15 @@ OVPack has no built-in account freeze command; if you cannot isolate writers for
 Check queues and tasks:
 
 ```bash
-# For single-account maintenance, prefer account-scoped HTTP wait over global `ov system wait`
-curl -fsS -X POST "$OV_BASE_URL/api/v1/system/wait" \
-  -H "X-API-Key: $OV_API_KEY" -H "Content-Type: application/json" \
-  -d '{"scope":"account"}' \
-  --output ./backup-evidence/wait-account.json
-jq '.result' ./backup-evidence/wait-account.json
-
+# With a non-ROOT account key, `ov system wait` and `ov observer queue` are automatically scoped to that account;
+# a ROOT key waits for runtime-wide queues where other active accounts can extend the wait.
+ov system wait
 ov observer queue
 ov task list --status pending
 ov task list --status running
 ov task list --status cancelling
 
-curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
+curl -fsS "$OV_BASE_URL/api/v1/observer/queue?format=json" \
   -H "X-API-Key: $OV_API_KEY" \
   --output ./backup-evidence/queue-before.json
 jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json

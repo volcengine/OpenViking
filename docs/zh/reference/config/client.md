@@ -300,6 +300,17 @@ peer 是用户空间下的路径前缀——`viking://user/<you>/peers/<peer>/me
 
 ## 环境变量与多环境配置
 
+在容器或云环境中，`ovcli.conf` 支持在 `url`、`api_key` 与 `root_api_key` 中使用整字段环境变量引用：
+
+```json
+{
+  "url": "${OPENVIKING_URL}",
+  "api_key": "${OPENVIKING_API_KEY}"
+}
+```
+
+引用必须占据整个字段值（`url` 须解析为不含凭据、查询参数和 fragment 的 HTTP(S) 基础地址；密钥不能含首尾空白）。CLI 仅按当前命令所需字段惰性解析，缺失或为空时按变量名报错并保留文件中的引用（可用 `ov config validate` 校验；若其他客户端共用默认 `~/.openviking/ovcli.conf`，建议放入独立文件并通过 `OPENVIKING_CLI_CONFIG_FILE` 指定）。
+
 常用 Agent 插件环境变量覆盖项（优先级最高，修改后须重启宿主）：`OPENVIKING_AUTO_RECALL`（`1`/`0`，默认 `1`，开关每轮自动召回）、`OPENVIKING_AUTO_CAPTURE`（`1`/`0`，默认 `1`，开关自动捕获）与 `OPENVIKING_DEBUG_LOG`（调试日志文件路径，排查插件不生效时配合 `ov-memory-doctor` 使用）。
 
 CLI 环境变量全表、命名配置文件（`~/.openviking/ovcli.conf.<name>`）以及脚本化 `ov config` 命令见[CLI 配置与多环境管理](../cli/cli-config.md)。交互式入门流程见[CLI 与 Studio](../../getting-started/cli-and-studio.md)。

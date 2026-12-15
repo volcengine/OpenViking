@@ -228,9 +228,10 @@ To map a request to its conversation (scoped per OpenViking user and per API pro
 3. `x-claude-code-session-id` (Claude Code)
 4. `x-opencode-session-id` (OpenCode)
 5. `x-deepseek-harness-session-id` (DSH built-in DeepSeek provider)
-6. `x-session-id`
-7. `session-id` (Codex CLI, pi over Responses)
-8. `session_id` (DSH over Responses; proxies like nginx need `underscores_in_headers on`)
+6. `Ark-Agent-Session-Id` (managed agent runtimes sending it on each model call of an agent session)
+7. `x-session-id`
+8. `session-id` (Codex CLI, pi over Responses)
+9. `session_id` (DSH over Responses; proxies like nginx need `underscores_in_headers on`)
 
 If none is present, the gateway matches the latest assistant reply against previous conversations (exact single match required). Retries, regenerations, and identical histories can be ambiguous, so send `X-OpenViking-Session` whenever possible.
 

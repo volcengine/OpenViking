@@ -148,7 +148,7 @@ description: 在 Studio 中全面管理 OpenViking 网关：权限解锁、上�
 
 ### 客户端覆盖设置与密钥封存 {#client-overrides}
 
-- **允许客户端覆盖设置**（`client_overrides`，默认开）：允许客户端在对话首个请求通过 `X-OpenViking-Context: {"recall":false,"max_tokens":800}` 按[网关配置参考](../../reference/config/gateway.md)的 API 字段名覆盖设置。禁止修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`，且工具权限只能收窄。关闭该开关后，携带该请求头会返回 `403 context_override_not_allowed`，字段非法或越界返回 `400 context_override_invalid`。需要锁定的配置请关闭该开关。
+- **允许客户端覆盖设置**（`client_overrides`，默认开）：允许客户端在对话首个请求通过 `X-OpenViking-Context: {"recall":false,"max_tokens":800}` 按[网关配置参考](../../reference/config/gateway.md)的 API 字段名覆盖设置。禁止修改 `name`、`client_overrides`、`seal_secrets`、`enroll_tool_secrets`，工具权限只能收窄，且上限类字段（`tool_max_rounds`、`tool_timeout_seconds`、`tool_result_bytes`、`tool_total_seconds`、`tool_total_tokens`、`recall_timeout`）只能下调（更高值或 `null` 维持配置原上限）。关闭该开关后，携带该请求头会返回 `403 context_override_not_allowed`，字段非法或越界返回 `400 context_override_invalid`。需要锁定的配置请关闭该开关。
 - **封存密钥**（`seal_secrets`）与**同时登记工具输出中的密钥**（`enroll_tool_secrets`）：默认关闭，即时生效且采用异常拦截（Fail-Closed）策略，详见[密钥封存](overview.md#seal-secrets)。
 
 ## 网关密钥 {#gateway-keys}

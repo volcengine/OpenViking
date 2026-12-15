@@ -159,13 +159,12 @@ curl -X POST http://localhost:1933/api/v1/system/consistency \
 
 `POST /api/v1/system/wait` · Auth: `Any authenticated user`
 
-Waits for background processing queues to drain globally or for the authenticated account's unfinished non-`Inline` work. Not scoped to your last request—always check each queue's `error_count` and `errors`, or poll a specific `task_id` to track one import or commit.
+Waits for background processing queues to drain. Scope is determined automatically by caller role: `ROOT` waits for runtime-wide queues and receives raw queue error messages; non-`ROOT` callers wait only for the authenticated account's unfinished non-`Inline` work and receive redacted `"Queue processing error"` messages. Not scoped to your last request—always check each queue's `error_count` and `errors`, or poll a specific `task_id` to track one import or commit.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
-| `scope` | Body | string | No | `"runtime"` | `"runtime"` drains global queues; `"account"` waits for the authenticated account's unfinished non-`Inline` work |
 | `timeout` | Body | number | No | `null` | Deprecated and ignored; configure timeouts on the HTTP client |
 
 **Request**
@@ -174,7 +173,7 @@ Waits for background processing queues to drain globally or for the authenticate
 curl -X POST http://localhost:1933/api/v1/system/wait \
   -H "Content-Type: application/json" \
   -H "X-API-Key: your-key" \
-  -d '{"scope": "account"}'
+  -d '{}'
 ```
 
 **Response**
@@ -354,25 +353,24 @@ curl "http://localhost:1933/api/v1/tasks?task_type=session_commit&status=running
 
 ## Runtime Observer
 
-Point-in-time component snapshots. Every endpoint supports `format=table` (default string) or `format=json` (structured object). Endpoints with `scope` accept `runtime` (default) or `account` (other values return `422`). In Python, `client.observer.*` attributes are properties (no `()`) and issue one HTTP request per access.
+Point-in-time component snapshots. Every endpoint supports `format=table` (default string) or `format=json` (structured object). Scope for `queue`, `lock`, `retrieval`, and `system` is determined automatically by caller role: `ROOT` inspects runtime-wide status, while non-`ROOT` callers automatically inspect the authenticated account. In Python, `client.observer.*` attributes are properties (no `()`) and issue one HTTP request per access.
 
 ### Observe Queues
 
 `GET /api/v1/observer/queue` · Auth: `Any authenticated user`
 
-Returns pending, in-progress, processed, requeued, and error counts for the embedding and semantic queues. Under `scope=account`, `pending`/`in_progress` count unfinished non-`Inline` work across all users in the account; cumulative counters are in-memory per process.
+Returns pending, in-progress, processed, requeued, and error counts for the embedding and semantic queues. For non-`ROOT` callers, `pending`/`in_progress` count unfinished non-`Inline` work across all users in the authenticated account; cumulative counters are in-memory per process.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `format` | Query | string | No | `"table"` | `"table"` (formatted string) or `"json"` (structured object) |
-| `scope` | Query | string | No | `"runtime"` | `"runtime"` (process QueueFS) or `"account"` (authenticated account) |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/queue?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/queue?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -517,12 +515,11 @@ Returns distributed path-lock metrics (`active_locks`, `waiting_locks`, `stale_l
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `format` | Query | string | No | `"table"` | `"table"` or `"json"` |
-| `scope` | Query | string | No | `"runtime"` | `"runtime"` or `"account"` |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/lock?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/lock?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -559,12 +556,11 @@ Returns diagnostic retrieval metrics including query count, result count, score 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `format` | Query | string | No | `"table"` | `"table"` or `"json"` |
-| `scope` | Query | string | No | `"runtime"` | `"runtime"` or `"account"` |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/retrieval?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/retrieval?format=json" \
   -H "X-API-Key: your-key"
 ```
 
@@ -635,19 +631,18 @@ curl "http://localhost:1933/api/v1/observer/filesystem?format=json" \
 
 `GET /api/v1/observer/system` · Auth: `Any authenticated user`
 
-Aggregates health, error summaries, and component snapshots across all 6 observers (`queue`, `vikingdb`, `models`, `lock`, `retrieval`, `filesystem`). Under `scope=account`, `filesystem` remains in `components` but is excluded from top-level `is_healthy` and `errors`.
+Aggregates health, error summaries, and component snapshots across all 6 observers (`queue`, `vikingdb`, `models`, `lock`, `retrieval`, `filesystem`). For non-`ROOT` callers, `filesystem` remains in `components` but is excluded from top-level `is_healthy` and `errors`.
 
 **Parameters**
 
 | Parameter | In | Type | Required | Default | Description |
 |---|---|---|---|---|---|
 | `format` | Query | string | No | `"table"` | `"table"` or `"json"` applied to every component snapshot |
-| `scope` | Query | string | No | `"runtime"` | `"runtime"` or `"account"` |
 
 **Request**
 
 ```bash
-curl "http://localhost:1933/api/v1/observer/system?format=json&scope=account" \
+curl "http://localhost:1933/api/v1/observer/system?format=json" \
   -H "X-API-Key: your-key"
 ```
 

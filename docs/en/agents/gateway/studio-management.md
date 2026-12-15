@@ -148,7 +148,7 @@ For **Long conversations** and **OpenViking tools** sections, see [Connect clien
 
 ### Client overrides and secret sealing {#client-overrides}
 
-- **Let clients override settings** (`client_overrides`, on by default): lets clients send `X-OpenViking-Context: {"recall":false,"max_tokens":800}` on a conversation's first request using field names from [Gateway configuration](../../reference/config/gateway.md). Cannot override `name`, `client_overrides`, `seal_secrets`, or `enroll_tool_secrets`, and can only narrow tools. Returns `403 context_override_not_allowed` when off, or `400 context_override_invalid` on unknown/out-of-range fields. Turn off on locked-down profiles.
+- **Let clients override settings** (`client_overrides`, on by default): lets clients send `X-OpenViking-Context: {"recall":false,"max_tokens":800}` on a conversation's first request using field names from [Gateway configuration](../../reference/config/gateway.md). Cannot override `name`, `client_overrides`, `seal_secrets`, or `enroll_tool_secrets`; tool access only narrows, and limits (`tool_max_rounds`, `tool_timeout_seconds`, `tool_result_bytes`, `tool_total_seconds`, `tool_total_tokens`, `recall_timeout`) only go down (a higher value or `null` keeps the profile's limit). Returns `403 context_override_not_allowed` when off, or `400 context_override_invalid` on unknown/out-of-range fields. Turn off on locked-down profiles.
 - **Seal secrets** (`seal_secrets`) & **Also store secrets found in tool output** (`enroll_tool_secrets`): both off by default, take effect immediately, and fail closed. See [Secret sealing](overview.md#seal-secrets).
 
 ## Gateway keys {#gateway-keys}

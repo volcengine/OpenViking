@@ -87,7 +87,7 @@ curl -X POST http://localhost:1933/api/v1/search/find \
 }
 ```
 
-**返回字段说明**：`memories`、`resources`、`skills` 包含 `MatchedContext` 条目（`uri`、`context_type`、`level`、`score`、`abstract`、`overview`、`category`、`match_reason`，`read_content=true` 时附带 `content`，开启事件衰减时附带 `origin_score`/`time_score`，Item 命中另含 `item_uuid`/`item_attrs`/`item_extra_info`）以及 `total`。如需在不重新向量化的前提下清理历史非法标签，可调用 `POST /api/v1/content/set_tags` 传 `{"uri": "<uri>", "tags": [], "mode": "append"}`（目录子树加 `"recursive": true`）。常见错误：`400 INVALID_ARGUMENT`（未知字段、非法标签/URI、无查询文本/图片却传衰减保护期）、`501 UNIMPLEMENTED`（本地索引传 `search_as_item=true`）。
+**返回字段说明**：`memories`、`resources`、`skills` 包含 `MatchedContext` 条目（`uri`、`context_type`、`level`、`score`、`abstract`、`size`——来自索引 `description` 元数据的文件字节数，采用存储 `stat.size` 含加密开销，L0/L1 对应 `.abstract.md`/`.overview.md`，Item 根/旧数据/异常为 `null`，`0` 为合法值，可通过 `reindex` 在不重算向量的前提下补齐或校正，`overview`、`category`、`match_reason`，`read_content=true` 时附带 `content`，开启事件衰减时附带 `origin_score`/`time_score`，Item 命中另含 `item_uuid`/`item_attrs`/`item_extra_info`）以及 `total`。如需在不重新向量化的前提下清理历史非法标签，可调用 `POST /api/v1/content/set_tags` 传 `{"uri": "<uri>", "tags": [], "mode": "append"}`（目录子树加 `"recursive": true`）。常见错误：`400 INVALID_ARGUMENT`（未知字段、非法标签/URI、无查询文本/图片却传衰减保护期）、`501 UNIMPLEMENTED`（本地索引传 `search_as_item=true`）。
 **SDK**：Python `client.find(query, target_uri=..., options=...)` · TypeScript `client.find(query, options)` · Go `client.Find(ctx, query, opts)`
 
 ### 会话检索（列表模式）

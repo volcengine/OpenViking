@@ -32,19 +32,15 @@ OVPack 无内置账号冻结命令；若无法仅隔离单账号写入方，请�
 检查队列与任务状态：
 
 ```bash
-# 单账号维护建议使用账号级 HTTP wait 替代全局 `ov system wait`
-curl -fsS -X POST "$OV_BASE_URL/api/v1/system/wait" \
-  -H "X-API-Key: $OV_API_KEY" -H "Content-Type: application/json" \
-  -d '{"scope":"account"}' \
-  --output ./backup-evidence/wait-account.json
-jq '.result' ./backup-evidence/wait-account.json
-
+# 使用非 ROOT 账号 Key 时，`ov system wait` 与 `ov observer queue` 自动限定在该账号范围；
+# 使用 ROOT Key 时会等待全局运行态队列，其他活跃账号可能延长等待时间。
+ov system wait
 ov observer queue
 ov task list --status pending
 ov task list --status running
 ov task list --status cancelling
 
-curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
+curl -fsS "$OV_BASE_URL/api/v1/observer/queue?format=json" \
   -H "X-API-Key: $OV_API_KEY" \
   --output ./backup-evidence/queue-before.json
 jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json

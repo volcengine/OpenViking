@@ -300,6 +300,17 @@ Narrow `.gitignore` so `.openviking/config.json` can be committed while ignoring
 
 ## Environment Variables and Multiple Profiles
 
+In container or cloud environments, `ovcli.conf` supports whole-field environment variable references in `url`, `api_key`, and `root_api_key`:
+
+```json
+{
+  "url": "${OPENVIKING_URL}",
+  "api_key": "${OPENVIKING_API_KEY}"
+}
+```
+
+The reference must occupy the entire field value (`url` must resolve to an HTTP(S) base URL without credentials, query, or fragment; keys cannot have leading/trailing whitespace). The CLI resolves only the fields used by the active command, reports missing or blank variables by name, and retains the references in the file (check with `ov config validate`; if other clients share `~/.openviking/ovcli.conf`, isolate references in a separate file selected via `OPENVIKING_CLI_CONFIG_FILE`).
+
 High-frequency Agent plugin environment overrides (highest precedence; restart the host after changing): `OPENVIKING_AUTO_RECALL` (`1`/`0`, default `1`, toggle per-prompt recall), `OPENVIKING_AUTO_CAPTURE` (`1`/`0`, default `1`, toggle turn capture), and `OPENVIKING_DEBUG_LOG` (diagnostic log path used with `ov-memory-doctor`).
 
 For the full list of CLI environment variables, profile storage (`~/.openviking/ovcli.conf.<name>`), and scripted `ov config` commands, see [CLI Configuration and Profiles](../cli/cli-config.md). For an interactive CLI walkthrough, see [CLI and Studio](../../getting-started/cli-and-studio.md).

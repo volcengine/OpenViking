@@ -2990,6 +2990,26 @@
       "title": "MemoryConfig",
       "type": "object"
     },
+    "MetaStoreConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "provider": {
+          "title": "Provider",
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "params"
+      ],
+      "title": "MetaStoreConfig",
+      "type": "object"
+    },
     "ModelPrice": {
       "additionalProperties": false,
       "properties": {
@@ -6053,6 +6073,17 @@
         "compile_store": {
           "$ref": "#/$defs/CompileStoreConfig"
         },
+        "meta_store": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MetaStoreConfig"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "params": {
           "additionalProperties": true,
           "description": "Additional storage-specific parameters",
@@ -6434,16 +6465,22 @@
       "description": "VLM configuration"
     },
     "watch_leader_provider": {
-      "default": "auto",
+      "anyOf": [
+        {
+          "enum": [
+            "local",
+            "cache"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
       "deprecated": true,
       "description": "Deprecated; will be removed in the next version. Use storage.agfs.coordination.provider instead; explicit coordination takes precedence.",
-      "enum": [
-        "auto",
-        "local",
-        "cache"
-      ],
-      "title": "Watch Leader Provider",
-      "type": "string"
+      "title": "Watch Leader Provider"
     },
     "webfeed": {
       "$ref": "#/$defs/WebFeedConfig",

@@ -7,7 +7,14 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import Any
 
-from openviking.storage.acl import AclMode, DirectAcl, EffectiveAcl, acl_ancestors, is_acl_uri
+from openviking.storage.acl import (
+    _RESOURCES_ROOT_ACL,
+    AclMode,
+    DirectAcl,
+    EffectiveAcl,
+    acl_ancestors,
+    is_acl_uri,
+)
 from openviking.storage.ovpack.format import join_uri
 from openviking.storage.vector_ids import vector_record_id
 from openviking_cli.exceptions import InvalidArgumentError
@@ -97,11 +104,8 @@ class BackupAclSnapshot:
             entry["acl"] = self._snapshot(await self._directory(uri))
 
 
-async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
-    """Validate all parts before mutation and materialize inherited grants afresh."""
-    manager = getattr(store, "acl_manager", None)
-    if manager is None or not await manager.is_enabled(ctx.account_id):
-        raise InvalidArgumentError("ACL restore requires ACL enabled in the target account")
+def validate_acl_snapshots(manifests):
+    """Validate the portable ACL graph without requiring target identities to exist."""
     snapshots = {}
     kinds = {}
     for manifest in manifests:
@@ -137,11 +141,8 @@ async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
                 raise InvalidArgumentError("Conflicting ACL snapshots across backup parts")
             snapshots[uri] = snapshot
             kinds[uri] = entry["kind"]
-    await manager.validate_principals(
-        (grant.principal for _, direct in snapshots.values() for grant in direct.entries), ctx
-    )
     root = "viking://resources"
-    root_acl = await manager.resolve(root, ctx)
+    root_acl = _RESOURCES_ROOT_ACL
     if root in snapshots and snapshots[root] != (root_acl.mode, root_acl.direct):
         raise InvalidArgumentError("Backup cannot change the fixed resources root ACL")
     effective = {root: root_acl}
@@ -156,6 +157,18 @@ async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
         effective[uri] = EffectiveAcl.from_permissions(
             direct, parent.permissions, mode=mode, parent_mode=parent.mode
         )
+    return snapshots, kinds, effective
+
+
+async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
+    """Validate all parts before mutation and materialize inherited grants afresh."""
+    manager = getattr(store, "acl_manager", None)
+    if manager is None or not await manager.is_enabled(ctx.account_id):
+        raise InvalidArgumentError("ACL restore requires ACL enabled in the target account")
+    snapshots, kinds, effective = validate_acl_snapshots(manifests)
+    await manager.validate_principals(
+        (grant.principal for _, direct in snapshots.values() for grant in direct.entries), ctx
+    )
     backend = await store.get_account_backend(ctx.account_id)
     zero = [0.0] * backend.vector_dim
     return [
@@ -173,6 +186,6 @@ async def prepare_acl_restore(manifests, store, ctx) -> list[dict[str, Any]]:
         # their ACL from ancestors until semantic indexing materializes it. In
         # particular, hidden files and empty directories may never be indexed.
         if uri in snapshots
-        and uri != root
+        and uri != "viking://resources"
         and (acl.mode == AclMode.RESTRICTED or not acl.direct.empty)
     ]

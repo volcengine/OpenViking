@@ -18,7 +18,7 @@ HTTP contract for configuring gateway upstreams, context profiles (`policies`), 
 
 ## Authentication & Scope
 
-Send an OpenViking API key in `X-API-Key` or `Authorization: Bearer` (identity cached ≤ 30s; local dev runs as root `default/default`; `trusted` mode is unsupported). Every endpoint accepts optional `?account_id=<id>` for root to target another account; admins and users are restricted to their own account.
+Send an OpenViking API key in `X-API-Key` or `Authorization: Bearer` (other `Authorization` schemes carry no key, and sending two different keys returns `401 credential_conflict`; identity cached ≤ 30s; local dev runs as root `default/default`; `trusted` mode is unsupported). Every endpoint accepts optional `?account_id=<id>` for root to target another account; admins and users are restricted to their own account.
 
 When a gateway management key is configured, mutating or testing upstreams/policies and importing VLM settings require `X-OpenViking-Gateway-Management-Key` (even for admin/root; a wrong key returns `401 management_key_invalid`). The management key alone works for `/access` and upstream/policy reads and writes (`account_id` defaults to `default`), while issuing keys and reading overview/logs always require an OpenViking identity.
 
@@ -1038,7 +1038,7 @@ Match on stable top-level `reason`, not English `detail`. Unclassified errors us
 | HTTP | `reason` | Cause |
 |---|---|---|
 | 400 | `unknown_user`, `unknown_policy`, `unknown_upstream`, `user_required` | Referenced entity missing, or root omitted `user_id` and `openviking_key` |
-| 401 | `management_key_invalid`, `openviking_http_401`, `openviking_identity_missing` | Bad management key or rejected/unmapped OpenViking API key |
+| 401 | `management_key_invalid`, `credential_conflict`, `openviking_http_401`, `openviking_identity_missing` | Bad management key, conflicting `X-API-Key` vs `Authorization: Bearer`, or rejected/unmapped OpenViking API key |
 | 403 | `management_key_required`, `trusted_mode_unsupported`, `other_account`, `forbidden`, `root_key_not_allowed`, `vlm_import_forbidden` | Insufficient privilege, cross-account scope violation, or unsupported auth mode |
 | 404 | `not_found`, `vlm_import_unavailable` | Resource invisible/absent, or standalone VLM import attempted |
 | 409 | `in_use` (`key_count`), `user_key_unreadable` | Object referenced by keys, or hashed user key requires `openviking_key` |
@@ -1052,7 +1052,7 @@ Gateway-generated errors on `/gateway/v1/*`, `/gateway/api/v3/*`, and `/gateway/
 | Origin | HTTP & `reason` |
 |---|---|
 | `openviking` | `401` `openviking_key_invalid`, `openviking_identity_missing`; `402` `openviking_not_ordered`; `403` `openviking_forbidden`, `root_key_not_allowed`, `trusted_mode_unsupported`; `429` `openviking_rate_limited`; `503` `openviking_unavailable`, `openviking_timeout`, `openviking_version_mismatch`, `secret_seal_failed`; `502` `secret_unseal_failed`; varies `openviking_error` |
-| `gateway` | `400` `model_missing`, `context_override_invalid`, `peer_invalid`, `session_prefix_invalid`, `secret_seal_invalid_request`; `401` `gateway_key_invalid`, `upstream_key_missing`; `403` `oauth_credential_unsupported`, `model_not_allowed`, `context_override_not_allowed`, `policy_unavailable`, `upstream_url_not_allowed`, `response_upstream_disallowed`, `coding_plan_disabled`; `404` `no_matching_upstream`, `upstream_endpoint_mismatch`, `response_unknown`; `413` `body_too_large`; `415` `compressed_body_unsupported`; `500` `internal_error`; `502` `tool_loop_limit`; `503` `store_unavailable`, `gateway_overloaded` (`Retry-After: 1`); `504` `tool_loop_timeout` |
+| `gateway` | `400` `model_missing`, `context_override_invalid`, `peer_invalid`, `session_prefix_invalid`, `secret_seal_invalid_request`; `401` `gateway_key_invalid`, `credential_conflict`, `upstream_key_missing`; `403` `oauth_credential_unsupported`, `model_not_allowed`, `context_override_not_allowed`, `policy_unavailable`, `upstream_url_not_allowed`, `response_upstream_disallowed`, `coding_plan_disabled`; `404` `no_matching_upstream`, `upstream_endpoint_mismatch`, `response_unknown`; `413` `body_too_large`; `415` `compressed_body_unsupported`; `500` `internal_error`; `502` `tool_loop_limit`; `503` `store_unavailable`, `gateway_overloaded` (`Retry-After: 1`); `504` `tool_loop_timeout` |
 | `upstream` | `502` `upstream_unreachable`, `upstream_disconnected`, `tool_upstream_invalid`, `tool_upstream_incomplete`, `tool_upstream_stream_error`, `tool_call_invalid`; `504` `upstream_timeout` |
 
 ## Related Documentation

@@ -18,7 +18,7 @@ description: 管理网关上游、上下文配置、网关密钥、用量概览�
 
 ## 认证与账号范围
 
-在 `X-API-Key` 或 `Authorization: Bearer` 中携带 OpenViking API Key（身份缓存 ≤ 30 秒；本地 dev 模式固定为 root `default/default`；不支持 `trusted` 模式）。所有端点均接受可选 `?account_id=<id>`，仅 root 可跨账号指定，admin 和 user 限于本账号。
+在 `X-API-Key` 或 `Authorization: Bearer` 中携带 OpenViking API Key（其他 `Authorization` 方案不视为密钥，两个请求头携带不同密钥返回 `401 credential_conflict`；身份缓存 ≤ 30 秒；本地 dev 模式固定为 root `default/default`；不支持 `trusted` 模式）。所有端点均接受可选 `?account_id=<id>`，仅 root 可跨账号指定，admin 和 user 限于本账号。
 
 配置网关管理密钥后，修改或测试上游/上下文配置及导入 VLM 配置必须携带 `X-OpenViking-Gateway-Management-Key`（admin 和 root 亦然；错误密钥直接返回 `401 management_key_invalid`）。管理密钥可单独调用 `/access` 与读写上游/上下文配置（`account_id` 默认 `default`）；签发密钥、读取概览与日志始终需要 OpenViking 身份。
 
@@ -1038,7 +1038,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team
 | HTTP | `reason` | 说明 |
 |---|---|---|
 | 400 | `unknown_user`、`unknown_policy`、`unknown_upstream`、`user_required` | 目标对象不存在，或 root 签发密钥未提供 `user_id` 与 `openviking_key` |
-| 401 | `management_key_invalid`、`openviking_http_401`、`openviking_identity_missing` | 管理密钥错误，或 OpenViking API Key 被拒绝/无对应身份 |
+| 401 | `management_key_invalid`、`credential_conflict`、`openviking_http_401`、`openviking_identity_missing` | 管理密钥错误、`X-API-Key` 与 `Authorization: Bearer` 密钥冲突，或 OpenViking API Key 被拒绝/无对应身份 |
 | 403 | `management_key_required`、`trusted_mode_unsupported`、`other_account`、`forbidden`、`root_key_not_allowed`、`vlm_import_forbidden` | 权限不足、越权跨账号或认证模式不支持 |
 | 404 | `not_found`、`vlm_import_unavailable` | 对象不存在/不可见，或独立网关调用 VLM 导入 |
 | 409 | `in_use`（含 `key_count`）、`user_key_unreadable` | 对象仍被密钥引用，或目标用户密钥仅存哈希需传 `openviking_key` |
@@ -1052,7 +1052,7 @@ curl -X DELETE "http://127.0.0.1:1933/gateway/admin/account/data?account_id=team
 | 来源 | HTTP 与 `reason` |
 |---|---|
 | `openviking` | `401` `openviking_key_invalid`、`openviking_identity_missing`；`402` `openviking_not_ordered`；`403` `openviking_forbidden`、`root_key_not_allowed`、`trusted_mode_unsupported`；`429` `openviking_rate_limited`；`503` `openviking_unavailable`、`openviking_timeout`、`openviking_version_mismatch`、`secret_seal_failed`；`502` `secret_unseal_failed`；不定 `openviking_error` |
-| `gateway` | `400` `model_missing`、`context_override_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
+| `gateway` | `400` `model_missing`、`context_override_invalid`、`peer_invalid`、`session_prefix_invalid`、`secret_seal_invalid_request`；`401` `gateway_key_invalid`、`credential_conflict`、`upstream_key_missing`；`403` `oauth_credential_unsupported`、`model_not_allowed`、`context_override_not_allowed`、`policy_unavailable`、`upstream_url_not_allowed`、`response_upstream_disallowed`、`coding_plan_disabled`；`404` `no_matching_upstream`、`upstream_endpoint_mismatch`、`response_unknown`；`413` `body_too_large`；`415` `compressed_body_unsupported`；`500` `internal_error`；`502` `tool_loop_limit`；`503` `store_unavailable`、`gateway_overloaded`（附 `Retry-After: 1`）；`504` `tool_loop_timeout` |
 | `upstream` | `502` `upstream_unreachable`、`upstream_disconnected`、`tool_upstream_invalid`、`tool_upstream_incomplete`、`tool_upstream_stream_error`、`tool_call_invalid`；`504` `upstream_timeout` |
 
 ## 相关文档
