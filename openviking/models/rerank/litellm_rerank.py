@@ -109,18 +109,19 @@ class LiteLLMRerankClient(RerankBase):
                 )
                 return None
 
+            scores = [0.0] * len(documents)
+            seen = set()
             for item in results:
                 idx = _result_field(item, "index")
-                if idx is None or not (0 <= idx < len(documents)):
+                if type(idx) is not int or not 0 <= idx < len(documents) or idx in seen:
                     logger.info(
                         "rerank index invalid; using vector scores degraded=true",
                         extra={"degraded": True},
                     )
                     return None
 
-            # Results may not be in original order — sort by index
-            sorted_results = sorted(results, key=lambda x: _result_field(x, "index"))
-            scores = [_result_field(item, "relevance_score", 0.0) for item in sorted_results]
+                seen.add(idx)
+                scores[idx] = _result_field(item, "relevance_score", 0.0)
 
             logger.debug(
                 "rerank completed total=%d", len(documents), extra={"total": len(documents)}
