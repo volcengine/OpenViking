@@ -3326,14 +3326,38 @@ function renderRouterReview(seq) {
         } }));
     return;
   }
-  const header = pageHead(t("会话"), [
-    instanceName(), t("按群聊和私聊查看消息流与决策"),
-  ], h('div', { class: 'head-actions' }, refreshButton(() => render())));
+  clearPageRefresh();
+  const syncMeta = h('span', { class: 'conv-sync-meta', title: t("每 10 秒静默同步最新消息") },
+    h('span', { class: 'conv-sync-dot', 'aria-hidden': 'true' }),
+    h('span', {}, t("实时同步")));
+  const header = h('header', { class: 'page-head conv-shell-head' },
+    h('div', { class: 'conv-shell-head-left' },
+      h('h1', {}, t("会话")),
+      h('span', { class: 'conv-shell-subtitle' },
+        [
+          instanceName(),
+          t("按群聊和私聊查看消息流与决策"),
+          sourceState.id ? (sourceState.options.find((item) => item.id === sourceState.id)?.label ?? sourceState.id) : null,
+          sourceState.id ? t("远程只读") : null,
+        ].filter(Boolean).join(' · '))),
+    h('div', { class: 'head-actions conv-shell-head-right' },
+      syncMeta,
+      h('button', { class: 'conv-head-btn', type: 'button', onclick: () => render() },
+        svgIcon(ICON_REFRESH, 'btn-icon'), h('span', {}, t("刷新")))));
   show(header, routerReviewView({
     h, instance, instanceId: state.instance, sourceId, errorText, alive, reviewPage: renderReviewPage, createSelect,
     channelLogo, openReviewCase, reviewLookup: () => reviewLookup(h, openReviewCase),
     ...readReviewSelection(), channelLabel: reviewChannelLabel,
     onScopeChange: writeReviewSelection,
+    activityInspector,
+    buildTrace,
+    shortTool,
+    duration,
+    tokens,
+    runtimeLabel,
+    deliveryText: DELIVERY_TEXT,
+    channelType,
+    onCleanup: (fn) => { state.cleanup = fn; },
   }));
 }
 
