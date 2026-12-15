@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Tests for routing parsed resources through no-split mode."""
+"""Tests for routing parsed resources through parse modes."""
 
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +10,10 @@ import pytest
 
 from openviking.parse.accessors.base import LocalResource, SourceType
 from openviking.parse.base import NodeType, ResourceNode, create_parse_result
+from openviking.parse.mode import ParseMode
+from openviking.parse.output import LocalParseOutputStore
 from openviking.parse.parser_router import ParserRouter
+from openviking.parse.understanding_api import UnderstandingAPI
 from openviking.utils.media_processor import UnifiedResourceProcessor
 from openviking_cli.exceptions import InvalidArgumentError
 
@@ -51,7 +55,8 @@ def _local_resource(path: Path) -> LocalResource:
 
 
 @pytest.mark.asyncio
-async def test_unified_processor_no_split_still_uses_parser_router(
+async def test_unified_processor_routes_no_split_and_none_parse_modes(
+    monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
     source = tmp_path / "guide.md"
@@ -66,6 +71,44 @@ async def test_unified_processor_no_split_still_uses_parser_router(
     assert result.parser_name == "RecordingParser"
     assert router.kwargs is not None
     assert router.kwargs["split_content"] is False
+    assert (
+        processor.durable_route_requires_preparation(
+            "https://files.test/report.zip", parse_mode=ParseMode.NONE
+        )
+        is False
+    )
+
+    # parse_mode="none" bypasses ParserRouter and UnderstandingAPI.__init__ and cleans temp input.
+    temp_zip = tmp_path / "staged.zip"
+    with zipfile.ZipFile(temp_zip, "w") as zipped:
+        zipped.writestr("export/section.md", "# Chapter\n")
+
+    def forbidden(*_args: Any, **_kwargs: Any) -> Any:
+        raise AssertionError("parse_mode='none' must not construct UnderstandingAPI or run parsers")
+
+    monkeypatch.setattr(UnderstandingAPI, "__init__", forbidden)
+    router.kwargs = None
+    resource = LocalResource(
+        path=temp_zip,
+        source_type=SourceType.HTTP,
+        original_source="https://files.test/report.docx.zip",
+        meta={"original_filename": "report.docx.zip"},
+        is_temporary=True,
+    )
+    imported = await processor.process(
+        str(temp_zip),
+        prepared_resource=resource,
+        parse_mode=ParseMode.NONE,
+        parse_output_store=LocalParseOutputStore(str(tmp_path / "imported")),
+    )
+
+    assert router.kwargs is None
+    assert not temp_zip.exists()
+    assert (imported.parser_name, imported.source_format, imported.root.title) == (
+        "ArtifactImport",
+        "docx",
+        "report",
+    )
 
 
 @pytest.mark.asyncio

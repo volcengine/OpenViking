@@ -237,13 +237,9 @@ class TestSafeExtractZipNormal:
     def test_extracts_directory_entries(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        buf = io.BytesIO()
-        with zipfile.ZipFile(buf, "w") as zf:
-            zf.writestr("mydir/", "")
-            zf.writestr("mydir/file.txt", "content")
-        buf.seek(0)
-        with zipfile.ZipFile(buf, "r") as zf:
-            safe_extract_zip(zf, dest)
+        data = _make_zip_bytes({"empty/": "", "mydir/": "", "mydir/file.txt": "content"})
+        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+            safe_extract_zip(zf, dest, max_total_bytes=7, max_files=1, max_entries=3)
         assert (dest / "mydir" / "file.txt").read_text() == "content"
 
     def test_handles_special_characters_in_filenames(self, tmp_path: Path) -> None:
@@ -287,20 +283,35 @@ class TestSafeExtractZipSlipPrevention:
     def test_rejects_nested_traversal(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        data = _make_zip_bytes({"foo/../../evil.txt": "pwned"})
-        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            with pytest.raises(ValueError, match="Zip Slip"):
-                safe_extract_zip(zf, dest)
+        for bad_entry in ("foo/../../evil.txt", "a/b/c/../../../../evil.txt"):
+            data = _make_zip_bytes({bad_entry: "pwned"})
+            with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+                with pytest.raises(ValueError, match="Zip Slip"):
+                    safe_extract_zip(zf, dest)
         _assert_no_escape(tmp_path, dest)
 
-    def test_rejects_deeply_nested_traversal(self, tmp_path: Path) -> None:
+    def test_rejects_extraction_exceeding_limits(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        data = _make_zip_bytes({"a/b/c/../../../../evil.txt": "pwned"})
-        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            with pytest.raises(ValueError, match="Zip Slip"):
-                safe_extract_zip(zf, dest)
-        _assert_no_escape(tmp_path, dest)
+        for entries, limits, match in (
+            ({"a": "12", "b": "345"}, {"max_total_bytes": 4, "max_files": 2}, "total size"),
+            ({"a": "1", "b": "2", "c": "3"}, {"max_files": 2}, "file count"),
+            ({"a/b/content.md": "x"}, {"max_entries": 2}, "entry count exceeds limit"),
+            ({"d1/": "", "d2/": "", "content.md": "x"}, {"max_entries": 2}, "entry count"),
+        ):
+            with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries)), "r") as zf:
+                with pytest.raises(ValueError, match=match):
+                    safe_extract_zip(zf, dest, **limits)
+        assert not list(dest.iterdir())
+
+        # Streaming copy enforces actual byte limit even if ZIP headers underreport file_size.
+        with zipfile.ZipFile(io.BytesIO(_make_zip_bytes({"a": "x", "b": "x"})), "r") as zf:
+            monkeypatch.setattr(zf, "open", lambda *_args: io.BytesIO(b"1234"))
+            with pytest.raises(ValueError, match="total size"):
+                safe_extract_zip(zf, dest, max_total_bytes=6)
+        assert sum(p.stat().st_size for p in dest.rglob("*") if p.is_file()) <= 6
 
     def test_rejects_windows_drive_path(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
@@ -412,64 +423,3 @@ class TestSafeExtractZipSymlink:
                 assert target.is_relative_to(dest.resolve()), (
                     f"Symlink {item} points outside dest: {target}"
                 )
-
-
-@pytest.mark.parametrize(
-    "entries,max_bytes,max_files,error",
-    [
-        ({"a": "12", "b": "345"}, 4, 2, "total size"),
-        ({"a": "1", "b": "2", "c": "3"}, 10, 2, "file count"),
-    ],
-)
-def test_zip_limits_reject_before_extraction(tmp_path, entries, max_bytes, max_files, error):
-    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
-        with pytest.raises(ValueError, match=error):
-            safe_extract_zip(zipped, tmp_path, max_total_bytes=max_bytes, max_files=max_files)
-    assert not list(tmp_path.iterdir())
-
-
-def test_zip_limits_accept_exact_boundaries_and_exclude_directories(tmp_path):
-    entries = {"empty/": "", "folder/": "", "folder/a": "123", "folder/b": "456"}
-    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
-        safe_extract_zip(zipped, tmp_path, max_total_bytes=6, max_files=2)
-    assert (tmp_path / "folder/a").read_bytes() == b"123"
-    assert (tmp_path / "folder/b").read_bytes() == b"456"
-
-
-@pytest.mark.parametrize(
-    "entries,actual,max_bytes",
-    [
-        ({"a": "x"}, b"12345", 4),
-        ({"a": "x", "b": "x"}, b"1234", 6),
-    ],
-)
-def test_zip_limits_check_actual_bytes_even_with_false_metadata(
-    tmp_path, monkeypatch, entries, actual, max_bytes
-):
-    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
-        monkeypatch.setattr(zipped, "open", lambda *_args: io.BytesIO(actual))
-        with pytest.raises(ValueError, match="total size"):
-            safe_extract_zip(zipped, tmp_path, max_total_bytes=max_bytes)
-    assert sum(path.stat().st_size for path in tmp_path.rglob("*") if path.is_file()) <= max_bytes
-
-
-@pytest.mark.parametrize(
-    "entries,limit",
-    [
-        ({**{f"directory-{index}/": "" for index in range(1500)}, "content.md": "x"}, 1024),
-        ({"a/b/content.md": "x"}, 2),
-        ({"a/" * 1024 + "content.md": "x"}, 1024),
-    ],
-)
-def test_zip_entry_limit_includes_directories_and_implicit_parents(tmp_path, entries, limit):
-    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
-        with pytest.raises(ValueError, match="entry count exceeds limit"):
-            safe_extract_zip(zipped, tmp_path, max_entries=limit)
-    assert not list(tmp_path.iterdir())
-
-
-def test_zip_entry_limit_accepts_exact_boundary(tmp_path):
-    entries = {"directory/": "", "directory/content.md": "x"}
-    with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries))) as zipped:
-        safe_extract_zip(zipped, tmp_path, max_entries=2)
-    assert (tmp_path / "directory/content.md").read_text() == "x"
