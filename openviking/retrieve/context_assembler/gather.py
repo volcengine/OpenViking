@@ -256,7 +256,10 @@ async def gather_candidates(
             if not uri:
                 continue
             base_uri, is_directory = strip_level_suffix(uri)
-            if base_uri.endswith("/profile.md") or base_uri in preset_dirs:
+            if base_uri in preset_dirs:
+                continue
+            # Clients inject memory profiles separately. Resource filenames are arbitrary.
+            if bucket != "resources" and base_uri.endswith("/profile.md"):
                 continue
             category = category_for(item, bucket)
             abstract = _abstract(item)

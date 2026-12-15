@@ -1168,6 +1168,23 @@ async def test_flat_retrieval_skips_preset_directories():
     assert [entry.uri for entry in result.entries] == [memory]
 
 
+@pytest.mark.parametrize("quotas", [None, {"resources": 3}])
+async def test_resource_profile_is_served_but_memory_profile_is_not(quotas):
+    doc = "viking://resources/docs/profile.md"
+    hits = _FakeFindResult(
+        memories=[_hit(f"{USER_ROOT}/memories/profile.md", 0.99, "Personal profile")],
+        resources=[_hit(doc, 0.9, "Project profile")],
+    )
+    service = _bucket_service({})
+    service.search.find = AsyncMock(return_value=hits)
+
+    result = await _assemble_flat(service, quotas=quotas)
+
+    assert [entry.uri for entry in result.entries] == [doc]
+    assert "Project profile" in result.rendered
+    assert "Personal profile" not in result.rendered
+
+
 async def test_unused_bucket_slots_backfill_with_the_best_remaining_hits():
     preferences = f"{USER_ROOT}/memories/preferences"
     service = _bucket_service(
