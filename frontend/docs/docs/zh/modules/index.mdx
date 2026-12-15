@@ -41,10 +41,28 @@ import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <FileBrowser />
-  <Console />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div
+        style={{
+          height: 640,
+          display: 'grid',
+          gridTemplateRows: 'repeat(2,minmax(0,1fr))',
+        }}
+      >
+        <FileBrowser />
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 没有 Provider 时，FileBrowser 不发起请求，目录树一直停在加载状态；Console 使用不带身份信息的同源默认 Client。
@@ -104,13 +122,17 @@ import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client';
 
 const queryClient = new QueryClient();
 
-<OpenVikingProvider
-  baseUrl="/openviking"
-  queryClient={queryClient}
-  requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
->
-  <App />
-</OpenVikingProvider>;
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider
+      baseUrl="/openviking"
+      queryClient={queryClient}
+      requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
+    >
+      {children}
+    </OpenVikingProvider>
+  );
+}
 ```
 
 将 OpenViking 查询缓存恢复到新的运行时后，区块会重新请求；宿主的其他查询缓存不受影响。
@@ -161,3 +183,7 @@ const otherLibrary = { resourceId: 'library-b' };
 ```tsx file="../../_demos/query-client.tsx" preview
 
 ```
+
+## 请求失败
+
+通过 `OpenVikingProvider.onRequestError` 将失败交给宿主的统一通知入口。已经上报的错误避免在业务组件中重复通知。

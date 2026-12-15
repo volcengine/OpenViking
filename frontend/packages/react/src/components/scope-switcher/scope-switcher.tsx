@@ -3,7 +3,6 @@ import type { ScopeSwitcherProps } from './types.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
 import { getI18nLocale } from '../../i18n/instance.js';
 export { ScopeSelector } from './scope-selector.js';
-export { SCOPE_SWITCHER_SEARCH_THRESHOLD } from './types.js';
 export type {
   ScopeSelectorBaseProps,
   ScopeSelectorFixedProps,

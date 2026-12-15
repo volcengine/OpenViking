@@ -10,17 +10,27 @@ Omitting `analytics` at the root disables collection: no analytics events, expos
 import { OpenVikingProvider } from '@openviking/react/client';
 import type { OpenVikingAnalyticsOptions } from '@openviking/react/client';
 
-const analytics = {
-  onEvent(event) {
-    // Call your SDK here and add page, source, and user context.
-    hostAnalytics.track(event.name, {
-      ...event.params,
-      instanceId: event.instanceId,
-    });
-  },
-} satisfies OpenVikingAnalyticsOptions;
+export function TrackedApp({
+  hostAnalytics,
+  children,
+}: {
+  hostAnalytics: { track: (name: string, data: object) => void };
+  children: React.ReactNode;
+}) {
+  const analytics = {
+    onEvent(event) {
+      // Call your SDK here and add page, source, and user context.
+      hostAnalytics.track(event.name, {
+        ...event.params,
+        instanceId: event.instanceId,
+      });
+    },
+  } satisfies OpenVikingAnalyticsOptions;
 
-<OpenVikingProvider analytics={analytics}>{children}</OpenVikingProvider>;
+  return (
+    <OpenVikingProvider analytics={analytics}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 The host supplies `hostAnalytics` and `children`. The library includes no analytics SDK and sends no requests to an analytics platform.

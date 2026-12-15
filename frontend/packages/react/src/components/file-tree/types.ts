@@ -1,11 +1,6 @@
+import type { Ref } from 'react';
 import type { RootAttributes } from '../../shared/root-attributes.js';
-import type {
-  ForwardRefExoticComponent,
-  HTMLAttributes,
-  PropsWithoutRef,
-  ReactNode,
-  RefAttributes,
-} from 'react';
+import type { HTMLAttributes, ReactNode, RefAttributes } from 'react';
 
 /**
  * 所有行的公共字段。宿主负责展平行，因此每行都需要 `id` 与 `depth`。
@@ -651,9 +646,9 @@ interface FileTreeBaseProps extends RootAttributes {
  * 目录树组件，可通过 ref 查找行或滚动到指定行。
  * A file-tree component whose ref supports row lookup and scrolling.
  */
-export type FileTreeComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FileTreeProps> & RefAttributes<FileTreeHandle>
->;
+export type FileTreeComponent = (
+  props: FileTreeProps & { ref?: Ref<FileTreeHandle> },
+) => import('react').ReactElement | null;
 
 /** Resolves content synchronously so a null result suppresses both the popover
  * and its trigger. This is a content resolver, not a mounted component. */

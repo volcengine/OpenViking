@@ -1,6 +1,6 @@
 # Business components
 
-The business components here are plain views: you pass in the data, and they send no requests and do not need `OpenVikingProvider`. For features that load their own data, see [Blocks](../modules/).
+Most views render data from your app. `AgentConnect` loads the public catalog without an `OpenVikingProvider`. For features that load their own data, see [Blocks](../modules/).
 
 ### [Icons](./icons)
 
@@ -45,3 +45,7 @@ Shows the conflicts in a Wiki directory or file: the directory view lists the fi
 ### [ExperienceDashboard](./experience-dashboard)
 
 Shows how Agent experiences are used: the directory view lists experience files, and the file view shows one experience's impact, source trajectories and test materials.
+
+## Paths and avatars
+
+Use `MiddleEllipsisPath` for narrow URIs. Set `collapseFromEnd` for direction and `focusable` for keyboard access. Customize `tooltipContent` or `tooltipPosition`. Set `tooltipDisabled` only if the parent already shows the full path. Copy and navigate with the original URI. `UserAvatar` displays initials.

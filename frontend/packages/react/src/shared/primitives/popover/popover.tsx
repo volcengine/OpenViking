@@ -1,3 +1,4 @@
+import { useMergedRef } from '../use-merged-ref.js';
 import {
   cloneElement,
   useCallback,
@@ -5,8 +6,6 @@ import {
   useId,
   useRef,
   useState,
-  version,
-  type MutableRefObject,
 } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -20,31 +19,6 @@ export type {
   PopoverProps,
   PopoverTrigger,
 } from './types.js';
-
-/**
- * 把外部 ref 与内部 ref 合并成一个回调 ref。
- *
- * 结果按外部 ref 缓存：每次渲染都新建函数会让 React 先 `ref(null)` 再
- * `ref(node)`，触发额外的重挂与重渲染。
- *
- * Merges the caller's ref with the internal one into a single callback ref.
- *
- * The result is memoised per caller ref: a fresh function every render makes React
- * call `ref(null)` then `ref(node)` again, causing extra remounts and renders.
- */
-function useMergedRef(
-  ref: React.Ref<HTMLElement> | undefined,
-  target: MutableRefObject<HTMLElement | null>,
-) {
-  return useCallback(
-    (node: HTMLElement | null) => {
-      target.current = node;
-      if (typeof ref === 'function') ref(node);
-      else if (ref) ref.current = node;
-    },
-    [ref, target],
-  );
-}
 
 /**
  * 弹出层：挂一段结构化信息或一小块可交互内容。
@@ -178,11 +152,7 @@ export function Popover({
 
   const child = children as React.ReactElement<Record<string, unknown>>;
   const childProps = child.props;
-  const childRef = (
-    Number.parseInt(version, 10) >= 19
-      ? childProps.ref
-      : (child as unknown as { ref?: React.Ref<HTMLElement> }).ref
-  ) as React.Ref<HTMLElement> | undefined;
+  const childRef = childProps.ref as React.Ref<HTMLElement> | undefined;
   const mergedRef = useMergedRef(childRef, triggerRef);
 
   // 触发元素声明过 `aria-expanded` 就一律不动它：文件树的行用它表达「目录展开

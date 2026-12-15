@@ -18,6 +18,30 @@ import {
 import '@openviking/react/components/scope-switcher/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { useState } from 'react';
+import { ScopeSelector } from '@openviking/react/components/scope-switcher';
+import '@openviking/react/components/scope-switcher/style.css';
+
+export default function Demo() {
+  const [key, select] = useState('a');
+  return (
+    <ScopeSelector
+      options={[
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ]}
+      selectedKey={key}
+      onSelectionChange={select}
+    />
+  );
+}
+```
+
 ## Examples
 
 ### Fixed and selectable levels
@@ -214,7 +238,6 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 - When an upstream selection changes, give the downstream level component a `key` that includes the upstream ids. It remounts and clears its old options, search keyword, error and open state.
 - Each level keeps its own open state by default, and a selection closes the panel. With `open` the panel is controlled, so write the value back in `onOpenChange`. A selection requests the close before calling `onSelectionChange`, so you can keep the panel open until async work finishes.
 - The search box appears only when you provide `onQueryChange` and either the largest of the `options`, `visibleOptions` and `total` counts exceeds 10 or the keyword is not empty. Your app filters the options, and the component highlights the matches, ignoring case.
-- The search threshold of 10 is exported as the constant `SCOPE_SWITCHER_SEARCH_THRESHOLD` and cannot be changed through a prop.
 - Keyboard: ArrowDown or ArrowUp on the trigger opens the panel. On option rows, arrow keys move focus in a loop, Home and End jump to the first and last option, Enter or Space selects, and Escape closes the panel and returns focus to the trigger. Clicking outside or moving focus out of the selector also closes it.
 - When the panel opens, focus goes to the search box, then to the selected option, then to the first selectable option. After a selection focus returns to the trigger, unless it has already moved elsewhere.
 - Disabled options, and every option while `busy`, cannot be selected and are skipped by the arrow keys. Buttons, links and inputs you render with `renderItem` do not select the row.
@@ -222,7 +245,6 @@ Defaults are the built-in `en-US` and `zh-CN` text, in that order.
 - Icons come from your app through `trigger.icon` and `option.icon`; the component ships none. Take `LibraryIcon`, `SpaceIcon` and `UserIcon` from `@openviking/react/icons`; ScopeCascade adds them to options whose adapter returned no `icon`.
 - Each row is at least 32px high, and levels wrap when space is limited. A level's trigger is at most 260px wide, with longer text truncated.
 - At a viewport width of 600px or less the panel becomes a full-width bottom sheet. On wider viewports the last level defaults to right alignment, with horizontal adjustments to keep panels inside the viewport.
-- The package root exports `ScopeSwitcher`, `ScopeSelector`, `ScopeSwitcherProps` and `ScopeSelectorProps`. Import the other types and `SCOPE_SWITCHER_SEARCH_THRESHOLD` from `@openviking/react/components/scope-switcher`.
 
 ## Theme variables
 

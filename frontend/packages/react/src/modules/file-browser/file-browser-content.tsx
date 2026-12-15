@@ -1,6 +1,7 @@
+import type { Ref } from 'react';
 import { useExposureRef } from '../../shared/analytics/use-exposure.js';
 import { LocaleProvider, useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 
 import type { FilePreviewHandle } from '../../components/file-preview/index.js';
 import { FileBrowserPreviewPane } from './file-browser-preview-pane.js';
@@ -33,10 +34,10 @@ import type {
  * tree; loading and coordination live in {@link useFileBrowser}, and this only
  * assembles the view.
  */
-export const FileBrowserContent: FileBrowserComponent = forwardRef<
-  FileBrowserHandle,
-  FileBrowserProps
->(function FileBrowser(props, ref) {
+export const FileBrowserContent: FileBrowserComponent = function FileBrowser({
+  ref = null,
+  ...props
+}: FileBrowserProps & { ref?: Ref<FileBrowserHandle> }) {
   const {
     uri,
     rootUri = 'viking://',
@@ -207,4 +208,4 @@ export const FileBrowserContent: FileBrowserComponent = forwardRef<
       />
     </LocaleProvider>
   );
-});
+};

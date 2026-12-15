@@ -20,6 +20,19 @@ await initI18n('zh');
 
 在应用入口初始化组件库语言后再渲染组件。AgentConnect 的界面文案和目录都跟随该语言，无需传 `locale`。应用切换语言时再次调用 `initI18n`。
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { AgentConnect } from '@openviking/react/components/agent-connect';
+import '@openviking/react/components/agent-connect/style.css';
+
+export default function Demo() {
+  return <AgentConnect apiKey="demo-only" />;
+}
+```
+
 ## 代码演示
 
 示例使用占位密钥。自部署时传入对应的 `baseUrl`，凭证由宿主在运行时提供。安装前确认能访问外部接入资源。
@@ -90,3 +103,7 @@ await initI18n('zh');
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 目录与凭据
+
+组件自行请求公开的接入目录。宿主负责身份、凭据及接入逻辑。加载失败时保留恢复入口。

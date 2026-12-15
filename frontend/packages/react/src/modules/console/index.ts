@@ -49,10 +49,7 @@ export type {
   ConsoleHitlCardOptions,
 } from './hitl/types.js';
 
-export {
-  isVikingBotMemoryWriteResult,
-  readVikingBotMemoryWriteResult,
-} from './chat/memory-write-result.js';
+export { readVikingBotMemoryWriteResult } from './chat/memory-write-result.js';
 
 export {
   buildVikingBotMessage,

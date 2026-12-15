@@ -7,18 +7,27 @@ React business components and blocks for building interfaces on OpenViking, the 
 ## Install
 
 ```bash
-npm install @openviking/react @arco-design/web-react@2.66.15
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@2.66.15
 ```
+
+Use matching React and React DOM 19 versions. Add `@types/react@^19` and `@types/react-dom@^19` for TypeScript. Load the adapter and one theme at the app entry, then import the stylesheet of the component you use.
+
+```ts
+import '@arco-design/web-react/es/_util/react-19-adapter';
+import '@arco-design/web-react/dist/css/arco.css';
+```
+
+Keep `vite/client` types in Vite. For a missing third-party stylesheet declaration in other strict projects, add `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file. This keeps SDK stylesheet paths checked.
 
 Standard controls use Arco Design from the host. Load one Arco stylesheet at the application entry. For AML, install `@ark-design/ui@0.0.0-beta.7` from npm and import `@ark-design/ui/styles/aml-theme.css`. For the default Arco theme, import `@arco-design/web-react/dist/css/arco.css`. Set `arco-theme="dark"` on `<body>` alongside `.dark` on `<html>` in dark mode. For React 19, import `@arco-design/web-react/es/_util/react-19-adapter` at the host entry.
 
-`react` and `react-dom` are peer dependencies (`^18.2.0 || ^19.0.0`). FilePreview and VikingBot bundle the built-in Agentic UI components and no longer require `@ark-design/ui` as a peer dependency.
+`react` and `react-dom` are peer dependencies (`^19.0.0`). FilePreview and VikingBot bundle the built-in Agentic UI components and no longer require `@ark-design/ui` as a peer dependency.
 
 ## Quick start
 
 ### A business component
 
-A business component renders the data you pass in and sends no requests. Import the component and its stylesheet, and give its container a height:
+`AgentConnect` fetches the public catalog. This `FileTree` uses local rows. Import the component and its stylesheet, and give its container a height:
 
 ```tsx
 import { useState } from 'react';
@@ -82,7 +91,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-`baseUrl` is the server address without `/api/v1`. The other identity fields, the per-block `requestOptions` override and the rest of the Provider rules are in the [blocks overview](../../docs/docs/en/modules/index.mdx).
+`baseUrl` is the server address without `/api/v1`. The other identity fields, the per-block `requestOptions` override and the rest of the Provider rules are in the [blocks overview](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/modules/index.mdx).
 
 ## Entries
 
@@ -91,7 +100,7 @@ All JavaScript entries are ESM. There is no `@openviking/react/components` or `@
 | Import path                           | Provides                                                                                                                                                                                                                       |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `@openviking/react`                   | Business components and blocks with their main `<Name>Props` types, such as `FileTree` and `FileTreeProps`. `FilePreview` is the exception: import it from its subpath.                                                        |
-| `@openviking/react/components/<name>` | One component with its related types (rows, options, handles, labels), such as `components/file-tree`.                                          |
+| `@openviking/react/components/<name>` | One component with its related types (rows, options, handles, labels), such as `components/file-tree`.                                                                                                                         |
 | `@openviking/react/modules/<name>`    | A block (`file-browser`, `console` or `scope-cascade`) .                                                                                                                                                                       |
 | `@openviking/react/client`            | `OpenVikingProvider` and the request client (`createOvClient`, `OvClientError` and others).                                                                                                                                    |
 | `@openviking/react/icons`             | Icon components and the file-type icon helpers.                                                                                                                                                                                |
@@ -101,15 +110,15 @@ Every stylesheet entry works on its own and includes the styles of the component
 
 ## Documentation
 
-- [Getting started](../../docs/docs/en/guide/getting-started.mdx)
-- [Internationalization](../../docs/docs/en/guide/i18n.mdx): `locale` and `labels`
-- [Business components](../../docs/docs/en/components/index.mdx): the overview links to one page per business component
-- [Blocks](../../docs/docs/en/modules/index.mdx): the overview covers `OpenVikingProvider` and `requestOptions`, with one page per block
-- [Request client](./src/client/README.md): `createOvClient`, event streams, errors and endpoint paths
+- [Getting started](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/getting-started.mdx)
+- [Internationalization](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/guide/i18n.mdx): `locale` and `labels`
+- [Business components](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/components/index.mdx): the overview links to one page per business component
+- [Blocks](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/en/modules/index.mdx): the overview covers `OpenVikingProvider` and `requestOptions`, with one page per block
+- [Request client](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/react/src/client/README.md): `createOvClient`, event streams, errors and endpoint paths
 
 ## License
 
-`@openviking/react` is licensed under AGPL-3.0-only, the license of the OpenViking repository ([LICENSE](../../../LICENSE)). The internal Button, Input, Modal, Drawer, Notification and TimePicker adapt Arco Design (MIT), whose notice ships in `LICENSE.arco-design`; the visual rules of Button and Input adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT). Icon sources and their licenses, including the Apache-2.0 file-type icons, are recorded in [`packages/icons`](../icons/README.md).
+`@openviking/react` is licensed under AGPL-3.0-only, the license of the OpenViking repository ([LICENSE](https://github.com/volcengine/OpenViking/blob/main/LICENSE)). The internal Button, Input, Modal, Drawer, Notification and TimePicker adapt Arco Design (MIT), whose notice ships in `LICENSE.arco-design`; the visual rules of Button and Input adapt `@arco-design/theme-ve-o-aml-design@0.0.36` (MIT). Icon sources and their licenses, including the Apache-2.0 file-type icons, are recorded in [`packages/icons`](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/icons/README.md).
 
 ## Embedding a scope list
 

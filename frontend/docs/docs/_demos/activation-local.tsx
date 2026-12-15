@@ -4,7 +4,7 @@ import {
   ConsoleActivationPanel,
   type ConsoleBotActivation,
 } from '@openviking/react/modules/console';
-import '@openviking/react/modules/console/style.css';
+import '@openviking/react/modules/console/activation-card/style.css';
 export default function ActivationLocal() {
   const [ready, setReady] = useState(false);
   const zh = useLang() === 'zh';

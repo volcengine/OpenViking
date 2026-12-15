@@ -15,6 +15,39 @@ import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import '@openviking/react/modules/scope-cascade/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { useMemo } from 'react';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
+import '@openviking/react/modules/scope-cascade/style.css';
+
+export default function Demo() {
+  const loaders = useMemo(
+    () => ({
+      async loadLibraries() {
+        return [{ id: 'a', label: 'A' }];
+      },
+      async loadSpaces() {
+        return [{ id: 'b', label: 'B' }];
+      },
+      async loadUsers() {
+        return [{ id: 'c', label: 'C' }];
+      },
+    }),
+    [],
+  );
+  return (
+    <ScopeCascade
+      {...loaders}
+      onSelectionChange={(value) => console.log(value)}
+    />
+  );
+}
+```
+
 ## 代码演示
 
 ### 三级加载和空列表

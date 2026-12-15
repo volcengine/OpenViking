@@ -5,7 +5,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { ForwardedRef, RefObject } from 'react';
+import type { Ref, RefObject } from 'react';
 import type { FileTreeHandle } from '../../components/file-tree/index.js';
 import type { FileBrowserApi } from './file-browser-state-types.js';
 import type { FileBrowserHandle } from './types.js';
@@ -20,7 +20,7 @@ interface ScrollRequest {
 
 export function useFileBrowserHandle(
   browser: FileBrowserApi,
-  ref: ForwardedRef<FileBrowserHandle>,
+  ref: Ref<FileBrowserHandle>,
   rootUri: string,
   controlledUri: string | null | undefined,
   reportedUri: RefObject<string | undefined>,

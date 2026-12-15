@@ -25,7 +25,11 @@ const monitoring: OpenVikingMonitoringOptions = {
   },
 };
 
-<OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>;
+export function MonitoredApp({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 业务组件和区块的 Props 保持原有交互语义，监控只从 Provider 接入。独立使用的业务组件也可以包在 Provider 内。

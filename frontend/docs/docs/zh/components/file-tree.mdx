@@ -15,6 +15,26 @@ import { FileTree } from '@openviking/react/components/file-tree';
 import '@openviking/react/components/file-tree/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+export default function Demo() {
+  return (
+    <div style={{ height: 420 }}>
+      <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
+    </div>
+  );
+}
+```
+
 ## 代码演示
 
 ### 静态目录
@@ -271,7 +291,7 @@ import '@openviking/react/components/file-tree/style.css';
 ### 导出
 
 - 行、文案、句柄等类型和辅助函数从 `@openviking/react/components/file-tree` 导出，包根入口只导出 `FileTree` 和 `FileTreeProps`。
-- `FileTree` 的类型是 `FileTreeComponent`，通过 `ref` 取得 `FileTreeHandle`，React 18 和 19 都支持。
+- `FileTree` 的类型是 `FileTreeComponent`，通过 `ref` 取得 `FileTreeHandle`，使用 React 19 的 ref 属性。
 
 ### 行
 
@@ -374,3 +394,7 @@ treeRef.current?.scrollToRow('resources', { block: 'center' });
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 展开与定位
+
+`expandOnUnselectableClick` 决定不可选目录能否通过点击展开。自定义引导用 `FILE_TREE_ROW_ATTRIBUTE` 定位行。通过 `ref` 获取 `FileTreeHandle`，不要查询内部样式类。

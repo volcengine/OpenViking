@@ -19,6 +19,31 @@ import '@openviking/react/components/file-preview/style.css';
 
 `style.css` 已包含 FileViewer 的样式，不需要另外引入。正文的颜色取自 Arco 的主题变量，需要在应用入口再加载一份颜色主题，见下方的「主题变量」。
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { FilePreview } from '@openviking/react/components/file-preview';
+import '@openviking/react/components/file-preview/style.css';
+
+export default function Demo() {
+  return (
+    <div style={{ height: 420 }}>
+      <FilePreview
+        tabs={[
+          {
+            key: 'readme',
+            kind: 'file',
+            source: { fileName: 'notes.txt', content: 'Demo' },
+          },
+        ]}
+      />
+    </div>
+  );
+}
+```
+
 ## 代码演示
 
 ### 单个文本文件
@@ -545,3 +570,7 @@ import '@openviking/react/components/file-preview/style.css';
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 编辑和离开
+
+`onEditingStateChange(editing, dirty)` 通知宿主当前是否处于编辑中、是否有未保存更改。由宿主决定路由切换时如何处理。保存失败时保留输入并允许重试。

@@ -42,7 +42,7 @@
 - `loading` 复用内置 LoadingIcon，默认持续显示；其他类型默认 3000 ms 自动关闭，显式 `duration` 优先，`duration: 0` 禁用自动关闭。悬停或焦点位于提示内时暂停计时，默认可手动关闭。
 - `onDismiss` 在手动关闭或自动关闭开始时调用，`onClose` 在退出动画结束后调用；`remove` 与 `clear` 只触发 `onClose`。卸载清理当前实例，不提供全局 API。
 - 内置文案支持 `locale` 与逐项 `labels` 覆盖，切换语言不清空提示；调用方提供的正文按原样保留。Toast 和 Notification 共用内部 `notice` 的状态、计时、图标和浮层实现，各自维护实例与外观。
-- [内部反馈演示](../../../../docs/docs/_demos/toast-feedback.tsx) 对比前端校验提示与模拟接口错误，并演示 loading 更新结果；错误来源与文案规则见 [区块约定](../modules/AGENTS.md#错误反馈)。
+- [内部反馈演示](../../../../docs/docs/_demos/toast-feedback.tsx) 对比前端校验提示与模拟接口错误，并演示 loading 更新结果；错误来源与文案规则见 [区块约定](../modules/README.md)。
 
 ### Notification
 

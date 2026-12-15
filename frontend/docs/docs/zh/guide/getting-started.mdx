@@ -7,10 +7,19 @@
 ## 安装
 
 ```bash
-npm install @openviking/react @arco-design/web-react@2.66.15
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@2.66.15
 ```
 
-`react` 和 `react-dom` 是 peer 依赖，版本范围是 `^18.2.0 || ^19.0.0`。包只提供 ESM 入口。
+使用匹配的 React 和 React DOM 19。TypeScript 工程安装 `@types/react@^19` 和 `@types/react-dom@^19`。先在宿主入口加载适配器和一份主题，随后只导入所用组件的样式。
+
+```ts
+import '@arco-design/web-react/es/_util/react-19-adapter';
+import '@arco-design/web-react/dist/css/arco.css';
+```
+
+使用 Vite 时保留 `vite/client` 类型。其他严格模式工程如遇第三方 CSS 缺声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`，以便编译器继续检查组件库样式路径。
+
+`react` 和 `react-dom` 是 peer 依赖，版本范围是 `^19.0.0`。包只提供 ESM 入口。
 
 FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
 
@@ -47,7 +56,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 ## 使用一个业务组件
 
-业务组件是纯视图：数据由你传入，用户的操作通过回调交给宿主，组件不发起请求。下面的 FileTree 把你提供的行渲染成文件树：
+`AgentConnect` 会请求公开目录。以下 `FileTree` 只渲染传入的行。
 
 ```tsx
 import { useState } from 'react';
@@ -169,9 +178,11 @@ FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互
 ```tsx
 import { OpenVikingThemeProvider } from '@openviking/react/theme';
 
-<OpenVikingThemeProvider theme="light">
-  <App />
-</OpenVikingThemeProvider>;
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingThemeProvider theme="light">{children}</OpenVikingThemeProvider>
+  );
+}
 ```
 
 Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取。已经自行管理该类的宿主可以省略 Provider。宿主要同步切换 Arco 控件时，可设置 `<body>` 上的 `arco-theme`。

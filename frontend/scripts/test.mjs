@@ -32,6 +32,9 @@ try {
           source: {
             entry: {
               monitoring: './test/fixtures/monitoring.tsx',
+              'wiki-codec': './src/modules/file-browser/wiki-metadata-codec.ts',
+              'tree-info': './test/fixtures/tree-info.ts',
+              'ref-controls': './test/fixtures/ref-controls.ts',
               'error-boundary':
                 './src/shared/error-boundary/error-boundary.tsx',
               'lazy-content': './src/shared/lazy-content.tsx',

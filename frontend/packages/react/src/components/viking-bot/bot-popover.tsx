@@ -159,7 +159,7 @@ export function BotPopover({
       document.removeEventListener('keydown', escape);
     };
   }, [native, open, surface]);
-  const invoker = native ? { popovertarget: id } : {};
+  const invoker = native ? { popoverTarget: id } : {};
   return (
     <span
       className="ov-viking-bot__popover-anchor"

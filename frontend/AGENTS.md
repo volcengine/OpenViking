@@ -143,6 +143,7 @@
 ## Props 契约检查
 
 Rslint 插件位于 `rslint-plugins/props-contracts.mjs`。公开声明按身份、数据、受控组、配置、插槽、文案、语义事件、无障碍与 DOM、样式排序。以现有功能为据，表单值使用 `value/onChange`，选择使用 `selectedKey/onSelectionChange`，导航使用 `activeKey/onActiveChange`。同组字段相邻。
+
 - `ov-ui/props-order` 检查分组顺序，`ov-ui/props-controlled` 检查受控字段的词根和相邻关系。
 - `ov-ui/props-boolean` 检查布尔构词，`ov-ui/props-naming` 检查词形、缩写和事件，`ov-ui/props-slots` 检查渲染入口。
 - 新组件按约定在 `types.ts` 声明 Props，新增独立声明文件同时更新 `rslint.config.mjs` 的匹配范围。检查本文件中可解析的继承与联合分支。跨文件类型、布尔默认值、是否属于派生通知和业务必要性由类型用例与评审确认。
@@ -162,3 +163,9 @@ Rslint 插件位于 `rslint-plugins/props-contracts.mjs`。公开声明按身份
 
 - 公开 CSS 由 React 包 exports 枚举。相对 CSS 依赖使用独占一行的普通 @import，按入口展开一次。Fork 的 Less 由同目录 style.agentic.less 汇总，source 与 dist 复用，不通过 CSS 别名再次加载。构建后运行 packages/react/test/style-contract.test.mjs。
 - 独立激活面板用 modules/console/activation-card/style.css。对照真实控件类名检查表单、Portal、深浅色和键盘状态。默认输入不绑定可选工具。文件预览的通用格式与 CAD、3D 分开，完整资源构建使用 ensureAssets.mjs --all，保留各格式的伴随资源和许可。
+
+## React 19 与无障碍验收
+
+- 仅支持 React 19。函数组件直接声明 ref，组合回调须保留清理返回值，不能把 ref 混入监控数据或业务参数。消息列表保留键类型推断和滚动句柄。
+- 规则 a11y/focus-and-aria 适用于输入、消息、弹层、错误与多步表单。用可访问名称、角色和状态定位控件。验证键盘进入、退出、焦点返回、首错聚焦和忙碌恢复。隐藏操作不可进入 Tab 顺序，状态不得只靠颜色表达。
+- 发布前检查实际包中的双语说明、所有公开类型与样式。源码演示与仓外示例分别验证。更新私有 Fork 时运行对应的类型检查及测试。

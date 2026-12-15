@@ -15,6 +15,28 @@ import { ExperienceDashboard } from '@openviking/react/components/experience-das
 import '@openviking/react/components/experience-dashboard/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import '@openviking/react/components/experience-dashboard/style.css';
+
+export default function Demo() {
+  return (
+    <ExperienceDashboard
+      kind="directory"
+      uri="viking://resources"
+      data={{
+        experiences: [{ uri: 'viking://resources/demo.md', name: 'Demo' }],
+      }}
+      onOpenUri={(uri) => console.log(uri)}
+    />
+  );
+}
+```
+
 ## Examples
 
 ### One page of experiences

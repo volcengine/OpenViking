@@ -5,8 +5,6 @@ export type {
   VikingBotConfirmationRow,
   VikingBotConfirmationLabels,
 } from '../confirmation/types.js';
-export { DEFAULT_INTERACTION_LABELS } from './labels.js';
-export type { InteractionLabels } from './labels.js';
 export type {
   VikingBotInteractionCustomInputContext,
   VikingBotInteractionDirectoryPicker,

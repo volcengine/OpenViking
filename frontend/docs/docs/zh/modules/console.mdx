@@ -15,14 +15,51 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/console/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <Console />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 样式入口已包含 CommandConsole 和 VikingBot 的样式。Provider 与请求配置的规则见[区块概览](./)。
 
 对话模式使用内置的 [VikingBot](../components/viking-bot) 组件，无需额外安装 peer 依赖。
+
+## 可复制的最小示例
+
+在应用入口配置主题和服务环境。下例独立展示区块的最小配置。
+
+```tsx
+import {
+  Console,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+import '@openviking/react/modules/console/style.css';
+
+const service: ConsoleChatService = {
+  async createSession() {
+    return { id: 'demo', title: 'Demo' };
+  },
+  async *stream({ text }, signal) {
+    signal.throwIfAborted();
+    yield { type: 'complete', text };
+  },
+};
+export default function Demo() {
+  return <Console chatOptions={{ service }} />;
+}
+```
 
 ## 代码演示
 
@@ -46,11 +83,13 @@ import '@openviking/react/modules/console/style.css';
 import { Console, ConsoleSkeleton } from '@openviking/react/modules/console';
 import '@openviking/react/modules/console/style.css';
 
-const panel = loading ? (
-  <ConsoleSkeleton aria-label="正在加载 Console" />
-) : (
-  <Console modes={modes} />
-);
+export function Panel({ loading }: { loading: boolean }) {
+  return loading ? (
+    <ConsoleSkeleton aria-label="正在加载 Console" />
+  ) : (
+    <Console modes={['conversation']} />
+  );
+}
 ```
 
 ### 基础用法
@@ -489,3 +528,7 @@ Console 按适配器是否提供方法决定停止与追问能力。`steer` 返�
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 独立激活与任务通知
+
+仅使用 `ConsoleActivationPanel` 时引入 `@openviking/react/modules/console/activation-card/style.css`。`activationDisabled` 跳过激活检查，`startDisabled` 仅禁用启动操作。`onBeforeStart` 返回 false 可取消启动。`onReady` 通知可用，`onError` 提供失败阶段。`taskNotices` 配置任务通知，`onTaskTrackingChange` 提供任务句柄。`TaskNoticeCenter` 的 `notificationStyle` 默认是 `native`。使用全局宿主时只挂载一个通知中心。

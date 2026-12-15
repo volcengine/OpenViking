@@ -41,10 +41,28 @@ import { FileBrowser } from '@openviking/react/modules/file-browser';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <FileBrowser />
-  <Console />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div
+        style={{
+          height: 640,
+          display: 'grid',
+          gridTemplateRows: 'repeat(2,minmax(0,1fr))',
+        }}
+      >
+        <FileBrowser />
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 Without a Provider, FileBrowser sends no requests and its tree stays in the loading state, while Console uses a same-origin default client that carries no identity.
@@ -104,13 +122,17 @@ import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client';
 
 const queryClient = new QueryClient();
 
-<OpenVikingProvider
-  baseUrl="/openviking"
-  queryClient={queryClient}
-  requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
->
-  <App />
-</OpenVikingProvider>;
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider
+      baseUrl="/openviking"
+      queryClient={queryClient}
+      requestConcurrency={{ [OV_PATHS.fsLs]: 3 }}
+    >
+      {children}
+    </OpenVikingProvider>
+  );
+}
 ```
 
 OpenViking entries restored into a new runtime are fetched again; unrelated host query entries remain available.
@@ -161,3 +183,7 @@ Two instances share a host QueryClient against a simulated service. Enable failu
 ```tsx file="../../_demos/query-client.tsx" preview
 
 ```
+
+## Request failures
+
+Use `OpenVikingProvider.onRequestError` to route failures to the host. Avoid showing a second notice for an error that has already been reported.

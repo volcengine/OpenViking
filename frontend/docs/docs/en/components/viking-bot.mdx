@@ -26,6 +26,40 @@ import { VikingBotInteraction } from '@openviking/react/components/viking-bot/in
 import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { useState } from 'react';
+import {
+  VikingBot,
+  type VikingBotMessage,
+} from '@openviking/react/components/viking-bot';
+import '@openviking/react/components/viking-bot/style.css';
+
+export default function Demo() {
+  const [messages, setMessages] = useState<VikingBotMessage[]>([]);
+  return (
+    <div style={{ height: 420 }}>
+      <VikingBot
+        messages={messages}
+        onSend={({ text }) => {
+          setMessages((list) => [
+            ...list,
+            {
+              id: String(list.length),
+              role: 'user',
+              parts: [{ type: 'text', text }],
+            },
+          ]);
+        }}
+      />
+    </div>
+  );
+}
+```
+
 ## Examples
 
 ### Basic usage
@@ -160,7 +194,7 @@ For messages, session IDs and diagnostics, `onCopy` performs the write. Return t
 | slots.interaction       | Replaces the built-in interaction form; shown only when `interaction` is set                                                                                                     | `ReactNode`                                          | -                                    |
 | children                | Replaces everything inside the root element, so the header, message area and composer are not rendered                                                                           | `ReactNode`                                          | -                                    |
 | slots                   | Conversation regions and error fallback                                                                                                                                          | `VikingBotSlots`                                     | -                                    |
-| labels                  | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                                                                                                | `VikingBotLabels`                                    | -                                    |
+| labels                  | Overrides interface text; all keys are listed in `VikingBotLabels`                                                                                                               | `VikingBotLabels`                                    | -                                    |
 | locale                  | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                                | `'zh-CN' \| 'en-US'`                                 | Inherited, otherwise follows i18next |
 | className, style        | Root style and layout with accessibility, focus and keyboard attributes                                                                                                          | HTML attributes                                      | -                                    |
 
@@ -429,7 +463,7 @@ To link a directory tree to the composer, write its selected directory to `refer
 | onQuickInputSelect      | Takes over clicks on quick inputs; the draft is no longer filled automatically                                                                 | `(input: VikingBotQuickInput) => void`               | -           |
 | actions                 | Extra controls in the toolbar after the attach and reference buttons                                                                           | `ReactNode`                                          | -           |
 | slots                   | Composer errors and quick input tooltip                                                                                                        | `VikingBotComposerSlots`                             | -           |
-| labels                  | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                                                              | `VikingBotLabels`                                    | -           |
+| labels                  | Overrides interface text; all keys are listed in `VikingBotLabels`                                                                             | `VikingBotLabels`                                    | -           |
 | className               | Class name applied to the root element                                                                                                         | `string`                                             | -           |
 | ref                     | Imperative handle of the composer                                                                                                              | `Ref<VikingBotComposerRef>`                          | -           |
 
@@ -439,7 +473,7 @@ To link a directory tree to the composer, write its selected directory to `refer
 | --------------- | --------------------------------------------------------------------------------- | --------------------------- | ---------------------------------------------- |
 | attachmentLimit | Tooltip formatter receiving `maxAttachments` when the attachment limit is reached | `(limit: number) => string` | `Upload up to {limit} attachments per message` |
 
-The remaining labels are listed in `DEFAULT_LABELS`.
+The remaining labels are listed in `VikingBotLabels`.
 
 ### VikingBotComposerRef
 
@@ -466,7 +500,7 @@ The remaining labels are listed in `DEFAULT_LABELS`.
 | renderItem      | Renders each message yourself, replacing the built-in body, time, copy and action area; it receives the merged message, and streaming content still uses the built-in rendering | `(message: VikingBotMessage) => ReactNode`                          | -                                    |
 | footer          | Content shown after the last message                                                                                                                                            | `ReactNode`                                                         | -                                    |
 | slots           | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                      | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
-| labels          | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                                                                                               | `VikingBotLabels`                                                   | -                                    |
+| labels          | Overrides interface text; all keys are listed in `VikingBotLabels`                                                                                                              | `VikingBotLabels`                                                   | -                                    |
 | locale          | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                               | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
 | className       | Class name applied to the root element                                                                                                                                          | `string`                                                            | -                                    |
 
@@ -478,7 +512,7 @@ The remaining labels are listed in `DEFAULT_LABELS`.
 | extra     | Extra controls shown after the session ID and before the history and new-session buttons              | `ReactNode`                               | -                                    |
 | onOpenUri | Called with `sessions.currentUri` when the locate button is clicked                                   | `(uri: string) => void`                   | -                                    |
 | onCopy    | Takes over copying the session ID; the clipboard is used when omitted                                 | `(text: string) => void \| Promise<void>` | -                                    |
-| labels    | Overrides interface text; all keys are listed in `DEFAULT_LABELS`                                     | `VikingBotLabels`                         | -                                    |
+| labels    | Overrides interface text; all keys are listed in `VikingBotLabels`                                    | `VikingBotLabels`                         | -                                    |
 | locale    | Formatting and layout only; copy follows [i18next](../guide/i18n)                                     | `'zh-CN' \| 'en-US'`                      | Inherited, otherwise follows i18next |
 
 ### VikingBotConfirmationProps
@@ -534,7 +568,7 @@ The component displays the supplied rows and reports actions. The caller decides
 | onSubmit   | Without this callback submission is disabled. Return a promise to lock submission until it settles.                                                                                                         | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -                                    |
 | onCancel   | Called when the interaction is abandoned; the cancel button is hidden when omitted                                                                                                                          | `() => void`                                                        | -                                    |
 | slots      | Replaces rendering-error content; see [error display slots](../guide/getting-started#custom-error-display)                                                                                                  | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                                    |
-| labels     | Overrides interface text; all keys are listed in `DEFAULT_INTERACTION_LABELS`; `answer` is the accessible name of a text answer, `progress` receives the index and total, and `weekdays` starts with Monday | `VikingBotInteractionLabels`                                        | -                                    |
+| labels     | Overrides interface text; all keys are listed in `VikingBotInteractionLabels`; `answer` is the accessible name of a text answer, `progress` receives the index and total, and `weekdays` starts with Monday | `VikingBotInteractionLabels`                                        | -                                    |
 | locale     | Formatting and layout only; copy follows [i18next](../guide/i18n)                                                                                                                                           | `'zh-CN' \| 'en-US'`                                                | Inherited, otherwise follows i18next |
 | fields     | Labels, help, validators and control renderers for built-in fields                                                                                                                                          | `VikingBotInteractionFields`                                        | -                                    |
 | className  | Class name applied to the root element                                                                                                                                                                      | `string`                                                            | -                                    |
@@ -789,7 +823,7 @@ Used by `target.directoryPicker` or `choice.customOption.directoryPicker`. Cance
 - Double-click a message date to copy diagnostic JSON. This is an internal diagnostic entry: the date shows no hover hint and does not respond to a single click. Assistant dates copy message identifiers, role, timestamps and generation state; merged replies use the original message that supplies the displayed date, keeping its ID and timestamp paired. User dates copy that metadata for the **currently loaded messages**, not a complete session export. The JSON also includes the capture time, timezone and explicitly supplied `debugContext` fields. Message bodies, request options, headers and the page URL are excluded; no data is fetched. Copying uses `onCopy` when supplied, otherwise the built-in clipboard fallback; dates show localized success or failure feedback.
 - `VikingBotComposer`, `VikingBotMessageList` and `VikingBotSessionActions` can be used on their own, for example `VikingBotSessionActions` in your own header.
 - `groupMessages`, `groupByActivity` and `messageText` follow the same rules as the built-in list, so you can use them when you replace `slots.messageList`.
-- `DEFAULT_LABELS` and `DEFAULT_INTERACTION_LABELS` each capture the default labels the first time you read the object. Use `getDefaultLabels()` from `@openviking/react/components/viking-bot` to read VikingBot defaults in the current i18next language. Rendered copy updates when the language changes.
+- The component uses the current locale. Call `getDefaultLabels()` again after a language change when rendering custom content.
 - Types are exported from `@openviking/react/components/viking-bot`; the package root exports only `VikingBot` and `VikingBotProps`. `VikingBotInputFeatures` holds the `quickInputs`, `onQuickInputSelect` and `references` that `VikingBot` and `VikingBotComposer` share. Use `slots.quickInputTooltip(description, button)` to wrap the supplied button with your design system's tooltip. Omit it to use the built-in tooltip.
 
 ## Requests and sessions
@@ -799,3 +833,7 @@ Use [Console](../modules/console) with `modes={['conversation']}` for requests, 
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Keyboard and screen readers
+
+Start with `messages` and add `onSend` for input. Give a custom multiline editor an accessible name and expose its disabled state. The named message log is busy during streaming. Avoid announcing each token or moving focus away from the editor. Use `onPrevious` to go back without losing answers. Check focus and the associated description of the first invalid field.

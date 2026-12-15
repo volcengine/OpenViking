@@ -15,6 +15,25 @@ import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
 import '@openviking/react/components/wiki-dashboard/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
+import '@openviking/react/components/wiki-dashboard/style.css';
+
+export default function Demo() {
+  return (
+    <WikiDashboard
+      kind="directory"
+      data={{ files: ['summary.md'] }}
+      onOpenDashboard={(uri) => console.log(uri)}
+    />
+  );
+}
+```
+
 ## Examples
 
 ### Open a file from a directory
@@ -150,3 +169,7 @@ When host content fails to render, the component shows the default fallback: an 
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Repairing a file
+
+To open a file for repair, pass `onRepairFile(uri)` and navigate from the host. Omit it in read-only views.

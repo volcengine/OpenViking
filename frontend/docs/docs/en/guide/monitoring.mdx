@@ -25,7 +25,11 @@ const monitoring: OpenVikingMonitoringOptions = {
   },
 };
 
-<OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>;
+export function MonitoredApp({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingProvider monitoring={monitoring}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 Monitoring belongs to the Provider. Business component and block Props keep their existing interaction semantics. Standalone business components can also be wrapped in a Provider.

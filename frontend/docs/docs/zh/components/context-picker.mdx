@@ -15,6 +15,33 @@ import { ContextPicker } from '@openviking/react/components/context-picker';
 import '@openviking/react/components/context-picker/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { useState } from 'react';
+import { ContextPicker } from '@openviking/react/components/context-picker';
+import { toFileTreeRows } from '@openviking/react/components/file-tree';
+import '@openviking/react/components/context-picker/style.css';
+
+export default function Demo() {
+  const [open, setOpen] = useState(true);
+  const rows = toFileTreeRows([{ uri: 'viking://resources/a.txt' }]);
+  return (
+    <ContextPicker
+      open={open}
+      rows={rows}
+      onCancel={() => setOpen(false)}
+      onConfirm={(items) => {
+        console.log(items);
+        setOpen(false);
+      }}
+    />
+  );
+}
+```
+
 ## 代码演示
 
 静态目录可复用 [toFileTreeRows](./file-tree) 准备行数据。需要重开回显时再保存已确认的选择。

@@ -16,10 +16,22 @@ Use `ScopeSelector` for a standalone switcher. For an existing popup or a panel 
 ```tsx
 import { ScopeOptionList } from '@openviking/react/components/scope-switcher';
 
-<ScopeOptionList
-  aria-label={label}
-  options={options}
-  selectedKey={selectedId}
-  onSelectionChange={setSelectedId}
-/>
+import { useState } from 'react';
+import '@openviking/react/components/scope-switcher/style.css';
+export function Libraries() {
+  const [selectedId, setSelectedId] = useState('a');
+  const label = 'Libraries';
+  const options = [
+    { id: 'a', label: 'Alpha' },
+    { id: 'b', label: 'Beta' },
+  ];
+  return (
+    <ScopeOptionList
+      aria-label={label}
+      options={options}
+      selectedKey={selectedId}
+      onSelectionChange={setSelectedId}
+    />
+  );
+}
 ```

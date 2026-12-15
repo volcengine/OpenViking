@@ -1,9 +1,9 @@
+import type { Ref } from 'react';
 import { useTextDraft } from '../../shared/use-text-draft.js';
 import { ErrorNotification } from '../../shared/feedback/error-notification.js';
 import { getBuiltInLabels } from '../../shared/feedback/built-in-labels.js';
 import { useRenderErrors } from './labels.js';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
-import { forwardRef } from 'react';
 import { LazyContent } from '../../shared/lazy-content.js';
 
 import type { VikingBotComposerProps, VikingBotComposerRef } from './types.js';
@@ -28,10 +28,11 @@ const load = async () => {
  * }
  * ```
  */
-export const VikingBotComposer = forwardRef<
-  VikingBotComposerRef,
-  VikingBotComposerProps
->(function VikingBotComposer({ slots, ...props }, ref) {
+export const VikingBotComposer = function VikingBotComposer({
+  ref,
+  slots,
+  ...props
+}: VikingBotComposerProps & { ref?: Ref<VikingBotComposerRef> }) {
   const draft = useTextDraft(props.value, props.onChange, props.onSend);
   return (
     <ErrorBoundary
@@ -69,4 +70,4 @@ export const VikingBotComposer = forwardRef<
       )}
     </ErrorBoundary>
   );
-});
+};

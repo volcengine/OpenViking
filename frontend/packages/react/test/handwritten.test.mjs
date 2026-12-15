@@ -114,7 +114,6 @@ test('published types support hand-written JSX and only exported stylesheet path
         '--ignoreConfig',
         '--noEmit',
         '--strict',
-        '--skipLibCheck',
         '--target',
         'es2022',
         '--module',

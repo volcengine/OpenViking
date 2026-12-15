@@ -7,10 +7,19 @@ Mount components in the browser. The package currently supports client-side rend
 ## Install
 
 ```bash
-npm install @openviking/react @arco-design/web-react@2.66.15
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@2.66.15
 ```
 
-`react` and `react-dom` are peer dependencies, at `^18.2.0 || ^19.0.0`. The package ships ESM entries only.
+Use matching React and React DOM 19 versions. Add `@types/react@^19` and `@types/react-dom@^19` for TypeScript. Load the adapter and one theme at the app entry, then import the stylesheet of the component you use.
+
+```ts
+import '@arco-design/web-react/es/_util/react-19-adapter';
+import '@arco-design/web-react/dist/css/arco.css';
+```
+
+Keep `vite/client` types in Vite. For a missing third-party stylesheet declaration in other strict projects, add `declare module '@arco-design/web-react/dist/css/arco.css';` in an application `.d.ts` file. This keeps SDK stylesheet paths checked.
+
+`react` and `react-dom` are peer dependencies, at `^19.0.0`. The package ships ESM entries only.
 
 FilePreview and VikingBot bundle the built-in Agentic UI components and require no extra `@ark-design/ui` peer dependency.
 
@@ -47,7 +56,7 @@ Each entry works on its own and already includes the styles of the components it
 
 ## Use a business component
 
-A business component is a plain view: you pass in the data, user actions come back through callbacks, and the component sends no requests. This FileTree renders the rows you give it as a file tree:
+`AgentConnect` fetches the public catalog. The `FileTree` example below renders local rows.
 
 ```tsx
 import { useState } from 'react';
@@ -169,9 +178,11 @@ Use one `OpenVikingThemeProvider` per document. Pass `light` or `dark` to set a 
 ```tsx
 import { OpenVikingThemeProvider } from '@openviking/react/theme';
 
-<OpenVikingThemeProvider theme="light">
-  <App />
-</OpenVikingThemeProvider>;
+export function AppRoot({ children }: { children: React.ReactNode }) {
+  return (
+    <OpenVikingThemeProvider theme="light">{children}</OpenVikingThemeProvider>
+  );
+}
 ```
 
 The provider sets `.dark` on `<html>` for OpenViking components and overlays. Hosts that manage this class themselves can omit the provider. Hosts that also theme Arco controls manage `arco-theme` on `<body>`.

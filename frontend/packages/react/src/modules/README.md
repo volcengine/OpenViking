@@ -39,16 +39,38 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
-<OpenVikingProvider
-  baseUrl={endpoint}
-  apiKey={apiKey}
-  accountId={accountId}
-  userId={userId}
-  resourceId={libraryId}
->
-  <FileBrowser />
-  <Console />
-</OpenVikingProvider>;
+import '@openviking/react/modules/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId: string;
+  userId: string;
+  libraryId: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 360 }}>
+        <FileBrowser />
+      </div>
+      <div style={{ height: 360 }}>
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 Inside a block, the client comes from an internal hook. A block passes only the fields it needs to override, for example when it addresses another library:
@@ -81,4 +103,4 @@ That hook is not exported: a host never needs to know which requests a block sen
 
 Each block has a kebab-case directory whose entry file has the same name. Its `index.ts` exports the composite component and the types hosts need, and keeps Hooks internal. Add the public JS and CSS entries to `exports` in `package.json` and to `rslib.config.ts`, and import the block's `style.css` from `modules/style.css`. The block's CSS includes the CSS of the components it composes. There is no JavaScript entry that aggregates `modules/`.
 
-The steps, commands and CI are in the [workspace README](../../../../README.md), the package entries are in the [package README](../../README.md), and the implementation rules are in this directory's [AGENTS.md](./AGENTS.md).
+The steps, commands and CI are in the [workspace README](../../../../README.md), the package entries are in the [package README](../../README.md), and the implementation rules are in this directory's [AGENTS.md](../../../../AGENTS.md).

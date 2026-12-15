@@ -20,6 +20,19 @@ await initI18n('en');
 
 Initialize the library at the app entry before rendering. AgentConnect follows that language for its UI and catalog; it has no `locale` prop. Call `initI18n` again when the application language changes.
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { AgentConnect } from '@openviking/react/components/agent-connect';
+import '@openviking/react/components/agent-connect/style.css';
+
+export default function Demo() {
+  return <AgentConnect apiKey="demo-only" />;
+}
+```
+
 ## Examples
 
 The example uses a placeholder key. For self-hosted services pass the matching `baseUrl`. The host supplies credentials at runtime. Check access to external setup resources before installing.
@@ -90,3 +103,7 @@ Current catalog item IDs:
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Catalog and credentials
+
+The component requests the public setup catalog. The host supplies identity, credentials and connection behavior. Keep retry available when loading fails.

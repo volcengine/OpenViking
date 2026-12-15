@@ -15,6 +15,39 @@ import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
 import '@openviking/react/modules/scope-cascade/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { useMemo } from 'react';
+import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
+import '@openviking/react/modules/scope-cascade/style.css';
+
+export default function Demo() {
+  const loaders = useMemo(
+    () => ({
+      async loadLibraries() {
+        return [{ id: 'a', label: 'A' }];
+      },
+      async loadSpaces() {
+        return [{ id: 'b', label: 'B' }];
+      },
+      async loadUsers() {
+        return [{ id: 'c', label: 'C' }];
+      },
+    }),
+    [],
+  );
+  return (
+    <ScopeCascade
+      {...loaders}
+      onSelectionChange={(value) => console.log(value)}
+    />
+  );
+}
+```
+
 ## Examples
 
 ### Three loaders and an empty list

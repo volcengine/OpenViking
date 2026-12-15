@@ -1,8 +1,4 @@
-import type {
-  ForwardRefExoticComponent,
-  PropsWithoutRef,
-  RefAttributes,
-} from 'react';
+import type { Ref } from 'react';
 import type { FileBrowserProps } from './types.js';
 
 export interface FileBrowserOpenResourceOptions {
@@ -47,7 +43,7 @@ export interface FileBrowserHandle {
   ) => Promise<boolean>;
 }
 
-/** React 18 and 19 ref contract; internal loaders remain private. */
-export type FileBrowserComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FileBrowserProps> & RefAttributes<FileBrowserHandle>
->;
+/** React 19 ref contract; internal loaders remain private. */
+export type FileBrowserComponent = (
+  props: FileBrowserProps & { ref?: Ref<FileBrowserHandle> },
+) => import('react').ReactElement | null;

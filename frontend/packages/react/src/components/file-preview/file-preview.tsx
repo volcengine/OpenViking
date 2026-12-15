@@ -1,7 +1,7 @@
+import type { Ref } from 'react';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { NotificationScope } from '../../shared/feedback/notification-scope.js';
 import { useRenderErrors } from './file-preview-labels.js';
-import { forwardRef } from 'react';
 import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { FilePreviewContent } from './file-preview-content.js';
 import type {
@@ -10,10 +10,10 @@ import type {
   FilePreviewProps,
 } from './types.js';
 
-const FilePreviewView: FilePreviewComponent = forwardRef<
-  FilePreviewHandle,
-  FilePreviewProps
->(function FilePreview(props, ref) {
+const FilePreviewView: FilePreviewComponent = function FilePreview({
+  ref,
+  ...props
+}: FilePreviewProps & { ref?: Ref<FilePreviewHandle> }) {
   const { slots, ...contentProps } = props;
   return (
     <ErrorBoundary
@@ -27,7 +27,7 @@ const FilePreviewView: FilePreviewComponent = forwardRef<
       </NotificationScope>
     </ErrorBoundary>
   );
-});
+};
 
 /**
  * 单个文件只需一个页签。提供文件名并按来源设置 content、file 或可访问的 url。

@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { UnavailableReason } from './unavailable-reason.js';
 import { composerEditorProps } from './composer-editor-props.js';
 import { changeComposerContent } from './change-composer-content.js';
@@ -6,7 +7,7 @@ import { submitComposerDraft } from './submit-composer-draft.js';
 import { useComposerShellHeight } from './use-composer-shell-height.js';
 import { Sender } from '@openviking/agentic-ui/sender';
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
-import { forwardRef, useCallback, useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
 import { resolveVikingBotLabels } from './labels.js';
 import { VikingBotSubmitActions } from './composer-controls.js';
@@ -32,37 +33,34 @@ import type { VikingBotComposerProps, VikingBotComposerRef } from './types.js';
  * 输入区。发送与停止都由宿主决定，组件只上报意图。
  * The composer. The host owns sending and stopping; the component reports intent.
  */
-export const VikingBotComposerView = forwardRef<
-  VikingBotComposerRef,
-  VikingBotComposerProps & { value: string }
->(function VikingBotComposerView(
-  {
-    value,
-    className,
-    attachments = [],
-    disabled,
-    disabledReason,
-    sending,
-    canSendWhileStreaming = false,
-    submitting,
-    variant = 'default',
-    accept,
-    maxAttachments = 10,
-    actions,
-    quickInputs,
-    onQuickInputSelect,
-    slots,
-    references,
-    onChange: onValueChange,
-    onAddFiles,
-    onRemoveAttachment,
-    onOpenUri,
-    onSend,
-    onCancel,
-    labels: overrides,
-  },
-  ref,
-) {
+export const VikingBotComposerView = function VikingBotComposerView({
+  ref = null,
+  value,
+  className,
+  attachments = [],
+  disabled,
+  disabledReason,
+  sending,
+  canSendWhileStreaming = false,
+  submitting,
+  variant = 'default',
+  accept,
+  maxAttachments = 10,
+  actions,
+  quickInputs,
+  onQuickInputSelect,
+  slots,
+  references,
+  onChange: onValueChange,
+  onAddFiles,
+  onRemoveAttachment,
+  onOpenUri,
+  onSend,
+  onCancel,
+  labels: overrides,
+}: VikingBotComposerProps & { value: string } & {
+  ref?: Ref<VikingBotComposerRef>;
+}) {
   const labels = resolveVikingBotLabels(overrides);
   const senderRef = useRef<SenderInstance>(null);
   const shellRef = useRef<HTMLDivElement>(null);
@@ -204,4 +202,4 @@ export const VikingBotComposerView = forwardRef<
       </ComposerReferenceContext.Provider>
     </div>
   );
-});
+};

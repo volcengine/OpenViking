@@ -15,6 +15,25 @@ import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
 import '@openviking/react/components/wiki-dashboard/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { WikiDashboard } from '@openviking/react/components/wiki-dashboard';
+import '@openviking/react/components/wiki-dashboard/style.css';
+
+export default function Demo() {
+  return (
+    <WikiDashboard
+      kind="directory"
+      data={{ files: ['summary.md'] }}
+      onOpenDashboard={(uri) => console.log(uri)}
+    />
+  );
+}
+```
+
 ## 代码演示
 
 ### 打开目录中的文件
@@ -150,3 +169,7 @@ import '@openviking/react/components/wiki-dashboard/style.css';
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 修复文件
+
+需要让用户从看板进入文件修复流程时，由宿主提供 `onRepairFile(uri)` 并负责导航。只读场景省略此回调。

@@ -15,6 +15,26 @@ import { FileTree } from '@openviking/react/components/file-tree';
 import '@openviking/react/components/file-tree/style.css';
 ```
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+export default function Demo() {
+  return (
+    <div style={{ height: 420 }}>
+      <FileTree rows={toFileTreeRows([{ uri: 'viking://resources/a.txt' }])} />
+    </div>
+  );
+}
+```
+
 ## Examples
 
 ### Static directories
@@ -271,7 +291,7 @@ Semantic key of a directory. The component matches it from the structure of a ro
 ### Exports
 
 - Types and helper functions are exported from `@openviking/react/components/file-tree`; the package root exports only `FileTree` and `FileTreeProps`.
-- `FileTree` is typed as `FileTreeComponent`. Get `FileTreeHandle` through `ref`; React 18 and 19 are both supported.
+- `FileTree` is typed as `FileTreeComponent`. Get `FileTreeHandle` through `ref`; use the React 19 ref prop.
 
 ### Rows
 
@@ -376,3 +396,7 @@ The root element has the class `ov-file-tree` and inner elements use `ov-file-tr
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Expansion and navigation
+
+Use `expandOnUnselectableClick` to allow expansion on rows that cannot be selected. Use `FILE_TREE_ROW_ATTRIBUTE` for guided navigation and a `ref` for `FileTreeHandle`.

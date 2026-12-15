@@ -15,12 +15,44 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <FileBrowser />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 The stylesheet includes the styles of FileTree, FilePreview, the built-in action bar, WikiDashboard and ExperienceDashboard. File content is rendered by the built-in [FilePreview](../components/file-preview). For the Provider and request configuration, see the [blocks overview](./).
+
+## Standalone example
+
+Configure the theme and service environment at the app entry. This example shows the minimum block setup.
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import '@openviking/react/modules/file-browser/style.css';
+
+export default function Demo() {
+  return (
+    <OpenVikingProvider fetch={fetch}>
+      <div style={{ height: 440 }}>
+        <FileBrowser readOnly />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
 
 ## Examples
 
@@ -525,7 +557,7 @@ Call `browserRef.current?.refresh(parentUri)` to reload only one directory listi
 
 Pass a terminal link, search result, or import result URI to the mounted `FileBrowser` through `uri`. The browser opens the preview, expands ancestors, loads additional pages as needed, selects the target and scrolls it into view. Other expanded branches are preserved.
 
-`FileBrowser` accepts a React 18/19 ref for explicit navigation. Call `openResource` to reveal the current URI again, wait for navigation to finish, or open only the preview.
+`FileBrowser` accepts a React 19 ref for explicit navigation. Call `openResource` to reveal the current URI again, wait for navigation to finish, or open only the preview.
 
 Use `await browserRef.current?.confirmLeave()` before changing the controlled URI or leaving the route. The result is `false` if the user keeps editing or a save is pending.
 
@@ -534,14 +566,32 @@ import { useRef } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
 
-const browserRef = useRef<FileBrowserHandle>(null);
-
-<FileBrowser ref={browserRef} />;
-
-await browserRef.current?.openResource(resultUri, { reveal: true });
-
-// Expand the imported directory and refresh its children.
-await browserRef.current?.openResource(directoryUri);
+export function Explorer({
+  resultUri,
+  directoryUri,
+}: {
+  resultUri: string;
+  directoryUri: string;
+}) {
+  const browserRef = useRef<FileBrowserHandle>(null);
+  return (
+    <section style={{ height: 480 }}>
+      <button
+        onClick={() =>
+          void browserRef.current?.openResource(resultUri, { reveal: true })
+        }
+      >
+        {resultUri}
+      </button>
+      <button
+        onClick={() => void browserRef.current?.openResource(directoryUri)}
+      >
+        {directoryUri}
+      </button>
+      <FileBrowser ref={browserRef} />
+    </section>
+  );
+}
 ```
 
 Links ending in `/.abstract.md` or `/.overview.md` open the parent directory at L0 Summary or L1 Overview, respectively. Tree navigation and `onUriChange` use the parent URI. Opening another summary link in the same directory selects its requested level; manual level switching remains available.
@@ -674,3 +724,7 @@ Pass `experienceDashboardSlots.sections` to customize the built-in dashboard whi
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Restoring the tree and protecting edits
+
+Use `defaultExpandedPathUri` for one initial path or `defaultExpandedUris` for a saved list, which takes precedence. For collapsed nodes and pending edits, save the whole `onExpansionSnapshotChange` value and pass it as `defaultExpansionSnapshot` on remount. That snapshot takes priority. Use `getTreeRowAttributes` for tour targets and `onEditingStateChange(editing, dirty)` to handle navigation in the host.

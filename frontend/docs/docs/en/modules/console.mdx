@@ -15,14 +15,51 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import '@openviking/react/modules/console/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <Console />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <Console />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 The stylesheet includes the CommandConsole and VikingBot styles. For the Provider and request configuration, see the [blocks overview](./).
 
 Conversation mode uses the built-in [VikingBot](../components/viking-bot) component and requires no extra peer dependency.
+
+## Standalone example
+
+Configure the theme and service environment at the app entry. This example shows the minimum block setup.
+
+```tsx
+import {
+  Console,
+  type ConsoleChatService,
+} from '@openviking/react/modules/console';
+import '@openviking/react/modules/console/style.css';
+
+const service: ConsoleChatService = {
+  async createSession() {
+    return { id: 'demo', title: 'Demo' };
+  },
+  async *stream({ text }, signal) {
+    signal.throwIfAborted();
+    yield { type: 'complete', text };
+  },
+};
+export default function Demo() {
+  return <Console chatOptions={{ service }} />;
+}
+```
 
 ## Examples
 
@@ -46,11 +83,13 @@ Render `ConsoleSkeleton` while the host determines which Console modes are avail
 import { Console, ConsoleSkeleton } from '@openviking/react/modules/console';
 import '@openviking/react/modules/console/style.css';
 
-const panel = loading ? (
-  <ConsoleSkeleton aria-label="Loading Console" />
-) : (
-  <Console modes={modes} />
-);
+export function Panel({ loading }: { loading: boolean }) {
+  return loading ? (
+    <ConsoleSkeleton aria-label="Loading Console" />
+  ) : (
+    <Console modes={['conversation']} />
+  );
+}
 ```
 
 ### Basic usage
@@ -487,3 +526,7 @@ Native VikingBot validates attachments before sending a request. Toast explains 
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Standalone activation and tasks
+
+For `ConsoleActivationPanel` alone, import `@openviking/react/modules/console/activation-card/style.css`. `activationDisabled` skips the check. `startDisabled` disables the start action. Return false from `onBeforeStart` to cancel. `onReady` signals readiness and `onError` reports the failing phase. Set `taskNotices` for task feedback. `onTaskTrackingChange` provides the handle. `TaskNoticeCenter` defaults to `native` for `notificationStyle`. Mount a global notice center only once.

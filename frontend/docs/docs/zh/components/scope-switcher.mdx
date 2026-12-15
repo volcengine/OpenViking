@@ -18,6 +18,30 @@ import {
 import '@openviking/react/components/scope-switcher/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { useState } from 'react';
+import { ScopeSelector } from '@openviking/react/components/scope-switcher';
+import '@openviking/react/components/scope-switcher/style.css';
+
+export default function Demo() {
+  const [key, select] = useState('a');
+  return (
+    <ScopeSelector
+      options={[
+        { id: 'a', label: 'A' },
+        { id: 'b', label: 'B' },
+      ]}
+      selectedKey={key}
+      onSelectionChange={select}
+    />
+  );
+}
+```
+
 ## 代码演示
 
 ### 固定和可切换的层级
@@ -214,7 +238,6 @@ import '@openviking/react/components/scope-switcher/style.css';
 - 上级的选中项变化后，给下级层级的宿主组件设置包含上级 id 的 `key`，下级重新挂载，旧的选项、搜索词、错误和展开状态随之清空。
 - 展开状态默认由各级自己维护，选择后面板关闭。提供 `open` 后改为受控，宿主在 `onOpenChange` 里写回；选择时组件先请求关闭再调用 `onSelectionChange`，宿主可以等异步操作完成后再关闭面板。
 - 搜索框在两个条件同时满足时显示：提供了 `onQueryChange`，并且 `options`、`visibleOptions`、`total` 中最大的条数超过 10，或搜索词非空。选项的过滤由宿主完成，组件高亮命中的片段，不区分大小写。
-- 搜索框的显示阈值 10 以常量 `SCOPE_SWITCHER_SEARCH_THRESHOLD` 导出，不能通过属性修改。
 - 键盘：在触发器上按 ArrowDown 或 ArrowUp 展开面板；在选项行上，方向键循环移动焦点，Home、End 跳到首尾，Enter 或空格选择，Escape 关闭面板并把焦点还给触发器。点击面板外部或焦点离开选择器时，面板同样关闭。
 - 面板展开后，焦点先落在搜索框，没有搜索框时落在选中项，没有选中项时落在第一个可选项。选择后焦点回到触发器，焦点已移到别处时不抢回。
 - 禁用选项，以及 `busy` 时的全部选项，不能选择，方向键也会跳过它们。`renderItem` 里内嵌的按钮、链接和输入框不会触发行选择。
@@ -222,7 +245,6 @@ import '@openviking/react/components/scope-switcher/style.css';
 - 图标由宿主通过 `trigger.icon` 和 `option.icon` 传入，组件不内置层级图标。默认图标可以从 `@openviking/react/icons` 取 `LibraryIcon`、`SpaceIcon`、`UserIcon`；ScopeCascade 会给适配函数没有返回 `icon` 的选项自动补上这三个。
 - 每行至少 32px 高，空间不足时各层级换行；单级触发器最宽 260px，超出后文本省略。
 - 视口宽度不超过 600px 时，面板改为贴底的整宽面板；更宽时，最后一级的面板默认右对齐，越出视口时自动横向调整。
-- 包根入口导出 `ScopeSwitcher`、`ScopeSelector`、`ScopeSwitcherProps` 和 `ScopeSelectorProps`；其余类型和 `SCOPE_SWITCHER_SEARCH_THRESHOLD` 从 `@openviking/react/components/scope-switcher` 导入。
 
 ## 主题变量
 

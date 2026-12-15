@@ -2,13 +2,9 @@ import { getRenderErrors, getBuiltInLabels } from './built-in-labels.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
 import type { VikingBotLabels } from './model.js';
 import { mergeLabels } from '../../shared/locale.js';
-import { lazyLabelSnapshot } from './lazy-label-snapshot.js';
 
+/** Read defaults for the current locale at render time. */
 export const getDefaultLabels = getBuiltInLabels;
-
-/** Retained for consumers that import the original default labels object. */
-export const DEFAULT_LABELS: Required<VikingBotLabels> =
-  lazyLabelSnapshot(getDefaultLabels);
 
 export function resolveVikingBotLabels(
   labels?: VikingBotLabels,

@@ -1,6 +1,6 @@
 # 业务组件总览
 
-这里的业务组件都是纯视图：数据由你传入，组件不发起请求，也不需要 `OpenVikingProvider`。自带取数的功能见[区块](../modules/)。
+多数视图渲染宿主传入的数据。`AgentConnect` 自行加载公开接入目录，无需 `OpenVikingProvider`。自带取数的功能见[区块](../modules/)。
 
 ### [Icons 图标](./icons)
 
@@ -45,3 +45,7 @@ Agent 接入面板，列出主流 Agent 和 MCP、CLI、API、SDK 四种开发�
 ### [ExperienceDashboard 经验看板](./experience-dashboard)
 
 展示 Agent 经验的使用情况：目录视图列出经验文件，文件视图展示单个经验的应用效果、来源轨迹和测试材料。
+
+## 路径与头像
+
+窄列中的 URI 用 `MiddleEllipsisPath`。`collapseFromEnd` 控制折叠方向，`focusable` 允许键盘查看全文。`tooltipContent` 和 `tooltipPosition` 可调整提示，只有外层已提供完整提示时才设置 `tooltipDisabled`。复制和导航使用原始路径。`UserAvatar` 只负责显示姓名缩写。

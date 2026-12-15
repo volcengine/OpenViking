@@ -19,7 +19,7 @@ import {
   prepareWikiManualConflictSave,
   WikiManualConflictSaveError,
 } from './wiki-manual-conflict-save.js';
-import { markWikiBodyEnd, splitWikiMetadata } from './wiki-metadata.js';
+import { markWikiBodyEnd, splitWikiMetadata } from './wiki-metadata-codec.js';
 
 const EDITABLE_TEXT = /\.(?:md|json|jsonl|txt|yaml|yml)$/i;
 

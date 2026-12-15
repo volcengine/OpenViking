@@ -19,6 +19,31 @@ import '@openviking/react/components/file-preview/style.css';
 
 `style.css` already includes the FileViewer styles, so you need no separate import. The body's colors come from Arco theme variables, so load a color theme at your app entry; see "Theme variables" below.
 
+## Standalone example
+
+After setting up the theme, copy this into a TSX file. The interactive examples below may use the documentation site’s locale or sample data.
+
+```tsx
+import { FilePreview } from '@openviking/react/components/file-preview';
+import '@openviking/react/components/file-preview/style.css';
+
+export default function Demo() {
+  return (
+    <div style={{ height: 420 }}>
+      <FilePreview
+        tabs={[
+          {
+            key: 'readme',
+            kind: 'file',
+            source: { fileName: 'notes.txt', content: 'Demo' },
+          },
+        ]}
+      />
+    </div>
+  );
+}
+```
+
 ## Examples
 
 ### One text file
@@ -545,3 +570,7 @@ The body is rendered by the built-in FileViewer, and its colors mostly come from
 ## Analytics
 
 Configure analytics through the Provider. See the [integration guide and event catalogue](../guide/analytics) for supported events and their semantics.
+
+## Editing and navigation
+
+Use `onEditingStateChange(editing, dirty)` to distinguish an editor being open from unsaved edits. The host owns navigation. Preserve the draft if saving fails.

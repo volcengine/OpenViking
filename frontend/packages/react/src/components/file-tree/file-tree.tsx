@@ -1,8 +1,9 @@
+import type { Ref } from 'react';
 import { rowSlots } from './file-tree-row-slots.js';
 import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
 import { useExposure } from '../../shared/analytics/use-exposure.js';
 import { useI18nRevision } from '../../shared/locale-context.js';
-import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
+import { useImperativeHandle, useMemo, useRef } from 'react';
 
 import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import { resolveFileTreeLabels } from './file-tree-labels.js';
@@ -19,12 +20,6 @@ import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
 import { useFileTreeTrailingFade } from './use-file-tree-trailing-fade.js';
 
-export { splitVikingUri } from '../../shared/viking-uri.js';
-export {
-  resolveFileTreeInfoKey,
-  showsInlineDescription,
-} from './file-tree-info.js';
-export { resolveInfoCopy } from './file-tree-info-labels.js';
 export { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 export type {
   FileTreeChildRow,
@@ -66,36 +61,31 @@ function findRow(root: HTMLElement | null, id: string) {
  * component renders it, handles keyboard interaction and reports successful
  * operations.
  */
-const FileTreeView: FileTreeComponent = forwardRef<
-  FileTreeHandle,
-  FileTreeProps
->(function FileTree(
-  {
-    rows,
-    rootOrder = 'input',
-    operations,
-    selectedKey,
-    selectedKeys,
-    rowTrailingPosition = 'viewport-end',
-    search,
-    refresh,
-    treeLoading = false,
-    slots,
-    labels,
-    getRowAttributes,
-    expandOnUnselectableClick,
-    onRowSelect,
-    onToggleExpand,
-    onLoadMore,
-    onRetry,
-    onOpenRetentionSettings,
-    onSearch,
-    onRefresh,
-    className,
-    ...rest
-  },
+const FileTreeView: FileTreeComponent = function FileTree({
   ref,
-) {
+  rows,
+  rootOrder = 'input',
+  operations,
+  selectedKey,
+  selectedKeys,
+  rowTrailingPosition = 'viewport-end',
+  search,
+  refresh,
+  treeLoading = false,
+  slots,
+  labels,
+  getRowAttributes,
+  expandOnUnselectableClick,
+  onRowSelect,
+  onToggleExpand,
+  onLoadMore,
+  onRetry,
+  onOpenRetentionSettings,
+  onSearch,
+  onRefresh,
+  className,
+  ...rest
+}: FileTreeProps & { ref?: Ref<FileTreeHandle> }) {
   useI18nRevision();
   const { loadingFallback, emptyFallback, errorFallback } = slots ?? {};
   const exposure = useExposure('file_tree_show');
@@ -196,7 +186,7 @@ const FileTreeView: FileTreeComponent = forwardRef<
       </div>
     </div>
   );
-});
+};
 
 /**
  * 静态树用同一子路径的 toFileTreeRows 转换，异步分页用完整 rows。单选传 selectedKey，多选传 selectedKeys。

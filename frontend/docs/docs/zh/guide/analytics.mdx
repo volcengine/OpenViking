@@ -10,17 +10,27 @@
 import { OpenVikingProvider } from '@openviking/react/client';
 import type { OpenVikingAnalyticsOptions } from '@openviking/react/client';
 
-const analytics = {
-  onEvent(event) {
-    // 在宿主接入层调用自己的 SDK，并补充页面、来源和用户身份。
-    hostAnalytics.track(event.name, {
-      ...event.params,
-      instanceId: event.instanceId,
-    });
-  },
-} satisfies OpenVikingAnalyticsOptions;
+export function TrackedApp({
+  hostAnalytics,
+  children,
+}: {
+  hostAnalytics: { track: (name: string, data: object) => void };
+  children: React.ReactNode;
+}) {
+  const analytics = {
+    onEvent(event) {
+      // 在宿主接入层调用自己的 SDK，并补充页面、来源和用户身份。
+      hostAnalytics.track(event.name, {
+        ...event.params,
+        instanceId: event.instanceId,
+      });
+    },
+  } satisfies OpenVikingAnalyticsOptions;
 
-<OpenVikingProvider analytics={analytics}>{children}</OpenVikingProvider>;
+  return (
+    <OpenVikingProvider analytics={analytics}>{children}</OpenVikingProvider>
+  );
+}
 ```
 
 `hostAnalytics` 和 `children` 由宿主提供。组件库不包含埋点 SDK，不主动向埋点平台发请求。

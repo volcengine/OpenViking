@@ -26,6 +26,40 @@ import { VikingBotInteraction } from '@openviking/react/components/viking-bot/in
 import '@openviking/react/components/viking-bot/interaction/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { useState } from 'react';
+import {
+  VikingBot,
+  type VikingBotMessage,
+} from '@openviking/react/components/viking-bot';
+import '@openviking/react/components/viking-bot/style.css';
+
+export default function Demo() {
+  const [messages, setMessages] = useState<VikingBotMessage[]>([]);
+  return (
+    <div style={{ height: 420 }}>
+      <VikingBot
+        messages={messages}
+        onSend={({ text }) => {
+          setMessages((list) => [
+            ...list,
+            {
+              id: String(list.length),
+              role: 'user',
+              parts: [{ type: 'text', text }],
+            },
+          ]);
+        }}
+      />
+    </div>
+  );
+}
+```
+
 ## 代码演示
 
 ### 基础用法
@@ -160,7 +194,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | slots.interaction       | 替换内置的交互表单，仅在设置了 `interaction` 时显示                                                                            | `ReactNode`                                          | -                          |
 | children                | 替换根元素内的全部内容，头部、消息区和输入区都不再渲染                                                                         | `ReactNode`                                          | -                          |
 | slots                   | 会话区域和错误展示                                                                                                             | `VikingBotSlots`                                     | -                          |
-| labels                  | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                                                                        | `VikingBotLabels`                                    | -                          |
+| labels                  | 覆盖界面文案，全部键见 `VikingBotLabels`                                                                                       | `VikingBotLabels`                                    | -                          |
 | locale                  | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                        | `'zh-CN' \| 'en-US'`                                 | 继承上级，缺省跟随 i18next |
 | className、style        | 根元素外观与布局，支持无障碍、焦点与键盘属性                                                                                   | HTML 属性                                            | -                          |
 
@@ -429,7 +463,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | onQuickInputSelect      | 接管快捷输入的点击，设置后不再自动填入草稿                                             | `(input: VikingBotQuickInput) => void`               | -           |
 | actions                 | 工具栏里附件和引用按钮之后的额外控件                                                   | `ReactNode`                                          | -           |
 | slots                   | 输入区错误与快捷提示组件                                                               | `VikingBotComposerSlots`                             | -           |
-| labels                  | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                                | `VikingBotLabels`                                    | -           |
+| labels                  | 覆盖界面文案，全部键见 `VikingBotLabels`                                               | `VikingBotLabels`                                    | -           |
 | className               | 附加到根元素的类名                                                                     | `string`                                             | -           |
 | ref                     | 输入区的命令式入口                                                                     | `Ref<VikingBotComposerRef>`                          | -           |
 
@@ -439,7 +473,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | --------------- | ------------------------------------------------------- | --------------------------- | ----------------------------- |
 | attachmentLimit | 达到附件上限时的提示格式化函数，参数为 `maxAttachments` | `(limit: number) => string` | `单次最多上传 {limit} 个附件` |
 
-其余文案见 `DEFAULT_LABELS`。
+其余文案见 `VikingBotLabels`。
 
 ### VikingBotComposerRef
 
@@ -466,7 +500,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | renderItem      | 自定义单条消息的渲染，替换内置的正文、时间、复制和动作区；收到的是合并后的消息，流式内容仍使用内置渲染 | `(message: VikingBotMessage) => ReactNode`                          | -                          |
 | footer          | 显示在最后一条消息之后的内容                                                                           | `ReactNode`                                                         | -                          |
 | slots           | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                      | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
-| labels          | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                                                | `VikingBotLabels`                                                   | -                          |
+| labels          | 覆盖界面文案，全部键见 `VikingBotLabels`                                                               | `VikingBotLabels`                                                   | -                          |
 | locale          | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
 | className       | 附加到根元素的类名                                                                                     | `string`                                                            | -                          |
 
@@ -478,7 +512,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | extra     | 额外控件，显示在会话标识之后、历史会话和新建会话按钮之前               | `ReactNode`                               | -                          |
 | onOpenUri | 点击定位按钮时触发，参数为 `sessions.currentUri`                       | `(uri: string) => void`                   | -                          |
 | onCopy    | 接管会话标识的复制；省略时写入剪贴板                                   | `(text: string) => void \| Promise<void>` | -                          |
-| labels    | 覆盖界面文案，全部键见 `DEFAULT_LABELS`                                | `VikingBotLabels`                         | -                          |
+| labels    | 覆盖界面文案，全部键见 `VikingBotLabels`                               | `VikingBotLabels`                         | -                          |
 | locale    | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                | `'zh-CN' \| 'en-US'`                      | 继承上级，缺省跟随 i18next |
 
 ### VikingBotConfirmationProps
@@ -534,7 +568,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 | onSubmit   | 省略时禁用提交。返回 Promise 时等待完成再允许提交。                                                                                              | `(answer: VikingBotInteractionAnswer) => void \| Promise<void>`     | -                          |
 | onCancel   | 放弃本次交互时触发；省略时不显示取消按钮                                                                                                         | `() => void`                                                        | -                          |
 | slots      | 替换渲染异常的展示内容，见[错误展示插槽](../guide/getting-started#自定义错误展示)                                                                | `{ errorFallback?: ComponentType<ErrorFallbackSlotProps> \| null }` | -                          |
-| labels     | 覆盖界面文案，全部键见 `DEFAULT_INTERACTION_LABELS`；`answer` 是文本答案的无障碍名称，`progress` 接收当前序号和总数，`weekdays` 按周一至周日排列 | `VikingBotInteractionLabels`                                        | -                          |
+| labels     | 覆盖界面文案，全部键见 `VikingBotInteractionLabels`；`answer` 是文本答案的无障碍名称，`progress` 接收当前序号和总数，`weekdays` 按周一至周日排列 | `VikingBotInteractionLabels`                                        | -                          |
 | locale     | 兼容的格式与布局设置；文案跟随 [i18next](../guide/i18n)                                                                                          | `'zh-CN' \| 'en-US'`                                                | 继承上级，缺省跟随 i18next |
 | fields     | 内置字段的标签、说明、校验器和控件渲染                                                                                                           | `VikingBotInteractionFields`                                        | -                          |
 | className  | 附加到根元素的类名                                                                                                                               | `string`                                                            | -                          |
@@ -795,7 +829,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 - 双击消息日期可复制排查 JSON；这是内部排查入口，日期不显示悬停提示，也不响应单击。助手日期复制消息标识、角色、时间和生成状态；合并回复使用提供展示日期的原始消息，确保 ID 与时间成对。用户日期复制**当前已加载消息**的这些元数据，不是完整会话导出。JSON 同时包含复制时间、时区及明确传入的 `debugContext` 字段，不含消息正文、请求配置、请求头或页面 URL，也不发起取数。设置了 `onCopy` 时由其执行复制，否则使用内置剪贴板及降级复制；日期复制会显示本地化的成功或失败反馈。
 - `VikingBotComposer`、`VikingBotMessageList` 和 `VikingBotSessionActions` 可以单独使用，例如把 `VikingBotSessionActions` 放进自己的顶栏。
 - `groupMessages`、`groupByActivity` 和 `messageText` 与内置消息列表使用同一套规则，自定义 `slots.messageList` 时可以直接使用。
-- `DEFAULT_LABELS` 和 `DEFAULT_INTERACTION_LABELS` 各自在首次读取时生成默认文案快照。需要读取 i18next 当前语言的 VikingBot 默认文案时，从 `@openviking/react/components/viking-bot` 导入并调用 `getDefaultLabels()`。渲染中的文案会随语言切换更新。
+- 组件自动使用当前语言。自定义渲染时，在语言切换后重新调用 `getDefaultLabels()` 读取文案。
 - 类型从 `@openviking/react/components/viking-bot` 导出，包根入口只导出 `VikingBot` 和 `VikingBotProps`。`VikingBotInputFeatures` 提供 `VikingBot` 与 `VikingBotComposer` 共用的 `quickInputs`、`onQuickInputSelect` 和 `references`。通过 `slots.quickInputTooltip(description, button)` 为传入的按钮接入宿主的气泡组件，省略时使用内置提示。
 
 ## 请求与会话
@@ -805,3 +839,7 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 键盘与读屏
+
+消息展示从 `messages` 开始，启用输入时再添加 `onSend`。自定义编辑器保留多行文本框的可访问名称和禁用状态。消息区域使用带名称的 `log`，流式更新期间为忙碌状态。避免逐字抢读，聚焦输入框时不能被新消息打断。多步表单用 `onPrevious` 返回上一步，保留答案。校验失败后检查首个错误字段的焦点与关联提示。

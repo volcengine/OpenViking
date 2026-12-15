@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import {
+const {
   resolveFileTreeInfoKey,
   showsInlineDescription,
   splitVikingUri,
   resolveInfoCopy,
-} from '@openviking/react/components/file-tree';
+} = await import(`${process.env.OV_UI_TEST_HOOKS}/tree-info.js`);
 
 test('splits a viking URI into lower-cased segments', () => {
   assert.deepEqual(splitVikingUri('viking://user/Alice/memories/'), [
@@ -121,7 +121,7 @@ test('omits trigger copy for keys that have none', () => {
 });
 
 test('directory help reads the current language and late overrides', async () => {
-  const { getI18n, initI18n } = await import('@openviking/react/i18n');
+  const { getI18n, initI18n } = await import('./helpers/internal-i18n.mjs');
   const key = 'file_tree_info_trigger_behavior_memories';
   const read = () => resolveInfoCopy('memories', undefined).triggerBehavior;
   await initI18n('zh');

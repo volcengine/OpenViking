@@ -12,14 +12,35 @@ Configure the Provider once at the application root. You pass values, never head
 import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
-<OpenVikingProvider
-  baseUrl="https://ov.example.com/gateway/openviking"
-  accountId={accountId}
-  userId={userId}
-  resourceId={libraryId}
->
-  <FileBrowser />
-</OpenVikingProvider>;
+import '@openviking/react/modules/file-browser/style.css';
+
+export function ClientExample({
+  accountId,
+  userId,
+  libraryId,
+  endpoint,
+  apiKey,
+}: {
+  accountId: string;
+  userId: string;
+  libraryId: string;
+  endpoint?: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider
+      baseUrl={endpoint ?? '/openviking'}
+      apiKey={apiKey}
+      accountId={accountId}
+      userId={userId}
+      resourceId={libraryId}
+    >
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 The open-source edition also passes `apiKey`; the commercial edition authenticates with the browser cookie and omits it. `credentials` defaults to `include`, including for cross-origin requests, and server CORS and browser cookie policies still apply.
@@ -65,19 +86,31 @@ await client.request({
 ```ts
 import { createOvClient, OV_PATHS } from '@openviking/react/client';
 
-const client = createOvClient({
-  baseURL: 'https://ov.example.com/gateway/openviking',
-  apiKey,
-  accountId,
-  userId,
-  resourceId,
-});
+export async function list(
+  uri: string,
+  identity: {
+    apiKey: string;
+    accountId: string;
+    userId: string;
+    resourceId: string;
+  },
+) {
+  const { apiKey, accountId, userId, resourceId } = identity;
+  const client = createOvClient({
+    baseURL: 'https://ov.example.com/gateway/openviking',
+    apiKey,
+    accountId,
+    userId,
+    resourceId,
+  });
 
-const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
-  method: 'GET',
-  path: OV_PATHS.fsLs,
-  query: { uri, output: 'agent' },
-});
+  const rows = await client.request<{ uri: string; isDir?: boolean }[]>({
+    method: 'GET',
+    path: OV_PATHS.fsLs,
+    query: { uri, output: 'agent' },
+  });
+  return rows;
+}
 ```
 
 `request` returns the native response's `result`. `client.baseURL` is the address the client was created with, which suits a cache or subscription key.
@@ -138,14 +171,25 @@ stream.abort();
 `OV_PATHS` keeps the native endpoint paths in one place, so a rename is one edit. Endpoints with a path parameter go through `OV_PATH_BUILDERS`, which URL-encodes the value:
 
 ```ts
-import { OV_PATHS, OV_PATH_BUILDERS } from '@openviking/react/client';
+import {
+  createOvClient,
+  OV_PATHS,
+  OV_PATH_BUILDERS,
+} from '@openviking/react/client';
 
-await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
-await client.request({
-  method: 'POST',
-  path: OV_PATH_BUILDERS.sessionMessages(sessionId),
-  body: { role: 'user', content },
-});
+export async function requestExample(
+  client: ReturnType<typeof createOvClient>,
+  uri: string,
+  sessionId: string,
+  content: string,
+) {
+  await client.request({ method: 'GET', path: OV_PATHS.fsLs, query: { uri } });
+  await client.request({
+    method: 'POST',
+    path: OV_PATH_BUILDERS.sessionMessages(sessionId),
+    body: { role: 'user', content },
+  });
+}
 ```
 
 `OV_PATHS` is an `as const` object, not an `enum`, so consumers that enable `isolatedModules` or `verbatimModuleSyntax` can still compile against it.

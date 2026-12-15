@@ -15,6 +15,18 @@ import { PdfIcon, getFileTypeIcon } from '@openviking/react/icons';
 
 图标以内联 SVG 打包进 JavaScript，没有单独的资源请求，不需要导入样式表。
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { LibraryIcon } from '@openviking/react/icons';
+
+export default function Demo() {
+  return <LibraryIcon name="Notes" />;
+}
+```
+
 ## 代码演示
 
 ### 基础用法

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: MIT
  */
 "use client";
+import type { Ref } from "react";
 import { useConfig } from "../config-provider";
 
 import { Form } from "@arco-design/web-react";
@@ -13,15 +14,11 @@ const { useForm } = Form;
 
 import RichTextArea from "./component/RichTextArea";
 import SendBtn from "./component/SendBtn";
-import {
-  forwardRef,
-  useImperativeHandle,
-  useRef,
-} from "react";
+import { useImperativeHandle, useRef } from "react";
 import type { RichTextAreaInstance } from "./component/RichTextArea/interface";
 import { GlowBorder } from "./component/GlowBorder";
 
-const Sender = function (props: SenderProps, ref: React.Ref<SenderInstance>) {
+const Sender = function ({ ref, ...props }: SenderProps & { ref?: Ref<SenderInstance> }) {
   const agenticConfig = useConfig();
   const prefixCls = agenticConfig.getPrefixCls("sender");
 
@@ -156,8 +153,5 @@ const Sender = function (props: SenderProps, ref: React.Ref<SenderInstance>) {
   );
 };
 
-const forwardRefSender = forwardRef(Sender);
-
-export default forwardRefSender;
-
-export { forwardRefSender as Sender };
+export default Sender;
+export { Sender };

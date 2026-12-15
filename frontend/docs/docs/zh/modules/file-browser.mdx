@@ -15,12 +15,44 @@ import { OpenVikingProvider } from '@openviking/react/client';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import '@openviking/react/modules/file-browser/style.css';
 
-<OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
-  <FileBrowser />
-</OpenVikingProvider>;
+export function Workspace({
+  endpoint,
+  apiKey,
+}: {
+  endpoint: string;
+  apiKey?: string;
+}) {
+  return (
+    <OpenVikingProvider baseUrl={endpoint} apiKey={apiKey}>
+      <div style={{ height: 480 }}>
+        <FileBrowser />
+      </div>
+    </OpenVikingProvider>
+  );
+}
 ```
 
 样式入口已包含 FileTree、FilePreview、内置操作栏、WikiDashboard 和 ExperienceDashboard 的样式。文件内容由内置的 [FilePreview](../components/file-preview) 渲染。Provider 与请求配置的规则见[区块概览](./)。
+
+## 可复制的最小示例
+
+在应用入口配置主题和服务环境。下例独立展示区块的最小配置。
+
+```tsx
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
+import '@openviking/react/modules/file-browser/style.css';
+
+export default function Demo() {
+  return (
+    <OpenVikingProvider fetch={fetch}>
+      <div style={{ height: 440 }}>
+        <FileBrowser readOnly />
+      </div>
+    </OpenVikingProvider>
+  );
+}
+```
 
 ## 代码演示
 
@@ -525,7 +557,7 @@ import '@openviking/react/modules/file-browser/style.css';
 
 终端链接、搜索结果和导入结果的 URI 可以通过 `uri` 传给已挂载的 `FileBrowser`。区块打开预览，逐级展开祖先目录，按需加载后续页找到目标，选中并滚动到该行。其他分支的展开状态保留。
 
-`FileBrowser` 支持通过 React 18/19 的 ref 显式导航。需要重新定位当前 URI、等待定位完成或仅打开预览时，调用 `openResource`。
+`FileBrowser` 支持通过 React 19 的 ref 显式导航。需要重新定位当前 URI、等待定位完成或仅打开预览时，调用 `openResource`。
 
 宿主切换受控 URI 或离开页面前，可调用 `await browserRef.current?.confirmLeave()`。用户选择继续编辑或当前正在保存时返回 `false`。
 
@@ -534,14 +566,32 @@ import { useRef } from 'react';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 import type { FileBrowserHandle } from '@openviking/react/modules/file-browser';
 
-const browserRef = useRef<FileBrowserHandle>(null);
-
-<FileBrowser ref={browserRef} />;
-
-await browserRef.current?.openResource(resultUri, { reveal: true });
-
-// 导入完成后展开目标目录，并刷新其子项。
-await browserRef.current?.openResource(directoryUri);
+export function Explorer({
+  resultUri,
+  directoryUri,
+}: {
+  resultUri: string;
+  directoryUri: string;
+}) {
+  const browserRef = useRef<FileBrowserHandle>(null);
+  return (
+    <section style={{ height: 480 }}>
+      <button
+        onClick={() =>
+          void browserRef.current?.openResource(resultUri, { reveal: true })
+        }
+      >
+        {resultUri}
+      </button>
+      <button
+        onClick={() => void browserRef.current?.openResource(directoryUri)}
+      >
+        {directoryUri}
+      </button>
+      <FileBrowser ref={browserRef} />
+    </section>
+  );
+}
 ```
 
 传入以 `/.abstract.md` 或 `/.overview.md` 结尾的链接时，模块打开父目录并分别切换到 L0 摘要或 L1 概览；树定位与 `onUriChange` 使用父目录 URI。同一目录内重复打开链接也会切换到指定层级，之后仍可手动切换。
@@ -673,3 +723,7 @@ await browserRef.current?.openResource(directoryUri);
 ## 埋点
 
 通过 Provider 统一接入，支持的事件和触发条件见[埋点指南与事件目录](../guide/analytics)。
+
+## 恢复目录与保护编辑
+
+只定位初始资源时使用 `defaultExpandedPathUri`。已有展开列表时使用 `defaultExpandedUris`，它优先于路径。需要恢复手动折叠与未处理编辑记录时，保存 `onExpansionSnapshotChange` 返回的完整对象，并在下次挂载传给优先级最高的 `defaultExpansionSnapshot`。`getTreeRowAttributes` 供引导定位。`onEditingStateChange(editing, dirty)` 把编辑和脏状态通知宿主，路由保护由宿主负责。

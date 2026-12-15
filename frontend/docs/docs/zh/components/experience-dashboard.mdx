@@ -15,6 +15,28 @@ import { ExperienceDashboard } from '@openviking/react/components/experience-das
 import '@openviking/react/components/experience-dashboard/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { ExperienceDashboard } from '@openviking/react/components/experience-dashboard';
+import '@openviking/react/components/experience-dashboard/style.css';
+
+export default function Demo() {
+  return (
+    <ExperienceDashboard
+      kind="directory"
+      uri="viking://resources"
+      data={{
+        experiences: [{ uri: 'viking://resources/demo.md', name: 'Demo' }],
+      }}
+      onOpenUri={(uri) => console.log(uri)}
+    />
+  );
+}
+```
+
 ## 代码演示
 
 ### 单页经验列表

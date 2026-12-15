@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { RootAttributes } from '../../shared/root-attributes.js';
 export type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
 import type { FilePreviewHiddenPathMenuSlotProps } from './file-preview-breadcrumb-menu.js';
@@ -27,13 +28,7 @@ export type {
   FileViewerResource,
   ViewerHandle,
 } from './viewer-types.js';
-import type {
-  ComponentType,
-  ForwardRefExoticComponent,
-  PropsWithoutRef,
-  ReactNode,
-  RefAttributes,
-} from 'react';
+import type { ComponentType, ReactNode } from 'react';
 
 /**
  * 要预览的内容及文件信息。提供多个来源时，按 `content`、`file`、`url`
@@ -649,9 +644,9 @@ export interface FilePreviewProps extends RootAttributes {
  * 文件预览组件，可通过 ref 切换或查询当前页签。
  * A file-preview component whose ref supports switching and querying tabs.
  */
-export type FilePreviewComponent = ForwardRefExoticComponent<
-  PropsWithoutRef<FilePreviewProps> & RefAttributes<FilePreviewHandle>
->;
+export type FilePreviewComponent = (
+  props: FilePreviewProps & { ref?: Ref<FilePreviewHandle> },
+) => import('react').ReactElement | null;
 
 /**
  * 文件页签的视图模式。底座的 `ViewerViewMode` 是不透明的字符串，这里只收

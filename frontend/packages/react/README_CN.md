@@ -7,18 +7,27 @@
 ## 安装
 
 ```bash
-npm install @openviking/react @arco-design/web-react@2.66.15
+pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@2.66.15
 ```
+
+使用匹配的 React 和 React DOM 19。TypeScript 工程安装 `@types/react@^19` 和 `@types/react-dom@^19`。先在宿主入口加载适配器和一份主题，随后只导入所用组件的样式。
+
+```ts
+import '@arco-design/web-react/es/_util/react-19-adapter';
+import '@arco-design/web-react/dist/css/arco.css';
+```
+
+使用 Vite 时保留 `vite/client` 类型。其他严格模式工程如遇第三方 CSS 缺声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`，以便编译器继续检查组件库样式路径。
 
 标准控件使用宿主提供的 Arco Design。在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`。使用 Arco 默认主题时，引入 `@arco-design/web-react/dist/css/arco.css`。暗色模式下同时给 `<html>` 加 `.dark`、给 `<body>` 加 `arco-theme="dark"`。React 19 宿主还需要在入口引入 `@arco-design/web-react/es/_util/react-19-adapter`。
 
-`react` 与 `react-dom` 是 peer 依赖（`^18.2.0 || ^19.0.0`）。FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
+`react` 与 `react-dom` 是 peer 依赖（`^19.0.0`）。FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
 
 ## 快速开始
 
 ### 业务组件
 
-业务组件只渲染传入的数据，不发请求。引入组件和样式，并给容器设置高度：
+`AgentConnect` 会加载公开目录。这里的 `FileTree` 使用本地数据。引入组件和样式，并给容器设置高度：
 
 ```tsx
 import { useState } from 'react';
@@ -82,7 +91,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 }
 ```
 
-`baseUrl` 是不含 `/api/v1` 的服务地址。其余身份字段、各区块的 `requestOptions` 覆盖，以及 Provider 的完整规则见[区块概览](../../docs/docs/zh/modules/index.mdx)。
+`baseUrl` 是不含 `/api/v1` 的服务地址。其余身份字段、各区块的 `requestOptions` 覆盖，以及 Provider 的完整规则见[区块概览](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/modules/index.mdx)。
 
 ## 入口
 
@@ -91,7 +100,7 @@ export function Browser({ apiKey }: { apiKey: string }) {
 | 导入路径                              | 提供                                                                                                                                                                              |
 | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@openviking/react`                   | 业务组件和区块，以及各自的主 Props 类型，例如 `FileTree` 与 `FileTreeProps`。`FilePreview` 除外，需要从它的子路径导入。                                                           |
-| `@openviking/react/components/<名称>` | 单个组件及其相关类型（行、选项、句柄、文案），例如 `components/file-tree`。                                      |
+| `@openviking/react/components/<名称>` | 单个组件及其相关类型（行、选项、句柄、文案），例如 `components/file-tree`。                                                                                                       |
 | `@openviking/react/modules/<名称>`    | 区块 `file-browser`、`console`、`scope-cascade`。                                                                                                                                 |
 | `@openviking/react/client`            | `OpenVikingProvider` 与请求客户端（`createOvClient`、`OvClientError` 等）。                                                                                                       |
 | `@openviking/react/icons`             | 图标组件与文件类型图标函数。                                                                                                                                                      |
@@ -101,15 +110,15 @@ export function Browser({ apiKey }: { apiKey: string }) {
 
 ## 文档
 
-- [快速开始](../../docs/docs/zh/guide/getting-started.mdx)
-- [国际化](../../docs/docs/zh/guide/i18n.mdx)：`locale` 与 `labels`
-- [业务组件](../../docs/docs/zh/components/index.mdx)：概览页链接到每个业务组件的页面
-- [区块](../../docs/docs/zh/modules/index.mdx)：概览页介绍 `OpenVikingProvider` 与 `requestOptions`，每个区块一个页面
-- [请求客户端](./src/client/README_CN.md)：`createOvClient`、事件流、错误与接口路径
+- [快速开始](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/guide/getting-started.mdx)
+- [国际化](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/guide/i18n.mdx)：`locale` 与 `labels`
+- [业务组件](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/components/index.mdx)：概览页链接到每个业务组件的页面
+- [区块](https://github.com/volcengine/OpenViking/blob/main/frontend/docs/docs/zh/modules/index.mdx)：概览页介绍 `OpenVikingProvider` 与 `requestOptions`，每个区块一个页面
+- [请求客户端](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/react/src/client/README_CN.md)：`createOvClient`、事件流、错误与接口路径
 
 ## 许可证
 
-`@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](../../../LICENSE)）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](../icons/README.md)。
+`@openviking/react` 使用 AGPL-3.0-only 许可证，与 OpenViking 仓库一致（[LICENSE](https://github.com/volcengine/OpenViking/blob/main/LICENSE)）。图标的来源与授权（包括 Apache-2.0 的文件类型图标）记录在 [`packages/icons`](https://github.com/volcengine/OpenViking/blob/main/frontend/packages/icons/README.md)。
 
 ## 在已有面板中嵌入作用域列表
 

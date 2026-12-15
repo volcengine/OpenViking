@@ -15,6 +15,21 @@ import { CommandConsole } from '@openviking/react/components/command-console';
 import '@openviking/react/components/command-console/style.css';
 ```
 
+## 可复制的最小示例
+
+配好应用主题后，可将以下代码放入单独的 TSX 文件。后面的交互演示会使用文档站提供的语言环境或示例数据。
+
+```tsx
+import { CommandConsole } from '@openviking/react/components/command-console';
+import '@openviking/react/components/command-console/style.css';
+
+export default function Demo() {
+  return (
+    <CommandConsole records={[]} onSubmit={(command) => console.log(command)} />
+  );
+}
+```
+
 ## 代码演示
 
 ### 本地输入

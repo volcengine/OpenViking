@@ -42,7 +42,7 @@ General-purpose basic pieces. The caller supplies business content and specific 
 - `loading` uses the built-in LoadingIcon and stays visible by default. Other types dismiss after 3000 ms. Explicit `duration` takes precedence; `duration: 0` disables auto-dismiss. Hover or focus within a toast pauses the timer; a close button is shown by default.
 - `onDismiss` runs when manual or timed dismissal begins. `onClose` runs after the exit animation, including `remove` and `clear`; those methods do not call `onDismiss`. Unmount cleans up the instance. There is no global API.
 - `locale` and per-key `labels` overrides control built-in text. Locale changes preserve notices and caller-supplied content. Toast and Notification share the internal `notice` state, timers, icons and portal implementation, with separate instances and presentation.
-- The [internal feedback demo](../../../../docs/docs/_demos/toast-feedback.tsx) contrasts client validation with a simulated API failure and updates loading to a result. Error routing and copy rules live in the [block guide](../modules/AGENTS.md#错误反馈).
+- The [internal feedback demo](../../../../docs/docs/_demos/toast-feedback.tsx) contrasts client validation with a simulated API failure and updates loading to a result. Error routing and copy rules live in the [block guide](../modules/README.md).
 
 ### Notification
 

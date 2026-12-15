@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import {
   resolveFilePreviewLabels,
   useRenderErrors,
@@ -6,7 +7,7 @@ import { ErrorBoundary } from '../../shared/error-boundary/error-boundary.js';
 import { FilePreviewCommandProvider } from './file-preview-command-state.js';
 import { mediaKind } from './file-preview-media.js';
 import { useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { mergeLabels } from '../../shared/locale.js';
 import { FilePreviewPanels } from './file-preview-panels.js';
@@ -39,24 +40,19 @@ import type {
  * body to `FileViewerCore`; a content tab renders the host node as-is. Empty
  * files, truncation and editing are handled by this component, not the base.
  */
-export const FilePreviewContent: FilePreviewComponent = forwardRef<
-  FilePreviewHandle,
-  FilePreviewProps
->(function FilePreview(
-  {
-    tabs,
-    activeKey,
-    defaultActiveKey,
-    toolbar,
-    locale: localeProp,
-    labels,
-    onActiveChange,
-    onEditingStateChange,
-    className,
-    ...rest
-  },
-  ref,
-) {
+export const FilePreviewContent: FilePreviewComponent = function FilePreview({
+  ref = null,
+  tabs,
+  activeKey,
+  defaultActiveKey,
+  toolbar,
+  locale: localeProp,
+  labels,
+  onActiveChange,
+  onEditingStateChange,
+  className,
+  ...rest
+}: FilePreviewProps & { ref?: Ref<FilePreviewHandle> }) {
   const locale = useLocale(localeProp);
   const text = resolveFilePreviewLabels(labels);
   const [internalKey, setInternalKey] = useState(
@@ -246,4 +242,4 @@ export const FilePreviewContent: FilePreviewComponent = forwardRef<
       {leave.dialog}
     </div>
   );
-});
+};
