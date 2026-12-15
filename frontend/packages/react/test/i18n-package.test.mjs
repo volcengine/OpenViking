@@ -8,8 +8,10 @@ test('VikingBot resolves labels for the current language without eager translati
   const { getI18n, initI18n } = await import('@openviking/react/i18n');
   const translate = t.mock.method(getI18n(), 't');
   try {
-    const { getDefaultLabels } =
+    const { VikingBotComposer } =
       await import('@openviking/react/components/viking-bot');
+    const { mount, settle } = await import('./helpers/module-dom.mjs');
+    const { act, createElement } = await import('react');
     const translatedKeys = translate.mock.calls.map(
       ({ arguments: [key] }) => key,
     );
@@ -20,12 +22,25 @@ test('VikingBot resolves labels for the current language without eager translati
       [],
     );
     await initI18n('en');
-    assert.equal(getDefaultLabels().send, 'Send');
-    assert.equal(typeof getDefaultLabels().attachmentLimit, 'function');
-    await getI18n().changeLanguage('zh');
-    assert.equal(getDefaultLabels().send, '发送');
-    await getI18n().changeLanguage('en');
-    assert.equal(getDefaultLabels().send, 'Send');
+    const view = await mount(createElement(VikingBotComposer, { onSend() {} }));
+    try {
+      const send = () =>
+        view.container
+          .querySelector('.ov-viking-bot__submit')
+          ?.getAttribute('aria-label');
+      for (let step = 0; step < 120 && !send(); step++) await settle();
+      assert.equal(send(), 'Send');
+      await act(async () => {
+        await getI18n().changeLanguage('zh');
+      });
+      assert.equal(send(), '发送');
+      await act(async () => {
+        await getI18n().changeLanguage('en');
+      });
+      assert.equal(send(), 'Send');
+    } finally {
+      await view.unmount();
+    }
   } finally {
     await initI18n('zh');
   }

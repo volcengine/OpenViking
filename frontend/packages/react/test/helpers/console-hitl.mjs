@@ -152,13 +152,15 @@ export async function mountHitl(
       },
       () => {},
     );
+    const { interaction, feedback } = props;
+    if (!interaction) return feedback;
+    const { request, index, total, onPrevious, ...rest } = interaction;
+    const step = { index, total, onPrevious };
     return h(
       Fragment,
       null,
-      props.feedback,
-      props.interaction
-        ? h(VikingBotInteraction, { ...props.interaction, locale: language })
-        : null,
+      feedback,
+      h(VikingBotInteraction, { ...rest, request: { ...request, step } }),
     );
   }
   const render = (props) =>

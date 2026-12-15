@@ -6,7 +6,7 @@ import { InteractionSteps } from './interaction-steps.js';
 import { InteractionForm } from './interaction-form.js';
 import { resolveInteractionLabels } from './labels.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionAnswer,
 } from './types.js';
 
@@ -19,7 +19,7 @@ export function VikingBotInteractionView({
   total = 1,
   labels: overrides,
   ...props
-}: VikingBotInteractionProps) {
+}: InteractionViewProps) {
   const track = useTrack();
   const events = {
     onSubmit:
@@ -72,7 +72,7 @@ export function VikingBotInteractionView({
           : null}
         {request.kind === 'custom' ? (
           <CustomInteraction
-            key={JSON.stringify([request.kind, requestKey ?? index])}
+            key={JSON.stringify([request.kind, requestKey, index])}
             {...rest}
             {...events}
             onPrevious={onPrevious}
@@ -81,7 +81,7 @@ export function VikingBotInteractionView({
           />
         ) : request.kind === 'target' ? (
           <TargetInteraction
-            key={JSON.stringify([request.kind, requestKey ?? index])}
+            key={JSON.stringify([request.kind, requestKey, index])}
             {...rest}
             {...events}
             onPrevious={onPrevious}
@@ -90,7 +90,7 @@ export function VikingBotInteractionView({
           />
         ) : (
           <InteractionForm
-            key={JSON.stringify([request.kind, requestKey ?? index])}
+            key={JSON.stringify([request.kind, requestKey, index])}
             {...rest}
             {...events}
             onPrevious={onPrevious}

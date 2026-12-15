@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useState, useRef } from 'react';
 import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import type { VikingBotAttachment } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
 
 export default function VikingBotAttachmentLimit() {
+  const sequence = useRef(0);
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<VikingBotAttachment[]>([]);
 
@@ -12,20 +13,20 @@ export default function VikingBotAttachmentLimit() {
       <VikingBotComposer
         value={value}
         onChange={setValue}
-        attachments={attachments}
-        onAddFiles={(files) =>
-          setAttachments((items) => [
-            ...items,
-            ...files.map((file) => ({
-              key: crypto.randomUUID(),
-              name: file.name,
-              status: 'ready' as const,
-            })),
-          ])
-        }
-        onRemoveAttachment={({ key }) =>
-          setAttachments((items) => items.filter((item) => item.key !== key))
-        }
+        files={{
+          items: attachments,
+          onAddFiles: (files) =>
+            setAttachments((items) => [
+              ...items,
+              ...files.map((file) => ({
+                key: String(++sequence.current),
+                name: file.name,
+                status: 'ready' as const,
+              })),
+            ]),
+          onRemove: ({ key }) =>
+            setAttachments((items) => items.filter((item) => item.key !== key)),
+        }}
         onSend={() => {
           setValue('');
           setAttachments([]);

@@ -1,19 +1,48 @@
-import type { VikingBotProps } from '../../components/viking-bot/index.js';
+import type {
+  ConversationViewProps as View,
+  VikingBotProps,
+} from '../../components/viking-bot/types.js';
 
-// useConversation supplies these even when the caller passes an object through a spread.
-type ManagedFields =
-  | 'messages'
-  | 'onSend'
-  | 'listKey'
-  | 'streaming'
-  | 'sending'
-  | 'canSendWhileStreaming'
-  | 'submitting'
-  | 'onCancel';
+type Draft =
+  | { draft: string; onDraftChange: (value: string) => void }
+  | { draft?: never; onDraftChange?: (value: string) => void };
+type Appearance = Pick<
+  View,
+  | 'debugContext'
+  | 'unavailable'
+  | 'unavailableMessage'
+  | 'labels'
+  | 'slots'
+  | 'composerRef'
+  | 'onCopy'
+  | 'onMessageAction'
+  | 'sessions'
+  | 'quickInputs'
+  | 'onQuickInputSelect'
+> &
+  Draft & {
+    attachments?: never;
+    onAddFiles?: never;
+    onRemoveAttachment?: never;
+    accept?: never;
+  };
 
-export type ManagedView = Omit<
-  Partial<VikingBotProps>,
-  ManagedFields | 'onOpenUri'
-> & {
-  [Key in ManagedFields]?: never;
+export type ManagedView = Appearance & {
+  references?: never;
+  interaction?: never;
+  messages?: never;
+  listKey?: never;
+  streaming?: never;
+  onSend?: never;
+  onCancel?: never;
+  sending?: never;
+  submitting?: never;
+  canSendWhileStreaming?: never;
 };
+export type HostView = Appearance &
+  Pick<View, 'listKey' | 'references' | 'streaming' | 'onCancel'> &
+  Pick<VikingBotProps, 'interaction'> &
+  (
+    | Pick<View, 'messages' | 'onSend'>
+    | { messages?: never; onSend: NonNullable<View['onSend']> }
+  );

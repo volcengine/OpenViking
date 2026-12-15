@@ -18,3 +18,5 @@
 先核验独立使用场景，再新增组件、区块或配套导出。Wiki 冲突视图随 `FileBrowser` 交付，会话操作使用 `VikingBot.sessions` 和 `slots.headerActions`，两者不设独立入口。独立经验分析使用 `modules/experience-dashboard`，由应用提供数据和导航。入口调整同步核验类型、样式、消费方、双语文档及打包结果。
 
 应用在入口通过 `@openviking/react/i18n` 统一切换语言。组件、区块、Provider 及嵌套配置不接收 `locale`，文案、格式和布局跟随同一实例。业务文案、可访问名称和向宿主报告的当前语言按真实用途保留。公开入口还需核对领域独特性、宿主替代成本及维护收益。作用域统一从 `modules/scope-cascade` 引入 `ScopeCascade`。已有选项使用 `levels`，自动三级联动使用三个加载函数。身份与权限留在宿主。
+
+消息列表和归并逻辑只供内部使用。公开入口保留 VikingBot、VikingBotComposer 和 interaction 子路径，托管对话使用 Console。公开参数按入口和嵌套实际成本复核。内部组件仅豁免 Props 数量要求，必要性、类型、命名、可访问性及回归要求不变。

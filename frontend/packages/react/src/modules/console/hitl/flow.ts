@@ -1,4 +1,5 @@
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import {
   compileTargetError,
   formatCompileUriLabel,

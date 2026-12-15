@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement as h, act } from 'react';
-import { getDefaultLabels } from '@openviking/react/components/viking-bot';
+
 import { Console } from '@openviking/react';
 import { mount, settle } from './helpers/module-dom.mjs';
 
@@ -22,7 +22,13 @@ test('Console sends and renders a reply over HTTP without randomUUID, history or
     },
   };
   const view = await mount(
-    h(Console, { modes: ['conversation'], chatOptions: { service } }),
+    h(Console, {
+      modes: ['conversation'],
+      chatOptions: { service },
+      conversation: {
+        labels: { send: 'test-send', sessionHistory: 'test-history' },
+      },
+    }),
   );
   // jsdom lacks the Range geometry used when the editor scrolls to a selection.
   window.Range.prototype.getClientRects = () => [];
@@ -54,7 +60,8 @@ test('Console sends and renders a reply over HTTP without randomUUID, history or
       editor.querySelector('p').textContent = 'hello';
       editor.dispatchEvent(new window.InputEvent('input', { bubbles: true }));
     });
-    const { send: label, sessionHistory } = getDefaultLabels();
+    const label = 'test-send',
+      sessionHistory = 'test-history';
     const send = await find(`button[aria-label="${label}"]:enabled`);
     await act(async () => send.click());
     const log = await find('[role="log"]', 'answer');

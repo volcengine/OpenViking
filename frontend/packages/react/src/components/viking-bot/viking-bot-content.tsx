@@ -10,23 +10,26 @@ import { VikingBotEmptyState } from './welcome.js';
 import { QuickInputScope, useQuickInput } from './use-quick-input.js';
 import type { VikingBotQuickInput } from './capabilities.js';
 import type { VikingBotComposerRef } from './types.js';
-import type { VikingBotProps } from './types.js';
-import { VikingBotComposer } from './lazy-composer.js';
-import { VikingBotInteraction } from './interaction/index.js';
+import type { ConversationViewProps } from './types.js';
+import { ConversationComposer } from './lazy-composer.js';
+import { ConversationInteraction } from './interaction/interaction-boundary.js';
 import { VikingBotMessageList } from './viking-bot-message-list.js';
 import { withSessionDebugContext } from './message-debug.js';
 
 /**
  * 完整对话区。消息列表、输入区与待确认交互都可被宿主替换：
- * 传 `messageList`、`composer` 或 `interaction` 时使用宿主的渲染底座，
+ * 通过 `messageList`、`composer` 或问题的内容插槽定制渲染，
  * 不传时使用内置实现。
  *
  * The whole conversation view. The message list, the composer and the pending
  * interaction can each be replaced by the host; the built-in implementations
  * are used when they are omitted.
  */
-export function VikingBotContent(props: VikingBotProps) {
+export function VikingBotContent(
+  props: ConversationViewProps & { revision: number },
+) {
   const {
+    revision,
     slots,
     messages,
     className,
@@ -43,6 +46,7 @@ export function VikingBotContent(props: VikingBotProps) {
     debugContext,
     quickInputs,
     onQuickInputSelect,
+    onQuickInputUsed,
     references,
     interaction,
     listKey,
@@ -62,9 +66,8 @@ export function VikingBotContent(props: VikingBotProps) {
     emptyState,
     footer,
     messageList,
+    message: Message,
     composer,
-    interaction: interactionSlot,
-    quickInputTooltip: renderQuickInputTooltip,
   } = slots ?? {};
   const isAvailable = !unavailable;
   const active = useViewActive();
@@ -74,8 +77,7 @@ export function VikingBotContent(props: VikingBotProps) {
   const disabledReason = isAvailable
     ? undefined
     : (unavailableMessage ?? labels.unavailable);
-  const hasDefaultComposer =
-    !interaction && composer == null && draft !== undefined;
+  const hasDefaultComposer = composer == null && draft !== undefined;
   const fallbackComposer = useRef<VikingBotComposerRef>(null);
   const inputRef = composerRef ?? fallbackComposer;
   const shortcuts = useQuickInput(
@@ -90,6 +92,7 @@ export function VikingBotContent(props: VikingBotProps) {
   const selectQuickInput = (item: VikingBotQuickInput) => {
     if (!isAvailable) return;
     shortcuts.select(item);
+    onQuickInputUsed?.(item);
     inputRef.current?.focus();
   };
   const updateDraft = (draft: string) => {
@@ -124,8 +127,9 @@ export function VikingBotContent(props: VikingBotProps) {
                 // 内置输入区上方常驻快捷输入；只有宿主自带输入区时欢迎页才保留一份。
                 // The built-in composer always shows the quick inputs; the welcome
                 // keeps its own copy only when the host supplies the composer.
-                quickInputs={hasDefaultComposer ? undefined : quickInputs}
-                renderQuickInputTooltip={renderQuickInputTooltip}
+                quickInputs={
+                  hasDefaultComposer || interaction ? undefined : quickInputs
+                }
                 onSelect={selectQuickInput}
                 disabled={
                   sending ||
@@ -140,6 +144,9 @@ export function VikingBotContent(props: VikingBotProps) {
                   sessions?.activeKey,
                 )}
 
+                renderItem={
+                  Message && ((message) => <Message message={message} />)
+                }
                 messages={messages}
                 streaming={streaming}
                 listKey={listKey}
@@ -154,11 +161,7 @@ export function VikingBotContent(props: VikingBotProps) {
           <VikingBotRegion resetKey={listKey}>
             <div className="ov-viking-bot__input-region">
               {interaction ? (
-                interactionSlot != null ? (
-                  active && interactionSlot
-                ) : (
-                  <VikingBotInteraction {...interaction} />
-                )
+                <ConversationInteraction key={revision} {...interaction} />
               ) : null}
               <div
                 className="ov-viking-bot__composer-slot"
@@ -168,7 +171,7 @@ export function VikingBotContent(props: VikingBotProps) {
                   {composer ??
                     // 未提供草稿或发送操作时只展示消息。
                     (draft !== undefined ? (
-                      <VikingBotComposer
+                      <ConversationComposer
                         ref={inputRef}
                         value={draft}
                         attachments={attachments}
@@ -182,7 +185,6 @@ export function VikingBotContent(props: VikingBotProps) {
                         submitting={submitting}
                         references={references}
                         quickInputs={quickInputs}
-                        slots={{ quickInputTooltip: renderQuickInputTooltip }}
                         onQuickInputSelect={selectQuickInput}
                         onChange={onDraftChange && updateDraft}
                         onAddFiles={onAddFiles}

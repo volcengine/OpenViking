@@ -26,9 +26,11 @@ export function useMemoryCommit({
   enabled,
   switching,
   options,
+  hasHostActions,
 }: {
   chat: VikingBotChatResult;
   messages: readonly VikingBotMessage[];
+  hasHostActions?: boolean;
   enabled: boolean;
   switching: boolean;
   options: UseVikingBotChatOptions;
@@ -154,30 +156,32 @@ export function useMemoryCommit({
   });
 
   const action = memoryCommitAction(actionStatus);
-  const projected = useMemo(
-    () =>
-      messageId && !restoring
-        ? messages.map((message) => {
-            if (message.id !== messageId) {
-              return message;
-            }
-            const actions =
-              message.actions ??
-              (message.action ? [{ messageId, action: message.action }] : []);
-            return {
-              ...message,
-              actions: [
-                ...actions,
-                {
-                  messageId,
-                  action,
-                },
-              ],
-            };
-          })
-        : messages,
-    [messageId, restoring, messages, action],
-  );
+  const projected = useMemo(() => {
+    if (
+      (!messageId || restoring) &&
+      (hasHostActions ||
+        !messages.some((item) => item.action || item.actions?.length))
+    )
+      return messages;
+    return messages.map((message) => {
+      const target = messageId && !restoring && message.id === messageId;
+      if (!target && (hasHostActions || (!message.action && !message.actions)))
+        return message;
+      const actions = hasHostActions
+        ? (message.actions ??
+          (message.action
+            ? [{ messageId: message.id, action: message.action }]
+            : []))
+        : [];
+      return {
+        ...message,
+        action: undefined,
+        actions: target
+          ? [...actions, { messageId: message.id, action }]
+          : actions,
+      };
+    });
+  }, [messageId, restoring, messages, action, hasHostActions]);
   tagData(monitoring, projected, readData(monitoring, [messages]));
   return {
     messages: projected,

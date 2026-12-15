@@ -94,7 +94,6 @@ export const getBuiltInLabels = localizedCopy(() => ({
     'viking_bot_interaction_submit_failed',
     '提交失败，请重试',
   ),
-  submitted: i18next.t('viking_bot_interaction_submitted', '已提交'),
   progress: (index: number, total: number) => `${index + 1} / ${total}`,
   scheduleNone: i18next.t('viking_bot_interaction_schedule_none', '不更新'),
   scheduleDaily: i18next.t('viking_bot_interaction_schedule_daily', '每日'),

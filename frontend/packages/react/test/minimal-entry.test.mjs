@@ -1,3 +1,4 @@
+import { VikingBotComposer } from '@openviking/react/components/viking-bot';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h, createRef } from 'react';
@@ -67,8 +68,8 @@ test('messages alone stay read-only; local sends preserve newer drafts and isola
     h(VikingBot, {
       messages: [],
       onSend: send,
-      listKey: key,
-      composerRef: ref,
+      key,
+      ref: ref,
     });
   const view = await mount(h(VikingBot, { messages: [] }));
   const button = () => view.container.querySelector('.ov-viking-bot__submit');
@@ -131,11 +132,10 @@ test('a controlled draft stays host-owned and an explicit composer slot still wi
   const editor = createRef();
   const sent = [];
   const view = await mount(
-    h(VikingBot, {
-      messages: [],
-      draft: 'preset',
-      composerRef: editor,
-      onDraftChange() {},
+    h(VikingBotComposer, {
+      value: 'preset',
+      ref: editor,
+      onChange() {},
       onSend: ({ text }) => sent.push(text),
     }),
   );

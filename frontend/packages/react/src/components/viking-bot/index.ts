@@ -1,24 +1,13 @@
 export { VikingBot } from './viking-bot.js';
-export { getVikingBotMemoryCommitLabel } from './memory-commit-label.js';
 export type {
   VikingBotQuickInput,
   VikingBotReference,
   VikingBotReferences,
   VikingBotSession,
   VikingBotSessions,
-  VikingBotInputFeatures,
-  VikingBotQuickInputTooltipSlotProps,
 } from './capabilities.js';
 export { VikingBotComposer } from './lazy-composer.js';
-export { VikingBotMessageList } from './viking-bot-message-list.js';
-export { VikingBotInteraction } from './interaction/index.js';
-export { getDefaultLabels } from './labels.js';
 export type { VikingBotDebugContext } from './message-debug.js';
-export {
-  groupByActivity,
-  groupMessages,
-  messageText,
-} from './message-groups.js';
 export type {
   VikingBotAttachment,
   VikingBotAttachmentPart,
@@ -39,35 +28,10 @@ export type {
 } from './model.js';
 export type {
   VikingBotComposerProps,
+  VikingBotFiles,
   VikingBotSlots,
   VikingBotComposerSlots,
   VikingBotComposerRef,
-  VikingBotMessageListProps,
   VikingBotProps,
 } from './types.js';
-export type {
-  VikingBotInteractionCustomInputContext,
-  VikingBotInteractionDirectoryPicker,
-  VikingBotInteractionDirectoryPermission,
-  VikingBotInteractionDirectoryInfo,
-  VikingBotInteractionDirectoryOperations,
-  VikingBotInteractionTargetRequest,
-  VikingBotInteractionSingleRequest,
-  VikingBotInteractionSingleAnswer,
-  VikingBotInteractionAnswer,
-  VikingBotInteractionLabels,
-  VikingBotInteractionOption,
-  VikingBotInteractionProps,
-  VikingBotInteractionContentSlotProps,
-  VikingBotInteractionRequest,
-  VikingBotRepairOption,
-  VikingBotScheduleValue,
-} from './interaction/types.js';
-
-export type {
-  VikingBotInteractionFields,
-  VikingBotInteractionField,
-  VikingBotInteractionControlSlotProps,
-} from './interaction/field-types.js';
-
 export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';

@@ -1,9 +1,9 @@
+import type { VikingBotInteractionFields } from '../../../components/viking-bot/interaction/field-types.js';
 import type { ReactNode } from 'react';
 import type {
   VikingBotInteractionAnswer,
-  VikingBotInteractionFields,
   VikingBotInteractionRequest,
-} from '../../../components/viking-bot/index.js';
+} from '../../../components/viking-bot/interaction/types.js';
 
 export interface ConsoleHitlCard {
   /** Tool call ID followed by the zero-based card index. */

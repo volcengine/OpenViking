@@ -155,3 +155,5 @@ The full Console already includes this panel. VikingBot and Console include the 
 Production builds prune retired component and block entry bundles using `exports`. After an entry migration, pack from a clean `dist` and verify the JavaScript, types and styles in the archive.
 
 Pass `rows` to FileTree. Use `FileBrowser` for a toolbar and preview. For host-controlled scope choices, pass `levels`.
+
+Use `VikingBot` with `messages` for a transcript. Add `onSend` for a local draft. Use `VikingBotComposer` with `value` and `onChange` for a controlled editor and `files` for attachments. Import standalone forms and their types from `@openviking/react/components/viking-bot/interaction`. Use `Console` for managed chat.

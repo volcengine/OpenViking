@@ -18,7 +18,7 @@ import {
   resolveDirectoryPermission,
 } from './directory-state.js';
 import type { VikingBotInteractionTargetRequest } from './directory-picker-types.js';
-import type { VikingBotInteractionProps } from './types.js';
+import type { InteractionViewProps } from './types.js';
 import type { InteractionLabels } from './labels.js';
 import { InteractionHeader } from './interaction-header.js';
 
@@ -32,7 +32,7 @@ export function TargetInteraction({
   onSubmit,
   onCancel,
   onPrevious,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: VikingBotInteractionTargetRequest;
   labels: InteractionLabels;
 }) {

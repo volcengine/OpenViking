@@ -33,7 +33,23 @@ test('managed attachments upload, reach chat and discard cancelled uploads', asy
   };
   let view;
   function Host() {
-    view = useConversation({ chatOptions: { service } }, () => {});
+    // Simulate a JS caller spreading legacy fields over managed chat.
+    view = useConversation(
+      {
+        chatOptions: { service },
+        conversation: {
+          attachments: [],
+          onAddFiles() {
+            assert.fail('Service owns uploads');
+          },
+          onRemoveAttachment() {
+            assert.fail('Service owns removal');
+          },
+          accept: '.ignored',
+        },
+      },
+      () => {},
+    );
     return null;
   }
   const root = createRoot(document.createElement('div'));

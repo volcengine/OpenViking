@@ -155,3 +155,5 @@ import '@openviking/react/modules/console/activation-card/style.css';
 生产构建根据 `exports` 清理已撤下的组件和区块入口文件。迁移后在干净的 `dist` 上打包，检查归档内的 JS、声明及样式。
 
 文件树只需 `rows`。需要完整工具栏和预览时使用 `FileBrowser`。受控作用域通过 `levels` 传入。
+
+对话用 `VikingBot` 展示消息，提供 `onSend` 后托管本地草稿。只读历史直接传 `messages`。外控输入使用 `VikingBotComposer` 的 `value` 和 `onChange`，文件使用 `files`。独立表单与其类型从 `@openviking/react/components/viking-bot/interaction` 引入。完整托管对话使用 `Console`。

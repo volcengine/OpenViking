@@ -1,17 +1,23 @@
+import {
+  hostConversation,
+  conversationAppearance,
+} from './host-conversation.js';
 import { useLocalDraftValidation } from './use-local-draft-validation.js';
 import { renderConversationFeedback } from './conversation-feedback.js';
 import { renderConversationHistory } from './conversation-history.js';
 import { useLocale } from '../../shared/locale-context.js';
 import type { ReactNode, SetStateAction } from 'react';
-import { useEffect } from 'react';
 import { useVikingBotChat } from './chat/use-viking-bot-chat.js';
 import { useHitl } from './hitl/use-hitl.js';
 import { useAttachmentUpload } from './chat/use-attachment-upload.js';
 import { useCompileQuickInputProps } from './compile-quick-inputs.js';
 import { useConversationReferences } from './use-conversation-references.js';
 import { useReplaceReference } from './references/use-reference-selection.js';
-import { useConversationSessions } from './use-conversation-sessions.js';
-import type { VikingBotProps } from '../../components/viking-bot/types.js';
+import {
+  useConversationSessions,
+  useSessionStateNotification,
+} from './use-conversation-sessions.js';
+import type { ConversationViewProps } from '../../components/viking-bot/types.js';
 import type { ConsoleProps } from './types.js';
 
 /** Console owns chat requests and sessions. */
@@ -19,18 +25,19 @@ export function useConversation(
   props: ConsoleProps,
   setDraft: (_value: SetStateAction<string>) => void,
   managedDraft = '',
-): Partial<VikingBotProps> & {
+): Partial<ConversationViewProps> & {
   feedback?: ReactNode;
   leaveConversation?: () => void;
 } {
   const {
-    conversation,
+    conversation: provided,
     chatOptions,
     scopeKey,
     requestOptions,
     modes,
     onOpenUri,
   } = props;
+  const conversation = provided;
   const referenceSelection = chatOptions?.referenceSelection;
   const locale = useLocale();
   const validation = useLocalDraftValidation(!chatOptions?.service);
@@ -47,32 +54,22 @@ export function useConversation(
   const chat = useVikingBotChat(options);
   const { references, clearReferences, prepareReferenceClear } =
     useConversationReferences({
-      enabled: enabled && !conversation?.references,
+      enabled,
       requestOptions: options.requestOptions,
       scopeKey: options.scopeKey,
       selection: referenceSelection,
     });
-  const hitl = useHitl(
-    chat,
-    enabled && conversation?.interaction === undefined,
-    locale,
-    chatOptions?.hitl,
-    {
-      requestOptions: {
-        ...options.requestOptions,
-        signal: chat.signal ?? options.requestOptions?.signal,
-      },
-      scopeKey: options.scopeKey,
-      onOpenUri,
-      customChat: Boolean(chatOptions?.service),
+  const hitl = useHitl(chat, enabled, locale, chatOptions?.hitl, {
+    requestOptions: {
+      ...options.requestOptions,
+      signal: chat.signal ?? options.requestOptions?.signal,
     },
-  );
+    scopeKey: options.scopeKey,
+    onOpenUri,
+    customChat: Boolean(chatOptions?.service),
+  });
   const uploads = useAttachmentUpload(
-    enabled &&
-      !conversation?.onAddFiles &&
-      conversation?.attachments === undefined
-      ? chatOptions?.service?.attachmentUpload
-      : undefined,
+    enabled ? chatOptions?.service?.attachmentUpload : undefined,
     chat.send,
     chat.signal,
   );
@@ -88,7 +85,7 @@ export function useConversation(
   } = useConversationSessions({
     chat,
     options,
-    conversation,
+    conversation: provided,
     chatOptions,
     enabled,
 
@@ -100,18 +97,12 @@ export function useConversation(
   const isSending =
     switching || chat.status === 'streaming' || chat.status === 'loading';
   const busy = isSending || chat.isSubmitting;
-  const onSessionStateChange = chatOptions?.onSessionStateChange;
-  const sessionId = chat.sessionId;
-  // The host can sync an external composer handoff store, including when a reply
-  // creates a session or ends asynchronously. Report after commit, without a
-  // retained subscription or any pending work to clean up.
-  useEffect(() => {
-    onSessionStateChange?.({
-      id: enabled ? sessionId : undefined,
-      ready: enabled,
-      busy: enabled && busy,
-    });
-  }, [busy, enabled, onSessionStateChange, sessionId]);
+  useSessionStateNotification(
+    chatOptions?.onSessionStateChange,
+    chat.sessionId,
+    enabled,
+    busy,
+  );
   const available = !conversation?.unavailable;
   useReplaceReference(referenceSelection, !!references && available && !busy);
   const quickInputProps = useCompileQuickInputProps({
@@ -123,15 +114,27 @@ export function useConversation(
     onSelect: chatOptions?.onQuickInputSelect,
   });
   if (!enabled) {
-    return { ...conversation, debugContext, sessions: hostOnlyProps };
+    return {
+      ...hostConversation(provided, managedDraft, setDraft),
+      debugContext,
+      sessions: hostOnlyProps,
+    };
   }
   return {
-    ...conversation,
+    ...conversationAppearance(conversation),
+    draft: conversation?.draft ?? managedDraft,
+    onDraftChange:
+      conversation?.draft === undefined
+        ? (value) => {
+            setDraft(value);
+            conversation?.onDraftChange?.(value);
+          }
+        : conversation.onDraftChange,
     debugContext,
     ...uploads.props,
     ...quickInputProps,
     leaveConversation: chat.leaveConversation,
-    references: conversation?.references ?? references,
+    references,
     messages: memoryCommit.messages,
     onMessageAction: (id, key) => {
       if (!memoryCommit.onMessageAction(id, key)) {
@@ -145,7 +148,7 @@ export function useConversation(
           ? renderConversationHistory(chat, switching)
           : conversation.slots.messageList,
     },
-    interaction: conversation?.interaction ?? hitl.interaction,
+    interaction: hitl.interaction,
     streaming: chat.streaming,
     listKey: `${scopeKey ?? ''}:${chat.sessionId ?? 'new'}`,
     sending: isSending,

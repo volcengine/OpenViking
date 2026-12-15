@@ -8,8 +8,7 @@ test('temporarily removing the send callback cannot discard a rejected local dra
   const ref = createRef();
   const pending = Promise.withResolvers();
   const attempts = [];
-  const chat = (onSend) =>
-    h(VikingBot, { messages: [], onSend, composerRef: ref });
+  const chat = (onSend) => h(VikingBot, { messages: [], onSend, ref: ref });
   function send({ text }) {
     attempts.push(text);
     if (attempts.length === 1) return pending.promise;
@@ -46,7 +45,7 @@ test('rejected sends retain the local input and a retry clears it exactly once',
   const view = await mount(
     h(VikingBot, {
       messages: [],
-      composerRef: editor,
+      ref: editor,
       onSend: async ({ text }) => {
         calls.push(text);
         if (calls.length === 1) throw new Error('rejected');
@@ -81,7 +80,7 @@ test('late success after switching away and back cannot clear a new session draf
         onNew() {},
         onActiveChange() {},
       },
-      composerRef: ref,
+      ref: ref,
       onSend: ({ text }) => {
         calls.push(text);
         return calls.length === 1 ? pending.promise : undefined;

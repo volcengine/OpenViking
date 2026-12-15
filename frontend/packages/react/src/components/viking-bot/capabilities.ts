@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactElement, ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { FileTreeRow } from '../file-tree/index.js';
 
 /** A host-provided prompt. Selecting it fills the draft; it never sends it. */
@@ -78,7 +78,7 @@ interface SessionActions {
   /** Abort pending pagination when the panel closes or the session changes. */
   onLoadMore?: (signal: AbortSignal) => unknown;
   /** 新建会话的意图，宿主负责创建或重置。Start a new conversation. */
-  onNew: () => void;
+  onNew?: () => void;
   /** Called after the user enters a title. Return false if the change fails. */
   onRename?: (
     id: string,
@@ -97,7 +97,4 @@ export interface VikingBotInputFeatures {
   onQuickInputSelect?: (input: VikingBotQuickInput) => void;
 }
 
-export interface VikingBotQuickInputTooltipSlotProps {
-  description: string;
-  button: ReactElement<ComponentProps<'button'>>;
-}
+export const attachmentLimit = 10;

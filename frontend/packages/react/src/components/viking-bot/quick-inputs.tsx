@@ -7,13 +7,10 @@ export function QuickInputs({
   items,
   onSelect,
   disabled,
-  renderQuickInputTooltip: HostTooltip,
 }: {
   items?: readonly VikingBotQuickInput[];
   onSelect: (item: VikingBotQuickInput) => void;
   disabled?: boolean;
-} & {
-  renderQuickInputTooltip?: import('./types.js').VikingBotComposerSlots['quickInputTooltip'];
 }) {
   const active = useViewActive();
   const descriptionPrefix = useId();
@@ -28,7 +25,7 @@ export function QuickInputs({
         const trigger = (
           <button
             type="button"
-            aria-describedby={HostTooltip ? undefined : descriptionId}
+            aria-describedby={descriptionId}
             disabled={disabled}
             onClick={() => onSelect(item)}
           >
@@ -44,9 +41,7 @@ export function QuickInputs({
         );
         let shortcut: ReactNode = trigger;
         if (description) {
-          shortcut = HostTooltip ? (
-            <HostTooltip description={description} button={trigger} />
-          ) : (
+          shortcut = (
             <>
               <span id={descriptionId} hidden>
                 {description}

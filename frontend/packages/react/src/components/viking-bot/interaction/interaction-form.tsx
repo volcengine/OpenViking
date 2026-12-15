@@ -21,7 +21,7 @@ import {
 } from './form-value.js';
 import type { InteractionLabels } from './labels.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionAnswer,
 } from './types.js';
 
@@ -36,7 +36,7 @@ export function InteractionForm({
   onCancel,
   onPrevious,
   progress,
-}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: FormRequest;
   labels: InteractionLabels;
   progress?: ReactNode;

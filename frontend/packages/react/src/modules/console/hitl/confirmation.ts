@@ -1,6 +1,7 @@
 import type { OvClient, OvRequestOptions } from '../../../client/types.js';
 import type { VikingBotConfirmationRow } from '../../../components/viking-bot/confirmation/types.js';
-import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/interaction/types.js';
+
 import { resolveInteractionLabels } from '../../../components/viking-bot/interaction/labels.js';
 import type { VikingBotMessage } from '../../../components/viking-bot/model.js';
 import { isSystemUri } from '../../../shared/resource-uri.js';

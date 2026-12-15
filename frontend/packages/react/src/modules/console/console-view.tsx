@@ -136,8 +136,7 @@ export function ConsoleView(props: ConsoleProps) {
           activationTitle={overrides?.activationTitle}
           activationDescription={overrides?.activationDescription}
           conversation={conversationProps}
-          draft={state.conversationDraft}
-          onDraftChange={state.setConversationDraft}
+          draftOwner={draftIdentity}
           footer={slots?.conversationContext}
           {...{ onOpenUri, locale, labels: botLabels }}
         />

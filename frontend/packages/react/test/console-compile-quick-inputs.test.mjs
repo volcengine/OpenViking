@@ -50,12 +50,10 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
         locale,
         chatOptions: {
           service,
+          referenceSelection: { value: [reference], onChange() {} },
           onQuickInputSelect: (input) => selections.push(input.id),
         },
-        conversation: {
-          references: { rows: [], value: [reference], onChange() {} },
-          ...conversation,
-        },
+        conversation,
       },
       setDraft,
       draft,

@@ -6,7 +6,8 @@ import * as browser from '@openviking/react/modules/file-browser';
 import * as terminal from '@openviking/react/modules/console';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
-import { VikingBotInteraction } from '@openviking/react/components/viking-bot';
+import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
+
 import { StackedNotification } from '@openviking/react/modules/console/stacked-notification';
 import { mount, recordingFetch, ok, settle } from './helpers/module-dom.mjs';
 

@@ -124,3 +124,48 @@ test('tool IDs are iteration-local; missing and ambiguous results cannot complet
   );
   assert.equal(new Set(parts.map((p) => p.id)).size, parts.length);
 });
+
+test('a tool and reasoning ID can be reused after an iteration boundary', () => {
+  const acc = createChatAccumulator('turn');
+  for (const iteration of [1, 2]) {
+    acc.apply({ type: 'iteration', iteration });
+    acc.apply({
+      type: 'reasoning',
+      id: 'r',
+      text: 'why' + iteration,
+      delta: false,
+    });
+    acc.apply({
+      type: 'tool',
+      part: { type: 'tool', id: 't', name: 'read', status: 'running' },
+    });
+    acc.apply({ type: 'iteration', iteration });
+    acc.apply({ type: 'tool-result', id: 't', output: 'answer' + iteration });
+  }
+  const parts = acc.finish();
+  assert.deepEqual(
+    parts.filter((p) => p.type === 'tool').map((p) => p.output),
+    ['answer1', 'answer2'],
+  );
+  assert.deepEqual(
+    parts.filter((p) => p.type === 'reasoning').map((p) => p.text),
+    ['why1', 'why2'],
+  );
+});
+
+test('replaying a pending tool after completion cannot turn a successful request into an error', () => {
+  for (const early of [false, true]) {
+    const acc = createChatAccumulator('replay');
+    const call = {
+      type: 'tool',
+      part: { type: 'tool', name: 'open', id: 't', status: 'running' },
+    };
+    const result = { type: 'tool-result', id: 't', output: 'ok' };
+    for (const event of early ? [result, call, call] : [call, result, call])
+      acc.apply(event);
+    assert.deepEqual(
+      acc.finish().map((p) => [p.status, p.output]),
+      [['completed', 'ok']],
+    );
+  }
+});

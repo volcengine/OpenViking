@@ -49,7 +49,6 @@ export function VikingBotMessageListView({
   messages,
   className,
   streaming,
-  footer,
   listKey,
   debugContext,
   onOpenUri,
@@ -154,7 +153,6 @@ export function VikingBotMessageListView({
           )}
         />
       </I18nProvider>
-      {footer ? <div className="ov-viking-bot__footer">{footer}</div> : null}
     </div>
   );
 }

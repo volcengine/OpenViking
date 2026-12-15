@@ -48,7 +48,7 @@ test('submission shows the loaded composer directly without remounting or animat
       messages: [],
       slots: { messageList: null, composer: h(Composer) },
 
-      listKey,
+      key: listKey,
       interaction: pending ? interaction : undefined,
     });
   const view = await mount(render(false));
@@ -86,7 +86,7 @@ test('session changes leave no animation or fixed clarification height', async (
       messages: [],
       slots: { messageList: null, composer: h('textarea') },
 
-      listKey,
+      key: listKey,
       interaction: pending ? interaction : undefined,
     });
   const view = await mount(render(true, 'one'));

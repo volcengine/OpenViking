@@ -1,4 +1,4 @@
-import type { ManagedView } from './managed-view.js';
+import type { ManagedView, HostView } from './managed-view.js';
 import type { RootAttributes } from '../../shared/root-attributes.js';
 import type {
   ConsoleTaskService,
@@ -23,10 +23,11 @@ import type {
 } from '../../components/command-console/index.js';
 import type {
   VikingBotLabels,
-  VikingBotProps,
   VikingBotReference,
   VikingBotReferences,
 } from '../../components/viking-bot/index.js';
+import type { ConversationViewProps } from '../../components/viking-bot/types.js';
+
 import { type ConsoleTaskNoticeOptions } from './task-notice-types.js';
 export {
   type ConsoleTaskNoticeAction,
@@ -119,7 +120,7 @@ export type ConsoleChatOptions = Omit<
   /** 自定义服务至少实现 createSession 和 stream，省略则使用原生服务。History also requires listSessions and loadMessages or watchMessages. */
   service?: ConsoleChatService;
   /** Notify the host of a shortcut click while preserving the built-in draft filling. */
-  onQuickInputSelect?: VikingBotProps['onQuickInputSelect'];
+  onQuickInputSelect?: ConversationViewProps['onQuickInputSelect'];
   /** Gate chat on a host-managed Bot lifecycle. Keep the adapter stable for the current scope. */
   activation?: ConsoleBotActivation;
   /** Disable the Enable action while a host prerequisite is incomplete. */
@@ -220,7 +221,7 @@ interface HostConversation {
   /** 宿主管理消息时不要传 service。Omit service for host-owned messages. */
   chatOptions?: Omit<ConsoleChatOptions, 'service'> & { service?: never };
   /** 即使 messages 为空数组也会退出托管。Providing messages or onSend disables managed chat. */
-  conversation?: Omit<Partial<VikingBotProps>, 'onOpenUri'>;
+  conversation: HostView | ManagedView;
 }
 
 export type ConsoleProps = ConsoleBaseProps &

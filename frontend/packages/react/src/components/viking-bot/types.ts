@@ -2,7 +2,7 @@ import type { RootAttributes } from '../../shared/root-attributes.js';
 import type { ErrorFallback } from '../../shared/error-boundary/types.js';
 import type { ReactNode, RefObject } from 'react';
 
-import type { VikingBotInteractionProps } from './interaction/types.js';
+import type { InteractionViewProps } from './interaction/types.js';
 import type { VikingBotDebugContext } from './message-debug.js';
 import type {
   VikingBotInputFeatures,
@@ -26,8 +26,6 @@ export interface VikingBotMessageListProps {
   streaming?: VikingBotStreamingState;
   /** 消息日期复制的排查标识，不含请求配置。Diagnostic identifiers copied from dates, without request configuration. */
   debugContext?: VikingBotDebugContext;
-  /** 渲染在最后一条消息之后，例如记忆提交提示条。Rendered after the last message. */
-  footer?: ReactNode;
   /** 消息正文的替换渲染，用于宿主自带 Markdown 渲染器。Replaces message bodies. */
   renderItem?: (message: VikingBotMessage) => ReactNode;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
@@ -50,18 +48,12 @@ export interface VikingBotComposerRef {
   setText: (text: string) => void;
   /** 追加文本，保留已编辑的草稿。Appends text, keeping the current draft. */
   appendText: (text: string) => void;
-  /** 添加在输入区外拖入的文件。Adds files dropped outside the input area. */
-  addFiles: (files: readonly File[]) => void;
-  /** 是否已达到附件数量上限。Whether the attachment limit has been reached. */
-  isAttachmentLimitReached: () => boolean;
-  /** 清空输入文本；附件与引用由宿主重置。Clears text; the host resets attachments and references. */
-  clear: () => void;
   /** 聚焦输入框。Focuses the input. */
   focus: () => void;
 }
 
 /** 输入区的公开接口。Public interface of the composer. */
-export interface VikingBotComposerProps extends VikingBotInputFeatures {
+export interface ComposerViewProps extends VikingBotInputFeatures {
   /** 宿主已选中的附件。Attachments already selected by the host. */
   attachments?: readonly VikingBotAttachment[];
   /** 传入时受控，省略时由输入区托管。Omit for a local draft. */
@@ -78,12 +70,8 @@ export interface VikingBotComposerProps extends VikingBotInputFeatures {
   canSendWhileStreaming?: boolean;
   /** Awaiting input acceptance; disables duplicate submissions, not editing. */
   submitting?: boolean;
-  /** 输入区布局形态。Layout of the input area. */
-  variant?: 'default' | 'compact';
   /** 宿主接受的 MIME 类型。MIME types the host accepts. */
   accept?: string;
-  /** 宿主允许的最大附件数。Maximum number of attachments the host allows. */
-  maxAttachments?: number;
   /** 发送按钮旁的额外控件。Extra controls rendered next to the send button. */
   actions?: ReactNode;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
@@ -104,8 +92,9 @@ export interface VikingBotComposerProps extends VikingBotInputFeatures {
   className?: string;
 }
 
-/** 完整对话区的公开接口。Public interface of the whole conversation view. */
-export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
+/** Console 和独立对话共用的内部视图。Shared view for Console and standalone chat. */
+export interface ConversationViewProps
+  extends VikingBotInputFeatures, RootAttributes {
   /** 当前身份作用域的标识；值变化时重置展示状态。Identity scope; changes reset display state. */
   listKey?: string;
   /** 当前会话的消息。Messages in the current session. */
@@ -138,9 +127,9 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
    * 待确认交互的配置；存在时替代输入区。
    * Configuration of a pending interaction; replaces the composer.
    */
-  interaction?: VikingBotInteractionProps;
+  interaction?: InteractionViewProps;
   /** 渲染异常时的替代内容，省略时继承外层或使用内置展示。Render-failure content; inherits or uses the default when omitted. */
-  slots?: VikingBotSlots;
+  slots?: ConversationSlots;
   /** 可替换文案，未提供的项使用当前 locale 的内置文案。Replaceable copy; omitted fields follow locale. */
   labels?: VikingBotLabels;
   /** 上报用户选择或拖入的文件；由宿主上传。Reports files the user picked or dropped. */
@@ -157,6 +146,8 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
   onCopy?: (text: string) => void | Promise<void>;
   /** 触发一条消息声明的动作。Fires a message action. */
   onMessageAction?: (messageId: string, actionKey: string) => void;
+  /** Notification after the editor has handled the selection. */
+  onQuickInputUsed?: VikingBotInputFeatures['onQuickInputSelect'];
   /** 输入区的命令式入口。Imperative handle of the composer. */
   composerRef?: RefObject<VikingBotComposerRef | null>;
   /** 附加到根元素的类名。Class name applied to the root element. */
@@ -164,12 +155,14 @@ export interface VikingBotProps extends VikingBotInputFeatures, RootAttributes {
 }
 
 export interface VikingBotComposerSlots {
+  /** Additional actions beside the attachment and reference controls. */
+  actions?: ReactNode;
   errorFallback?: ErrorFallback;
-  quickInputTooltip?: import('react').ComponentType<
-    import('./capabilities.js').VikingBotQuickInputTooltipSlotProps
-  >;
 }
-export interface VikingBotSlots extends VikingBotComposerSlots {
+export interface ConversationSlots {
+  errorFallback?: ErrorFallback;
+  /** Custom row body. The host supplies actions and accessible content. */
+  message?: import('react').ComponentType<{ message: VikingBotMessage }>;
   /** Optional extension controls, such as a host-provided More menu. */
   headerActions?: ReactNode;
   /** 首条消息前的内容；undefined 使用欢迎页，null 隐藏。Empty content: undefined uses welcome; null hides it. */
@@ -182,10 +175,56 @@ export interface VikingBotSlots extends VikingBotComposerSlots {
   messageList?: ReactNode;
   /** 替换输入区，用于宿主自带输入组件。Replaces the composer. */
   composer?: ReactNode;
-  /**
-   * 整块替换交互区；传值时忽略 `interaction` 的内置渲染，宿主自行渲染。
-   * Replaces the whole interaction area; when set, the built-in rendering of
-   * `interaction` is skipped and the host renders its own.
-   */
-  interaction?: ReactNode;
 }
+
+export type VikingBotSlots = Omit<ConversationSlots, 'composerActions'>;
+/** 显示已有消息。提供 onSend 后自动管理本地输入。Use the React key to isolate independent chats. */
+export type VikingBotProps = RootAttributes & {
+  ref?: RefObject<VikingBotComposerRef | null>;
+} & Pick<
+    ConversationViewProps,
+    | 'messages'
+    | 'sessions'
+    | 'labels'
+    | 'onSend'
+    | 'onOpenUri'
+    | 'onCopy'
+    | 'onMessageAction'
+  > & {
+    /** Streaming output disables ordinary sends. Provide onCancel only if the host can stop the reply. */
+    streaming?: VikingBotStreamingState & { onCancel?: () => void };
+    interaction?: import('./interaction/types.js').VikingBotInteractionProps;
+    /** 自定义输入区时由该输入区处理发送。Custom input owns its send action. */
+    slots?: VikingBotSlots;
+  };
+
+/** 文件选择由宿主控制。The host validates and uploads selected or dropped files. */
+export interface VikingBotFiles {
+  items: readonly VikingBotAttachment[];
+  accept?: string;
+  onAddFiles: (files: readonly File[]) => void;
+  onRemove: (attachment: VikingBotAttachment) => void;
+}
+
+/** 只传 onSend 即可输入。只读值不接收发送回调。 */
+export type VikingBotComposerProps = Pick<
+  ComposerViewProps,
+  'className' | 'quickInputs' | 'references' | 'labels' | 'onOpenUri'
+> & {
+  /** disabled blocks all edits. replying still allows preparing the next draft. */
+  status?: 'disabled' | 'replying';
+  files?: VikingBotFiles;
+  slots?: VikingBotComposerSlots;
+} & (
+    | {
+        value?: never;
+        onChange?: never;
+        onSend: NonNullable<ComposerViewProps['onSend']>;
+      }
+    | {
+        value: string;
+        onChange: (text: string) => void;
+        onSend?: ComposerViewProps['onSend'];
+      }
+    | { value: string; onChange?: never; onSend?: never }
+  );

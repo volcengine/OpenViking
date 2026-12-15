@@ -1,9 +1,9 @@
 import { useCallback } from 'react';
-import type { VikingBotComposerProps } from './types.js';
+import type { ComposerViewProps } from './types.js';
 
 export function useComposerFileLimit(
   locked: boolean,
-  onAddFiles: VikingBotComposerProps['onAddFiles'],
+  onAddFiles: ComposerViewProps['onAddFiles'],
   remaining: number,
 ) {
   /** 按剩余额度截断并上报文件。 */

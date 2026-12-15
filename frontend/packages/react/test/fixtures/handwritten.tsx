@@ -70,7 +70,7 @@ export const examples = (
 
 // @ts-expect-error Use command callbacks on CommandConsole, not the Console root.
 <Console onSubmit={() => {}} />;
-// @ts-expect-error Text edits use onDraftChange.
+// @ts-expect-error The controlled input belongs to VikingBotComposer.
 <VikingBot messages={[]} onChange={() => {}} />;
 // @ts-expect-error A host must not replace FileBrowser's internal tree with HTML.
 <FileBrowser dangerouslySetInnerHTML={{ __html: 'x' }} />;
@@ -79,12 +79,16 @@ export const examples = (
 // @ts-expect-error A service owns both messages and sending.
 <Console chatOptions={{ service }} conversation={{ messages: [] }} />;
 
-// @ts-expect-error A managed service owns the streaming state and cancellation.
+const activeReply = { streaming: { parts: [], iteration: 0 }, onCancel() {} };
+// @ts-expect-error A service supplies the stream and determines whether stopping is supported.
+<Console chatOptions={{ service }} conversation={activeReply} />;
 <Console
-  chatOptions={{ service }}
-  conversation={{ sending: true, onCancel() {} }}
+  conversation={{
+    messages: [],
+    streaming: { parts: [], iteration: 0 },
+    onCancel() {},
+  }}
 />;
-<Console conversation={{ messages: [], sending: true, onCancel() {} }} />;
 
 <ExperienceDashboard
   kind="directory"
@@ -163,3 +167,38 @@ const mixed = {
 
 // @ts-expect-error A controlled panel needs a writer for selection, blur and Escape.
 <ScopeCascade levels={[{ ...choice, open: false }]} />;
+
+// @ts-expect-error Host-controlled text requires a writer to send.
+<VikingBotComposer value="fixed" onSend={() => {}} />;
+// @ts-expect-error Local drafts cannot be controlled by a callback alone.
+<VikingBotComposer onChange={() => {}} />;
+// @ts-expect-error A host-supplied draft must include a writer.
+<Console conversation={{ messages: [], draft: 'fixed' }} />;
+// @ts-expect-error The message list is internal.
+import { VikingBotMessageList } from '@openviking/react/components/viking-bot';
+
+import type { VikingBotComposerSlots } from '@openviking/react/components/viking-bot';
+import {
+  VikingBotInteraction,
+  type VikingBotInteractionRequest,
+} from '@openviking/react/components/viking-bot/interaction';
+const editorSlots: VikingBotComposerSlots = { actions: <span /> };
+const question: VikingBotInteractionRequest = {
+  kind: 'text',
+  step: { index: 1, total: 2 },
+};
+<VikingBotComposer slots={editorSlots} onSend={() => {}} />;
+<VikingBotInteraction request={question} requestKey="q2" onSubmit={() => {}} />;
+// @ts-expect-error An automatic sequence cannot also declare host-managed progress.
+const twoOwners: VikingBotInteractionRequest = {
+  kind: 'steps',
+  steps: [{ kind: 'text' }],
+  step: { index: 0, total: 2 },
+};
+void twoOwners;
+// @ts-expect-error Control the editor through the composer, not the transcript.
+<VikingBot messages={[]} draft="unowned" />;
+
+const retiredUpload = { labels: {}, attachments: [] };
+// @ts-expect-error Legacy upload properties cannot shadow the managed service.
+<Console chatOptions={{ service }} conversation={retiredUpload} />;

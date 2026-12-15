@@ -134,18 +134,15 @@ function SessionThread({
             ? {
                 slots: { emptyState: <ThreadEmpty canChat={canChat} /> },
                 sessions: {
-                  items: [],
                   activeKey: persistedId,
                   onActiveChange: (id) => {
                     if (draft && id === sessionId) onPersisted?.()
                   },
-                  onNew: () => {},
                 },
               }
             : {
                 messages: sharedMessages(hostedHistory.data ?? []),
                 slots: {
-                  composer: false,
                   messageList:
                     hostedHistoryId && hostedHistory.isPending ? (
                       <div
@@ -170,7 +167,6 @@ function SessionThread({
           onCopy: copyTextToClipboard,
 
           labels: {
-            thinking: t('chat.generating'),
             reasoning: t('chat.reasoning'),
             copy: t('chat.copy'),
             placeholder: t('chat.placeholder'),

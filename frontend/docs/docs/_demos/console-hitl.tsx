@@ -5,7 +5,8 @@ import { useLang } from '@rspress/core/runtime';
 import { OpenVikingProvider } from '@openviking/react/client';
 import { Console } from '@openviking/react/modules/console';
 import type { ConsoleHitlOptions } from '@openviking/react/modules/console';
-import type { VikingBotInteractionContentSlotProps } from '@openviking/react/components/viking-bot';
+import type { VikingBotInteractionContentSlotProps } from '@openviking/react/components/viking-bot/interaction';
+
 import '@openviking/react/modules/console/style.css';
 import { createHitlDemo } from '#console-hitl-service';
 import { consoleTransport } from '#console-transport';

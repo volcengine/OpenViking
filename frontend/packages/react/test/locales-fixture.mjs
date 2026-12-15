@@ -16,10 +16,7 @@ import { FilePreview } from '@openviking/react/components/file-preview';
 
 import { CommandConsole } from '@openviking/react/components/command-console';
 
-import {
-  VikingBot,
-  VikingBotMessageList,
-} from '@openviking/react/components/viking-bot';
+import { VikingBot } from '@openviking/react/components/viking-bot';
 
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
@@ -67,7 +64,6 @@ const cases = [
     'Work directly with your context through the CLI',
   ],
   [VikingBot, { messages: [] }, '欢迎使用 VikingBot', 'Welcome to VikingBot'],
-  [VikingBotMessageList, { messages: [] }, '开始对话', 'Start a conversation'],
   [
     VikingBot,
     { messages: [], sessions: { items: [], onNew() {}, onActiveChange() {} } },

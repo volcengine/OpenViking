@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useLang } from '@rspress/core/runtime';
 import { VikingBot } from '@openviking/react/components/viking-bot';
 import '@openviking/react/components/viking-bot/style.css';
@@ -6,7 +5,7 @@ import { Fault, RenderFailureDemo } from '#render-failure';
 
 export default function VikingBotCrash() {
   const zh = useLang() === 'zh';
-  const [draft, setDraft] = useState('');
+
   return (
     <RenderFailureDemo
       hint={
@@ -27,9 +26,7 @@ export default function VikingBotCrash() {
               </Fault>
             ),
           }}
-          draft={draft}
-          onDraftChange={setDraft}
-          onSend={() => setDraft('')}
+          onSend={() => {}}
         />
       </div>
     </RenderFailureDemo>

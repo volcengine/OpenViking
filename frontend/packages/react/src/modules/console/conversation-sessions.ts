@@ -118,7 +118,7 @@ export function conversationSessions({
     activeId.current = undefined;
     resetInput();
     reset(options);
-    host?.onNew();
+    host?.onNew?.();
   };
   return {
     ...host,
@@ -139,7 +139,7 @@ export function conversationSessions({
       select(id);
       host?.onActiveChange?.(id);
     },
-    onNew: () => resetConversation(),
+    onNew: !host || host.onNew ? () => resetConversation() : undefined,
     onRename: host ? host.onRename : sessions.rename,
     onRemove: host
       ? host.onRemove

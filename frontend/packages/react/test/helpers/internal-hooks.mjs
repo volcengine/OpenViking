@@ -42,3 +42,7 @@ export const ExperienceDashboardPane = experience.ExperienceDashboardPane;
 
 const entries = await import(pathToFileURL(join(output, 'browser-entries.js')));
 export const FileBrowserActionBar = entries.FileBrowserActionBar;
+
+export const { groupByActivity } = await import(
+  pathToFileURL(join(output, 'bot-message-groups.js'))
+);

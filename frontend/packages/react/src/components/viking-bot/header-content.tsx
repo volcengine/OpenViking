@@ -1,8 +1,8 @@
-import type { VikingBotProps } from './types.js';
+import type { ConversationViewProps } from './types.js';
 import { VikingBotSessionActions } from './session-actions.js';
 
 type Props = Pick<
-  VikingBotProps,
+  ConversationViewProps,
   'slots' | 'sessions' | 'onOpenUri' | 'onCopy' | 'labels'
 >;
 /** Preserve an explicit host header, including null, before falling back to session controls. */

@@ -1,5 +1,5 @@
 import { OpenVikingProvider, OV_PATHS } from '@openviking/react/client'
-import type { VikingBotProps } from '@openviking/react/components/viking-bot'
+import type { ConsoleManagedConversation } from '@openviking/react/modules/console'
 import { Console } from '@openviking/react/modules/console'
 import type { ConsoleMode } from '@openviking/react/modules/console'
 import '@openviking/react/modules/console/style.css'
@@ -83,7 +83,7 @@ export function WorkbenchConsole({
   onFilesystemWrite,
   toolbar,
 }: {
-  conversation?: Partial<VikingBotProps>
+  conversation?: ConsoleManagedConversation
   mode: ConsoleMode
   onModeChange?: (mode: ConsoleMode) => void
   onOpenResource: ResourceOpenHandler

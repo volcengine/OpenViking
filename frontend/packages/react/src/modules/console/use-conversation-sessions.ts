@@ -1,4 +1,10 @@
-import { useCallback, useRef, type Dispatch, type SetStateAction } from 'react';
+import {
+  useEffect,
+  useCallback,
+  useRef,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { withSessionDebugContext } from '../../components/viking-bot/message-debug.js';
 import type { VikingBotMessage } from '../../components/viking-bot/model.js';
 import type {
@@ -71,6 +77,7 @@ export function useConversationSessions({
     resetInput,
   });
   const memoryCommit = useMemoryCommit({
+    hasHostActions: Boolean(conversation?.onMessageAction),
     chat,
     messages,
     enabled: enabled && chatOptions?.memoryCommit !== false,
@@ -107,4 +114,22 @@ export function useConversationSessions({
       scopeKey: sessionScope,
     },
   };
+}
+
+export function useSessionStateNotification(
+  onSessionStateChange: ConsoleChatOptions['onSessionStateChange'],
+  sessionId: string | undefined,
+  enabled: boolean,
+  busy: boolean,
+) {
+  // The host can sync an external composer handoff store, including when a reply
+  // creates a session or ends asynchronously. Report after commit, without a
+  // retained subscription or any pending work to clean up.
+  useEffect(() => {
+    onSessionStateChange?.({
+      id: enabled ? sessionId : undefined,
+      ready: enabled,
+      busy: enabled && busy,
+    });
+  }, [busy, enabled, onSessionStateChange, sessionId]);
 }

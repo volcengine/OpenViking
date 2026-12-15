@@ -1,7 +1,8 @@
 import type {
   VikingBotInteractionRequest,
   VikingBotScheduleValue,
-} from '../../../components/viking-bot/index.js';
+} from '../../../components/viking-bot/interaction/types.js';
+
 import type { ConsoleHitlCard } from './types.js';
 import { object, text, weekdays } from './json.js';
 

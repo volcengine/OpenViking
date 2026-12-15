@@ -156,9 +156,13 @@ export type VikingBotInteractionSingleRequest =
 
 /** 单题或由组件管理的分步问题。A question or a built-in sequence. */
 export type VikingBotInteractionRequest =
-  | VikingBotInteractionSingleRequest
+  | (VikingBotInteractionSingleRequest & {
+      /** Host-managed progress for a single card, with a zero-based index. */
+      step?: { index: number; total: number; onPrevious?: () => void };
+    })
   | {
       kind: 'steps';
+      step?: never;
       /** 按顺序展示的问题。Questions in display order. */
       steps: readonly [
         VikingBotInteractionSingleRequest,
@@ -200,8 +204,6 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
   cancel?: string;
   /** 「其他」输入项文案。Label of the "other" input. */
   other?: string;
-  /** 提交成功提示。Shown after a successful submission. */
-  submitted?: string;
   /** 提交失败的通知标题。Title of the submission failure notification. */
   submitFailed?: string;
   /** 步骤进度，接收当前序号与总数。Step progress, given index and total. */
@@ -244,7 +246,7 @@ export interface VikingBotInteractionLabels extends VikingBotInteractionDirector
  * The pending-interaction area. The host derives the question from its own
  * stream; this renders the form and its state, and reports the answer.
  */
-export interface VikingBotInteractionProps {
+export interface InteractionViewProps {
   /**
    * 问题的稳定身份；变化时重置表单状态。省略时按 `request.kind` 与序号判定。
    * Stable identity of the question; changes reset the form state. Defaults to
@@ -278,3 +280,12 @@ export interface VikingBotInteractionProps {
   /** 附加到根元素的类名。Class name applied to the root element. */
   className?: string;
 }
+
+/**
+ * Use request.step for a host-managed card. A built-in sequence owns its progress.
+ * Keep requestKey stable while editing and change it when replacing the question.
+ */
+export type VikingBotInteractionProps = Omit<
+  InteractionViewProps,
+  'index' | 'total' | 'onPrevious'
+>;

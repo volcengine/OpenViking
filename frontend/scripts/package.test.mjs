@@ -56,7 +56,24 @@ test('business entries expose components without headless Hooks', async () => {
   }
   assert.equal('WikiDashboard' in root, false);
   const bot = await import('@openviking/react/components/viking-bot');
-  assert.equal('VikingBotSessionActions' in bot, false);
+  for (const key of [
+    'VikingBotSessionActions',
+    'VikingBotMessageList',
+    'VikingBotInteraction',
+    'getDefaultLabels',
+    'getVikingBotMemoryCommitLabel',
+    'groupByActivity',
+    'groupMessages',
+    'messageText',
+  ]) {
+    assert.equal(key in bot, false, key);
+    assert.equal(key in root, false, key);
+  }
+  assert.equal(
+    typeof (await import('@openviking/react/components/viking-bot/interaction'))
+      .VikingBotInteraction,
+    'function',
+  );
   assert.equal('UserAvatar' in root, false);
   assert.equal(
     'FileTreeFileTypeIcon' in

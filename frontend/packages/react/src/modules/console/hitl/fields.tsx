@@ -1,4 +1,5 @@
-import type { VikingBotInteractionProps } from '../../../components/viking-bot/index.js';
+import type { InteractionViewProps } from '../../../components/viking-bot/interaction/types.js';
+
 import type { Locale } from '../../../shared/locale.js';
 import type { HitlCard } from './types.js';
 import { compileCardTitle, hitlLabels } from './locales.js';
@@ -27,7 +28,7 @@ export function presentCard(
     kept = false,
     output,
   }: { userId?: string; kept?: boolean; output?: string } = {},
-): Pick<VikingBotInteractionProps, 'request' | 'fields' | 'className'> {
+): Pick<InteractionViewProps, 'request' | 'fields' | 'className'> {
   if (card.options?.createRequest) {
     return { request: card.request, fields: card.options.fields };
   }

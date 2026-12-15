@@ -1,4 +1,5 @@
-import type { VikingBotInteractionFields } from '../../../components/viking-bot/index.js';
+import type { VikingBotInteractionFields } from '../../../components/viking-bot/interaction/field-types.js';
+
 import type { VikingBotInteractionControlSlotProps } from '../../../components/viking-bot/interaction/field-types.js';
 import { retainInactiveFieldRenderer } from '../../../components/viking-bot/interaction/field-renderer.js';
 import type { HitlCard } from './types.js';

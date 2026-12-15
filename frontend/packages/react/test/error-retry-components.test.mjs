@@ -2,10 +2,7 @@ import { test } from 'node:test';
 import { createElement as h } from 'react';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import { CommandConsole } from '@openviking/react/components/command-console';
-import {
-  VikingBot,
-  VikingBotMessageList,
-} from '@openviking/react/components/viking-bot';
+import { VikingBot } from '@openviking/react/components/viking-bot';
 import { WikiDashboard } from './helpers/internal-hooks.mjs';
 import { ExperienceDashboard } from '@openviking/react/modules/experience-dashboard';
 import { ScopeCascade } from '@openviking/react/modules/scope-cascade';
@@ -97,43 +94,19 @@ const cases = [
         }),
       }),
   ],
-  ...['header', 'messageList', 'footer', 'composer', 'interaction'].map(
-    (region) => [
-      `VikingBot ${region}`,
-      (f, slots) =>
-        h(VikingBot, {
-          slots: {
-            ...slots,
-            composer: h('input', { 'data-healthy-composer': true }),
-            [region]: h(f.Content),
-          },
-          messages: [],
-          ...(region === 'interaction'
-            ? {
-                interaction: {
-                  request: { kind: 'custom', slots: { content: () => null } },
-                },
-              }
-            : {}),
-        }),
-      region === 'composer' || region === 'interaction'
-        ? '.ov-viking-bot__empty'
-        : '[data-healthy-composer]',
-    ],
-  ),
-  [
-    'VikingBotMessageList standalone boundary',
+  ...['header', 'messageList', 'footer', 'composer'].map((region) => [
+    `VikingBot ${region}`,
     (f, slots) =>
-      h(VikingBotMessageList, {
-        slots,
-        messages: Object.assign([], {
-          slice: () => {
-            f.read();
-            return [];
-          },
-        }),
+      h(VikingBot, {
+        slots: {
+          ...slots,
+          composer: h('input', { 'data-healthy-composer': true }),
+          [region]: h(f.Content),
+        },
+        messages: [],
       }),
-  ],
+    region === 'composer' ? '.ov-viking-bot__empty' : '[data-healthy-composer]',
+  ]),
   [
     'WikiDashboard',
     (f, slots) =>

@@ -2,7 +2,8 @@ import { Checkbox } from '@arco-design/web-react';
 import { useLang } from '@rspress/core/runtime';
 import { useState } from 'react';
 
-import type { VikingBotInteractionAnswer } from '@openviking/react/components/viking-bot';
+import type { VikingBotInteractionAnswer } from '@openviking/react/components/viking-bot/interaction';
+
 import { useVikingBotDirectory } from '#viking-bot-directory';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
 import '@openviking/react/components/viking-bot/interaction/style.css';

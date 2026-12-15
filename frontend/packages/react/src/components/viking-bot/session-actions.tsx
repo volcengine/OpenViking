@@ -70,26 +70,28 @@ export function VikingBotSessionActions({
                 onSelect={select}
               />
             )}
-            <Tooltip
-              trigger={['hover', 'focus']}
-              escToClose
-              content={!active ? null : labels.newSession}
-            >
-              <Button
-                size="small"
-                type="text"
-                iconOnly
-                htmlType="button"
-                className="ov-viking-bot__header-action"
-                aria-label={labels.newSession}
-                onClick={() => {
-                  track('viking_bot_session_create_click');
-                  sessions.onNew();
-                }}
+            {sessions.onNew && (
+              <Tooltip
+                trigger={['hover', 'focus']}
+                escToClose
+                content={!active ? null : labels.newSession}
               >
-                <VikingBotIcon name="newSession" />
-              </Button>
-            </Tooltip>
+                <Button
+                  size="small"
+                  type="text"
+                  iconOnly
+                  htmlType="button"
+                  className="ov-viking-bot__header-action"
+                  aria-label={labels.newSession}
+                  onClick={() => {
+                    track('viking_bot_session_create_click');
+                    sessions.onNew?.();
+                  }}
+                >
+                  <VikingBotIcon name="newSession" />
+                </Button>
+              </Tooltip>
+            )}
           </>
         ) : null}
       </div>

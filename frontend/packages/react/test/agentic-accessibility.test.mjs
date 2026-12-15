@@ -5,12 +5,13 @@ import { initI18n } from '@openviking/react/i18n';
 import { act, createElement as h } from 'react';
 import {
   VikingBotComposer,
-  VikingBotMessageList,
+  VikingBot,
 } from '@openviking/react/components/viking-bot';
 import { mount, settle } from './helpers/module-dom.mjs';
 
 async function find(host, selector) {
-  for (let i = 0; i < 100; i++) {
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
     const node = host.container.querySelector(selector);
     if (node) return node;
     await settle();
@@ -22,7 +23,7 @@ async function find(host, selector) {
 
 test('the message log is named and defers live updates while the assistant streams', async () => {
   const view = (streaming) =>
-    h(VikingBotMessageList, {
+    h(VikingBot, {
       messages: [
         {
           id: 'answer',
@@ -58,7 +59,7 @@ test('the editor exposes its current label and multi-line input state', async ()
   const view = (placeholder, disabled = false) =>
     h(VikingBotComposer, {
       labels: { placeholder },
-      disabled,
+      status: disabled ? 'disabled' : undefined,
       onSend: () => {},
     });
   const host = await mount(view('Write a message'));

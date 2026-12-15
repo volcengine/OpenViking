@@ -1,3 +1,4 @@
+import { attachmentLimit } from './capabilities.js';
 import type { Ref } from 'react';
 import { UnavailableReason } from './unavailable-reason.js';
 import { composerEditorProps } from './composer-editor-props.js';
@@ -27,7 +28,7 @@ import {
   useSyncComposerValue,
   writeComposerText,
 } from './composer-text.js';
-import type { VikingBotComposerProps, VikingBotComposerRef } from './types.js';
+import type { ComposerViewProps, VikingBotComposerRef } from './types.js';
 
 /**
  * 输入区。发送与停止都由宿主决定，组件只上报意图。
@@ -43,13 +44,10 @@ export const VikingBotComposerView = function VikingBotComposerView({
   sending,
   canSendWhileStreaming = false,
   submitting,
-  variant = 'default',
   accept,
-  maxAttachments = 10,
   actions,
   quickInputs,
   onQuickInputSelect,
-  slots,
   references,
   onChange: onValueChange,
   onAddFiles,
@@ -58,7 +56,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
   onSend,
   onCancel,
   labels: overrides,
-}: VikingBotComposerProps & { value: string } & {
+}: ComposerViewProps & { value: string } & {
   ref?: Ref<VikingBotComposerRef>;
 }) {
   const labels = resolveVikingBotLabels(overrides);
@@ -76,7 +74,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
   const canSubmit =
     Boolean(value.trim() || attachments.length || references?.value.length) &&
     attachmentsAreReady(attachments);
-  const remaining = Math.max(0, maxAttachments - attachments.length);
+  const remaining = Math.max(0, attachmentLimit - attachments.length);
 
   const setText = useCallback(
     (text: string) => {
@@ -90,7 +88,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
   useSyncComposerValue(senderRef, value, writing);
 
   const reportFiles = useComposerFileLimit(locked, onAddFiles, remaining);
-  useComposerHandle(ref, senderRef, value, setText, reportFiles, remaining);
+  useComposerHandle(ref, senderRef, value, setText);
 
   const submit = () =>
     submitComposerDraft({
@@ -105,11 +103,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
 
   return (
     <div
-      className={[
-        'ov-viking-bot__composer',
-        `ov-viking-bot__composer--${variant}`,
-        className,
-      ]
+      className={['ov-viking-bot__composer', className]
         .filter(Boolean)
         .join(' ')}
       {...composerEvents(
@@ -125,7 +119,6 @@ export const VikingBotComposerView = function VikingBotComposerView({
       />
       <QuickInputs
         items={quickInputs}
-        renderQuickInputTooltip={slots?.quickInputTooltip}
         disabled={locked}
         onSelect={(item) => {
           shortcuts.select(item);
@@ -181,7 +174,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
               references,
               locked,
               labels.placeholder,
-              disabled,
+              disabled || !onValueChange,
             )}
             renderFooter={({ components }) => (
               <ComposerFooter
@@ -190,7 +183,7 @@ export const VikingBotComposerView = function VikingBotComposerView({
                 labels={labels}
                 disabled={locked}
                 filesDisabled={Boolean(locked || remaining === 0)}
-                attachmentLimit={remaining === 0 ? maxAttachments : undefined}
+                attachmentLimit={remaining === 0 ? attachmentLimit : undefined}
                 accept={accept}
                 onFiles={onAddFiles ? reportFiles : undefined}
                 actions={actions}

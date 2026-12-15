@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useViewActive } from '../../../shared/view-activity.js';
-import type { VikingBotInteractionProps } from './types.js';
+import type { InteractionViewProps } from './types.js';
 import type { InteractionLabels } from './labels.js';
 import { ErrorNotification } from '../../../shared/feedback/error-notification.js';
 import { interactionError } from './directory-state.js';
@@ -15,7 +15,7 @@ export function CustomInteraction({
   labels,
 
   onPrevious,
-}: Omit<VikingBotInteractionProps, 'labels'> & {
+}: Omit<InteractionViewProps, 'labels'> & {
   labels: InteractionLabels;
 }) {
   const active = useViewActive();

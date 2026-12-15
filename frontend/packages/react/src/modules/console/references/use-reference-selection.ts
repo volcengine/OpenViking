@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react';
 import type { VikingBotReference } from '../../../components/viking-bot/index.js';
+
 import type { ConsoleChatOptions } from '../types.js';
 
 const emptyReferences: readonly VikingBotReference[] = [];

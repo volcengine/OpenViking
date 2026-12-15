@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { VikingBotProps } from '@openviking/react/components/viking-bot'
+import type { ConsoleManagedConversation } from '@openviking/react/modules/console'
 import { Loader2Icon, CircleAlertIcon, Trash2Icon } from 'lucide-react'
 import { useAppConnection } from '#/features/connection/hooks/use-app-connection'
 import { DeleteConversation } from '#/features/workbench/sessions/components/delete-conversation'
@@ -29,7 +29,7 @@ export function AgentPanel({
 }: {
   initialSessionId?: string
   onSessionChange: (id: string) => void
-  children: (conversation: Partial<VikingBotProps>) => ReactNode
+  children: (conversation: ConsoleManagedConversation) => ReactNode
 }) {
   const { t } = useTranslation(['filesystem', 'sessions'])
   const { identityScopeKey } = useAppConnection()
@@ -71,7 +71,7 @@ export function AgentPanel({
   }, [onSessionChange])
   const error = health.isError ? getErrorMessage(health.error) : ''
   const prompts = t('agent.empty.prompts', { returnObjects: true })
-  const conversation: Partial<VikingBotProps> = {
+  const conversation: ConsoleManagedConversation = {
     unavailable: Boolean(error) || health.isLoading,
     unavailableMessage: error ? t('agent.botDisabledFooter') : undefined,
     labels: {
@@ -79,7 +79,6 @@ export function AgentPanel({
       welcomeDescription: t('agent.empty.body'),
       sessionHistory: t('agent.history'),
       newSession: t('agent.newSession'),
-      thinking: t('sessions:chat.generating'),
       reasoning: t('sessions:chat.reasoning'),
       copy: t('sessions:chat.copy'),
     },

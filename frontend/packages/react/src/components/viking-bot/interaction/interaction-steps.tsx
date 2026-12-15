@@ -4,7 +4,7 @@ import { ViewActivity, useViewActive } from '../../../shared/view-activity.js';
 import { VikingBotInteractionView } from './viking-bot-interaction.js';
 import type { InteractionLabels } from './labels.js';
 import type {
-  VikingBotInteractionProps,
+  InteractionViewProps,
   VikingBotInteractionRequest,
   VikingBotInteractionSingleAnswer,
 } from './types.js';
@@ -15,7 +15,7 @@ export function InteractionSteps({
   onSubmit,
   onCancel,
   ...props
-}: Omit<VikingBotInteractionProps, 'request' | 'labels'> & {
+}: Omit<InteractionViewProps, 'request' | 'labels'> & {
   request: Extract<VikingBotInteractionRequest, { kind: 'steps' }>;
   labels: InteractionLabels;
 }) {

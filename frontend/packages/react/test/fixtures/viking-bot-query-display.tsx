@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { OpenVikingProvider } from '../../src/client/provider.js';
 import { FileBrowser } from '../../src/modules/file-browser/file-browser.js';
 import type { FileBrowserHandle } from '../../src/modules/file-browser/types.js';
-import { VikingBot } from '../../src/components/viking-bot/viking-bot.js';
+import { ConversationBot } from '../../src/components/viking-bot/viking-bot.js';
 import { VikingBotMessageRow } from '../../src/components/viking-bot/ark-message-row.js';
 import { resolveVikingBotLabels } from '../../src/components/viking-bot/labels.js';
 import type { VikingBotMessage } from '../../src/components/viking-bot/model.js';
@@ -61,7 +61,7 @@ const service: VikingBotChatService = {
     yield { type: 'complete', text: '收到' };
   },
 };
-const labels = resolveVikingBotLabels('zh-CN');
+const labels = resolveVikingBotLabels();
 const harness = {
   query,
   raw,
@@ -116,8 +116,7 @@ function Preview() {
         }}
         defaultExpandedPathUri="viking://user/default/sessions"
       />
-      <VikingBot
-        locale="zh-CN"
+      <ConversationBot
         messages={chat.messages}
         draft={draft}
         onDraftChange={setDraft}

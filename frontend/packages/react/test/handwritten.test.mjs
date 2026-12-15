@@ -42,7 +42,6 @@ async function writeExamples(dir) {
     'FilePreview',
     'MiddleEllipsisPath',
     'VikingBotComposer',
-    'VikingBotMessageList',
     'VikingBotInteraction',
     'ConsoleActivationPanel',
     'TaskNoticeCenter',

@@ -58,3 +58,8 @@ export {
 export { readTaskReferences as readVikingBotTaskReferences } from '../../shared/task-tracking/read-references.js';
 
 export type { ErrorFallbackSlotProps } from '../../shared/error-boundary/types.js';
+
+export type {
+  ManagedView as ConsoleManagedConversation,
+  HostView as ConsoleHostConversation,
+} from './managed-view.js';

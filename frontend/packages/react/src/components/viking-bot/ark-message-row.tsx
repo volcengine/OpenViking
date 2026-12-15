@@ -1,3 +1,4 @@
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { Button } from '@arco-design/web-react';
 
 import { Bubble } from '@openviking/agentic-ui/bubble';
@@ -25,29 +26,54 @@ function MessageActions({
   const actions =
     message.actions ??
     (message.action ? [{ messageId: message.id, action: message.action }] : []);
-  if (actions.length === 0) return null;
+  if (!onMessageAction || actions.length === 0) return null;
   return (
     <div className="ov-viking-bot__message-actions">
-      {actions.map(({ messageId, action }) => (
-        <Button
-          size="small"
-          type="default"
-          key={`${messageId}:${action.key}`}
-          htmlType="button"
-          className={`ov-viking-bot__message-action ov-inline-button${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
-          icon={action.icon}
-          loading={action.loading}
-          disabled={
-            Boolean(action.disabledReason) ||
-            action.status === 'pending' ||
-            action.status === 'success'
-          }
-          title={action.disabledReason}
-          onClick={() => onMessageAction?.(messageId, action.key)}
-        >
-          {action.label ?? action.key}
-        </Button>
-      ))}
+      {actions.map(({ messageId, action }) => {
+        const button = (
+          <Button
+            size="small"
+            type="default"
+            key={`${messageId}:${action.key}`}
+            htmlType="button"
+            className={`ov-viking-bot__message-action ov-inline-button${action.status === 'success' ? ' ov-viking-bot__message-action--success' : ''}${action.appearance === 'pill' ? ' ov-viking-bot__message-action--pill' : ''}`}
+            aria-label={
+              action.disabledReason
+                ? [
+                    typeof action.label === 'string'
+                      ? action.label
+                      : action.key,
+                    action.disabledReason,
+                  ].join(' · ')
+                : undefined
+            }
+            icon={action.icon}
+            loading={action.loading}
+            aria-disabled={action.disabledReason ? true : undefined}
+            disabled={
+              action.status === 'pending' || action.status === 'success'
+            }
+            onClick={() => {
+              if (!action.disabledReason && !action.loading)
+                onMessageAction(messageId, action.key);
+            }}
+          >
+            {action.label ?? action.key}
+          </Button>
+        );
+        return action.disabledReason ? (
+          <Tooltip
+            key={`${messageId}:${action.key}`}
+            content={action.disabledReason}
+          >
+            <span role="group" aria-label={action.disabledReason}>
+              {button}
+            </span>
+          </Tooltip>
+        ) : (
+          button
+        );
+      })}
     </div>
   );
 }

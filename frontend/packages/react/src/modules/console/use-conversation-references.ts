@@ -3,6 +3,7 @@ import { createOvClient } from '../../client/client.js';
 import { useOvClient, useOvSignal } from '../../client/provider.js';
 import type { OvClient, OvRequestOptions } from '../../client/types.js';
 import type { VikingBotReferences } from '../../components/viking-bot/index.js';
+
 import type { ConsoleChatOptions } from './types.js';
 import { useDirectoryTree } from '../../shared/directory-tree/use-directory-tree.js';
 import { mentionSearchRows, MENTION_ROOT } from './mention-search.js';

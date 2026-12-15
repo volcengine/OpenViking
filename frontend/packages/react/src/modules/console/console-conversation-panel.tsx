@@ -1,3 +1,4 @@
+import { ConversationBot } from '../../components/viking-bot/viking-bot.js';
 import { useEffect, useState, type ReactNode, type RefObject } from 'react';
 import {
   isRequestErrorReported,
@@ -6,11 +7,9 @@ import {
 } from '../../client/provider.js';
 import { ViewActivity } from '../../shared/view-activity.js';
 import { NotificationScope } from '../../shared/feedback/notification-scope.js';
-import {
-  VikingBot,
-  type VikingBotLabels,
-  type VikingBotProps,
-} from '../../components/viking-bot/index.js';
+import { type VikingBotLabels } from '../../components/viking-bot/index.js';
+import { type ConversationViewProps } from '../../components/viking-bot/types.js';
+
 import {
   ErrorNotification,
   errorMessage,
@@ -38,8 +37,7 @@ export function ConsoleConversationPanel({
   activationTitle,
   activationDescription,
   conversation,
-  draft,
-  onDraftChange,
+  draftOwner,
   onOpenUri,
   footer,
   locale,
@@ -57,9 +55,8 @@ export function ConsoleConversationPanel({
   onBeforeActivationStart?: () => boolean;
   activationTitle?: string;
   activationDescription?: string;
-  conversation: Partial<VikingBotProps>;
-  draft: string;
-  onDraftChange: (value: string) => void;
+  conversation: Partial<ConversationViewProps>;
+  draftOwner: object;
   onOpenUri?: (uri: string) => void;
   footer?: ReactNode;
   locale: Locale;
@@ -107,19 +104,11 @@ export function ConsoleConversationPanel({
       {visited && state.status === 'ready' ? (
         <ViewActivity active={active}>
           <NotificationScope active={active}>
-            <VikingBot
+            <ConversationBot
               {...conversation}
               onOpenUri={onOpenUri}
               messages={conversation.messages ?? []}
-              draft={conversation.draft ?? draft}
-              onDraftChange={
-                conversation.draft === undefined
-                  ? (value) => {
-                      onDraftChange(value);
-                      conversation.onDraftChange?.(value);
-                    }
-                  : conversation.onDraftChange
-              }
+              draftOwner={draftOwner}
               slots={{
                 ...conversation.slots,
                 headerActions: undefined,

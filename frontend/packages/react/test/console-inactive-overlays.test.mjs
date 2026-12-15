@@ -14,10 +14,6 @@ const { initI18n } = await import(
   pathToFileURL(join(process.env.OV_UI_TEST_HOOKS, 'ui-i18n.js'))
 );
 const fetch = async () => ok([]);
-const interaction = {
-  requestKey: 'name',
-  request: { kind: 'text', question: 'Wiki name', multiline: false },
-};
 const frame = (mode, conversation) =>
   h(
     OpenVikingProvider,
@@ -69,7 +65,11 @@ test('the command panel mounts on its first visit and keeps its draft when hidde
 });
 
 test('a controlled Console removes a host body portal while conversation is inactive', async () => {
-  const conversation = { interaction, slots: { interaction: h(BodyPortal) } };
+  const conversation = {
+    interaction: {
+      request: { kind: 'custom', slots: { content: BodyPortal } },
+    },
+  };
   const host = await mount(frame('conversation', conversation));
   try {
     assert.ok(document.querySelector('[aria-label="Portaled clarification"]'));
