@@ -1228,7 +1228,6 @@ async def test_grep_in_files_generates_context_from_single_read(monkeypatch):
             "line": 3,
             "uri": "viking://resources/a.md",
             "content": "match",
-            "size": len(content_bytes),
             "before_context": [
                 {"line": 1, "content": "first"},
                 {"line": 2, "content": "before"},

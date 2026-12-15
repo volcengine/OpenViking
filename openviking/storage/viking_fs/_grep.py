@@ -708,8 +708,6 @@ class _GrepMixin:
                 before_context,
                 after_context,
             )
-            for match in matches:
-                match["size"] = len(content_bytes)
             results.extend(matches)
             if results and node_limit and len(results) >= node_limit:
                 break
