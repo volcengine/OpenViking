@@ -67,27 +67,16 @@ ov task list --status pending
 ov task list --status running
 ov task list --status cancelling
 
-curl -fsS "$OV_BASE_URL/api/v1/observer/queue?scope=account&format=json" \
+curl -fsS "$OV_BASE_URL/api/v1/observer/queue?format=json" \
   -H "X-API-Key: $OV_API_KEY" \
   --output ./backup-evidence/queue-before.json
 
 jq '.result.status | {summary, queues}' ./backup-evidence/queue-before.json
 ```
 
-`ov system wait` waits for runtime queues by default. Other active accounts can
-extend that wait. For a single-account maintenance window, replace that command
-with the account-scoped HTTP request below; the remaining checks still apply:
+When called with a non-`ROOT` account key, `ov system wait` and `ov observer queue` are automatically scoped to that account. A `ROOT` key waits for runtime-wide queues, where other active accounts can extend the wait.
 
-```bash
-curl -fsS -X POST "$OV_BASE_URL/api/v1/system/wait" \
-  -H "X-API-Key: $OV_API_KEY" -H "Content-Type: application/json" \
-  -d '{"scope":"account"}' \
-  --output ./backup-evidence/wait-account.json
-
-jq '.result' ./backup-evidence/wait-account.json
-```
-
-Both wait forms cover processing queues, not every asynchronous operation.
+Both wait modes cover processing queues, not every asynchronous operation.
 Inspect its errors as well as account queue counts. Task listings are subject to
 caller visibility and pagination; one list is not proof that every user's work
 has finished. Include internal tasks where needed using the
