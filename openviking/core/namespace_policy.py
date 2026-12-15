@@ -16,8 +16,10 @@ SYSTEM_MEMORY_ROOT = _namespace_constants.SYSTEM_MEMORY_ROOT
 SYSTEM_MEMORY_TEMPLATES_ROOT = _namespace_constants.SYSTEM_MEMORY_TEMPLATES_ROOT
 SYSTEM_MEMORY_BUILTIN_ROOT = _namespace_constants.SYSTEM_MEMORY_BUILTIN_ROOT
 SYSTEM_MEMORY_CUSTOM_ROOT = _namespace_constants.SYSTEM_MEMORY_CUSTOM_ROOT
-RETRIEVAL_QUOTAS_FILENAME = _namespace_constants.RETRIEVAL_QUOTAS_FILENAME
-SYSTEM_RETRIEVAL_QUOTAS_URI = _namespace_constants.SYSTEM_RETRIEVAL_QUOTAS_URI
+SYSTEM_STRATEGY_ROOT = _namespace_constants.SYSTEM_STRATEGY_ROOT
+SYSTEM_STRATEGY_SEARCH_ROOT = _namespace_constants.SYSTEM_STRATEGY_SEARCH_ROOT
+CONTEXT_QUOTAS_FILENAME = _namespace_constants.CONTEXT_QUOTAS_FILENAME
+SYSTEM_CONTEXT_QUOTAS_URI = _namespace_constants.SYSTEM_CONTEXT_QUOTAS_URI
 SYSTEM_FIXED_DIRECTORIES = _namespace_constants.SYSTEM_FIXED_DIRECTORIES
 SYSTEM_OFFICIAL_ASSET_ROOTS = _namespace_constants.SYSTEM_OFFICIAL_ASSET_ROOTS
 
@@ -78,19 +80,18 @@ def is_system_custom_asset_uri(uri: str) -> bool:
     return len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts
 
 
-def is_system_retrieval_quotas_uri(uri: str) -> bool:
-    """Return whether uri is the account-level hidden retrieval quotas config file."""
-    return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_RETRIEVAL_QUOTAS_URI))
+def is_system_strategy_uri(uri: str) -> bool:
+    """Return whether uri is under the account-level system strategy root."""
+    return _is_same_or_descendant(uri, SYSTEM_STRATEGY_ROOT)
 
 
-def is_user_retrieval_quotas_uri(uri: str) -> bool:
-    """Return whether uri is a user-level hidden retrieval quotas config file."""
-    parts = uri_parts(uri)
-    return len(parts) == 3 and parts[0] == "user" and parts[2] == RETRIEVAL_QUOTAS_FILENAME
+def is_system_context_quotas_uri(uri: str) -> bool:
+    """Return whether uri is the account-level context search quotas config file."""
+    return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_CONTEXT_QUOTAS_URI))
 
 
 def namespace_policy_for_uri(uri: str) -> NamespacePolicy:
     """Return processing and capability policy for uri's namespace."""
-    if is_system_uri(uri) or is_user_retrieval_quotas_uri(uri):
+    if is_system_uri(uri):
         return _SYSTEM_NAMESPACE_POLICY
     return _INDEXED_NAMESPACE_POLICY

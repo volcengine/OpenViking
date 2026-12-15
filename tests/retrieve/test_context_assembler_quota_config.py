@@ -1,10 +1,9 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Tests for purpose-keyed hidden retrieval quota config files."""
+"""Tests for system-level context search quota config file."""
 
 from __future__ import annotations
 
-import asyncio
 import json
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -12,16 +11,21 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from openviking.core.namespace_constants import SYSTEM_RETRIEVAL_QUOTAS_URI
+from openviking.core.namespace_constants import (
+    SYSTEM_CONTEXT_QUOTAS_URI,
+    SYSTEM_FIXED_DIRECTORIES,
+    SYSTEM_STRATEGY_ROOT,
+    SYSTEM_STRATEGY_SEARCH_ROOT,
+)
 from openviking.core.namespace_policy import (
     NamespaceProcessingMode,
-    is_user_retrieval_quotas_uri,
+    is_system_context_quotas_uri,
+    is_system_strategy_uri,
     namespace_policy_for_uri,
 )
 from openviking.retrieve.context_assembler import (
     AssembleParams,
     assemble_context,
-    user_retrieval_quotas_uri,
 )
 from openviking.retrieve.rerank_scoring import RerankScores
 from openviking.server.identity import RequestContext, Role
@@ -127,7 +131,7 @@ def _ctx(user_id: str = "alice") -> RequestContext:
 
 
 @pytest.mark.asyncio
-async def test_missing_both_files_falls_back_to_builtin_on_each_call() -> None:
+async def test_missing_system_file_falls_back_to_builtin_on_each_call() -> None:
     vfs = _FakeVikingFS()
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
@@ -139,54 +143,9 @@ async def test_missing_both_files_falls_back_to_builtin_on_each_call() -> None:
     assert [e.uri for e in first.entries] == ["viking://resources/a.md"]
     assert [e.uri for e in second.entries] == ["viking://resources/a.md"]
     assert vfs.read_calls == [
-        user_retrieval_quotas_uri(ctx),
-        SYSTEM_RETRIEVAL_QUOTAS_URI,
-        user_retrieval_quotas_uri(ctx),
-        SYSTEM_RETRIEVAL_QUOTAS_URI,
+        SYSTEM_CONTEXT_QUOTAS_URI,
+        SYSTEM_CONTEXT_QUOTAS_URI,
     ]
-
-
-@pytest.mark.asyncio
-async def test_user_hidden_file_overrides_system_hidden_file() -> None:
-    ctx = _ctx("alice")
-    sys_cfg = {
-        "default": {
-            "team_experiences": {
-                "uri": ["viking://resources/team-experiences/"],
-                "limit": 2,
-                "min_score": 0.2,
-            }
-        }
-    }
-    user_cfg = {
-        "default": {
-            "my_docs": {
-                "uri": ["viking://~/resources"],
-                "limit": 1,
-                "min_score": 0.2,
-            }
-        }
-    }
-    vfs = _FakeVikingFS(
-        {
-            SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(sys_cfg),
-            user_retrieval_quotas_uri(ctx): json.dumps(user_cfg),
-        }
-    )
-    search = _FakeSearchService(
-        {
-            "viking://user/alice/resources": [
-                _FakeHit("viking://user/alice/resources/mine.md", 0.7, "my doc"),
-            ],
-            "viking://resources/team-experiences": [
-                _FakeHit("viking://resources/team-experiences/std.md", 0.9, "team std"),
-            ],
-        }
-    )
-    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
-
-    result = await assemble_context(service=service, ctx=ctx, params=AssembleParams(query="hello"))
-    assert [e.uri for e in result.entries] == ["viking://user/alice/resources/mine.md"]
 
 
 @pytest.mark.asyncio
@@ -205,7 +164,7 @@ async def test_default_fallback_and_coding_override_semantics() -> None:
         },
     }
     ctx = _ctx("alice")
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://user/alice/memories/events": [
@@ -258,7 +217,7 @@ async def test_no_default_in_config_falls_back_to_builtin_when_purpose_unmatched
         }
     }
     ctx = _ctx("alice")
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService({"": [_FakeHit("viking://resources/flat.md", 0.8, "flat doc")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
@@ -292,7 +251,7 @@ async def test_missing_uri_directory_ignored_and_single_rerank_shared() -> None:
         },
         threshold=0.5,
     )
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://resources": [_FakeHit("viking://resources/main.md", 0.6, "main doc")],
@@ -327,7 +286,7 @@ async def test_non_array_uri_is_rejected_and_fails_open() -> None:
             }
         }
     }
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(bad_cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(bad_cfg)})
     search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
     service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
 
@@ -335,28 +294,6 @@ async def test_non_array_uri_is_rejected_and_fails_open() -> None:
         service=service, ctx=_ctx(), params=AssembleParams(query="hello")
     )
     assert [e.uri for e in result.entries] == ["viking://resources/a.md"]
-
-
-@pytest.mark.asyncio
-async def test_user_and_system_quota_files_are_read_concurrently() -> None:
-    ctx = _ctx("alice")
-    started: List[str] = []
-    both_started = asyncio.Event()
-
-    class _ConcurrentVikingFS:
-        async def read_file(self, uri: str, ctx: RequestContext) -> str:
-            started.append(uri)
-            if len(started) == 2:
-                both_started.set()
-            await asyncio.wait_for(both_started.wait(), timeout=1.0)
-            raise NotFoundError(uri, "file")
-
-    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
-    service = SimpleNamespace(viking_fs=_ConcurrentVikingFS(), search=search, fs=_FakeFSService())
-
-    result = await assemble_context(service=service, ctx=ctx, params=AssembleParams(query="hello"))
-    assert [e.uri for e in result.entries] == ["viking://resources/a.md"]
-    assert set(started) == {user_retrieval_quotas_uri(ctx), SYSTEM_RETRIEVAL_QUOTAS_URI}
 
 
 @pytest.mark.asyncio
@@ -381,7 +318,7 @@ async def test_custom_bucket_overfetches_and_caps_for_rerank() -> None:
         },
         threshold=0.5,
     )
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://resources/team-a": [
@@ -420,7 +357,7 @@ async def test_custom_bucket_preserves_resource_category_for_memories_like_path(
             }
         }
     }
-    vfs = _FakeVikingFS({SYSTEM_RETRIEVAL_QUOTAS_URI: json.dumps(cfg)})
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
     search = _FakeSearchService(
         {
             "viking://resources/team": [
@@ -440,34 +377,24 @@ async def test_custom_bucket_preserves_resource_category_for_memories_like_path(
     assert result.entries[0].category == "resources"
 
 
-def test_retrieval_quotas_namespace_policy_and_system_permissions() -> None:
-    user_uri = "viking://user/alice/.retrieval_quotas.json"
-    assert is_user_retrieval_quotas_uri(user_uri)
-    assert not is_user_retrieval_quotas_uri("viking://user/alice/resources/.retrieval_quotas.json")
-    assert namespace_policy_for_uri(user_uri).processing_mode is NamespaceProcessingMode.FILE_ONLY
+def test_context_quotas_namespace_policy_and_system_permissions() -> None:
+    assert SYSTEM_STRATEGY_ROOT in SYSTEM_FIXED_DIRECTORIES
+    assert SYSTEM_STRATEGY_SEARCH_ROOT in SYSTEM_FIXED_DIRECTORIES
+    assert SYSTEM_CONTEXT_QUOTAS_URI == "viking://system/strategy/search/context_quotas.json"
+    assert is_system_context_quotas_uri(SYSTEM_CONTEXT_QUOTAS_URI)
+    assert is_system_strategy_uri(SYSTEM_STRATEGY_ROOT)
+    assert is_system_strategy_uri(SYSTEM_STRATEGY_SEARCH_ROOT)
+    assert is_system_strategy_uri(SYSTEM_CONTEXT_QUOTAS_URI)
     assert (
-        namespace_policy_for_uri("viking://user/alice/notes.md").processing_mode
-        is NamespaceProcessingMode.INDEXED
-    )
-    assert (
-        namespace_policy_for_uri(SYSTEM_RETRIEVAL_QUOTAS_URI).processing_mode
+        namespace_policy_for_uri(SYSTEM_CONTEXT_QUOTAS_URI).processing_mode
         is NamespaceProcessingMode.FILE_ONLY
     )
 
     admin_ctx = RequestContext(user=UserIdentifier.the_default_user("admin"), role=Role.ADMIN)
     user_ctx = _ctx("alice")
-    assert _AccessMixin._system_permission_allows(
-        SYSTEM_RETRIEVAL_QUOTAS_URI, admin_ctx, AclAction.WRITE
-    )
-    assert _AccessMixin._system_permission_allows(
-        SYSTEM_RETRIEVAL_QUOTAS_URI, admin_ctx, AclAction.MANAGE
-    )
-    assert _AccessMixin._system_permission_allows(
-        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.READ
-    )
-    assert not _AccessMixin._system_permission_allows(
-        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.WRITE
-    )
-    assert not _AccessMixin._system_permission_allows(
-        SYSTEM_RETRIEVAL_QUOTAS_URI, user_ctx, AclAction.MANAGE
-    )
+    for uri in (SYSTEM_STRATEGY_ROOT, SYSTEM_STRATEGY_SEARCH_ROOT, SYSTEM_CONTEXT_QUOTAS_URI):
+        assert _AccessMixin._system_permission_allows(uri, admin_ctx, AclAction.WRITE)
+        assert _AccessMixin._system_permission_allows(uri, admin_ctx, AclAction.MANAGE)
+        assert _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.READ)
+        assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.WRITE)
+        assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.MANAGE)
