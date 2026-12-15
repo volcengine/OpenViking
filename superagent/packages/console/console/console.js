@@ -66,7 +66,69 @@ const main = document.getElementById('main');
 const picker = document.getElementById('instance');
 const drawer = document.getElementById('drawer');
 const backdrop = document.getElementById('drawer-backdrop');
-const show = (...nodes) => main.replaceChildren(...nodes.flat(Infinity).filter((node) => node != null && node !== false));
+const PAGE_FOOT_HINTS = localized(() => ({
+  status: [t("点击卡片右上角链接进入对应管理页"), t("每 15 秒静默刷新")],
+  tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("按状态分栏 · 独立滚动")],
+  channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
+  openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
+  settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
+  activity: [t("点击消息右侧“决策依据”或“执行轨迹”展开右侧审查抽屉"), t("实时同步")],
+  'activity-events': [t("点击回合展开详细推理与工具调用步骤"), t("实时同步")],
+}));
+
+function resolveViewPage() {
+  if (state.page === 'channels') {
+    if (state.path[0] === 'new') return 'channels-new';
+    if (state.path.length >= 2) return 'chat';
+    if (state.path.length === 1) return 'channel-detail';
+    return 'channels';
+  }
+  if (state.page === 'instances') return 'instances-new';
+  return state.page || 'default';
+}
+
+function isPageHeadNode(node) {
+  if (!(node instanceof Element)) return false;
+  if (node.classList.contains('page-head')) return true;
+  return node.tagName === 'DIV' && node.children.length === 1 && node.firstElementChild?.classList.contains('page-head');
+}
+
+function wrapWorkspace(viewPage, head, rest) {
+  if (!head.classList.contains('page-head')) head.classList.add('page-head-slot');
+  const footNote = rest.find((node) => node instanceof Element && node.classList.contains('foot-note'));
+  const bodyNodes = rest.filter((node) => node !== footNote);
+  const skipFoot = viewPage === 'logs' || viewPage === 'timers';
+  const hasContent = bodyNodes.some((node) => node instanceof Element
+    && !node.classList.contains('skeleton')
+    && !node.classList.contains('banner')
+    && !node.classList.contains('note-box'));
+  const [leftDefault, rightDefault] = hasContent ? (PAGE_FOOT_HINTS[viewPage] ?? []) : [];
+  const leftContent = footNote ? [...footNote.childNodes] : (leftDefault ? [leftDefault] : []);
+  const foot = !skipFoot && (leftContent.length || rightDefault)
+    ? h('footer', { class: 'page-workspace-foot' },
+      h('span', { class: 'page-workspace-foot-left' }, ...leftContent),
+      h('span', { class: 'page-workspace-foot-right num' }, rightDefault ?? ''))
+    : null;
+  const workspace = h('div', { class: 'page-workspace', 'data-view-page': viewPage || 'default' },
+    h('div', { class: 'page-workspace-body' }, ...bodyNodes),
+    foot);
+  return [head, workspace];
+}
+
+const show = (...nodes) => {
+  const flat = nodes.flat(Infinity).filter((node) => node != null && node !== false);
+  const isConv = flat.some((node) => node instanceof Element && node.classList.contains('conv-workspace'));
+  const isActivity = flat.length === 1 && flat[0] instanceof Element && flat[0].classList.contains('activity-shell');
+  if (isConv || isActivity) {
+    main.replaceChildren(...flat);
+    return;
+  }
+  if (isPageHeadNode(flat[0])) {
+    main.replaceChildren(...wrapWorkspace(resolveViewPage(), flat[0], flat.slice(1)));
+    return;
+  }
+  main.replaceChildren(...flat);
+};
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -277,17 +339,27 @@ function errorText(error) {
 }
 
 function pageHead(title, sub = [], actions = null, { badge = null } = {}) {
-  const subs = sub.filter(Boolean);
+  const subs = [];
+  if (badge) subs.push(badge);
+  for (const item of sub) if (item) subs.push(item);
   if (sourceState.id) subs.push(sourceState.options.find((item) => item.id === sourceState.id)?.label ?? sourceState.id, t("远程只读"));
-  return h('header', { class: 'page-head' },
-    h('div', {},
-      h('div', { class: 'page-title-row' }, h('h1', {}, title), badge ? h('span', { class: 'page-pill' }, badge) : null),
-      subs.length ? h('div', { class: 'sub' }, subs.flatMap((item, index) => (index ? [h('span', { class: 'sep' }), item] : [item]))) : null),
-    actions);
+  const subEl = subs.length
+    ? h('span', { class: 'conv-shell-subtitle' }, subs.flatMap((item, index) => (index ? [' · ', item] : [item])))
+    : null;
+  const rightEl = actions
+    ? (actions instanceof Element && actions.classList.contains('head-actions')
+      ? (() => { actions.classList.add('conv-shell-head-right'); return actions; })()
+      : h('div', { class: 'head-actions conv-shell-head-right' }, actions))
+    : null;
+  return h('header', { class: 'page-head conv-shell-head' },
+    h('div', { class: 'conv-shell-head-left' },
+      h('h1', {}, title),
+      subEl),
+    rightEl);
 }
 
 function refreshButton(onclick) {
-  return h('button', { class: 'btn', type: 'button', onclick }, svgIcon(ICON_REFRESH, 'btn-icon'), t("刷新"));
+  return h('button', { class: 'conv-head-btn', type: 'button', onclick }, svgIcon(ICON_REFRESH, 'btn-icon'), h('span', {}, t("刷新")));
 }
 
 function updateWaitingBadge(count) {
@@ -2043,10 +2115,41 @@ function chatsBySource(chats, source) {
 }
 
 async function renderChannelList(seq) {
+  const cacheKey = larkCacheKey();
+  const knownConnectors = state.instances.find((entry) => entry.id === state.instance)?.connectors;
+  const mayHaveLark = !Array.isArray(knownConnectors) || knownConnectors.some((id) => channelType(id) === 'lark');
+  const startLarkRead = () => {
+    const p = api().lark().then((profile) => {
+      larkProfiles.set(cacheKey, profile);
+      return profile;
+    });
+    p.catch(() => {});
+    return p;
+  };
+  let larkPromise = mayHaveLark ? startLarkRead() : null;
   const [channels, chats] = await Promise.allSettled([api().channels(), api().chats()]);
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
   const data = channels.value;
+  const hasLark = data.connectors.some((item) => channelType(item.id) === 'lark');
+  let lark = hasLark ? (larkProfiles.get(cacheKey) ?? null) : null;
+  let larkSettled = !hasLark;
+  if (hasLark) {
+    if (!larkPromise) larkPromise = startLarkRead();
+    const resolved = await waitBriefly(larkPromise.then(
+      (profile) => ({ ok: true, profile }),
+      () => ({ ok: false, profile: null }),
+    ));
+    if (seq !== state.seq) return;
+    if (resolved) {
+      larkSettled = true;
+      if (resolved.ok) lark = resolved.profile;
+    }
+    if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+      await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
+      if (seq !== state.seq) return;
+    }
+  }
   const sources = chats.status === 'fulfilled' ? chats.value.sources ?? {} : null;
   const connected = data.connectors.filter((item) => item.state === 'connected').length;
   const stat = (label, value) => h('div', { class: 'ch-stat' }, h('small', {}, label), h('span', { class: 'num' }, value ?? '—'));
@@ -2058,7 +2161,8 @@ async function renderChannelList(seq) {
     chats.status === 'rejected' ? h('div', { class: 'banner warn' }, t("会话统计读取失败：{0}", errorText(chats.reason))) : null,
     h('div', { class: 'channel-grid' }, data.connectors.map((item) => {
       const stats = sources?.[item.id];
-      const head = h('div', { class: 'channel-card-head' });
+      const head = h('div', { class: 'channel-card-head' },
+        ...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null));
       heads.set(item.id, head);
       return h('a', { class: `channel-card ${item.primary ? 'primary' : ''}`, href: `#/channels/${encodeURIComponent(item.id)}` },
         head,
@@ -2072,17 +2176,18 @@ async function renderChannelList(seq) {
           h('span', { class: 'link' }, t("查看会话 ›"))));
     })),
     h('div', { class: 'muted foot-note' }, t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。")));
-  const drawHeads = (lark) => {
-    for (const item of data.connectors) {
-      heads.get(item.id).replaceChildren(...channelCardHead(item, data.displayName, channelType(item.id) === 'lark' ? lark : null));
-    }
-  };
-  drawHeads(null);
-  if (!data.connectors.some((item) => item.id === 'lark')) return;
-  let lark = null;
-  try { lark = await api().lark(); } catch { return; }
+  if (!hasLark || larkSettled) return;
+  let fresh = null;
+  try { fresh = await larkPromise; } catch { return; }
   if (seq !== state.seq) return;
-  drawHeads(lark);
+  if (fresh?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+    await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
+    if (seq !== state.seq) return;
+  }
+  for (const item of data.connectors) {
+    if (channelType(item.id) !== 'lark') continue;
+    heads.get(item.id)?.replaceChildren(...channelCardHead(item, data.displayName, fresh));
+  }
 }
 
 // Which bot a channel card stands for: its avatar and name on the platform where
@@ -2125,6 +2230,15 @@ function chatAvatar(chat, larkChat) {
 }
 
 async function renderChannel(seq, source) {
+  const cacheKey = larkCacheKey();
+  const isLark = source === 'lark';
+  const larkPromise = isLark
+    ? api().lark().then((profile) => {
+      larkProfiles.set(cacheKey, profile);
+      return profile;
+    })
+    : null;
+  larkPromise?.catch(() => {});
   const [channels, chats] = await Promise.allSettled([api().channels(), api().chats()]);
   if (seq !== state.seq) return;
   if (channels.status === 'rejected') throw channels.reason;
@@ -2136,7 +2250,23 @@ async function renderChannel(seq, source) {
     return;
   }
   const local = chats.status === 'fulfilled' ? chatsBySource(chats.value.chats, source) : [];
-  let lark = null;
+  let lark = isLark ? (larkProfiles.get(cacheKey) ?? null) : null;
+  let larkSettled = !isLark;
+  if (isLark) {
+    const resolved = await waitBriefly(larkPromise.then(
+      (profile) => ({ ok: true, profile }),
+      (error) => ({ ok: false, error }),
+    ));
+    if (seq !== state.seq) return;
+    if (resolved) {
+      larkSettled = true;
+      lark = resolved.ok ? resolved.profile : { error: resolved.error };
+    }
+    if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+      await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
+      if (seq !== state.seq) return;
+    }
+  }
   let filter = 'all';
   let query = '';
   const profile = h('div', {});
@@ -2209,9 +2339,13 @@ async function renderChannel(seq, source) {
       list, foot));
   drawProfile();
   draw();
-  if (source !== 'lark') return;
-  try { lark = await api().lark(); } catch (error) { lark = { error }; }
+  if (!isLark || larkSettled) return;
+  try { lark = await larkPromise; } catch (error) { lark = { error }; }
   if (seq !== state.seq) return;
+  if (lark?.bot?.avatar && !avatarSrcs.has(avatarCacheKey(null))) {
+    await waitBriefly(preloadAvatar(null), AVATAR_DECODE_WAIT_MS);
+    if (seq !== state.seq) return;
+  }
   drawProfile();
   draw();
 }
@@ -2222,14 +2356,66 @@ const LARK_READ = localized(() => ({
   unknown: t("这个实例没有配置 lark-cli profile，读不到机器人资料。"),
 }));
 
-// The Lark bot's avatar, or a group's. Each is fetched once per page load.
-const avatars = new Map();
+// Cached Lark profiles and decoded avatar blob URLs so refreshes paint directly
+// with the ready bitmap instead of flashing monogram -> blank <img> -> avatar.
+const larkProfiles = new Map();
+const avatarSrcs = new Map();
+const avatarLoads = new Map();
+const AVATAR_WAIT_MS = 200;
+const AVATAR_DECODE_WAIT_MS = 150;
+
+function larkCacheKey() {
+  return `${sourceState.id ?? ''}/${state.instance ?? ''}`;
+}
+
+function avatarCacheKey(chatId) {
+  return `${sourceState.id ?? ''}/${state.instance ?? ''}/${chatId ?? ''}`;
+}
+
+function waitBriefly(promise, ms = AVATAR_WAIT_MS) {
+  return Promise.race([
+    promise.catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), ms)),
+  ]);
+}
+
+function decodeImageSrc(src) {
+  if (typeof Image === 'undefined') return Promise.resolve();
+  const probe = new Image();
+  probe.src = src;
+  return typeof probe.decode === 'function' ? probe.decode().catch(() => {}) : Promise.resolve();
+}
+
+function preloadAvatar(chatId) {
+  const key = avatarCacheKey(chatId);
+  if (avatarSrcs.has(key)) return Promise.resolve(avatarSrcs.get(key));
+  if (!avatarLoads.has(key)) {
+    const load = api().larkAvatar(chatId)
+      .then(async (blob) => {
+        const src = URL.createObjectURL(blob);
+        await decodeImageSrc(src);
+        avatarSrcs.set(key, src);
+        return src;
+      })
+      .catch((error) => {
+        if (avatarLoads.get(key) === load) avatarLoads.delete(key);
+        throw error;
+      });
+    avatarLoads.set(key, load);
+  }
+  return avatarLoads.get(key);
+}
+
 function avatarImg(chatId, fallback) {
-  const key = `${state.instance}/${chatId ?? ''}`;
-  if (!avatars.has(key)) avatars.set(key, api().larkAvatar(chatId).then((blob) => URL.createObjectURL(blob)));
-  const img = h('img', { alt: '' });
-  avatars.get(key).then((src) => { img.src = src; }, () => img.replaceWith(fallback));
-  return img;
+  const key = avatarCacheKey(chatId);
+  const cached = avatarSrcs.get(key);
+  if (cached) return h('img', { alt: '', src: cached });
+  const placeholder = fallback instanceof Node ? fallback : h('span', {}, fallback);
+  preloadAvatar(chatId).then((src) => {
+    if (!placeholder.isConnected) return;
+    placeholder.replaceWith(h('img', { alt: '', src }));
+  }, () => {});
+  return placeholder;
 }
 
 async function renderChat(seq, source, chatId, before = null, previous = []) {
@@ -3056,13 +3242,20 @@ function ensureActivityShell(title) {
   const head = pageHead(title, [instanceName()], h('div', { class: 'head-actions' }));
   const tabs = activityViewSwitch();
   const body = h('div', { class: 'activity-body' }, h('div', { class: 'skeleton' }));
+  const [footLeft, footRight] = PAGE_FOOT_HINTS[isActivityEventsView() ? 'activity-events' : 'activity'];
+  const workspace = h('div', { class: 'page-workspace', 'data-view-page': 'activity' },
+    tabs ? h('div', { class: 'activity-workspace-bar' }, tabs) : null,
+    h('div', { class: 'page-workspace-body' }, body),
+    h('footer', { class: 'page-workspace-foot' },
+      h('span', { class: 'page-workspace-foot-left' }, footLeft),
+      h('span', { class: 'page-workspace-foot-right num' }, footRight)));
   const shell = h('div', {
     class: 'activity-shell',
     'data-activity-shell': '',
     'data-lang': language,
     'data-instance': state.instance ?? '',
     'data-source': sourceState.id ?? '',
-  }, head, tabs, body);
+  }, head, workspace);
   show(shell);
   return shell;
 }
@@ -3073,6 +3266,11 @@ function showActivity(title, sub, actions, ...nodes) {
   const head = shell.querySelector('.page-head');
   if (head) head.replaceWith(pageHead(title, sub, actions));
   syncActivityTabs(shell.querySelector('.activity-views'));
+  const [footLeft, footRight] = PAGE_FOOT_HINTS[isActivityEventsView() ? 'activity-events' : 'activity'];
+  const leftEl = shell.querySelector('.page-workspace-foot-left');
+  const rightEl = shell.querySelector('.page-workspace-foot-right');
+  if (leftEl) leftEl.textContent = footLeft;
+  if (rightEl) rightEl.textContent = footRight;
   const body = shell.querySelector('.activity-body');
   body.removeAttribute('aria-busy');
   body.classList.remove('is-loading');
@@ -3426,12 +3624,17 @@ function renderSystemSettings() {
   } }, t("退出登录")) : null;
   settingsDialog.replaceChildren(
     h('header', { class: 'settings-dialog-head' },
-      h('h2', { id: 'system-title' }, t("系统设置")),
+      h('div', { class: 'settings-dialog-title-wrap' },
+        h('h2', { id: 'system-title' }, t("系统设置")),
+        h('span', { class: 'settings-dialog-sub' }, t("仅保存在当前浏览器 · 修改后立即生效"))),
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': t("关闭"), onclick: () => settingsDialog.close() }, '×')),
     h('div', { class: 'preferences' },
       kvRow(t("界面语言"), languagePicker(changeLanguage)), kvRow(themeLabel, themes)),
-    ...(signOut ? [h('footer', { class: 'settings-dialog-foot' }, signOut,
-      h('p', { class: 'muted' }, t("退出登录会清除此浏览器保存的 key。"), ' ', consoleAuthOffHint()))] : []));
+    h('footer', { class: 'settings-dialog-foot' },
+      signOut,
+      h('p', { class: 'muted' }, signOut
+        ? [t("退出登录会清除此浏览器保存的 key。"), ' ', consoleAuthOffHint()]
+        : t("当前为本机免密访问模式 · 按 Esc 或点击遮罩关闭弹窗。"))));
 }
 
 settingsTrigger.addEventListener('click', openSystemSettings);

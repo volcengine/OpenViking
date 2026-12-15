@@ -434,6 +434,8 @@ test('console reads the Lark bot and its groups with the instance profile, and t
     const avatar = await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_1`);
     assert.equal(avatar.status, 200);
     assert.equal(avatar.headers.get('content-type'), 'image/png');
+    assert.equal(avatar.headers.get('cache-control'), 'private, max-age=300');
+    assert.match(avatar.headers.get('vary') ?? '', /\bauthorization\b/i);
     assert.equal((await fetch(`${server.url}api/instances/alpha/channels/lark/avatar?chat=oc_2`)).status, 404, 'only Lark CDN avatars are fetched');
     assert.deepEqual(fetched, ['https://s1-imfile.feishucdn.com/c.png']);
   }, { larkRunner: runner, fetchImpl });

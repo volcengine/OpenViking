@@ -194,3 +194,38 @@ test('router-review.js maps modal round contract cleanly and avoids replaceChild
   assert.doesNotMatch(source, /replaceChildren\([^)]*:\s*null\)/);
   assert.match(source, /\?\.workers\?\.length\s*>\s*0/);
 });
+
+test('unified workspace shell covers all remaining pages with dual-theme tokens, responsive resets, and i18n hints', async () => {
+  const [css, js] = await Promise.all([
+    readFile(new URL('../console/console.css', import.meta.url), 'utf8'),
+    readFile(new URL('../console/console.js', import.meta.url), 'utf8'),
+  ]);
+  // Unified workspace shell classes & per-page canvas rules
+  assert.match(css, /\.page-workspace\s*\{/);
+  assert.match(css, /\.page-workspace-body\s*\{/);
+  assert.match(css, /\.page-workspace-foot\s*\{/);
+  for (const page of ['status', 'activity', 'tasks', 'channels', 'timers', 'openviking', 'logs', 'settings']) {
+    assert.match(css, new RegExp(`\\.page-workspace\\[data-view-page="${page}"\\]`));
+  }
+  // Dual-theme scrollbar & shadow validity (no light-dark() around multi-value shadows or dark-only scrollbars)
+  assert.doesNotMatch(css, /scrollbar-color:\s*rgb\(255 255 255/);
+  assert.doesNotMatch(css, /box-shadow:\s*light-dark\(/);
+  // Mobile responsive reset prevents 100dvh overflow clipping and 4-column board squish
+  assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.app\s*\{[\s\S]*?height:\s*auto;[\s\S]*?overflow:\s*visible;/);
+  assert.match(css, /@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?\.page-workspace\[data-view-page="tasks"\]\s*\.board\s*\{[\s\S]*?grid-template-columns:\s*minmax\(0,\s*1fr\);/);
+  // Single-col filter grid preserved inside unified tasks workspace
+  assert.match(css, /\.page-workspace\[data-view-page="tasks"\]\s*\.board\.single-col\s*\.column-list\s*\{/);
+  // console.js uses localized footer hints, unified conv-shell-head, and supports headerSlot wrappers
+  assert.match(js, /const PAGE_FOOT_HINTS = localized\(/);
+  assert.match(js, /function isPageHeadNode\(/);
+  assert.match(js, /function resolveViewPage\(/);
+  assert.match(js, /function wrapWorkspace\(/);
+  assert.match(js, /page-head conv-shell-head/);
+  assert.match(js, /settings-dialog-title-wrap/);
+  // Flicker-free channel avatar preload & cached sync rendering
+  assert.match(js, /const larkProfiles = new Map\(/);
+  assert.match(js, /const avatarSrcs = new Map\(/);
+  assert.match(js, /function preloadAvatar\(/);
+  assert.match(js, /function decodeImageSrc\(/);
+  assert.doesNotMatch(js, /h\('img', \{ alt: '' \}\)/, 'avatarImg must never mount an empty <img> without src');
+});
