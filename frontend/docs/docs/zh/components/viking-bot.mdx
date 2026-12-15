@@ -577,50 +577,55 @@ Console 的用户消息气泡和复制内容只显示用户输入的原始问题
 
 ### VikingBotInteractionLabels
 
-| 参数                        | 说明                       | 类型                                       | 默认值                                                   |
-| --------------------------- | -------------------------- | ------------------------------------------ | -------------------------------------------------------- |
-| answer                      | 文本答案的标签             | `string`                                   | 答案                                                     |
-| title                       | 交互区域及缺省问题标题     | `string`                                   | 待确认                                                   |
-| submit                      | 提交按钮                   | `string`                                   | 提交                                                     |
-| cancel                      | 取消按钮                   | `string`                                   | 取消                                                     |
-| other                       | 自定义选项                 | `string`                                   | 其他                                                     |
-| submitted                   | 保留字段，内置表单不显示   | `string`                                   | 已提交                                                   |
-| cancelled                   | 保留字段，内置表单不显示   | `string`                                   | 已取消                                                   |
-| progress                    | 步骤进度，序号从 0 开始    | `(index: number, total: number) => string` | `${index + 1} / ${total}`                                |
-| scheduleNone                | 不更新选项                 | `string`                                   | 不更新                                                   |
-| scheduleDaily               | 每日选项                   | `string`                                   | 每日                                                     |
-| scheduleWeekly              | 每周选项                   | `string`                                   | 每周                                                     |
-| scheduleTime                | 更新时间标签               | `string`                                   | 更新时间                                                 |
-| scheduleWeekday             | 更新日期标签               | `string`                                   | 更新日期                                                 |
-| scheduleFrequency           | 更新频次标签               | `string`                                   | 更新频次                                                 |
-| scheduleHour                | 小时列表标签               | `string`                                   | 小时                                                     |
-| scheduleMinute              | 分钟列表标签               | `string`                                   | 分钟                                                     |
-| required                    | 选项未完成提示             | `string`                                   | 请完成当前问题                                           |
-| timeInvalid                 | 时间格式错误提示           | `string`                                   | 请输入有效时间，格式为 HH:mm（00:00–23:59）              |
-| weekdayRequired             | 更新日期未选提示           | `string`                                   | 请选择每周更新的日期                                     |
-| submitFailed                | 无错误详情时的提交失败提示 | `string`                                   | 提交失败，请重试                                         |
-| weekdays                    | 周一至周日的名称           | `readonly string[]`                        | ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] |
-| directoryPickerTitle        | 目录弹窗标题               | `string`                                   | 选择保存目录                                             |
-| directoryPickerConfirm      | 确认目录按钮               | `string`                                   | 选择此目录                                               |
-| directoryPickerHint         | 未选目录提示               | `string`                                   | 请选择一个目录                                           |
-| directoryTarget             | 目录流程文案               | `string`                                   | 输出目录                                                 |
-| directorySelected           | 目录流程文案               | `string`                                   | 已选目标：                                               |
-| directorySearch             | 目录流程文案               | `string`                                   | 目录名称                                                 |
-| directoryEmpty              | 目录流程文案               | `string`                                   | 暂无搜索结果                                             |
-| directoryPermissionChecking | 目录流程文案               | `string`                                   | 正在读取目录权限                                         |
-| directoryPermissionWritable | 目录流程文案               | `string`                                   | 此目录可写，提交时将再次校验                             |
-| directoryNotWritable        | 目录流程文案               | `string`                                   | 此目录不可写，请选择其他目录                             |
-| directoryUnavailable        | 目录流程文案               | `string`                                   | 请选择一个已有目录                                       |
-| directoryCheckFailed        | 目录流程文案               | `string`                                   | 无法确认目录及写入权限，请重试或选择其他目录             |
-| directoryCreate             | 目录流程文案               | `string`                                   | 新建子目录                                               |
-| directoryCreateTitle        | 目录流程文案               | `string`                                   | 子目录                                                   |
-| directoryName               | 目录流程文案               | `string`                                   | 目录名称                                                 |
-| directoryNameHint           | 目录流程文案               | `string`                                   | 在上述目录内创建一个直属目录；请填写名称，不填完整路径   |
-| directoryCreateConfirm      | 目录流程文案               | `string`                                   | 创建并选择                                               |
-| directoryCreateFailed       | 目录流程文案               | `string`                                   | 无法创建目录，请确认目录权限后重试                       |
-| directoryRetry              | 目录流程文案               | `string`                                   | 重试                                                     |
-| directoryLoadFailed         | 目录流程文案               | `string`                                   | 目录加载失败                                             |
-| directoryParent             | 父目录说明                 | `(uri: string) => string`                  | `父目录：{uri}`                                          |
+| 参数                        | 说明                       | 类型                                       | 默认值                                                         |
+| --------------------------- | -------------------------- | ------------------------------------------ | -------------------------------------------------------------- |
+| answer                      | 文本答案的标签             | `string`                                   | 答案                                                           |
+| title                       | 交互区域及缺省问题标题     | `string`                                   | 待确认                                                         |
+| submit                      | 提交按钮                   | `string`                                   | 提交                                                           |
+| next                        | 前进按钮                   | `string`                                   | 下一步                                                         |
+| previous                    | 返回按钮                   | `string`                                   | 上一步                                                         |
+| cancel                      | 取消按钮                   | `string`                                   | 取消                                                           |
+| other                       | 自定义选项                 | `string`                                   | 其他                                                           |
+| submitted                   | 保留字段，内置表单不显示   | `string`                                   | 已提交                                                         |
+| cancelled                   | 保留字段，内置表单不显示   | `string`                                   | 已取消                                                         |
+| progress                    | 步骤进度，序号从 0 开始    | `(index: number, total: number) => string` | `${index + 1} / ${total}`                                      |
+| scheduleNone                | 不更新选项                 | `string`                                   | 不更新                                                         |
+| scheduleDaily               | 每日选项                   | `string`                                   | 每日                                                           |
+| scheduleWeekly              | 每周选项                   | `string`                                   | 每周                                                           |
+| scheduleTime                | 更新时间标签               | `string`                                   | 更新时间                                                       |
+| scheduleWeekday             | 更新日期标签               | `string`                                   | 更新日期                                                       |
+| scheduleFrequency           | 更新频次标签               | `string`                                   | 更新频次                                                       |
+| scheduleHour                | 小时列表标签               | `string`                                   | 小时                                                           |
+| scheduleMinute              | 分钟列表标签               | `string`                                   | 分钟                                                           |
+| required                    | 选项未完成提示             | `string`                                   | 请完成当前问题                                                 |
+| invalidAnswer               | 选项失效时的提示           | `string`                                   | 请选择有效选项后提交                                           |
+| timeInvalid                 | 时间格式错误提示           | `string`                                   | 请输入有效时间，格式为 HH:mm（00:00–23:59）                    |
+| weekdayRequired             | 更新日期未选提示           | `string`                                   | 请选择每周更新的日期                                           |
+| submitFailed                | 无错误详情时的提交失败提示 | `string`                                   | 提交失败，请重试                                               |
+| weekdays                    | 周一到周日的名称           | `readonly string[]`                        | ['周一', '周二', '周三', '周四', '周五', '周六', '周日']       |
+| directoryPickerTitle        | 目录弹窗标题               | `string`                                   | 选择保存目录                                                   |
+| directoryPickerConfirm      | 确认目录按钮               | `string`                                   | 选择此目录                                                     |
+| directoryPickerHint         | 未选目录提示               | `string`                                   | 请选择一个目录                                                 |
+| directoryTarget             | 输出目录标签               | `string`                                   | 输出目录                                                       |
+| directorySelected           | 已选目录前缀               | `string`                                   | 已选目标：                                                     |
+| directorySearch             | 搜索框提示                 | `string`                                   | 目录名称                                                       |
+| directoryEmpty              | 搜索无结果提示             | `string`                                   | 暂无搜索结果                                                   |
+| directoryPermissionChecking | 权限检查进度               | `string`                                   | 正在读取目录权限                                               |
+| directoryPermissionHint     | 目录写入与新建权限说明     | `string`                                   | 请选择具有写入权限的目录；新建子目录需要编辑或管理权限         |
+| directoryPermissionWritable | 可写状态及提交复核提示     | `string`                                   | 此目录可写，提交时将再次校验                                   |
+| directoryNotWritable        | 无写入权限提示             | `string`                                   | 此目录不可写，请选择其他目录                                   |
+| directoryUnavailable        | 目录不可用提示             | `string`                                   | 请选择一个已有目录                                             |
+| directoryCheckFailed        | 无法检查目录权限时的提示   | `string`                                   | 无法确认目录及写入权限，请重试或选择其他目录                   |
+| directoryCreate             | 新建子目录入口             | `string`                                   | 新建子目录                                                     |
+| directoryCreateTitle        | 新建子目录标题             | `string`                                   | 子目录                                                         |
+| directoryName               | 子目录名称标签             | `string`                                   | 目录名称                                                       |
+| directoryNameHint           | 子目录命名说明             | `string`                                   | 在上述目录内创建一个直属目录；请填写名称，不填完整路径         |
+| directoryNameInvalid        | 目录名校验错误             | `string`                                   | 请输入单个目录名称，不能包含路径分隔符、URL 保留字符或首尾空格 |
+| directoryCreateConfirm      | 确认创建按钮               | `string`                                   | 创建并选择                                                     |
+| directoryCreateFailed       | 创建子目录失败提示         | `string`                                   | 无法创建目录，请确认目录权限后重试                             |
+| directoryRetry              | 重试按钮                   | `string`                                   | 重试                                                           |
+| directoryLoadFailed         | 目录加载失败提示           | `string`                                   | 目录加载失败                                                   |
+| directoryParent             | 父目录说明                 | `(uri: string) => string`                  | `父目录：{uri}`                                                |
 
 ### VikingBotInteractionFields
 

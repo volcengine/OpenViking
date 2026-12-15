@@ -577,44 +577,55 @@ The interaction area uses the library’s own form and controls. Standalone `Vik
 
 ### VikingBotInteractionLabels
 
-| Property                    | Description                                 | Type                                       | Default                                          |
-| --------------------------- | ------------------------------------------- | ------------------------------------------ | ------------------------------------------------ |
-| answer                      | Text answer label                           | `string`                                   | Answer                                           |
-| title                       | Area and fallback question title            | `string`                                   | Needs your input                                 |
-| submit                      | Submit action                               | `string`                                   | Submit                                           |
-| cancel                      | Cancel action                               | `string`                                   | Cancel                                           |
-| other                       | Custom option                               | `string`                                   | Other                                            |
-| submitted                   | Reserved; not rendered by the built-in form | `string`                                   | Submitted                                        |
-| cancelled                   | Reserved; not rendered by the built-in form | `string`                                   | Cancelled                                        |
-| progress                    | Step progress; the index starts at 0        | `(index: number, total: number) => string` | `${index + 1} / ${total}`                        |
-| scheduleNone                | No updates option                           | `string`                                   | Do not update                                    |
-| scheduleDaily               | Daily option                                | `string`                                   | Daily                                            |
-| scheduleWeekly              | Weekly option                               | `string`                                   | Weekly                                           |
-| scheduleTime                | Update time label                           | `string`                                   | Update time                                      |
-| scheduleWeekday             | Update day label                            | `string`                                   | Update day                                       |
-| scheduleFrequency           | Update frequency label                      | `string`                                   | Update frequency                                 |
-| scheduleHour                | Hours list label                            | `string`                                   | Hours                                            |
-| scheduleMinute              | Minutes list label                          | `string`                                   | Minutes                                          |
-| required                    | Incomplete selection message                | `string`                                   | Please complete this question                    |
-| timeInvalid                 | Invalid time message                        | `string`                                   | Enter a valid time in HH:mm format (00:00–23:59) |
-| weekdayRequired             | Missing weekday message                     | `string`                                   | Choose a day for the weekly update               |
-| submitFailed                | Submission failure without details          | `string`                                   | Submission failed. Please try again.             |
-| directoryPickerTitle        | Directory modal title                       | `string`                                   | Choose a save directory                          |
-| directoryPickerConfirm      | Confirm directory action                    | `string`                                   | Use this directory                               |
-| directoryPickerHint         | Hint before selection                       | `string`                                   | Choose a directory                               |
-| directoryTarget             | Directory-flow copy                         | `string`                                   | Output directory                                 |
-| directorySelected           | Directory-flow copy                         | `string`                                   | Selected target:                                 |
-| directorySearch             | Directory-flow copy                         | `string`                                   | Directory name                                   |
-| directoryEmpty              | Directory-flow copy                         | `string`                                   | No search results                                |
-| directoryPermissionChecking | Directory-flow copy                         | `string`                                   | Reading directory permissions                    |
-| directoryUnavailable        | Directory-flow copy                         | `string`                                   | Choose an existing directory                     |
-| directoryCreate             | Directory-flow copy                         | `string`                                   | New subdirectory                                 |
-| directoryCreateTitle        | Directory-flow copy                         | `string`                                   | Subdirectory                                     |
-| directoryName               | Directory-flow copy                         | `string`                                   | Directory name                                   |
-| directoryCreateConfirm      | Directory-flow copy                         | `string`                                   | Create and select                                |
-| directoryRetry              | Directory-flow copy                         | `string`                                   | Retry                                            |
-| directoryLoadFailed         | Directory-flow copy                         | `string`                                   | Could not load directories                       |
-| directoryParent             | Parent directory description                | `(uri: string) => string`                  | `Parent directory: {uri}`                        |
+| Property                    | Description                                           | Type                                       | Default                                                                                           |
+| --------------------------- | ----------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------------------------- |
+| answer                      | Text answer label                                     | `string`                                   | Answer                                                                                            |
+| title                       | Area and fallback question title                      | `string`                                   | Needs your input                                                                                  |
+| submit                      | Submit action                                         | `string`                                   | Submit                                                                                            |
+| next                        | Advance to the next step                              | `string`                                   | Next                                                                                              |
+| previous                    | Return to the previous step                           | `string`                                   | Previous                                                                                          |
+| cancel                      | Cancel action                                         | `string`                                   | Cancel                                                                                            |
+| other                       | Custom option                                         | `string`                                   | Other                                                                                             |
+| submitted                   | Reserved; not rendered by the built-in form           | `string`                                   | Submitted                                                                                         |
+| cancelled                   | Reserved; not rendered by the built-in form           | `string`                                   | Cancelled                                                                                         |
+| progress                    | Step progress; the index starts at 0                  | `(index: number, total: number) => string` | `${index + 1} / ${total}`                                                                         |
+| scheduleNone                | No updates option                                     | `string`                                   | Do not update                                                                                     |
+| scheduleDaily               | Daily option                                          | `string`                                   | Daily                                                                                             |
+| scheduleWeekly              | Weekly option                                         | `string`                                   | Weekly                                                                                            |
+| scheduleTime                | Update time label                                     | `string`                                   | Update time                                                                                       |
+| scheduleWeekday             | Update day label                                      | `string`                                   | Update day                                                                                        |
+| scheduleFrequency           | Update frequency label                                | `string`                                   | Update frequency                                                                                  |
+| scheduleHour                | Hours list label                                      | `string`                                   | Hours                                                                                             |
+| scheduleMinute              | Minutes list label                                    | `string`                                   | Minutes                                                                                           |
+| required                    | Incomplete selection message                          | `string`                                   | Please complete this question                                                                     |
+| invalidAnswer               | Validation error for an invalid option                | `string`                                   | Select a valid option before submitting.                                                          |
+| timeInvalid                 | Invalid time message                                  | `string`                                   | Enter a valid time in HH:mm format (00:00–23:59)                                                  |
+| weekdayRequired             | Missing weekday message                               | `string`                                   | Choose a day for the weekly update                                                                |
+| submitFailed                | Submission failure without details                    | `string`                                   | Submission failed. Please try again.                                                              |
+| weekdays                    | Day names, Monday through Sunday                      | `readonly string[]`                        | ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']                    |
+| directoryPickerTitle        | Directory modal title                                 | `string`                                   | Choose a save directory                                                                           |
+| directoryPickerConfirm      | Confirm directory action                              | `string`                                   | Use this directory                                                                                |
+| directoryPickerHint         | Hint before selection                                 | `string`                                   | Choose a directory                                                                                |
+| directoryTarget             | Output directory label                                | `string`                                   | Output directory                                                                                  |
+| directorySelected           | Selected directory prefix                             | `string`                                   | Selected target:                                                                                  |
+| directorySearch             | Directory search placeholder                          | `string`                                   | Directory name                                                                                    |
+| directoryEmpty              | Empty search message                                  | `string`                                   | No search results                                                                                 |
+| directoryPermissionChecking | Permission check in progress                          | `string`                                   | Reading directory permissions                                                                     |
+| directoryPermissionHint     | Required permissions for writing and creating folders | `string`                                   | Choose a writable directory. Creating a child requires edit or manage permission.                 |
+| directoryPermissionWritable | Writable status and submission recheck                | `string`                                   | This directory is writable. Permissions will be checked again on submit.                          |
+| directoryNotWritable        | Directory is read-only                                | `string`                                   | This directory is read-only. Choose another directory.                                            |
+| directoryUnavailable        | Directory is unavailable                              | `string`                                   | Choose an existing directory                                                                      |
+| directoryCheckFailed        | Directory permission check failed                     | `string`                                   | Could not verify the directory and write permission. Retry or choose another directory.           |
+| directoryCreate             | Open the new folder form                              | `string`                                   | New subdirectory                                                                                  |
+| directoryCreateTitle        | New folder form title                                 | `string`                                   | Subdirectory                                                                                      |
+| directoryName               | New folder name label                                 | `string`                                   | Directory name                                                                                    |
+| directoryNameHint           | How to name the new folder                            | `string`                                   | Enter one child directory name under the parent above, not a full path.                           |
+| directoryNameInvalid        | Invalid folder name                                   | `string`                                   | Enter one directory name without path separators, URL reserved characters, or surrounding spaces. |
+| directoryCreateConfirm      | Confirm folder creation                               | `string`                                   | Create and select                                                                                 |
+| directoryCreateFailed       | Folder creation failed                                | `string`                                   | Could not create the directory. Check permissions and retry.                                      |
+| directoryRetry              | Retry action                                          | `string`                                   | Retry                                                                                             |
+| directoryLoadFailed         | Directory loading failed                              | `string`                                   | Could not load directories                                                                        |
+| directoryParent             | Parent directory description                          | `(uri: string) => string`                  | `Parent directory: {uri}`                                                                         |
 
 ### VikingBotInteractionFields
 
