@@ -1,4 +1,4 @@
-# Context compilation
+# Compile
 
 ## Identify the job
 
@@ -17,7 +17,7 @@ ov compile create --compile-name "$name" --from "$source" --to "$target" --skill
 
 Reuse the returned `compile_name` for later commands. To schedule a daily run at 10:00 Beijing time on creation, add `--args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10,"minute":0}}'`. Confirm ambiguous time zones. Scheduling requires an enabled server scheduler.
 
-For an existing job, change only the requested fields. For example, to set the same schedule:
+For an existing job, change only the requested fields. Use `ov compile config update --compile-name "$name" --instruction "$text"` to change the instruction. To set the same schedule:
 
 ```sh
 ov compile config update --compile-name "$name" --auto-update true \

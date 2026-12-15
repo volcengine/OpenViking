@@ -2,7 +2,7 @@
 
 ## Find and use a field
 
-If you know the target and field, use `reference` directly. Otherwise look them up with `tree`.
+For a field reference, run `reference` directly. If the target or field is unknown, discover it with `tree --references`. If the reference is unavailable, report that without opening the underlying files or retrieving the value.
 
 ```sh
 ov privacy tree --category credential --references
@@ -15,7 +15,9 @@ Use the complete `{{ov_privacy:...}}` reference returned by OpenViking. To give 
 OPENVIKING_PRIVACY_RUN_STRICT=1 ov privacy run --env GH_TOKEN="$reference" -- gh api user
 ```
 
-The child receives the secret. The CLI masks matching values in stdout and stderr. Avoid `resolve`, `get`, `version` and `activate` in agent workflows because they can print plaintext.
+The child receives the secret. The CLI masks matching values in stdout and stderr. Never use `resolve`, `get`, `version` or `activate` to inspect credentials. These commands can print plaintext.
+
+For an explicitly requested public, non-sensitive value, `ov privacy resolve "$reference"` returns just that field. Only use it when the field is known to be safe to display. If unsure, keep the reference.
 
 ## Update selected fields
 

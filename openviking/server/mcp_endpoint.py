@@ -367,6 +367,7 @@ def _mcp_error_results(*, structured_output: bool = True):
 async def get_acl(uri: str) -> dict[str, Any]:
     """Read a shared resource's full ACL (direct, inherited, effective grants).
     Requires manage permission on that resource, or account ADMIN role.
+    To change permissions without writing content, use the OpenViking CLI (`ov acl`) if available.
     """
     ctx = _get_ctx()
     return await get_service().fs.get_acl(_resolve_mcp_workspace_uri(uri, ctx), ctx=ctx)
@@ -379,7 +380,7 @@ async def get_acl(uri: str) -> dict[str, Any]:
 @mcp.tool(annotations=_READ_ONLY_TOOL_ANNOTATIONS, structured_output=False)
 async def find_mcp_tools(query: str, limit: int = 10) -> CallToolResult | str:
     """
-    Semantically retrieve candidate MCP tools for the user's intent.
+    Search external MCP tools registered in OpenViking. For built-in Compile, Privacy and Watch operations, prefer the ov-cli skill when available.
     Returns ranked tools with routing URI, revision, score, and complete MCP definitions including inputSchema and annotations.
     Choose a tool, fill arguments according to its inputSchema, then call invoke_mcp_tool with the returned uri as tool_uri.
     No additional read is needed.
@@ -1121,7 +1122,9 @@ async def read(
     limit: int = -1,
     raw: bool = False,
 ) -> str | list[ContentBlock] | CallToolResult:
-    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead."""
+    """Read viking:// files. Pass uri for one file, or uris with a list to read several files in one call. A complete read of an OpenViking Live Context node returns its definition and guidance followed by the evaluated text under Live Result. Set raw=true to return stored text without memory-field cleanup or live tool execution; paginated reads also skip live execution. Text reads accept line-based offset/limit. Raster images and supported audio return native MCP content blocks; other binary files (such as PDFs, Office documents, archives, or videos) are rejected and should be fetched with the download tool. For directory listing, use the list tool instead.
+
+    Never open Privacy files to obtain a field reference. Use `ov privacy reference` if the CLI is available."""
     import asyncio
 
     # `uri` matches every other tool. Both names accept a string or a list, so a
@@ -1678,7 +1681,8 @@ async def write(
     - acl: optional shared-resource ACL with acl_mode (inherit/restricted) and entries
       (principal=user:<id>/group:<id>/user:*, level=read/write/manage). Explicit ACL
       requires manage on the target, or its parent for a new file. Omit to preserve
-      existing ACL or inherit on creation.
+      existing ACL or inherit on creation. For permission-only changes, use
+      `ov acl` if available. Writing empty content can erase the file.
 
     Writable scopes: viking://resources/, viking://user/{user_id}/, viking://agent/. The viking://~ home alias expands to the caller's user root. The managed user subtrees skills/, peers/, privacy/ and sessions/ are read-only. Do not write inside a skill package under viking://agent/skills/ either: a plain write skips installation, so the skill's abstract, overview and source metadata go stale. Change a skill with the add_skill tool. After a write, semantic search indexes refresh in the background; pass wait=true to block until search reflects the change."""
     # An explicit ACL uses the kernel's manage check before any content is written.
