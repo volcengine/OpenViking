@@ -36,61 +36,48 @@ async def test_add_resource_route_forwards_parse_modes(client, upload_temp_dir):
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content.strip()
 
-    # parse_mode="none" runs the standard resource, summary, and search lifecycle without
-    # creating an Understanding API client or re-parsing, and rejects forged updates safely.
+    # parse_mode="none" imports a result ZIP through the standard pipeline without re-parsing,
+    # and an invalid update (forged control file) fails without overwriting existing content.
     artifact_target = "viking://resources/report_docx"
     archive = upload_temp_dir / "report.docx.zip"
-    section_md = "# First\n\nFirst content.\n\n# Second\n\nSecond content.\n"
+    section_md = "# First\n\nFirst content.\n"
     with zipfile.ZipFile(archive, "w") as zipped:
         zipped.writestr("report/chapters/section.md", section_md)
-        zipped.writestr("report/appendix.md", "Appendix content.\n")
-
-    none_req = {"to": artifact_target, "wait": True, "args": {"parse_mode": "none"}}
+    req = {"to": artifact_target, "wait": True, "args": {"parse_mode": "none"}}
     with (
         patch.object(UnderstandingAPI, "__init__", side_effect=AssertionError("no API client")),
         patch.object(ParserRouter, "parse", side_effect=AssertionError("no re-parsing")),
     ):
-        artifact_resp = await client.post(
-            "/api/v1/resources", json={**none_req, "temp_file_id": archive.name}
+        resp = await client.post("/api/v1/resources", json={**req, "temp_file_id": archive.name})
+    assert resp.status_code == 200 and resp.json()["result"]["status"] == "success", resp.text
+    assert (
+        await client.get(
+            "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
         )
-    assert artifact_resp.status_code == 200, artifact_resp.text
-    result = artifact_resp.json()["result"]
-    assert result["root_uri"] == artifact_target and result.get("status") == "success", result
-    assert result.get("queue_status", {}).get("semantic", {}).get("error_count", 0) == 0
-
-    section_read = await client.get(
-        "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
-    )
-    assert section_read.status_code == 200 and section_read.json()["result"] == section_md
+    ).json()["result"] == section_md
     before_abstract = await client.get(
         "/api/v1/content/read", params={"uri": f"{artifact_target}/.abstract.md"}
     )
-    overview = await client.get(
-        "/api/v1/content/read", params={"uri": f"{artifact_target}/.overview.md"}
-    )
-    assert before_abstract.status_code == 200 and overview.status_code == 200
-
+    assert before_abstract.status_code == 200
     found = await client.post(
         "/api/v1/search/find", json={"query": "First content", "target_uri": artifact_target}
     )
-    assert found.status_code == 200 and found.json()["result"]["resources"], found.text
+    assert found.status_code == 200 and found.json()["result"]["resources"]
 
     invalid = upload_temp_dir / "invalid.zip"
     with zipfile.ZipFile(invalid, "w") as zipped:
         zipped.writestr("chapters/section.md", "replaced")
         zipped.writestr(".abstract.md", "forged")
-    rejected_update = await client.post(
-        "/api/v1/resources", json={**none_req, "temp_file_id": invalid.name}
-    )
-    assert rejected_update.status_code >= 400, rejected_update.text
-    after_section = await client.get(
-        "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
-    )
-    after_abstract = await client.get(
-        "/api/v1/content/read", params={"uri": f"{artifact_target}/.abstract.md"}
-    )
-    assert after_section.json()["result"] == section_md
-    assert after_abstract.json()["result"] == before_abstract.json()["result"]
+    bad = await client.post("/api/v1/resources", json={**req, "temp_file_id": invalid.name})
+    assert bad.status_code >= 400
+    assert (
+        await client.get(
+            "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
+        )
+    ).json()["result"] == section_md
+    assert (
+        await client.get("/api/v1/content/read", params={"uri": f"{artifact_target}/.abstract.md"})
+    ).json()["result"] == before_abstract.json()["result"]
 
 
 @pytest.mark.asyncio

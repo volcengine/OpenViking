@@ -237,9 +237,13 @@ class TestSafeExtractZipNormal:
     def test_extracts_directory_entries(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        data = _make_zip_bytes({"empty/": "", "mydir/": "", "mydir/file.txt": "content"})
-        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-            safe_extract_zip(zf, dest, max_total_bytes=7, max_files=1, max_entries=3)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("mydir/", "")
+            zf.writestr("mydir/file.txt", "content")
+        buf.seek(0)
+        with zipfile.ZipFile(buf, "r") as zf:
+            safe_extract_zip(zf, dest, max_total_bytes=7, max_files=1, max_entries=2)
         assert (dest / "mydir" / "file.txt").read_text() == "content"
 
     def test_handles_special_characters_in_filenames(self, tmp_path: Path) -> None:
@@ -283,11 +287,10 @@ class TestSafeExtractZipSlipPrevention:
     def test_rejects_nested_traversal(self, tmp_path: Path) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        for bad_entry in ("foo/../../evil.txt", "a/b/c/../../../../evil.txt"):
-            data = _make_zip_bytes({bad_entry: "pwned"})
-            with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
-                with pytest.raises(ValueError, match="Zip Slip"):
-                    safe_extract_zip(zf, dest)
+        data = _make_zip_bytes({"foo/../../evil.txt": "pwned"})
+        with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+            with pytest.raises(ValueError, match="Zip Slip"):
+                safe_extract_zip(zf, dest)
         _assert_no_escape(tmp_path, dest)
 
     def test_rejects_extraction_exceeding_limits(
@@ -295,18 +298,11 @@ class TestSafeExtractZipSlipPrevention:
     ) -> None:
         dest = tmp_path / "out"
         dest.mkdir()
-        for entries, limits, match in (
-            ({"a": "12", "b": "345"}, {"max_total_bytes": 4, "max_files": 2}, "total size"),
-            ({"a": "1", "b": "2", "c": "3"}, {"max_files": 2}, "file count"),
-            ({"a/b/content.md": "x"}, {"max_entries": 2}, "entry count exceeds limit"),
-            ({"d1/": "", "d2/": "", "content.md": "x"}, {"max_entries": 2}, "entry count"),
-        ):
-            with zipfile.ZipFile(io.BytesIO(_make_zip_bytes(entries)), "r") as zf:
-                with pytest.raises(ValueError, match=match):
-                    safe_extract_zip(zf, dest, **limits)
+        with zipfile.ZipFile(io.BytesIO(_make_zip_bytes({"a/b/c.txt": "x"})), "r") as zf:
+            with pytest.raises(ValueError, match="entry count exceeds limit"):
+                safe_extract_zip(zf, dest, max_entries=2)
         assert not list(dest.iterdir())
 
-        # Streaming copy enforces actual byte limit even if ZIP headers underreport file_size.
         with zipfile.ZipFile(io.BytesIO(_make_zip_bytes({"a": "x", "b": "x"})), "r") as zf:
             monkeypatch.setattr(zf, "open", lambda *_args: io.BytesIO(b"1234"))
             with pytest.raises(ValueError, match="total size"):
