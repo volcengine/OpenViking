@@ -12,6 +12,7 @@ allowed or must be rejected with 501. When no adapter is registered
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional, Sequence
 
 from openviking_cli.utils.logger import get_logger
@@ -28,18 +29,45 @@ logger = get_logger(__name__)
 _adapter: Optional["TTLAdapter"] = None
 
 
+def _resolve_sqlite_path(path: str | None, workspace: str | None) -> str:
+    if path is not None:
+        return path
+    if workspace is None:
+        try:
+            from openviking_cli.utils.config.open_viking_config import get_openviking_config
+
+            workspace = get_openviking_config().storage.workspace
+        except Exception as exc:
+            raise ValueError(
+                "ttl_adapter.sqlite.path is required when workspace is unavailable"
+            ) from exc
+    if not workspace:
+        raise ValueError("ttl_adapter.sqlite.path is required when workspace is unavailable")
+    return str((Path(workspace).expanduser().resolve() / "_system" / "ttl" / "ttl.db"))
+
+
 def build_ttl_adapter(
     config: Optional["TTLAdapterConfig"],
     *,
     cache_runtime: CacheRuntimeHandleProtocol | None = None,
+    workspace: str | None = None,
 ) -> Optional["TTLAdapter"]:
-    """Create the built-in CacheRuntime TTL implementation when enabled."""
+    """Create the built-in directory TTL implementation when enabled."""
     if config is None or not config.enabled:
         return None
-    if cache_runtime is None:
-        raise ValueError("TTL requires an initialized RAGFS CacheRuntime")
     from openviking.ttl.runtime import DirectoryTTL
 
+    sqlite = getattr(config, "sqlite", None)
+    if sqlite is not None:
+        from openviking.ttl.index_sqlite import SQLiteTTLIndexStorage
+
+        storage = SQLiteTTLIndexStorage(
+            _resolve_sqlite_path(sqlite.path, workspace),
+            busy_timeout_ms=sqlite.busy_timeout_ms,
+        )
+        return DirectoryTTL(storage=storage, **config.config)
+    if cache_runtime is None:
+        raise ValueError("TTL requires an initialized RAGFS CacheRuntime")
     return DirectoryTTL(cache_runtime=cache_runtime, **config.config)
 
 
