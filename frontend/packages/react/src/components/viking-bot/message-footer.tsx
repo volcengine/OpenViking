@@ -87,7 +87,7 @@ export function MessageFooter({
   const canCopy = Boolean(text && (message.role === 'user' || onCopy));
   if (!time && !canCopy) return null;
   return (
-    <div className="ov-viking-bot__message-footer">
+    <div className="ov-viking-bot__message-footer" aria-live="off">
       {time ? (
         debugText ? (
           <MessageTime

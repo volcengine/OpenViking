@@ -181,3 +181,25 @@ test('message copy waits for the writer, rejects false results and permits retry
     await view.unmount();
   }
 });
+
+test('message controls stay accessible without joining the live reply', async () => {
+  await initI18n('en');
+  const view = await renderFooter(reply, { showTime: false });
+  try {
+    const button = view.container.querySelector(
+      'button[aria-label="Copy message"]',
+    );
+    assert.ok(button);
+    assert.ok(button.closest('[aria-live="off"]'));
+    assert.equal(button.closest('[aria-hidden="true"]'), null);
+    button.focus();
+    assert.equal(document.activeElement, button);
+    await act(async () => button.click());
+    assert.deepEqual(view.copied, ['Private body: reply']);
+    const feedback = view.container.querySelectorAll('[role="status"]');
+    assert.equal(feedback.length, 1);
+    assert.ok(feedback[0].textContent.trim());
+  } finally {
+    await view.unmount();
+  }
+});
