@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Real MySQL regression contracts for both account-store implementations.
+"""Shared SQL account contracts for MySQL and local SQLite.
 
 Set OV_TEST_MYSQL to connection JSON for an isolated, pre-provisioned database.
 OV_TEST_MYSQL_ACCOUNT_RUNTIME optionally selects a DML-only runtime account.
+SQLite uses a temporary workspace and needs no external database.
 """
 
 import asyncio
@@ -17,8 +18,7 @@ import pytest
 from sqlalchemy import text
 
 from openviking.server.account_stores.models import GroupCreate, UserCreate, UserRoleChange
-from openviking.server.account_stores.mysql import MySQLAccountStore
-from openviking.server.account_stores.mysql_schema import Account
+from openviking.server.account_stores.sql_schema import Account
 from openviking.server.identity import RequestContext, Role
 from openviking.server.store_assembly import build_api_key_manager
 from openviking.storage.ovpack.accounts import AccountRestore, capture_account_snapshot
@@ -33,7 +33,9 @@ from openviking_cli.session.user_id import UserIdentifier
 
 
 @pytest.fixture
-def mysql_params():
+def mysql_params(account_store_provider):
+    if account_store_provider == "sqlite":
+        return {}
     raw = os.environ.get("OV_TEST_MYSQL")
     if not raw:
         pytest.skip("Set OV_TEST_MYSQL for real MySQL account-store regressions")
@@ -41,10 +43,17 @@ def mysql_params():
     return json.loads(raw)
 
 
+@pytest.fixture(params=["mysql", "sqlite"])
+def account_store_provider(request):
+    return request.param
+
+
 @pytest.fixture
-async def mysql_accounts(mysql_params):
-    runtime_params = json.loads(
-        os.environ.get("OV_TEST_MYSQL_ACCOUNT_RUNTIME", json.dumps(mysql_params))
+async def mysql_accounts(mysql_params, account_store_provider, tmp_path):
+    runtime_params = (
+        mysql_params
+        if account_store_provider == "sqlite"
+        else json.loads(os.environ.get("OV_TEST_MYSQL_ACCOUNT_RUNTIME", json.dumps(mysql_params)))
     )
     service = "test-" + uuid4().hex
     managers = []
@@ -54,7 +63,8 @@ async def mysql_accounts(mysql_params):
             "root",
             None,
             service_name=service_name,
-            account_store_provider="mysql",
+            workspace=tmp_path,
+            account_store_provider=account_store_provider,
             account_store_params={
                 **runtime_params,
                 "credential_storage": mode,
@@ -68,6 +78,9 @@ async def mysql_accounts(mysql_params):
         )
         managers.append(manager)
         await manager.load()
+        if account_store_provider == "sqlite":
+            assert manager._store._url.database == str(tmp_path / "_system" / "accounts.db")
+            assert (tmp_path / "_system" / "accounts.db").is_file()
         return manager
 
     try:
@@ -75,14 +88,29 @@ async def mysql_accounts(mysql_params):
     finally:
         for manager in reversed(managers):
             await manager.close()
-        pymysql = pytest.importorskip("pymysql")
-        with pymysql.connect(**mysql_params, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                for name in {manager._store._service_name for manager in managers}:
-                    cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
+        if account_store_provider == "mysql":
+            pymysql = pytest.importorskip("pymysql")
+            with pymysql.connect(**mysql_params, autocommit=True) as connection:
+                with connection.cursor() as cursor:
+                    for name in {manager._store._service_name for manager in managers}:
+                        cursor.execute("DELETE FROM ov_accounts WHERE service_name=%s", (name,))
 
 
-async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accounts, mysql_params):
+async def account_rows(manager, statement):
+    async def read():
+        async with manager._store._session_factory() as session:
+            return (
+                await session.execute(
+                    text(statement), {"service_name": manager._store._service_name}
+                )
+            ).all()
+
+    return await manager._store._sql_runtime.run(read)
+
+
+async def test_mysql_preprovisioned_low_privilege_startup_and_reload(
+    mysql_accounts, mysql_params, account_store_provider
+):
     manager = await mysql_accounts()
     accounts = await manager.list_accounts()
     assert [account["account_id"] for account in accounts] == ["default"]
@@ -98,7 +126,7 @@ async def test_mysql_preprovisioned_low_privilege_startup_and_reload(mysql_accou
     assert (await peer.resolve_identity(key)).user_id == "admin"
     assert (await manager.get_account("acme"))["user_count"] == 1
     raw_runtime = os.environ.get("OV_TEST_MYSQL_ACCOUNT_RUNTIME")
-    if raw_runtime:
+    if raw_runtime and account_store_provider == "mysql":
         import pymysql
 
         with pymysql.connect(**json.loads(raw_runtime), autocommit=True) as connection:
@@ -164,21 +192,13 @@ async def test_mysql_credentials_groups_conditional_rotation_and_service_isolati
         assert page["users"][0]["api_key"] == key
     else:
         assert "api_key" not in page["users"][0]
-    import pymysql
-
-    with pymysql.connect(**mysql_params, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT material FROM ov_accounts_credentials WHERE service_name=%s",
-                (writer._store._service_name,),
-            )
-            materials = cursor.fetchall()
-            assert len(materials) == 2
-            prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
-            assert all(material.startswith(prefix) for (material,) in materials)
-            assert all(
-                key not in material and admin_key not in material for (material,) in materials
-            )
+    materials = await account_rows(
+        writer, "SELECT material FROM ov_accounts_credentials WHERE service_name=:service_name"
+    )
+    assert len(materials) == 2
+    prefix = "sha256:v1:" if mode == "hash" else "aesgcm:v1:"
+    assert all(material.startswith(prefix) for (material,) in materials)
+    assert all(key not in material and admin_key not in material for (material,) in materials)
     new_key = await writer.regenerate_key("acme", "alice", expected_api_key=key)
     with pytest.raises(UnauthenticatedError):
         await peer.resolve_identity(key)
@@ -201,16 +221,11 @@ async def test_mysql_credential_history_and_revocation_timestamps(mysql_accounts
     with pytest.raises(UnauthenticatedError):
         await manager.resolve_identity(first_key)
     assert (await manager.resolve_identity(key)).user_id == "admin"
-    import pymysql
-
-    with pymysql.connect(**mysql_params, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT revoked, revoked_at, active_user_pk FROM ov_accounts_credentials "
-                "WHERE service_name=%s",
-                (manager._store._service_name,),
-            )
-            rows = cursor.fetchall()
+    rows = await account_rows(
+        manager,
+        "SELECT revoked, revoked_at, active_user_pk FROM ov_accounts_credentials "
+        "WHERE service_name=:service_name",
+    )
     assert len(rows) == 11 and sum(revoked for revoked, _, _ in rows) == 10
     assert all(at is not None and active is None for revoked, at, active in rows if revoked)
 
@@ -264,21 +279,16 @@ async def test_mysql_deletion_fences_cas_and_foreign_key_cascades(mysql_accounts
             "acme", [UserCreate(**record) for record in [{"user_id": "bob", "role": "user"}]]
         )
     assert await manager.finish_deletion("acme", None, "account-task")
-    import pymysql
-
-    with pymysql.connect(**mysql_params, autocommit=True) as connection:
-        with connection.cursor() as cursor:
-            for name in (
-                "ov_accounts_users",
-                "ov_accounts_groups",
-                "ov_accounts_credentials",
-                "ov_accounts_group_members",
-            ):
-                cursor.execute(
-                    f"SELECT count(*) FROM {name} WHERE service_name=%s",
-                    (manager._store._service_name,),
-                )
-                assert cursor.fetchone()[0] == 0
+    for name in (
+        "ov_accounts_users",
+        "ov_accounts_groups",
+        "ov_accounts_credentials",
+        "ov_accounts_group_members",
+    ):
+        rows = await account_rows(
+            manager, f"SELECT count(*) FROM {name} WHERE service_name=:service_name"
+        )
+        assert rows[0][0] == 0
 
 
 async def test_mysql_duplicate_writes_and_group_batches_roll_back(mysql_accounts):
@@ -336,7 +346,9 @@ async def test_mysql_concurrent_trusted_identity_bootstrap(mysql_accounts):
     assert (await manager.list_users_page("trusted"))["account_total"] == 2
 
 
-async def test_mysql_cancelled_transaction_rolls_back_before_pool_reuse(mysql_accounts):
+async def test_mysql_cancelled_transaction_rolls_back_before_pool_reuse(
+    mysql_accounts, account_store_provider
+):
     manager = await mysql_accounts()
     store = manager._store
     started = threading.Event()
@@ -346,7 +358,10 @@ async def test_mysql_cancelled_transaction_rolls_back_before_pool_reuse(mysql_ac
             session.add(Account(service_name=store._service_name, account_id="cancelled"))
             await session.flush()
             started.set()
-            await session.execute(text("SELECT SLEEP(30)"))
+            if account_store_provider == "sqlite":
+                await asyncio.sleep(30)
+            else:
+                await session.execute(text("SELECT SLEEP(30)"))
 
     task = asyncio.create_task(store._sql_runtime.run(write))
     assert await asyncio.to_thread(started.wait, 5)
@@ -371,8 +386,17 @@ async def test_mysql_case_sensitive_identifier_lookup_and_pagination(mysql_accou
     assert (await manager.get_account("Acme"))["created_at"].endswith("+00:00")
 
 
-def test_mysql_account_runtime_across_caller_event_loops(mysql_params):
-    store = MySQLAccountStore(service_name="test-" + uuid4().hex, params=mysql_params)
+def test_mysql_account_runtime_across_caller_event_loops(
+    mysql_params, account_store_provider, tmp_path
+):
+    store = build_api_key_manager(
+        "root",
+        None,
+        service_name="test-" + uuid4().hex,
+        workspace=tmp_path,
+        account_store_provider=account_store_provider,
+        account_store_params=mysql_params,
+    )._store
     try:
         asyncio.run(store.load())
         asyncio.run(store.create_account("acme", "admin"))
@@ -382,15 +406,17 @@ def test_mysql_account_runtime_across_caller_event_loops(mysql_params):
         assert asyncio.run(store.get_account("acme"))["user_count"] == 1
     finally:
         asyncio.run(store.close())
-        import pymysql
+        if account_store_provider == "mysql":
+            import pymysql
 
-        with pymysql.connect(**mysql_params, autocommit=True) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "DELETE FROM ov_accounts WHERE service_name=%s", (store._service_name,)
-                )
+            with pymysql.connect(**mysql_params, autocommit=True) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        "DELETE FROM ov_accounts WHERE service_name=%s", (store._service_name,)
+                    )
 
 
+@pytest.mark.parametrize("account_store_provider", ["mysql"], indirect=True)
 async def test_mysql_frozen_files_use_independent_user_rows(mysql_accounts, monkeypatch):
     from openviking_cli.exceptions import InvalidArgumentError
 
