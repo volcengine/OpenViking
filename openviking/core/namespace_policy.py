@@ -85,6 +85,13 @@ def is_system_strategy_uri(uri: str) -> bool:
     return _is_same_or_descendant(uri, SYSTEM_STRATEGY_ROOT)
 
 
+def is_system_strategy_asset_uri(uri: str) -> bool:
+    """Return whether uri is an asset strictly below the system strategy search root."""
+    parts = uri_parts(uri)
+    root_parts = uri_parts(SYSTEM_STRATEGY_SEARCH_ROOT)
+    return len(parts) > len(root_parts) and parts[: len(root_parts)] == root_parts
+
+
 def is_system_context_quotas_uri(uri: str) -> bool:
     """Return whether uri is the account-level context search quotas config file."""
     return tuple(uri_parts(uri)) == tuple(uri_parts(SYSTEM_CONTEXT_QUOTAS_URI))

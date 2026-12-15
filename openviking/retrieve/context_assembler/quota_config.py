@@ -32,6 +32,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from openviking.core.namespace import resolve_current_user_uri
 from openviking.core.namespace_constants import SYSTEM_CONTEXT_QUOTAS_URI
+from openviking.core.namespace_policy import is_system_uri
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.identity import RequestContext
@@ -42,6 +43,7 @@ logger = get_logger(__name__)
 
 MAX_BUCKETS_PER_PROFILE = 20
 MAX_BUCKET_LIMIT = 50
+MAX_QUOTA_CONFIG_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,13 @@ class RetrievalQuotaConfig:
                         type(exc).__name__,
                     )
                     continue
+                if is_system_uri(validated):
+                    logger.warning(
+                        "skipping system retrieval quota uri bucket=%s uri=%s",
+                        bucket.name,
+                        raw_uri,
+                    )
+                    continue
                 if validated not in resolved_uris:
                     resolved_uris.append(validated)
             if not resolved_uris:
@@ -100,7 +109,7 @@ class RetrievalQuotaConfig:
                     min_score=bucket.min_score,
                 )
             )
-        return tuple(resolved)
+        return tuple(resolved) if resolved else None
 
 
 def _parse_bucket(name: str, raw: Any) -> Optional[QuotaBucket]:
@@ -143,7 +152,23 @@ def parse_retrieval_quota_config(raw: Any) -> Optional[RetrievalQuotaConfig]:
     if raw is None:
         return None
     if isinstance(raw, bytes):
+        if len(raw) > MAX_QUOTA_CONFIG_BYTES:
+            logger.warning(
+                "skipping oversized retrieval quota config bytes=%d max_bytes=%d",
+                len(raw),
+                MAX_QUOTA_CONFIG_BYTES,
+            )
+            return None
         raw = raw.decode("utf-8")
+    elif isinstance(raw, str):
+        raw_size = len(raw.encode("utf-8"))
+        if raw_size > MAX_QUOTA_CONFIG_BYTES:
+            logger.warning(
+                "skipping oversized retrieval quota config bytes=%d max_bytes=%d",
+                raw_size,
+                MAX_QUOTA_CONFIG_BYTES,
+            )
+            return None
     data = json.loads(raw) if isinstance(raw, str) else raw
     if not isinstance(data, Mapping):
         return None
@@ -178,7 +203,10 @@ async def _load_one_file(
     ctx: RequestContext,
 ) -> Optional[RetrievalQuotaConfig]:
     try:
-        raw = await viking_fs.read_file(uri, ctx=ctx)
+        try:
+            raw = await viking_fs.read_file(uri, ctx=ctx, max_bytes=MAX_QUOTA_CONFIG_BYTES)
+        except TypeError:
+            raw = await viking_fs.read_file(uri, ctx=ctx)
         return parse_retrieval_quota_config(raw) if raw else None
     except (FileNotFoundError, NotFoundError):
         return None

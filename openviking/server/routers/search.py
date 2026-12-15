@@ -436,12 +436,12 @@ async def find(
     ).model_dump(exclude_none=True)
 
 
-def _context_ignored_fields(request: SearchRequest) -> List[str]:
+def _context_ignored_fields(request: SearchRequest, *, bucketed: bool = False) -> List[str]:
     """Fields accepted but inert in context mode, surfaced through stats."""
     ignored: List[str] = []
     if request.level is not None:
         ignored.append("level")
-    if (request.quotas is not None or request.purpose is not None) and (
+    if (bucketed or request.quotas is not None or request.purpose is not None) and (
         "limit" in request.model_fields_set or request.node_limit is not None
     ):
         ignored.append("limit")
@@ -485,7 +485,7 @@ async def _search_context(
         fn=lambda: assemble_context(service=service, ctx=ctx, params=params),
     )
     result = execution.result
-    ignored = _context_ignored_fields(request)
+    ignored = _context_ignored_fields(request, bucketed=result.stats.get("quotas") is not None)
     if ignored:
         result.stats["ignored"] = ignored
     http_request.state.retrieval_result_count = len(result.entries)

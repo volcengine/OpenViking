@@ -409,12 +409,29 @@ def test_context_quotas_namespace_policy_and_system_permissions() -> None:
 
     admin_ctx = RequestContext(user=UserIdentifier.the_default_user("admin"), role=Role.ADMIN)
     user_ctx = _ctx("alice")
-    for uri in (SYSTEM_STRATEGY_ROOT, SYSTEM_STRATEGY_SEARCH_ROOT, SYSTEM_CONTEXT_QUOTAS_URI):
-        assert _AccessMixin._system_permission_allows(uri, admin_ctx, AclAction.WRITE)
-        assert _AccessMixin._system_permission_allows(uri, admin_ctx, AclAction.MANAGE)
-        assert _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.READ)
-        assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.WRITE)
-        assert not _AccessMixin._system_permission_allows(uri, user_ctx, AclAction.MANAGE)
+    for fixed_dir in (SYSTEM_STRATEGY_ROOT, SYSTEM_STRATEGY_SEARCH_ROOT):
+        assert _AccessMixin._system_permission_allows(fixed_dir, admin_ctx, AclAction.READ)
+        assert not _AccessMixin._system_permission_allows(fixed_dir, admin_ctx, AclAction.WRITE)
+        assert not _AccessMixin._system_permission_allows(fixed_dir, admin_ctx, AclAction.MANAGE)
+        assert _AccessMixin._system_permission_allows(fixed_dir, user_ctx, AclAction.READ)
+        assert not _AccessMixin._system_permission_allows(fixed_dir, user_ctx, AclAction.WRITE)
+        assert not _AccessMixin._system_permission_allows(fixed_dir, user_ctx, AclAction.MANAGE)
+
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_CONTEXT_QUOTAS_URI, admin_ctx, AclAction.WRITE
+    )
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_CONTEXT_QUOTAS_URI, admin_ctx, AclAction.MANAGE
+    )
+    assert _AccessMixin._system_permission_allows(
+        SYSTEM_CONTEXT_QUOTAS_URI, user_ctx, AclAction.READ
+    )
+    assert not _AccessMixin._system_permission_allows(
+        SYSTEM_CONTEXT_QUOTAS_URI, user_ctx, AclAction.WRITE
+    )
+    assert not _AccessMixin._system_permission_allows(
+        SYSTEM_CONTEXT_QUOTAS_URI, user_ctx, AclAction.MANAGE
+    )
 
 
 @pytest.mark.asyncio
@@ -598,3 +615,132 @@ async def test_request_quota_overrides_are_clamped_to_max_bucket_limit() -> None
         ),
     )
     assert res.stats["quotas"] == {"events": 0, "team_experiences": MAX_BUCKET_LIMIT}
+
+
+@pytest.mark.asyncio
+async def test_configured_memory_bucket_preserves_actor_peer_memories() -> None:
+    cfg = {
+        "default": {
+            "events": {"uri": ["viking://~/memories/events"], "limit": 5},
+        }
+    }
+    ctx = RequestContext(
+        user=UserIdentifier.the_default_user("alice"),
+        role=Role.USER,
+        actor_peer_id="peer_1",
+    )
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService(
+        {
+            "viking://user/alice/memories/events": [
+                _FakeHit(
+                    "viking://user/alice/memories/events/self_e1.md",
+                    0.8,
+                    "self event",
+                    context_type="memory",
+                ),
+            ],
+            "viking://user/alice/peers/peer_1/memories/events": [
+                _FakeHit(
+                    "viking://user/alice/peers/peer_1/memories/events/peer_e1.md",
+                    0.9,
+                    "actor peer event",
+                    context_type="memory",
+                ),
+            ],
+            "viking://user/alice/peers": [
+                _FakeHit(
+                    "viking://user/alice/peers/peer_1/memories/events/peer_e1.md",
+                    0.9,
+                    "actor peer event",
+                    context_type="memory",
+                ),
+                _FakeHit(
+                    "viking://user/alice/peers/peer_2/memories/events/other_e1.md",
+                    0.75,
+                    "other peer event",
+                    context_type="memory",
+                ),
+            ],
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    # peer_scope="actor": still retrieves actor_peer's own memories alongside self memories.
+    res_actor = await assemble_context(
+        service=service, ctx=ctx, params=AssembleParams(query="q", peer_scope="actor")
+    )
+    assert [e.uri for e in res_actor.entries] == [
+        "viking://user/alice/peers/peer_1/memories/events/peer_e1.md",
+        "viking://user/alice/memories/events/self_e1.md",
+    ]
+
+    # peer_scope="all": retrieves actor_peer, self, and other_peer memories.
+    res_all = await assemble_context(
+        service=service, ctx=ctx, params=AssembleParams(query="q", peer_scope="all")
+    )
+    assert {e.uri for e in res_all.entries} == {
+        "viking://user/alice/peers/peer_1/memories/events/peer_e1.md",
+        "viking://user/alice/memories/events/self_e1.md",
+        "viking://user/alice/peers/peer_2/memories/events/other_e1.md",
+    }
+
+
+@pytest.mark.asyncio
+async def test_system_uris_in_quota_config_are_skipped_and_fail_open() -> None:
+    cfg = {
+        "default": {
+            "bad_sys": {"uri": ["viking://system/strategy/search"], "limit": 3},
+        }
+    }
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: json.dumps(cfg)})
+    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    # All buckets in the profile point to system URIs -> skipped, fails open to built-in flat mode.
+    res = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert [e.uri for e in res.entries] == ["viking://resources/a.md"]
+
+
+@pytest.mark.asyncio
+async def test_oversized_quota_config_fails_open() -> None:
+    from openviking.retrieve.context_assembler.quota_config import MAX_QUOTA_CONFIG_BYTES
+
+    big_payload = json.dumps(
+        {
+            "default": {
+                "team_docs": {
+                    "uri": ["viking://resources/" + "a" * (MAX_QUOTA_CONFIG_BYTES + 100)],
+                    "limit": 2,
+                }
+            }
+        }
+    )
+    vfs = _FakeVikingFS({SYSTEM_CONTEXT_QUOTAS_URI: big_payload})
+    search = _FakeSearchService({"": [_FakeHit("viking://resources/a.md", 0.8, "doc a")]})
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    res = await assemble_context(service=service, ctx=_ctx(), params=AssembleParams(query="q"))
+    assert [e.uri for e in res.entries] == ["viking://resources/a.md"]
+
+
+@pytest.mark.asyncio
+async def test_whitespace_padded_request_quota_keys_work_without_config() -> None:
+    ctx = _ctx("alice")
+    vfs = _FakeVikingFS()
+    search = _FakeSearchService(
+        {
+            "viking://user/alice/memories/events": [
+                _FakeHit("viking://user/alice/memories/events/e1.md", 0.9, "e1"),
+            ]
+        }
+    )
+    service = SimpleNamespace(viking_fs=vfs, search=search, fs=_FakeFSService())
+
+    res = await assemble_context(
+        service=service,
+        ctx=ctx,
+        params=AssembleParams(query="q", quotas={" events ": 1}),
+    )
+    assert [e.uri for e in res.entries] == ["viking://user/alice/memories/events/e1.md"]
+    assert res.stats["quotas"] == {"events": 1}

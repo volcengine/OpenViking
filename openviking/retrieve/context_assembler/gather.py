@@ -381,11 +381,25 @@ async def gather_candidates(
         threshold_override: Optional[float] = None,
         ignore_not_found: bool = False,
     ) -> List[Candidate]:
-        targets = (
-            list(targets_override)
-            if targets_override is not None
-            else category_targets(bucket, ctx)
-        )
+        if targets_override is not None:
+            targets = list(targets_override)
+            if ctx.actor_peer_id:
+                if bucket in MEMORY_CATEGORIES:
+                    self_target = f"{user_root}/memories/{bucket}"
+                    actor_target = f"{user_root}/peers/{ctx.actor_peer_id}/memories/{bucket}"
+                    if any(t.rstrip("/") == self_target for t in targets) and not any(
+                        t.rstrip("/") == actor_target for t in targets
+                    ):
+                        targets.append(actor_target)
+                elif bucket == "resources":
+                    self_target = f"{user_root}/resources"
+                    actor_target = f"{user_root}/peers/{ctx.actor_peer_id}/resources"
+                    if any(t.rstrip("/") == self_target for t in targets) and not any(
+                        t.rstrip("/") == actor_target for t in targets
+                    ):
+                        targets.append(actor_target)
+        else:
+            targets = category_targets(bucket, ctx)
         bucket_threshold = (
             None
             if reranker is not None

@@ -74,7 +74,10 @@ REINDEX_TASK_TYPE = "admin_reindex"
 REINDEX_ENQUEUE_ERROR = "Failed to enqueue reindex processing"
 _USER_REINDEX_FIXED_ROOTS = ("resources", "skills", "memories", "peers")
 _USER_REINDEX_EXCLUDED_ROOTS = frozenset({"sessions", "privacy", "settings"})
-_MEMORY_NON_SOURCE_FILENAMES = ABSTRACT_OVERVIEW_FILENAMES | {".relations.json", ".ovgitignore"}
+_MEMORY_NON_SOURCE_FILENAMES = ABSTRACT_OVERVIEW_FILENAMES | {
+    ".relations.json",
+    ".ovgitignore",
+}
 
 
 # Trailing markers VikingFS appends when a directory has no generated .abstract.md/.overview.md
