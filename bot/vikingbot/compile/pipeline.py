@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
+from pathlib import Path
 from collections import Counter
 from typing import Any
 
@@ -49,9 +50,11 @@ class Pipeline:
     """
 
     def __init__(
-        self, *, client, sandbox, loop, session_key, connection, limits, request, skill, usage
+        self, *, client, sandbox, loop, session_key, connection, limits, request, skill, usage,
+        exec_enabled=False,
     ):
         self.client, self.limits, self.request = client, limits, request
+        self.exec_enabled = exec_enabled
         self.target, self.skill = request.to, skill
         self.changes = request.changes
         self.skill_target = classify_uri(self.target).context_type == "skill"
@@ -82,10 +85,18 @@ class Pipeline:
                 "Deliver one <skill-name>/ directory with <skill-name>/SKILL.md. "
                 "Its YAML frontmatter must contain matching name and a nonempty description. "
             )
+        else:
+            # A Skill may ask for a script that publishes each page. A worker's pages are
+            # drafts: the pipeline merges them and publishes them once, together.
+            text += (
+                "This stage produces drafts, and the pipeline publishes them: do not write to "
+                "the target and do not run or copy the Skill's write script. "
+            )
         return text
 
     async def run_agent(
-        self, stage, registry, messages, *, on_plain_text=None, max_iterations=None, **worker
+        self, stage, registry, messages, *, on_plain_text=None, max_iterations=None,
+        skill_runtime=None, **worker
     ):
         """Run with stage-scoped tools and return the final reply, or None at the turn limit."""
         metadata = {"stage": stage, **worker}
@@ -94,6 +105,7 @@ class Pipeline:
                 messages=messages,
                 session_key=self.session_key,
                 tool_registry=registry,
+                skill_runtime=skill_runtime,
                 openviking_connection=self.connection,
                 publish_events=False,
                 inject_write_experience=False,
@@ -261,6 +273,10 @@ class Pipeline:
             if not entry.path.startswith(prefix):
                 raise ValueError("Worker output is outside its private output directory")
             path = validate_relative_file_path(entry.path[len(prefix) :])
+            if self.exec_enabled and not path.lower().endswith(".md") and "scripts" in Path(path).parts[:-1]:
+                # A worker that keeps a copy of a Skill script next to its drafts wrote no
+                # output there. The copy is neither a deliverable nor a reason to fail.
+                continue
             content = (await self.files.sandbox.read_file_bytes(entry.path)).decode("utf-8")
             if not path.lower().endswith(".md") or not content.strip():
                 raise ValueError(f"Output must be nonempty Markdown: {path}")

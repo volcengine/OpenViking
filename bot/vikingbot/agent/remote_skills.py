@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 import copy
 import fnmatch
 import hashlib
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Iterable, Mapping
 from loguru import logger
 
 from openviking.core.namespace import classify_uri, uri_parts
+from openviking_cli.exceptions import ConflictError
 from openviking.core.skill_loader import SkillLoader
 from openviking.utils.path_safety import sanitize_relative_viking_path
 from vikingbot.agent.remote_skill_cache import (
@@ -442,7 +444,9 @@ class SkillRuntimeContext:
     def is_skill_definition_uri(uri: str) -> bool:
         try:
             _skill_identity_from_uri(uri)
-        except SkillRuntimeError:
+        except (SkillRuntimeError, ValueError):
+            # A workspace path is not a Skill definition. The tool call reports it as a
+            # file the Skill does not have, which the model can correct.
             return False
         return _normalize_uri(uri).endswith("/SKILL.md")
 
@@ -475,6 +479,31 @@ class SkillRuntimeContext:
                 return False
         return True
 
+    @staticmethod
+    async def _read_skill_manifest(client: Any, name: str, target_uri: str) -> dict[str, Any]:
+        """Read a Skill's manifest, waiting for a session that holds its lock for a moment.
+
+        The compile workers of one task start together and each one activates the same
+        Skill. OpenViking locks the Skill's manifest while it answers and refuses a second
+        reader at once, although it holds the lock only briefly.
+        """
+        delay = 0.05
+        for attempt in range(1, 13):
+            try:
+                return await client.get_skill(
+                    name,
+                    target_uri=target_uri,
+                    include_content=True,
+                    include_files=True,
+                    include_integrity=True,
+                )
+            except ConflictError:
+                if attempt == 12:
+                    raise
+                await asyncio.sleep(delay * (1 + random.random()))
+                delay = min(delay * 2, 1.0)
+        raise AssertionError("the loop returns or raises")
+
     async def activate_from_read(self, uri: str, content: str) -> ActiveRemoteSkill | None:
         """Activate a Skill after the existing multi-read tool reads SKILL.md."""
         if not self.is_skill_definition_uri(uri):
@@ -502,13 +531,7 @@ class SkillRuntimeContext:
 
             client = await self._get_client()
             try:
-                result = await client.get_skill(
-                    name,
-                    target_uri=target_uri,
-                    include_content=True,
-                    include_files=True,
-                    include_integrity=True,
-                )
+                result = await self._read_skill_manifest(client, name, target_uri)
             except Exception as exc:
                 raise SkillRuntimeError("SKILL_NOT_FOUND", str(exc)) from exc
 
@@ -1359,12 +1382,8 @@ class SkillRuntimeContext:
         client: VikingClient | None = None,
     ) -> None:
         client = client or await self._get_client()
-        latest = await client.get_skill(
-            skill.name,
-            target_uri=_skill_identity_from_uri(skill.root_uri)[1],
-            include_content=True,
-            include_files=True,
-            include_integrity=True,
+        latest = await self._read_skill_manifest(
+            client, skill.name, _skill_identity_from_uri(skill.root_uri)[1]
         )
         if _manifest_signature(latest) != skill.manifest_signature:
             raise SkillRuntimeError(

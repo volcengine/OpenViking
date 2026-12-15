@@ -28,12 +28,15 @@ from vikingbot.compile.ops import reduce as reduce_op
 from vikingbot.compile.ops.shuffle import Shuffle
 from vikingbot.compile.pipeline import Pipeline
 from vikingbot.compile.pipeline_io import PipelineResume
+from vikingbot.compile.models import COMPILE_DRAFT_ROOT
+from vikingbot.compile.pipeline_agent import skill_location, worker_tools
 from vikingbot.compile.plan import Contract, PlanProposal, Routing, Transform, parse_plan
 from vikingbot.compile.renderer import RenderedBundle
 from vikingbot.compile.results import Document, Group, RouteResponse
 from vikingbot.compile.service import BotCompileService
 from vikingbot.compile.skill_resources import EvidenceReader
 from vikingbot.compile.sources import split_source
+from vikingbot.agent.tools.shell import ExecTool
 from vikingbot.config.schema import Config, SessionKey
 from vikingbot.openviking_mount.ov_server import VikingClient
 from vikingbot.providers.base import LLMProvider, LLMResponse, ToolCallRequest
@@ -1379,3 +1382,80 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert result.created == [b] and result.unchanged == [a]
     assert calls == [("map", "b.md"), "route", ("reduce", "b.md")]
     assert targets[b].endswith(b"Updated source fact")
+
+
+def _skill_answer(pipeline):
+    """The manifest of the fixture's Skill, as the client returns it to a worker."""
+    skill = pipeline.skill
+    return {
+        "root_uri": pipeline.request.skill,
+        "content": skill,
+        "revision": "test",
+        "content_sha256": content_hash(skill),
+        "files": [
+            {"path": "SKILL.md", "uri": f"{pipeline.request.skill}/SKILL.md",
+             "size": len(skill.encode()), "sha256": content_hash(skill)}
+        ],
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_worker_has_the_shell_only_when_the_compile_may_run_scripts(pipeline, monkeypatch):
+    # The bound shell reads the Skill through the task's own client.
+    monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=pipeline.client))
+    pipeline.skill = "---\nname: wiki\ndescription: Compile fixture V3\n---\nWrite Markdown.\n"
+    loop = pipeline.loop
+    loop.config.sandbox.backends.direct.allow_compile_exec = True
+    if loop.tools.get("exec") is None:
+        loop.tools.register(ExecTool())
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
+
+    registry, skill_runtime, active, reader = await worker_tools(pipeline, "out", readonly, {})
+
+    assert registry.has("write_file") and not registry.has("exec")
+    assert skill_runtime is None and active is None and reader is not None
+
+    pipeline.exec_enabled = True
+    pipeline.client.get_skill = AsyncMock(return_value=_skill_answer(pipeline))
+    registry, skill_runtime, active, _ = await worker_tools(pipeline, "out", readonly, {})
+
+    # The shell is bound to the Skill: a script named by its Skill-relative path resolves.
+    assert registry.has("exec") and registry.has("write_file")
+    assert active is not None and active.root_uri == pipeline.request.skill
+    assert skill_runtime is not None and skill_runtime.active_skills == {pipeline.request.skill: active}
+
+
+@pytest.mark.asyncio
+async def test_a_worker_is_told_where_the_skill_files_are(pipeline):
+    materialize = AsyncMock(return_value="/task/.remote-skill/1/wiki")
+
+    note = await skill_location(pipeline, SimpleNamespace(materialize=materialize), None)
+
+    materialize.assert_awaited_once_with(None)
+    assert "/task/.remote-skill/1/wiki/scripts/<name>.py" in note
+    assert "never copy" in note
+
+
+def test_a_worker_is_told_that_the_pipeline_publishes_its_drafts(pipeline):
+    instructions = pipeline.output_instructions
+
+    assert "do not write to the target" in instructions
+    assert "do not run or copy the Skill's write script" in instructions
+
+
+@pytest.mark.asyncio
+async def test_a_copy_of_a_skill_script_inside_a_worker_output_is_not_an_output(pipeline):
+    root = f"{COMPILE_DRAFT_ROOT}/attempt-1/output"
+    sandbox = pipeline.files.sandbox
+    await sandbox.write_file(f"{root}/drafts/topic.md", "# Topic\n")
+    await sandbox.write_file(f"{root}/drafts/scripts/write_wiki.py", "print('page')\n")
+    pipeline.exec_enabled = True
+
+    documents, _ = await pipeline.collect_drafts(root, ["source-1"], "wrote one page")
+
+    assert [document.path for document in documents] == ["drafts/topic.md"]
+    # Without a shell a worker has no reason to keep a script: anything that is not
+    # Markdown in its output is still refused.
+    pipeline.exec_enabled = False
+    with pytest.raises(ValueError, match="nonempty Markdown: drafts/scripts/write_wiki.py"):
+        await pipeline.collect_drafts(root, ["source-1"], "wrote one page")
