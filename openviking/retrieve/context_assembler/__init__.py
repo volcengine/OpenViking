@@ -27,7 +27,6 @@ from openviking.retrieve.context_assembler.quota_config import (
     RetrievalQuotaConfig,
     load_retrieval_quota_config,
     parse_retrieval_quota_config,
-    user_retrieval_quotas_uri,
 )
 from openviking.retrieve.context_assembler.render import render_context, render_entry
 from openviking.retrieve.context_assembler.rewrite import normalize_digest, server_rewrite_enabled
@@ -60,5 +59,4 @@ __all__ = [
     "render_context",
     "render_entry",
     "server_rewrite_enabled",
-    "user_retrieval_quotas_uri",
 ]

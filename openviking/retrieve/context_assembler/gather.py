@@ -245,7 +245,7 @@ async def gather_candidates(
 
     With a ``reranker``, the merged candidate pool is rescored against
     ``rerank_query`` in one call before quotas, backfill and the flat cut run.
-    When ``configured_buckets`` is provided (loaded from ``.retrieval_quotas.json``),
+    When ``configured_buckets`` is provided (loaded from ``context_quotas.json``),
     every bucket explicitly supplies its ``uris``, ``limit`` and optional ``min_score``.
     """
     peer_scope = "actor" if peer_scope == "actor" else "all"

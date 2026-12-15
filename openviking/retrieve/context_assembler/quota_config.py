@@ -1,11 +1,10 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Retrieval quota configuration loaded from OV hidden config files.
+"""Context search quota configuration loaded from the system strategy config file.
 
-Lookup order (first existing valid file wins):
-1. User-level: ``viking://user/<user_id>/.retrieval_quotas.json``
-2. System-level: ``viking://system/.retrieval_quotas.json``
-3. Built-in defaults in code.
+Lookup order:
+1. System-level: ``viking://system/strategy/search/context_quotas.json``
+2. Built-in defaults in code.
 
 File schema (top-level keys are purpose names such as ``default``, ``coding``,
 ``chat``; each bucket explicitly declares ``uri`` as an array of Viking URIs):
@@ -14,7 +13,7 @@ File schema (top-level keys are purpose names such as ``default``, ``coding``,
 
     {
       "default": {
-        "events": {"uri": ["viking://~/memories/events"], "limit": 10},
+        "events": {"uri": ["viking://~/memories/events"], "limit": 5},
         "team_experiences": {
           "uri": ["viking://resources/team-experiences/"],
           "limit": 3,
@@ -26,17 +25,13 @@ File schema (top-level keys are purpose names such as ``default``, ``coding``,
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
-from openviking.core.namespace import canonical_user_root, resolve_current_user_uri
-from openviking.core.namespace_constants import (
-    RETRIEVAL_QUOTAS_FILENAME,
-    SYSTEM_RETRIEVAL_QUOTAS_URI,
-)
+from openviking.core.namespace import resolve_current_user_uri
+from openviking.core.namespace_constants import SYSTEM_CONTEXT_QUOTAS_URI
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.server.identity import RequestContext
@@ -106,11 +101,6 @@ class RetrievalQuotaConfig:
                 )
             )
         return tuple(resolved)
-
-
-def user_retrieval_quotas_uri(ctx: RequestContext) -> str:
-    """Return the current user's hidden retrieval quota config URI."""
-    return f"{canonical_user_root(ctx)}/{RETRIEVAL_QUOTAS_FILENAME}"
 
 
 def _parse_bucket(name: str, raw: Any) -> Optional[QuotaBucket]:
@@ -207,23 +197,13 @@ async def load_retrieval_quota_config(
     service: Any,
     ctx: RequestContext,
 ) -> Optional[RetrievalQuotaConfig]:
-    """Load retrieval quota config concurrently: user hidden file takes precedence over system."""
+    """Load context search quota config from ``viking://system/strategy/search/context_quotas.json``."""
     viking_fs = getattr(service, "viking_fs", None)
     if viking_fs is None or not callable(getattr(viking_fs, "read_file", None)):
         return None
 
-    user_config, system_config = await asyncio.gather(
-        _load_one_file(
-            viking_fs=viking_fs,
-            uri=user_retrieval_quotas_uri(ctx),
-            ctx=ctx,
-        ),
-        _load_one_file(
-            viking_fs=viking_fs,
-            uri=SYSTEM_RETRIEVAL_QUOTAS_URI,
-            ctx=ctx,
-        ),
+    return await _load_one_file(
+        viking_fs=viking_fs,
+        uri=SYSTEM_CONTEXT_QUOTAS_URI,
+        ctx=ctx,
     )
-    if user_config is not None:
-        return user_config
-    return system_config
