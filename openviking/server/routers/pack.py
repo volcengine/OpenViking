@@ -9,7 +9,7 @@ from typing import Literal, Optional
 from urllib.parse import quote
 
 import anyio
-from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.responses import Response as FastAPIResponse
 from pydantic import BaseModel, ConfigDict
@@ -130,12 +130,9 @@ async def backup_full_dump(
 async def restore_full_dump(
     request: Request,
     file: UploadFile = File(...),
-    maintenance: bool = Form(...),
     ctx: RequestContext = Depends(get_request_context),
 ):
-    """Restore every saved account. maintenance=True asserts writers are stopped."""
-    if not maintenance:
-        raise InvalidArgumentError("Full restore requires maintenance=true")
+    """Restore every saved account. Keep writers stopped through success or retry."""
     limit = request.app.state.config.temp_upload.shared_max_size_bytes
     directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-restore-")
     archive_path = os.path.join(directory, "full-dump.zip")

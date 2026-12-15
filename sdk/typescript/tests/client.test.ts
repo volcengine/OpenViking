@@ -49,7 +49,7 @@ describe("OpenVikingClient", () => {
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      await expect(client.restoreFullDump(path, true)).rejects.toThrow(
+      await expect(client.restoreFullDump(path)).rejects.toThrow(
         "fs.openAsBlob",
       );
       expect(fetcher).not.toHaveBeenCalled();
@@ -81,7 +81,6 @@ describe("OpenVikingClient", () => {
           const file = form.get("file") as Blob;
           expect(file.size).toBe(size);
           expect(await file.slice(0, 14).text()).toBe("full-dump-data");
-          expect(form.get("maintenance")).toBe("true");
           return ok({ restored: true });
         });
         const client = new OpenVikingClient({
@@ -96,9 +95,6 @@ describe("OpenVikingClient", () => {
         expect(path).toBe(join(directory, "nested", "dump.zip"));
         expect(await readFile(path, "utf8")).toBe("full-dump-data");
         await truncate(path, size);
-        await expect(client.restoreFullDump(path, false)).rejects.toThrow(
-          "maintenance",
-        );
         const readFileSpy = vi
           .spyOn(fsPromises, "readFile")
           .mockRejectedValue(
@@ -106,7 +102,7 @@ describe("OpenVikingClient", () => {
           );
         syncBuiltinESMExports();
         try {
-          expect(await client.restoreFullDump(path, true)).toEqual({
+          expect(await client.restoreFullDump(path)).toEqual({
             restored: true,
           });
           expect(readFileSpy).not.toHaveBeenCalled();

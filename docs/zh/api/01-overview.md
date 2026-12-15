@@ -514,7 +514,7 @@ JSON 输出 - 错误：
 | POST | `/api/v1/pack/backup` | 备份公开作用域 |
 | POST | `/api/v1/pack/restore` | 恢复备份包 |
 | POST | `/api/v1/pack/full-backup` | 下载所有账号的全量备份 ZIP（仅 ROOT） |
-| POST | `/api/v1/pack/full-restore` | 提交 ZIP，在维护模式下恢复所有已备份账号（仅 ROOT） |
+| POST | `/api/v1/pack/full-restore` | 提交 ZIP，恢复所有已备份账号；需先停止写入（仅 ROOT） |
 | GET | `/api/v1/pack/download/{task_id}` | 下载异步导出或备份生成的 `.ovpack` |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | 下载多文件分片导出或备份的 `manifest.json` |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | 下载多文件分片导出或备份的单个分片 `.ovpack` |

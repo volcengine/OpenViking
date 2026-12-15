@@ -521,7 +521,7 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | POST | `/api/v1/pack/backup` | Back up public scopes |
 | POST | `/api/v1/pack/restore` | Restore a backup package |
 | POST | `/api/v1/pack/full-backup` | Download a full dump ZIP of all accounts (ROOT only) |
-| POST | `/api/v1/pack/full-restore` | Submit a ZIP and restore all saved accounts in maintenance mode (ROOT only) |
+| POST | `/api/v1/pack/full-restore` | Submit a ZIP and restore all saved accounts; stop writers first (ROOT only) |
 | GET | `/api/v1/pack/download/{task_id}` | Download the `.ovpack` from an asynchronous export or backup |
 | GET | `/api/v1/pack/download/{task_id}/manifest` | Download `manifest.json` from a multi-part export or backup |
 | GET | `/api/v1/pack/download/{task_id}/parts/{part_index}` | Download one part archive from a multi-part export or backup |

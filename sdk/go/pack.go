@@ -67,11 +67,8 @@ func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOption
 	return outPath, err
 }
 
-// RestoreFullDump requires ROOT and maintenance=true: keep writers stopped through retry.
-func (c *Client) RestoreFullDump(ctx context.Context, source string, maintenance bool) (map[string]any, error) {
-	if !maintenance {
-		return nil, fmt.Errorf("openviking: full dump restore requires maintenance=true")
-	}
+// RestoreFullDump requires ROOT. Keep writers stopped through success or retry.
+func (c *Client) RestoreFullDump(ctx context.Context, source string) (map[string]any, error) {
 	info, err := os.Stat(source)
 	if err != nil {
 		return nil, err
@@ -79,7 +76,7 @@ func (c *Client) RestoreFullDump(ctx context.Context, source string, maintenance
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("openviking: full dump ZIP must be a file")
 	}
-	data, err := c.uploadFile(ctx, source, "/api/v1/pack/full-restore", map[string]string{"maintenance": "true"})
+	data, err := c.uploadFile(ctx, source, "/api/v1/pack/full-restore", nil)
 	if err != nil {
 		return nil, err
 	}

@@ -3,31 +3,29 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn full_dump_commands_require_explicit_maintenance_and_support_sudo() {
+fn full_dump_commands_support_sudo() {
     let root = Cli::command();
     assert!(root.find_subcommand("full-dump-backup").is_none());
     assert!(root.find_subcommand("full-dump-restore").is_none());
     let admin = root.find_subcommand("admin").unwrap();
     assert!(admin.find_subcommand("backup").is_none());
     assert!(admin.find_subcommand("restore").is_none());
-    assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--full"]).is_err());
-    assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--maintenance"]).is_err());
+    assert!(Cli::try_parse_from(["ov", "restore", "dump.zip", "--full"]).is_ok());
     assert!(Cli::try_parse_from([
-        "ov", "restore", "dump.zip", "--full", "--maintenance", "--on-conflict=fail",
+        "ov", "restore", "dump.zip", "--full", "--on-conflict=fail",
     ]).is_err());
     for command in ["backup", "restore"] {
         assert!(!Cli::try_parse_from(["ov", command, "dump.ovpack"])
             .unwrap().command.supports_sudo());
     }
     let cli = Cli::try_parse_from([
-        "ov", "restore", "dump.zip", "--full", "--sudo", "--maintenance",
+        "ov", "restore", "dump.zip", "--full", "--sudo",
     ]).unwrap();
     assert!(cli.sudo && cli.command.supports_sudo());
     assert!(matches!(
         cli.command,
         Commands::Restore {
             full: true,
-            maintenance: true,
             ..
         }
     ));

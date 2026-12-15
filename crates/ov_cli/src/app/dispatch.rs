@@ -442,7 +442,6 @@ pub(super) async fn dispatch(
         Commands::Restore {
             file_path,
             full,
-            maintenance,
             on_conflict,
             vector_mode,
             wait,
@@ -453,7 +452,7 @@ pub(super) async fn dispatch(
                 }
                 let result = ctx
                     .get_client()
-                    .restore_full_dump(&file_path, maintenance)
+                    .restore_full_dump(&file_path)
                     .await?;
                 crate::output::output_success(&result, ctx.output_format, ctx.compact);
                 return Ok(());

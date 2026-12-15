@@ -32,11 +32,10 @@ def http_client(app, **kwargs):
     )
 
 
-async def restore_upload(client, content, **options):
+async def restore_upload(client, content):
     return await client.post(
         "/api/v1/pack/full-restore",
         files={"file": ("dump.zip", content)},
-        data=options,
     )
 
 
@@ -162,11 +161,8 @@ async def test_full_dump_restore_validates_before_mutation(tmp_path, monkeypatch
     monkeypatch.setattr(pack, "_full_dump", lambda: service)
     monkeypatch.setattr(pack.tempfile, "tempdir", str(tmp_path))
     async with http_client(app_for(Role.ROOT)) as client:
-        for options, status in [({}, 422), ({"maintenance": False}, 400)]:
-            assert (await restore_upload(client, b"x", **options)).status_code == status
-        assert (
-            await restore_upload(client, archive.read_bytes(), maintenance=True)
-        ).status_code == 400
+        assert (await restore_upload(client, b"x")).status_code == 400
+        assert (await restore_upload(client, archive.read_bytes())).status_code == 400
     service.restore.assert_not_awaited()
     assert not list(tmp_path.glob("openviking-full-restore-*"))
     assert not (tmp_path / "escape").exists()
@@ -199,7 +195,6 @@ async def test_full_restore_cleans_interrupted_upload(tmp_path, monkeypatch, out
         operation = pack.restore_full_dump(
             request=SimpleNamespace(app=app_for(Role.ROOT)),
             file=SimpleNamespace(read=read),
-            maintenance=True,
             ctx=ROOT_CONTEXT,
         )
         if outcome == "scope_cancel":
@@ -385,12 +380,12 @@ async def test_real_root_restore_failure_retry_cancel_and_limit(tmp_path, monkey
         assert len(data) == app.state.config.temp_upload.shared_max_size_bytes
         for status in [412, 200, None]:
             with anyio.CancelScope() as scope:
-                response = await restore_upload(client, data, maintenance=True)
+                response = await restore_upload(client, data)
                 assert response.status_code == status, response.text
             assert scope.cancelled_caught == (status is None)
             assert not attempts[-1].exists()
             assert not list(tmp_path.glob("openviking-full-restore-*"))
-        response = await restore_upload(client, data + b"x", maintenance=True)
+        response = await restore_upload(client, data + b"x")
         assert response.status_code == 400 and "size limit" in response.text
         assert not list(tmp_path.glob("openviking-full-restore-*"))
         assert (await client.post("/api/v1/pack/full-dump/upload")).status_code == 404
@@ -412,7 +407,7 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
                 ("backup", {"json": {}}),
                 (
                     "restore",
-                    {"files": {"file": ("dump.zip", b"zip")}, "data": {"maintenance": "true"}},
+                    {"files": {"file": ("dump.zip", b"zip")}},
                 ),
             ]:
                 response = await client.post(

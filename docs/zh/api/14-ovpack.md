@@ -15,7 +15,7 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 | 方法 | 路径 | 输入 | 返回 |
 |---|---|---|---|
 | POST | `/api/v1/pack/full-backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`，或 `{}` 使用默认值 | 下载 `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/full-restore` | Multipart `file`、`maintenance=true` | `result.restored=true` |
+| POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
 
 默认包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
 ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
@@ -44,22 +44,22 @@ TypeScript `restoreFullDump` 要求 `fs.openAsBlob`（建议 Node.js 20+）进�
 缺少该能力会在上传前报错，不再将整份 ZIP 读入 Buffer；其他 SDK 方法保留既有的
 Node.js 18 兼容行为。服务端上传大小上限仍然生效。
 
-备份前停止所有写入、后台任务及外部存储写入，以保证一致性。恢复期间一直停止写入，
-直到成功或完成重试。`maintenance=true` 只是调用者声明，不会自动暂停任务。
+备份前停止所有写入、后台任务及外部存储写入，以保证一致性。恢复前同样停止这些写入，
+并持续停写直到恢复成功，包括失败后的重试期间。服务端不强制停写，也不会自动暂停任务。
 恢复可能在失败前部分生效，不提供跨提供者事务回滚；保持 ZIP 不变并在停写状态下重试。
 
 ```bash
 ov backup ./full-dump.zip --full --sudo --max-part-size 256MB
-ov restore ./full-dump.zip --full --sudo --maintenance
+ov restore ./full-dump.zip --full --sudo
 ```
 
 `--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。
 
 Python 异步和同步客户端提供 `backup_full_dump(path, include_vectors=True,
-max_part_size=None)`、`restore_full_dump(path, maintenance=True)`。
+max_part_size=None)`、`restore_full_dump(path)`。
 Go 提供 `BackupFullDump(ctx, path, opts)`（nil opts 默认包含向量）、
-`RestoreFullDump(ctx, path, true)`；TypeScript 提供
-`backupFullDump(path, true, {maxPartSize})`、`restoreFullDump(path, true)`。
+`RestoreFullDump(ctx, path)`；TypeScript 提供
+`backupFullDump(path, true, {maxPartSize})`、`restoreFullDump(path)`。
 传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
 SDK 直接将 ZIP 提交给恢复接口。
 
@@ -90,12 +90,12 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
 ### restore_full_dump
 
 `POST /api/v1/pack/full-restore` 直接接收 ZIP 并恢复所有已备份账号。
-仅允许 ROOT 执行，直到成功或完成重试前持续停止所有写入，接口不会自动暂停写入。
+仅允许 ROOT 执行。恢复前停止所有写入，并持续停写直到恢复成功，包括失败后的重试期间；
+接口不会自动暂停写入。
 
 | Multipart 字段 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
 | file | file | 是 | - | 全量备份 ZIP |
-| maintenance | boolean | 是 | - | 必须为 `true`，声明写入持续停止 |
 
 成功返回标准 JSON 响应包：
 
@@ -111,8 +111,7 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/full-restore \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -F "file=@full-dump.zip" \
-  -F "maintenance=true"
+  -F "file=@full-dump.zip"
 ```
 
 ## 异步执行

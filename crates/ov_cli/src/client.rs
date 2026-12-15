@@ -2143,12 +2143,7 @@ impl HttpClient {
         .await
     }
 
-    pub async fn restore_full_dump(&self, source: &str, maintenance: bool) -> Result<Value> {
-        if !maintenance {
-            return Err(Error::Client(
-                "Full dump restore requires --maintenance; stop all writers first".into(),
-            ));
-        }
+    pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
         let path = Path::new(source);
         if !path.is_file() {
             return Err(Error::Client("Full dump ZIP must be a local file".into()));
@@ -2157,7 +2152,7 @@ impl HttpClient {
             .upload_file(
                 path,
                 "/api/v1/pack/full-restore",
-                &[("maintenance", "true")],
+                &[],
                 self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
             )
             .await
@@ -3594,7 +3589,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn full_dump_client_transfers_zip_and_requires_maintenance() {
+    async fn full_dump_client_transfers_zip() {
         use std::time::Duration;
         let (url, server) = spawn_pack_download_server(vec![
             (b"full-dump-zip".to_vec(), Duration::ZERO),
@@ -3613,14 +3608,8 @@ mod tests {
         let path = directory.path().join("openviking-full-dump.zip");
         assert_eq!(result["file"], path.to_string_lossy().as_ref());
         assert_eq!(std::fs::read(&path).unwrap(), b"full-dump-zip");
-        assert!(
-            client
-                .restore_full_dump(path.to_str().unwrap(), false)
-                .await
-                .is_err()
-        );
         let result = client
-            .restore_full_dump(path.to_str().unwrap(), true)
+            .restore_full_dump(path.to_str().unwrap())
             .await
             .unwrap();
         assert_eq!(result["restored"], true);

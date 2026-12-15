@@ -2628,10 +2628,8 @@ class AsyncHTTPClient:
         await self._stream_to_file("POST", "/api/v1/pack/full-backup", path, json=body)
         return str(path)
 
-    async def restore_full_dump(self, file_path: str, *, maintenance: bool) -> Dict[str, Any]:
+    async def restore_full_dump(self, file_path: str) -> Dict[str, Any]:
         """ROOT only. Keep all writers stopped through success or retry."""
-        if maintenance is not True:
-            raise ValueError("Full dump restore requires maintenance=True")
         if not Path(file_path).is_file():
             raise ValueError(f"Full dump ZIP is not a file: {file_path}")
         with open(file_path, "rb") as file:
@@ -2639,7 +2637,6 @@ class AsyncHTTPClient:
                 "POST",
                 "/api/v1/pack/full-restore",
                 files={"file": (Path(file_path).name, file, "application/zip")},
-                data={"maintenance": "true"},
             )
         return self._handle_response(response)
 
@@ -4160,9 +4157,9 @@ class SyncHTTPClient:
             )
         )
 
-    def restore_full_dump(self, file_path: str, *, maintenance: bool) -> Dict[str, Any]:
-        """ROOT only. maintenance=True asserts all writers remain stopped."""
-        return run_async(self._async_client.restore_full_dump(file_path, maintenance=maintenance))
+    def restore_full_dump(self, file_path: str) -> Dict[str, Any]:
+        """ROOT only. Keep all writers stopped through success or retry."""
+        return run_async(self._async_client.restore_full_dump(file_path))
 
     def import_ovpack(
         self,

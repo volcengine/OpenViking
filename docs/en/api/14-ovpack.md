@@ -18,7 +18,7 @@ The full HTTP routes are:
 | Method | Path | Input | Result |
 |---|---|---|---|
 | POST | `/api/v1/pack/full-backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`; `{}` uses defaults | Downloadable `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/full-restore` | Multipart `file`, `maintenance=true` | `result.restored=true` |
+| POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
 
 `include_vectors` defaults to true; `max_part_size` limits each **inner** OVPack
 part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
@@ -58,23 +58,24 @@ instead of reading the complete ZIP into a Buffer. Other SDK methods retain thei
 existing Node.js 18 compatibility. The server upload size limit still applies.
 
 Stop all writers, background jobs and external storage writers before backup for
-a consistent snapshot. Before restore, stop writers and keep them stopped through
-success or retry. `maintenance=true` is a caller assertion; it does not pause jobs.
+a consistent snapshot. Before restore, stop all writers, background jobs and external
+storage writers and keep them stopped until restore succeeds, including retries.
+The server does not enforce this or pause jobs automatically.
 Restore is retryable and can partially apply before a failure; it has no rollback
 across providers. Retry the same immutable ZIP while writers remain stopped.
 
 ```bash
 ov backup ./full-dump.zip --full --sudo --max-part-size 256MB
-ov restore ./full-dump.zip --full --sudo --maintenance
+ov restore ./full-dump.zip --full --sudo
 ```
 
 `--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.
 
 Python async/sync clients expose `backup_full_dump(path, include_vectors=True,
-max_part_size=None)` and `restore_full_dump(path, maintenance=True)`. Go clients
+max_part_size=None)` and `restore_full_dump(path)`. Go clients
 expose `BackupFullDump(ctx, path, opts)` (nil opts include vectors) and
-`RestoreFullDump(ctx, path, true)`. TypeScript exposes
-`backupFullDump(path, true, {maxPartSize})` and `restoreFullDump(path, true)`.
+`RestoreFullDump(ctx, path)`. TypeScript exposes
+`backupFullDump(path, true, {maxPartSize})` and `restoreFullDump(path)`.
 Use an explicit local ZIP file path. Backup returns its path; restore returns
 `{"restored":true}`. The SDKs send the ZIP directly to the restore endpoint.
 
@@ -105,13 +106,12 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
 ### restore_full_dump
 
 `POST /api/v1/pack/full-restore` receives a ZIP and restores all saved accounts.
-ROOT authentication is required. Keep all writers stopped through
-success or retry; this request does not pause them automatically.
+ROOT authentication is required. Stop all writers before restore and keep them
+stopped until it succeeds, including retries; this request does not pause them automatically.
 
 | Multipart field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | file | file | Yes | - | Full dump ZIP |
-| maintenance | boolean | Yes | - | Must be `true`; asserts writers remain stopped |
 
 Success returns the standard JSON envelope:
 
@@ -128,8 +128,7 @@ cleanup rules above apply before and during logical restore.
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/full-restore \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -F "file=@full-dump.zip" \
-  -F "maintenance=true"
+  -F "file=@full-dump.zip"
 ```
 
 ## Asynchronous operations

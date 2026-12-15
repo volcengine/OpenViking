@@ -29,9 +29,6 @@ func TestFullDumpTransport(t *testing.T) {
 				return
 			}
 			_ = file.Close()
-			if r.FormValue("maintenance") != "true" {
-				t.Errorf("maintenance = %q", r.FormValue("maintenance"))
-			}
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"restored":true}}`))
 		default:
 			t.Errorf("path = %s", r.URL.Path)
@@ -51,12 +48,9 @@ func TestFullDumpTransport(t *testing.T) {
 	if string(data) != "full-dump-data" {
 		t.Fatalf("data = %q", data)
 	}
-	result, err := client.RestoreFullDump(context.Background(), path, true)
+	result, err := client.RestoreFullDump(context.Background(), path)
 	if err != nil || result["restored"] != true {
 		t.Fatalf("result = %v, err = %v", result, err)
-	}
-	if _, err := client.RestoreFullDump(context.Background(), path, false); err == nil {
-		t.Fatal("expected maintenance error")
 	}
 	if calls != 2 {
 		t.Fatalf("calls = %d", calls)

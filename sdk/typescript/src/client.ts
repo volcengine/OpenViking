@@ -1410,12 +1410,7 @@ export class OpenVikingClient {
   }
 
   /** ROOT only. Node.js 20+ file-backed ZIP upload; keep writers stopped through retry. */
-  async restoreFullDump(
-    source: string,
-    maintenance: boolean,
-  ): Promise<JsonObject> {
-    if (maintenance !== true)
-      throw new Error("Full dump restore requires maintenance=true");
+  async restoreFullDump(source: string): Promise<JsonObject> {
     const file = await nodePathToBlob(source, {
       allowDirectory: false,
       requireFileBackedBlob: true,
@@ -1424,7 +1419,6 @@ export class OpenVikingClient {
       throw new Error("Full dump ZIP must be an existing Node.js local file");
     const form = new FormData();
     form.set("file", file.blob, file.filename);
-    form.set("maintenance", "true");
     return this.request("POST", "/api/v1/pack/full-restore", { form });
   }
 

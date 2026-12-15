@@ -915,14 +915,14 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     },
     CommandHelpSpec {
         path: &["restore"],
-        purpose: "Restore public scopes, or all saved accounts with --full (ROOT only; requires --maintenance).",
+        purpose: "Restore public scopes, or all saved accounts with --full (ROOT only; stop writers first).",
         examples: &[
             HelpItem {
                 label: "ov restore ./openviking-backup.ovpack --on-conflict fail",
                 description: "Restore only if there are no conflicts.",
             },
             HelpItem {
-                label: "ov restore ./full-dump.zip --full --sudo --maintenance",
+                label: "ov restore ./full-dump.zip --full --sudo",
                 description: "Keep writers stopped through success or retry; failures can partially apply.",
             },
         ],
@@ -2493,7 +2493,7 @@ fn localized_command_description<'a>(
         "import" => "导入 .ovpack",
         "export" => "导出为 .ovpack",
         "backup" => "备份公共范围；--full 全量备份所有账号（仅 ROOT，先停止写入）",
-        "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，要求 --maintenance）",
+        "restore" => "恢复公共范围；--full 全量恢复所有账号（仅 ROOT，需先停止写入）",
         "snapshot" => "管理工作区快照",
         "tui" => "打开交互式浏览器",
         "chat" => "与 VikingBot 对话",
@@ -3019,7 +3019,7 @@ mod tests {
                 .expect("restore help should render"),
         );
         assert!(restore.contains("--sudo"));
-        assert!(restore.contains("--maintenance"));
+        assert!(restore.contains("stop writers first"));
         assert!(restore.contains("--full"));
     }
 

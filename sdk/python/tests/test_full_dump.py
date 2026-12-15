@@ -19,7 +19,6 @@ async def test_full_dump_clients(tmp_path, client_type):
             assert json.loads(request.content) == {"include_vectors": True, "max_part_size": 2048}
             return httpx.Response(200, content=b"full-dump-archive")
         assert b"full-dump-archive" in request.content
-        assert b'name="maintenance"\r\n\r\ntrue' in request.content
         return httpx.Response(200, json={"status": "ok", "result": {"restored": True}})
 
     client = client_type(url="http://testserver")
@@ -31,12 +30,8 @@ async def test_full_dump_clients(tmp_path, client_type):
         result = client.backup_full_dump(str(tmp_path / "nested" / "dump"), max_part_size=2048)
         path = await result if client_type is AsyncHTTPClient else result
         assert path == str(tmp_path / "nested" / "dump.zip")
-        result = client.restore_full_dump(path, maintenance=True)
+        result = client.restore_full_dump(path)
         assert (await result if client_type is AsyncHTTPClient else result) == {"restored": True}
-        with pytest.raises(ValueError, match="maintenance"):
-            result = client.restore_full_dump(path, maintenance=False)
-            if client_type is AsyncHTTPClient:
-                await result
         assert calls == [
             "/api/v1/pack/full-backup",
             "/api/v1/pack/full-restore",

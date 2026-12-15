@@ -1240,9 +1240,6 @@ pub(crate) enum Commands {
         /// Restore every saved account from a full dump ZIP (ROOT only)
         #[arg(long, conflicts_with_all = ["on_conflict", "vector_mode"], help_heading = "Common options")]
         full: bool,
-        /// Assert writers remain stopped through full restore success or retry
-        #[arg(long, requires = "full", required_if_eq("full", "true"), help_heading = "Common options")]
-        maintenance: bool,
         /// Conflict policy: fail, overwrite, or skip
         #[arg(
             long,
