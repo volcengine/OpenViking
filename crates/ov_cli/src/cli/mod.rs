@@ -384,7 +384,7 @@ pub(crate) enum Commands {
         #[command(subcommand)]
         action: SkillCommands,
     },
-    /// [Data] Manage remote MCP servers and tools
+    /// [Data] Manage remote MCP servers, tools, and live context mounts
     Mcps {
         #[command(subcommand)]
         action: McpCommands,

@@ -322,6 +322,12 @@ arranger.live_context(
     tags=["domain=weather"],
 )
 
+arranger.file(
+    "weather-guide.md",
+    content="# Weather guide\n\nUse beijing-weather.md to query the current Beijing weather.\n",
+    tags=["domain=weather"],
+)
+
 raise SystemExit(arranger.main())
 ```
 
@@ -337,6 +343,8 @@ python arrange.py apply --prune --wait
 
 `ContextArranger` behavior:
 
+- `file(path, content, tags=...)` declares a static text file, including Markdown; `live_context(...)` declares an MCP live node. One arrangement can manage both types.
+- Static files are written with their complete declared content and updated when content or tags change. Manual edits to stored content also appear as `UPDATE` in `plan`.
 - `plan` computes `CREATE`, `UPDATE`, `DELETE`, `UNCHANGED`, and `CONFLICT`. Tables hide `UNCHANGED` by default; use `--show-unchanged` to include them.
 - `apply` creates and updates by default; deletions appear as `PENDING DELETE`.
 - Only `apply --prune` deletes nodes owned by this arrangement but absent from the declaration.
@@ -348,7 +356,7 @@ python arrange.py apply --prune --wait
   user-private `viking://user/<user_id>/resources` root. The authenticated user must have
   access to the selected root.
 
-One `ContextArranger` manages only its owner-tagged live nodes below `root_uri`. Do not use the same arrangement name with overlapping roots and different declarations.
+One `ContextArranger` manages only its owner-tagged static files and live nodes below `root_uri`. Changing between a static file and a live node at the same URI is a conflict; delete the original resource before declaring the new type. Do not use the same arrangement name with overlapping roots and different declarations.
 
 ## Studio Arranger
 

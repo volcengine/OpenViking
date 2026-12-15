@@ -322,6 +322,12 @@ arranger.live_context(
     tags=["domain=weather"],
 )
 
+arranger.file(
+    "weather-guide.md",
+    content="# 天气查询指南\n\n使用 beijing-weather.md 查询北京当前天气。\n",
+    tags=["domain=weather"],
+)
+
 raise SystemExit(arranger.main())
 ```
 
@@ -337,6 +343,8 @@ python arrange.py apply --prune --wait
 
 `ContextArranger` 的行为：
 
+- `file(path, content, tags=...)` 声明静态文本文件，支持 Markdown；`live_context(...)` 声明 MCP 实时节点，同一个 arrangement 可以混合管理两者。
+- 静态文件按声明内容完整写入，内容或标签变化时更新；实际文件内容被手工修改时也会在 `plan` 中显示为 `UPDATE`。
 - `plan` 计算 `CREATE`、`UPDATE`、`DELETE`、`UNCHANGED` 和 `CONFLICT`；表格默认隐藏 `UNCHANGED`，使用 `--show-unchanged` 查看。
 - `apply` 默认只创建和更新；待删除项显示为 `PENDING DELETE`。
 - `apply --prune` 才删除由当前 arrangement 拥有、但不再声明的节点。
@@ -347,7 +355,7 @@ python arrange.py apply --prune --wait
 - `root_uri` 可以位于账号共享的 `viking://resources` 下，也可以位于规范化的用户私有
   `viking://user/<user_id>/resources` 下；调用方必须具备所选根目录的访问权限。
 
-一个 `ContextArranger` 只管理自己 `root_uri` 下、带有其 owner 标签的实时节点。不要让两个 arrangement 使用同一个 name 和重叠的 root 管理不同声明。
+一个 `ContextArranger` 只管理自己 `root_uri` 下、带有其 owner 标签的静态文件和实时节点。静态文件与实时节点不能在同一 URI 上直接互换类型，必须先删除原资源再重新声明。不要让两个 arrangement 使用同一个 name 和重叠的 root 管理不同声明。
 
 ## Studio Arranger
 
