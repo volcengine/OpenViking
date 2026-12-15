@@ -2123,12 +2123,11 @@ impl HttpClient {
     pub async fn backup_full_dump(
         &self,
         to: &str,
-        include_vectors: bool,
         max_part_size: Option<u64>,
         show_progress: bool,
     ) -> Result<Value> {
         let to = if to.is_empty() { "." } else { to };
-        let mut body = json!({"include_vectors": include_vectors});
+        let mut body = json!({});
         if let Some(size) = max_part_size {
             body["max_part_size"] = json!(size);
         }
@@ -3602,7 +3601,7 @@ mod tests {
         let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
         let directory = tempfile::tempdir().unwrap();
         let result = client
-            .backup_full_dump(directory.path().to_str().unwrap(), true, Some(2048), false)
+            .backup_full_dump(directory.path().to_str().unwrap(), Some(2048), false)
             .await
             .unwrap();
         let path = directory.path().join("openviking-full-dump.zip");

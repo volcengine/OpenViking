@@ -17,10 +17,10 @@ The full HTTP routes are:
 
 | Method | Path | Input | Result |
 |---|---|---|---|
-| POST | `/api/v1/pack/full-backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`; `{}` uses defaults | Downloadable `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/full-backup` | Optional JSON `{"max_part_size":268435456}`; omitted body uses defaults | Downloadable `openviking-full-dump.zip` |
 | POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
 
-`include_vectors` defaults to true; `max_part_size` limits each **inner** OVPack
+Full backup always includes vectors; `max_part_size` limits each **inner** OVPack
 part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
 its root. Restore rejects compressed entries, duplicate paths, symlinks and unsafe
 paths, then validates every logical bundle and checksum before changing accounts.
@@ -71,11 +71,11 @@ ov restore ./full-dump.zip --full --sudo
 
 `--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.
 
-Python async/sync clients expose `backup_full_dump(path, include_vectors=True,
+Python async/sync clients expose `backup_full_dump(path,
 max_part_size=None)` and `restore_full_dump(path)`. Go clients
-expose `BackupFullDump(ctx, path, opts)` (nil opts include vectors) and
+expose `BackupFullDump(ctx, path, maxPartSize)` (0 disables splitting) and
 `RestoreFullDump(ctx, path)`. TypeScript exposes
-`backupFullDump(path, true, {maxPartSize})` and `restoreFullDump(path)`.
+`backupFullDump(path, {maxPartSize})` and `restoreFullDump(path)`.
 Use an explicit local ZIP file path. Backup returns its path; restore returns
 `{"restored":true}`. The SDKs send the ZIP directly to the restore endpoint.
 
@@ -86,10 +86,9 @@ dump ZIP. ROOT authentication is required. Stop all writers before calling it.
 
 | JSON parameter | Type | Required | Default | Description |
 |---|---|---|---|---|
-| include_vectors | boolean | No | true | Include compatible vector snapshots |
 | max_part_size | integer | No | null | Positive maximum bytes per inner OVPack part; does not limit the outer ZIP |
 
-Send a JSON object (`{}` uses defaults). Unknown JSON fields are rejected.
+The JSON body is optional; omitted body or `{}` uses defaults. Unknown JSON fields are rejected.
 Success returns HTTP 200 with `Content-Type: application/zip` and attachment
 filename `openviking-full-dump.zip`, rather than a JSON envelope.
 
@@ -98,8 +97,6 @@ filename `openviking-full-dump.zip`, rather than a JSON envelope.
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/full-backup \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"include_vectors":true,"max_part_size":268435456}' \
   --output full-dump.zip
 ```
 

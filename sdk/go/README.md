@@ -1,7 +1,7 @@
 # OpenViking Go SDK
 
-ROOT clients can transfer all accounts with `BackupFullDump(ctx, "./full-dump.zip", nil)`
-and `RestoreFullDump(ctx, "./full-dump.zip")`. Nil backup options include vectors.
+ROOT clients can transfer all accounts with `BackupFullDump(ctx, "./full-dump.zip", 0)`
+and `RestoreFullDump(ctx, "./full-dump.zip")`. Full backup always includes vectors; 0 disables splitting.
 Stop writers before backup and restore; keep them stopped until restore succeeds, including retries.
 See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
 

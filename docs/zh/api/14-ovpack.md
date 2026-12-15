@@ -14,10 +14,10 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 | 方法 | 路径 | 输入 | 返回 |
 |---|---|---|---|
-| POST | `/api/v1/pack/full-backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`，或 `{}` 使用默认值 | 下载 `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/full-backup` | 可选 JSON `{"max_part_size":268435456}`，不传请求体使用默认值 | 下载 `openviking-full-dump.zip` |
 | POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
 
-默认包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
+全量备份固定包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
 ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
 符号链接和不安全路径，并在修改账号前验证所有逻辑包及校验和。
 解压前限制最多 100,000 个条目（包含清单）、64 MiB 中央目录、32 MiB `full-dump.json`。
@@ -55,11 +55,11 @@ ov restore ./full-dump.zip --full --sudo
 
 `--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。
 
-Python 异步和同步客户端提供 `backup_full_dump(path, include_vectors=True,
+Python 异步和同步客户端提供 `backup_full_dump(path,
 max_part_size=None)`、`restore_full_dump(path)`。
-Go 提供 `BackupFullDump(ctx, path, opts)`（nil opts 默认包含向量）、
+Go 提供 `BackupFullDump(ctx, path, maxPartSize)`（0 表示不分片）、
 `RestoreFullDump(ctx, path)`；TypeScript 提供
-`backupFullDump(path, true, {maxPartSize})`、`restoreFullDump(path)`。
+`backupFullDump(path, {maxPartSize})`、`restoreFullDump(path)`。
 传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
 SDK 直接将 ZIP 提交给恢复接口。
 
@@ -70,10 +70,9 @@ SDK 直接将 ZIP 提交给恢复接口。
 
 | JSON 参数 | 类型 | 必填 | 默认值 | 说明 |
 |---|---|---|---|---|
-| include_vectors | boolean | 否 | true | 包含兼容的向量快照 |
 | max_part_size | integer | 否 | null | 内部 OVPack 分片最大字节数，必须为正数；不限制外层 ZIP |
 
-请求体必须为 JSON 对象，`{}` 使用默认值，不接受未知 JSON 字段。
+JSON 请求体可省略，不传或传 `{}` 使用默认值，不接受未知 JSON 字段。
 成功返回 HTTP 200，`Content-Type: application/zip`，附件文件名为
 `openviking-full-dump.zip`，不使用标准 JSON 响应包。
 
@@ -82,8 +81,6 @@ SDK 直接将 ZIP 提交给恢复接口。
 ```bash
 curl -X POST http://localhost:1933/api/v1/pack/full-backup \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"include_vectors":true,"max_part_size":268435456}' \
   --output full-dump.zip
 ```
 

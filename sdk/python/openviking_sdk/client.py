@@ -2612,9 +2612,7 @@ class AsyncHTTPClient:
         )
         return str(to_path)
 
-    async def backup_full_dump(
-        self, to: str, *, include_vectors: bool = True, max_part_size: Optional[int] = None
-    ) -> str:
+    async def backup_full_dump(self, to: str, *, max_part_size: Optional[int] = None) -> str:
         """ROOT only. Download a full dump ZIP after quiescing all writers."""
         path = Path(to or ".")
         if path.is_dir():
@@ -2622,7 +2620,7 @@ class AsyncHTTPClient:
         elif not str(path).endswith(".zip"):
             path = Path(str(path) + ".zip")
         path.parent.mkdir(parents=True, exist_ok=True)
-        body: Dict[str, Any] = {"include_vectors": include_vectors}
+        body: Dict[str, Any] = {}
         if max_part_size is not None:
             body["max_part_size"] = max_part_size
         await self._stream_to_file("POST", "/api/v1/pack/full-backup", path, json=body)
@@ -4147,15 +4145,9 @@ class SyncHTTPClient:
             )
         )
 
-    def backup_full_dump(
-        self, to: str, *, include_vectors: bool = True, max_part_size: Optional[int] = None
-    ) -> str:
+    def backup_full_dump(self, to: str, *, max_part_size: Optional[int] = None) -> str:
         """ROOT only. Download all accounts as a ZIP after quiescing writers."""
-        return run_async(
-            self._async_client.backup_full_dump(
-                to, include_vectors=include_vectors, max_part_size=max_part_size
-            )
-        )
+        return run_async(self._async_client.backup_full_dump(to, max_part_size=max_part_size))
 
     def restore_full_dump(self, file_path: str) -> Dict[str, Any]:
         """ROOT only. Keep all writers stopped through success or retry."""

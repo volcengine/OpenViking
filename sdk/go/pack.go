@@ -53,14 +53,11 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 }
 
 // BackupFullDump downloads all accounts as a stored ZIP. ROOT only; quiesce writers first.
-// Nil options include vectors by default. MaxPartSize limits the inner OVPack parts.
-func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOptions) (string, error) {
-	body := map[string]any{"include_vectors": true}
-	if opts != nil {
-		body["include_vectors"] = opts.IncludeVectors
-		if opts.MaxPartSize > 0 {
-			body["max_part_size"] = opts.MaxPartSize
-		}
+// Always includes vectors. A positive maxPartSize limits the inner OVPack parts.
+func (c *Client) BackupFullDump(ctx context.Context, to string, maxPartSize int64) (string, error) {
+	body := map[string]any{}
+	if maxPartSize > 0 {
+		body["max_part_size"] = maxPartSize
 	}
 	outPath := packOutputPath(to, "", "openviking-full-dump", ".zip")
 	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-backup", body, outPath, "")

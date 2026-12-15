@@ -404,7 +404,6 @@ pub(super) async fn dispatch(
                     .with_pack_download_mbps(max_download_mbps)?
                     .backup_full_dump(
                         &to,
-                        include_vectors.unwrap_or(true),
                         max_part_size,
                         matches!(ctx.output_format, OutputFormat::Table),
                     )

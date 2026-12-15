@@ -71,7 +71,6 @@ describe("OpenVikingClient", () => {
           const path = new URL(String(input)).pathname;
           if (path === "/api/v1/pack/full-backup") {
             expect(JSON.parse(String(init?.body))).toEqual({
-              include_vectors: true,
               max_part_size: 2048,
             });
             return new Response("full-dump-data");
@@ -89,7 +88,6 @@ describe("OpenVikingClient", () => {
         });
         const path = await client.backupFullDump(
           join(directory, "nested", "dump"),
-          true,
           { maxPartSize: 2048 },
         );
         expect(path).toBe(join(directory, "nested", "dump.zip"));

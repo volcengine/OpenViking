@@ -18,7 +18,7 @@ func TestFullDumpTransport(t *testing.T) {
 		switch r.URL.Path {
 		case "/api/v1/pack/full-backup":
 			body := readJSONBody(t, r)
-			if body["include_vectors"] != true {
+			if body["max_part_size"] != float64(2048) {
 				t.Errorf("body = %v", body)
 			}
 			_, _ = w.Write([]byte("full-dump-data"))
@@ -37,7 +37,7 @@ func TestFullDumpTransport(t *testing.T) {
 	}))
 	defer closeServer()
 	directory := t.TempDir()
-	path, err := client.BackupFullDump(context.Background(), directory, nil)
+	path, err := client.BackupFullDump(context.Background(), directory, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}

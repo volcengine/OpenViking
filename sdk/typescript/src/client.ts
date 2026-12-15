@@ -1395,13 +1395,11 @@ export class OpenVikingClient {
   /** ROOT only. Download all accounts as a stored ZIP after quiescing writers. */
   async backupFullDump(
     to: string,
-    includeVectors = true,
     options: ExportPackOptions = {},
   ): Promise<string> {
     return this.downloadToFile(
       "/api/v1/pack/full-backup",
       compact({
-        include_vectors: includeVectors,
         max_part_size: options.maxPartSize,
       }),
       await packOutputPath(to, undefined, "openviking-full-dump", ".zip"),

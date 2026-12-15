@@ -3,7 +3,7 @@
 Lightweight JavaScript and TypeScript HTTP client for an existing OpenViking server. It targets Node.js 18+ and has no runtime dependencies.
 
 ROOT clients can transfer all accounts with `backupFullDump("./full-dump.zip")`
-and `restoreFullDump("./full-dump.zip")`. These methods use Node.js local files.
+and `restoreFullDump("./full-dump.zip")`. Full backup always includes vectors. These methods use Node.js local files.
 `restoreFullDump` requires `fs.openAsBlob` (Node.js 20+) and never buffers the whole ZIP;
 it fails before upload on runtimes without this capability. The server upload size limit applies.
 Downloads accept an existing directory (default filename `openviking-full-dump.zip`)

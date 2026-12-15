@@ -1169,10 +1169,10 @@ pub(crate) enum Commands {
         /// Output .ovpack path or bundle directory; full mode writes a ZIP
         #[arg(value_name = "output", required_if_eq("wait", "true"), required_if_eq("full", "true"))]
         to: Option<String>,
-        /// Back up every account as a full dump ZIP (ROOT only; stop writers first)
-        #[arg(long, help_heading = "Common options")]
+        /// Back up every account and vectors as a full dump ZIP (ROOT only; stop writers first)
+        #[arg(long, conflicts_with = "include_vectors", help_heading = "Common options")]
         full: bool,
-        /// Include compatible vectors (default false; default true with --full)
+        /// Include compatible vectors in ordinary backup (default false)
         #[arg(long, num_args = 0..=1, require_equals = true, default_missing_value = "true", help_heading = "Common options")]
         include_vectors: Option<bool>,
         /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)

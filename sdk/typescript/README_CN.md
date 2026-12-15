@@ -3,7 +3,7 @@
 OpenViking 的轻量级 JavaScript/TypeScript HTTP SDK，面向 Node.js 18+，没有运行时依赖。
 
 ROOT 可通过 `backupFullDump("./full-dump.zip")` 和
-`restoreFullDump("./full-dump.zip")` 传输全量备份。
+`restoreFullDump("./full-dump.zip")` 传输全量备份，固定包含向量。
 `restoreFullDump` 要求 `fs.openAsBlob`（Node.js 20+），缺少该能力会在上传前报错，
 不会将整份 ZIP 读入内存；服务端上传大小限制仍然生效。
 下载目标规则与 CLI 和 Python/Go SDK 一致：空路径使用当前目录，已有目录下写入

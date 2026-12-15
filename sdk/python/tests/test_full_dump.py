@@ -16,7 +16,7 @@ async def test_full_dump_clients(tmp_path, client_type):
     def handle(request):
         calls.append(request.url.path)
         if request.url.path.endswith("backup"):
-            assert json.loads(request.content) == {"include_vectors": True, "max_part_size": 2048}
+            assert json.loads(request.content) == {"max_part_size": 2048}
             return httpx.Response(200, content=b"full-dump-archive")
         assert b"full-dump-archive" in request.content
         return httpx.Response(200, json={"status": "ok", "result": {"restored": True}})

@@ -35,7 +35,6 @@ fn full_dump_commands_support_sudo() {
         "backup",
         "dump.zip",
         "--full",
-        "--include-vectors=false",
     ])
     .unwrap();
     assert!(cli.sudo && cli.command.supports_sudo());
@@ -43,10 +42,13 @@ fn full_dump_commands_support_sudo() {
         cli.command,
         Commands::Backup {
             full: true,
-            include_vectors: Some(false),
+            include_vectors: None,
             ..
         }
     ));
+    assert!(Cli::try_parse_from([
+        "ov", "backup", "dump.zip", "--full", "--include-vectors=false",
+    ]).is_err());
 }
 
 #[test]

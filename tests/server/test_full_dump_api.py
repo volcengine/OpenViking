@@ -374,7 +374,7 @@ async def test_real_root_restore_failure_retry_cancel_and_limit(tmp_path, monkey
         app,
         headers={"X-API-Key": ROOT_KEY, "X-OpenViking-Account": "spoofed-tenant"},
     ) as client:
-        response = await client.post("/api/v1/pack/full-backup", json={})
+        response = await client.post("/api/v1/pack/full-backup")
         assert response.status_code == 200, response.text
         data = response.content
         assert len(data) == app.state.config.temp_upload.shared_max_size_bytes

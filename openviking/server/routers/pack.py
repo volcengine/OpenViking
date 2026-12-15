@@ -46,7 +46,6 @@ router = APIRouter(prefix="/api/v1/pack", tags=["pack"])
 class FullDumpBackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    include_vectors: bool = True
     max_part_size: Optional[int] = None
 
 
@@ -104,18 +103,16 @@ class _FullDumpFileResponse(FileResponse):
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
     request: Request,
-    body: FullDumpBackupRequest,
+    body: Optional[FullDumpBackupRequest] = None,
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Download all registered accounts as a stored ZIP. Quiesce writers first."""
-    limit = normalize_max_part_size(body.max_part_size)
+    limit = normalize_max_part_size(body.max_part_size if body else None)
     directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-dump-")
     dump_path = os.path.join(directory, "dump")
     archive_path = os.path.join(directory, "full-dump.zip")
     try:
-        await _full_dump().backup(
-            dump_path, ctx, include_vectors=body.include_vectors, max_part_size=limit
-        )
+        await _full_dump().backup(dump_path, ctx, include_vectors=True, max_part_size=limit)
         await _disk(write_full_dump_archive, dump_path, archive_path)
         # The ZIP is complete and closed. Keep only it during the download.
         await _disk(shutil.rmtree, dump_path)
