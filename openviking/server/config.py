@@ -3,6 +3,7 @@
 """Server configuration for OpenViking HTTP Server."""
 
 import json
+import re
 import sys
 from collections.abc import Mapping
 from typing import Annotated, Any, Dict, List, Literal, Optional
@@ -42,6 +43,7 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -381,9 +383,7 @@ class TTLAdapterConfig(BaseModel):
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
+    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
     config: Dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -414,10 +414,9 @@ class TraceDumpBodyConfig(BaseModel):
 
 
 class EventReportingConfig(BaseModel):
-    """Optional business-event exporter configured in ov.conf."""
+    """Dashboard JSONL reporting configuration."""
 
     enabled: bool = False
-    kafka: Dict[str, Any] = Field(default_factory=dict)
     file_log: Dict[str, Any] = Field(default_factory=dict)
     telemetry: Dict[str, Any] = Field(default_factory=dict)
 
@@ -446,6 +445,13 @@ class TempUploadConfig(BaseModel):
     cleanup_invalid_dirs: bool = False
 
 
+class PackConfig(BaseModel):
+    """OVPack export/backup sizing configuration."""
+
+    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
+
+
 class ToolOutputExternalizationConfig(BaseModel):
     """External storage controls for oversized tool outputs."""
 
@@ -462,25 +468,47 @@ class ToolOutputExternalizationConfig(BaseModel):
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
+    bootstrap_default_account: bool = Field(
+        default=True,
+        description="Create the default account record on startup when cluster resources are valid.",
+    )
 
     @field_validator("provider")
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql", "postgres"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))
             )
         return normalized
 
+    @model_validator(mode="after")
+    def _validate_http_params(self) -> "AccountStoreConfig":
+        if self.provider == "http":
+            from openviking.server.account_stores.http import HTTPAccountStoreConfig
+
+            try:
+                HTTPAccountStoreConfig.model_validate(self.params)
+            except ValidationError:
+                raise ValueError(
+                    "HTTP account storage requires valid base_url, token, credential_storage "
+                    "and a base64-encoded 32-byte credential_encryption_key for encrypted "
+                    "storage in params"
+                ) from None
+        return self
+
 
 class ServerConfig(BaseModel):
     host: str = "127.0.0.1"
     port: int = 1933
     workers: int = Field(default=1, ge=1)
+    gc_freeze_on_startup: StrictBool = True
     roles: List[Literal["api", "queue_worker", "scheduler"]] = Field(
         default_factory=lambda: ["api", "queue_worker", "scheduler"], min_length=1
     )
@@ -537,6 +565,7 @@ class ServerConfig(BaseModel):
     public_base_url: Optional[str] = None
     upload_signed_ttl_seconds: int = 600
     temp_upload: TempUploadConfig = Field(default_factory=TempUploadConfig)
+    pack: PackConfig = Field(default_factory=PackConfig)
     user_config_defaults: UserConfigDefaults = Field(default_factory=UserConfigDefaults)
     agent_evolution: AgentEvolutionConfig = Field(default_factory=AgentEvolutionConfig)
     tool_output_externalization: ToolOutputExternalizationConfig = Field(
@@ -635,6 +664,20 @@ def _inherit_otel_service_names(server_data: Dict[str, Any], service_name: str) 
         exporters["otel"]["service_name"] = service_name
 
 
+def _load_event_reporting(reporting: Any) -> EventReportingConfig:
+    if not isinstance(reporting, dict) or reporting.get("enabled") is not True:
+        return EventReportingConfig()
+    try:
+        return EventReportingConfig(
+            enabled=True,
+            file_log=reporting.get("file_log", {}),
+            telemetry=reporting.get("telemetry", {}),
+        )
+    except ValidationError:
+        logger.error("Invalid Dashboard reporting metadata")
+        return EventReportingConfig()
+
+
 def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     """Load server configuration from ov.conf.
 
@@ -673,6 +716,44 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    storage_data = data.get("storage")
+    account_store = server_data.get("account_store", {})
+    if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
+        try:
+            meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+        except ValidationError as exc:
+            raise ValueError(
+                format_validation_error(
+                    root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
+                )
+            ) from None
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account", "params"
+        }:
+            raise ValueError("storage.meta_store allows only account policy in server.account_store")
+        account_params = account_store.get("params", {})
+        if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
+            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
+        server_data["account_store"] = {
+            **account_store,
+            "provider": "http",
+            "params": {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            },
+        }
+    elif (
+        isinstance(account_store, dict)
+        and str(account_store.get("provider")).strip().lower() == "http"
+    ):
+        raise ValueError("HTTP account storage must be configured through storage.meta_store")
+    reporting = None
+    if isinstance(server_data.get("observability"), dict):
+        observability = dict(server_data["observability"])
+        reporting = observability.pop("reporting", None)
+        server_data["observability"] = observability
     service_name = normalize_service_name(data.get("service_name", DEFAULT_SERVICE_NAME))
     _inherit_otel_service_names(server_data, service_name)
 
@@ -725,6 +806,9 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
         update={
             "encryption_enabled": encryption_enabled,
             "api_key_hashing_enabled": api_key_hashing_enabled,
+            "observability": config.observability.model_copy(
+                update={"reporting": _load_event_reporting(reporting)}
+            ),
         }
     )
 
@@ -766,6 +850,22 @@ def validate_server_config(config: ServerConfig) -> None:
             "Set a non-empty server.root_api_key in ov.conf and restart. "
             "Only remove this setting if the selected auth mode does not require a root key; "
             "trusted and api_key modes require it even on localhost.",
+            file=sys.stderr,
+            flush=True,
+        )
+        sys.exit(1)
+
+    # Reject keys that look like unresolved environment references. expandvars leaves
+    # unset ${NAME} and $NAME as literal text; accepting them would make the placeholder
+    # the live ROOT key.
+    root_key = config.root_api_key
+    if isinstance(root_key, str) and (
+        "${" in root_key or re.fullmatch(r"\$[A-Za-z_][A-Za-z0-9_]*", root_key.strip())
+    ):
+        print(
+            "Invalid server.root_api_key: the value looks like an unresolved environment "
+            "reference (${NAME} or $NAME). Set the environment variable before starting, "
+            "or replace the reference with the real key.",
             file=sys.stderr,
             flush=True,
         )

@@ -489,6 +489,28 @@ async def test_cache_sends_only_new_text_and_resends_on_revision(running_gateway
     assert record["seal_cache_hits"] >= 1
 
 
+def test_cache_is_partitioned_by_gateway_account():
+    # Key-partitioned tenancy: independent backends that all report the same account and
+    # user, at the same privacy revision, must not answer from each other's cache.
+    sealer = sealing.Sealer(None)
+
+    def session(account):
+        credential = {
+            "account": account,
+            "openviking_account": "default",
+            "user_id": "default",
+            "openviking_key": "key-" + account,
+        }
+        return sealer.session(credential, {})
+
+    first, second = session("k_first"), session("k_second")
+    unit = ("deploy with " + VALUE, False)
+    first.store("1", unit, None)
+    assert first.lookup("1", unit) is None
+    assert second.lookup("1", unit) is sealing.MISSING
+    assert second.user_id == "default"
+
+
 async def test_egress_seals_recalled_text(running_gateway):
     app, client, admin, key, captured, _ = running_gateway
     await profile(client, admin)

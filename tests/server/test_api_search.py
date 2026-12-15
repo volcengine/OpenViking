@@ -4,7 +4,7 @@
 """Tests for search endpoints: find, search, grep, glob."""
 
 import json
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
@@ -115,7 +115,7 @@ async def test_search_rejects_invalid_keywords_inputs(client: httpx.AsyncClient,
 
 @pytest.mark.parametrize("endpoint", ["find", "search"])
 async def test_search_endpoints_inline_visible_content_when_requested(
-    client_with_resource, sample_markdown_file, endpoint
+    client_with_resource, app, service, sample_markdown_file, monkeypatch, endpoint
 ):
     client, root = client_with_resource
     payload = {"query": "sample", "target_uri": root, "level": 2}
@@ -129,13 +129,32 @@ async def test_search_endpoints_inline_visible_content_when_requested(
     assert hit["uri"] == f"{root}/sample.md"
     assert "content" not in hit
 
-    expanded = await client.post(
-        f"/api/v1/search/{endpoint}", json={**payload, "read_content": True}
-    )
+    user_ctx = RequestContext(user=UserIdentifier.the_default_user("test_user"), role=Role.USER)
+    monkeypatch.setattr(service.viking_fs.acl_manager, "is_enabled", AsyncMock(return_value=True))
+    app.dependency_overrides[get_request_context] = lambda: user_ctx
+    try:
+        with (
+            patch.object(
+                service.viking_fs._async_agfs, "stat", wraps=service.viking_fs._async_agfs.stat
+            ) as stat_spy,
+            patch.object(
+                service.viking_fs.acl_manager._context_store,
+                "scroll",
+                wraps=service.viking_fs.acl_manager._context_store.scroll,
+            ) as scroll_spy,
+        ):
+            expanded = await client.post(
+                f"/api/v1/search/{endpoint}", json={**payload, "read_content": True}
+            )
+    finally:
+        app.dependency_overrides.pop(get_request_context, None)
     assert expanded.status_code == 200, expanded.text
     assert expanded.json()["result"]["resources"] == [
         {**hit, "content": sample_markdown_file.read_text()}
     ]
+    if endpoint == "find":
+        assert stat_spy.await_count == 0
+        assert scroll_spy.await_count == 0
 
 
 async def test_find_keeps_hit_without_content_when_read_fails(
@@ -158,7 +177,7 @@ async def test_find_keeps_hit_without_content_when_read_fails(
     assert hit["uri"] == uri
     assert "content" not in hit
     [read_call] = read_visible.await_args_list
-    assert read_call.args == (uri,)
+    assert read_call.args[0] == uri
 
 
 async def test_search_context_rejects_read_content(client: httpx.AsyncClient):
@@ -389,7 +408,7 @@ async def test_find_combines_existing_filter_with_time_range(client, service):
         "until": "2026-03-11",
         "time_field": "created_at",
         "filter": {"op": "must", "field": "search_tags", "conds": ["kind=email"]},
-        "tags": ["Env=Prod", " env=prod ", "Team=Search"],
+        "tags": ["env=prod", "team=search"],
     }
     response = await client.post("/api/v1/search/find", json={**payload, "target_uri": resources})
     assert response.status_code == 200, response.text
@@ -571,7 +590,7 @@ async def test_find_rejects_events_telemetry_request(client_with_resource):
     assert "events" in body["error"]["message"]
 
 
-async def test_grep(client_with_resource):
+async def test_grep(client_with_resource, service):
     client, uri = client_with_resource
     parent_uri = "/".join(uri.split("/")[:-1]) + "/"
     resp = await client.post(
@@ -587,6 +606,11 @@ async def test_grep(client_with_resource):
     body = resp.json()
     assert body["status"] == "ok"
     match = body["result"]["matches"][0]
+    content = await service.viking_fs.read(
+        match["uri"],
+        ctx=RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT),
+    )
+    assert match["size"] == len(content)
     assert match["before_context"] == [{"line": 2, "content": ""}]
     assert match["after_context"] == [
         {"line": 4, "content": "This is a sample markdown document for server testing."}

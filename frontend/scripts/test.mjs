@@ -1,16 +1,9 @@
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  rm,
-  symlink,
-  writeFile,
-} from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { runFrontendTests } from './test-process.mjs';
+import { linkTestNodeModules, runFrontendTests } from './test-process.mjs';
 
 // The build toolchain is declared by packages/react. Resolve it from there so the
 // script also runs under pnpm's strict node_modules, where nothing is hoisted.
@@ -62,19 +55,18 @@ try {
               'fs-search': './src/modules/file-browser/use-fs-search.ts',
               'browser-labels':
                 './src/modules/file-browser/file-browser-labels.ts',
-              button: './src/shared/primitives/button/button.tsx',
-              input: './src/shared/primitives/input/input.tsx',
-              'overlay-position':
-                './src/shared/primitives/overlay/use-overlay-position.ts',
-              modal: './src/shared/primitives/modal/modal.tsx',
-              'time-picker':
-                './src/shared/primitives/time-picker/time-picker.tsx',
-              notification: './src/shared/primitives/notification/index.ts',
-              toast: './src/shared/primitives/toast/index.ts',
-              select: './src/shared/primitives/select/index.ts',
-
-              dropdown: './src/shared/primitives/dropdown/index.ts',
-              tooltip: './src/shared/primitives/tooltip/index.ts',
+              'ui-i18n': './src/i18n/index.ts',
+              'agent-connect-instructions':
+                './src/components/agent-connect/agent-connect-instructions.ts',
+              'console-copy': './src/modules/console/labels.ts',
+              'console-record-time':
+                './src/components/command-console/command-console-record-time.tsx',
+              'console-record-labels':
+                './src/components/command-console/command-console-labels.ts',
+              'console-quick-inputs':
+                './src/modules/console/compile-quick-inputs.tsx',
+              'ui-locale-context': './src/shared/locale-context.tsx',
+              modal: './src/shared/feedback/scoped-modal.tsx',
               'breadcrumb-menu':
                 './src/components/file-preview/file-preview-breadcrumb-menu.tsx',
               'browser-entries':
@@ -97,11 +89,14 @@ try {
               'bot-client': './src/client/client.ts',
               'bot-service': './src/modules/console/chat/native-service.ts',
               'bot-submit': './src/components/viking-bot/composer-controls.tsx',
+              'native-controls': './test/fixtures/native-controls.ts',
               'bot-composer-tools':
                 './test/fixtures/viking-bot-composer-tools.ts',
               'bot-composer-events':
                 './src/components/viking-bot/composer-events.ts',
               'bot-message-debug': './test/fixtures/viking-bot-debug.ts',
+              'bot-message-groups':
+                './src/components/viking-bot/message-groups.ts',
               'bot-markdown-links':
                 './src/components/viking-bot/markdown-links.ts',
               'console-hitl-protocol': './src/modules/console/hitl/protocol.ts',
@@ -113,6 +108,10 @@ try {
                 './src/modules/console/chat/native-input.ts',
               'console-draft-parts':
                 './src/modules/console/chat/draft-parts.ts',
+              'console-bot-message':
+                './src/modules/console/chat/viking-bot-message.ts',
+              'console-native-messages':
+                './src/modules/console/chat/native-messages.ts',
               'console-mention-search':
                 './src/modules/console/mention-search.ts',
               'console-conversation':
@@ -133,6 +132,8 @@ try {
               'resource-link': './src/shared/resource-link/resource-link.tsx',
               'wiki-pane': './src/modules/file-browser/wiki-dashboard-pane.tsx',
               'wiki-conflicts': './src/modules/file-browser/wiki-conflicts.ts',
+              'wiki-manual-conflict-save':
+                './src/modules/file-browser/wiki-manual-conflict-save.ts',
               'experience-pane':
                 './src/modules/file-browser/experience-dashboard-pane.tsx',
             },
@@ -144,7 +145,7 @@ try {
           },
         },
       ],
-      plugins: [pluginReact(), pluginSvgr()],
+      plugins: [pluginReact(), pluginSvgr({ mixedImport: true })],
       performance: { buildCache: false },
       output: {
         target: 'node',
@@ -157,49 +158,7 @@ try {
   });
   await builder.build();
   await writeFile(join(output, 'package.json'), '{"type":"module"}');
-  // Resolve the SDK's pinned runtime separately from the host React Query.
-  // Private orchestration must exercise the same dependency graph as the package.
-  const modules = join(output, 'node_modules');
-  await mkdir(join(modules, '@tanstack'), { recursive: true });
-  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
-  // The built output is packages/react's code, so its dependencies must resolve
-  // too. Link every package from both locations; under pnpm neither is hoisted
-  // into the other. packages/react wins a name clash, as it owns the runtime.
-  const linked = new Set();
-  for (const dir of ['packages/react/node_modules', 'node_modules']) {
-    for (const entry of await readdir(join(root, dir), {
-      withFileTypes: true,
-    })) {
-      if (entry.name === '@tanstack' || entry.name === '.bin') continue;
-      if (entry.name.startsWith('@')) {
-        for (const scoped of await readdir(join(root, dir, entry.name))) {
-          const name = `${entry.name}/${scoped}`;
-          if (linked.has(name)) continue;
-          linked.add(name);
-          await mkdir(dirname(join(modules, name)), { recursive: true });
-          await symlink(join(root, dir, name), join(modules, name), linkType);
-        }
-      } else if (!linked.has(entry.name)) {
-        linked.add(entry.name);
-        await symlink(
-          join(root, dir, entry.name),
-          join(modules, entry.name),
-          linkType,
-        );
-      }
-    }
-  }
-  const fromSDK = createRequire(join(root, 'packages/react/package.json'));
-  await symlink(
-    dirname(fromSDK.resolve('@tanstack/query-core/package.json')),
-    join(modules, '@tanstack/query-core'),
-    linkType,
-  );
-  await symlink(
-    join(root, 'node_modules/@tanstack/react-query'),
-    join(modules, '@tanstack/react-query'),
-    linkType,
-  );
+  await linkTestNodeModules(root, output);
   process.exitCode = await runFrontendTests(
     root,
     output,

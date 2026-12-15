@@ -31,7 +31,7 @@ export function projectConsoleTasks(
 /** Keep completed task targets alongside the original command output. */
 export function formatConsoleTaskResult(
   record: ConsoleRecord,
-  locale: Locale,
+  _locale: Locale,
 ): ConsoleRecord {
   const { tasks, content } = record;
   if (content?.variant !== 'write-result') return record;
@@ -50,7 +50,7 @@ export function formatConsoleTaskResult(
     if (task.status !== 'completed' || !uri || uris.has(uri)) continue;
     uris.add(uri);
     lines.push({
-      label: resolveConsoleLocale(locale).taskResult,
+      label: resolveConsoleLocale().taskResult,
       uri,
     });
   }

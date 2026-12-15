@@ -601,6 +601,34 @@ async def test_read_shared_meta_uses_bucket_path_for_new_id(monkeypatch, tmp_pat
     assert resolved.content_uri == f"{directory}/content"
     reader.assert_awaited_once_with(f"{directory}/meta", ctx=ctx)
 
+    # Uploads exceeding _SHARED_STORAGE_CHUNK_SIZE stream in bounded chunks and round-trip cleanly.
+    monkeypatch.setattr(temp_upload_store, "_SHARED_STORAGE_CHUNK_SIZE", 8)
+    large_content = b"0123456789abcdefXYZ"
+    chunked_id = await temp_upload_store.TempUploadStore(config).save_upload(
+        _UploadFile([large_content[:10], large_content[10:]]), "shared", ctx
+    )
+    c_bucket, c_leaf = chunked_id.removeprefix("shared_").split("-", 1)
+    c_dir = f"viking://upload/{c_bucket}/{c_leaf}"
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/0", ctx=ctx) == large_content[:8]
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/1", ctx=ctx) == large_content[8:16]
+    assert await viking_fs.read_file_bytes(f"{c_dir}/content/2", ctx=ctx) == large_content[16:]
+    chunked_ref = await temp_upload_store.TempUploadStore(config).resolve_shared_reference(
+        chunked_id, ctx
+    )
+    assert chunked_ref.meta["chunk_count"] == 3
+    resolved_chunked = await temp_upload_store.TempUploadStore(config).resolve_for_consume(
+        chunked_id, ctx
+    )
+    try:
+        assert Path(resolved_chunked.local_path).read_bytes() == large_content
+    finally:
+        await resolved_chunked.cleanup()
+
+    async with temp_upload_store.TempUploadStore(config).hold_pack_uploads(
+        [upload_id, chunked_id], ctx
+    ) as leases:
+        assert leases == [(f"viking://upload/{bucket}", None)]
+
 
 @pytest.mark.asyncio
 async def test_read_shared_meta_uses_flat_path_for_legacy_id(monkeypatch, tmp_path):

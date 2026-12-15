@@ -31,7 +31,7 @@ server-qualified variant; use the exact registered name.
 - Treat returned Rules as constraints, not as evidence that unobserved facts are true.
 - Do not omit known facts from `task_context` to force a preferred result.
 - A missing tool or failed request does not mean no Rules apply. Report the unavailable
-  check instead of substituting ordinary memory search for Rule search.
+  check instead of substituting a general OpenViking search for Rule search.
 - `delivery.complete=false` means some matched Rules are absent from the inline context.
   Read omitted compiled Rule URIs or the saved full result in bounded sections before acting.
   Do not repeat an identical oversized search or treat the delivered subset as a complete check.

@@ -31,6 +31,7 @@ export interface Argument {
   helpDefault?: Argument['defaultValue'];
   choices?: readonly string[];
   pattern?: RegExp;
+  normalize?: (value: string) => string;
   min?: number;
   max?: number;
 }
@@ -78,7 +79,7 @@ export function parseArguments(
   let index = 0;
   let options = true;
   for (let cursor = 0; cursor < tokens.length; cursor++) {
-    const current = tokens[cursor]!;
+    const current = tokens[cursor];
     const token = current.value;
     if (options && !current.literal && token === '--') {
       options = false;
@@ -113,7 +114,7 @@ export function parseArguments(
         )
       : [token, 0];
     if (onArgument) {
-      const valueToken = tokens[cursor + consumed]!;
+      const valueToken = tokens[cursor + consumed];
       const valueStart =
         equals === -1 ? valueToken.start : valueToken.start + equals + 1;
       onArgument(argument, raw, valueStart, valueToken.end);

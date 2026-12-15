@@ -1,5 +1,7 @@
-import { Button } from '../primitives/button/button.js';
-import { Empty, type EmptyIllustration } from '../primitives/empty/empty.js';
+import { Button } from '@arco-design/web-react';
+
+import { type EmptyIllustration } from '../empty-state/illustrated-empty.js';
+import { IllustratedEmpty } from '../empty-state/illustrated-empty.js';
 
 export interface DashboardStatus {
   loading?: boolean;
@@ -37,7 +39,7 @@ export function DashboardState({
   if (!state.loading && !state.error) {
     return (
       <div className="ov-dashboard-state">
-        <Empty
+        <IllustratedEmpty
           size={illustration === 'documents' ? 'default' : 'compact'}
           illustration={illustration}
           title={empty}

@@ -1,22 +1,24 @@
+import { getBuiltInLabels } from './built-in-labels.js';
+import { Button } from '@arco-design/web-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { OvClientError } from '../../client/errors.js';
 import type { Locale } from '../locale.js';
-import { Button } from '../primitives/button/button.js';
+
 import { CheckIcon, CopyIcon } from '../../icons/index.js';
 import { COPY_FEEDBACK_MS } from '../path-copy-button/use-copy-feedback.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
+import { readErrorDiagnostics } from './error-diagnostics.js';
+
+export { readErrorDiagnostics } from './error-diagnostics.js';
+export type { ErrorDiagnostics } from './error-diagnostics.js';
 
 export function CopyError({
   error,
   identity,
-  locale,
 }: {
   error?: unknown;
   identity: unknown;
   locale: Locale;
 }) {
-  const text = { 'en-US': enUS, 'zh-CN': zhCN }[locale];
+  const text = getBuiltInLabels();
   const target = useMemo(() => ({ identity, error }), [identity, error]);
   const [result, setResult] = useState<{
     target: typeof target;
@@ -48,7 +50,9 @@ export function CopyError({
   }, [target]);
   const copy = async (button: HTMLButtonElement) => {
     const { current } = lifetime;
-    if (current?.target !== target || current.pending) return;
+    if (current?.target !== target || current.pending) {
+      return;
+    }
     current.pending = true;
     clearTimeout(current.timer);
     setResult(undefined);
@@ -57,15 +61,22 @@ export function CopyError({
       const element = notice?.querySelector<HTMLElement>(selector);
       return element?.innerText ?? element?.textContent ?? '';
     };
-    const parts = [
-      read('.ov-notification__title'),
-      read('.ov-notification__content'),
-    ];
-    if (error instanceof OvClientError) {
-      parts.push(`${text.code}: ${error.code}`);
-      if (error.statusCode !== undefined)
-        parts.push(`${text.statusCode}: ${error.statusCode}`);
-      if (error.requestId) parts.push(`${text.requestId}: ${error.requestId}`);
+    const bodyText =
+      read('.ov-error-notification__body') || read('.ov-notification__content');
+    const parts = [read('.ov-notification__title'), bodyText];
+    const rendered = parts.join('\n');
+    const diagnostics = readErrorDiagnostics(error, rendered);
+    if (diagnostics.code && !rendered.includes(diagnostics.code)) {
+      parts.push(`${text.code}: ${diagnostics.code}`);
+    }
+    if (diagnostics.statusCode !== undefined) {
+      parts.push(`${text.statusCode}: ${diagnostics.statusCode}`);
+    }
+    if (diagnostics.requestId && !rendered.includes(diagnostics.requestId)) {
+      parts.push(`${text.requestId}: ${diagnostics.requestId}`);
+    }
+    if (diagnostics.logId && !rendered.includes(diagnostics.logId)) {
+      parts.push(`Log ID: ${diagnostics.logId}`);
     }
     let copied = false;
     try {
@@ -78,7 +89,9 @@ export function CopyError({
     } finally {
       current.pending = false;
     }
-    if (lifetime.current !== current) return;
+    if (lifetime.current !== current) {
+      return;
+    }
     const label = copied ? text.copied : text.copyFailed;
     const message = label === current.lastMessage ? `${label}\u00a0` : label;
     current.lastMessage = message;
@@ -92,9 +105,13 @@ export function CopyError({
       <Button
         size="small"
         type="text"
+        className="ov-inline-button"
         aria-label={text.copyError}
         icon={<Icon width={14} height={14} aria-hidden="true" />}
-        onClick={(event) => void copy(event.currentTarget)}
+        onClick={(event) =>
+          event.currentTarget instanceof HTMLButtonElement &&
+          void copy(event.currentTarget)
+        }
       >
         <span role="status">{feedback?.message ?? text.copyError}</span>
       </Button>

@@ -1,7 +1,11 @@
 import { Fragment, type ReactNode } from 'react';
-import { Bubble } from '@ark-design/ui/bubble';
-import { UserMessageFileList } from '@ark-design/ui/user-message-file-list';
+import { Bubble } from '@openviking/agentic-ui/bubble';
+import { UserMessageFileList } from '@openviking/agentic-ui/user-message-file-list';
 
+import { VikingBotIcon } from '../../icons/viking-bot-icons.js';
+import { renderFileTypeIcon } from '../../shared/file-type-icon.js';
+import { ResourceLink } from '../../shared/resource-link/resource-link.js';
+import { MiddleEllipsisPath } from '../middle-ellipsis-path/index.js';
 import { MessageBody } from './ark-message-body.js';
 import type { VikingBotMessage } from './model.js';
 import { renderPart } from './render-part.js';
@@ -23,14 +27,40 @@ export function UserMessageGroup({
   );
   const parts = message.parts.filter((part) => part.type !== 'attachment');
   const hasContent = parts.some(
-    (part) => part.type !== 'text' || Boolean(part.text),
+    (part) => part.type !== 'text' || Boolean(part.displayText ?? part.text),
   );
-  if (!hasContent && attachments.length === 0) return null;
+  const references = message.references ?? [];
+  if (!hasContent && attachments.length === 0 && references.length === 0)
+    return null;
 
   return (
     <div
       className={`ov-viking-bot__user-message-group${message.answerSummary ? ' ov-viking-bot__user-message-group--answers' : ''}`}
     >
+      {references.map((reference, index) => (
+        <div
+          className="ov-viking-bot__user-message-attachments"
+          data-reference-row
+          key={`${reference.uri}:${index}`}
+        >
+          <ResourceLink
+            className="ov-viking-bot__reference-tag"
+            aria-label={labels.openReference?.replace('{uri}', reference.uri)}
+            uri={reference.uri}
+            onOpenUri={onOpenUri}
+          >
+            {reference.type === 'directory' ? (
+              <VikingBotIcon name="contextFolder" width={14} height={14} />
+            ) : (
+              renderFileTypeIcon(reference.name, { size: 14 })
+            )}
+            <MiddleEllipsisPath
+              value={reference.uri}
+              className="ov-viking-bot__reference-path"
+            />
+          </ResourceLink>
+        </div>
+      ))}
       {attachments.length > 0 ? (
         <UserMessageFileList
           className="ov-viking-bot__user-message-attachments"
@@ -41,7 +71,7 @@ export function UserMessageGroup({
           }))}
           renderItem={(_item, index) => (
             <Fragment key={index}>
-              {renderPart(attachments[index]!, { labels, onOpenUri })}
+              {renderPart(attachments[index], { labels, onOpenUri })}
             </Fragment>
           )}
         />

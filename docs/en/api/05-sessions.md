@@ -407,7 +407,10 @@ ov session get a1b2c3d4
 #### 1. API Implementation Introduction
 
 Partially update the mutable configuration of an existing session. Changes take
-effect on subsequent message writes, idle scans, and commits. Only the
+effect on subsequent message writes, idle scans, and commits. Saving an
+`auto_commit_policy` also checks the session's uncommitted messages against its
+thresholds right away, so a backlog already over a threshold is committed in
+the background without waiting for another write. Only the
 `/api/v1/sessions/{session_id}/config` subpath accepts `PATCH`; the base
 `/api/v1/sessions/{session_id}` endpoint does not.
 
@@ -424,7 +427,7 @@ effect on subsequent message writes, idle scans, and commits. Only the
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
 | session_id | string | Yes | - | Session ID in the URL path |
-| memory_extraction_config | object | No | Omitted | Mutable extraction settings. Currently supports `events.tags`, an array of strict `key=value` strings. Omit it to preserve the current tags; pass `events.tags=[]` to clear them. Tags are trimmed, lowercased, and deduplicated. |
+| memory_extraction_config | object | No | Omitted | Mutable extraction settings. Currently supports `events.tags`, an array of `key=value` strings. Omit it to preserve the current tags; pass `events.tags=[]` to clear them. Tags are trimmed and deduplicated by exact key. |
 | auto_commit_policy | object or null | No | Omitted | An object merges only the supplied policy fields into the current policy, with the same validation, clamping, defaults, and bounds documented under `create_session()`. Pass `null` to disable automatic commits; omit the field to leave the policy unchanged. Individual policy fields cannot be `null`. |
 | telemetry | boolean or object | No | `false` | Set to `true`, or pass `{"summary": true}`, to include the operation telemetry summary in the response. `false` omits it. |
 

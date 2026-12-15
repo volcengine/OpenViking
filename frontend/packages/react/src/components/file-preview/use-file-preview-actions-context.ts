@@ -5,7 +5,10 @@ import { useCallback } from 'react';
 
 import type { useFilePreviewActions } from './use-file-preview-actions.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
-import type { FilePreviewPanelActions } from './file-preview-edit-context.js';
+import type {
+  FilePreviewAnnotationTarget,
+  FilePreviewPanelActions,
+} from './file-preview-edit-context.js';
 import type {
   FilePreviewFileTab,
   FilePreviewSource,
@@ -62,11 +65,11 @@ export function useFilePreviewActionsContext({
     setViewMode(mode);
   };
   const startEditingAtAnnotation = useCallback(
-    (matchText?: string) => {
+    (target?: FilePreviewAnnotationTarget) => {
       if (!fileTab?.editing || mediaKind(fileTab.source) || editing.editing)
         return;
       setViewMode('source');
-      void editing.start(fileTab, matchText);
+      void editing.start(fileTab, target);
     },
     [editing, fileTab, setViewMode],
   );

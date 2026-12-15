@@ -35,7 +35,7 @@ export function VikingBotInteractionView({
       : undefined,
   };
   const locale = useLocale(localeProp);
-  const labels = resolveInteractionLabels(locale, overrides);
+  const labels = resolveInteractionLabels(overrides);
   // A steps request owns its previous button; the host's applies to single cards.
   const { onPrevious, ...rest } = props;
   if (request.kind === 'steps')

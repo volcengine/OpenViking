@@ -1321,7 +1321,7 @@ async def get_frozen_file(
     uri = frozen_file_uri(user_id, path)
     manager = _get_api_key_manager(request)
     await _check_account_exists(request, account_id)
-    paths = await manager.get_frozen_files(account_id)
+    paths = await manager.get_frozen_files(account_id, user_id)
     return Response(
         status="ok",
         result={

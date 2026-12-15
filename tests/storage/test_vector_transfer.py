@@ -191,7 +191,8 @@ class _MemoryTransferBackend(VikingVectorIndexBackend):
     async def _strict_transfer_get(self, ctx, ids):
         return await self.get(ids, ctx=ctx)
 
-    async def _strict_transfer_delete(self, ctx, ids):
+    async def _strict_transfer_delete(self, ctx, ids, *, records=None):
+        del records
         return await self.delete(ids, ctx=ctx)
 
 

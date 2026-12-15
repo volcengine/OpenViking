@@ -4,46 +4,51 @@ import asyncio
 import json
 import os
 import stat
+import subprocess
+import sys
+from textwrap import dedent
 from unittest.mock import Mock
 
 import pytest
 
 from openviking.config.config_file import preview_config_file
-from openviking.observability.events import try_publish_event
+from openviking.observability.events import ObservabilityEvent, try_publish_event
 from openviking.observability.reporting import runtime
-from openviking.observability.reporting.reporter import KafkaEventReporter
-from openviking.server.config import EventReportingConfig, load_server_config
-from openviking_cli.utils.config.open_viking_config import OpenVikingConfigSingleton
+from openviking.server.config import load_server_config
+from openviking_cli.utils.config.open_viking_config import (
+    OpenVikingConfig,
+    OpenVikingConfigSingleton,
+)
 
 
 @pytest.fixture
 def reporting_ov_conf(tmp_path, monkeypatch):
     monkeypatch.setenv("NACOS_CONFIG_FILE", str(tmp_path / "missing.json"))
     monkeypatch.setenv("NACOS_SERVER_ADDR", "http://127.0.0.1:1")
-    monkeypatch.setenv("OV_REPORTING_TEST_FRAGMENT", 'replacement-with-"quotes"')
     monkeypatch.setenv("OV_REPORTING_TEST_PORT", "1944")
     monkeypatch.setenv("OV_REPORTING_TEST_MODEL_KEY", "business-key")
-    reporting = {
-        "enabled": True,
-        "kafka": {
-            "bootstrap_servers": "broker:9092",
-            "topic": "metric-log",
-            "security_protocol": "SASL_SSL",
-            "username": "kafka-user",
-            "password": "literal-${OV_REPORTING_TEST_FRAGMENT}",
-        },
-        "file_log": {"path": str(tmp_path / "private" / "logs" / "metric.log")},
-        "telemetry": {
-            "enabled": True,
-            "queue_capacity": 32,
-            "deployment": {"account_id": "cloud", "resource_id": "library", "region": "test"},
-        },
-    }
     content = json.dumps(
         {
             "server": {
                 "port": "UNQUOTED_PORT",
-                "observability": {"reporting": reporting},
+                "observability": {
+                    "reporting": {
+                        "enabled": True,
+                        "file_log": {
+                            "path": str(tmp_path / "private" / "logs" / "metric.log"),
+                            "rotation_interval_hours": 2,
+                        },
+                        "telemetry": {
+                            "queue_capacity": 32,
+                            "deployment": {
+                                "account_id": "cloud",
+                                "resource_id": "library",
+                                "region": "test",
+                                "collection_version": "enterprise",
+                            },
+                        },
+                    },
+                },
             },
             "storage": {"workspace": str(tmp_path / "data")},
             "vlm": {
@@ -55,58 +60,67 @@ def reporting_ov_conf(tmp_path, monkeypatch):
     ).replace('"UNQUOTED_PORT"', "${OV_REPORTING_TEST_PORT}")
     path = tmp_path / "ov.conf"
     path.write_text(content, encoding="utf-8")
-    return path, content, reporting
+    return path, content
 
 
 @pytest.mark.asyncio
-async def test_reporting_routes_events_from_ov_conf(reporting_ov_conf, monkeypatch, tmp_path):
-    path, content, reporting = reporting_ov_conf
+async def test_reporting_routes_events_to_jsonl_from_ov_conf(reporting_ov_conf, tmp_path):
+    path, _ = reporting_ov_conf
     log_path = tmp_path / "private" / "logs" / "metric.log"
-    producer = Mock()
-    create_kafka = Mock(side_effect=lambda config: KafkaEventReporter(config, producer=producer))
-    monkeypatch.setattr(runtime, "KafkaEventReporter", create_kafka)
-    request = {"method": "GET", "route": "/health", "status": 200}
-
+    request = {"method": "POST", "status": "202"}
     config = load_server_config(str(path))
     assert config.port == 1944
     try:
-        assert await runtime.start_reporting(config.observability.reporting) is not None
-        try_publish_event("http.request", request)
-    finally:
-        await runtime.stop_reporting()
-    assert not log_path.exists()
-
-    # Empty Kafka configuration selects the JSONL output on the next start.
-    path.write_text(content.replace(json.dumps(reporting["kafka"]), "{}", 1), encoding="utf-8")
-    config = load_server_config(str(path))
-    try:
         reporter = await runtime.start_reporting(config.observability.reporting)
         assert reporter is not None
-        try_publish_event("http.request", request)
+        assert reporter.queue.maxsize == 32
+        assert reporter._handler.interval == 7200
+        try_publish_event("http.request", {"method": "GET", "route": "/health", "status": 200})
+        try_publish_event(
+            "http.request",
+            {
+                **request,
+                "route": "/api/v1/resources",
+                "task_type": "add_resource",
+                "task_id": "add",
+            },
+        )
         await asyncio.to_thread(reporter.flush)
         reporter._handler.rolloverAt = 0
-        try_publish_event("http.request", {**request, "route": "/ready"})
+        try_publish_event(
+            "http.request", {"method": "POST", "route": "/api/v1/search/find", "status": 200}
+        )
+        try_publish_event(
+            "http.request",
+            {
+                **request,
+                "route": "/api/v1/content/write",
+                "request_id": "write-request",
+                "metric_tasks": [
+                    {"task_type": "content_write", "task_id": "write", "mode": "create"}
+                ],
+            },
+        )
+        try_publish_event("file_mutation", {"uri": "viking://resources/file.md"})
     finally:
         await runtime.stop_reporting()
 
-    create_kafka.assert_called_once_with(
-        {key: reporting[key] for key in ("kafka", "file_log", "telemetry")}
-    )
-    producer.send.assert_called_once()
-    kafka_event = json.loads(producer.send.call_args.kwargs["value"])
     (rotated_log,) = log_path.parent.glob("metric.log.*")
-    before, after = [json.loads(log.read_text(encoding="utf-8")) for log in (rotated_log, log_path)]
-    assert [event["http_route"] for event in (kafka_event, before, after)] == [
-        "/health",
-        "/health",
-        "/ready",
+    before = json.loads(rotated_log.read_text(encoding="utf-8"))
+    after, file_event = [
+        json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines()
     ]
-    for event in (kafka_event, before, after):
+    assert (before["http_route"], before["task_id"]) == ("/api/v1/resources", "add")
+    assert (after["http_route"], after["task_id"]) == ("/api/v1/content/write", "write")
+    assert (after["request_id"], after["mode"]) == ("write-request", "create")
+    for event in (before, after):
         assert (event["event_name"], event["account_id"], event["resource_id"]) == (
             "http_request",
             "cloud",
             "library",
         )
+    assert file_event["event_name"] == "file_mutation"
+    assert file_event["collection_version"] == "enterprise"
     if os.name == "posix":
         assert stat.S_IMODE(log_path.parent.parent.stat().st_mode) == 0o700
         assert stat.S_IMODE(log_path.parent.stat().st_mode) == 0o700
@@ -114,8 +128,102 @@ async def test_reporting_routes_events_from_ov_conf(reporting_ov_conf, monkeypat
         assert stat.S_IMODE(rotated_log.stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize(
+    ("usage", "expected"),
+    [
+        (None, None),
+        ({"status": "unavailable", "total_tokens": None}, None),
+        ({"status": "complete", "total_tokens": -1}, None),
+        ({"status": "complete", "total_tokens": True}, None),
+        ({"status": "complete", "total_tokens": 0}, 0),
+    ],
+)
+def test_understanding_usage_preserves_zero_and_skips_unknown(monkeypatch, usage, expected):
+    subscriber = Mock()
+    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
+    runtime.report_understanding_usage("response", {"usage": usage, "updated_at": 1796745600})
+    if expected is None:
+        subscriber.assert_not_called()
+    else:
+        subscriber.assert_called_once()
+        assert subscriber.call_args.args[0].payload["total_tokens"] == expected
+
+
+def test_understanding_usage_reporter_failure_stays_local(monkeypatch):
+    subscriber = Mock(side_effect=RuntimeError("writer unavailable"))
+    monkeypatch.setattr(runtime, "_reporting_subscriber", subscriber)
+    runtime.report_understanding_usage(
+        "response",
+        {"usage": {"status": "complete", "total_tokens": 6584}, "updated_at": 1796745600},
+    )
+    subscriber.assert_called_once()
+
+
+def test_dashboard_http_reports_only_accepted_phase_one_tasks():
+    reporter = Mock()
+    subscriber = runtime.make_subscriber(reporter, {})
+    task_types = ("add_resource", "content_write", "add_skill", "session_commit", "compile")
+    tasks = [{"task_type": name, "task_id": f"task-{name}"} for name in task_types]
+    tasks.extend(
+        [{"task_type": "backup", "task_id": "backup"}, {"task_type": "compile", "task_id": ""}]
+    )
+    request = {"method": "POST", "metric_tasks": tasks, "event_id": "batch"}
+
+    subscriber(ObservabilityEvent("http.request", {**request, "status": 400}))
+    subscriber(ObservabilityEvent("http.request", {**tasks[0], "method": "GET", "status": 200}))
+    subscriber(
+        ObservabilityEvent("http.request", {**request, "status": 202, "metric_tasks": tasks[-2:]})
+    )
+    reporter.report.assert_not_called()
+
+    subscriber(ObservabilityEvent("http.request", {**request, "status": 202}, request_id="request"))
+    reports = [call.args[0] for call in reporter.report.call_args_list]
+    assert [event["task_type"] for event in reports] == list(task_types)
+    assert [event["task_id"] for event in reports] == [f"task-{name}" for name in task_types]
+    assert all(
+        event["request_id"] == "request" and event["http_status_code"] == 202 for event in reports
+    )
+    assert len({event["event_id"] for event in reports}) == len(task_types)
+
+
+def test_reporting_process_exits_when_file_writer_stalls(tmp_path):
+    script = dedent(
+        """
+        import sys
+        from threading import Event
+
+        from openviking.observability.reporting.file_reporter import FileEventReporter
+
+        reporter = FileEventReporter({"file_log": {"path": sys.argv[1]}})
+        started = Event()
+        stalled = Event()
+
+        def blocked_emit(record):
+            started.set()
+            stalled.wait()
+
+        reporter._handler.emit = blocked_emit
+        assert reporter.report({"event_name": "file_mutation"})
+        assert started.wait(5), "writer did not enter emit"
+        try:
+            reporter.close(timeout=0.05)
+        except TimeoutError:
+            pass
+        else:
+            raise AssertionError("reporter did not observe the blocked writer")
+        """
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path / "dashboard.jsonl")],
+        capture_output=True,
+        text=True,
+        timeout=12,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_config_readers_preserve_literal_credentials(reporting_ov_conf, monkeypatch):
-    path, content, _ = reporting_ov_conf
+    path, content = reporting_ov_conf
     for field in ("_instance", "_config_file", "_config_file_revision", "_config_file_content"):
         monkeypatch.setattr(
             OpenVikingConfigSingleton, field, getattr(OpenVikingConfigSingleton, field)
@@ -126,13 +234,78 @@ def test_config_readers_preserve_literal_credentials(reporting_ov_conf, monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "settings",
-    [EventReportingConfig(telemetry={"enabled": True}), EventReportingConfig(enabled=True)],
-)
-async def test_reporting_requires_both_enable_switches(settings, monkeypatch):
+@pytest.mark.parametrize(("enabled", "valid_path"), [(None, True), (False, True), (True, False)])
+async def test_invalid_or_disabled_reporting_config_stays_local(
+    tmp_path, enabled, valid_path, monkeypatch
+):
     create_reporter = Mock()
-    monkeypatch.setattr(runtime, "KafkaEventReporter", create_reporter)
+    monkeypatch.setattr(runtime, "FileEventReporter", create_reporter)
+    data = {
+        "server": {
+            "observability": {
+                "reporting": {
+                    "enabled": enabled,
+                    "file_log": {"path": str(tmp_path / "dashboard.jsonl") if valid_path else []},
+                },
+            },
+        },
+    }
+    path = tmp_path / "ov.conf"
+    path.write_text(json.dumps(data), encoding="utf-8")
 
+    settings = load_server_config(str(path)).observability.reporting
     assert await runtime.start_reporting(settings) is None
     create_reporter.assert_not_called()
+
+
+def test_top_level_reporting_fields_are_ignored(tmp_path, monkeypatch):
+    path = tmp_path / "ov.conf"
+    data = {
+        "storage": {"workspace": str(tmp_path / "data")},
+        "metric_tracking_logs": {"enabled": True},
+        "openviking_store": {"file_log_path": str(tmp_path / "legacy.jsonl")},
+    }
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    settings = load_server_config(str(path)).observability.reporting
+    assert not settings.enabled
+    assert settings.file_log == {}
+
+    config_logger = Mock()
+    monkeypatch.setattr(f"{OpenVikingConfig.__module__}._get_config_logger", lambda: config_logger)
+    OpenVikingConfig.from_dict(data)
+    config_logger.info.assert_called_once_with(
+        "unknown configuration fields ignored skipped=%d", 2, extra={"degraded": True}
+    )
+
+
+@pytest.mark.parametrize("event_name", ["vlm.call", "embedding.call"])
+def test_model_billing_ownership_comes_from_the_call(event_name, monkeypatch):
+    monkeypatch.setenv("OV_MODEL_COST_BEARER", "ov")
+    config = {
+        "telemetry": {
+            "deployment": {"model_cost_bearer": "ov"},
+            "model_cost_bearers": [
+                {"provider": "openai", "model_name": "test", "cost_bearer": "customer"}
+            ],
+        },
+    }
+    reporter = Mock()
+    subscriber = runtime.make_subscriber(reporter, config)
+    call = {"provider": "openai", "model_name": "test"}
+    subscriber(ObservabilityEvent(event_name, call))
+    subscriber(ObservabilityEvent(event_name, {**call, "cost_bearer": "customer"}))
+    assert [call.args[0]["cost_bearer"] for call in reporter.report.call_args_list] == [
+        "unknown",
+        "customer",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_reporting_file_initialization_failure_stays_local(reporting_ov_conf, monkeypatch):
+    path, _ = reporting_ov_conf
+    monkeypatch.setattr(runtime, "FileEventReporter", Mock(side_effect=OSError("read-only volume")))
+    settings = load_server_config(str(path)).observability.reporting
+
+    assert await runtime.start_reporting(settings) is None
+    assert not runtime.is_reporting_enabled()

@@ -32,6 +32,7 @@ import {
   fmtBytes,
   homeShort,
   inspectConfigFiles,
+  installHint,
   reportCredentials,
   reportPeer,
   reportTimeouts,
@@ -46,7 +47,8 @@ const PLUGIN_ROOT = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
 const MANIFEST = tryJson(join(PLUGIN_ROOT, "package.json"));
 const PACKAGE = MANIFEST?.name || "@openviking/dsh-memory-plugin";
 const SKILLS = ["openviking-memory", "openviking-skills", "ov-experience-memory", "openviking-rule-search", "ov-memory-doctor"];
-const REINSTALL = "curl -fsSL https://openviking.ai/install | bash -s -- --harness dsh   (Desktop: --harness dsh-desktop)";
+// install.ps1 on Windows, install.sh elsewhere.
+const REINSTALL = `${installHint("dsh")}   (Desktop: --harness dsh-desktop)`;
 
 const profilesDir = () => join(process.env.DSH_HOME || join(homedir(), ".dsh"), "profiles");
 // dsh exports the running session's profile to the shells its agent starts.

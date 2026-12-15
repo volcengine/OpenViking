@@ -198,7 +198,7 @@ async def test_skill_shutdown_releases_lock_after_embedding_worker_exits(
     )
     monkeypatch.setattr(
         "openviking.storage.collection_schemas.TextEmbeddingHandler",
-        lambda *_: SimpleNamespace(),
+        lambda *_: SimpleNamespace(write_embedding=AsyncMock()),
     )
     manager = QueueManager(
         object(), max_concurrent_semantic=concurrency, max_concurrent_embedding=concurrency

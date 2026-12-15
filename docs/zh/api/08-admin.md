@@ -62,7 +62,7 @@ Admin API 用于多租户环境下的账户、用户和用户组管理。包括�
 
 ## 账号内冻结列表
 
-管理员可以维护账号内冻结列表，登记本 account 普通 USER（包括以 USER 身份运行的 agent）的文件路径。列表持久保存，最多包含十条。操作只读写账号授权元信息，不读取目标文件，也不授予管理员读取该 user 数据的权限。
+管理员可以为本 account 的普通 USER（包括以 USER 身份运行的 agent）维护独立的冻结文件列表，每个 user 最多十条。配置按 user 持久保存，读写和配额校验只处理目标 user 的列表。操作只读写授权元信息，不读取目标文件，也不授予管理员读取该 user 数据的权限。
 
 ```bash
 ov admin freeze-file acme agent-a skills/example/SKILL.md
@@ -72,13 +72,13 @@ ov admin unfreeze-file acme agent-a skills/example/SKILL.md
 
 这三个 CLI 命令也接受 `viking://user/agent-a/skills/example/SKILL.md` 这样的完整 user URI，自动转换为相对路径。URI 中的 user 必须与命令的 `user-id` 一致，否则 CLI 会报错。转换保留原始路径，不解码转义或消除 `..`；服务端继续校验相对路径。
 
-ROOT 可以使用 `--sudo` 管理指定 account。普通 USER 和 GLOBAL 无权管理账号内冻结列表；新增冻结只允许 USER 目标。服务端接收的路径相对于目标 user 根目录，采用 GLOBAL 的严格字面路径语法：不支持通配符、URI、编码转义、`..` 或内部存储文件名，单段不得超过 255 字节。匹配、状态查询和解冻均区分大小写：`a.md` 和 `A.md` 是独立条目。
+ROOT 可以使用 `--sudo` 管理指定 account。普通 USER 和 GLOBAL 无权管理冻结列表；新增冻结只允许 USER 目标。服务端接收的路径相对于目标 user 根目录，采用 GLOBAL 的严格字面路径语法：不支持通配符、URI、编码转义、`..` 或内部存储文件名，单段不得超过 255 字节。匹配、状态查询和解冻均区分大小写：`a.md` 和 `A.md` 是独立条目。
 
-冻结路径可以尚不存在。状态仅表示路径是否在账号内冻结列表中，不暴露文件存在性、内容、大小或摘要。重复冻结、解冻是幂等的；目标 user 已删除或变更角色后仍可清除旧规则。
+冻结路径可以尚不存在。状态仅表示路径是否在目标 user 的冻结列表中，不暴露文件存在性、内容、大小或摘要。重复冻结、解冻是幂等的；目标 user 变更角色后仍可解冻；删除 user 时一并清除其冻结配置。
 
-写入、追加、删除、移动、覆盖、后台写入和版本恢复会检查账号内冻结列表。删除或移动包含冻结路径的目录、向与冻结路径相交的目标子树复制也会拒绝。读取权限保持原样；解冻不会授予原本没有的权限。业务租约、`bypass_acl` 和关闭自动 PathLock 都不能解除这层保护。经授权的身份注销通过专用清理任务删除该 user 的全部数据，包括冻结文件。
+写入、追加、删除、移动、覆盖、后台写入和版本恢复按实际目标路径的所属 user 检查冻结列表。管理员跨 user 操作同样检查目标 user；覆盖多个 user 根目录的递归操作检查全部受影响的规则。删除或移动包含冻结路径的目录、向与冻结路径相交的目标子树复制也会拒绝。读取权限保持原样；解冻不会授予原本没有的权限。业务租约、`bypass_acl` 和关闭自动 PathLock 都不能解除这层保护。经授权的身份注销通过专用清理任务删除该 user 的全部数据，包括冻结文件。
 
-规则在首次写入检查时加载，并在同一个请求或后台执行中复用；普通读取和鉴权不加载规则。FileStore 的 watcher 正常运行时直接读取内存列表，不等待变更锁；否则 FileStore 和直接 SQL provider 将成功读取的空快照缓存 60 秒，Redis/MySQL 则使用配置的缓存 TTL，缓存经 SQL 确认的本地空快照。空快照命中时不做存储 IO 或路径匹配，命中不会延长有效期。每个 provider 最多保留 1,024 个账号的空快照，当前实例的冻结/解冻操作尝试会清除目标账号快照。非空列表沿用既有刷新/缓存机制。执行中已加载的规则快照允许继续使用。空快照过期后，规则读取或解析失败会阻止写入，不会被解释为空列表；缓存传播延迟是预期行为。
+GLOBAL 和 frozen 策略由 `UserDataPolicyService` 分别按需加载，共用 600 秒 TTL 和最多 10,000 个策略快照的 FIFO 缓存。冻结列表（包括空列表）按 `(account_id, user_id)` 缓存；普通读取和鉴权不加载冻结规则。FileStore 将 `frozen_files` 字段保存在现有 `users.json` 的用户记录中，SQL provider 使用用户行，存储 provider 不再维护独立的冻结策略缓存。当前实例的冻结/解冻尝试清除目标用户的冻结快照，身份删除完成后清除其策略；其他实例可能保留缓存规则直到过期。缓存命中不读取后端，也不延长有效期。后端读取失败或冻结元数据无效时会阻止写入，不会被解释为空列表。
 
 | 方法 | 路径 | 参数 |
 |------|------|------|
@@ -87,7 +87,7 @@ ROOT 可以使用 `--sudo` 管理指定 account。普通 USER 和 GLOBAL 无权�
 
 响应 `result` 包含 `account_id`、`user_id`、`path`、`frozen`。该状态与 `stat.isLocked` 的短期并发租约状态独立。变更被拒绝时返回 `PERMISSION_DENIED`，`details.reason` 为 `admin_file_frozen`。
 
-MySQL/PostgreSQL 部署需在升级运行时启动前执行一次 `openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql`。新建 MySQL 库先执行 `sql/init.sql`，再按顺序执行 `sql/changes/` 中的迁移；新建 PostgreSQL 库先执行 `sql/postgres/init.sql`，再执行 `0002_account_frozen_files.sql`（之前的列表索引已在 PostgreSQL 初始化 SQL 中）。已有库只执行尚未应用的迁移。开源与商业部署均需在现有 DBA/部署流程中记录该迁移，运行时不自动加列。外部账号存储 provider 需要实现对应元信息能力后才能使用管理命令。
+MySQL/PostgreSQL 部署需在升级运行时启动前执行一次 `openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql`。新建 MySQL 库先执行 `sql/init.sql`，再按顺序执行 `sql/changes/` 中的迁移；新建 PostgreSQL 库先执行 `sql/postgres/init.sql`，再执行 `0002_user_frozen_files.sql`（之前的列表索引已在 PostgreSQL 初始化 SQL 中）。已有库只执行尚未应用的迁移。开源与商业部署均需在现有 DBA/部署流程中记录该迁移，运行时不自动加列。外部账号存储 provider 需要实现对应元信息能力后才能使用管理命令。
 
 ## 用户组
 
@@ -429,7 +429,7 @@ Registry；无关类型变更不会触发拆批。不同 Schema 分开合并、�
 服务器将完整 `content_template` 字符串与自己加载的部署默认值比较；完全相同时，
 沿用原部署渲染器及其过滤器、helper，不采信客户端或持久化文件中的“可信”标记。
 因此，仅改 description、空 PUT、正文未变的 GET `effective` → PUT 都不要求迁移默认正文。
-账户覆盖仍可显示 `status=custom`，但正文走继承路径。内置 Events YAML 及其原有日期表达式不变。
+账户覆盖仍可显示 `status=custom`，但正文走继承路径。
 
 比较是精确字符串比较，包含空白字符；修改过的正文即使以默认模板为基础，也必须通过受限校验。
 部署默认值后续变更时，下次抽取加载会重新比较，旧账户文件不会永久保留信任。
@@ -443,7 +443,10 @@ Events 的默认 embedding 模板引用正文，因此正文变化也可能影�
 
 | 类型 | 正文中可引用的字段 |
 | --- | --- |
-| events | event_name、goal、summary、ranges |
+| events | event_name、goal、summary、ranges、no_conversation_source |
+
+若事件从用户自己的现有档案迁出，且当前对话没有支持该事件的证据，`no_conversation_source` 为 true。
+此时 `ranges` 为空，内置模板只渲染摘要。
 
 `language` 属于说明模板的变量，不属于上述正文变量。
 正文不要引用其他 Account/User、请求上下文或任意 Python 对象。
@@ -1733,6 +1736,7 @@ ov admin list-users acme --limit 50 --page 2
 - ADMIN 只能移除自己所属的 account 中的用户
 - 不能删除账户的最后一个 admin 用户
 - 删除开始后，用户 key 立即失效，list_users 不再返回该用户
+- 该用户拥有的 Compile 配置和运行历史也会被清理，适用于所有 `compile_store` provider
 - 向量删除以删除接口成功为准，不等待远程索引同步；Task 完成后，Count 或查询结果仍可能短暂滞后
 
 #### 3. 使用示例

@@ -49,6 +49,10 @@ from openviking.storage.acl import AclManager
 from openviking.storage.collection_schemas import init_context_collection
 from openviking.storage.errors import LockAcquisitionError, ResourceBusyError
 from openviking.storage.index_consistency import check_index_consistency
+from openviking.storage.live_context_mount_store import (
+    LiveContextMountStore,
+    resolve_mount_database_path,
+)
 from openviking.storage.pathlock_transfer import PathLockGuard
 from openviking.storage.queuefs.add_resource_processor import AddResourceProcessor
 from openviking.storage.queuefs.compile_target_tag_processor import CompileTargetTagProcessor
@@ -157,8 +161,11 @@ class OpenVikingService:
         self._data_dir_lock_path: Optional[str] = None
 
         # Sub-services
+        self._live_context_mount_store = LiveContextMountStore(
+            resolve_mount_database_path(config.storage.workspace)
+        )
         self._fs_service = FSService()
-        self._pack_service = PackService()
+        self._pack_service = PackService(mount_store=self._live_context_mount_store)
         self._pack_tasks = PackTasks(self._pack_service)
         self._search_service = SearchService()
         self._resource_memory_link_service = ResourceMemoryLinkService()
@@ -170,7 +177,7 @@ class OpenVikingService:
         self._external_task_service = ExternalTaskService(
             credential_encryptor=build_credential_encryptor(config.encryption)
         )
-        self._mcp_service = MCPService(self)
+        self._mcp_service = MCPService(self, self._live_context_mount_store)
         self._compile_service = CompileService(
             config.compile_api,
             self._external_task_service,
@@ -351,12 +358,11 @@ class OpenVikingService:
             await self._embedding_provider.invalidate(account_id)
 
     async def _on_account_vector_config_change(self, event: Any) -> None:
-        """Retire cached resources after eviction or a VectorDB source refresh."""
+        """Retire cached resources after either vector configuration changes."""
         from openviking.config.manager import ConfigChangeReason
 
-        if (
-            event.reason is not ConfigChangeReason.EVICT
-            and "vectordb" not in event.changed_sections
+        if event.reason is not ConfigChangeReason.EVICT and {"embedding", "vectordb"}.isdisjoint(
+            event.changed_sections
         ):
             return
         account_id = event.scope.key
@@ -604,6 +610,7 @@ class OpenVikingService:
         self._session_service.set_tool_output_externalization_config(
             self._server_config.tool_output_externalization
         )
+        self._pack_service.set_pack_config(self._server_config.pack)
         self._usage_reporter = build_usage_reporter(self._server_config.usage_reporter)
         self._session_service.set_usage_reporter(self._usage_reporter)
         self.set_agent_evolution_config(self._server_config.agent_evolution)
@@ -618,7 +625,10 @@ class OpenVikingService:
         """Bind account capabilities without taking ownership of the auth plugin."""
         from openviking.ttl.wiring import build_ttl_adapter, install_ttl_hook, set_ttl_adapter
 
-        self._viking_fs.set_frozen_file_reader(getattr(manager, "get_frozen_files", None))
+        self._pack_service.set_account_manager(manager)
+        if manager is not None:
+            assert self._privacy_config_service is not None
+            manager.bind_data_policy_service(self._privacy_config_service.data_policies)
         self._compile_service.lifecycle.resolve_groups = (
             manager.get_user_group_ids if manager is not None else None
         )
@@ -645,6 +655,7 @@ class OpenVikingService:
 
     def detach_runtime(self) -> None:
         """Remove host callbacks after draining, before their owners close."""
+        self._pack_service.set_account_manager(None)
         self._pack_tasks.upload_store = None
         self._pack_tasks.resolve_role = None
         self._pack_tasks.resolve_groups = None
@@ -655,7 +666,8 @@ class OpenVikingService:
             self._compile_scheduler.set_identity_resolver(None, None)
         if self._viking_fs is not None:
             self._viking_fs.set_deletion_guard(None)
-            self._viking_fs.set_frozen_file_reader(None)
+            if self._privacy_config_service is not None:
+                self._privacy_config_service.data_policies.bind_account_store(None)
         get_task_tracker().set_deletion_guard(None)
         if self._watch_manager is not None:
             self._watch_manager.set_deletion_guard(None)
@@ -770,7 +782,7 @@ class OpenVikingService:
                 user_count,
             )
         self._privacy_config_service = UserPrivacyConfigService(self._viking_fs)
-        self._viking_fs.set_global_policy_service(self._privacy_config_service.global_policies)
+        self._viking_fs.set_data_policy_service(self._privacy_config_service.data_policies)
         self._privacy_sanitizer = PrivacySanitizer(self._privacy_config_service)
         self._viking_fs.set_privacy_sanitizer(self._privacy_sanitizer)
         self._resource_processor.set_privacy_sanitizer(self._privacy_sanitizer)
@@ -810,6 +822,9 @@ class OpenVikingService:
             privacy_config_service=self._privacy_config_service,
             privacy_sanitizer=self._privacy_sanitizer,
             watch_manager=self._watch_manager,
+            semantic_processor=self._queue_manager.semantic_processor
+            if self._queue_manager
+            else None,
         )
         self._pack_service.set_dependencies(
             viking_fs=self._viking_fs,
@@ -891,14 +906,15 @@ class OpenVikingService:
             self._rule_cleanup_scheduler = None
         compile_config = self._config.compile_api
         compile_store: CompileStore
-        sql_compile_store = config.storage.build_compile_store(config.service_name)
-        if sql_compile_store is not None:
-            await sql_compile_store.load()
-            self._close_compile_store = sql_compile_store.close
-            self.compile_config_cleanup = sql_compile_store.delete_config
-            compile_store = sql_compile_store
+        configured_compile_store = config.storage.build_compile_store(config.service_name)
+        if configured_compile_store is not None:
+            await configured_compile_store.load()
+            self._close_compile_store = configured_compile_store.close
+            self.compile_config_cleanup = configured_compile_store.delete_config
+            compile_store = configured_compile_store
         else:
             compile_store = CompileStateStore(self._agfs_client)
+            self.compile_config_cleanup = compile_store.delete_config
         compile_lifecycle = CompileLifecycle(compile_store, self._viking_fs)
         self._compile_service.configure_lifecycle(compile_lifecycle)
         get_task_tracker().compile_history_cleanup = compile_lifecycle.delete_expired
@@ -971,13 +987,7 @@ class OpenVikingService:
         if not self._shared_initialized:
             raise RuntimeError("Prepare shared services before recovering work")
         if self._queue_manager:
-            tracker = get_task_tracker()
-            await self._queue_manager.prepare_task_tracking(tracker)
-            # Target reservations need recovery even when Work is already durable.
-            restored_tasks = await self._queue_manager.get_queued_tasks(
-                tracker, self._queue_manager.EXTERNAL_TASK
-            )
-            await self._external_task_service.restore_tasks(restored_tasks)
+            await self._queue_manager.prepare_task_tracking(get_task_tracker())
 
         self._recovered = True
 
@@ -989,7 +999,8 @@ class OpenVikingService:
             raise RuntimeError("Shared services must be initialized before roles")
         config = get_openviking_config()
         expiry_config = config.expiry
-        session_expiry_enabled = config.uses_redis_session_expiry()
+        idle = config.memory.session_auto_commit
+        session_expiry_enabled = idle.enabled and idle.idle_backend != "local"
         snapshot_expiry_enabled = config.uses_snapshot_gc_expiry()
         compile_expiry_enabled = self._compile_scheduler is not None
         ttl_expiry_enabled = self._ttl_adapter is not None and self._ttl_adapter.supports_config()
@@ -1002,11 +1013,14 @@ class OpenVikingService:
             from openviking.scheduling.expiry.runtime import ExpiryRuntime, ExpiryRuntimeRoles
 
             expiry_config.validate_for_runtime()
-            if self._agfs_client is None or expiry_config.cache is None:
-                raise RuntimeError("Expiry requires an initialized RAGFS CacheRuntime")
+            cache_runtime = None
+            if expiry_config.cache is not None:
+                if self._agfs_client is None:
+                    raise RuntimeError("Expiry requires an initialized RAGFS CacheRuntime")
+                cache_runtime = self._agfs_client.cache_runtime(expiry_config.cache.instance)
             self._expiry_runtime = ExpiryRuntime(
                 expiry_config,
-                cache_runtime=self._agfs_client.cache_runtime(expiry_config.cache.instance),
+                cache_runtime=cache_runtime,
                 roles=ExpiryRuntimeRoles(
                     report=True,
                     publish=scheduler and not expiry_config.publisher_separate_process,
@@ -1241,7 +1255,7 @@ class OpenVikingService:
         if close_compile_store is not None:
             await close_compile_store()
             self._close_compile_store = None
-            self.compile_config_cleanup = None
+        self.compile_config_cleanup = None
 
         close_vlm_resolver = getattr(vlm_resolver, "close", None)
         if callable(close_vlm_resolver):
@@ -1353,7 +1367,7 @@ class OpenVikingService:
             raise NotInitializedError("VikingFS")
 
         effective_ctx = ctx or RequestContext(user=self.user, role=Role.ROOT)
-        stat = await self._viking_fs.stat(uri, ctx=effective_ctx, skip_count=True)
+        stat = await self._viking_fs.stat(uri, ctx=effective_ctx)
         if not stat.get("isDir", False):
             raise InvalidArgumentError("Consistency check only supports directory URIs.")
         entries = await self._viking_fs.tree(

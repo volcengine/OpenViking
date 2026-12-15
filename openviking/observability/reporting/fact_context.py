@@ -79,6 +79,7 @@ def event_context(name):
         "vlm.call",
         "embedding.call",
         "understanding_call",
+        "understanding_parse_usage",
         "file_mutation",
         "skill_mutation",
         "task_terminal",

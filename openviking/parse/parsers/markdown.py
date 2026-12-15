@@ -217,7 +217,10 @@ class MarkdownParser(BaseParser):
 
         # Compile regex patterns for better performance
         self._heading_pattern = re.compile(r"^(#{1,6})[ \t]+(.+)$", re.MULTILINE)
-        self._code_block_pattern = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
+        self._code_block_pattern = re.compile(
+            r"^[ \t]*(`{3,}|~{3,})[^\n]*\n(.*?)^[ \t]*\1[^\n]*$",
+            re.DOTALL | re.MULTILINE,
+        )
         self._inline_code_pattern = re.compile(r"`([^`]+)`")
         self._link_pattern = re.compile(r"\[([^\]]+)\]\(([^)]+)\)")
         self._image_pattern = re.compile(r"!\[([^\]]*)\]\(((?:[^()]|\([^()]*\))+)\)")

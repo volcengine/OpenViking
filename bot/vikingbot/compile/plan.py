@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 PLANNING_RULES = """## Available stages and plan syntax
-{input_binding}
+The runtime binds p, sources, and target (request.to).
 Map reads assigned source ranges and writes Markdown drafts following the Skill.
 Use input_unit=file when a document's ranges must stay together; otherwise use range.
 Shuffle groups Markdown drafts by their contents for joint processing by Reduce.
@@ -82,24 +82,6 @@ class PlanProposal(PlanModel):
     plan: str = Field(min_length=1, max_length=8000)
 
 
-class ReviewDecision(PlanModel):
-    """An advisory replacement of only the remaining stages and their instructions."""
-
-    action: Literal["continue", "revise"]
-    reason: str = Field(default="", max_length=600)
-    contract: Contract | None = None
-    plan: str | None = Field(default=None, min_length=1, max_length=8000)
-
-    @model_validator(mode="after")
-    def check_revision(self):
-        """Require a complete replacement for revise and no replacement for continue."""
-        if (self.action == "revise") != (self.contract is not None and self.plan is not None):
-            raise ValueError("Revise requires contract and plan")
-        if self.action == "continue" and (self.contract is not None or self.plan is not None):
-            raise ValueError("Continue must not include a replacement")
-        return self
-
-
 @dataclass(frozen=True)
 class Node:
     """A validated operation consuming a single bound collection."""
@@ -111,23 +93,12 @@ class Node:
     against_target: bool = False
 
 
-def parse_plan(
-    program: str,
-    contract: Contract,
-    *,
-    input_handle: str = "sources",
-    input_type: str = "sources",
-    completed_names: set[str] | None = None,
-    completed_ops: set[str] | None = None,
-) -> list[Node]:
+def parse_plan(program: str, contract: Contract) -> list[Node]:
     """Compile a small AST whitelist into typed nodes; no Python objects are evaluated.
 
     Plan text is limited to 8,000 characters before parsing. Plans have a single terminal
     finalize, no unused datasets, rebinding, implicit fan-out or literals.
-    input_handle/type bind the sole available collection; completed_names cannot be
-    rebound. completed_ops prevents reuse of executed operators. Reduce produces files
-    consumed by Finalize. Each Markdown draft belongs to one work set. Invalid plans
-    raise ValueError.
+    Each operator may appear at most once. Invalid plans raise ValueError.
     """
     if len(program) > 8000:
         raise ValueError("Plan exceeds 8000 characters")
@@ -137,11 +108,9 @@ def parse_plan(
         raise ValueError("Invalid plan syntax") from exc
     if not tree.body:
         raise ValueError("Plan must contain at least one operation")
-    if input_type not in {"sources", "groups", "files"}:
-        raise ValueError(f"Invalid input type: {input_type}")
-    handles = {input_handle: input_type}
+    handles = {"sources": "sources"}
     used: set[str] = set()
-    used_ops = set(completed_ops or ())
+    used_ops: set[str] = set()
     nodes = []
 
     def reference(value: ast.AST, owner: str, allowed: set[str], field: str) -> str:
@@ -170,11 +139,7 @@ def parse_plan(
             name, call = "result", statement.value
         else:
             raise ValueError("Only dataset assignments and a final p.finalize are allowed")
-        if (
-            name in handles
-            or name in {"p", "contract", "target", "sources"}
-            or name in (completed_names or ())
-        ):
+        if name in handles or name in {"p", "contract", "target"}:
             raise ValueError(f"Rebinding forbidden: {name}")
         if not isinstance(call, ast.Call):
             raise ValueError("Expected pipeline call")

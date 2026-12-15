@@ -13,6 +13,7 @@ export function createNativeTaskService(
       async getTask(id, signal) {
         const task = await client.request<{
           task_id: string;
+          task_type?: string;
           status: TaskStatus;
           stage?: string;
           result?: unknown;
@@ -30,6 +31,7 @@ export function createNativeTaskService(
         if (!task) throw new InvalidTaskResponse();
         return {
           id: task.task_id,
+          ...(task.task_type === 'compile' && { kind: 'compile' as const }),
           status: task.status,
           stage: task.stage ?? undefined,
           result: task.result,

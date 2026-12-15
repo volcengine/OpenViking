@@ -11,10 +11,9 @@
     --ov-ui-color-bg-white,
     var(--ov-ui-bg-white-default)
   );
-  --ov-ui-button-fill-hover: var(--ov-ui-button-fill);
+  --ov-ui-inline-button-gap: 4px;
   flex: 1 1 auto;
   min-width: 0;
-  gap: 4px;
   border: 0;
   padding: 4px 12px;
   justify-content: flex-start;
@@ -66,7 +65,7 @@
 .ov-file-tree__search > svg {
   color: var(--ov-ui-color-text-3, var(--ov-ui-text-3-default));
 }
-.ov-file-tree__controls .ov-button:focus-visible {
+.ov-file-tree__controls .arco-btn:focus-visible {
   box-shadow:
     0 0 0 1px var(--ov-ui-color-border-2, var(--ov-ui-border-2-default)),
     0 1px 1px

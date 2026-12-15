@@ -6,7 +6,7 @@ import base64
 import hashlib
 import hmac
 import secrets
-from typing import Optional, Tuple, TypeGuard
+from typing import TYPE_CHECKING, Optional, Tuple, TypeGuard
 
 from typing_extensions import deprecated
 
@@ -14,7 +14,18 @@ from openviking.observability.reporting.facts import (
     report_registry_change as _report_registry_change,
 )
 from openviking.server.account_stores.base import AccountStore
-from openviking.server.account_stores.models import DeletionRecord, UserSummary
+from openviking.server.account_stores.models import (
+    AccountStateExport,
+    DeletionRecord,
+    FrozenFileChange,
+    GroupCreate,
+    TrustedAuthSnapshot,
+    UserCreate,
+    UserRoleChange,
+    UserSummary,
+    _FrozenFilePolicy,
+    validate_frozen_file_changes,
+)
 from openviking.server.identity import ResolvedIdentity, Role
 from openviking_cli.exceptions import (
     FailedPreconditionError,
@@ -23,6 +34,9 @@ from openviking_cli.exceptions import (
     PermissionDeniedError,
     UnauthenticatedError,
 )
+
+if TYPE_CHECKING:
+    from openviking.privacy.data_policy import UserDataPolicyService
 
 
 def _encode_segment(data: str) -> str:
@@ -88,6 +102,11 @@ class APIKeyManager:
         self._store = store
         self._root_api_key = root_key
         self._issue_user_keys = issue_user_keys
+        self._data_policies: UserDataPolicyService | None = None
+
+    def bind_data_policy_service(self, service: "UserDataPolicyService") -> None:
+        self._data_policies = service
+        service.bind_account_store(self._store)
 
     def require_writable(self) -> None:
         """Reject management writes before handlers acquire filesystem leases."""
@@ -121,6 +140,9 @@ class APIKeyManager:
         except (KeyError, ValueError):
             raise UnauthenticatedError("Registered account identity has an invalid role") from None
         return ResolvedIdentity(role=registered_role, account_id=account_id, user_id=user_id)
+
+    async def get_trusted_auth_snapshot(self, account_id: str, user_id: str) -> TrustedAuthSnapshot:
+        return await self._store.get_trusted_auth_snapshot(account_id, user_id)
 
     @staticmethod
     def _is_authenticatable_identity(
@@ -169,6 +191,13 @@ class APIKeyManager:
             raise UnauthenticatedError("Invalid API key format") from None
         return account_id, user_id
 
+    async def create_restore_account(self, account_id: str, admin_user_id: str) -> None:
+        """Credential-free maintenance creation; retries use authoritative registry state."""
+        self.require_writable()
+        state = await self.export_account_state(account_id)
+        if state is None:
+            await self._store.create_account(account_id, admin_user_id)
+
     async def create_account(
         self,
         account_id: str,
@@ -199,8 +228,12 @@ class APIKeyManager:
         return key
 
     async def delete_account(self, account_id: str) -> None:
-        await self._store.delete_account(account_id)
-        _report_registry_change("space_change", account_id, "", "deleted")
+        try:
+            await self._store.delete_account(account_id)
+            _report_registry_change("space_change", account_id, "", "deleted")
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_account(account_id)
 
     async def register_user(
         self,
@@ -224,6 +257,32 @@ class APIKeyManager:
             registration_source="admin_api",
         )
         return key
+
+    async def _create_user_identities(self, account_id: str, users: list[UserCreate]) -> None:
+        """Internal backup replay entry: create identities without issuing API keys."""
+        self.require_writable()
+        await self._store.create_users(account_id, users)
+        for user in users:
+            _report_registry_change(
+                "membership_change",
+                account_id,
+                user.user_id,
+                "created",
+                role=str(user.role),
+                registration_source="backup_restore",
+            )
+
+    async def set_roles(self, account_id: str, changes: list[UserRoleChange]) -> None:
+        self.require_writable()
+        await self._store.set_roles(account_id, changes)
+        for change in changes:
+            _report_registry_change(
+                "membership_change", account_id, change.user_id, "updated", role=str(change.role)
+            )
+
+    async def create_groups(self, account_id: str, groups: list[GroupCreate]) -> None:
+        self.require_writable()
+        await self._store.create_groups(account_id, groups)
 
     async def regenerate_key(self, account_id, user_id, seed=None, *, expected_api_key=None):
         if not self._issue_user_keys:
@@ -298,7 +357,14 @@ class APIKeyManager:
         return await self._store.replace_deletion_task(account_id, user_id, **owner)
 
     async def finish_deletion(self, account_id, user_id, task_id):
-        return await self._store.finish_deletion(account_id, user_id, task_id)
+        try:
+            return await self._store.finish_deletion(account_id, user_id, task_id)
+        finally:
+            if self._data_policies is not None:
+                if user_id is None:
+                    self._data_policies.invalidate_account(account_id)
+                else:
+                    self._data_policies.invalidate_user(account_id, user_id)
 
     async def get_deletion(self, account_id, user_id=None):
         return await self._store.get_deletion(account_id, user_id)
@@ -309,20 +375,62 @@ class APIKeyManager:
     async def get_account(self, account_id):
         return await self._store.get_account(account_id)
 
-    async def get_frozen_files(self, account_id: str) -> tuple[str, ...]:
-        return await self._store.get_frozen_files(account_id)
+    async def get_frozen_files(self, account_id: str, user_id: str) -> tuple[str, ...]:
+        return await self._store.get_frozen_files(account_id, user_id)
+
+    async def list_frozen_files(self, account_id: str) -> dict[str, tuple[str, ...]]:
+        return {
+            owner: paths
+            for owner, paths in (await self._store.list_frozen_files(account_id)).items()
+            if paths
+        }
 
     async def set_frozen_file(
-        self, account_id: str, user_id: str, path: str, frozen: bool
+        self,
+        account_id: str,
+        user_id: str,
+        path: str,
+        frozen: bool,
     ) -> tuple[str, ...]:
         self.require_writable()
-        return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        if self._data_policies is not None:
+            self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            return await self._store.set_frozen_file(account_id, user_id, path, frozen)
+        finally:
+            if self._data_policies is not None:
+                self._data_policies.invalidate_frozen(account_id, user_id)
+
+    async def set_frozen_files(
+        self,
+        account_id: str,
+        changes: list[FrozenFileChange],
+        *,
+        _policy: _FrozenFilePolicy = _FrozenFilePolicy.USER_ONLY,
+    ) -> None:
+        self.require_writable()
+        validate_frozen_file_changes(changes)
+        if not changes:
+            return
+        user_ids = {change.user_id for change in changes}
+        if self._data_policies is not None:
+            for user_id in user_ids:
+                self._data_policies.invalidate_frozen(account_id, user_id)
+        try:
+            await self._store.set_frozen_files(account_id, changes, _policy=_policy)
+        finally:
+            if self._data_policies is not None:
+                for user_id in user_ids:
+                    self._data_policies.invalidate_frozen(account_id, user_id)
 
     async def get_user(self, account_id, user_id):
         return await self._store.get_user(account_id, user_id)
 
     async def get_user_membership(self, account_id, user_id):
         return await self._store.get_user_membership(account_id, user_id)
+
+    async def export_account_state(self, account_id: str) -> AccountStateExport | None:
+        return await self._store.export_account_state(account_id)
 
     @deprecated(
         "get_user_for_management is a FileStore compatibility path and will be removed.",

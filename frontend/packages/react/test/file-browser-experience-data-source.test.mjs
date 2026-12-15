@@ -1,8 +1,3 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { act, createElement as h } from 'react';
-import { OpenVikingProvider } from '@openviking/react/client';
-import { FileBrowser } from '@openviking/react/modules/file-browser';
 import {
   deferred,
   mount,
@@ -10,6 +5,11 @@ import {
   recordingFetch,
   settle,
 } from './helpers/module-dom.mjs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { act, createElement as h } from 'react';
+import { OpenVikingProvider } from '@openviking/react/client';
+import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const directory = 'viking://user/alice/memories/experiences';
 const uri = `${directory}/check.md`;

@@ -70,6 +70,29 @@ def test_session_ttl_ignores_legacy_days_and_rejects_under_an_hour():
         GatewayConfig(session_ttl_seconds=600)
 
 
+def test_request_log_limit_and_default_upstream_prices():
+    assert GatewayConfig().request_log_limit == 10000
+    with pytest.raises(ValidationError):
+        GatewayConfig(request_log_limit=0)
+    config = GatewayConfig(
+        request_log_limit=25,
+        default_upstreams={
+            "model": {
+                "name": "model",
+                "protocol": "chat",
+                "base_url": "https://model.example/v1",
+                "prices": {"model": {"input": 0.5, "output": 2}},
+                "currency": "CNY",
+            }
+        },
+    )
+    assert config.request_log_limit == 25
+    upstream = config.default_upstreams["model"]
+    assert upstream.currency == "CNY"
+    assert upstream.prices["model"].input == 0.5
+    assert upstream.prices["model"].cache_read is None
+
+
 def test_standalone_requires_own_url_and_rejects_server_config():
     with pytest.raises(ValidationError):
         StandaloneGatewayConfig()

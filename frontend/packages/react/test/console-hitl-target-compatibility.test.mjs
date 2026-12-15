@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ok, recordingFetch } from './helpers/module-dom.mjs';
 import {
+  initHitlI18n,
   card,
   click,
   input,
@@ -62,6 +63,7 @@ test('an explicit host target serializer owns the wire value', async () => {
 });
 
 test('built-in targets reject Skill children and accept supported skills namespaces', async () => {
+  await initHitlI18n('en');
   for (const namespace of [
     'viking://agent/skills',
     'viking://user/alice/skills',

@@ -83,7 +83,7 @@ openviking-server
 
 [![Studio 签发网关密钥表单：填写名称，选择上下文配置和上游](/quickstart/gateway/key-zh.jpg)](/quickstart/gateway/key-zh.jpg)
 
-客户端使用这把网关密钥访问模型，模型服务商的 API Key 保存在上游配置中。查看会话和记忆的 `ov` CLI 继续使用原有的 OpenViking 连接配置。
+客户端使用这把网关密钥访问模型，模型服务商的 API Key 保存在上游配置中。`ov` CLI 使用它自己的 OpenViking 连接配置，只有这份配置和网关密钥是同一个服务器、同一个账户和用户时，才能看到这些会话和记忆：`ov status` 显示服务器，`ov health` 显示账户和用户。
 
 ## 发送两轮对话
 

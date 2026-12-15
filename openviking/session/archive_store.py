@@ -15,6 +15,7 @@ session state â€” only the filesystem handle, request context, and session URI â
 so it can be composed by ``Session`` and exercised in isolation.
 """
 
+import asyncio
 import hashlib
 import json
 import re
@@ -453,13 +454,8 @@ class ArchiveStore:
             pass
         return overview_tokens
 
-    async def read_messages(self, archive_uri: str) -> List[Message]:
-        """Read archived messages from one archive."""
-        if await self.is_context_reset_archive(archive_uri):
-            # A context-reset boundary archive stores no messages.jsonl.
-            return []
-        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
-
+    @staticmethod
+    def _parse_messages(content: str) -> List[Message]:
         messages: List[Message] = []
         for line in content.strip().split("\n"):
             if not line.strip():
@@ -468,8 +464,17 @@ class ArchiveStore:
                 messages.append(Message.from_dict(json.loads(line)))
             except (json.JSONDecodeError, AttributeError, KeyError, TypeError, ValueError) as exc:
                 raise _ArchiveMessagesCorruptError("invalid message record") from exc
-
         return messages
+
+    async def read_messages(self, archive_uri: str) -> List[Message]:
+        """Read archived messages from one archive."""
+        if await self.is_context_reset_archive(archive_uri):
+            # Reset boundaries have a completion marker but no messages.jsonl.
+            return []
+        content = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
+        if not content:
+            return []
+        return await asyncio.to_thread(self._parse_messages, content)
 
     async def messages_sha256(self, archive_uri: str) -> str:
         """Return the archive-time SHA-256 of ``messages.jsonl``.
@@ -482,7 +487,6 @@ class ArchiveStore:
         if isinstance(persisted, str) and persisted:
             return persisted
         if await self.is_context_reset_archive(archive_uri):
-            # A context-reset boundary archive stores no messages.jsonl.
             return hashlib.sha256(b"").hexdigest()
         raw = await self._viking_fs.read_file(f"{archive_uri}/messages.jsonl", ctx=self._ctx)
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()

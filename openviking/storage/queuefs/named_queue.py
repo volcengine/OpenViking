@@ -349,17 +349,40 @@ class NamedQueue:
         try:
             result = self._validate_result(await self._run_middleware("process", ctx, process))
         except asyncio.CancelledError:
-            self._publish_duration(data, process_started, "exception")
+            self._publish_duration(data, process_started, "exception", error_code="CANCELLED")
             raise
         except Exception as exc:
             self._record_error(str(exc), data)
-            self._publish_duration(data, process_started, "exception")
+            from openviking.server.error_mapping import map_exception
+
+            mapped = map_exception(exc)
+            self._publish_duration(
+                data,
+                process_started,
+                "exception",
+                error_code=mapped.code if mapped is not None and mapped.code else "UNKNOWN",
+            )
             raise
         self._record_result(result, data)
-        self._publish_duration(data, process_started, result.outcome.value)
+        error_code: Optional[str] = None
+        if result.outcome is ProcessOutcome.FAILED:
+            if result.errors:
+                from openviking.service.task_domain import resolve_work_errors_code
+
+                error_code = resolve_work_errors_code(result.errors, default="UNKNOWN")
+            else:
+                error_code = "UNKNOWN"
+        self._publish_duration(data, process_started, result.outcome.value, error_code=error_code)
         return result
 
-    def _publish_duration(self, data: Dict[str, Any], process_started: float, outcome: str) -> None:
+    def _publish_duration(
+        self,
+        data: Dict[str, Any],
+        process_started: float,
+        outcome: str,
+        *,
+        error_code: Optional[str] = None,
+    ) -> None:
         """Publish best-effort processing and end-to-end timings for one delivery."""
         from openviking.observability.events import try_publish_event
 
@@ -368,6 +391,8 @@ class NamedQueue:
             "outcome": str(outcome),
             "process_duration_seconds": max(0.0, time.perf_counter() - process_started),
         }
+        if error_code is not None:
+            payload["error_code"] = str(error_code)
         enqueued_at = self._extract_enqueued_at(data)
         if enqueued_at is not None:
             end_to_end = time.time() - enqueued_at
