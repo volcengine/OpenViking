@@ -348,6 +348,8 @@ For embedded vector backends, when upgrading from a version that uses `.openviki
 
 For multi-instance deployments, prefer these settings:
 
+- **FileStore read-only replicas.** If one writer and multiple readers share a file registry, start the writer first to create the registry. Route account and user changes to the writer. On each reader, mount the data volume read-only, set `reconcile_system_assets_on_startup=false`, and enable both `server.account_store.params.read_only` and `server.api_key_watch_enabled`.
+  The watcher is disabled by default. Each reader refreshes its local index by polling. Requests using a newly created API key may receive `401` until the next successful refresh. `server.api_key_watch_interval_seconds` defaults to 30 seconds. For shared account store alternatives (`postgres`, `mysql`, `redis_mysql`), see the [Configuration Guide](./01-configuration.md).
 - Set `server.temp_upload.default_mode` to `"shared"` so uploaded temporary files can be consumed by a different replica.
 - Use a remote vector backend for shared storage. The existing `storage.skip_process_lock` option only disables the embedded-backend startup guard; it does not add multi-process support to embedded vector storage.
 - For QueueFS, prefer an explicit per-instance local SQLite path via `storage.agfs.queuefs.db_path`. If usage audit is enabled, prefer an explicit per-instance local SQLite path via `server.observability.usage_audit.sqlite_path` instead of mixing these files into a shared workspace volume.

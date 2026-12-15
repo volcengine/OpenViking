@@ -343,6 +343,8 @@ docker compose up -d
 
 多实例部署时，通常建议注意这几项配置：
 
+- **FileStore 只读副本**。采用一写多读的共享文件注册表时，先启动写入实例创建注册表，并将账号和用户变更请求发往该实例。每个只读副本都应以只读方式挂载数据卷，设置 `reconcile_system_assets_on_startup=false`，并开启 `server.account_store.params.read_only` 和 `server.api_key_watch_enabled`。
+  该 watcher 默认关闭。各副本通过轮询刷新本地索引。在下次成功刷新前，使用新建 API Key 的请求可能收到 `401`。`server.api_key_watch_interval_seconds` 默认为 30 秒。共享账号存储的其他选项（`postgres`、`mysql`、`redis_mysql`）参见[配置指南](./01-configuration.md)。
 - 把 `server.temp_upload.default_mode` 设为 `"shared"`，这样临时上传文件可以被其他副本消费。
 - 共享存储应使用远程向量后端。保留的 `storage.skip_process_lock` 开关只关闭本地后端的启动保护，不会使本地向量存储支持多进程共享。
 - 对 QueueFS，建议通过 `storage.agfs.queuefs.db_path` 显式指定实例本地的 SQLite 路径。如果启用了 usage audit，建议通过 `server.observability.usage_audit.sqlite_path` 显式指定实例本地的 SQLite 路径，不要默认和共享 workspace 卷混用。
