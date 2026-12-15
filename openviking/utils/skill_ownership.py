@@ -1,33 +1,24 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
-"""Encode Skill package ownership and resolve package roots."""
+"""Carry Skill ownership in index metadata and resolve package roots."""
 
-import json
-
+from openviking.core.index_metadata import IndexMetadata, deserialize_index_metadata
 from openviking.core.namespace import classify_uri, uri_parts
 
 
 def encode(description: str, skill_root_uri: str) -> str:
-    return json.dumps(
-        {"description": description, "skill_root_uri": skill_root_uri},
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    )
+    return IndexMetadata(
+        description=description, skill_root_uri=skill_root_uri
+    ).model_dump_json(exclude_unset=True)
 
 
 def decode(raw: object) -> tuple[str, str | None]:
     text = raw if isinstance(raw, str) else ""
-    try:
-        value = json.loads(text)
-    except (ValueError, TypeError, RecursionError):
-        return text, None
+    value = deserialize_index_metadata(text)
     if (
-        isinstance(value, dict)
-        and set(value) == {"description", "skill_root_uri"}
-        and isinstance(value["description"], str)
-        and isinstance(value["skill_root_uri"], str)
-        and value["skill_root_uri"]
+        isinstance(value.get("description"), str)
+        and isinstance(value.get("skill_root_uri"), str)
+        and value.get("skill_root_uri")
     ):
         return value["description"], value["skill_root_uri"]
     return text, None

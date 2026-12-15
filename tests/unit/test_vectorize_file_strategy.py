@@ -1217,7 +1217,13 @@ async def test_skill_directory_body_frontmatter_is_not_parsed_twice(monkeypatch)
     uri = "viking://agent/skills/demo"
     body = "---\nname: demo\ndescription: Tool instructions\n---\n\n# Parameters\nKeep this body."
     await embedding_utils.vectorize_directory_meta(
-        uri, "name: demo", body, context_type="skill", ctx=DummyReq(), content_is_body=True
+        uri,
+        "name: demo",
+        body,
+        context_type="skill",
+        ctx=DummyReq(),
+        content_is_body=True,
+        skill_root_uri=uri,
     )
     overview_msg = next(item for item in queue.items if item.context_data["level"] == 1)
     assert overview_msg.context_data["abstract"] == body

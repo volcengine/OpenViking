@@ -5,7 +5,7 @@
 import json
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 
 class FileInfo(BaseModel):
@@ -18,6 +18,8 @@ class FileInfo(BaseModel):
 
 
 class IndexMetadata(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     file_info: FileInfo = Field(default_factory=FileInfo)
 
 
@@ -26,7 +28,7 @@ def deserialize_index_metadata(description: str | None) -> dict[str, Any]:
         return {}
     try:
         value = json.loads(description)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return {}
     return value if isinstance(value, dict) else {}
 

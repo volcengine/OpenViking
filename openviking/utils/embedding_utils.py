@@ -22,7 +22,12 @@ from openviking.core.context import (
     ResourceContentType,
     Vectorize,
 )
-from openviking.core.index_metadata import FileInfo, IndexMetadata, merge_index_metadata
+from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
+    deserialize_index_metadata,
+    merge_index_metadata,
+)
 from openviking.core.namespace import (
     context_type_for_uri,
     is_session_uri,
@@ -90,8 +95,16 @@ def _apply_skill_ownership(embedding_msg, root: str | None) -> None:
     if embedding_msg is not None and root:
         from openviking.utils.skill_ownership import decode, encode
 
-        description, _ = decode(embedding_msg.context_data.get("description"))
-        embedding_msg.context_data["description"] = encode(description, root)
+        raw = embedding_msg.context_data.get("description")
+        description, previous_root = decode(raw)
+        if previous_root is None:
+            metadata = deserialize_index_metadata(raw)
+            if "file_info" in metadata:
+                description = metadata.get("description", "")
+        description = description if isinstance(description, str) else ""
+        embedding_msg.context_data["description"] = merge_index_metadata(
+            raw, encode(description, root)
+        )
 
 
 def _apply_planned_field_patch(
@@ -109,6 +122,10 @@ def _apply_planned_field_patch(
         and field not in NON_PORTABLE_VECTOR_RECORD_FIELDS
         and value is not None
     }
+    if "description" in patch_values:
+        patch_values["description"] = merge_index_metadata(
+            embedding_msg.context_data.get("description"), patch_values["description"]
+        )
     for field in patch_values:
         embedding_msg.context_data.pop(field, None)
     embedding_msg.payload.field_patch = (
@@ -168,8 +185,12 @@ def _apply_file_info(embedding_msg, size: Any) -> None:
         embedding_msg.context_data["_preserve_file_size"] = True
         return
     description = IndexMetadata(file_info=file_info).model_dump_json()
+    description = merge_index_metadata(embedding_msg.context_data.get("description"), description)
     if getattr(embedding_msg, "action", None) is IndexAction.MERGE:
         patch = embedding_msg.field_patch
+        description = merge_index_metadata(
+            patch.values.get("description") if patch else None, description
+        )
         embedding_msg.payload.field_patch = FieldPatch(
             {**(patch.values if patch else {}), "description": description},
             patch.modes if patch else {},
@@ -177,9 +198,7 @@ def _apply_file_info(embedding_msg, size: Any) -> None:
         )
         embedding_msg.context_data.pop("description", None)
     else:
-        embedding_msg.context_data["description"] = merge_index_metadata(
-            embedding_msg.context_data.get("description"), description
-        )
+        embedding_msg.context_data["description"] = description
 
 
 def queued_embedding_writer() -> EmbeddingWriter:

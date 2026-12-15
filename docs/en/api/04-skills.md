@@ -39,7 +39,7 @@ viking://user/{user_id}/skills/
 
 New Skills process the entire package by default, without an additional flag. Root L0 still comes from Skill metadata, and root L1 still uses only `SKILL.md`. Subdirectories use resource directory summaries. Directory L0/L1 and supported L2 files are indexed; nested `SKILL.md` files remain ordinary attachments.
 
-The vector record's `description` remains a string containing JSON: `{"description":"original text","skill_root_uri":"canonical package URI"}`. Child records retain an empty description when their original description is empty. Debug vector APIs and vector snapshots expose this encoding; public Skill APIs still return description text, and SDK signatures remain unchanged. Legacy plain-text records remain readable and become JSON during update/reindex without a collection migration.
+The vector record's `description` remains a string using index metadata JSON: `{"description":"original text","skill_root_uri":"canonical package URI","file_info":{"size":123}}`. Child records retain an empty description when their original description is empty. Known file sizes are stored in `file_info.size`, and ownership updates preserve other metadata. Debug vector APIs and vector snapshots expose this encoding; public Skill APIs still return description text, and SDK signatures remain unchanged. Legacy plain-text records remain readable and become JSON during update/reindex without a collection migration.
 
 Raw reads of auxiliary `SKILL.md` files restore privacy references using their owning package, without appending unreferenced configuration notices. Privacy configuration remains keyed by Skill name, so same-name Skills share it.
 

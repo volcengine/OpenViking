@@ -51,14 +51,16 @@ def rewrite_transfer_uri(uri: str, source_uri: str, target_uri: str) -> str:
 
 
 def rewrite_skill_description(raw, source_uri: str, target_uri: str, record_uri: str) -> str:
+    from openviking.core.index_metadata import merge_index_metadata
     from openviking.utils.skill_ownership import decode, encode, validated_skill_root
 
     description, root = decode(raw)
     if not root:
         return description
     new_root = rewrite_transfer_uri(root, source_uri, target_uri)
-    return (
-        encode(description, new_root) if validated_skill_root(record_uri, new_root) else description
+    return merge_index_metadata(
+        raw,
+        encode(description, new_root if validated_skill_root(record_uri, new_root) else ""),
     )
 
 

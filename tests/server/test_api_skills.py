@@ -960,9 +960,15 @@ async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
     assert {record["level"] for record in records} == {0, 1}
     for record in records:
         assert record["name"] == "package-search"
+        marker = ".abstract.md" if record["level"] == 0 else ".overview.md"
+        source_stat = await service.viking_fs.stat_raw(
+            f"{root}/{marker}",
+            ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
+        )
         assert json.loads(record["description"]) == {
             "description": "Root skill description",
             "skill_root_uri": root,
+            "file_info": {"size": source_stat["size"]},
         }
     for file in (
         root + "/SKILL.md",

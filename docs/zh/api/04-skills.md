@@ -39,7 +39,7 @@ viking://user/{user_id}/skills/
 
 新增 Skill 默认处理整个包，不需要额外开关。主目录 L0 仍来自技能元数据，L1 仍只根据 `SKILL.md` 生成；子目录沿用 resource 的方式生成 L0、L1。目录 L0、L1 和支持的文件 L2 都建立索引，包内嵌套的 `SKILL.md` 作为普通附件处理。
 
-Skill 向量记录的 `description` 仍为字符串，内部存储 JSON：`{"description":"原描述","skill_root_uri":"规范化的包根 URI"}`；子记录的原描述为空时，JSON 中仍为空。debug vector 接口和向量快照可见该编码，公开 Skill 接口的 `description` 仍返回描述文本，SDK 签名不变。旧纯文本记录继续可读，在 update/reindex 后自然升级，无须迁移 collection。
+Skill 向量记录的 `description` 仍为字符串，复用索引元数据 JSON：`{"description":"原描述","skill_root_uri":"规范化的包根 URI","file_info":{"size":123}}`；子记录的原描述为空时，JSON 中仍为空。文件大小已知时写入 `file_info.size`，归属更新保留其他元数据。debug vector 接口和向量快照可见该编码，公开 Skill 接口的 `description` 仍返回描述文本，SDK 签名不变。旧纯文本记录继续可读，在 update/reindex 后自然升级，无须迁移 collection。
 
 包内辅助 `SKILL.md` 的 raw 读取按所属包恢复隐私引用，不附加未引用的配置提示。隐私配置仍按 Skill name 标识，同名 Skill 共用配置。
 
