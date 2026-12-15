@@ -43,6 +43,7 @@ from openviking_cli.utils.config.consts import (
     OPENVIKING_CONFIG_ENV,
     SYSTEM_CONFIG_DIR,
 )
+from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -382,9 +383,7 @@ class TTLAdapterConfig(BaseModel):
     """
 
     enabled: bool = False
-    cache: ExpiryCacheConfig = Field(
-        default_factory=lambda: ExpiryCacheConfig(instance="default")
-    )
+    cache: ExpiryCacheConfig = Field(default_factory=lambda: ExpiryCacheConfig(instance="default"))
     config: Dict[str, object] = Field(default_factory=dict)
 
     @model_validator(mode="after")
@@ -469,19 +468,40 @@ class ToolOutputExternalizationConfig(BaseModel):
 class AccountStoreConfig(BaseModel):
     """Startup-only selection of the complete account store provider."""
 
+    model_config = ConfigDict(hide_input_in_errors=True)
+
     provider: str = "file"
     params: Dict[str, Any] = Field(default_factory=dict)
+    bootstrap_default_account: bool = Field(
+        default=True,
+        description="Create the default account record on startup when cluster resources are valid.",
+    )
 
     @field_validator("provider")
     @classmethod
     def _validate_provider(cls, value: str) -> str:
         normalized = value.strip().lower()
-        supported = {"file", "mysql", "redis_mysql", "postgres"}
+        supported = {"file", "mysql", "redis_mysql", "postgres", "http"}
         if normalized not in supported:
             raise ValueError(
                 "account_store.provider must be one of: " + ", ".join(sorted(supported))
             )
         return normalized
+
+    @model_validator(mode="after")
+    def _validate_http_params(self) -> "AccountStoreConfig":
+        if self.provider == "http":
+            from openviking.server.account_stores.http import HTTPAccountStoreConfig
+
+            try:
+                HTTPAccountStoreConfig.model_validate(self.params)
+            except ValidationError:
+                raise ValueError(
+                    "HTTP account storage requires valid base_url, token, credential_storage "
+                    "and a base64-encoded 32-byte credential_encryption_key for encrypted "
+                    "storage in params"
+                ) from None
+        return self
 
 
 class ServerConfig(BaseModel):
@@ -696,6 +716,39 @@ def load_server_config(config_path: Optional[str] = None) -> ServerConfig:
     if not isinstance(server_data, dict):
         raise ValueError(f"Invalid server config in {path}: 'server' section must be an object")
     server_data = dict(server_data)
+    storage_data = data.get("storage")
+    account_store = server_data.get("account_store", {})
+    if isinstance(storage_data, dict) and storage_data.get("meta_store") is not None:
+        try:
+            meta_store = MetaStoreConfig.model_validate(storage_data["meta_store"])
+            meta = HTTPMetaStoreParams.model_validate(meta_store.params)
+        except ValidationError as exc:
+            raise ValueError(
+                format_validation_error(
+                    root_model=MetaStoreConfig, error=exc, path_prefix="storage.meta_store"
+                )
+            ) from None
+        if not isinstance(account_store, dict) or account_store.keys() - {
+            "bootstrap_default_account", "params"
+        }:
+            raise ValueError("storage.meta_store allows only account policy in server.account_store")
+        account_params = account_store.get("params", {})
+        if not isinstance(account_params, dict) or account_params.keys() - {"read_only"}:
+            raise ValueError("storage.meta_store allows only read_only in server.account_store.params")
+        server_data["account_store"] = {
+            **account_store,
+            "provider": "http",
+            "params": {
+                **account_params,
+                **meta.model_dump(include={"base_url", "token", "http_timeout_seconds"}),
+                "credential_encryption_key": meta.encryption_key,
+            },
+        }
+    elif (
+        isinstance(account_store, dict)
+        and str(account_store.get("provider")).strip().lower() == "http"
+    ):
+        raise ValueError("HTTP account storage must be configured through storage.meta_store")
     reporting = None
     if isinstance(server_data.get("observability"), dict):
         observability = dict(server_data["observability"])
