@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::sync::Semaphore;
 
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Seek, SeekFrom};
 
 use grep_regex::RegexMatcher;
 use grep_searcher::{
@@ -380,6 +380,44 @@ impl LocalFileSystem {
             metadata.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH),
             metadata.is_dir(),
         )))
+    }
+
+    fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
+        let mut file = fs::File::open(path)?;
+        let is_stream = match file.seek(SeekFrom::Start(offset)) {
+            Ok(_) => false,
+            Err(error) if offset == 0 || error.kind() == ErrorKind::NotSeekable => true,
+            Err(error) => {
+                // A filesystem may reject positions beyond its maximum file offset.
+                let invalid_offset =
+                    offset > i64::MAX as u64 || error.kind() == ErrorKind::InvalidInput;
+                if invalid_offset {
+                    let metadata = file.metadata()?;
+                    if metadata.is_file() && offset >= metadata.len() {
+                        return Ok(Vec::new());
+                    }
+                }
+                return Err(error);
+            }
+        };
+        if is_stream && offset != 0 {
+            // Discard the prefix of the stream without storing it in memory.
+            let skipped = io::copy(&mut (&mut file).take(offset), &mut io::sink())?;
+            if skipped < offset {
+                return Ok(Vec::new());
+            }
+        }
+
+        let limit = if size == 0 { u64::MAX } else { size };
+        let mut data = Vec::new();
+        let mut reader = (&mut file).take(limit);
+        reader.read_to_end(&mut data)?;
+
+        if is_stream && size != 0 && reader.limit() == 0 {
+            // Keep the read end open through EOF so stream writers can finish.
+            io::copy(&mut file, &mut io::sink())?;
+        }
+        Ok(data)
     }
 
     /// Map local file failures into stable filesystem error categories.
@@ -1055,34 +1093,29 @@ impl FileSystem for LocalFileSystem {
     async fn read(&self, path: &str, offset: u64, size: u64) -> Result<Vec<u8>> {
         let local_path = self.resolve_path(path)?;
 
-        // Read file
-        let data = fs::read(&local_path).map_err(|e| {
-            if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory) {
-                return Self::map_error(path, e);
+        let data = if offset == 0 && size == 0 {
+            fs::read(&local_path)
+        } else {
+            Self::read_file_range(&local_path, offset, size)
+        };
+
+        data.map_err(|error| {
+            if matches!(
+                error.kind(),
+                ErrorKind::NotFound | ErrorKind::IsADirectory | ErrorKind::NotADirectory
+            ) {
+                return Self::map_error(path, error);
             }
             match fs::metadata(&local_path) {
-                Err(error) if error.kind() == ErrorKind::NotFound => Error::NotFound(path.to_string()),
+                Err(metadata_error) if metadata_error.kind() == ErrorKind::NotFound => {
+                    Error::NotFound(path.to_string())
+                }
                 Ok(metadata) if metadata.is_dir() => {
                     Error::plugin(format!("is a directory: {}", path))
                 }
-                _ => Self::map_error(path, e),
+                _ => Self::map_error(path, error),
             }
-        })?;
-
-        // Apply offset and size
-        let file_size = data.len() as u64;
-        let start = offset.min(file_size) as usize;
-        let end = if size == 0 {
-            data.len()
-        } else {
-            (offset + size).min(file_size) as usize
-        };
-
-        if start >= data.len() {
-            Ok(vec![])
-        } else {
-            Ok(data[start..end].to_vec())
-        }
+        })
     }
 
     async fn write(&self, path: &str, data: &[u8], offset: u64, flags: WriteFlag) -> Result<u64> {
@@ -1625,6 +1658,63 @@ mod tests {
             assert_eq!(fs.stat(&format!("/{name}")).await.unwrap().is_dir, is_dir);
             assert_eq!(entries.iter().find(|entry| entry.name == name).unwrap().is_dir, is_dir);
         }
+    }
+
+    #[tokio::test]
+    async fn test_localfs_read_range() {
+        let (dir, fs) = localfs();
+        write_file(dir.path(), "file", "0123456789");
+        write_file(dir.path(), "empty", "");
+
+        let cases: &[(u64, u64, &[u8])] = &[
+            (3, 4, b"3456"),
+            (8, 5, b"89"),
+            (4, 0, b"456789"),
+            (0, 0, b"0123456789"),
+            (10, 1, b""),
+            (11, 0, b""),
+            (u64::MAX, 1, b""),
+            (u64::MAX, 0, b""),
+            (3, u64::MAX, b"3456789"),
+        ];
+        for &(offset, size, expected) in cases {
+            assert_eq!(
+                fs.read("/file", offset, size).await.unwrap(),
+                expected,
+                "offset={offset}, size={size}"
+            );
+        }
+
+        assert!(fs.read("/empty", 0, 0).await.unwrap().is_empty());
+        assert!(fs.read("/empty", 0, 1).await.unwrap().is_empty());
+        assert!(fs.read("/empty", 1, 1).await.unwrap().is_empty());
+
+        let err = fs.read("/missing", 0, 1).await.unwrap_err();
+        assert!(matches!(err, Error::NotFound(path) if path == "/missing"));
+        let err = fs.read("/", 0, 1).await.unwrap_err();
+        assert!(matches!(err, Error::Plugin(_)));
+    }
+
+    #[tokio::test]
+    async fn test_localfs_read_small_range() {
+        use std::io::{Seek, SeekFrom, Write};
+
+        let (dir, fs) = localfs();
+        let name = "localfs-range-probe.bin";
+        let offset = 16 * 1024 * 1024;
+        let expected = [0xa5; 4096];
+        let mut file = std::fs::File::create(dir.path().join(name)).unwrap();
+        file.set_len(32 * 1024 * 1024).unwrap();
+        file.seek(SeekFrom::Start(offset)).unwrap();
+        file.write_all(&expected).unwrap();
+        drop(file);
+
+        assert_eq!(
+            fs.read(&format!("/{name}"), offset, expected.len() as u64)
+                .await
+                .unwrap(),
+            expected
+        );
     }
 
     #[tokio::test]
