@@ -502,6 +502,19 @@
   top: calc(12px + env(safe-area-inset-top));
 }
 
+/*
+ * The header is a fixed-height single row from md up, so the scope switcher
+ * must not wrap a level onto a second line (it would overflow the header).
+ * Levels shrink instead and their labels truncate via the existing ellipsis.
+ */
+.studio-header-scope .ov-scope-switcher {
+  flex-wrap: nowrap;
+}
+.studio-header-scope .ov-scope-switcher__level {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 @media (width < 48rem) {
   .studio-header-scope .ov-scope-switcher__trigger {
     gap: 4px;
