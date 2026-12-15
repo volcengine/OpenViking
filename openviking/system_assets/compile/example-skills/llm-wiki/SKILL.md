@@ -115,20 +115,6 @@ and `replace` for an existing page.
 python3 <skill-dir>/scripts/write_wiki.py <destination-uri> --from-file <page.md> --mode <create|replace>
 ```
 
-Save several pages with one call instead of one call per page: write a manifest that
-lists them, then run the script once with `--batch-manifest`.
-
-```json
-{"root_uri": "<to>",
- "pages": [{"path": "index.md", "file": "drafts/index.md", "mode": "create"}]}
-```
-
-```bash
-python3 <skill-dir>/scripts/write_wiki.py --batch-manifest <manifest.json>
-```
-
-It prints one receipt per page. A receipt with `"content_updated": false` names a page
-that was not written.
 
 Keep the UTF-8 input file unchanged until the command exits. Report a nonzero
 exit as a failed write.
