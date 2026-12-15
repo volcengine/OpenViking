@@ -67,10 +67,8 @@ const workspace = {
     },
     footer: {
       agentIntegrations: 'Agent 接入',
-      beta: 'Beta',
       connection: '连接设置',
-      gateway: 'OpenViking 网关',
-      gatewayBeta: 'OpenViking 网关 · Beta',
+      gateway: '上下文 API',
       docs: '文档站',
       github: 'GitHub',
       sdkApi: 'SDK 与 API',
@@ -914,7 +912,7 @@ const workspace = {
   },
   settings: {
     gatewayConnection: {
-      title: '登录 OpenViking 网关',
+      title: '登录 OpenViking 上下文 API',
       openvikingUrl: '这台网关连接的 OpenViking：{{url}}',
       apiKey: 'OpenViking API 密钥',
       keyHint: '用户、账号管理员或 Root 的 API 密钥都可以。',
