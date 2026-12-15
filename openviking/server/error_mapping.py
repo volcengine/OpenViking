@@ -427,6 +427,33 @@ def _file_directory_details(resource: str | None) -> dict[str, str]:
     return details
 
 
+def project_error_paths(exc: Exception, paths: dict[str, str]) -> None:
+    """Rewrite all matched mount prefixes in one pass, including late storage errors."""
+    if not paths:
+        return
+    if not isinstance(exc, OpenVikingError):
+        vars(exc)["_ov_error_paths"] = paths
+        return
+
+    alternatives = "|".join(map(re.escape, sorted(paths, key=len, reverse=True)))
+    token = re.compile(rf"""(?<![\w/])(?:{alternatives})(?=/|$|\s|["')\]]|[.:,](?:\s|$))""")
+
+    def project(value):
+        if isinstance(value, str):
+            return token.sub(lambda m: paths[m[0]], value)
+        if isinstance(value, dict):
+            return {k: project(v) for k, v in value.items()}
+        if isinstance(value, list):
+            return [project(v) for v in value]
+        if isinstance(value, tuple):
+            return tuple(project(v) for v in value)
+        return value
+
+    exc.message = project(exc.message)
+    exc.args = (exc.message,)
+    exc.details = project(exc.details)
+
+
 def map_exception(
     exc: Exception,
     *,
@@ -435,6 +462,16 @@ def map_exception(
 ) -> OpenVikingError | None:
     if isinstance(exc, OpenVikingError):
         return exc
+    mapped = _map_exception(exc, resource=resource, resource_type=resource_type)
+    paths = vars(exc).get("_ov_error_paths")
+    if mapped is not None and paths is not None:
+        project_error_paths(mapped, paths)
+    return mapped
+
+
+def _map_exception(
+    exc: Exception, *, resource: str | None, resource_type: str
+) -> OpenVikingError | None:
     if isinstance(exc, ResourceBusyError):
         details: dict[str, Any] = {
             "resource": exc.uri or resource,

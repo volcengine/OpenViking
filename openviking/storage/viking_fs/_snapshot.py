@@ -80,6 +80,7 @@ class _SnapshotMixin:
                 "Managing snapshot ignore rules requires an administrator",
                 resource=".ovgitignore",
             )
+        ctx.require_no_view()
 
     async def _snapshot_scope_uris(
         self,

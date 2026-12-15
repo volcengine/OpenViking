@@ -82,8 +82,31 @@ def validate_request_viking_uri(
         allowed_scopes=allowed_scopes,
     )
     try:
-        return resolve_request_uri(raw_uri, ctx)
+        resolved = resolve_request_uri(raw_uri, ctx)
+        if getattr(ctx, "view", None) is not None:
+            ctx.require_native(resolved)
+        return resolved
     except (ValueError, NamespaceShapeError) as exc:
+        raise InvalidURIError(raw_uri, str(exc)) from exc
+
+
+def validate_visible_uri(uri: str, ctx, *, field_name: str = "uri") -> str:
+    """Parse an address for an operation that can bind a view target."""
+    if getattr(ctx, "view", None) is None:
+        return validate_request_viking_uri(uri, ctx, field_name=field_name)
+    from openviking.service.view.model import ROOT, visible_uri
+
+    raw_uri = uri.strip() if isinstance(uri, str) else ""
+    scope = raw_uri.removeprefix(ROOT).partition("/")[0]
+    if scope not in _PUBLIC_API_SCOPES:
+        return visible_uri(uri, ctx)
+
+    # Native spellings (including root aliases) follow the request parser.
+    # The operation binds the resulting path against the selected view.
+    raw_uri = validate_viking_uri(raw_uri, field_name=field_name)
+    try:
+        return resolve_request_uri(raw_uri, ctx)
+    except ValueError as exc:
         raise InvalidURIError(raw_uri, str(exc)) from exc
 
 

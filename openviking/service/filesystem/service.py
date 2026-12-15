@@ -55,6 +55,8 @@ from openviking.server.user_config import ResolvedPrivacyConfig
 from openviking.service.task.tracker import run_tracked_operation
 from openviking.service.task.tracker_concurrency import run_to_completion
 from openviking.service.task.work_index import detach_task_context
+from openviking.service.view import operations as views
+from openviking.service.view import traversal
 from openviking.session.memory.account_templates import (
     validate_account_memory_template_transfer,
 )
@@ -391,6 +393,7 @@ class FSService:
             entry["rel_path"] = entry["name"]
         return [entry]
 
+    @views.operation(traversal.listing)
     async def ls(
         self,
         uri: str,
@@ -413,6 +416,7 @@ class FSService:
         offset: int = 0,
         *,
         directories_only: bool = False,
+        auto_abstract: bool = False,
     ) -> ListingPage:
         """List directory entries (or descendants when recursive=True), or return one file entry."""
         viking_fs = self._ensure_initialized()
@@ -542,6 +546,7 @@ class FSService:
         item_attrs: Any = ITEM_ATTRS_OMITTED,
     ) -> dict[str, Any] | None:
         """Create directory."""
+        ctx = ctx.native_for(uri)
         validate_item_declaration(as_item, item_attrs)
         viking_fs = self._ensure_initialized()
         self._reject_storage_internal_target(uri)
@@ -646,6 +651,8 @@ class FSService:
         recursive: bool = False,
         wait: bool = False,
     ) -> Optional[Dict[str, Any]]:
+        ctx = ctx.native_for(uri)
+
         async def execute() -> Optional[Dict[str, Any]]:
             return await self._rm(
                 uri,
@@ -799,6 +806,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Copy a resource without exposing a cancellable partial transaction."""
+        ctx = ctx.native_for(from_uri, to_uri)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
@@ -892,6 +900,7 @@ class FSService:
 
     async def mv(self, from_uri: str, to_uri: str, ctx: RequestContext) -> None:
         """Move a resource without exposing a cancellable partial transaction."""
+        ctx = ctx.native_for(from_uri, to_uri)
         from_uri = VikingFS._normalize_transfer_uri(from_uri)
         to_uri = VikingFS._normalize_transfer_uri(to_uri)
         self._reject_storage_internal_target(to_uri)
@@ -1178,6 +1187,7 @@ class FSService:
             overview_limit=overview_limit,
         )
 
+    @views.operation(views.stat)
     async def stat(
         self,
         uri: str,
@@ -1262,6 +1272,7 @@ class FSService:
             return resolved_uri, content.content, content.meta
         return resolved_uri, content, None
 
+    @views.operation(views.read)
     async def read(
         self,
         uri: str,
@@ -1312,6 +1323,7 @@ class FSService:
         content = "".join(sliced)
         return ReadResult(content, meta) if with_meta else content
 
+    @views.operation(views.read)
     async def read_visible(
         self,
         uri: str,
@@ -1381,7 +1393,9 @@ class FSService:
         try:
             user_settings = (
                 await self._privacy_config_service.get_settings(
-                    self._privacy_sanitizer._privacy_read_context(ctx)
+                    self._privacy_sanitizer._privacy_read_context(
+                        replace(ctx, view=None) if ctx.view else ctx
+                    )
                 )
                 if self._privacy_sanitizer is not None
                 and self._privacy_config_service is not None
@@ -1403,7 +1417,9 @@ class FSService:
                 except Exception:
                     pass
 
-        await asyncio.gather(*(_read(uri) for uri in unique_uris))
+        from openviking.service.view.traversal import read_batch
+
+        await read_batch(ctx, unique_uris, lambda i: _read(unique_uris[i]))
         return contents
 
     async def _visible_read_settings(
@@ -1449,6 +1465,7 @@ class FSService:
             ).content
         return content
 
+    @views.operation(views.summary)
     async def abstract(self, uri: str, ctx: RequestContext) -> str:
         """Read a directory's L0 summary or a file's stored index abstract."""
         viking_fs = self._ensure_initialized()
@@ -1457,6 +1474,7 @@ class FSService:
             raise InvalidArgumentError(f"abstract is not supported for namespace: {uri}")
         return await viking_fs.abstract(uri, ctx=ctx)
 
+    @views.operation(views.summary)
     async def overview(self, uri: str, ctx: RequestContext) -> str:
         """Read L1 overview (.overview.md)."""
         viking_fs = self._ensure_initialized()
@@ -1546,6 +1564,7 @@ class FSService:
             return results, matches[:limit], True
         return results, matches, skipped_scopes
 
+    @views.operation(traversal.pattern_search)
     async def grep(
         self,
         uri: str | Sequence[str],
@@ -1653,6 +1672,7 @@ class FSService:
             }
         return result
 
+    @views.operation(traversal.pattern_search)
     async def glob(
         self,
         pattern: str,
@@ -1725,11 +1745,13 @@ class FSService:
 
         return {"matches": matches, "count": len(matches)}
 
+    @views.operation(views.read)
     async def read_file_bytes(self, uri: str, ctx: RequestContext) -> bytes:
         """Read file as raw bytes."""
         viking_fs = self._ensure_initialized()
         return await viking_fs.read_file_bytes(uri, ctx=ctx)
 
+    @views.operation(views.write)
     async def write(
         self,
         uri: str,
@@ -1788,6 +1810,7 @@ class FSService:
         use_snapshot: bool = False,
     ) -> Dict[str, Any]:
         """Write files, refresh indexes, and optionally snapshot successful writes once."""
+        ctx = ctx.native_for(root_uri, *(op["uri"] for op in operations))
         viking_fs = self._ensure_initialized()
         snapshot_paths: set[str] = set()
 
@@ -1865,6 +1888,7 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """Set explicit retrieval tags for a file or directory semantic nodes."""
+        ctx = ctx.native_for(uri)
         viking_fs = self._ensure_initialized()
         coordinator = ContentWriteCoordinator(
             viking_fs=viking_fs,
@@ -1887,6 +1911,15 @@ class FSService:
         ctx: RequestContext,
     ) -> Dict[str, Any]:
         """规范化并去重目标，批量写入标签，按输入顺序汇总成功和失败项。"""
+        if ctx.view:
+            from openviking.core.path_variables import resolve_path_variables
+            from openviking.core.uri_validation import validate_request_viking_uri
+
+            for uri in uris:
+                validate_safe_viking_uri_path(
+                    validate_request_viking_uri(resolve_path_variables(uri), ctx)
+                )
+            ctx = replace(ctx, view=None)
         viking_fs = self._ensure_initialized()
         coordinator = ContentWriteCoordinator(
             viking_fs=viking_fs,
@@ -1902,6 +1935,7 @@ class FSService:
 
     async def attrs(self, uri: str, ctx: RequestContext) -> Dict[str, Any]:
         """读取单 URI 的标签及记忆属性，复用现有 stat/read 权限检查。"""
+        ctx = ctx.native_for(uri)
         stat_result = await self.stat(uri, ctx=ctx)
         namespace_policy = namespace_policy_for_uri(uri)
         tags = (
