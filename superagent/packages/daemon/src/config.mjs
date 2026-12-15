@@ -407,6 +407,9 @@ export function getConfig() {
     dshVersion: process.env.OV_SUPERAGENT_DSH_VERSION || null,
     dshHomeMode,
     dshSkillRoots: Object.freeze([...dshSkillRoots]),
+    // agents[].dshComputerUse. The host decides whether this machine can act on
+    // it; the daemon only carries the owner's choice.
+    dshComputerUse: boolEnv('OV_SUPERAGENT_DSH_COMPUTER_USE', false),
     // Model routes are DSH's own settings document, not a daemon setting and not
     // a manifest field: DSH's own settings service is the only writer, and
     // `ovsa dsh model` plus `/model` are the only callers. This is the effort a

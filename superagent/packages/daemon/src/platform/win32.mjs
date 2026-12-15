@@ -230,6 +230,8 @@ export const maxCommandLineLength = 32767;
 export const supportsPosixSignals = false;
 export const supportsFileModes = false;
 export const supportsShellScripts = false;
+// DSH ships the Windows x64 Computer Use helper with its packages.
+export const supportsComputerUse = true;
 export const pathDelimiter = ';';
 // No service manager to register with: `ovsa autostart` writes the user's own
 // Startup folder instead, which needs no elevation.

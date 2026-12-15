@@ -2199,9 +2199,13 @@ async function setupFlow({
     if (state.runtime?.id === 'dsh') {
       agent.dshHomeMode = state.dshHomeMode;
       agent.dshSkillRoots = [...state.dshSkillRoots];
+      // agents[].dshComputerUse has no setup question yet: an edit keeps what
+      // the manifest already chose, and leaving DSH clears it.
+      if (current?.dshComputerUse) agent.dshComputerUse = true;
     } else {
       delete agent.dshHomeMode;
       delete agent.dshSkillRoots;
+      delete agent.dshComputerUse;
     }
     // The soul lives only in OpenViking; older manifests may still carry role.
     delete agent.role;

@@ -11,12 +11,15 @@ import { createBridgeHandlers, bridgeErrorFrame } from '../dsh-bridge/handlers.m
 import { createMcpHandler } from '../actions/mcp.mjs';
 import { DSH_BRIDGE_DAEMON_METHODS } from '../dsh-runtime.mjs';
 import { rolePreset, ROUTER_TOOLS, WORKER_TOOLS } from './presets.mjs';
+import { computerUseAvailability, cuaServerConfig } from './computer-use.mjs';
 
-const requireDsh = createRequire(fs.realpathSync(process.argv[1]));
+const dshEntry = fs.realpathSync(process.argv[1]);
+const requireDsh = createRequire(dshEntry);
 const requireSdk = createRequire(requireDsh.resolve('@deepseek-ai/dsh-sdk-app/package.json'));
 const { createUserMessage } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-llm')));
 const { scopeParentOf } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-scope')));
-const { createMcpToolDefinition } = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
+const mcpClientPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-mcp-client')));
+const { createMcpToolDefinition } = mcpClientPlugin;
 const skillPlugin = await import(pathToFileURL(requireSdk.resolve('@deepseek-ai/dsh-skill-filesystem')));
 export const name = 'ovsa-shared-host';
 export const inject = ['agents', 'agentPresets', 'llm', 'loader', 'skills'];
@@ -29,6 +32,11 @@ export function apply(ctx, config) {
   const handles = new Map();
   const handlers = createBridgeHandlers({ ctx, agents: ctx.agents, createUserMessage });
   fs.mkdirSync(config.bindingDir, { recursive: true, mode: 0o700 });
+  // Decided once per host: a failed helper must not be retried by every task.
+  const computerUse = config.computerUse
+    ? computerUseAvailability({ requireDsh, desktop: config.computerUseHost }) : { available: false, reason: 'not enabled' };
+  let cuaFailure = '';
+  if (config.computerUse && !computerUse.available) console.error(`OVSA computer use is off: ${computerUse.reason}`);
   const send = (channel, frame) => process.stdout.write(`${JSON.stringify({ channel, frame })}\n`);
   const emit = (channel, method, params) => send(channel, { jsonrpc: '2.0', method, params });
   const assertLive = rec => { if (rec.closed) throw new Error('DSH channel revoked'); };
@@ -39,6 +47,19 @@ export function apply(ctx, config) {
     assertLive(rec);
     owners.set(agent.id, rec);
     await agent.ctx.plugin(skillPlugin, { includeDefaultRoots: false, customSkillDirs: rec.spec.skillDirs, watch: false }).await();
+    // Desktop control belongs to the worker that runs a task, never to the
+    // router and never to a subagent the worker delegated to. The server's
+    // tools are the agent's own registrations, so the role mask below leaves
+    // them visible.
+    if (computerUse.available && !cuaFailure && rec.spec.role === 'worker'
+      && !agent.session.header.parentSession) {
+      try {
+        await agent.ctx.plugin(mcpClientPlugin, cuaServerConfig({ dshEntry, workspace: path.resolve(rec.spec.cwd) })).await();
+      } catch (error) {
+        cuaFailure = error?.message || String(error);
+        console.error(`OVSA computer use is unavailable: ${cuaFailure}`);
+      }
+    }
     agent.ctx.tools.restrict({ allow: (rec.spec.role === 'worker' ? WORKER_TOOLS : ROUTER_TOOLS)
       .filter(name => agent.ctx.tools.get(name, scopeParentOf(agent))) });
     agent.ctx.tools.guard(() => rec.closed ? 'OVSA task authority ended' : undefined);

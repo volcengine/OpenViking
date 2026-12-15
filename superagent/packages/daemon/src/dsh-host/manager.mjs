@@ -6,7 +6,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { spawn, spawnDetached, terminateProcessTree } from '../platform/index.mjs';
+import { spawn, spawnDetached, supportsComputerUse, terminateProcessTree } from '../platform/index.mjs';
 import { sanitizeDshEnv, dshProfilePatchHash, dshCommand } from '../dsh-runtime.mjs';
 import { agentCliCommands } from '../agent-clis.mjs';
 import { agentToolEnv } from '../actions/api.mjs';
@@ -21,9 +21,12 @@ const send = (stream, frame) => { if (!stream.destroyed) stream.write(`${JSON.st
 // One daemon-owned host per instance. The loopback listener accepts one-use
 // capabilities issued by trusted callers, never a model-supplied role/token.
 export class DshHost {
-  constructor(config, { spawnHost = spawn } = {}) {
+  constructor(config, { spawnHost = spawn, computerUseHost = supportsComputerUse } = {}) {
     this.config = config;
     this.spawnHost = spawnHost;
+    // Whether a desktop provider exists here, as the platform adapter says. A
+    // test names another answer instead of moving to that machine.
+    this.computerUseHost = computerUseHost;
     this.offers = new Map();
     this.clients = new Map();
     this.sockets = new Set();
@@ -73,7 +76,10 @@ export class DshHost {
       ...['skill-filesystem', 'skill-office', 'creation-recommendations', 'plugin-recommendations'].map(id => ({ id, disabled: true })),
       { insert: [
         { id: 'ovsa-agent-presets', name: '@deepseek-ai/dsh-agent-preset-registry', config: { default: 'ovsa-router' } },
-        { id: 'ovsa-host', name: plugin, config: { bindingDir: path.join(dir, 'sessions') } },
+        { id: 'ovsa-host', name: plugin, config: {
+          bindingDir: path.join(dir, 'sessions'), computerUse: this.config.dshComputerUse === true,
+          computerUseHost: this.computerUseHost === true,
+        } },
       ] },
     ]), { mode: 0o600 });
     this.profileReady = false;
