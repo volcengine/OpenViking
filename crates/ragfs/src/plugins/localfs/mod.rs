@@ -35,7 +35,7 @@ const METADATA_IO_BUDGET: usize = 64;
 static METADATA_IO: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(METADATA_IO_BUDGET)));
 
-/// Hold completed small listings or entries awaiting parallel metadata reads.
+/// Hold completed listings or entries awaiting parallel metadata reads.
 enum DirectoryListing {
     Ready(Vec<FileInfo>),
     Pending(Vec<io::Result<fs::DirEntry>>),
@@ -109,7 +109,7 @@ impl Sink for LocalGrepSink<'_> {
 pub struct LocalFileSystem {
     /// Base path of the mounted directory
     base_path: PathBuf,
-    /// Grep directories with a parallel walk (for NAS-backed mounts).
+    /// Use parallel metadata reads and directory grep for NAS-backed mounts.
     parallel_grep: bool,
 }
 
@@ -150,11 +150,11 @@ impl LocalFileSystem {
         })
     }
 
-    /// Enable the parallel grep walk for this mount.
+    /// Enable parallel metadata reads and directory grep for this mount.
     ///
     /// Intended for locally-mounted NAS volumes where per-file I/O latency
-    /// dominates: directory traversal switches from the sequential
-    /// `WalkBuilder::build()` iterator to `WalkBuilder::build_parallel()`
+    /// dominates: metadata reads use bounded parallelism and directory
+    /// traversal switches to `WalkBuilder::build_parallel()`
     /// with the shared grep concurrency window.
     pub fn with_parallel_grep(mut self, enabled: bool) -> Self {
         self.parallel_grep = enabled;
@@ -1173,6 +1173,7 @@ impl FileSystem for LocalFileSystem {
     ) -> Result<Vec<FileInfo>> {
         let local_path = self.resolve_path(path)?;
         let path = path.to_string();
+        let parallel_metadata = self.parallel_grep;
 
         let listing = Self::run_metadata_io(move || {
             let entries = fs::read_dir(&local_path).map_err(|error| {
@@ -1189,7 +1190,7 @@ impl FileSystem for LocalFileSystem {
                 }
             })?;
             let entries: Vec<_> = entries.collect();
-            if entries.len() > SERIAL_METADATA_THRESHOLD {
+            if parallel_metadata && entries.len() > SERIAL_METADATA_THRESHOLD {
                 return Ok(DirectoryListing::Pending(entries));
             }
 
@@ -1560,11 +1561,14 @@ mod tests {
         .unwrap());
     }
 
-    /// Verify listing results, path errors, and entries removed after enumeration.
+    /// Verify listing results in both modes, path errors, and removed entries.
     #[tokio::test]
     async fn test_listing_skips_entry_removed_after_readdir() {
-        for count in [0, 1, 4, 5, 8, 17, 65] {
+        for (parallel, count) in [false, true].into_iter().flat_map(|parallel| {
+            [0, 1, 4, 5, 8, 17, 65].map(|count| (parallel, count))
+        }) {
             let (dir, fs) = localfs();
+            let fs = fs.with_parallel_grep(parallel);
             for index in (0..count).rev() {
                 if index == 0 {
                     std::fs::create_dir(dir.path().join("directory")).unwrap();
@@ -2409,7 +2413,7 @@ impl LocalFSPlugin {
                     "parallel_grep",
                     "bool",
                     "false",
-                    "Grep directories with a parallel walk. Intended for locally-mounted NAS volumes where per-file I/O latency dominates",
+                    "Parallel metadata reads and directory grep for locally-mounted NAS volumes where per-file I/O latency dominates",
                 ),
             ],
         }
@@ -2444,7 +2448,7 @@ CONFIGURATION:
     [plugins.localfs.config]
     local_dir = "/path/to/local/directory"
 
-  NAS-backed mount (parallel directory grep):
+  NAS-backed mount (parallel metadata reads and directory grep):
   [plugins.localfs]
   enabled = true
   path = "/local"
