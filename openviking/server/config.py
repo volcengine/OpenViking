@@ -449,7 +449,7 @@ class PackConfig(BaseModel):
     """OVPack export/backup sizing configuration."""
 
     max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
+    default_part_size_bytes: int = Field(128 * 1024 * 1024, gt=0)
 
 
 class ToolOutputExternalizationConfig(BaseModel):
