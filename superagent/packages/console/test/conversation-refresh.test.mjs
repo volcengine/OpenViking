@@ -209,7 +209,6 @@ test('conversation auto-refresh enforces 10s interval, ETag/304, fingerprint ded
 
 test('GET /api/instances/:id/conversation serves weak ETag and 304 Not Modified while keeping Cache-Control: no-store', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'superagent-conv-etag-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const dataDir = path.join(dir, 'data', 'alpha');
   fs.mkdirSync(dataDir, { recursive: true });
   const dbPath = path.join(dataDir, 'superagent.sqlite3');
@@ -257,8 +256,13 @@ test('GET /api/instances/:id/conversation serves weak ETag and 304 Not Modified 
 
   const env = { ...process.env, OV_SUPERAGENT_CONFIG: manifestPath, HOME: dir };
   const server = await createConsoleServer({ port: 0, host: '127.0.0.1', apiKey: null, env });
-  t.after(() => server.close());
-  t.after(() => db.close());
+  // Close the database and the server before removing their files: Windows
+  // refuses to delete a directory that still has an open SQLite handle.
+  t.after(async () => {
+    await server.close();
+    db.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 
   const url = `${server.url}api/instances/alpha/conversation`;
   const first = await httpRequest(url, { headers: { 'accept-encoding': 'gzip' } });
