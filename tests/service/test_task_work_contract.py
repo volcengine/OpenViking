@@ -27,6 +27,65 @@ OWNER: dict[str, Any] = {"account_id": "account", "user_id": "user"}
 
 
 @pytest.mark.asyncio
+async def test_pack_bundle_stores_named_files_and_reads_legacy_chunks(
+    binding_fs, monkeypatch, tmp_path
+):
+    import hashlib
+
+    from openviking.server.identity import RequestContext, Role
+    from openviking.service.pack_tasks import PackTasks
+    from openviking_cli.session.user_id import UserIdentifier
+
+    ctx = RequestContext(UserIdentifier(OWNER["account_id"], OWNER["user_id"]), Role.ROOT)
+    tracker = TaskTracker(PersistentTaskStore(_FakeAgfs()))
+    monkeypatch.setattr("openviking.service.pack_tasks.get_task_tracker", lambda: tracker)
+    data = b"a" * (8 * 1024 * 1024) + b"tail"
+    filename = "part-0001.ovpack"
+    path = tmp_path / filename
+    path.write_bytes(data)
+
+    async def backup(*, ctx, max_part_size, on_part_ready):
+        part = {
+            "part_index": 1,
+            "filename": filename,
+            "size": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        await on_part_ready(part, str(path))
+        return {
+            "bundle_id": "bundle",
+            "root": {"name": "backup"},
+            "max_part_size": max_part_size,
+            "total_parts": 1,
+            "total_files": 1,
+            "total_bytes": len(data),
+            "parts": [part],
+        }
+
+    handler = PackTasks(
+        SimpleNamespace(_ensure_initialized=lambda: binding_fs, backup_ovpack_bundle=backup)
+    )
+    result = await handler.run_archive_sync("backup", {"max_part_size": len(data)}, ctx)
+    task_id = result["task_id"]
+    root = handler._archive_uri(task_id, ctx)
+    archive = f"{root}/{filename}"
+    assert await binding_fs.read_file_bytes(archive, ctx=ctx) == data
+    assert {entry["name"] for entry in await binding_fs.ls(root, ctx=ctx)} == {
+        "manifest.json",
+        filename,
+    }
+
+    for legacy in (False, True):
+        if legacy:
+            await binding_fs.remove_files(archive, ctx=ctx)
+            await binding_fs.write_file_bytes(f"{root}/parts/1/0", data[:-4], ctx=ctx)
+            await binding_fs.write_file_bytes(f"{root}/parts/1/1", data[-4:], ctx=ctx)
+        name, size, stream = await handler.download_part(task_id, 1, ctx)
+        assert (name, size) == (filename, len(data))
+        assert b"".join([chunk async for chunk in stream]) == data
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "operation,outcome",
     [

@@ -25,6 +25,7 @@ from openviking.storage.ovpack.format import (
     OVPACK_FORMAT_VERSION,
     OVPACK_MANIFEST_FILENAME,
     normalize_max_part_size,
+    part_filename,
     sha256_hex,
 )
 from openviking.storage.ovpack.policy import validate_export_source_uri, validate_public_scope
@@ -384,8 +385,10 @@ class PackTasks(DequeueHandlerBase):
         vfs = self._pack._ensure_initialized()
 
         async def on_part_ready(part_record: dict[str, Any], part_path: str) -> None:
-            part_index = part_record["part_index"]
-            await _write_file_chunks_to_vfs(vfs, part_path, f"{root}/parts/{part_index}", ctx)
+            filename = part_filename(part_record["part_index"])
+            # VikingFS writes a complete byte buffer. Only this part is held in memory.
+            data = await asyncio.to_thread(Path(part_path).read_bytes)
+            await vfs.write_file_bytes(f"{root}/{filename}", data, ctx=ctx)
 
         if operation == "export":
             uri = args.pop("uri")
@@ -495,8 +498,21 @@ class PackTasks(DequeueHandlerBase):
             raise NotFoundError(f"{task_id}/parts/{part_index}", "OVPack bundle part")
         root = self._archive_uri(task_id, ctx)
         size = part_info["size"]
-        stream = await self._stream_vfs_chunks(f"{root}/parts/{part_index}", size, ctx)
-        return part_info["filename"], size, stream
+        vfs = self._pack._ensure_initialized()
+        try:
+            data = await vfs.read_file_bytes(f"{root}/{part_filename(part_index)}", ctx=ctx)
+        except (NotFoundError, AGFSNotFoundError):
+            # Older tasks store the same part under a directory of numbered chunks.
+            stream = await self._stream_vfs_chunks(f"{root}/parts/{part_index}", size, ctx)
+            return part_info["filename"], size, stream
+        if len(data) != size:
+            raise IOError("Stored OVPack part length does not match its manifest")
+
+        async def stream_part() -> AsyncIterator[bytes]:
+            for offset in range(0, size, _CHUNK_SIZE):
+                yield data[offset : offset + _CHUNK_SIZE]
+
+        return part_info["filename"], size, stream_part()
 
     async def cleanup_expired(self, task: DeletedTask) -> None:
         if task.task_type in _ARCHIVE_TASK_TYPES:
