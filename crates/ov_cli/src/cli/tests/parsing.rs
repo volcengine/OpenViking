@@ -1,4 +1,4 @@
-use crate::cli::{AdminCommands, Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
+use crate::cli::{Cli, Commands, CompileCommands, ObserverCommands, SnapshotCmd};
 use crate::handlers;
 use clap::{CommandFactory, Parser};
 
