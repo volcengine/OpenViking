@@ -158,6 +158,80 @@ async def test_coding_purpose_searches_all_domains_and_actor_resource(
     assert response.json()["result"]["stats"]["ignored"] == ["limit"]
 
 
+@pytest.mark.parametrize("quotas", [None, {"events": 3}])
+async def test_context_peer_group_limits_other_memories(client, service, monkeypatch, quotas):
+    root = "viking://user/default"
+    owner = f"{root}/memories/events/owner.md"
+    actor = f"{root}/peers/current/memories/events/actor.md"
+    member = f"{root}/peers/desk/memories/events/member.md"
+    outsider = f"{root}/peers/desk-new/memories/events/outside.md"
+    hits = [
+        _memory(outsider, 0.99, "outside"),
+        _memory(member, 0.93, "member"),
+        _memory(actor, 0.91, "actor"),
+        _memory(owner, 0.90, "owner"),
+    ]
+
+    calls = []
+
+    async def find(*, target_uri, ctx, limit, **kwargs):
+        targets = [target_uri] if isinstance(target_uri, str) else target_uri
+        calls.append((ctx.actor_peer_id, targets))
+        matches = [h for h in hits if any(h.uri.startswith(t + "/") for t in targets)]
+        return _FakeFindResult(matches[:limit])
+
+    monkeypatch.setattr(service.search, "find", find)
+    response = await client.post(
+        "/api/v1/search/search",
+        headers={"X-OpenViking-Actor-Peer": "current"},
+        json={
+            "query": "release",
+            "mode": "context",
+            "peer_scope": "group",
+            "peer_group": [" desk ", "current", "desk", "unknown"],
+            "detail": "abstract",
+            "quotas": quotas,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["stats"]["peer_scope"] == "group"
+    suffix = "/events" if quotas else ""
+    peers = [f"{root}/peers/{p}/memories{suffix}" for p in ("desk", "unknown")]
+    assert [targets for who, targets in calls if who is None] == [peers]
+    assert all("viking://agent/skills" not in targets for _, targets in calls)
+    assert len(result["entries"]) == 3
+    assert {entry["uri"]: entry["origin"] for entry in result["entries"]} == {
+        owner: "self",
+        actor: "actor_peer",
+        member: "other_peer",
+    }
+
+
+async def test_context_empty_peer_group_without_actor(client, service, monkeypatch):
+    targets = []
+
+    async def find(*, target_uri, **kwargs):
+        targets.append(target_uri)
+        return _FakeFindResult()
+
+    monkeypatch.setattr(service.search, "find", find)
+    response = await client.post(
+        "/api/v1/search/search",
+        json={"query": "release", "mode": "context", "peer_scope": "group", "peer_group": []},
+    )
+
+    assert response.status_code == 200
+    assert len(targets) == 1
+    assert set(targets[0]) == {
+        "viking://user/default/memories",
+        "viking://user/default/resources",
+        "viking://user/default/skills",
+        "viking://resources",
+    }
+
+
 async def test_context_and_list_default_limit_is_ten(
     client: httpx.AsyncClient,
     service,
@@ -212,6 +286,13 @@ async def test_context_and_list_parameter_domains_do_not_overlap(client: httpx.A
     assert "mode='context'" in list_response.text
     assert context_response.status_code == 400
     assert "target_uri" in context_response.text
+
+    for fields in ({"peer_group": ["desk"]}, {"peer_scope": "group"}):
+        invalid = await client.post(
+            "/api/v1/search/search", json={"query": "hello", "mode": "context", **fields}
+        )
+        assert invalid.status_code == 400
+        assert "peer_group" in invalid.text
 
 
 async def test_context_mode_rejects_a_request_list_mode_rejects(client: httpx.AsyncClient):

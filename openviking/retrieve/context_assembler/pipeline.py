@@ -168,6 +168,7 @@ async def assemble_context(
             events_time_decay_protection=params.events_time_decay_protection,
             search_type=params.search_type,
             peer_scope=params.peer_scope,
+            peer_group=params.peer_group,
             penalties=penalties,
             excluded=excluded,
             cooled=cooled,

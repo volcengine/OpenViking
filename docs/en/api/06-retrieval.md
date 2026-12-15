@@ -745,7 +745,8 @@ Injecting context every turn used to mean searching per type, reading each hit b
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | Requests one starting/maximum tier for every entry. Entries whose requested tier is unavailable or does not fit step down instead of being truncated. Omitted, each category takes its default tier (below). Also accepts a per-category object such as `{"events":"overview","preferences":"abstract"}`; categories left out keep their default. `"auto"` is a deprecated spelling and behaves as if omitted |
 | `dedup_turns` | int | 0 | Cooldown window counted in recalls on the session (the shared flow recalls once per user prompt): a URI served by one recall is skipped by the next N; needs `session_id`. Ledger lives at `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | Stateless dedup fallback, up to 200 entries, unioned with `dedup_turns`. A directory URI excludes its whole subtree, so echo a served directory as its `.abstract.md` and `.overview.md` URIs to exclude just that node; `dedup_turns` cools served URIs exactly |
-| `peer_scope` | `actor` \| `all` | `all` | `actor` excludes other peers while keeping global, self-owned and current-actor content |
+| `peer_scope` | `actor` \| `all` \| `group` | `all` | `actor` excludes other peers while keeping global, self-owned and current-actor content. `group` also includes memories of the peers named below |
+| `peer_group` | string[] | None | Required only with `peer_scope="group"` in context search. Pass up to 200 peer IDs in the same user space, for example `["desk-a", "desk-b"]`. Empty lists add no peers. Duplicate IDs and peers without memories add no entries. This scopes recall within existing permissions and does not change access rights. |
 | `other_peer_penalty` | number \| object | per-category defaults | Score penalty applied to other-peer hits |
 
 **L3 rewrite**

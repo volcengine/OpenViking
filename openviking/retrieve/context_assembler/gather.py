@@ -220,6 +220,7 @@ async def gather_candidates(
     events_time_decay_protection: Optional[str] = None,
     search_type: SearchType = "semantic",
     peer_scope: str = "all",
+    peer_group: Sequence[str] = (),
     penalties: Optional[Mapping[str, float]] = None,
     excluded: Optional[Set[str]] = None,
     cooled: Optional[Set[str]] = None,
@@ -231,8 +232,28 @@ async def gather_candidates(
     With a ``reranker``, the merged candidate pool is rescored against
     ``rerank_query`` in one call before quotas, backfill and the flat cut run.
     """
-    peer_scope = "actor" if peer_scope == "actor" else "all"
+    if peer_scope not in ("actor", "group"):
+        peer_scope = "all"
     user_root = canonical_user_root(ctx)
+    # Keep the actor in the base search. Only cross-peer memory searches use open_ctx.
+    group_roots = [
+        f"{user_root}/peers/{peer}/memories" for peer in peer_group if peer != ctx.actor_peer_id
+    ]
+
+    def peer_targets(category: str = "") -> str | List[str]:
+        if peer_scope == "all":
+            return f"{user_root}/peers"
+        if peer_scope == "group":
+            return [f"{root}/{category}" for root in group_roots] if category else group_roots
+        return []
+
+    def base_targets(bucket: str) -> List[str]:
+        targets = category_targets(bucket, ctx)
+        # Without an actor the default resource search can include the entire user root.
+        if peer_scope == "group" and bucket == "resources":
+            return [f"{user_root}/resources" if t == user_root else t for t in targets]
+        return targets
+
     open_ctx = replace(ctx, actor_peer_id=None)
     penalties = penalties or {}
     excluded = excluded or set()
@@ -282,6 +303,12 @@ async def gather_candidates(
                 excluded_count += 1
                 continue
             origin = origin_for_uri(base_uri, ctx.actor_peer_id, user_root)
+            if (
+                peer_scope == "group"
+                and origin == "other_peer"
+                and not any(_is_under(base_uri, root) for root in group_roots)
+            ):
+                continue
             score = _score(item)
             penalty = penalties.get(category, 0.0) if origin == "other_peer" else 0.0
             built.append(
@@ -313,7 +340,7 @@ async def gather_candidates(
         *,
         query: str,
         find_ctx: RequestContext,
-        target_uri: str,
+        target_uri: str | List[str],
         find_limit: int,
         find_filter: Optional[Dict[str, Any]] = None,
     ) -> Any:
@@ -334,7 +361,7 @@ async def gather_candidates(
         )
 
     async def gather_bucket(bucket: str, quota: int, width: int) -> List[Candidate]:
-        targets = category_targets(bucket, ctx)
+        targets = base_targets(bucket)
         context_type = {
             "resources": ContextType.RESOURCE,
             "skills": ContextType.SKILL,
@@ -388,12 +415,12 @@ async def gather_candidates(
                 for target in targets
             ]
         peer_offset = len(searches)
-        if peer_scope == "all" and bucket in MEMORY_CATEGORIES:
+        if bucket in MEMORY_CATEGORIES and (targets_for_peers := peer_targets(bucket)):
             searches.extend(
                 _find(
                     query=query,
                     find_ctx=open_ctx,
-                    target_uri=f"{user_root}/peers",
+                    target_uri=targets_for_peers,
                     find_limit=_overfetch(max(quota * OTHER_PEER_OVERFETCH, width)),
                     find_filter=bucket_filter,
                 )
@@ -423,22 +450,33 @@ async def gather_candidates(
         nonlocal rerank_stats
         # Rerank recalls past the cut, as search() does, so it can promote hits.
         width = limit * RERANK_CANDIDATE_MULTIPLIER if reranker is not None else limit
+        base: str | List[str] = ""
+        if peer_scope == "group":
+            # Name the same user content as flat search without searching the whole user
+            # tree or adding shared skills from the separate skills quota.
+            base = memory_target_roots(ctx) + base_targets("resources") + [f"{user_root}/skills"]
+            if image_url:
+                from openviking.retrieve.hierarchical_retriever import _has_context_type_filter
+
+                # Explicit directories bypass the retriever's default limit to resources.
+                if not _has_context_type_filter(filter):
+                    base = base_targets("resources")
         searches = [
             _find(
                 query=query,
                 find_ctx=ctx,
-                target_uri="",
+                target_uri=base,
                 find_limit=_overfetch(width),
             )
             for query in planned
         ]
         peer_offset = len(searches)
-        if peer_scope == "all":
+        if targets_for_peers := peer_targets():
             searches.extend(
                 _find(
                     query=query,
                     find_ctx=open_ctx,
-                    target_uri=f"{user_root}/peers",
+                    target_uri=targets_for_peers,
                     find_limit=_overfetch(max(limit * OTHER_PEER_OVERFETCH, limit)),
                 )
                 for query in planned

@@ -745,7 +745,8 @@ Agent 插件每轮注入上下文时，过去需要按类型逐个检索、再�
 | `detail` | `abstract` \| `overview` \| `full` \| object | None | 为每条结果请求同一个起始档和最高档；请求档不可用或装不进预算时仍逐档退档而不截断。省略时按类别取默认档（见下）。也可传按类别的对象，如 `{"events":"overview","preferences":"abstract"}`，未列出的类别仍取默认档。`"auto"` 是已废弃的写法，等价于省略 |
 | `dedup_turns` | int | 0 | 冷却窗口，按该会话的召回次数计算（共享流程每次用户提问召回一次）：某次召回返回的 URI 在接下来 N 次召回中跳过；需要 `session_id`；账本存在 `{session_uri}/.recall_log.json` |
 | `exclude_uris` | string[] | [] | 无状态去重兜底，最多 200 条，与 `dedup_turns` 取并集。目录 URI 会排除整棵子树；只想排除已返回的目录节点本身时，回传它的 `.abstract.md` 和 `.overview.md` URI；`dedup_turns` 只冷却原样返回过的 URI |
-| `peer_scope` | `actor` \| `all` | `all` | `actor` 排除其他 peer，但仍保留全局、User 自有和当前 Actor Peer 内容 |
+| `peer_scope` | `actor` \| `all` \| `group` | `all` | `actor` 排除其他 peer，但仍保留全局、User 自有和当前 Actor Peer 内容。`group` 还召回下列指定 peer 的记忆 |
+| `peer_group` | string[] | 无 | 仅用于上下文搜索的 `peer_scope="group"`，两者须同时传入。填写同一用户空间内最多 200 个 peer ID，如 `["desk-a", "desk-b"]`。空列表不额外召回其他 peer。重复 ID 和没有记忆的 peer 不增加结果。此选项只在已有权限内限定召回范围，不改变访问权限。 |
 | `other_peer_penalty` | number \| object | 按类型默认值 | 对其他 peer 结果施加的分数折损 |
 
 **L3 重写**

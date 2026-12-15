@@ -141,13 +141,14 @@ class AssembleParams:
     detail: Any = None
     dedup_turns: int = 0
     exclude_uris: Sequence[str] = field(default_factory=tuple)
-    peer_scope: Literal["actor", "all"] = "all"
+    peer_scope: Literal["actor", "all", "group"] = "all"
     other_peer_penalty: Any = None
 
     rewrite: Any = False
     rewrite_max_bullets: int = 6
 
     render: bool = True
+    peer_group: Sequence[str] = field(default_factory=tuple)
 
 
 def normalize_quotas(
