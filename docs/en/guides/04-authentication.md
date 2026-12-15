@@ -771,7 +771,7 @@ Edit `~/.openviking/ovcli.conf` to add LDAP authentication settings:
 
 #### 2. Mixed Configuration
 
-Use `OPENVIKING_CLI_CONFIG_FILE` to select another complete configuration file. The `ov` CLI does not use `OPENVIKING_URL` or `OPENVIKING_ACCOUNT` as connection overrides (except `ov chat`, which derives the bot endpoint from `OPENVIKING_URL`); those variables configure Agent plugins.
+Use `OPENVIKING_CLI_CONFIG_FILE` to select another complete configuration file. Regular commands do not automatically override connection settings with `OPENVIKING_URL` or `OPENVIKING_ACCOUNT`. To read the URL or key from the environment, explicitly reference a variable in the `url` or `api_key` field of [`ovcli.conf`](../configuration/02-client.md#related-environment-variables). `ov chat` can still derive the bot endpoint directly from `OPENVIKING_URL`.
 
 ### Using the CLI
 

@@ -2,9 +2,7 @@
 
 use super::envelope::QueryCacheEnvelope;
 use super::CacheMetrics;
-use crate::cache_runtime::{
-    CacheError, CacheResult, CacheRuntime, ScriptDefinition, ScriptRequest, ScriptValue,
-};
+use crate::cache_runtime::{CacheError, CacheResult, CacheRuntime, ScriptRequest, ScriptValue};
 use crate::core::filesystem::{apply_read_dir_options, normalize_prefix_path};
 use crate::core::internal_names::is_hidden_internal_name;
 use crate::core::{
@@ -27,6 +25,8 @@ use tracing::warn;
 use uuid::Uuid;
 use xxhash_rust::xxh3::xxh3_128;
 
+// V2 retains millisecond modification times; V1 payloads only stored seconds.
+const QUERY_CACHE_FORMAT_VERSION: u32 = 2;
 const QUERY_INDEX_GC_TRIGGER_THRESHOLD: u64 = 64;
 const UNLINK_MAX_RETRIES: u32 = 3;
 const UNLINK_RETRY_BASE_MS: u64 = 10;
@@ -96,19 +96,10 @@ redis.call("UNLINK", KEYS[1])
 redis.call("ZREM", KEYS[2], KEYS[1])
 return 1
 "#;
-const SCRIPT_DEFINITIONS: &[ScriptDefinition] = &[
-    ScriptDefinition {
-        id: BEGIN_FILL_SCRIPT_ID,
-        redis_lua: BEGIN_FILL_SCRIPT,
-    },
-    ScriptDefinition {
-        id: FILL_SCRIPT_ID,
-        redis_lua: FILL_SCRIPT,
-    },
-    ScriptDefinition {
-        id: DELETE_BUCKET_SCRIPT_ID,
-        redis_lua: DELETE_BUCKET_SCRIPT,
-    },
+const SCRIPT_DEFINITIONS: &[(&str, &str)] = &[
+    (BEGIN_FILL_SCRIPT_ID, BEGIN_FILL_SCRIPT),
+    (FILL_SCRIPT_ID, FILL_SCRIPT),
+    (DELETE_BUCKET_SCRIPT_ID, DELETE_BUCKET_SCRIPT),
 ];
 
 /// A provider-independent read-through filesystem cache.
@@ -141,9 +132,9 @@ impl CachedFileSystem {
         runtime: Arc<CacheRuntime>,
         service_name: String,
     ) -> Self {
-        for definition in SCRIPT_DEFINITIONS {
+        for &(script_id, redis_lua) in SCRIPT_DEFINITIONS {
             runtime
-                .register_script(*definition)
+                .register_script(script_id.to_string(), redis_lua.to_string())
                 .expect("CacheFS script registration must succeed");
         }
         Self {
@@ -652,7 +643,10 @@ impl CachedFileSystem {
     }
 
     fn query_index_key(&self) -> String {
-        format!("{{{}}}:ov:cacheidx:v1", self.service_name)
+        format!(
+            "{{{}}}:ov:cacheidx:v{QUERY_CACHE_FORMAT_VERSION}",
+            self.service_name
+        )
     }
 }
 
@@ -745,6 +739,9 @@ impl FileSystem for CachedFileSystem {
     }
 
     async fn stat(&self, path: &str) -> Result<FileInfo> {
+        if crate::core::context::FsContextView::current().bypass_cache() {
+            return self.backend.stat(path).await;
+        }
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self.backend.stat(path).await;
@@ -1015,7 +1012,7 @@ fn current_time_ms() -> u64 {
 fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
     let normalized = normalize_path(path);
     format!(
-        "{{{}}}:ov:cache:v1:{}:{}",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}:{}",
         service_name,
         encode_path_key(&normalized),
         op
@@ -1026,10 +1023,13 @@ fn query_bucket_key(service_name: &str, path: &str, op: &str) -> String {
 fn query_descendant_pattern(service_name: &str, path: &str) -> String {
     let normalized = normalize_path(path);
     if normalized == "/" {
-        return format!("{{{}}}:ov:cache:v1:*", service_name);
+        return format!(
+            "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:*",
+            service_name
+        );
     }
     format!(
-        "{{{}}}:ov:cache:v1:{}/*:*",
+        "{{{}}}:ov:cache:v{QUERY_CACHE_FORMAT_VERSION}:{}/*:*",
         service_name,
         encode_path_key(&normalized)
     )

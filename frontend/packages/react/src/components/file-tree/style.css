@@ -1,6 +1,5 @@
-@import '../../shared/components/button/button.css';
 @import '../../theme.css';
-@import '../../shared/components/popover/popover.css';
-@import '../../shared/components/tooltip/tooltip.css';
+@import '../../shared/file-type-icon.css';
+@import '../../shared/empty-state/style.css';
 @import './file-tree.css';
 @import './file-tree-toolbar.css';

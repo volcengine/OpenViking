@@ -8,6 +8,7 @@ import {
   GatewayError,
   getAccess,
   getConnectionInfo,
+  getOverview,
   issueKey,
   listKeyUsers,
   listLogs,
@@ -278,5 +279,15 @@ it('uses the query credential snapshot even after the tab is unlocked or locked'
   await listLogs({ ...connection, managementKey: 'captured-key' })
   expect(request.mock.calls[1][0].headers).toEqual({
     'X-OpenViking-Gateway-Management-Key': 'captured-key',
+  })
+})
+
+it('passes the browser local midnight to the overview endpoint', async () => {
+  request.mockResolvedValue(ok({ cost: null }))
+  await getOverview(connection, 1795996800)
+  expect(request.mock.calls[0][0]).toMatchObject({
+    method: 'GET',
+    url: '/gateway/admin/overview',
+    query: { today_start: 1795996800 },
   })
 })

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import threading
 from dataclasses import dataclass, field
 
@@ -17,9 +18,11 @@ from openviking.models.embedder.retry_embedder import RetryEmbedder
 from openviking.models.vlm.token_usage import TokenUsageTracker
 from openviking.service.task_tracker_concurrency import KeyedAsyncLockPool
 from openviking.utils.circuit_breaker import CircuitBreaker, CircuitBreakerOpen
+from openviking.utils.model_aimd import OfflineModelQueue, offline_model_calls
 from openviking_cli.utils.logger import get_logger
 
 logger = get_logger(__name__)
+
 
 @dataclass(frozen=True)
 class EmbeddingResourceStatus:
@@ -27,6 +30,7 @@ class EmbeddingResourceStatus:
 
     fingerprint: str
     dimension: int
+    models: tuple[tuple[str, str | None], ...]
     borrowers: int
     retired: bool
     closed: bool
@@ -41,6 +45,7 @@ class _EmbeddingResource:
     borrowers: int = 0
     retired: bool = False
     closed: bool = False
+    offline_queue: OfflineModelQueue | None = None
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def try_borrow(self) -> bool:
@@ -84,10 +89,26 @@ class _EmbeddingResource:
             )
 
     def status(self) -> EmbeddingResourceStatus:
+        models = []
+        seen = set()
+        for mode in ("dense", "sparse", "hybrid"):
+            config = getattr(self.settings.embedding, mode, None)
+            if config is None:
+                continue
+            for credential in config.credentials or (None,):
+                model = getattr(credential, "model", None) or config.model
+                if not model:
+                    continue
+                provider = getattr(credential, "provider", None) or config.provider
+                identity = (model, provider)
+                if identity not in seen:
+                    models.append(identity)
+                    seen.add(identity)
         with self.lock:
             return EmbeddingResourceStatus(
                 fingerprint=self.fingerprint,
                 dimension=self.settings.vectordb.dimension,
+                models=tuple(models),
                 borrowers=self.borrowers,
                 retired=self.retired,
                 closed=self.closed,
@@ -126,6 +147,7 @@ class AccountEmbeddingProvider:
         self._usage: dict[str, TokenUsageTracker] = {}
         self._lock = threading.RLock()
         self._closed = False
+        self._offline_queues: dict[str, tuple[OfflineModelQueue, set[_EmbeddingResource]]] = {}
         config_events.add_update_consumer(
             scope=ScopeKind.ACCOUNT,
             sections={"embedding"},
@@ -149,6 +171,7 @@ class AccountEmbeddingProvider:
         resource.retire()
         if resource.status().closed:
             with self._lock:
+                self._forget_offline_queue(resource)
                 self._retired.discard(resource)
 
     async def get_status(self, account_id: str) -> EmbeddingResourceStatus:
@@ -163,9 +186,7 @@ class AccountEmbeddingProvider:
                     raise RuntimeError("Account embedding provider is closed")
 
             settings = await self._resolver.resolve(account_id)
-            fingerprint = hashlib.sha256(
-                settings.embedding.model_dump_json().encode()
-            ).hexdigest()
+            fingerprint = hashlib.sha256(settings.embedding.model_dump_json().encode()).hexdigest()
             with self._lock:
                 if self._closed:
                     raise RuntimeError("Account embedding provider is closed")
@@ -225,6 +246,9 @@ class AccountEmbeddingProvider:
         resource = await self._borrow(account_id)
         try:
             prepared = resource.embedder.prepare_embedding_input(content)
+            if offline_model_calls.get():
+                queue = self._offline_queue_for(resource)
+                return await queue.call(self._execute, resource, prepared, is_query)
             return await self._execute(resource, prepared, is_query)
         finally:
             resource.release()
@@ -233,7 +257,89 @@ class AccountEmbeddingProvider:
     def _discard_retired(self, resource: _EmbeddingResource) -> None:
         if resource.status().closed:
             with self._lock:
+                self._forget_offline_queue(resource)
                 self._retired.discard(resource)
+
+    def _offline_queue_for(self, resource):
+        from openviking_cli.utils.config.embedding_config import resolve_vikingdb_session_token
+
+        with self._lock:
+            if self._closed:
+                raise asyncio.CancelledError("Account embedding provider is closed")
+            if resource.offline_queue is not None:
+                return resource.offline_queue
+            routes = []
+            for mode in ("dense", "sparse", "hybrid"):
+                config = getattr(resource.settings.embedding, mode, None)
+                if config is None:
+                    continue
+                for credential in config.credentials or (None,):
+                    route = {}
+                    for key in (
+                        "provider",
+                        "model",
+                        "api_key",
+                        "api_base",
+                        "api_version",
+                        "ak",
+                        "sk",
+                        "session_token",
+                        "region",
+                        "host",
+                        "cost_bearer",
+                    ):
+                        value = getattr(credential, key, None)
+                        route[key] = value or getattr(config, key, None)
+                    route["session_token"] = resolve_vikingdb_session_token(
+                        credential or config, config
+                    )
+                    route["extra_headers"] = (
+                        getattr(credential, "extra_headers", None) or config.extra_headers or {}
+                    )
+                    routes.append(route)
+            identity = hashlib.sha256(
+                json.dumps(routes, sort_keys=True, default=str).encode()
+            ).hexdigest()
+            entry = self._offline_queues.get(identity)
+            if entry is None:
+                entry = (
+                    OfflineModelQueue(
+                        resource.settings.embedding.max_concurrent,
+                        resource_id=f"Embedding:{identity[:12]}",
+                        model_type="embedding",
+                        model_name="|".join(
+                            dict.fromkeys(route["model"] for route in routes if route.get("model"))
+                        ),
+                        provider="|".join(
+                            dict.fromkeys(
+                                route["provider"] for route in routes if route.get("provider")
+                            )
+                        ),
+                    ),
+                    set(),
+                )
+                self._offline_queues[identity] = entry
+            queue, resources = entry
+            resources.add(resource)
+            queue.configure(max(item.settings.embedding.max_concurrent for item in resources))
+            resource.offline_queue = queue
+            return queue
+
+    def _forget_offline_queue(self, resource):
+        queue = resource.offline_queue
+        if queue is None:
+            return
+        resource.offline_queue = None
+        for key, (candidate, resources) in tuple(self._offline_queues.items()):
+            if candidate is not queue:
+                continue
+            resources.discard(resource)
+            if resources:
+                queue.configure(max(item.settings.embedding.max_concurrent for item in resources))
+            else:
+                queue.close()
+                self._offline_queues.pop(key)
+            return
 
     async def _execute(self, resource, content, is_query):
         from openviking.telemetry import bind_telemetry_stage
@@ -254,7 +360,10 @@ class AccountEmbeddingProvider:
                         f"got {len(result.dense_vector)}"
                     )
         except Exception as exc:
-            resource.breaker.record_failure(exc)
+            from openviking.utils.model_aimd import any_route_rate_limited, skip_rate_limit_backoff
+
+            if not (skip_rate_limit_backoff.get() and any_route_rate_limited(exc)):
+                resource.breaker.record_failure(exc)
             raise
         resource.breaker.record_success()
         return result
@@ -274,6 +383,9 @@ class AccountEmbeddingProvider:
             self._closed = True
             resources = set(self._cache.values())
             self._cache.clear()
+            queues = tuple(queue for queue, _ in self._offline_queues.values())
+        for queue in queues:
+            queue.close()
         for resource in resources:
             self._retire(resource)
         while True:

@@ -5,6 +5,7 @@
 
 use crate::core::{ConfigValue, Error, Result};
 use aws_sdk_s3::config::http::HttpResponse;
+use aws_sdk_s3::config::retry::RetryConfig;
 use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
 use aws_sdk_s3::error::ProvideErrorMetadata;
 use aws_sdk_s3::error::SdkError;
@@ -534,7 +535,10 @@ impl S3Client {
         let mut s3_config_builder = aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())
             .region(Region::new(region))
-            .force_path_style(use_path_style);
+            .force_path_style(use_path_style)
+            // Bare Config::builder() does not enable retries; use the SDK standard
+            // strategy (same defaults aws_config::defaults would load).
+            .retry_config(RetryConfig::standard());
 
         // Set endpoint if provided (MinIO, LocalStack, TOS)
         if let Some(ep) = endpoint {
@@ -593,14 +597,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObject",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -626,14 +634,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Ok(None);
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectWithEtag",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -673,14 +685,18 @@ impl S3Client {
         {
             Ok(resp) => resp,
             Err(sdk_err) => {
-                let service_err = sdk_err.into_service_error();
-                if service_err.is_no_such_key() || is_s3_compatible_not_found_code(&service_err) {
+                if sdk_err
+                    .as_service_error()
+                    .is_some_and(|err| {
+                        err.is_no_such_key() || is_s3_compatible_not_found_code(err)
+                    })
+                {
                     return Err(Error::NotFound(key.to_string()));
                 }
-                return Err(format_s3_service_error(
+                return Err(format_sdk_s3_error(
                     "GetObjectRange",
                     &format!("bucket={} key={}", self.bucket, key),
-                    &service_err,
+                    &sdk_err,
                 ));
             }
         };
@@ -1327,7 +1343,7 @@ mod tests {
     fn test_key_codec_encodes_only_target_characters() {
         let encoded = encode_path("a b/c?d/#frag/%raw", "?#%+@");
 
-        assert_eq!(encoded, "a!20b/c!3Fd/!23frag/!25raw");
+        assert_eq!(encoded, "a b/c!3Fd/!23frag/!25raw");
         assert_eq!(decode_path(&encoded, "?#%+@"), "a b/c?d/#frag/%raw");
     }
 
@@ -1351,7 +1367,7 @@ mod tests {
         let path = "dir//safe-_.*/@scope+pkg/客户看板 file/";
         let encoded = encode_path(path, "?#%+@");
 
-        assert_eq!(encoded, "dir//safe-_.*/!40scope!2Bpkg/客户看板!20file/");
+        assert_eq!(encoded, "dir//safe-_.*/!40scope!2Bpkg/客户看板 file/");
         assert_eq!(decode_path(&encoded, "?#%+@"), path);
     }
 
@@ -1366,7 +1382,7 @@ mod tests {
     #[test]
     fn test_build_key_applies_normalized_encoding_per_segment() {
         let key = test_client("ns", "?#%+@").build_key("/dir/a b/c?d.txt");
-        assert_eq!(key, "ns/dir/a!20b/c!3Fd.txt");
+        assert_eq!(key, "ns/dir/a b/c!3Fd.txt");
     }
 
     #[test]

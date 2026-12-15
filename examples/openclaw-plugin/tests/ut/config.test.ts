@@ -1,454 +1,88 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { memoryOpenVikingConfigSchema, RETIRED_CONFIG_KEYS, toFlowConfig } from "../../config.js";
 
-import { memoryOpenVikingConfigSchema } from "../../config.js";
+const parse = memoryOpenVikingConfigSchema.parse;
 
-describe("memoryOpenVikingConfigSchema.parse()", () => {
-  const originalEnv = { ...process.env };
+describe("OpenClaw configuration migration", () => {
+  afterEach(() => vi.unstubAllEnvs());
 
-  afterEach(() => {
-    process.env = { ...originalEnv };
+  it("defaults to sender memory and native OpenClaw history", () => {
+    const cfg = parse({});
+    expect(cfg).toMatchObject({ mode: "remote", contextManagementMode: "native", peer_role: "sender",
+      recallLimit: 6, recallScoreThreshold: 0.15, autoCapture: true, autoRecall: true,
+      captureMode: "semantic", captureMaxLength: 24000, recallTokenBudget: 2000 });
+    expect(cfg.notices).toContainEqual(expect.stringContaining('peer_role now defaults to "sender"'));
+    expect(parse(undefined)).toEqual(cfg);
+    expect(parse(null)).toEqual(cfg);
   });
 
-  it("empty object uses all defaults", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({});
-    expect(cfg.mode).toBe("remote");
-    expect(cfg.recallLimit).toBe(6);
-    expect(cfg.recallScoreThreshold).toBe(0.15);
-    expect(cfg.autoCapture).toBe(true);
-    expect(cfg.autoRecall).toBe(true);
-    expect(cfg.recallPreferAbstract).toBe(false);
-    expect(cfg.recallMaxInjectedChars).toBe(4000);
-    expect(cfg.recallTokenBudget).toBe(4000);
-    expect(cfg.commitTokenThresholdRatio).toBe(0.5);
-    expect(cfg.commitRetentionMode).toBe("message_count");
-    expect(cfg.commitKeepRecentCount).toBe(10);
-    expect(cfg.captureMode).toBe("semantic");
-    expect(cfg.captureMaxLength).toBe(24000);
-    expect(cfg.autoRecallTimeoutMs).toBe(15000);
-    expect(cfg.recallMaxContentChars).toBe(5000);
-    expect(cfg.peer_role).toBe("none");
-    expect(cfg.peer_prefix).toBe("");
-    expect(cfg.emitStandardDiagnostics).toBe(false);
-    expect(cfg.traceRecall).toBe(false);
-    expect(cfg.traceRecallPersist).toBe(false);
-    expect(cfg.traceRecallDir).toContain(".openclaw/openviking/recall-traces");
-    expect(cfg.traceRecallRetentionDays).toBe(14);
-    expect(cfg.traceRecallLoadRecentDays).toBe(2);
-    expect(cfg.traceRecallMaxEntries).toBe(1000);
-    expect(cfg.traceRecallMaxResultsPerSearch).toBe(20);
-    expect(cfg.traceRecallPreviewChars).toBe(240);
-    expect(cfg.traceRecallQueryMaxChars).toBe(4000);
-    expect(cfg.traceRecallQueryMaxDays).toBe(14);
-    expect(cfg.traceRecallIncludeContentByDefault).toBe(false);
-    expect(cfg.traceRecallIncludeRawUserPreview).toBe(false);
-    expect(cfg.recallTargetTypes).toEqual(["user", "agent"]);
-    expect(cfg.headers).toEqual({});
-    expect(cfg.enableAddResourceTool).toBe(false);
-    expect(cfg.enabledTools).toContain("ov_search");
-    expect(cfg.enabledTools).toContain("ov_read");
-    expect(cfg.enabledTools).not.toContain("add_resource");
-    expect(cfg.disabledTools).toContain("add_resource");
-    expect(cfg.agentExperience.enabled).toBe(false);
+  it("accepts the retired managed mode and explains native compaction", () => {
+    expect(parse({ contextManagementMode: "openviking" })).toMatchObject({ contextManagementMode: "native",
+      notices: expect.arrayContaining([expect.stringContaining("OpenClaw's own compaction")]) });
+    expect(() => parse({ contextManagementMode: "other" })).toThrow("contextManagementMode");
   });
 
-  it("tolerates the deprecated commitTokenThreshold key and ignores it", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ commitTokenThreshold: 20000 });
-    expect(cfg.commitTokenThresholdRatio).toBe(0.5);
+  it.each(RETIRED_CONFIG_KEYS)("accepts retired %s with a migration notice and no runtime field", (key) => {
+    const manifest = JSON.parse(readFileSync(new URL("../../openclaw.plugin.json", import.meta.url), "utf8"));
+    const schema = manifest.configSchema.properties[key];
+    const value = schema.enum?.[0] ?? (schema.type === "boolean" ? true : schema.type === "number"
+      ? schema.minimum ?? 1 : schema.type === "array" ? ["legacy"] : schema.type === "object" ? {} : "legacy");
+    const cfg = parse({ [key]: value });
+    expect(cfg.notices).toContainEqual(expect.stringContaining(`${key} is retired and ignored`));
+    expect(cfg).not.toHaveProperty(key);
+    expect(toFlowConfig(cfg)).not.toHaveProperty(key);
+    expect(manifest.configSchema.properties).toHaveProperty(key);
   });
 
-  it("enables add_resource only when explicitly allowed", () => {
-    const disabled = memoryOpenVikingConfigSchema.parse({});
-    expect(disabled.enableAddResourceTool).toBe(false);
-    expect(disabled.enabledTools).not.toContain("add_resource");
-
-    const enabled = memoryOpenVikingConfigSchema.parse({ enableAddResourceTool: true });
-    expect(enabled.enableAddResourceTool).toBe(true);
-    expect(enabled.enabledTools).toContain("add_resource");
-    expect(enabled.disabledTools).not.toContain("add_resource");
+  it("points retired tool filters to host policy", () => {
+    expect(parse({ enabledTools: ["memory"] }).notices.join(" ")).toContain("mcp.servers.openviking.toolFilter");
   });
 
-  it("expands enabled and disabled tool groups", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      enabledTools: ["resource_query", "memory"],
-      disabledTools: "memory_forget",
-    });
-    expect(cfg.enabledTools).toEqual([
-      "ov_search",
-      "ov_read",
-      "ov_multi_read",
-      "ov_list",
-      "memory_recall",
-      "memory_store",
-    ]);
-    expect(cfg.disabledTools).toEqual(["memory_forget", "add_resource"]);
+  it("keeps explicit peer roles and legacy person, and rejects invalid roles", () => {
+    for (const role of ["none", "sender", "assistant"]) expect(parse({ peer_role: role }).peer_role).toBe(role);
+    expect(parse({ peer_role: "person" }).peer_role).toBe("sender");
+    expect(parse({ peer_role: "none" }).notices).toEqual([]);
+    expect(parse({ peer_role: "assistant" }).notices.join(" ")).toContain("MCP tools have no agent identity");
+    expect(() => parse({ peer_role: "agent" })).toThrow("peer_role must be");
+    expect(parse({ peer_prefix: "default" }).peer_prefix).toBe("");
+    expect(parse({ peer_prefix: " custom " }).peer_prefix).toBe("custom");
   });
 
-  it("rejects unpublished experience tool selectors", () => {
-    for (const selector of ["experience", "search_experience", "read_experience"]) {
-      expect(() =>
-        memoryOpenVikingConfigSchema.parse({ enabledTools: [selector] }),
-      ).toThrow("unknown tool selectors");
-    }
+  it("validates active fields and clamps numeric settings", () => {
+    expect(() => parse({ foo: 1 })).toThrow("unknown keys");
+    expect(() => parse({ captureMode: "fast" })).toThrow("captureMode");
+    expect(() => parse({ headers: { token: 123 } })).toThrow("headers.token must be a string");
+    expect(parse({ timeoutMs: 100, autoRecallTimeoutMs: 100, recallLimit: 0, recallScoreThreshold: -1,
+      captureMaxLength: 10, recallMaxContentChars: 1 })).toMatchObject({ timeoutMs: 1000,
+      autoRecallTimeoutMs: 1000, recallLimit: 1, recallScoreThreshold: 0, captureMaxLength: 200, recallMaxContentChars: 50 });
+    expect(parse({ autoRecallTimeoutMs: 999999, recallScoreThreshold: 2, captureMaxLength: 999999,
+      recallMaxContentChars: 99999 })).toMatchObject({ autoRecallTimeoutMs: 300000, recallScoreThreshold: 1,
+      captureMaxLength: 200000, recallMaxContentChars: 10000 });
+    expect(parse({ baseUrl: "http://server:1933///" }).baseUrl).toBe("http://server:1933");
   });
 
-  it("does not expose add_resource through enabledTools without enableAddResourceTool", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ enabledTools: "all" });
-    expect(cfg.enabledTools).not.toContain("add_resource");
-    expect(cfg.disabledTools).toContain("add_resource");
+  it("maps only active OpenClaw settings into the shared flow", () => {
+    vi.stubEnv("OPENVIKING_RECALL_LIMIT", "45");
+    vi.stubEnv("OPENVIKING_RECALL_PEER_SCOPE", "all");
+    const parsed = parse({ baseUrl: "http://server:1933", apiKey: "test-key", accountId: "account", userId: "user",
+      headers: { token: "custom" }, recallLimit: 7, autoRecallTimeoutMs: 28000, recallTokenBudget: 3500,
+      commitTokenThreshold: 140000, bypassSessionPatterns: ["agent:*:cron:**"], peer_role: "none" });
+    const cfg = toFlowConfig(parsed, "/tmp/openclaw-config-test");
+    expect(cfg).toMatchObject({ enabled: true, configured: true, account: "account", user: "user",
+      sendIdentityHeaders: true, extraHeaders: { token: "custom" }, recallLimit: 7, recallTimeoutMs: 28000,
+      recallPeerScope: "actor", recallTokenBudget: 3500, commitTokenThreshold: 140000,
+      captureAssistantTurns: true, captureToolResults: true, sessionHistoryPointer: true,
+      hookStateDir: "/tmp/openclaw-config-test/openviking/hook-state",
+      pendingDir: "/tmp/openclaw-config-test/openviking/pending", stateDir: "/tmp/openclaw-config-test/openviking/state" });
+    expect(cfg.userAgent).toMatch(/^openviking-memory-openclaw\//);
+    expect(cfg).not.toHaveProperty("notices");
+    expect(toFlowConfig(parse({ apiKey: "user-key" })).sendIdentityHeaders).toBe(false);
   });
 
-  it("throws on unknown tool selectors", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ enabledTools: ["resource_query", "nope"] }),
-    ).toThrow("unknown tool selectors");
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ disabledTools: "nope" }),
-    ).toThrow("unknown tool selectors");
-  });
-
-  it("parses and clamps recall trace settings", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      traceRecall: true,
-      traceRecallPersist: true,
-      traceRecallDir: "~/custom-traces",
-      traceRecallRetentionDays: 0,
-      traceRecallLoadRecentDays: -1,
-      traceRecallMaxEntries: 2_000_000,
-      traceRecallMaxResultsPerSearch: 0,
-      traceRecallPreviewChars: 5,
-      traceRecallQueryMaxChars: 100,
-      traceRecallQueryMaxDays: 9999,
-      traceRecallIncludeContentByDefault: true,
-      traceRecallIncludeRawUserPreview: true,
-    });
-
-    expect(cfg.traceRecall).toBe(true);
-    expect(cfg.traceRecallPersist).toBe(true);
-    expect(cfg.traceRecallDir).toContain("custom-traces");
-    expect(cfg.traceRecallRetentionDays).toBe(1);
-    expect(cfg.traceRecallLoadRecentDays).toBe(0);
-    expect(cfg.traceRecallMaxEntries).toBe(1_000_000);
-    expect(cfg.traceRecallMaxResultsPerSearch).toBe(1);
-    expect(cfg.traceRecallPreviewChars).toBe(20);
-    expect(cfg.traceRecallQueryMaxChars).toBe(200);
-    expect(cfg.traceRecallQueryMaxDays).toBe(3650);
-    expect(cfg.traceRecallIncludeContentByDefault).toBe(true);
-    expect(cfg.traceRecallIncludeRawUserPreview).toBe(true);
-  });
-
-  it("defaults recallMaxInjectedChars to the 4000-character memory budget", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({});
-    expect(cfg.recallMaxInjectedChars).toBe(4000);
-    expect(cfg.recallTokenBudget).toBe(4000);
-  });
-
-  it("honors explicit recallPreferAbstract=false without changing the default", () => {
-    const cfgDefault = memoryOpenVikingConfigSchema.parse({});
-    const cfgFalse = memoryOpenVikingConfigSchema.parse({ recallPreferAbstract: false });
-    const cfgTrue = memoryOpenVikingConfigSchema.parse({ recallPreferAbstract: true });
-    expect(cfgDefault.recallPreferAbstract).toBe(false);
-    expect(cfgFalse.recallPreferAbstract).toBe(false);
-    expect(cfgTrue.recallPreferAbstract).toBe(true);
-  });
-
-  it("uses recallMaxInjectedChars as the canonical auto-recall character budget", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallMaxInjectedChars: 1234,
-    });
-    expect(cfg.recallMaxInjectedChars).toBe(1234);
-    expect(cfg.recallTokenBudget).toBe(1234);
-  });
-
-  it("falls back to deprecated recallTokenBudget when recallMaxInjectedChars is unset", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallTokenBudget: 2345,
-    });
-    expect(cfg.recallMaxInjectedChars).toBe(2345);
-    expect(cfg.recallTokenBudget).toBe(2345);
-  });
-
-  it("prefers recallMaxInjectedChars over deprecated recallTokenBudget", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallMaxInjectedChars: 3456,
-      recallTokenBudget: 2345,
-    });
-    expect(cfg.recallMaxInjectedChars).toBe(3456);
-    expect(cfg.recallTokenBudget).toBe(3456);
-  });
-
-  it("remote mode preserves custom baseUrl", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      mode: "remote",
-      baseUrl: "http://example.com:9000",
-    });
-    expect(cfg.mode).toBe("remote");
-    expect(cfg.baseUrl).toBe("http://example.com:9000");
-  });
-
-  it("throws on unknown config keys", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ foo: 1 }),
-    ).toThrow("unknown keys");
-  });
-
-  it("parses string-valued configured headers", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      headers: {
-        openviking: "i18n-instance",
-        token: "root-token",
-      },
-    });
-
-    expect(cfg.headers).toEqual({
-      openviking: "i18n-instance",
-      token: "root-token",
-    });
-  });
-
-  it("throws on non-string configured header values", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({
-        headers: {
-          openviking: 123,
-        },
-      }),
-    ).toThrow("openviking config headers.openviking must be a string");
-  });
-
-  it("throws on unknown agentExperience keys", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({
-        agentExperience: { autoRecall: true },
-      }),
-    ).toThrow("agentExperience has unknown keys");
-  });
-
-  it("resolves environment variables in apiKey", () => {
-    process.env.TEST_OV_API_KEY = "sk-test-key-123";
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      apiKey: "${TEST_OV_API_KEY}",
-    });
-    expect(cfg.apiKey).toBe("sk-test-key-123");
-    delete process.env.TEST_OV_API_KEY;
-  });
-
-  it("throws when referenced env var is not set", () => {
-    delete process.env.NOT_SET_OV_VAR;
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({
-        apiKey: "${NOT_SET_OV_VAR}",
-      }),
-    ).toThrow("NOT_SET_OV_VAR");
-  });
-
-  it("clamps negative recallScoreThreshold to 0", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallScoreThreshold: -0.5,
-    });
-    expect(cfg.recallScoreThreshold).toBe(0);
-  });
-
-  it("clamps recallScoreThreshold above 1 to 1", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallScoreThreshold: 1.5,
-    });
-    expect(cfg.recallScoreThreshold).toBe(1);
-  });
-
-  it.each(["unknown", "", null, 0, false])("rejects invalid commitRetentionMode %j", (value) => {
-    expect(() => memoryOpenVikingConfigSchema.parse({ commitRetentionMode: value }))
-      .toThrow('commitRetentionMode must be "message_count" or "turn_budget"');
-  });
-
-  it("throws on invalid captureMode", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ captureMode: "fast" }),
-    ).toThrow('captureMode must be "semantic" or "keyword"');
-  });
-
-  it("trims trailing slashes from baseUrl", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      mode: "remote",
-      baseUrl: "http://example.com:9000///",
-    });
-    expect(cfg.baseUrl).toBe("http://example.com:9000");
-  });
-
-  it("clamps recallLimit to minimum 1", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ recallLimit: 0 });
-    expect(cfg.recallLimit).toBe(1);
-  });
-
-  it("clamps timeoutMs to minimum 1000", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ timeoutMs: 100 });
-    expect(cfg.timeoutMs).toBe(1000);
-  });
-
-  it("uses autoRecallTimeoutMs as the outer auto-recall budget", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ autoRecallTimeoutMs: 30000 });
-    expect(cfg.autoRecallTimeoutMs).toBe(30000);
-  });
-
-  it("clamps autoRecallTimeoutMs within bounds", () => {
-    const cfgLow = memoryOpenVikingConfigSchema.parse({ autoRecallTimeoutMs: 100 });
-    expect(cfgLow.autoRecallTimeoutMs).toBe(1000);
-    const cfgHigh = memoryOpenVikingConfigSchema.parse({ autoRecallTimeoutMs: 999999 });
-    expect(cfgHigh.autoRecallTimeoutMs).toBe(300000);
-  });
-
-  it("treats undefined/null as empty config", () => {
-    const cfg1 = memoryOpenVikingConfigSchema.parse(undefined);
-    const cfg2 = memoryOpenVikingConfigSchema.parse(null);
-    expect(cfg1.mode).toBe("remote");
-    expect(cfg2.mode).toBe("remote");
-  });
-
-  it("accepts valid captureMode values", () => {
-    const cfgSemantic = memoryOpenVikingConfigSchema.parse({ captureMode: "semantic" });
-    expect(cfgSemantic.captureMode).toBe("semantic");
-    const cfgKeyword = memoryOpenVikingConfigSchema.parse({ captureMode: "keyword" });
-    expect(cfgKeyword.captureMode).toBe("keyword");
-  });
-
-  it("clamps captureMaxLength within bounds", () => {
-    const cfgLow = memoryOpenVikingConfigSchema.parse({ captureMaxLength: 10 });
-    expect(cfgLow.captureMaxLength).toBe(200);
-    const cfgHigh = memoryOpenVikingConfigSchema.parse({ captureMaxLength: 999999 });
-    expect(cfgHigh.captureMaxLength).toBe(200000);
-  });
-
-  it("clamps recallMaxContentChars within bounds", () => {
-    const cfgLow = memoryOpenVikingConfigSchema.parse({ recallMaxContentChars: 1 });
-    expect(cfgLow.recallMaxContentChars).toBe(50);
-    const cfgHigh = memoryOpenVikingConfigSchema.parse({ recallMaxContentChars: 99999 });
-    expect(cfgHigh.recallMaxContentChars).toBe(10000);
-  });
-
-  it("accepts explicit peer_role values", () => {
-    expect(memoryOpenVikingConfigSchema.parse({ peer_role: "none" }).peer_role).toBe("none");
-    expect(memoryOpenVikingConfigSchema.parse({ peer_role: "assistant" }).peer_role).toBe("assistant");
-    expect(memoryOpenVikingConfigSchema.parse({ peer_role: "sender" }).peer_role).toBe("sender");
-  });
-
-  it("normalizes the legacy person peer_role alias to sender", () => {
-    expect(memoryOpenVikingConfigSchema.parse({ peer_role: "person" }).peer_role).toBe("sender");
-  });
-
-  it("throws on invalid peer_role", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ peer_role: "agent" }),
-    ).toThrow('peer_role must be "none", "assistant", or "sender"');
-  });
-
-  it("resolves peer_prefix from configured value", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ peer_prefix: "  my-agent  " });
-    expect(cfg.peer_role).toBe("none");
-    expect(cfg.peer_prefix).toBe("my-agent");
-  });
-
-  it("falls back to an empty prefix for empty peer_prefix", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ peer_prefix: "  " });
-    expect(cfg.peer_prefix).toBe("");
-  });
-
-  it("normalizes legacy 'default' peer_prefix to an empty prefix", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ peer_prefix: "default" });
-    expect(cfg.peer_prefix).toBe("");
-  });
-
-  it("parses accountId and trims whitespace", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ accountId: "  acct-123  " });
-    expect(cfg.accountId).toBe("acct-123");
-  });
-
-  it("defaults accountId to empty string when missing", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({});
-    expect(cfg.accountId).toBe("");
-  });
-
-  it("defaults accountId to empty string for whitespace-only value", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ accountId: "   " });
-    expect(cfg.accountId).toBe("");
-  });
-
-  it("parses userId and trims whitespace", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ userId: "  user-456  " });
-    expect(cfg.userId).toBe("user-456");
-  });
-
-  it("defaults userId to empty string when missing", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({});
-    expect(cfg.userId).toBe("");
-  });
-
-  it("default user-key flow does not require accountId or userId", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      baseUrl: "http://127.0.0.1:1933",
-      apiKey: "sk-user",
-      peer_role: "assistant",
-      peer_prefix: "coding-agent",
-    });
-    expect(cfg.accountId).toBe("");
-    expect(cfg.userId).toBe("");
-  });
-
-  it("accepts deprecated serverAuthMode without exposing it in parsed config", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ serverAuthMode: "trusted" });
-    expect("serverAuthMode" in cfg).toBe(false);
-  });
-
-  it("defaults recallResources to false", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({});
-    expect(cfg.recallResources).toBe(false);
-  });
-
-  it("enables recallResources when set to true", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ recallResources: true });
-    expect(cfg.recallResources).toBe(true);
-  });
-
-  it("recallResources only accepts boolean true", () => {
-    const cfg1 = memoryOpenVikingConfigSchema.parse({ recallResources: "true" });
-    expect(cfg1.recallResources).toBe(false);
-    const cfg2 = memoryOpenVikingConfigSchema.parse({ recallResources: 1 });
-    expect(cfg2.recallResources).toBe(false);
-  });
-
-  it("normalizes recallTargetTypes from arrays and comma-separated strings", () => {
-    const fromArray = memoryOpenVikingConfigSchema.parse({
-      recallTargetTypes: [" user ", "agent", "user", ""],
-    });
-    expect(fromArray.recallTargetTypes).toEqual(["user", "agent"]);
-
-    const fromString = memoryOpenVikingConfigSchema.parse({
-      recallTargetTypes: "resource, user\nagent",
-    });
-    expect(fromString.recallTargetTypes).toEqual(["resource", "user", "agent"]);
-  });
-
-  it("rejects unknown recallTargetTypes instead of falling back to defaults", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ recallTargetTypes: ["user", "project"] }),
-    ).toThrow("recallTargetTypes contains unknown resource types: project");
-  });
-
-  it("rejects session recallTargetTypes because session history is not a semantic recall target", () => {
-    expect(() =>
-      memoryOpenVikingConfigSchema.parse({ recallTargetTypes: ["session"] }),
-    ).toThrow("recallTargetTypes contains unknown resource types: session");
-  });
-
-  it("keeps deprecated recallResources as an additive compatibility switch when recallTargetTypes is unset", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({ recallResources: true });
-    expect(cfg.recallTargetTypes).toEqual(["user", "agent", "resource"]);
-  });
-
-  it("does not let deprecated recallResources override explicit resource-only recallTargetTypes", () => {
-    const cfg = memoryOpenVikingConfigSchema.parse({
-      recallResources: true,
-      recallTargetTypes: ["resource"],
-    });
-    expect(cfg.recallTargetTypes).toEqual(["resource"]);
+  it("uses OpenClaw's state directory override for all durable state", () => {
+    vi.stubEnv("OPENCLAW_STATE_DIR", "/tmp/openclaw-isolated");
+    expect(toFlowConfig(parse({})).pendingDir).toBe("/tmp/openclaw-isolated/openviking/pending");
   });
 });
 

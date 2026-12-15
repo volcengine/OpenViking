@@ -74,6 +74,9 @@ class ChatProtocol(ToolProtocol):
     @classmethod
     def summary_request(cls, body, messages, instruction, max_tokens, headroom=SUMMARY_HEADROOM):
         request = super().summary_request(body, messages, instruction, max_tokens)
+        # OpenAI's prompt cache does not depend on the tool choice.
+        if request.get("tools"):
+            cls.disable_tools(request)
         # Reasoning models count reasoning in max_completion_tokens, and OpenAI's o-series
         # reject max_tokens; a client that set max_tokens keeps it. Some models reason
         # without reasoning_effort, so the headroom does not depend on it.
@@ -180,7 +183,9 @@ class ChatProtocol(ToolProtocol):
         if self.choices != 1:
             raise ToolLoopError("Tool mode requires one completion")
         if not self.finish:
-            raise ToolLoopError("Model response ended before finish_reason")
+            raise ToolLoopError(
+                "Model response ended before finish_reason", code="tool_upstream_incomplete"
+            )
         if self.fragments:
             self.message["tool_calls"] = [self.fragments[i] for i in sorted(self.fragments)]
         self.message.setdefault("content", None)
@@ -240,5 +245,5 @@ class ChatProtocol(ToolProtocol):
             events.append({**self.chunk({}), "choices": [], "usage": final["usage"]})
         return [*events, None]
 
-    def error(self, message):
-        return [{"error": {"type": "gateway_tool_error", "message": message}}, None]
+    def error(self, message, kind="gateway_tool_error"):
+        return [{"error": {"type": kind, "message": message}}, None]

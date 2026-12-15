@@ -72,7 +72,11 @@ def warn_unknown_fields(
         # a diagnostic must never be the reason loading fails.
         messages.append(f"Ignoring unknown config field '{field_path!s}'")
     if messages:
-        logger.warning("%s", "\n".join(messages))
+        logger.info(
+            "unknown configuration fields ignored skipped=%d",
+            len(messages),
+            extra={"degraded": True},
+        )
 
 
 def _child_model_type(annotation: Any) -> Optional[type[BaseModel]]:
@@ -150,6 +154,8 @@ def normalize_service_name(value: Any, field_name: str = "service_name") -> str:
         raise ValueError(f"{field_name} must not be empty")
     if any(not (char.isascii() and (char.isalnum() or char in "._-")) for char in normalized):
         raise ValueError(f"{field_name} must contain only ASCII letters, digits, '.', '_' or '-'")
+    if len(normalized) > 64:
+        raise ValueError(f"{field_name} must not exceed 64 characters.")
     return normalized
 
 

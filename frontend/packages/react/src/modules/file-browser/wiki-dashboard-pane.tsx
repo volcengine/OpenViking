@@ -1,10 +1,13 @@
 import {
   WikiDashboard,
   type WikiDashboardProps,
-  type WikiConflict,
 } from '../../components/wiki-dashboard/index.js';
+import { useContext } from 'react';
+import { FilePreviewEditContext } from '../../components/file-preview/file-preview-edit-context.js';
 import type { OvRequestOptions } from '../../client/types.js';
 import { useWikiDashboard } from './use-wiki-dashboard.js';
+import type { WikiDashboardResult } from './use-wiki-dashboard.js';
+import type { DashboardQuery } from './use-dashboard-query.js';
 
 type Props = Pick<
   WikiDashboardProps,
@@ -14,23 +17,35 @@ type Props = Pick<
   kind: 'directory' | 'file';
   onOpenUri?: (uri: string) => void;
   onOpenDashboard?: (uri: string) => void;
-  onEdit?: (uri: string, conflict?: WikiConflict) => void;
-  onDiscuss?: (uri: string, conflict: WikiConflict) => void;
   requestOptions?: OvRequestOptions;
   refreshGeneration?: number;
 };
 export function WikiDashboardPane({
-  uri,
-  kind,
   requestOptions,
   refreshGeneration,
-  onOpenUri,
-  onOpenDashboard,
-  onEdit,
-  onDiscuss,
   ...props
 }: Props) {
-  const query = useWikiDashboard({ uri, requestOptions, refreshGeneration });
+  const query = useWikiDashboard({
+    uri: props.uri,
+    requestOptions,
+    refreshGeneration,
+  });
+  return <WikiDashboardView {...props} query={query} />;
+}
+
+/** Shares the query owned by FileBrowser with its tab badge. */
+export function WikiDashboardView({
+  uri,
+  kind,
+  onOpenUri,
+  onOpenDashboard,
+  query,
+  ...props
+}: Omit<Props, 'requestOptions' | 'refreshGeneration'> & {
+  query: DashboardQuery<WikiDashboardResult>;
+}) {
+  const { editFile: editConflict, repairFile } =
+    useContext(FilePreviewEditContext) ?? {};
   const common = {
     ...props,
     loading: query.loading,
@@ -45,8 +60,17 @@ export function WikiDashboardPane({
         kind="file"
         data={query.data?.kind === 'file' ? query.data.data : undefined}
         onOpenUri={onOpenUri && (() => onOpenUri(uri))}
-        onEdit={onEdit && ((conflict) => onEdit(uri, conflict))}
-        onDiscuss={onDiscuss && ((conflict) => onDiscuss(uri, conflict))}
+        onEditConflict={
+          editConflict &&
+          ((record) =>
+            editConflict(
+              record.matchText,
+              record,
+              query.data?.kind === 'file'
+                ? query.data.snapshotContent
+                : undefined,
+            ))
+        }
       />
     );
   return (
@@ -57,7 +81,7 @@ export function WikiDashboardPane({
       data={query.data?.kind === 'directory' ? query.data.data : undefined}
       onOpenUri={onOpenUri}
       onOpenDashboard={onOpenDashboard}
-      onEdit={onEdit}
+      onRepairFile={repairFile}
     />
   );
 }

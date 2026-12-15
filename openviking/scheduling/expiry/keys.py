@@ -80,6 +80,11 @@ class ExpiryKeys:
     def source(self, shard_id: int) -> str:
         return f"expiry:publisher:source:{self.service_key}:{shard_id}"
 
+    def snapshot_gc(self, shard_id: int, item_id: str) -> str:
+        # The source key has no hash tag. Tag the companion hash with that entire
+        # key so Redis Cluster can update both in the same script.
+        return f"expiry:snapshot_gc:{{{self.source(shard_id)}}}:{item_id}"
+
     def control_tag(self, shard_id: int) -> str:
         return f"{{{self.service_key}:{shard_id}}}"
 

@@ -102,6 +102,7 @@ const profile: Profile = {
 function upstream(overrides: Partial<Upstream>): Upstream {
   return {
     ...UPSTREAM_DEFAULTS,
+    priority: 0,
     id: 'u1',
     revision: 1,
     name: 'Claude',

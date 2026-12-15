@@ -104,9 +104,8 @@ class SkillResultResolver:
     async def _root_readable(self, root: str) -> bool:
         if root not in self._root_access:
             try:
-                # stat() checks read permission and existence; skip_count avoids
-                # an unnecessary vector-store count query.
-                info = await self.fs.stat(root, ctx=self.ctx, skip_count=True)
+                # stat() checks read permission and existence without querying count.
+                info = await self.fs.stat(root, ctx=self.ctx)
                 self._root_access[root] = bool(info and info.get("isDir", False))
             except Exception as exc:
                 if isinstance(exc, PermissionDeniedError) or is_not_found_error(exc):

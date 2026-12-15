@@ -1,6 +1,9 @@
-import { useLocale } from '../../shared/locale-context.js';
-import { forwardRef, useImperativeHandle, useRef } from 'react';
+import { withMonitoring } from '../../shared/monitoring/with-monitoring.js';
+import { useExposure } from '../../shared/analytics/use-exposure.js';
+import { useI18nRevision } from '../../shared/locale-context.js';
+import { forwardRef, useImperativeHandle, useMemo, useRef } from 'react';
 
+import { orderContextRoots } from '../../shared/context-tree-root-order.js';
 import { resolveFileTreeLabels } from './file-tree-labels.js';
 import { FileTreeBody } from './file-tree-body.js';
 import { handleRowKeyDown } from './file-tree-keyboard.js';
@@ -13,12 +16,13 @@ import type {
 } from './types.js';
 import { FILE_TREE_ROW_ATTRIBUTE } from './types.js';
 import { useFileTreeActions } from './use-file-tree-actions.js';
+import { useFileTreeTrailingFade } from './use-file-tree-trailing-fade.js';
 
 export { FileTreeSpinner } from './file-tree-spinner.js';
+export { splitVikingUri } from '../../shared/viking-uri.js';
 export {
   resolveFileTreeInfoKey,
   showsInlineDescription,
-  splitVikingUri,
 } from './file-tree-info.js';
 export {
   DEFAULT_INFO_LABELS,
@@ -61,15 +65,19 @@ function findRow(root: HTMLElement | null, id: string) {
  * component renders it, handles keyboard interaction and reports successful
  * operations.
  */
-export const FileTree: FileTreeComponent = forwardRef<
+const FileTreeView: FileTreeComponent = forwardRef<
   FileTreeHandle,
   FileTreeProps
 >(function FileTree(
   {
     rows,
-    locale: localeProp,
+    rootOrder = 'input',
+    locale: _locale,
     operations,
     selectedId,
+    selectedIds,
+    renderRowLeading,
+    rowTrailingPosition = 'viewport-end',
     search = true,
     refresh = true,
     loading = false,
@@ -80,9 +88,11 @@ export const FileTree: FileTreeComponent = forwardRef<
     slots,
     labels,
     getRowAttributes,
-    renderDashboard,
+    renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    renderDirectoryIcon,
+    expandOnUnselectableClick,
     onSelect,
     onToggleExpand,
     onLoadMore,
@@ -95,9 +105,19 @@ export const FileTree: FileTreeComponent = forwardRef<
   },
   ref,
 ) {
-  const locale = useLocale(localeProp);
+  useI18nRevision();
+  const exposure = useExposure('file_tree_show');
   const rootRef = useRef<HTMLDivElement>(null);
-  const text = resolveFileTreeLabels(locale, labels);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useFileTreeTrailingFade(
+    bodyRef,
+    rowTrailingPosition === 'viewport-end-scroll',
+  );
+  const visibleRows = useMemo(
+    () => (rootOrder === 'context' ? orderContextRoots(rows) : rows),
+    [rootOrder, rows],
+  );
+  const text = resolveFileTreeLabels(labels);
   const actions = useFileTreeActions({
     operations,
     onSelect,
@@ -115,7 +135,9 @@ export const FileTree: FileTreeComponent = forwardRef<
       getRowElement: (id) => findRow(rootRef.current, id),
       scrollToRow: (id, options) => {
         const element = findRow(rootRef.current, id);
-        if (!element) return false;
+        if (!element) {
+          return false;
+        }
         element.scrollIntoView({ block: 'nearest', ...options });
         return true;
       },
@@ -127,10 +149,15 @@ export const FileTree: FileTreeComponent = forwardRef<
     text,
     infoLabels: text.info,
     selectedId,
+    selectedIds,
+    renderRowLeading,
+    rowTrailingPosition,
+    expandOnUnselectableClick,
     getRowAttributes,
-    renderDashboard,
+    renderRowTrailing,
     renderRowTooltip,
     renderRowIcon,
+    renderDirectoryIcon,
     renderSpinner: slots?.spinner ? () => slots.spinner : undefined,
     ...actions,
     onRowKeyDown: (event, row) =>
@@ -145,7 +172,10 @@ export const FileTree: FileTreeComponent = forwardRef<
   return (
     <div
       {...rest}
-      ref={rootRef}
+      ref={(node) => {
+        rootRef.current = node;
+        exposure?.(node);
+      }}
       className={['ov-file-tree', className].filter(Boolean).join(' ')}
     >
       {slots?.toolbar ? (
@@ -162,11 +192,14 @@ export const FileTree: FileTreeComponent = forwardRef<
       />
       <div
         role="tree"
+        aria-multiselectable={selectedIds ? true : undefined}
         aria-label={rest['aria-label']}
         className="ov-file-tree__body"
+        data-trailing-position={rowTrailingPosition}
+        ref={bodyRef}
       >
         <FileTreeBody
-          rows={rows}
+          rows={visibleRows}
           isReady={isReady}
           text={text}
           loadingFallback={loadingFallback}
@@ -178,3 +211,5 @@ export const FileTree: FileTreeComponent = forwardRef<
     </div>
   );
 });
+
+export const FileTree = withMonitoring(FileTreeView, 'FileTree');

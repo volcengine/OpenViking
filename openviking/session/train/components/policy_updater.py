@@ -104,7 +104,6 @@ class MemoryFilePolicyUpdater:
         }
         related_uris.update(operations.delete_replacements)
         related_uris.update(operations.delete_replacements.values())
-        # The caller reloads these files under the EXP tree lock before planning.
         for source in operations.delete_file_contents:
             related_uris.update(
                 uri
@@ -218,6 +217,13 @@ def _apply_items_to_snapshot(items: list[PolicyPlanItem], policy_set: PolicySet)
         )
         metadata = dict(existing.metadata) if existing is not None else {}
         metadata.update(item.metadata.get("patch_metadata", {}))
+        metadata.update(
+            {
+                key: value
+                for key, value in item.metadata.get("merge_memory_fields", {}).items()
+                if key not in {"content", "links", "backlinks", "status", "version"}
+            }
+        )
         metadata.setdefault("memory_type", item.memory_type or "experiences")
         metadata["experience_name"] = item.target_name
         version = (existing.version + 1) if existing is not None else 1
@@ -350,6 +356,8 @@ def _policy_or_plan_item_memory_file(
 ) -> MemoryFile:
     if current is not None:
         return _policy_to_memory_file(current)
+    if item.before_file is not None and item.before_file.uri == uri:
+        return item.before_file
     return MemoryFile(
         uri=uri,
         content=item.before_content or "",

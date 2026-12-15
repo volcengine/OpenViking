@@ -1,62 +1,37 @@
-import type { OvClient, OvRequestOptions } from '../../client/types.js';
+import { readTaskReferences } from '../../shared/task-tracking/read-references.js';
+import type { TaskReference } from '../../shared/task-tracking/types.js';
 import type {
-  TuiCommandDefinition,
-  TuiRecordContent,
-} from '../../components/tui/index.js';
+  OvClient,
+  OvRequestOptions,
+  OvRequestSpec,
+} from '../../client/types.js';
+import type { CommandConsoleRecordContent } from '../../components/command-console/index.js';
 import type { Locale } from '../../shared/locale.js';
 import { COMMAND_SPECS } from './command-specs.js';
 import { parseArguments, tokenize } from './command-parser.js';
-import { ConsoleCommandError } from './command-messages.js';
-import { resolveConsoleLocale } from './labels.js';
+import {
+  ConsoleCommandError,
+  formatConsoleMessage,
+  type ConsoleResultNotice,
+} from './command-messages.js';
+import {
+  isRemoteResourceSource,
+  RESOURCE_COMMAND_SPEC,
+} from './resource-command-spec.js';
+import { consoleCommands, createCommandHelp } from './command-catalog.js';
+import { formatListResult } from './list-results.js';
 import { formatResult } from './results.js';
+import { browserCommandFiles, type CommandExecution } from './command-files.js';
+import type { ConsoleCommandOptions } from './types.js';
 
-export function consoleCommands(
-  locale: Locale,
-): readonly TuiCommandDefinition[] {
-  const text = resolveConsoleLocale(locale);
-  return COMMAND_SPECS.map((spec) => ({
-    name: spec.name,
-    inputText: `ov ${spec.name}`,
-    description: text.commands[spec.name],
-    usage: [
-      'ov',
-      spec.name,
-      ...(spec.positional ?? []).map((arg) =>
-        arg.optional ? `[${arg.name}]` : `<${arg.name}>`,
-      ),
-      ...(spec.flags ?? []).map(
-        (flag) =>
-          `[--${flag.name}${flag.kind === 'boolean' ? '' : ` <${flag.name}>`}]`,
-      ),
-    ].join(' '),
-    params: spec.positional?.map((arg) => ({
-      label: arg.name,
-      description: arg.kind === 'uri' ? 'viking://…' : arg.name,
-      required: !arg.optional,
-    })),
-    options: spec.flags?.map((flag) => ({
-      token: `--${flag.name}`,
-      description: flag.choices?.join(' | ') ?? flag.name,
-    })),
-    skeleton: spec.skeleton,
-  }));
-}
+const commandSpecsBySpecificity = [...COMMAND_SPECS].sort(
+  (a, b) => b.name.length - a.name.length,
+);
 
-export function createCommandHelp(locale: Locale): TuiRecordContent {
-  return {
-    variant: 'command-help',
-    sections: [
-      {
-        key: 'commands',
-        label: resolveConsoleLocale(locale).availableCommands,
-        items: consoleCommands(locale).map((item) => ({
-          key: item.name,
-          name: item.usage,
-          description: item.description,
-        })),
-      },
-    ],
-  };
+export function resolveCommandSpec(tokens: ReturnType<typeof tokenize>) {
+  return commandSpecsBySpecificity.find((spec) =>
+    spec.name.split(' ').every((part, index) => tokens[index]?.value === part),
+  );
 }
 
 export async function executeCommand(
@@ -64,16 +39,42 @@ export async function executeCommand(
   client: OvClient,
   options: OvRequestOptions,
   locale: Locale,
-): Promise<TuiRecordContent> {
+  onTasks?: (tasks: readonly TaskReference[]) => void,
+  commandOptions?: ConsoleCommandOptions,
+): Promise<{
+  content: CommandConsoleRecordContent;
+  telemetry?: Record<string, unknown>;
+  resultNotice?: ConsoleResultNotice;
+}> {
   const tokens = tokenize(input);
-  const spec = [...COMMAND_SPECS]
-    .sort((a, b) => b.name.length - a.name.length)
-    .find((item) =>
-      item.name
-        .split(' ')
-        .every((part, index) => tokens[index]?.value === part),
-    );
-  if (!spec) throw new ConsoleCommandError('unknownCommand');
+  const spec = resolveCommandSpec(tokens);
+  if (!spec) {
+    const command = commandOptions?.hostCommands
+      ?.filter(({ name }) =>
+        name.split(' ').every((part, index) => tokens[index]?.value === part),
+      )
+      .sort((a, b) => b.name.length - a.name.length)[0];
+    if (!command) {
+      throw new ConsoleCommandError('unknownCommand');
+    }
+    if (commandOptions?.allowCommand?.(command.name) === false) {
+      throw new ConsoleCommandError('unavailableCommand', command.name);
+    }
+    options.signal?.throwIfAborted();
+    const last = tokens[command.name.split(' ').length - 1];
+    return {
+      content: await command.execute(
+        input.trim().slice(last.end).trim(),
+        options.signal,
+      ),
+    };
+  }
+  if (
+    (spec.admin && !commandOptions?.allowAdminCommands) ||
+    commandOptions?.allowCommand?.(spec.name) === false
+  ) {
+    throw new ConsoleCommandError('unavailableCommand', spec.name);
+  }
   let values;
   try {
     values = parseArguments(
@@ -82,17 +83,69 @@ export async function executeCommand(
       spec.flags,
     );
   } catch (error) {
-    const usage = consoleCommands(locale).find(
+    const { usage } = consoleCommands(locale, commandOptions).find(
       (item) => item.name === spec.name,
-    )!.usage;
-    if (error instanceof ConsoleCommandError)
+    )!;
+    if (error instanceof ConsoleCommandError) {
       throw new ConsoleCommandError(error.code, error.value, usage);
+    }
     throw error;
   }
-  if (!spec.request) return createCommandHelp(locale);
-  const data = await client.request<unknown>({
-    ...spec.request(values),
-    options,
-  });
-  return formatResult(spec.name, data, values);
+  if (!spec.request && !spec.execute) {
+    return { content: createCommandHelp(locale, commandOptions) };
+  }
+  if (
+    spec === RESOURCE_COMMAND_SPEC &&
+    commandOptions?.onOpenLocalResourceImport
+  ) {
+    const { path, temp_file_id, ...flags } = values;
+    if (!temp_file_id && !isRemoteResourceSource(path, flags.add_type)) {
+      if (Object.keys(flags).length) {
+        throw new ConsoleCommandError('localResourceImportFlags');
+      }
+      options.signal?.throwIfAborted();
+      commandOptions.onOpenLocalResourceImport();
+      return {
+        content: {
+          variant: 'text',
+          text: formatConsoleMessage(
+            { code: 'localResourceImportOpened' },
+            locale,
+          ),
+        },
+      };
+    }
+  }
+  const execution: CommandExecution = {
+    signal: options.signal,
+    files: commandOptions?.files ?? browserCommandFiles,
+    choosePackFile: commandOptions?.choosePackFile,
+    onPackImported: commandOptions?.onPackImported,
+    request: <T>(spec: OvRequestSpec) => {
+      options.signal?.throwIfAborted();
+      return client.request<T>({ ...spec, options });
+    },
+  };
+  let data: unknown;
+  let telemetry: Record<string, unknown> | undefined;
+  if (spec.execute) {
+    data = await spec.execute(values, execution.request, execution);
+  } else {
+    const request = spec.request!(values);
+    if (spec.name.startsWith('session ') && values.telemetry) {
+      options.signal?.throwIfAborted();
+      ({ result: data, telemetry } = await client.requestEnvelope({
+        ...request,
+        options,
+      }));
+    } else {
+      data = await execution.request(request);
+    }
+  }
+  onTasks?.(readTaskReferences(spec.name, data));
+  const listResult = formatListResult(spec.name, data);
+  return {
+    ...(listResult ?? { content: formatResult(spec.name, data, values) }),
+    telemetry,
+  };
 }

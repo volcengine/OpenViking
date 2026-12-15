@@ -15,6 +15,7 @@ Workflow:
 import asyncio
 import json
 import mimetypes
+import os
 import tempfile
 import time
 import zipfile
@@ -24,25 +25,42 @@ from urllib.parse import urlparse
 
 import httpx
 
+from openviking.observability.log_safety import safe_log_fields, safe_path_for_log
+from openviking.parse.accessors.mime_types import IANA_MEDIA_TYPE_TO_EXTENSION
 from openviking.parse.base import NodeType, ParseResult, ResourceNode
 from openviking.parse.image_rewrite import (
     IMAGE_MAPPINGS_FILENAME,
     build_artifact_image_mappings,
 )
 from openviking.parse.output import (
+    ARTIFACT_MANIFEST_NAME,
     ParseArtifactRef,
     create_parse_artifact_writer,
 )
 from openviking.parse.parsers.base_parser import BaseParser
-from openviking.parse.parsers.constants import MPEG_TS_EXTENSION_ALIAS, TYPESCRIPT_MPEG_TS_EXTENSION
+from openviking.parse.parsers.constants import (
+    CODE_EXTENSIONS,
+    DOCUMENTATION_EXTENSIONS,
+    MPEG_TS_EXTENSION_ALIAS,
+    TYPESCRIPT_MPEG_TS_EXTENSION,
+)
 from openviking.parse.parsers.media.constants import (
     AUDIO_EXTENSIONS,
     IMAGE_EXTENSIONS,
     VIDEO_EXTENSIONS,
 )
 from openviking.parse.temp import get_parser_download_temp_dir
+from openviking.server.dependencies import get_server_config
+from openviking.service.task_tracker_concurrency import run_to_completion
+from openviking.storage.internal_names import WEBDAV_RESERVED_FILENAMES, is_storage_internal_name
 from openviking.storage.viking_fs import get_viking_fs
-from openviking.utils.zip_safe import normalize_zip_filenames, safe_extract_zip
+from openviking.utils.content_hash import content_md5
+from openviking.utils.path_safety import sanitize_relative_viking_path
+from openviking.utils.zip_safe import (
+    iter_safe_zip_members,
+    normalize_zip_filenames,
+    safe_extract_zip,
+)
 from openviking_cli.exceptions import InvalidArgumentError
 from openviking_cli.utils.config.open_viking_config import ParserApiConfig
 from openviking_cli.utils.logger import get_logger
@@ -51,6 +69,14 @@ logger = get_logger(__name__)
 
 PREPARED_RESPONSE_ID_ARG = "understanding_response_id"
 PREPARED_FILE_ID_ARG = "understanding_file_id"
+
+ARTIFACT_ZIP_MAX_TOTAL_BYTES = 1024**3
+ARTIFACT_ZIP_MAX_FILES = 1024
+ARTIFACT_ZIP_MAX_ENTRIES = 1024
+_ARTIFACT_CONTROL_NAMES = WEBDAV_RESERVED_FILENAMES | {
+    ARTIFACT_MANIFEST_NAME,
+    ".source.json",
+}
 
 
 class UnderstandingAPIError(RuntimeError):
@@ -209,6 +235,7 @@ class UnderstandingAPI(BaseParser):
                     url=url,
                     doc_type=doc_type,
                     lark_file=lark_file,
+                    parse_options=kwargs,
                 )
 
             if not prepared_response_id:
@@ -256,7 +283,7 @@ class UnderstandingAPI(BaseParser):
             raise
         except Exception as exc:
             message = self._redact_error(str(exc))
-            logger.warning("[UnderstandingAPI] Parse failed: %s; meta=%s", message, task_meta)
+            logger.debug("Understanding parse failed error_type=%s", type(exc).__name__)
             raise UnderstandingAPIError(message, task_meta) from exc
 
         content_type = (
@@ -296,8 +323,110 @@ class UnderstandingAPI(BaseParser):
             meta={key: task_meta[key] for key in ("file_id", "response_id") if task_meta.get(key)},
         )
 
-        logger.info("[UnderstandingAPI] done")
+        logger.debug("Understanding parse completed")
         return result
+
+    @staticmethod
+    def resolve_document_identity(
+        name: str, *, original_name: Optional[str] = None
+    ) -> tuple[str, str, str]:
+        """Infer the original format from existing names, such as report.docx.zip."""
+        extensions = (
+            {
+                extension
+                for formats in IANA_MEDIA_TYPE_TO_EXTENSION.values()
+                for extension in formats
+            }
+            | CODE_EXTENSIONS
+            | DOCUMENTATION_EXTENSIONS
+            | set(IMAGE_EXTENSIONS)
+            | set(AUDIO_EXTENSIONS)
+            | set(VIDEO_EXTENSIONS)
+        )
+
+        def split_name(value: str) -> tuple[str, Optional[str]]:
+            leaf = Path(value).name
+            if Path(leaf).suffix.lower() == ".zip":
+                leaf = Path(leaf).stem
+            suffix = Path(leaf).suffix.lower()
+            doc_type = None
+            if suffix in extensions:
+                leaf, doc_type = Path(leaf).stem, suffix.lstrip(".")
+            if not leaf.strip(". ") or leaf.lower() in extensions:
+                raise InvalidArgumentError("Parsed-result ZIP requires a valid document name.")
+            try:
+                sanitize_relative_viking_path(leaf)
+            except ValueError as exc:
+                raise InvalidArgumentError(
+                    "Parsed-result ZIP requires a valid document name."
+                ) from exc
+            return leaf, doc_type
+
+        doc_name, doc_type = split_name(name)
+        if doc_type is None and original_name:
+            _, doc_type = split_name(original_name)
+        doc_type = doc_type or "pdf"
+        content_type = next(
+            (
+                kind
+                for kind, formats in (
+                    ("video", VIDEO_EXTENSIONS),
+                    ("audio", AUDIO_EXTENSIONS),
+                    ("image", IMAGE_EXTENSIONS),
+                )
+                if f".{doc_type}" in formats
+            ),
+            "text",
+        )
+        return doc_name or "resource", doc_type, content_type
+
+    @staticmethod
+    async def import_artifact(
+        source: Union[str, Path],
+        *,
+        source_name: Optional[str] = None,
+        original_source: Optional[str] = None,
+        parse_output_store: Any = None,
+    ) -> ParseResult:
+        """Import an existing result ZIP without constructing an API client."""
+        zip_path = Path(source)
+        if not zip_path.is_file():
+            raise InvalidArgumentError("parse_mode='none' requires a parsed-result ZIP file.")
+        doc_name, doc_type, content_type = UnderstandingAPI.resolve_document_identity(
+            source_name or zip_path.name, original_name=zip_path.name
+        )
+        try:
+            artifact_ref = await UnderstandingAPI._unpack_zip_to_temp_dir(
+                zip_path, doc_name, parse_output_store=parse_output_store
+            )
+        except (zipfile.BadZipFile, ValueError) as exc:
+            raise InvalidArgumentError(f"Invalid parsed-result ZIP: {exc}") from exc
+        root_node = ResourceNode(
+            type=NodeType.ROOT,
+            title=doc_name,
+            level=0,
+            detail_file=None,
+            content_path=None,
+            meta={
+                "source_title": doc_name,
+                "semantic_name": doc_name,
+                "original_filename": (
+                    f"{doc_name}.{doc_type}" if doc_type and doc_type != "unknown" else doc_name
+                ),
+            },
+            content_type=content_type,
+        )
+        return ParseResult(
+            root=root_node,
+            source_path=original_source or str(source),
+            source_format=(
+                content_type if content_type in {"image", "audio", "video"} else doc_type
+            ),
+            temp_dir_path=artifact_ref.root,
+            artifact_ref=artifact_ref,
+            parser_name="ArtifactImport",
+            meta={"parse_mode": "none"},
+        )
 
     async def upload_file(
         self,
@@ -358,7 +487,8 @@ class UnderstandingAPI(BaseParser):
         response_obj = await self._create_response_for_url(
             url=source,
             doc_type=doc_type,
-            lark_file=lark_file if is_feishu_url else None,
+            lark_file=lark_file,
+            parse_options=kwargs,
         )
         response_id = response_obj.get("id")
         if not response_id:
@@ -370,20 +500,32 @@ class UnderstandingAPI(BaseParser):
     @classmethod
     def can_submit_url_directly(cls, source: str, **kwargs) -> bool:
         """Return whether this URL can bypass source materialization."""
+        if kwargs.get("_feishu_prepared_source"):
+            return False
         if not source.startswith(("http://", "https://")) or not cls._is_feishu_url(source):
             return False
         from openviking.parse.accessors.feishu_accessor import FeishuAccessor
         from openviking.parse.feishu_import import recursive_wiki
 
         doc_type, _ = FeishuAccessor._parse_feishu_url(source)
-        if doc_type in {"folder", "file"} or (doc_type == "wiki" and recursive_wiki(kwargs)):
+        if doc_type in {"folder", "file", "slides"} or (
+            doc_type == "wiki" and recursive_wiki(kwargs)
+        ):
+            return False
+        resolved_type = kwargs.get("_feishu_resolved_type")
+        if resolved_type in {"folder", "file", "slides"}:
+            return False
+        if doc_type == "wiki" and not resolved_type:
             return False
         if cls._normalize_lark_file(kwargs):
             return True
         try:
             from openviking.resource.feishu_watch_auth import load_feishu_app_credentials
 
-            load_feishu_app_credentials(config=kwargs.get("feishu_config"))
+            load_feishu_app_credentials(
+                config=kwargs.get("feishu_config"),
+                app_id=kwargs.get("feishu_app_id"),
+            )
             return True
         except (FileNotFoundError, ValueError):
             return False
@@ -401,6 +543,16 @@ class UnderstandingAPI(BaseParser):
             "Authorization": f"Bearer {self._api_key}",
             "x-kb-env": "snake",
         }
+        resource_id = os.environ.get("OV_RESOURCE_ID", "").strip()
+        if not resource_id:
+            # Managed deployments also set the knowledge base ID in the TTL adapter.
+            ttl = getattr(get_server_config(), "ttl_adapter", None)
+            if ttl is not None:
+                value = ttl.config.get("resource_id")
+                if isinstance(value, str):
+                    resource_id = value.strip()
+        if resource_id:
+            headers["X-OpenViking-Resource-Id"] = resource_id
         if extra:
             headers.update(extra)
         return headers
@@ -535,6 +687,7 @@ class UnderstandingAPI(BaseParser):
         payload = {
             "input": [{"role": "user", "content": [content]}],
             "tools": [{"type": "understanding"}],
+            "output_format": "zip",
             "store": True,
         }
         return await self._submit_response(payload)
@@ -545,6 +698,7 @@ class UnderstandingAPI(BaseParser):
         url: str,
         doc_type: str,
         lark_file: Optional[Dict[str, str]] = None,
+        parse_options: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         if doc_type in self._video_exts:
             content: Dict[str, Any] = {"type": "input_video", "video_url": url}
@@ -556,11 +710,16 @@ class UnderstandingAPI(BaseParser):
             content = {"type": "input_file", "file_url": url}
         if lark_file:
             content["lark_file"] = dict(lark_file)
-        payload = {
+        payload: Dict[str, Any] = {
             "input": [{"role": "user", "content": [content]}],
             "tools": [{"type": "understanding"}],
+            "output_format": "zip",
             "store": True,
         }
+        if lark_file and parse_options:
+            for key in ("enable_nested_import", "nested_depth"):
+                if key in parse_options:
+                    payload[key] = parse_options[key]
         return await self._submit_response(payload)
 
     async def _submit_response(self, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -607,22 +766,9 @@ class UnderstandingAPI(BaseParser):
 
     @staticmethod
     def _normalize_lark_file(kwargs: Dict[str, Any]) -> Optional[Dict[str, str]]:
-        raw_lark_file = kwargs.get("lark_file")
-        if raw_lark_file is None:
-            raw_lark_file = {"user_access_token": kwargs.get("feishu_access_token")}
-        if not isinstance(raw_lark_file, dict):
-            raise ValueError("lark_file must be an object")
+        from openviking.parse.accessors.feishu_session import normalize_lark_file
 
-        auth = {}
-        for key in ("user_access_token", "tenant_access_token"):
-            value = raw_lark_file.get(key)
-            if isinstance(value, str) and value.strip():
-                auth[key] = value.strip()
-        if len(auth) > 1:
-            raise ValueError(
-                "lark_file must contain exactly one of user_access_token or tenant_access_token"
-            )
-        return auth or None
+        return normalize_lark_file(kwargs)
 
     async def _resolve_lark_file(self, kwargs: Dict[str, Any]) -> Dict[str, str]:
         from openviking.connector.auth import current_feishu_token
@@ -637,7 +783,12 @@ class UnderstandingAPI(BaseParser):
             from openviking.resource.feishu_watch_auth import FeishuOAuthClient
 
             token = await FeishuOAuthClient.from_config(
-                config=kwargs.get("feishu_config")
+                config=kwargs.get("feishu_config"),
+                **{
+                    key: kwargs[source]
+                    for source, key in (("feishu_app_id", "app_id"),)
+                    if source in kwargs
+                },
             ).get_tenant_access_token()
         except (FileNotFoundError, ValueError) as exc:
             raise ValueError(
@@ -678,9 +829,17 @@ class UnderstandingAPI(BaseParser):
                 body = self._read_api_response(rsp, context="responses api error")
                 status = body.get("status")
                 if status != last_status:
-                    logger.info(f"[UnderstandingAPI] response_id={response_id} status={status}")
+                    logger.info(
+                        "Understanding task status changed",
+                        extra=safe_log_fields({"task_id": response_id, "task_status": status}),
+                    )
                     last_status = status
                 if status == "completed":
+                    from openviking.observability.reporting.runtime import (
+                        report_understanding_usage,
+                    )
+
+                    report_understanding_usage(response_id, body)
                     return body
                 if status == "failed":
                     raise RuntimeError(f"understanding failed: {self._error_message(body)}")
@@ -823,59 +982,98 @@ class UnderstandingAPI(BaseParser):
             f.write(rsp.content)
             return Path(f.name)
 
+    @staticmethod
+    def _extract_zip_artifact(
+        zip_path: Path, extract_path: Path
+    ) -> tuple[list[tuple[Path, str, bool]], str]:
+        """Validate, extract and scan a ZIP without using asynchronous storage."""
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            has_content = False
+            for rel_path, member in iter_safe_zip_members(zf):
+                for index, part in enumerate(rel_path.parts):
+                    name = part.strip().casefold()
+                    if (
+                        name in _ARTIFACT_CONTROL_NAMES
+                        or is_storage_internal_name(name)
+                        or (name == IMAGE_MAPPINGS_FILENAME and index < len(rel_path.parts) - 1)
+                    ):
+                        raise ValueError(f"ZIP contains an internal control file: {rel_path}")
+                if (
+                    not (member.is_dir() or member.filename.endswith(("/", "\\")))
+                    and rel_path.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
+                    and member.file_size > 0
+                ):
+                    has_content = True
+            if not has_content:
+                raise ValueError("ZIP contains no non-empty content files")
+            safe_extract_zip(
+                zf,
+                extract_path,
+                max_total_bytes=ARTIFACT_ZIP_MAX_TOTAL_BYTES,
+                max_files=ARTIFACT_ZIP_MAX_FILES,
+                max_entries=ARTIFACT_ZIP_MAX_ENTRIES,
+            )
+
+        items = list(extract_path.iterdir())
+        root_dir = items[0] if len(items) == 1 and items[0].is_dir() else extract_path
+        entries = [
+            (child, child.relative_to(root_dir).as_posix(), child.is_dir())
+            for child in root_dir.rglob("*")
+            if child.name.strip().casefold() != IMAGE_MAPPINGS_FILENAME
+        ]
+        mappings = build_artifact_image_mappings(root_dir)
+        return entries, json.dumps(mappings, ensure_ascii=False) if mappings else ""
+
+    @staticmethod
     async def _unpack_zip_to_temp_dir(
-        self,
         zip_path: Path,
         resource_name: str,
         *,
         parse_output_store: Any = None,
     ) -> ParseArtifactRef:
+        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
+        if resource_rel in {".", ".."}:
+            raise InvalidArgumentError("Parsed-result ZIP requires a valid document name.")
         writer = await create_parse_artifact_writer(
             parse_output_store,
             viking_fs=get_viking_fs() if parse_output_store is None else None,
         )
-        resource_rel = str(resource_name).strip("/").strip() or "unnamed"
         try:
-            await writer.mkdir(resource_rel)
+            extract_dir = tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir())
+            try:
+                entries, mappings_json = await run_to_completion(
+                    lambda: asyncio.to_thread(
+                        UnderstandingAPI._extract_zip_artifact, zip_path, Path(extract_dir.name)
+                    )
+                )
+                await writer.mkdir(resource_rel)
 
-            with tempfile.TemporaryDirectory(dir=get_parser_download_temp_dir()) as extract_dir:
-                with zipfile.ZipFile(zip_path, "r") as zf:
-                    safe_extract_zip(zf, extract_dir)
-                extract_path = Path(extract_dir)
-                items = [p for p in extract_path.iterdir() if p.name not in {".", ".."}]
-                if len(items) == 1 and items[0].is_dir():
-                    root_dir = items[0]
-                else:
-                    root_dir = extract_path
+                def read_file(child: Path) -> tuple[bytes, str]:
+                    content = child.read_bytes()
+                    return content, content_md5(content)
 
-                image_mappings = await asyncio.to_thread(build_artifact_image_mappings, root_dir)
-
-                for child in root_dir.rglob("*"):
-                    rel = child.relative_to(root_dir).as_posix()
-                    if child.name in {".", "..", IMAGE_MAPPINGS_FILENAME}:
-                        continue
-                    if child.is_dir():
+                for child, rel, is_dir in entries:
+                    if is_dir:
                         await writer.mkdir(f"{resource_rel}/{rel}")
                     else:
-                        await writer.write_bytes(
-                            f"{resource_rel}/{rel}",
-                            await asyncio.to_thread(child.read_bytes),
+                        content, md5 = await run_to_completion(
+                            lambda child=child: asyncio.to_thread(read_file, child)
                         )
-
-                if image_mappings:
+                        await writer.write_bytes(f"{resource_rel}/{rel}", content, md5=md5)
+                if mappings_json:
                     await writer.write_text(
-                        f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}",
-                        json.dumps(image_mappings, ensure_ascii=False),
+                        f"{resource_rel}/{IMAGE_MAPPINGS_FILENAME}", mappings_json
                     )
+            finally:
+                await run_to_completion(lambda: asyncio.to_thread(extract_dir.cleanup))
+            return await writer.finalize(resource_rel=resource_rel)
         except BaseException:
             try:
-                await writer.cleanup()
+                await run_to_completion(writer.cleanup)
             except Exception as cleanup_exc:
-                logger.warning(
-                    "[UnderstandingAPI] Failed to clean temporary artifact %s: %s",
-                    writer.ref.root,
-                    cleanup_exc,
+                logger.info(
+                    "Understanding artifact cleanup failed path=%s error_type=%s",
+                    safe_path_for_log(str(writer.ref.root)),
+                    type(cleanup_exc).__name__,
                 )
             raise
-
-        return await writer.finalize(resource_rel=resource_rel)

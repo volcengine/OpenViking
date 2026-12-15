@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { renderMarkup } from './helpers/csr-render.mjs';
 import { FilePreview } from '@openviking/react/components/file-preview';
 import {
   toFileSource,
@@ -14,7 +14,7 @@ const levels = [
   { key: 'L2', label: 'L2 Content', source: source('body') },
 ];
 const render = (props = {}) =>
-  renderToStaticMarkup(
+  renderMarkup(
     createElement(FilePreview, {
       tabs: [
         {
@@ -28,22 +28,37 @@ const render = (props = {}) =>
     }),
   );
 
-test('SSR selects the first enabled level and does not leak configuration into the DOM', () => {
+function levelTabs(html) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  return template.content.querySelectorAll(
+    '.ov-file-preview__levels [role="tab"]',
+  );
+}
+
+const selectedLevel = (html) =>
+  [...levelTabs(html)].find(
+    (tab) => tab.getAttribute('aria-selected') === 'true',
+  );
+
+test('selects the first enabled level and does not leak configuration into the DOM', () => {
   const html = render();
-  assert.match(html, /aria-pressed="true"[^>]*>L1 Overview/);
-  assert.match(html, /disabled=""[^>]*>L0 Abstract/);
+  assert.equal(selectedLevel(html)?.textContent, 'L1 Overview');
+  const first = levelTabs(html)[0];
+  assert.equal(first.textContent, 'L0 Abstract');
+  assert.equal(first.getAttribute('aria-disabled'), 'true');
   assert.match(html, /This file is empty/);
   assert.doesNotMatch(html, /activeLevelKey=|resolveImage=|levels=/);
 });
 test('controlled selection uses the matching source; stale or disabled keys fall back', () => {
-  assert.match(
-    render({ activeLevelKey: 'L2' }),
-    /aria-pressed="true"[^>]*>L2 Content/,
+  assert.equal(
+    selectedLevel(render({ activeLevelKey: 'L2' }))?.textContent,
+    'L2 Content',
   );
   for (const key of ['removed', 'L0'])
-    assert.match(
-      render({ activeLevelKey: key }),
-      /aria-pressed="true"[^>]*>L1 Overview/,
+    assert.equal(
+      selectedLevel(render({ activeLevelKey: key }))?.textContent,
+      'L1 Overview',
     );
 });
 test('legacy tabs and all-disabled levels retain the base source', () => {
@@ -53,8 +68,51 @@ test('legacy tabs and all-disabled levels retain the base source', () => {
     levels: levels.map((level) => ({ ...level, disabled: true })),
   });
   assert.match(html, /This file is empty/);
-  assert.doesNotMatch(html, /aria-pressed="true"/);
+  assert.equal(levelTabs(html).length, levels.length);
+  assert.equal(selectedLevel(html), undefined);
 });
+
+for (const defaultLevelKey of ['l0', 'l1']) {
+  test(`directory indicator appears after loading with default ${defaultLevelKey}`, async () => {
+    const { mount } = await import('./helpers/module-dom.mjs');
+    const tab = {
+      kind: 'directory',
+      key: 'directory',
+      defaultLevelKey,
+      levels: ['l0', 'l1'].map((key) => ({
+        key,
+        label: key,
+        source: source(''),
+      })),
+    };
+    const render = (loading) =>
+      createElement(FilePreview, { tabs: [{ ...tab, loading }] });
+    const view = await mount(render(true));
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        assert.equal(
+          view.container.querySelector('.ov-file-preview__levels'),
+          null,
+        );
+        await view.render(render(false));
+        assert.equal(
+          view.container.querySelector(
+            '.ov-file-preview__levels [role="tab"][aria-selected="true"]',
+          )?.textContent,
+          defaultLevelKey,
+        );
+        assert.ok(
+          view.container.querySelector('.arco-tabs-header-ink'),
+          'the selected level must have an indicator without a click or resize',
+        );
+        await view.render(render(true));
+      }
+    } finally {
+      await view.unmount();
+    }
+  });
+}
+
 test('Blob conversion retains MIME and binary bytes; URL and empty/whitespace precedence stay explicit', async () => {
   const blob = new Blob([new Uint8Array([0, 255, 128])], { type: 'image/png' });
   const result = toFileSource({

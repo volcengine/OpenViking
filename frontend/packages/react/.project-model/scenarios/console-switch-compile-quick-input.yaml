@@ -1,0 +1,17 @@
+id: console.switch_compile_quick_input
+name: 切换控制台编译快捷项
+domain: console
+trigger: 用户在控制台会话工具栏点击 Wiki 或日报快捷项。
+business_rules:
+  - id: console.rule.recognize_legacy_quick_input
+    description: 点击时精确匹配固定的旧版中英文预设和两个旧 key 的当前译文，包括宿主晚到的覆盖词条。空草稿和已识别的预设可替换为当前语言的新提示词，自写草稿保持原样。
+acceptance:
+  - id: console.switch_compile_quick_input.legacy_draft
+    description: 英文界面重新挂载后，旧日报草稿可切换到 Wiki，正式英文旧 Wiki 草稿可切换到日报。宿主在挂载后覆盖任一旧词条时，点击后也能替换完全匹配的草稿。
+  - id: console.switch_compile_quick_input.custom_draft
+    description: 点击快捷项不会覆盖自写草稿或自动发送。
+implementation:
+  entry: src/modules/console/use-conversation.tsx
+  interaction: src/modules/console/compile-quick-inputs.tsx
+  tests:
+    - test/console-compile-quick-inputs.test.mjs

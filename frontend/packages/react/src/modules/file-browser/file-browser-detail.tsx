@@ -1,186 +1,223 @@
-import { Button } from '../../shared/components/button/button.js';
-import type { Locale } from '../../shared/locale.js';
 import {
   FilePreview,
-  type FilePreviewActions,
   type FilePreviewTab,
 } from '../../components/file-preview/index.js';
-import type { ReactNode } from 'react';
-
-import type { FileBrowserLabels } from './types.js';
-import { CopyIcon, DownloadIcon } from './file-browser-detail-icons.js';
-
-/**
- * 详情区：页签行与正文。分段器（预览 / 源码）与右侧图标按钮由这里渲染，通过
- * `slots.actions` 拿到预览的视图状态。
- *
- * 目录的摘要层级不在这里——它是 `directory` 页签内部的一层，由组件自己渲染。
- *
- * The detail pane: tab row and body. The segmented control (preview / source) and
- * the icon buttons on the right are rendered here, reading the view state from the
- * preview through `slots.actions`.
- *
- * A directory's summary levels are not here: they are a layer inside the
- * `directory` tab, rendered by the component itself.
- */
-export interface FileBrowserDetailProps {
-  tabs: readonly FilePreviewTab[];
-  activeKey: string | null;
-  locale: Locale;
-  labels?: FileBrowserLabels['preview'];
-  footer?: string;
-  titleExtra?: ReactNode;
-  extraActions?: ReactNode;
-  /** 分段器与图标按钮的文案。Copy for the segmented control and icon buttons. */
-  viewLabels: {
-    preview: string;
-    source: string;
-    copyPath: string;
-    copyContent: string;
-    download: string;
-    viewSwitch: string;
-  };
-  onActiveKeyChange: (key: string) => void;
-}
+import { useCallback, useEffect, useRef } from 'react';
+import {
+  FilePreviewEditContext,
+  type FilePreviewPanelActions,
+} from '../../components/file-preview/file-preview-edit-context.js';
+import { dashboardKey } from './dashboard-model.js';
+import { isEditableText } from './preview-policy.js';
+import { decorateTabs } from './decorate-preview-tabs.js';
+import type { FileBrowserEditing } from './fs-file-editing.js';
+import type { WikiConflict } from '../../components/wiki-dashboard/types.js';
+import { type FileBrowserDetailProps } from './file-browser-detail-types.js';
+export { type FileBrowserDetailProps } from './file-browser-detail-types.js';
 
 export function FileBrowserDetail({
+  previewRef,
   tabs,
   activeKey,
   locale,
   labels,
   footer,
   titleExtra,
-  extraActions,
-  viewLabels,
+  readOnly,
+  previewSlots,
+  toolbar,
+  actions,
+  canEditConflict,
+  repairFile,
+  takeDirectoryRepair,
+  locateDirectoryRepair,
   onActiveKeyChange,
+  onEditingStateChange,
+  onOpenUri,
+  onSave,
+  anchor,
+  onAnchorConsumed,
+  levelKey,
 }: FileBrowserDetailProps) {
-  return (
-    <div className="ov-file-browser__detail">
-      <FilePreview
-        tabs={
-          decorateTabs(tabs, viewLabels, footer, titleExtra, extraActions) as [
-            FilePreviewTab,
-            ...FilePreviewTab[],
-          ]
+  const pendingEdit = useRef<{
+    key: string;
+    matchText: string;
+    record?: WikiConflict;
+    snapshotContent?: string;
+  } | null>(null);
+  const currentTabs = useRef(tabs);
+  currentTabs.current = tabs;
+  const returnDashboard = useRef<string | null>(null);
+  const onFileReady = useCallback(
+    (
+      key: string,
+      startEditing?: FilePreviewPanelActions['startEditingAtAnnotation'],
+    ) => {
+      const pending = pendingEdit.current;
+      if (pending?.key === key && startEditing) {
+        pendingEdit.current = null;
+        if (canEditConflict) {
+          const tab = currentTabs.current.find((item) => item.key === key);
+          const editing =
+            tab?.kind === 'file'
+              ? (tab.editing as FileBrowserEditing | undefined)
+              : undefined;
+          editing?.selectConflict?.(pending.record, pending.snapshotContent);
+          startEditing(pending.matchText);
         }
-        activeKey={activeKey ?? undefined}
-        locale={locale}
-        labels={labels}
-        onActiveKeyChange={onActiveKeyChange}
-      />
+      } else if (canEditConflict && startEditing && takeDirectoryRepair?.()) {
+        const tab = currentTabs.current.find((item) => item.key === key);
+        if (tab?.kind === 'file')
+          (
+            tab.editing as FileBrowserEditing | undefined
+          )?.prepareDirectoryRepair?.();
+        returnDashboard.current = key;
+        startEditing({ first: true, locate: locateDirectoryRepair });
+      }
+    },
+    [canEditConflict, locateDirectoryRepair, takeDirectoryRepair],
+  );
+  const detailRef = useRef<HTMLDivElement>(null);
+  // The target body arrives in two stages: the file read finishes, then the lazily loaded
+  // renderer mounts and paints the Markdown. The anchor can only be located after the
+  // second stage, so the lookup is retried until the element appears or the target changes.
+  //
+  // 目标正文分两步到位：文件读取完成，随后懒加载的渲染器挂载并渲染 Markdown。锚点只能在
+  // 第二步之后定位，因此持续重试直到元素出现或目标改变。
+  useEffect(() => {
+    if (!anchor) return;
+    let id = anchor;
+    try {
+      id = decodeURIComponent(anchor);
+    } catch {
+      // Keep the raw fragment when it is not valid percent-encoding.
+    }
+    // A level switch mounts both layers while the transition runs, and the incoming layer
+    // briefly shows the outgoing content — so `aria-hidden` alone would match the wrong
+    // layer. The layer element is a descendant of the body, not an ancestor, so the check
+    // walks up from each candidate heading instead of from the body.
+    //
+    // 层级切换期间两层同时挂载，且新层会短暂显示旧内容——只靠 `aria-hidden` 会命中错误
+    // 的层。层节点是正文的后代而非祖先，因此从每个候选标题向上找所属层，而不是从正文
+    // 向下判断。
+    const find = () => {
+      const nodes = Array.from(
+        detailRef.current?.querySelectorAll('.ov-file-preview__body [id]') ??
+          [],
+      );
+      for (const node of nodes) {
+        if (node.id !== id && node.id !== `user-content-${id}`) continue;
+        // Only the layer committed to the current target may own the heading: during a
+        // transition the outgoing layer still renders the previous content inside the
+        // visible slot, and the incoming one is still stale.
+        //
+        // 只有已提交到当前目标的那一层才能拥有标题：过渡期间旧层仍在可见槽位里渲染上一份
+        // 内容，新层还处于 stale 状态。
+        const layer = node.closest('[data-ov-preview-layer]');
+        if (layer?.getAttribute('data-ov-preview-layer') !== 'current')
+          continue;
+        if (node.closest('[aria-hidden="true"]')) continue;
+        if (node.closest('.ov-file-preview__layer--hidden')) continue;
+        return node;
+      }
+      return undefined;
+    };
+    const scroll = () => {
+      const target = find();
+      if (!target) return false;
+      target.scrollIntoView({ block: 'start' });
+      return true;
+    };
+    if (scroll()) {
+      onAnchorConsumed?.();
+      return;
+    }
+    // Stop as soon as the element is found; otherwise keep watching until the renderer
+    // paints it. A bounded window covers the case where the target never appears.
+    //
+    // 找到元素即停止；否则持续观察直到渲染器画出它。目标始终不出现时由有界窗口收尾。
+    const observer = new MutationObserver(() => {
+      if (scroll()) {
+        onAnchorConsumed?.();
+        observer.disconnect();
+      }
+    });
+    if (detailRef.current) {
+      observer.observe(detailRef.current, { childList: true, subtree: true });
+    }
+    return () => observer.disconnect();
+  }, [anchor, activeKey, levelKey, onAnchorConsumed]);
+  const conflictFile = canEditConflict
+    ? tabs.find(
+        (tab) =>
+          tab.kind === 'file' &&
+          !tab.disabled &&
+          dashboardKey(tab.key) === activeKey &&
+          isEditableText(tab.key),
+      )
+    : undefined;
+  const editFile = conflictFile
+    ? (matchText: string, record?: WikiConflict, snapshotContent?: string) => {
+        returnDashboard.current = conflictFile.key;
+        pendingEdit.current = {
+          key: conflictFile.key,
+          matchText,
+          record,
+          snapshotContent,
+        };
+        onActiveKeyChange(conflictFile.key);
+      }
+    : null;
+  return (
+    <div ref={detailRef} className="ov-file-browser__detail">
+      <FilePreviewEditContext.Provider
+        value={{
+          editFile,
+          repairFile,
+          onFileReady,
+          resourceFileLinks: !tabs.some(
+            (item) =>
+              (item.key === activeKey || !activeKey) &&
+              item.kind === 'file' &&
+              item.operations?.openUri,
+          ),
+        }}
+      >
+        <FilePreview
+          ref={previewRef}
+          tabs={
+            decorateTabs(
+              tabs,
+              footer,
+              titleExtra,
+              readOnly,
+              previewSlots,
+              actions,
+              onOpenUri,
+              (key) => {
+                onSave?.();
+                if (returnDashboard.current === key) {
+                  returnDashboard.current = null;
+                  onActiveKeyChange(dashboardKey(key));
+                }
+              },
+              () => {
+                returnDashboard.current = null;
+              },
+            ) as [FilePreviewTab, ...FilePreviewTab[]]
+          }
+          toolbar={toolbar}
+          activeKey={activeKey ?? undefined}
+          locale={locale}
+          labels={labels}
+          onEditingStateChange={onEditingStateChange}
+          onActiveKeyChange={(key) => {
+            pendingEdit.current = null;
+            returnDashboard.current = null;
+            onActiveKeyChange(key);
+          }}
+        />
+      </FilePreviewEditContext.Provider>
     </div>
   );
-}
-
-/**
- * 把标题行动作插槽挂到每个页签上——`slots` 属于页签，不属于预览组件。
- *
- * 按钮由组件的动作上下文决定，模块只负责排版：能切视图就出分段器，能复制正文
- * 就出复制按钮，能下载就出下载按钮。目录与文件的差别因此自动落在能力上——目录
- * 的正文是生成出来的摘要，可以复制但没有下载；文件则按格式与操作决定。
- *
- * Attaches the header action slot to every tab: `slots` belongs to a tab, not to
- * the preview component.
- *
- * The buttons follow the component's action context and the module only lays them
- * out: a segmented control when the view can switch, a copy button when there is
- * copyable text, a download button when downloading is available. The directory /
- * file difference therefore falls out of the capabilities — a directory's body is
- * a generated summary, copyable but not downloadable; a file depends on its format
- * and operations.
- */
-function decorateTabs(
-  tabs: readonly FilePreviewTab[],
-  viewLabels: FileBrowserDetailProps['viewLabels'],
-  footer: ReactNode,
-  titleExtra: ReactNode,
-  extraActions: ReactNode,
-): readonly FilePreviewTab[] {
-  return tabs.map((tab) => {
-    if (tab.kind === 'content') return tab;
-    return {
-      ...tab,
-      slots: {
-        ...tab.slots,
-        // TODO(file-browser): 底部信息现在由模块算好后作为节点透传，组件只负责
-        // 摆放。后续改成组件内置——字符数、更新时间这些是每个宿主都要的，让模块
-        // 自己拼字符串既漏了 i18n，也把同一段逻辑复制到每个宿主。
-        //
-        // TODO(file-browser): the footer is computed by the module and passed down as
-        // a node, with the component only placing it. It should become built in:
-        // character count and update time are wanted by every host, and having the
-        // module build the string both skips i18n and duplicates the logic per host.
-        footer,
-        titleExtra: (
-          <>
-            {tab.slots?.titleExtra}
-            {titleExtra}
-          </>
-        ),
-        actions: (actions: FilePreviewActions) => (
-          <div className="ov-file-browser__detail-actions">
-            {extraActions}
-            {actions.canSwitchView ? (
-              <div
-                className="ov-file-browser__segmented"
-                role="group"
-                aria-label={viewLabels.viewSwitch}
-              >
-                <button
-                  type="button"
-                  className="ov-file-browser__segment"
-                  data-active={actions.viewMode === 'preview' || undefined}
-                  onClick={() => actions.setViewMode('preview')}
-                >
-                  {viewLabels.preview}
-                </button>
-                <button
-                  type="button"
-                  className="ov-file-browser__segment"
-                  data-active={actions.viewMode === 'source' || undefined}
-                  onClick={() => actions.setViewMode('source')}
-                >
-                  {viewLabels.source}
-                </button>
-              </div>
-            ) : null}
-            {actions.canCopyContent || actions.canDownload ? (
-              <span
-                aria-hidden="true"
-                className="ov-file-browser__detail-sep"
-              />
-            ) : null}
-            {actions.canCopyContent ? (
-              <Button
-                size="small"
-                type="text"
-                iconOnly
-                htmlType="button"
-                className="ov-file-browser__detail-icon"
-                aria-label={viewLabels.copyContent}
-                title={viewLabels.copyContent}
-                onClick={() => void actions.copyContent()}
-              >
-                <CopyIcon />
-              </Button>
-            ) : null}
-            {actions.canDownload ? (
-              <Button
-                size="small"
-                type="text"
-                iconOnly
-                htmlType="button"
-                className="ov-file-browser__detail-icon"
-                aria-label={viewLabels.download}
-                title={viewLabels.download}
-                onClick={() => actions.download()}
-              >
-                <DownloadIcon />
-              </Button>
-            ) : null}
-          </div>
-        ),
-      },
-    };
-  });
 }

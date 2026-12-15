@@ -10,7 +10,7 @@ import pytest
 
 from openviking.resource.watch_manager import WatchManager
 from openviking.resource.watch_store_file import FileWatchStore
-from openviking.resource.watch_types import WatchAuthority, WatchRunResult
+from openviking.resource.watch_types import WatchAuthority, WatchTask
 from openviking.storage.errors import ResourceBusyError
 from openviking_cli.exceptions import ConflictError, FailedPreconditionError
 
@@ -54,8 +54,9 @@ class TestWatchManager:
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failure", ["deletion", "identity-query"])
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_create_withdraws_a_watch_when_acceptance_fails(
-        self, watch_manager: WatchManager, watch_vfs, failure
+        self, watch_manager: WatchManager, watch_vfs, failure, connector
     ):
         # The deletion fences the identity and removes its Watches between the
         # check and the insert, so only the creator can still remove this one.
@@ -64,7 +65,11 @@ class TestWatchManager:
             AsyncMock(side_effect=[False, error if failure == "identity-query" else True])
         )
         with pytest.raises(FailedPreconditionError if failure == "deletion" else OSError) as raised:
-            await _create(watch_manager, initial_run_id="first-run")
+            await _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
         if failure != "deletion":
             assert raised.value is error
 
@@ -79,8 +84,9 @@ class TestWatchManager:
         assert await _create(watch_manager)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("connector", [False, True])
     async def test_cancel_during_creation_leaves_no_watch_or_run(
-        self, watch_manager, watch_vfs, monkeypatch
+        self, watch_manager, watch_vfs, monkeypatch, connector
     ):
         entered, resume = asyncio.Event(), asyncio.Event()
 
@@ -92,7 +98,13 @@ class TestWatchManager:
             await resume.wait()
 
         monkeypatch.setattr(watch_manager.store, "create_task", create_then_pause)
-        running = asyncio.create_task(_create(watch_manager, initial_run_id="first-run"))
+        running = asyncio.create_task(
+            _create(
+                watch_manager,
+                initial_run_id="first-run",
+                auth_state=dict(_CONNECTOR_AUTH) if connector else None,
+            )
+        )
         try:
             await asyncio.wait_for(entered.wait(), 1)
             running.cancel()
@@ -135,16 +147,28 @@ class TestWatchManager:
                 await _create(watch_manager, "viking://resources/held/new/doc.md")
 
     @pytest.mark.asyncio
-    async def test_finish_run_records_sanitized_result(self, watch_vfs, watch_manager):
-        task = await _create(watch_manager, initial_run_id="ingest-task-1")
+    async def test_partial_run_preserves_checkpoint_and_sanitizes_result(
+        self, watch_vfs, watch_manager
+    ):
+        checkpoint = {"kind": "git", "head_sha": "previous", "instruction": ""}
+        task = WatchTask(
+            path="/test/path", to_uri="viking://resources/test", source_checkpoint=checkpoint
+        )
+        await watch_manager.store.create_task(task, initial_run_id="ingest-task-1")
 
         applied = await watch_manager.finish_run(
             task.task_id,
             "ingest-task-1",
-            WatchRunResult(
-                status="failed",
-                execution_task_id="ingest-task-1",
-                error="pull failed with Bearer secret-token",
+            watch_manager.result(
+                task,
+                "completed",
+                {
+                    "task_id": "ingest-task-1",
+                    "import_complete": False,
+                    "source_checkpoint": {"kind": "git", "head_sha": "new"},
+                    "meta": {"resolved_head_sha": "new"},
+                },
+                "pull failed with Bearer secret-token",
             ),
         )
 
@@ -156,7 +180,9 @@ class TestWatchManager:
         finally:
             await reopened.close()
         assert loaded.last_task_id == "ingest-task-1"
-        assert loaded.last_status == "failed"
+        assert loaded.last_status == "partial"
+        assert loaded.source_checkpoint == checkpoint
+        assert await watch_manager.store.running() == []
         assert loaded.last_error == "pull failed with Bearer [REDACTED]"
 
     @pytest.mark.asyncio
@@ -272,7 +298,7 @@ class TestTargetMoves:
 
 
 class TestSharedConnectorTargets:
-    """Connector watches may share a target; native watches are exclusive."""
+    """Connector watches share targets freely; only native watches are exclusive."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(

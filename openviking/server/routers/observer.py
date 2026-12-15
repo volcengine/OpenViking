@@ -16,7 +16,7 @@ from fastapi import APIRouter, Depends, Query
 
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
-from openviking.server.identity import RequestContext
+from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.debug_service import ComponentStatus, SystemStatus
 
@@ -46,14 +46,17 @@ def _system_to_dict(status: SystemStatus) -> dict:
 
 @router.get("/queue")
 async def observer_queue(
-    _ctx: RequestContext = Depends(get_request_context),
+    ctx: RequestContext = Depends(get_request_context),
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
 ):
     """Get queue system status."""
     service = get_service()
-    component = await service.debug.observer.get_queue_status_async(format=format)
+    component = await service.debug.observer.get_queue_status_async(
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
+    )
     return Response(status="ok", result=_component_to_dict(component))
 
 
@@ -85,27 +88,33 @@ async def observer_models(
 
 @router.get("/lock")
 async def observer_lock(
-    _ctx: RequestContext = Depends(get_request_context),
+    ctx: RequestContext = Depends(get_request_context),
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
 ):
     """Get lock system status."""
     service = get_service()
-    component = await service.debug.observer.get_lock_status_async(format=format)
+    component = await service.debug.observer.get_lock_status_async(
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
+    )
     return Response(status="ok", result=_component_to_dict(component))
 
 
 @router.get("/retrieval")
 async def observer_retrieval(
-    _ctx: RequestContext = Depends(get_request_context),
+    ctx: RequestContext = Depends(get_request_context),
     format: Literal["table", "json"] = Query(
         "table", description="Observer status representation format"
     ),
 ):
     """Get retrieval quality metrics."""
     service = get_service()
-    component = service.debug.observer.get_retrieval_status(format=format)
+    component = service.debug.observer.get_retrieval_status(
+        format=format,
+        account_id=None if ctx.role == Role.ROOT else ctx.account_id,
+    )
     return Response(status="ok", result=_component_to_dict(component))
 
 
@@ -131,5 +140,9 @@ async def observer_system(
 ):
     """Get system overall status (includes all components)."""
     service = get_service()
-    status = await service.debug.observer.account_system(ctx, format=format)
+    status = await service.debug.observer.account_system(
+        ctx,
+        format=format,
+        account_scope=ctx.role != Role.ROOT,
+    )
     return Response(status="ok", result=_system_to_dict(status))
