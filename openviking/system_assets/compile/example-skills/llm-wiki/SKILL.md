@@ -101,10 +101,12 @@ tags: [topic-tag]
 ### Save Wiki pages
 
 Save every new or updated page, including `index.md`, through
-[`scripts/write_wiki.py`](scripts/write_wiki.py). The task names the directory that
-holds the Skill's files as `skill_dir`; the script is `scripts/write_wiki.py` inside it.
-Only when the task gives no such directory, read the script from the Skill and save it
-locally as `scripts/write_wiki.py`.
+[`scripts/write_wiki.py`](scripts/write_wiki.py); do not write the target URI directly.
+
+The task may pass the directory that holds the Skill's files as `skill_dir`; use it as
+`<skill-dir>` below. When it passes none and you can run commands, the script is not on disk
+yet: read `scripts/write_wiki.py` from the Skill and save it at `scripts/write_wiki.py` in your
+local working directory, which then serves as `<skill-dir>`. Keep that copy out of the target.
 
 Pass the complete Markdown page, including its trailing `CONFLICTS_CONTENT` block.
 Build the destination URI by joining the task's target directory URI (`to`) with
@@ -248,10 +250,10 @@ for recorded human repairs.
 | `conflict_type` | Exactly human_conclusion, opinion, or fact, as defined above.                                                                                                                                    |
 | `resolved_by` | Use `"compile_agent"` for an automatic repair and `""` for `unfixed`. For a retained human resolution, preserve its existing value.                                                              |
 
-Use the current time the task gives (`time_unix`, in seconds). Read the clock again
-from the execution environment only for a time after verification, and only with one
-call (for example, `date +%s`); never estimate, copy example timestamps, use
-milliseconds, or serialize times as strings.
+The task parameters may give the current time (`time_unix`, in Unix seconds); use it when
+present and otherwise read the clock once from the execution environment (for example
+`date +%s`). For a time after verification, read the clock again, once, if commands can run.
+Never estimate, copy example timestamps, use milliseconds, or serialize times as strings.
 
 Choose a complete sentence in the final Wiki body that states what the reader
 needs to know about the disputed point. If the rule is unclear, state exactly
