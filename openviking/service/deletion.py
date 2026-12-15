@@ -91,6 +91,10 @@ class DeletionService:
             self._creation_blocked if self._require_registered_identity else self._is_deleting
         )
         get_task_tracker().set_deletion_guard(creation_guard)
+        compile_service = getattr(self._service, "compile", None)
+        lifecycle = getattr(compile_service, "lifecycle", None)
+        if lifecycle is not None:
+            lifecycle.creation_guard = creation_guard
         watches = getattr(self._service, "watch_manager", None)
         if watches is not None:
             watches.set_deletion_guard(creation_guard)
@@ -302,6 +306,13 @@ class DeletionService:
                 )
             )
 
+    async def _delete_user_files(self, ctx: RequestContext, task_id: str) -> None:
+        configs = self._service.privacy_configs
+        assert configs is not None
+        policies = configs.data_policies
+        async with policies.authorize_user_deletion(ctx.account_id, ctx.user.user_id, task_id):
+            await self._service.viking_fs.rm(canonical_user_root(ctx), recursive=True, ctx=ctx)
+
     async def _process(self, message: dict[str, Any]) -> Optional[str]:
         task_id = message["task_id"]
         owner = {"account_id": message["account_id"], "user_id": message["user_id"]}
@@ -334,7 +345,8 @@ class DeletionService:
             return None
 
         ctx = RequestContext(
-            user=UserIdentifier(account_id, user_id or SYSTEM_TASK_USER_ID), role=Role.ROOT
+            user=UserIdentifier(account_id, user_id or SYSTEM_TASK_USER_ID),
+            role=Role.ROOT,
         )
         await tracker.start(task_id, **owner)
         try:
@@ -392,12 +404,11 @@ class DeletionService:
                 await run_to_completion(lambda: self._delete_account_files(account_id))
             else:
                 await run_to_completion(lambda: self._delete_uploads(ctx))
-                await run_to_completion(
-                    lambda: self._service.viking_fs.rm(
-                        canonical_user_root(ctx), recursive=True, ctx=ctx
-                    )
-                )
+                await run_to_completion(lambda: self._delete_user_files(ctx, task_id))
 
+            compile_cleanup = getattr(self._service, "compile_config_cleanup", None)
+            if compile_cleanup is not None:
+                await run_to_completion(lambda: compile_cleanup(account_id, user_id))
             deleted = await run_to_completion(
                 lambda: self._manager.finish_deletion(account_id, user_id, task_id)
             )

@@ -93,7 +93,7 @@ TOS 发布流程会生成源码 zip，并上传以下类型资产：
 
 ### 文档站上的 Memory 插件下载
 
-安装器和 Memory 插件从文档站下载，不再从 TOS 发布桶下载。两条文档部署流水线（`17. Docs` 部署到 GitHub Pages 的 `docs.openviking.ai`，`19. Docs TOS Deploy` 部署到 `docs.openviking.net`）都会运行 `.github/scripts/build-plugin-downloads.sh`，把产物发布到 `/dl` 下，目录结构与发布桶一致：`memory-plugin-shared/install.sh` 和 `bootstrap.sh`、`releases/latest/memory-plugin-marketplace.zip`、`plugins/claude/marketplace.json` 和 `plugins/claude/openviking-memory-<插件版本>.zip`、`plugins/memory-plugins.git`，以及安装站点的版本检查读取的 `releases/latest/channels.json`。
+安装器和 Memory 插件从文档站下载，不再从 TOS 发布桶下载。两条文档部署流水线（`17. Docs` 部署到 GitHub Pages 的 `docs.openviking.ai`，`19. Docs TOS Deploy` 部署到 `docs.openviking.net`）都会运行 `.github/scripts/build-plugin-downloads.sh`，把产物发布到 `/dl` 下，目录结构与发布桶一致：`memory-plugin-shared/install.sh`、`install.ps1`、`installer.zip`、`bootstrap.sh` 和 `bootstrap.ps1`、`releases/latest/memory-plugin-marketplace.zip`、`plugins/claude/marketplace.json` 和 `plugins/claude/openviking-memory-<插件版本>.zip`、`plugins/memory-plugins.git`，以及安装站点的版本检查读取的 `releases/latest/channels.json`。
 
 只要推送到 `main` 的提交改动了文档、插件、安装器或 `.github/scripts`，两条流水线就会部署，所以插件改动合入即发布，不需要打 tag，也不需要发 GitHub Release。发布出去的安装器以 `<日期>-<commit>` 作为版本号。发布插件修复时，合入修复并按 `.github/scripts/check-plugin-version-bumps.sh` 的要求升级插件版本；回滚时在 `main` 上 revert 该改动并再次升级版本号。两条流水线也可以在 `main` 上手动触发。
 
@@ -101,7 +101,7 @@ TOS 发布桶仍会随每次发版收到同样的文件，供仍指向它的安�
 
 ### TOS 上的 Memory 插件热修复与回滚
 
-指向 TOS 发布桶的安装读它的稳定路径：`plugins/claude/marketplace.json`（Claude Code）、`plugins/memory-plugins.git`（Codex 和 TraeCode CLI）、`releases/latest/memory-plugin-marketplace.zip`（其他所有宿主）、`releases/latest/channels.json`（安装时的版本解析），以及 `memory-plugin-shared/install.sh` 和 `bootstrap.sh`。workflow 每次运行都从所给 tag 对应的 commit 构建这全部内容。
+指向 TOS 发布桶的安装读它的稳定路径：`plugins/claude/marketplace.json`（Claude Code）、`plugins/memory-plugins.git`（Codex 和 TraeCode CLI）、`releases/latest/memory-plugin-marketplace.zip`（其他所有宿主）、`releases/latest/channels.json`（安装时的版本解析），以及 `memory-plugin-shared/install.sh`、`install.ps1`、`installer.zip`、`bootstrap.sh` 和 `bootstrap.ps1`。workflow 每次运行都从所给 tag 对应的 commit 构建这全部内容。
 
 在那里不发产品版本、单独发布插件热修复：
 
@@ -189,6 +189,12 @@ workflow 会先解析 channel 和 version，再打包 `examples/openclaw-plugin`
 - 正式渠道使用 `latest` 或 `auto`。
 - 开发验证使用 `dev`。
 - 手动指定 version 时，确保符合对应 channel 的格式要求。
+
+## 插件 npm 发布
+
+**Plugin npm Release**（`plugin-npm-release.yml`）在相关改动合入 `main` 时或手动运行时发布 `@openviking/dsh-memory-plugin` 和 `@openviking/opencode-plugin`，跳过已发布的版本。
+
+有影响 Magpie 用户的改动时，在 `examples/magpie-memory-plugin/package.json` 设置发布版本并合入。在 `main` 上手动运行 **Plugin npm Release** 并填入一致的 `magpie_version`，例如 `gh workflow run plugin-npm-release.yml --ref main -f magpie_version=X.Y.Z`。workflow 从选中的 commit 发布 `@openviking/magpie-plugin`，跳过已发布的版本。待发布的版本必须高于 npm 当前的 `latest`。共享库改动仍会跑 Magpie 测试，可以等到要发版时再升版本。
 
 ## VikingBot 发布说明
 

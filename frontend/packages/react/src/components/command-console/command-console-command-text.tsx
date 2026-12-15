@@ -12,7 +12,7 @@ export function CommandConsoleCommandText({
   const matchesName =
     namedStart >= 0 &&
     text.slice(namedStart).toLowerCase() === name?.toLowerCase() &&
-    (namedStart === 0 || /\s/.test(text[namedStart - 1]!));
+    (namedStart === 0 || /\s/.test(text[namedStart - 1]));
   const lastToken = text.search(/\S+$/);
   const start = namespaceOnly
     ? text.length

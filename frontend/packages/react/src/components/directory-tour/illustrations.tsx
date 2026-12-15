@@ -12,20 +12,18 @@ import experiencesDark from './assets/step-5-dark.webp';
 import peersDark from './assets/step-6-dark.webp';
 import type { ReactNode } from 'react';
 
-function artwork(src: string, darkSrc: string, width: number, height: number) {
+function artwork(src: string, darkSrc: string) {
   return (
     <>
       <img
         className="ov-directory-tour__artwork ov-directory-tour__artwork--light"
         src={src}
         alt=""
-        style={{ width, height }}
       />
       <img
         className="ov-directory-tour__artwork ov-directory-tour__artwork--dark"
         src={darkSrc}
         alt=""
-        style={{ width, height }}
       />
     </>
   );
@@ -33,10 +31,10 @@ function artwork(src: string, darkSrc: string, width: number, height: number) {
 
 /** Illustrations bundled with the component; hosts can override or pass null. */
 export const tourIllustrations: ReadonlyMap<string, ReactNode> = new Map([
-  ['userMemories', artwork(memories, memoriesDark, 212, 70)],
-  ['userSessions', artwork(sessions, sessionsDark, 216, 72)],
-  ['userResources', artwork(personalResources, personalResourcesDark, 223, 72)],
-  ['sharedResources', artwork(sharedResources, sharedResourcesDark, 216, 72)],
-  ['userExperiences', artwork(experiences, experiencesDark, 216, 72)],
-  ['userPeers', artwork(peers, peersDark, 252, 84)],
+  ['userMemories', artwork(memories, memoriesDark)],
+  ['userSessions', artwork(sessions, sessionsDark)],
+  ['userResources', artwork(personalResources, personalResourcesDark)],
+  ['sharedResources', artwork(sharedResources, sharedResourcesDark)],
+  ['userExperiences', artwork(experiences, experiencesDark)],
+  ['userPeers', artwork(peers, peersDark)],
 ]);

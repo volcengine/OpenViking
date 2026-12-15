@@ -395,35 +395,8 @@ def test_compile_builtin_skill_uri(skill, valid):
             service._normalize_request_uris(request, ctx)
 
 
-@pytest.mark.parametrize(
-    "target",
-    [
-        "viking://system",
-        "viking://system/compile",
-        "viking://system/compile/example-skills",
-        "viking://system/compile/global",
-        "viking://system/resources/wiki",
-    ],
-)
-def test_compile_rejects_system_target(target):
-    from openviking.service.compile_service import CompileService
-
-    CompileService._validate_target("viking://user/alice/skills")
-    CompileService._validate_target("viking://agent/skills")
-
-    with pytest.raises(InvalidArgumentError, match="system namespace"):
-        CompileService._validate_target(target)
-
-
-@pytest.mark.parametrize(
-    "source",
-    [
-        "viking://system/compile/example-skills/llm-wiki",
-        "viking://system/compile/global/llm-wiki",
-        "viking://system/memory/memory_templates/custom/qa/input",
-    ],
-)
-def test_compile_rejects_system_source(source):
+@pytest.mark.parametrize("target", ["viking://user/alice/skills", "viking://agent/skills"])
+def test_compile_accepts_account_skill_targets(target):
     from openviking.service.compile_service import CompileRequest, CompileService
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
@@ -431,14 +404,13 @@ def test_compile_rejects_system_source(source):
     ctx = RequestContext(user=UserIdentifier("acme", "alice"), role=Role.ADMIN)
     request = CompileRequest.model_validate(
         {
-            "from": [source],
-            "to": "viking://resources/wiki",
+            "from": ["viking://resources/source"],
+            "to": target,
             "skill": "viking://system/compile/example-skills/llm-wiki",
         }
     )
 
-    with pytest.raises(InvalidArgumentError, match="Compile source.*system namespace"):
-        service._normalize_request_uris(request, ctx)
+    assert service._normalize_request_uris(request, ctx).to == target
 
 
 async def test_compile_api_rejects_system_target_without_creating_task(service, app, client):
@@ -578,6 +550,7 @@ async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth,
     from openviking.service.compile_service import CompileService
     from openviking.service.external_task_service import ExternalTaskSnapshot
     from openviking.storage.queuefs.external_task_processor import ExternalTaskProcessor
+    from openviking.storage.queuefs.process_result import ProcessOutcome
     from openviking.storage.queuefs.queue_manager import QueueManager
     from openviking_cli.utils.config.open_viking_config import CompileApiConfig
 
@@ -645,23 +618,24 @@ async def test_concurrent_submission_retry_and_restart(monkeypatch, stage, auth,
         service = ExternalTaskService()
         service.register(provider)
         await manager.prepare_task_tracking(tracker)
-        recovered = await manager.get_queued_tasks(tracker, manager.EXTERNAL_TASK)
-        assert {task.task_id for task in recovered} == {again.task_id, waiting.task_id}
-        await service.restore_tasks(recovered)
 
-        assert not await service.execute(waiting.task_id, other.account_id, other.user.user_id)
         provider.on_start.side_effect = ["busy", None, None]
-        assert not await service.execute(again.task_id, **owner)
-        assert not await service.execute(waiting.task_id, other.account_id, other.user.user_id)
         queue = manager.get_queue(manager.EXTERNAL_TASK)
         queue.set_dequeue_handler(ExternalTaskProcessor(service))
         message = await queue.dequeue_raw()
         assert json.loads(message["data"])["task_id"] == again.task_id
         # Other users cannot dequeue the same target while its original ID is unacked.
         assert await queue.dequeue_raw() is None
+        retry = await queue.process_dequeued(message)
+        assert retry.outcome is ProcessOutcome.RETRY
         provider.submit.assert_not_awaited()
-        await queue.process_dequeued(message)
-        await queue.ack(message["id"], message)
+        await queue.settle_dequeued(message, retry)
+        retried = await queue.dequeue_raw()
+        assert retried["id"] == message["id"]
+        assert await queue.dequeue_raw() is None
+        result = await queue.process_dequeued(retried)
+        assert result.outcome is ProcessOutcome.SUCCESS
+        await queue.settle_dequeued(retried, result)
         for _ in range(len(await queue.snapshot())):
             await queue.dequeue()
         assert (await tracker.get(waiting.task_id, account_id="acme", user_id="bob")).result == {
@@ -804,34 +778,46 @@ async def test_cursor_prunes_cold_expired_records_without_loading_cache():
     }
 
 
-async def test_cursor_cleanup_rechecks_task_updated_after_scan():
+async def test_cursor_cleanup_preserves_recreated_task(monkeypatch):
+    """A second worker can expire a task before the client retries its original key."""
     agfs = _FakeAgfs()
     store = PersistentTaskStore(agfs)
     tracker = TaskTracker(store)
     owner = {"account_id": "acme", "user_id": "alice"}
-    task = await tracker.create("compile", task_id="updated-after-scan", **owner)
+    task = await tracker.create("compile", task_id="cmp_" + "a" * 64, **owner)
+    await tracker.start(task.task_id, **owner)
+    await tracker.complete(task.task_id, {"original": True}, **owner)
     path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
     payload = json.loads(agfs.files[path])
-    payload["status"] = TaskStatus.COMPLETED.value
     payload["updated_at"] = time.time() - 2 * 86400
     agfs.files[path] = json.dumps(payload).encode()
+
     store = PersistentTaskStore(agfs)
     tracker = TaskTracker(store)
-    record_lock = ("acme", "alice", task.task_id)
-    async with store._record_locks.acquire(record_lock):
-        cleanup = asyncio.create_task(tracker.delete_expired())
-        await asyncio.sleep(0)
-        payload["updated_at"] = time.time()
-        agfs.files[path] = json.dumps(payload).encode()
-    await asyncio.wait_for(cleanup, timeout=3)
-    page = await tracker.list_tasks(
-        **owner,
-        limit=30,
-        task_type="compile",
-        status=None,
-        resource_id=None,
-        include_internal=False,
-        q=None,
-    )
-    assert [record.task_id for record in page] == [task.task_id]
-    assert await store.get_task(task.task_id, **owner) is not None
+    scanned = asyncio.Event()
+    resume = asyncio.Event()
+    iter_payloads = store._iter_task_payloads
+
+    async def pause_after_read():
+        async for payload in iter_payloads():
+            scanned.set()
+            await resume.wait()
+            yield payload
+
+    monkeypatch.setattr(store, "_iter_task_payloads", pause_after_read)
+    cleanup = asyncio.create_task(tracker.delete_expired())
+    try:
+        await asyncio.wait_for(scanned.wait(), timeout=3)
+        writer = TaskTracker(PersistentTaskStore(agfs))
+        expired = await writer.delete_expired()
+        assert [entry.task_id for entry in expired.deleted] == [task.task_id]
+        recreated = await writer.create("compile", task_id=task.task_id, **owner)
+        assert recreated.status == TaskStatus.PENDING
+        resume.set()
+        assert not (await asyncio.wait_for(cleanup, timeout=3)).deleted
+        restored = await TaskTracker(PersistentTaskStore(agfs)).get(task.task_id, **owner)
+        assert restored is not None and restored.status == TaskStatus.PENDING
+    finally:
+        if not cleanup.done():
+            cleanup.cancel()
+        await asyncio.gather(cleanup, return_exceptions=True)

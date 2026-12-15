@@ -1,3 +1,4 @@
+use crate::cli::ItemSearchArgs;
 use super::render_utils::{append_profile_lines, wrap_display_text};
 use crate::client::HttpClient;
 use crate::error::Result;
@@ -156,6 +157,8 @@ pub async fn find(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
+    args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -174,6 +177,9 @@ pub async fn find(
             tags,
             read_content,
             events_time_decay_protection,
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     output_search_results(
@@ -203,6 +209,7 @@ pub async fn search(
     tags: Option<Vec<String>>,
     read_content: bool,
     events_time_decay_protection: Option<String>,
+    item: ItemSearchArgs,
     args: Option<Map<String, Value>>,
     output_format: OutputFormat,
     compact: bool,
@@ -225,7 +232,9 @@ pub async fn search(
             tags,
             read_content,
             events_time_decay_protection,
-            args.as_ref(),
+            item.filter.as_ref(),
+            item.search_as_item,
+            item.search_args(args).as_ref(),
         )
         .await?;
     if mode == "context" {
@@ -568,6 +577,12 @@ fn render_search_result_card(
         }
     }
 
+    render_file_size(object, lines);
+
+    if render_item_search_details(object, text_width, lines) {
+        return;
+    }
+
     if split_name_and_description && render_skill_name_and_description(object, text_width, lines) {
         return;
     }
@@ -596,6 +611,64 @@ fn render_search_result_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::body(line)));
         }
     }
+}
+
+fn render_file_size(object: Option<&serde_json::Map<String, Value>>, lines: &mut Vec<String>) {
+    if let Some(size) = object
+        .and_then(|object| object.get("size"))
+        .and_then(Value::as_u64)
+    {
+        lines.push(format!(
+            "{SEARCH_INDENT}{}",
+            theme::muted(format!("size: {size} bytes"))
+        ));
+    }
+}
+
+fn render_item_search_details(
+    object: Option<&serde_json::Map<String, Value>>,
+    text_width: usize,
+    lines: &mut Vec<String>,
+) -> bool {
+    let Some(item) = object.filter(|item| item.contains_key("item_uuid")) else {
+        return false;
+    };
+    let mut attrs: Vec<String> = item
+        .get("item_attrs")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| format!("{key}={}", value.as_str().unwrap_or_default()))
+        .collect();
+    attrs.sort_unstable();
+    let attrs = if attrs.is_empty() { "{}".to_owned() } else { attrs.join(", ") };
+    let uuid = item["item_uuid"].as_str().unwrap_or_default().trim();
+    let count = item
+        .get("item_extra_info")
+        .and_then(|info| info["candidate_members_count"].as_u64());
+    let values = [
+        ("item_uuid:", uuid.to_owned()),
+        ("item_attrs:", attrs),
+        (
+            "candidate_members:",
+            count.map(|n| n.to_string()).unwrap_or_default(),
+        ),
+    ];
+    for (label, value) in values {
+        let wrapped = wrap_display_text(&value, text_width, SEARCH_MAX_ABSTRACT_LINES);
+        if let Some((first, rest)) = wrapped.split_first() {
+            lines.push(format!(
+                "{SEARCH_INDENT}{} {}",
+                theme::heading(label).bold(),
+                theme::body(first)
+            ));
+            lines.extend(
+                rest.iter()
+                    .map(|line| format!("{SEARCH_INDENT}{}", theme::body(line))),
+            );
+        }
+    }
+    true
 }
 
 fn render_skill_name_and_description(
@@ -786,7 +859,7 @@ fn search_result_text(item: &Value, object: Option<&serde_json::Map<String, Valu
 
 pub async fn grep(
     client: &HttpClient,
-    uri: &str,
+    uri: &[String],
     exclude_uri: Option<String>,
     pattern: &str,
     ignore_case: bool,
@@ -796,6 +869,7 @@ pub async fn grep(
     level_limit: i32,
     tags: &[String],
     show_tags: bool,
+    strict: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -811,6 +885,7 @@ pub async fn grep(
             level_limit,
             tags,
             show_tags || !tags.is_empty(),
+            strict,
         )
         .await?;
     output_grep_results(&result, output_format, compact, show_tags);
@@ -851,9 +926,22 @@ fn render_grep_output_for_table_with_tags(
     let mut lines = Vec::new();
     let text_width = search_card_text_width();
 
+    let notice = object
+        .get("notice")
+        .and_then(Value::as_str)
+        .filter(|notice| !notice.trim().is_empty());
+    if let Some(notice) = notice {
+        lines.push(theme::warning(notice).to_string());
+        lines.push(String::new());
+    }
+
     if matches.is_empty() {
-        lines.push(theme::muted("No matches found.").to_string());
-        lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        if notice.is_some() {
+            lines.push(theme::muted("No matches returned.").to_string());
+        } else {
+            lines.push(theme::muted("No matches found.").to_string());
+            lines.push(theme::body("Try a broader pattern or search a wider --uri.").to_string());
+        }
         append_profile_lines(profile, &mut lines);
         return Some(lines.join("\n"));
     }
@@ -916,6 +1004,8 @@ fn render_grep_match_card(
             lines.push(format!("{SEARCH_INDENT}{}", theme::sky_value(line).bold()));
         }
     }
+
+    render_file_size(object, lines);
 
     let has_context = object.is_some_and(|object| {
         object.contains_key("before_context") || object.contains_key("after_context")
@@ -1003,7 +1093,7 @@ fn pluralize<'a>(count: u64, singular: &'a str, plural: &'a str) -> &'a str {
 pub async fn glob(
     client: &HttpClient,
     pattern: &str,
-    uri: &str,
+    uri: &[String],
     node_limit: i32,
     output_format: OutputFormat,
     compact: bool,
@@ -1056,6 +1146,7 @@ mod tests {
                 "score": 0.3805481195449829,
                 "origin_score": 0.8,
                 "time_score": 0.5,
+                "size": 16384,
                 "abstract": "Entity memories from user's world. Each entity has its own subdirectory including projects, people, concepts, etc."
             }
         ]);
@@ -1065,6 +1156,7 @@ mod tests {
         assert!(rendered.starts_with("1 result\nRanked by relevance\n\n"));
         assert!(rendered.contains("1. memory · Level 1 · semantic 0.800 · time 0.500 · final 0.381"));
         assert!(rendered.contains("viking://user/default/memories/entities/.overview.md"));
+        assert!(rendered.contains("size: 16384 bytes"));
         assert!(rendered.contains("Entity memories from user's world."));
         assert!(!rendered.contains("peop\n   le"));
         assert!(!rendered.contains("context_type  uri"));
@@ -1090,6 +1182,7 @@ mod tests {
             .collect();
 
         assert!(!abstract_lines.is_empty());
+        assert!(!rendered.contains("size:"));
         assert!(rendered.contains("..."));
         for line in rendered.lines() {
             assert!(
@@ -1335,6 +1428,7 @@ mod tests {
                     "uri": "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md",
                     "level": 2,
                     "score": 0.5194366574287415,
+                    "size": 0,
                     "abstract": "- 8 major individual awards\n- 35 career trophies"
                 }
             ],
@@ -1346,6 +1440,7 @@ mod tests {
         let rendered = strip_ansi(&render_search_results_for_table(&results).expect("cards"));
 
         assert!(rendered.contains("1. memory · Level 2 · score 0.519"));
+        assert!(rendered.contains("size: 0 bytes"));
         assert!(rendered.contains(
             "viking://user/default/memories/entities/football_player/cristiano_ronaldo.md"
         ));
@@ -1393,11 +1488,13 @@ mod tests {
             "matches": [
                 {
                     "line": 1,
+                    "size": 16384,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "On 2026-05-26, user Haozhe provided a temporary codename and recorded a travel activity of canoeing in Ghent. The assistant noted these details and inquired whether this activity was part of Haozhe's 2025 European trip after Sweden."
                 },
                 {
                     "line": 14,
+                    "size": null,
                     "uri": "viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md",
                     "content": "\"event_name\": \"gent_canoeing\","
                 }
@@ -1412,6 +1509,9 @@ mod tests {
 
         assert!(rendered.contains("2 matches · 1 file scanned"));
         assert!(rendered.contains("1. line 1"));
+        assert!(rendered.contains("size: 16384 bytes"));
+        assert!(!rendered.contains("size: unknown"));
+        assert_eq!(rendered.matches("size:").count(), 1);
         assert!(
             rendered.contains("viking://user/haozhe/memories/events/2026/05/26/gent_canoeing.md")
         );
@@ -1432,6 +1532,7 @@ mod tests {
                 "line": 1,
                 "uri": "viking://resources/a.md",
                 "content": "needle",
+                "size": 0,
                 "tags": ["env=prod", "team=search"]
             }],
             "count": 1,
@@ -1445,6 +1546,7 @@ mod tests {
         );
 
         assert!(rendered.contains("tags: env=prod, team=search"));
+        assert!(rendered.contains("size: 0 bytes"));
     }
 
     #[test]
@@ -1488,6 +1590,23 @@ mod tests {
 
         assert!(rendered.contains("No matches found."));
         assert!(rendered.contains("Try a broader pattern or search a wider --uri."));
+    }
+
+    #[test]
+    fn grep_table_output_shows_notice_for_empty_and_nonempty_matches() {
+        let notice = "This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.";
+        for matches in [json!([]), json!([{"line": 1, "content": "needle"}])] {
+            let result = json!({"matches": matches, "notice": notice});
+            let rendered = strip_ansi(
+                &render_grep_output_for_table(&result, OutputFormat::Table).expect("grep"),
+            );
+            assert!(rendered.starts_with(notice));
+            assert_eq!(rendered.matches(notice).count(), 1);
+            if matches.as_array().unwrap().is_empty() {
+                assert!(rendered.contains("No matches returned."));
+                assert!(!rendered.contains("Try a broader pattern"));
+            }
+        }
     }
 
     #[test]

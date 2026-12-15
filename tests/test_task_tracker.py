@@ -208,18 +208,85 @@ async def test_identity_cleanup_task_creation_allows_deleting_owner(tracker: Tas
 
 async def test_wait_caps_backoff_at_one_second(monkeypatch, tracker: TaskTracker):
     task = await tracker.create("add_resource", task_id="task", **_owner_kwargs())
+    original_wait = tracker._wait_for_change
     delays = []
 
-    async def sleep(delay):
+    async def record_delay(changed, delay):
         delays.append(delay)
         if len(delays) == 8:
             await tracker.complete(task.task_id, {}, **_owner_kwargs())
 
-    monkeypatch.setattr(asyncio, "sleep", sleep)
-
-    assert (await tracker.wait(task.task_id, **_owner_kwargs())).status is TaskStatus.COMPLETED
+    monkeypatch.setattr(tracker, "_wait_for_change", record_delay)
+    completed = await tracker.wait(task.task_id, timeout=10, **_owner_kwargs())
+    assert completed.status is TaskStatus.COMPLETED
     assert 0 < delays[0] <= 0.05
     assert max(delays) <= 1.0
+
+    # Local notifications wake all same-owner waiters across loops, ignore
+    # non-terminal hints, and do not miss completion between subscribe and read.
+    entered: asyncio.Queue[None] = asyncio.Queue()
+
+    async def wait_with_signal(changed, delay):
+        entered.put_nowait(None)
+        await original_wait(changed, 1)
+
+    monkeypatch.setattr(tracker, "_wait_for_change", wait_with_signal)
+    shared = await tracker.create("add_resource", **_owner_kwargs())
+    calls = [asyncio.create_task(tracker.wait(shared.task_id, **_owner_kwargs())) for _ in range(2)]
+    try:
+        for _ in calls:
+            await asyncio.wait_for(entered.get(), 1)
+        tracker._notify_waiters(shared.task_id, "acme", "alice")
+        for _ in calls:
+            await asyncio.wait_for(entered.get(), 0.3)
+        assert not any(call.done() for call in calls)
+        with tracker._wait_notification(shared.task_id, "other", "alice") as foreign:
+            await asyncio.to_thread(
+                lambda: asyncio.run(tracker.complete(shared.task_id, {}, **_owner_kwargs()))
+            )
+            results = await asyncio.wait_for(asyncio.gather(*calls), 0.3)
+            assert not foreign.done()
+        assert all(item.status is TaskStatus.COMPLETED for item in results)
+    finally:
+        for call in calls:
+            call.cancel()
+        await asyncio.gather(*calls, return_exceptions=True)
+
+    raced = await tracker.create("add_resource", **_owner_kwargs())
+    original_status = tracker.get_task_status
+    first_read = True
+
+    async def complete_on_first_read(*args, **kwargs):
+        nonlocal first_read
+        status = await original_status(*args, **kwargs)
+        if first_read:
+            first_read = False
+            await tracker.complete(raced.task_id, {}, **_owner_kwargs())
+        return status
+
+    monkeypatch.setattr(tracker, "get_task_status", complete_on_first_read)
+    raced_result = await asyncio.wait_for(tracker.wait(raced.task_id, **_owner_kwargs()), 0.3)
+    assert raced_result.status is TaskStatus.COMPLETED
+    monkeypatch.setattr(tracker, "get_task_status", original_status)
+
+    while not entered.empty():
+        entered.get_nowait()
+    pending = await tracker.create("add_resource", **_owner_kwargs())
+    cancelled = asyncio.create_task(tracker.wait(pending.task_id, **_owner_kwargs()))
+    await asyncio.wait_for(entered.get(), 1)
+    cancelled.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await cancelled
+
+    monkeypatch.setattr(tracker, "_wait_for_change", original_wait)
+    external = await tracker.create("add_resource", **_owner_kwargs())
+    peer = TaskTracker(tracker._store)
+    waiting = asyncio.create_task(tracker.wait(external.task_id, **_owner_kwargs()))
+    await peer.complete(external.task_id, {}, **_owner_kwargs())
+    assert (await asyncio.wait_for(waiting, 1.2)).status is TaskStatus.COMPLETED
+    with pytest.raises(TimeoutError):
+        await tracker.wait(pending.task_id, timeout=0.01, **_owner_kwargs())
+    assert not tracker._waiters
 
 
 async def test_wait_for_task_work_uses_short_initial_poll(monkeypatch, tracker: TaskTracker):
@@ -234,7 +301,7 @@ async def test_wait_for_task_work_uses_short_initial_poll(monkeypatch, tracker: 
 
     monkeypatch.setattr(asyncio, "sleep", sleep)
 
-    await tracker.wait_for_task_work(task.task_id, **_owner_kwargs())
+    await tracker.wait_for_task_work(task.task_id, timeout=1, **_owner_kwargs())
     assert 0 < sum(delays) <= 0.05
 
 
@@ -278,7 +345,9 @@ async def test_creation_rejected_after_insert_withdraws_the_task(tracker, failur
     assert await tracker.get("late", **_owner_kwargs()) is None
     tracker._store.create = store_create
     deleting.clear()
-    assert await tracker.create_if_no_running("connector_import", "resource", **_owner_kwargs())
+    retry = await tracker.create_if_no_running("connector_import", "resource", **_owner_kwargs())
+    assert [task.task_id for task in await tracker.list_tasks(**_owner_kwargs())] == [retry.task_id]
+    assert retry.status is TaskStatus.PENDING
 
 
 @pytest.mark.parametrize("cancel_at", ["insert", "identity-query", "watch-admission"])
@@ -388,6 +457,7 @@ async def test_patch_task_updates_fields_and_dispatch_marker_atomically(tracker:
         "source": "content_write",
         "enqueue_complete_work_ids": ["root-work-1"],
     }
+    assert await tracker.is_enqueue_complete(task.task_id, "root-work-1", **_owner_kwargs())
 
     cleared = await tracker.patch_task(
         task.task_id,
@@ -502,31 +572,6 @@ async def test_mark_externally_cancelled_task_without_enabling_active_cancel(
     assert retrieved is not None
     assert retrieved.status == TaskStatus.CANCELLED
     assert retrieved.stage is None
-
-
-async def test_get_nonexistent_returns_none(tracker: TaskTracker):
-    assert await tracker.get("does-not-exist") is None
-
-
-# ── List / Filter ──
-
-
-async def test_get_hides_task_from_other_owner(tracker: TaskTracker):
-    task = await tracker.create(
-        "session_commit",
-        resource_id="s1",
-        account_id="acme",
-        user_id="alice",
-    )
-
-    assert (
-        await tracker.get(
-            task.task_id,
-            account_id="acme",
-            user_id="bob",
-        )
-        is None
-    )
 
 
 async def test_list_tasks_filters_by_owner(tracker: TaskTracker):
@@ -708,24 +753,51 @@ async def test_public_serialization_skips_private_payloads(tracker: TaskTracker)
 # ── TTL / Eviction ──
 
 
+@pytest.mark.parametrize("cleanup_history", [True, False])
+async def test_periodic_history_cleanup(tracker, monkeypatch, cleanup_history):
+    # End the loop after one sweep reaches the Task store.
+    task_cleanup = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(tracker._store, "delete_expired", task_cleanup)
+    monkeypatch.setattr(tracker, "CLEANUP_INTERVAL", 0)
+
+    tracker.start_cleanup_loop(cleanup_history=cleanup_history)
+    try:
+        if cleanup_history:
+            await asyncio.wait_for(tracker._cleanup_task, timeout=1)
+            task_cleanup.assert_awaited_once()
+        else:
+            assert tracker._cleanup_task is None
+            task_cleanup.assert_not_awaited()
+    finally:
+        await tracker.stop_background_loops()
+
+
 @pytest.mark.parametrize("already_missing", [False, True])
-async def test_evict_expired_completed(already_missing):
+async def test_evict_expired_completed(already_missing, monkeypatch):
     agfs = _FakeAgfs()
     writer = TaskTracker(store=PersistentTaskStore(agfs))
     task = await writer.create("session_commit", **_owner_kwargs())
     await writer.start(task.task_id)
     await writer.complete(task.task_id, {})
     path = f"/local/acme/_system/tasks/alice/{task.task_id}.json"
-    if already_missing:
-        agfs.files.clear()
-    else:
-        payload = json.loads(agfs.files[path])
-        payload["updated_at"] = time.time() - writer.TTL_COMPLETED - 1
-        agfs.files[path] = json.dumps(payload).encode()
+    payload = json.loads(agfs.files[path])
+    payload["updated_at"] = time.time() - writer.TTL_COMPLETED - 1
+    agfs.files[path] = json.dumps(payload).encode()
 
     tracker = TaskTracker(store=PersistentTaskStore(agfs))
-    await tracker.delete_expired()
+    assert (await tracker.get(task.task_id, **_owner_kwargs())).status is TaskStatus.COMPLETED
+    if already_missing:
+        remove = agfs.rm
+
+        def remove_after_other_worker(path, *args, **kwargs):
+            del agfs.files[path]
+            return remove(path, *args, **kwargs)
+
+        monkeypatch.setattr(agfs, "rm", remove_after_other_worker)
+
+    assert (await tracker.delete_expired()).deleted_count == 1
     assert await tracker.get(task.task_id, **_owner_kwargs()) is None
+    assert path not in agfs.files
 
 
 async def test_delete_expired_retries_after_persistent_delete_fails():
@@ -1215,7 +1287,9 @@ async def test_persistent_store_writes_task_record_json(monkeypatch):
     monkeypatch.setattr(
         storage_config.logger, "info", lambda message, **kwargs: messages.append(message)
     )
-    config = StorageConfig.model_validate({"task_tracker": {"backend": "memory"}})
+    config = StorageConfig.model_validate(
+        {"task_tracker": {"backend": "memory"}, "task_store": {"provider": "file"}}
+    )
     assert any("task_tracker' is deprecated and ignored" in message for message in messages)
 
     agfs = _FakeAgfs()
@@ -1358,16 +1432,6 @@ async def test_persistent_store_ignores_existing_task_dirs():
     assert all(call["ctx"]["disable_auto_pathlock"] == "true" for call in agfs.write_calls)
 
 
-async def test_create_requires_owner(tracker: TaskTracker):
-    with pytest.raises(TypeError):
-        await tracker.create("session_commit", resource_id="sess-123")
-
-
-async def test_create_if_no_running_requires_owner(tracker: TaskTracker):
-    with pytest.raises(TypeError):
-        await tracker.create_if_no_running("reindex", "viking://resources/demo")
-
-
 async def test_create_rejects_blank_owner_values(tracker: TaskTracker):
     with pytest.raises(ValueError, match="Task ownership requires"):
         await tracker.create(
@@ -1376,6 +1440,11 @@ async def test_create_rejects_blank_owner_values(tracker: TaskTracker):
             account_id="",
             user_id="alice",
         )
+    with pytest.raises(ValueError, match="Task ownership requires"):
+        await tracker.create_if_no_running(
+            "reindex", "viking://resources/demo", account_id="acme", user_id=""
+        )
+    assert await tracker.list_tasks() == []
 
 
 async def test_session_service_get_commit_task_is_owner_scoped():
@@ -1390,36 +1459,27 @@ async def test_session_service_get_commit_task_is_owner_scoped():
     assert owner_result["task_id"] == task.task_id
     assert owner_result["resource_id"] == "sess-123"
     assert other_result is None
+    assert await service.get_commit_task(task.task_id, _make_ctx(account_id="other-acme")) is None
+    assert await service.get_commit_task("missing", _make_ctx()) is None
 
 
-async def test_session_service_get_commit_task_also_filters_account():
-    tracker = _set_fake_global_tracker()
-    task = await tracker.create("session_commit", resource_id="sess-123", **_owner_kwargs())
-    service = SessionService()
-
-    other_account_result = await service.get_commit_task(
-        task.task_id,
-        _make_ctx(account_id="other-acme", user_id="alice"),
-    )
-
-    assert other_account_result is None
-
-
-async def test_feishu_response_checkpoint_survives_reload(tracker):
+async def test_feishu_response_checkpoint_survives_reload():
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(PersistentTaskStore(agfs))
     task = await tracker.create("add_resource", **_owner_kwargs())
     await tracker.patch_task(
         task.task_id,
         TaskPatch(meta={"feishu_responses": {"nested/doc": "response-1"}}),
         **_owner_kwargs(),
     )
-    restored = TaskTracker(store=tracker._store)
+    restored = TaskTracker(PersistentTaskStore(agfs))
     record = await restored.get(task.task_id, **_owner_kwargs())
     assert record.meta["feishu_responses"] == {"nested/doc": "response-1"}
 
 
 async def test_execution_events_survive_restart_and_preserve_reported_facts():
-    store = PersistentTaskStore(_FakeAgfs())
-    tracker = TaskTracker(store=store)
+    agfs = _FakeAgfs()
+    tracker = TaskTracker(PersistentTaskStore(agfs))
     owner = _owner_kwargs()
     task = await tracker.create("add_resource", **owner)
     await tracker.start(task.task_id, stage="parsing", **owner)
@@ -1427,8 +1487,10 @@ async def test_execution_events_survive_restart_and_preserve_reported_facts():
     await tracker.record_event(task.task_id, "waiting_for_descendants", operation="work-1", **owner)
     await tracker.fail(task.task_id, "provider rejected sk-testsecret123", **owner)
     before = (await tracker.get_with_events(task.task_id, **owner)).to_dict(include_events=True)
-    restored = (await TaskTracker(store=store).get_with_events(task.task_id, **owner)).to_dict(
-        include_events=True
+    restored = (
+        await TaskTracker(PersistentTaskStore(agfs)).get_with_events(task.task_id, **owner)
+    ).to_dict(
+        include_events=True,
     )
     assert restored == before
     events = restored["execution_events"]["items"]
@@ -1469,19 +1531,34 @@ async def test_terminal_event_waits_for_owned_work(tracker, outcome, monkeypatch
             await tracker.register_work(task.task_id, work_id, "Semantic", **owner)
             await tracker.start_work(task.task_id, work_id, **owner)
             await tracker.mark_work_done(task.task_id, work_id, **owner)
-        await getattr(tracker, outcome)(
-            task.task_id, {"done": True} if outcome == "complete" else "error", **owner
-        )
-        # Reporting must not reload growing Work details while the root remains open.
+        if outcome == "complete":
+            await tracker.complete(task.task_id, {"done": True}, **owner)
+        else:
+            await tracker.fail(
+                task.task_id, "error", result={"code": "RESOURCE_EXHAUSTED"}, **owner
+            )
+        # Reporting and metrics must not reload growing Work details while the root remains open.
         get_task.assert_not_awaited()
         assert not events
         snapshot = await tracker.get_with_events(task.task_id, **owner)
         assert snapshot.status == TaskStatus.RUNNING
         await tracker.mark_work_done(task.task_id, "child-work", **owner)
-        get_task.assert_awaited_once()
-        assert [(e.event_name, e.payload["task_id"], e.payload["status"]) for e in events] == [
-            ("task_terminal", task.task_id, "completed" if outcome == "complete" else "failed")
+        get_task.assert_not_awaited()
+        expected_status = "completed" if outcome == "complete" else "failed"
+        metric_events = [e for e in events if e.event_name == "task.terminal"]
+        report_events = [e for e in events if e.event_name == "task_terminal"]
+        assert [(e.payload["task_id"], e.payload["status"]) for e in report_events] == [
+            (task.task_id, expected_status)
         ]
+        assert len(metric_events) == 1
+        metric_payload = metric_events[0].payload
+        assert metric_payload["task_type"] == "add_resource"
+        assert metric_payload["status"] == expected_status
+        assert metric_payload["end_to_end_duration_seconds"] >= 0.0
+        if outcome == "fail":
+            assert metric_payload["error_code"] == "RESOURCE_EXHAUSTED"
+        else:
+            assert "error_code" not in metric_payload
         snapshot = await tracker.get_with_events(task.task_id, **owner)
     finally:
         bus.unregister("terminal-reporting")

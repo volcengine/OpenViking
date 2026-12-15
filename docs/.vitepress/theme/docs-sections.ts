@@ -96,7 +96,7 @@ export const sections: DocSection[] = [
   },
   {
     id: 'agent-integrations', en: 'Agents', zh: '接入 Agent',
-    enNote: 'Choose an integration, connect it, and verify memory behavior.', zhNote: '选择集成，完成接入，验证记忆行为。',
+    enNote: 'Choose an integration, connect it, and verify recall and capture.', zhNote: '选择集成，完成接入，验证召回与捕获。',
     entry: 'agent-integrations/01-overview', aliases: [],
     groups: [
       g('Choose an integration', '选择接入方式', [
@@ -111,6 +111,10 @@ export const sections: DocSection[] = [
         p('agent-integrations/13-trae'),
         p('agent-integrations/20-codebuddy'),
         p('agent-integrations/21-qoder'),
+        p('agent-integrations/22-copilot'),
+        p('agent-integrations/23-zcode'),
+        p('agent-integrations/24-kimicode'),
+        p('agent-integrations/25-antigravity'),
         p('agent-integrations/10-opencode'),
         p('agent-integrations/17-dsh')
       ]),
@@ -158,7 +162,8 @@ export const sections: DocSection[] = [
       ]),
       g('Memory and tools', '记忆与工具', [
         p('gateway/04-openviking-tools'),
-        p('gateway/05-long-conversations')
+        p('gateway/05-long-conversations'),
+        p('gateway/14-seal-secrets')
       ]),
       g('Manage in Studio', '在 Studio 中管理', [
         p('gateway/06-manage-in-studio'),
@@ -183,6 +188,43 @@ export const sections: DocSection[] = [
         p('guides/12-public-access'),
         p('guides/06-mcp-integration'),
         p('agent-integrations/01-overview')
+      ])
+    ]
+  },
+  {
+    id: 'superagent', en: 'SuperAgent', zh: 'SuperAgent',
+    enNote: 'A team agent on your own machine that remembers what the team said and knows when to speak.', zhNote: '跑在你自己机器上的团队 Agent：记得住团队的事，也懂得何时开口。',
+    entry: 'superagent/01-overview', aliases: [],
+    groups: [
+      g('Understand SuperAgent', '了解 SuperAgent', [
+        p('superagent/01-overview')
+      ]),
+      g('Get started', '上手与接入', [
+        p('superagent/02-install'),
+        p('superagent/03-channels')
+      ]),
+      g('In conversations', '在对话中', [
+        p('superagent/04-groups-and-boundaries'),
+        p('superagent/05-memory'),
+        p('superagent/06-timers-meetings-email')
+      ]),
+      g('Operate', '运维', [
+        p('superagent/07-operations')
+      ]),
+      g('Design and implementation', '设计与实现', [
+        p('superagent/08-deepseek-comparison'),
+        p('superagent/09-memory-continuity'),
+        p('superagent/10-freshness-and-decisions'),
+        p('superagent/11-router-and-workers'),
+        p('superagent/12-message-gating'),
+        p('superagent/13-prompts-and-cache')
+      ])
+    ],
+    nextSteps: [
+      g('Related docs', '相关文档', [
+        p('agent-integrations/01-overview'),
+        p('guides/15-gateway'),
+        p('getting-started/02-quickstart')
       ])
     ]
   },
@@ -227,7 +269,9 @@ export const sections: DocSection[] = [
         p('guides/03-deployment'),
         p('getting-started/04-setup-for-agent'),
         p('guides/01-configuration'),
-        p('guides/02-volcengine-purchase-guide')
+        p('guides/02-volcengine-purchase-guide'),
+        p('guides/27-byteplus-setup'),
+        p('guides/28-byteplus-vikingdb')
       ]),
       g('Enterprise deployment', '企业私有化部署', [
         p('guides/19-deployment-checklist'),
@@ -247,8 +291,10 @@ export const sections: DocSection[] = [
         p('faq/faq')
       ]),
       g('Storage and performance', '存储与性能', [
+        p('guides/ovpack-backup-runbook'),
         p('guides/13-multi-write-storage'),
         p('guides/14-ragfs-cache'),
+        p('guides/15-postgres-queuefs'),
         p('guides/16-cuvs'),
         p('guides/25-pgvector'),
         p('guides/26-pgvector-directory-filtering')
@@ -264,6 +310,7 @@ export const sections: DocSection[] = [
         p('reference/01-overview'),
         p('api/01-overview'),
         p('configuration/01-server'),
+        p('configuration/03-server-roles'),
         p('configuration/02-client'),
         p('guides/06-mcp-integration')
       ]),

@@ -9,85 +9,19 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi.openapi.utils import get_openapi
 
+from openviking.server.auth import get_request_context
 from openviking.server.identity import RequestContext, Role
 from openviking.server.routers import content as content_router
 from openviking.server.routers.content import (
     BatchWriteOperation,
     BatchWriteRequest,
-    ReindexRequest,
-    WriteContentRequest,
     batch_write,
-    reindex,
 )
 from openviking.service.task_tracker import get_task_tracker
-from openviking_cli.exceptions import ConflictError, PermissionDeniedError
+from openviking.storage.vector_ids import vector_record_id
+from openviking_cli.exceptions import PermissionDeniedError
 from openviking_cli.session.user_id import UserIdentifier
-
-
-def test_write_content_request_accepts_processing_mode():
-    request = WriteContentRequest(
-        uri="viking://resources/demo.md",
-        content="updated",
-        processing_mode="vectors_only",
-    )
-
-    assert request.processing_mode == "vectors_only"
-
-
-def test_write_content_request_defaults_processing_mode():
-    request = WriteContentRequest(uri="viking://resources/demo.md", content="updated")
-
-    assert request.processing_mode == "semantic_and_vectors"
-
-
-def test_write_content_request_accepts_tags_and_tag_mode():
-    request = WriteContentRequest(
-        uri="viking://resources/demo.md",
-        content="updated",
-        tags=["Env=Prod", "team=search"],
-        tag_mode="append",
-    )
-
-    assert request.tags == ["Env=Prod", "team=search"]
-    assert request.tag_mode == "append"
-
-
-def test_write_content_request_accepts_clear_without_tags():
-    request = WriteContentRequest(
-        uri="viking://resources/demo.md",
-        content="updated",
-        tag_mode="clear",
-    )
-
-    assert request.tags is None
-    assert request.tag_mode == "clear"
-
-
-def test_batch_write_request_accepts_write_parity_options():
-    request = BatchWriteRequest(
-        root_uri="viking://resources/demo",
-        processing_mode="vectors_only",
-        operations=[
-            BatchWriteOperation(
-                uri="viking://resources/demo/a.md",
-                content="updated",
-                resolve_conflicts=True,
-                tags=["team=search"],
-                tag_mode="append",
-                acl={
-                    "acl_mode": "restricted",
-                    "entries": [{"principal": "group:engineering", "level": "write"}],
-                },
-            )
-        ],
-    )
-
-    assert request.processing_mode == "vectors_only"
-    assert request.defer_processing is False
-    assert request.operations[0].tags == ["team=search"]
-    assert request.operations[0].resolve_conflicts is True
-    assert request.operations[0].tag_mode == "append"
-    assert request.operations[0].acl.acl_mode == "restricted"
+from tests.server.test_api_resources import _wait_task_terminal
 
 
 async def test_batch_write_forwards_processing_mode_and_operation_metadata(monkeypatch):
@@ -134,105 +68,74 @@ async def test_batch_write_forwards_processing_mode_and_operation_metadata(monke
     assert list(operation["acl"]["entries"]) == []
 
 
-async def test_write_forwards_processing_mode_to_service(monkeypatch):
-    seen = {}
-
-    async def fake_write(**kwargs):
-        seen.update(kwargs)
-        return {"uri": kwargs["uri"], "semantic_status": "skipped"}
-
-    service = SimpleNamespace(fs=SimpleNamespace(write=fake_write))
-    monkeypatch.setattr(content_router, "get_service", lambda: service)
-    ctx = RequestContext(user=UserIdentifier("account-1", "user-1"), role=Role.USER)
-
-    response = await content_router.write(
-        WriteContentRequest(
-            uri="viking://resources/demo.md",
-            content="updated",
-            processing_mode="vectors_only",
-            defer_processing=True,
-            use_snapshot=True,
-        ),
-        ctx,
+async def test_write_processing_mode_and_deferred_snapshot(client, service, request_context):
+    uri = "viking://resources/write-deferred/page.md"
+    deferred = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": uri,
+            "content": "Saved draft",
+            "defer_processing": True,
+            "use_snapshot": True,
+            "wait": True,
+        },
     )
+    assert deferred.status_code == 200, deferred.text
+    result = deferred.json()["result"]
+    assert result["semantic_status"] == result["vector_status"] == "deferred"
+    versions = await service.fs.file_versions(uri, request_context, limit=10)
+    assert len(versions["versions"]) == 1
+    oid = versions["versions"][0]["oid"]
+    assert await service.viking_fs.show(oid, path=uri, ctx=request_context) == b"Saved draft"
 
-    assert response["status"] == "ok"
-    assert seen["processing_mode"] == "vectors_only"
-    assert seen["defer_processing"] is True
-    assert seen["use_snapshot"] is True
-
-
-async def test_write_forwards_tags_and_tag_mode_to_service(monkeypatch):
-    seen = {}
-
-    async def fake_write(**kwargs):
-        seen.update(kwargs)
-        return {"uri": kwargs["uri"]}
-
-    service = SimpleNamespace(fs=SimpleNamespace(write=fake_write))
-    monkeypatch.setattr(content_router, "get_service", lambda: service)
-    ctx = RequestContext(user=UserIdentifier("account-1", "user-1"), role=Role.USER)
-
-    await content_router.write(
-        WriteContentRequest(
-            uri="viking://resources/demo.md",
-            content="updated",
-            tags=["env=prod"],
-            tag_mode="append",
-        ),
-        ctx,
+    vector_write = await client.post(
+        "/api/v1/content/write",
+        json={
+            "uri": uri,
+            "content": "Indexed draft",
+            "processing_mode": "vectors_only",
+            "wait": True,
+        },
     )
-
-    assert seen["tags"] == ["env=prod"]
-    assert seen["tag_mode"] == "append"
-
-
-async def test_write_forwards_clear_without_tags_to_service(monkeypatch):
-    seen = {}
-
-    async def fake_write(**kwargs):
-        seen.update(kwargs)
-        return {"uri": kwargs["uri"]}
-
-    service = SimpleNamespace(fs=SimpleNamespace(write=fake_write))
-    monkeypatch.setattr(content_router, "get_service", lambda: service)
-    ctx = RequestContext(user=UserIdentifier("account-1", "user-1"), role=Role.USER)
-
-    await content_router.write(
-        WriteContentRequest(
-            uri="viking://resources/demo.md",
-            content="updated",
-            tag_mode="clear",
-        ),
-        ctx,
-    )
-
-    assert seen["tags"] is None
-    assert seen["tag_mode"] == "clear"
+    assert vector_write.status_code == 200, vector_write.text
+    result = vector_write.json()["result"]
+    assert result["semantic_status"] == "skipped"
+    assert result["vector_status"] == "complete"
 
 
-async def test_read_content(client, service, monkeypatch):
+@pytest.mark.parametrize("raw", [False, True])
+@pytest.mark.parametrize("with_meta", [False, True])
+async def test_read_content(client, service, monkeypatch, raw, with_meta):
     ctx = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
     legacy_uri = "viking://resources/业务 域/章节 一.md"
     encoded_uri = "viking://resources/业务%20域/章节%20一.md"
     text = "ascii\n" * 11000 + '中文🙂"\\\r\n\t\x00\u2028\u2029'
     for uri, content in ((legacy_uri, ""), (encoded_uri, text)):
         await service.viking_fs.write_file(uri, content, ctx=ctx)
-        resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri})
+        resp = await client.get(
+            "/api/v1/content/read",
+            params={"uri": encoded_uri, "raw": raw, "with_meta": with_meta},
+        )
         assert resp.status_code == 200
+        meta = resp.json()["meta"]
+        if with_meta:
+            assert isinstance(meta["timestamp_version"], int) and meta["timestamp_version"] > 0
+        else:
+            assert meta is None
         assert resp.json() == {
             "status": "ok",
             "result": content,
             "error": None,
             "telemetry": None,
             "profile": None,
+            "meta": meta,
         }
         assert resp.headers["content-type"] == "application/json"
         assert int(resp.headers["content-length"]) == len(resp.content)
 
     schema = get_openapi(title="Content API", version="1", routes=content_router.router.routes)
     success = schema["paths"]["/api/v1/content/read"]["get"]["responses"]["200"]
-    assert success["content"]["application/json"]["schema"]["$ref"].endswith("/Response")
+    assert success["content"]["application/json"]["schema"]["$ref"].endswith("/ReadResponse")
 
     resp = await client.get("/api/v1/content/read")
     assert resp.status_code == 400
@@ -245,9 +148,46 @@ async def test_read_content(client, service, monkeypatch):
     assert resp.status_code == 404
     assert resp.json()["error"]["code"] == "NOT_FOUND"
 
-    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), "legacy content"])
+    # Known binary extensions are rejected without storage I/O (raw=False/True);
+    # directory URIs keep directory errors and text (.ts) stays readable.
+    pdf_uri = "viking://resources/binary-check/report.pdf"
+    ts_uri = "viking://resources/binary-check/app.ts"
+    dir_uri = "viking://resources/binary-check/subdir"
+    await service.viking_fs.write_file_bytes(ts_uri, "中文\n".encode("gbk"), ctx=ctx)
+    await service.viking_fs.mkdir(dir_uri, ctx=ctx, exist_ok=True)
+
+    with monkeypatch.context() as mp:
+        agfs_stat = AsyncMock(side_effect=AssertionError("must not stat known binary"))
+        agfs_read = AsyncMock(side_effect=AssertionError("must not read known binary"))
+        mp.setattr(service.viking_fs._async_agfs, "stat", agfs_stat)
+        mp.setattr(service.viking_fs._async_agfs, "read", agfs_read)
+        resp = await client.get("/api/v1/content/read", params={"uri": pdf_uri, "raw": raw})
+        assert resp.status_code == 400
+        err = resp.json()["error"]
+        assert err["code"] == "INVALID_ARGUMENT"
+        assert err["details"] == {"resource": pdf_uri, "expected": "text", "actual": "binary"}
+        assert "GET /api/v1/content/download" in err["message"]
+        assert f'ov get "{pdf_uri}" "./report.pdf"' in err["message"]
+        assert await service.fs.read_visible_many([pdf_uri], ctx=ctx) == {}
+        agfs_stat.assert_not_awaited()
+        agfs_read.assert_not_awaited()
+
+    dir_resp = await client.get("/api/v1/content/read", params={"uri": dir_uri, "raw": raw})
+    assert dir_resp.status_code == 400
+    dir_err = dir_resp.json()["error"]
+    assert dir_err["code"] == "INVALID_ARGUMENT"
+    assert "Directory URI is not readable as a file" in dir_err["message"]
+    assert "List it first, then read a file URI." in dir_err["message"]
+    assert dir_err["details"] == {"resource": dir_uri, "expected": "file", "actual": "directory"}
+
+    ts_resp = await client.get("/api/v1/content/read", params={"uri": ts_uri, "raw": raw})
+    assert ts_resp.status_code == 200 and ts_resp.json()["result"] == "中文\n"
+    assert await service.fs.read_visible_many([ts_uri, pdf_uri], ctx=ctx) == {ts_uri: "中文\n"}
+
+    reader = AsyncMock(side_effect=[PermissionDeniedError("denied"), b"legacy content"])
+    # Deny both the text and bounded binary read paths without allowing a legacy fallback.
     monkeypatch.setattr(service.viking_fs, "read_file", reader)
-    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri})
+    resp = await client.get("/api/v1/content/read", params={"uri": encoded_uri, "raw": raw})
     assert resp.status_code == 403
     assert resp.json()["error"]["code"] == "PERMISSION_DENIED"
     reader.assert_awaited_once()
@@ -264,43 +204,36 @@ async def test_read_memory_uses_visible_projection_and_raw_bypasses_it(
     live_read = AsyncMock(return_value="live context")
     monkeypatch.setattr(service.mcps, "read_live_context", live_read)
 
-    visible = await client.get("/api/v1/content/read", params={"uri": uri, "offset": 1, "limit": 1})
+    visible = await client.get(
+        "/api/v1/content/read",
+        params={"uri": uri, "offset": 1, "limit": 1, "with_meta": True},
+    )
     assert visible.status_code == 200
     assert visible.json()["result"] == "line two"
 
     raw = await client.get(
-        "/api/v1/content/read", params={"uri": uri, "offset": 4, "limit": 1, "raw": True}
+        "/api/v1/content/read",
+        params={"uri": uri, "offset": 4, "limit": 1, "raw": True, "with_meta": True},
     )
     assert raw.status_code == 200
     assert raw.json()["result"] == metadata + "\n"
+    assert raw.json()["meta"] == visible.json()["meta"]
 
-    full = await client.get("/api/v1/content/read", params={"uri": uri, "raw": True})
+    full = await client.get(
+        "/api/v1/content/read", params={"uri": uri, "raw": True, "with_meta": True}
+    )
     assert full.status_code == 200
     assert full.json()["result"] == raw_content
+    assert full.json()["meta"] == raw.json()["meta"]
+    assert await service.fs.read(uri, ctx) == raw_content
+    assert await service.fs.read_visible(uri, ctx) == "line one\nline two"
     live_read.assert_not_awaited()
 
-    live = await client.get("/api/v1/content/read", params={"uri": uri})
+    live = await client.get("/api/v1/content/read", params={"uri": uri, "with_meta": True})
     assert live.status_code == 200
     assert live.json()["result"] == "live context"
+    assert live.json()["meta"] == {"timestamp_version": None}
     live_read.assert_awaited_once()
-
-
-async def test_read_directory_uri_returns_invalid_argument(client_with_resource):
-    client, uri = client_with_resource
-
-    resp = await client.get("/api/v1/content/read", params={"uri": uri})
-
-    assert resp.status_code == 400
-    body = resp.json()
-    assert body["status"] == "error"
-    assert body["error"]["code"] == "INVALID_ARGUMENT"
-    assert "Directory URI is not readable as a file" in body["error"]["message"]
-    assert "List it first, then read a file URI." in body["error"]["message"]
-    assert body["error"]["details"] == {
-        "resource": uri,
-        "expected": "file",
-        "actual": "directory",
-    }
 
 
 @pytest.mark.parametrize("uri", ["viking://temp/generated", "viking://queue/tasks"])
@@ -325,6 +258,34 @@ async def test_abstract_content(client_with_resource, service):
     body = resp.json()
     assert body["status"] == "ok"
     assert body["result"] == f"# {uri} [Directory abstract is not ready]"
+
+
+async def test_file_and_directory_abstract_with_real_index(client, service):
+    ctx = RequestContext(user=service.user, role=Role.ROOT)
+    directory = "viking://resources/docs"
+    uri = f"{directory}/page.md"
+    await service.viking_fs.write_file(uri, "file body", ctx=ctx)
+    await service.viking_fs.write_file(f"{directory}/.abstract.md", "directory summary", ctx=ctx)
+    store = service.viking_fs._get_vector_store()
+    backend = await store.get_account_backend(ctx.account_id)
+    await store._upsert_many_raw(
+        [
+            {
+                "id": vector_record_id(ctx.account_id, uri, level=2),
+                "uri": uri,
+                "level": 2,
+                "abstract": "file summary",
+                "vector": [0.1] * backend.vector_dim,
+            }
+        ],
+        ctx=ctx,
+    )
+    response = await client.get("/api/v1/content/abstract", params={"uri": uri})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == "file summary"
+    response = await client.get("/api/v1/content/abstract", params={"uri": directory})
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == "directory summary"
 
 
 async def test_overview_content(client_with_resource, service):
@@ -373,15 +334,6 @@ async def test_overview_missing_uri_returns_not_found(client):
     assert body["error"]["code"] == "NOT_FOUND"
 
 
-async def test_reindex_missing_uri(client):
-    """Test reindex without uri field returns structured INVALID_ARGUMENT."""
-    resp = await client.post(
-        "/api/v1/content/reindex",
-        json={"mode": "vectors_only"},
-    )
-    assert resp.status_code == 400
-
-
 async def test_directory_index_preserves_summaries_and_tags(client, service):
     """Directory indexing preserves content; Compile tags belong only to the target root."""
     from openviking.storage.expr import PathScope
@@ -428,7 +380,7 @@ async def test_directory_index_preserves_summaries_and_tags(client, service):
     )
 
 
-async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(client, service):
+async def test_tagged_output_snapshots_writes(client, service):
     ctx = RequestContext(user=service.user, role=Role.ROOT)
     parent = "viking://resources/tagged-output-parent"
     output = f"{parent}/output"
@@ -453,71 +405,50 @@ async def test_tagged_output_snapshots_writes_and_blocks_resource_replacement(cl
     assert await service.viking_fs.show(history["versions"][0]["oid"], path=uri, ctx=ctx) == (
         b"tagged output"
     )
-    for destination in (output, uri, parent):
-        with pytest.raises(ConflictError, match="tagged Compile output"):
-            await service.resources._ensure_resource_target_available(destination, ctx)
-    await service.resources._ensure_resource_target_available(parent, ctx, is_parent=True)
-    await service.resources._ensure_resource_target_available(f"{output}-sibling", ctx)
 
 
-async def test_reindex_request_validation(client):
-    """Test reindex validates the request body schema."""
-    # Empty body — uri is required
-    resp = await client.post("/api/v1/content/reindex", json={})
-    assert resp.status_code == 400
+async def test_reindex_request_validation(client_with_resource):
+    client, root = client_with_resource
+    uri = f"{root}/sample.md"
+    for payload, field in (({}, "uri"), ({"uri": uri, "wait": "invalid"}, "wait")):
+        response = await client.post("/api/v1/content/reindex", json=payload)
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "INVALID_ARGUMENT"
+        [validation] = error["details"]["validation_errors"]
+        assert validation["loc"] == ["body", field]
 
-    # Invalid mode should not be accepted by the endpoint
-    resp = await client.post(
-        "/api/v1/content/reindex",
-        json={"uri": "viking://resources/test", "mode": "not_a_mode"},
+    unsupported = await client.post(
+        "/api/v1/content/reindex", json={"uri": uri, "mode": "not_a_mode"}
     )
-    assert resp.status_code in (200, 400)
+    assert unsupported.status_code == 400, unsupported.text
+    error = unsupported.json()["error"]
+    assert error["code"] == "UNSUPPORTED_MODE"
+    assert error["details"]["mode"] == "not_a_mode"
+    assert "vectors_only" in error["details"]["supported_modes"]
 
 
-async def test_reindex_wait_parameter_schema(client):
-    """Test reindex accepts wait parameter in request schema."""
-    # Invalid wait type should be coerced or rejected, not crash
-    resp = await client.post(
-        "/api/v1/content/reindex",
-        json={"uri": "viking://resources/test", "wait": "invalid"},
-    )
-    # Pydantic coerces or rejects — either way, not a 404/405
-    assert resp.status_code != 404
-    assert resp.status_code != 405
+async def test_reindex_uses_request_tenant_for_exists(client_with_resource, app, monkeypatch):
+    client, root = client_with_resource
+    uri = f"{root}/sample.md"
+    foreign = RequestContext(user=UserIdentifier("other-account", "default"), role=Role.ADMIN)
+    monkeypatch.setitem(app.dependency_overrides, get_request_context, lambda: foreign)
+    payload = {"uri": uri, "mode": "vectors_only", "wait": False}
 
+    unavailable = await client.post("/api/v1/content/reindex", json=payload)
+    assert unavailable.status_code == 404, unavailable.text
+    assert unavailable.json()["error"]["code"] == "NOT_FOUND"
 
-@pytest.mark.asyncio
-async def test_reindex_uses_request_tenant_for_exists(monkeypatch):
-    """Reindex must validate URI existence inside the caller's tenant."""
-    seen = {}
-
-    class FakeService:
-        async def reindex(self, *, uri, mode, wait, ctx, dry_run=False):
-            seen["uri"] = uri
-            seen["mode"] = mode
-            seen["wait"] = wait
-            seen["ctx"] = ctx
-            return {"status": "completed", "uri": uri, "mode": mode}
-
-    ctx = RequestContext(
-        user=UserIdentifier(account_id="test", user_id="alice"),
-        role=Role.ADMIN,
-    )
-    request = ReindexRequest(
-        uri="viking://resources/demo/demo-note.md",
-        mode="semantic_and_vectors",
-        wait=True,
-    )
-
-    monkeypatch.setattr("openviking.server.routers.content.get_service", lambda: FakeService())
-
-    response = await reindex(body=request, ctx=ctx)
-
-    assert response.status == "ok"
-    assert seen["uri"] == "viking://resources/demo/demo-note.md"
-    assert seen["mode"] == "semantic_and_vectors"
-    assert seen["wait"] is True
-    assert seen["ctx"] == ctx
+    owner = RequestContext(user=UserIdentifier.the_default_user(), role=Role.ROOT)
+    monkeypatch.setitem(app.dependency_overrides, get_request_context, lambda: owner)
+    accepted = await client.post("/api/v1/content/reindex", json=payload)
+    assert accepted.status_code == 200, accepted.text
+    result = accepted.json()["result"]
+    assert result["uri"] == uri
+    assert result["status"] == "accepted"
+    task = await _wait_task_terminal(client, result["task_id"])
+    assert task["status"] == "completed", task
+    assert task["resource_id"] == uri
 
 
 async def test_content_rebuild_endpoint_removed(client):

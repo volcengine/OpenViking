@@ -66,16 +66,17 @@ test('listed memory Markdown reads once, reuses the body and invalidates on refr
     assert.equal(tab().source.content, 'Refreshed profile');
 
     await act(async () => {
+      await tab().editing.loadContent();
       await tab().editing.save('Saved profile');
       tab().editing.onSave?.();
     });
     await settle();
-    assert.equal(reads(), 4);
+    assert.equal(reads(), 6);
     assert.equal(tab().source.content, 'Saved profile');
 
     body = 'Other account profile';
     await view.render(page(profile, 'two'));
-    assert.equal(reads(), 5);
+    assert.equal(reads(), 7);
     assert.equal(tab().source.content, 'Other account profile');
   } finally {
     await view.unmount();
@@ -174,8 +175,13 @@ test('a listed Markdown file reads its body while Wiki attrs are pending', async
   }
   const view = await mount(h(OpenVikingProvider, { fetch }, h(Probe)));
   const body = () => browser.previewTabs?.[0]?.source?.content;
+  const readLimits = () =>
+    fetch.calls
+      .filter(({ path }) => path === '/api/v1/content/read')
+      .map(({ query }) => query.limit);
   try {
     assert.equal(fetch.countOf('/api/v1/fs/attrs'), 1);
+    assert.deepEqual(readLimits(), ['2000']);
     assert.equal(body(), 'Chapter text');
     assert.equal(browser.previewUpdatedAt, fileTime);
     assert.equal(fetch.countOf('/api/v1/fs/stat'), 1);
@@ -185,7 +191,7 @@ test('a listed Markdown file reads its body while Wiki attrs are pending', async
       ),
     );
     await settle();
-    assert.equal(fetch.countOf('/api/v1/content/read'), 1);
+    assert.deepEqual(readLimits(), ['2000', '-1']);
     assert.equal(body(), 'Chapter text');
   } finally {
     await view.unmount();

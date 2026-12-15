@@ -11,7 +11,7 @@ import { act, click, type } from './helpers/command-console-dom.mjs';
 const output = await mkdtemp(
   fileURLToPath(
     new URL(
-      '../../../node_modules/.ov-command-console-quick-start-',
+      '../node_modules/.ov-command-console-quick-start-',
       import.meta.url,
     ),
   ),

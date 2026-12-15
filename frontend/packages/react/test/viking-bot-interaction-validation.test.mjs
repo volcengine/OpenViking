@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 import { toastContent } from './helpers/feedback-dom.mjs';
 
 const input = (node, value) =>

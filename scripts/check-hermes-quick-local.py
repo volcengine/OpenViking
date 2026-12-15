@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run real Quick Local installation, local embeddings and profile lifecycle.
 
-Uses a static test LLM configuration. It does not call a remote LLM; extraction
-and interactive setup are separate live release checks.
+Uses a loopback scripted LLM. Hermes loads the installed plugin and discovers
+the actual OpenViking MCP server; no remote LLM credentials are required.
 """
 
 import argparse
@@ -26,6 +26,40 @@ def wait_for_provider(provider, timeout=180):
             return
         time.sleep(.1)
     raise AssertionError("The retained external provider did not recover its managed server")
+
+
+def check_mcp_tools(home, host):
+    """Discover and call tools through the real Hermes MCP registry in a fresh process."""
+    env = {key: value for key, value in os.environ.items() if not key.startswith("OPENVIKING_")}
+    env["HERMES_HOME"] = str(home)
+    probe = """
+import json
+try:
+    from tools.mcp.discovery import discover_mcp_tools
+    from tools.mcp.runtime import shutdown_mcp_servers, reconnect_mcp_server
+except ImportError:
+    from tools.mcp_tool_discovery import discover_mcp_tools
+    from tools.mcp_tool_lifecycle import shutdown_mcp_servers
+    from tools.mcp_tool_loop import reconnect_mcp_server
+from tools.registry import registry
+try:
+    discover_mcp_tools(allowed_mcp_names=["openviking"])
+    tool = "mcp__openviking__search"
+    assert registry.get_entry(tool), "The real Hermes host did not discover OpenViking search"
+    result = registry.dispatch(tool, {"query": "acceptance context", "mode": "list", "limit": 1})
+    parsed = json.loads(result) if isinstance(result, str) and result.lstrip().startswith("{") else result
+    assert not (isinstance(parsed, dict) and parsed.get("error")), parsed
+    toolset = registry.get_toolset_for_tool(tool)
+    assert reconnect_mcp_server("openviking"), "Hermes did not accept a live MCP reconnect"
+    print(json.dumps({"tool": tool, "toolset": toolset, "called": True, "reconnect_requested": True}))
+finally:
+    shutdown_mcp_servers()
+"""
+    result = subprocess.run([sys.executable, "-c", probe], cwd=host, env=env,
+                            text=True, capture_output=True, timeout=90)
+    (home / "mcp-acceptance.log").write_text(result.stdout + result.stderr, encoding="utf-8")
+    result.check_returncode()
+    return json.loads(result.stdout.strip().splitlines()[-1])
 
 
 def check_llm_transports(home, ql, runtime_python):
@@ -128,6 +162,7 @@ def main():
         if key.startswith(("OPENVIKING_", "HERMES_", "__HERMES_")):
             del os.environ[key]
     os.environ.update(
+        HOME=str(root / "user"),
         HERMES_HOME=str(root / "a"),
         HERMES_RUNTIME_DIR=str(root / "host-runtime"),
         HERMES_ENABLE_PROJECT_PLUGINS="0",
@@ -218,7 +253,13 @@ def main():
                 providers.append(provider)
                 module = importlib.import_module(type(provider).__module__)
                 setup = ql.QuickLocalSetup(health_check=module._validate_openviking_reachability)
-                setup.provision(hermes_home=home)
+                setup_flow = importlib.import_module(type(provider).__module__ + "._setup")
+                assert setup_flow._ensure_node(), "Hermes did not prepare the flow runtime"
+                assert setup_flow._run_quick_local_setup(
+                    config=config, provider_config=config["memory"]["openviking"], env_path=home / ".env"
+                ), "Quick Local setup did not complete"
+                assert setup_flow._save_mcp_config(config, config["memory"]["openviking"], home / ".env")
+                (home / "config.yaml").write_text(json.dumps(config), encoding="utf-8")
                 assert len(llm_requests) >= len(evidence["profiles"]) + 1
                 before = {path: path.read_bytes() for path in (
                     server.paths.server_config, server.paths.ovcli_config
@@ -274,15 +315,10 @@ def main():
                     "Acknowledged",
                     session_id="local-smoke-" + name,
                 )
-                assert provider._drain_writers("local-smoke-" + name, timeout=15)
                 session = provider._client.get("/api/v1/sessions/local-smoke-" + name)["result"]
                 assert session["pending_tokens"] > 0
-                browse = json.loads(
-                    provider.handle_tool_call(
-                        "viking_browse", {"path": "viking://", "action": "list"}
-                    )
-                )
-                assert not browse.get("error")
+                assert provider.get_tool_schemas() == []
+                evidence.setdefault("mcp", []).append(check_mcp_tools(home, host))
                 # Keep this provider/session alive through a crash and an
                 # explicit stop. Later use must recover without a new agent.
                 import psutil
@@ -363,6 +399,18 @@ def main():
             wait_for_provider(providers[0])
             assert providers[0]._endpoint != previous and b.status()["pid"] == foreign_pid
             assert providers[0]._client.get("/api/v1/sessions/local-smoke-a")["result"]["pending_tokens"] > 0
+            home = a.paths.root.parent
+            repaired = json.loads((home / "config.yaml").read_text())
+            assert repaired["mcp_servers"]["openviking"]["url"] == previous + "/mcp"
+            # A managed port move asks the user to rerun setup; runtime does not rewrite MCP config.
+            setup_flow = importlib.import_module(type(providers[0]).__module__ + "._setup")
+            assert setup_flow._run_quick_local_setup(
+                config=repaired, provider_config=repaired["memory"]["openviking"], env_path=home / ".env"
+            )
+            assert setup_flow._save_mcp_config(repaired, repaired["memory"]["openviking"], home / ".env")
+            (home / "config.yaml").write_text(json.dumps(repaired), encoding="utf-8")
+            evidence["mcp_after_port_setup"] = check_mcp_tools(home, host)
+            assert b.status()["pid"] == foreign_pid
         finally:
             reset_hermes_home_override(token)
         evidence.update(

@@ -5,6 +5,7 @@ import {
   DirectoryTour,
   DirectoryTourIntro,
 } from '@openviking/react/components/directory-tour';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { mount, settle } from './helpers/module-dom.mjs';
 
 globalThis.MutationObserver = window.MutationObserver;
@@ -35,6 +36,7 @@ const step = {
 };
 
 test('custom single-step content highlights all rows, keeps selection and completes only on click', async () => {
+  await initI18n('en');
   const rows = anchors();
   rows[0].getBoundingClientRect = () => ({
     ...box(100, 32),
@@ -78,9 +80,7 @@ test('custom single-step content highlights all rows, keeps selection and comple
     assert.equal(dialog.querySelector('.ov-directory-tour__progress'), null);
     assert.equal(rows[1].getAttribute('aria-selected'), 'true');
     const count = located;
-    await view.render(
-      h(StrictMode, null, h(DirectoryTour, { ...props, locale: 'zh-CN' })),
-    );
+    await act(() => getI18n().changeLanguage('zh'));
     assert.equal(
       located,
       count,
@@ -146,6 +146,7 @@ test('custom single-step content highlights all rows, keeps selection and comple
 });
 
 test('custom content does not mount for timed-out anchors or late resolutions', async () => {
+  await initI18n('en');
   let resolve;
   let signal;
   let rendered = 0;

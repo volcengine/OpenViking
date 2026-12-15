@@ -4,13 +4,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import zipfile
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Iterator
 
+from openviking.storage.ovpack.domains import ACCOUNT_PATH, normalize_backup_type
 from openviking.storage.ovpack.format import (
     OVPACK_DENSE_PATH,
     OVPACK_INDEX_RECORDS_PATH,
+    OVPACK_IO_CHUNK_SIZE,
     OVPACK_MANIFEST_ZIP_LEAF,
     get_viking_rel_path_from_zip,
     internal_zip_path,
@@ -20,7 +24,6 @@ from openviking.storage.ovpack.format import (
     join_uri,
     manifest_content_sha256,
     normalize_sha256,
-    sha256_hex,
     validate_ovpack_member_path,
 )
 from openviking.storage.ovpack.manifest import (
@@ -30,6 +33,46 @@ from openviking.storage.ovpack.manifest import (
 )
 from openviking.storage.ovpack.policy import validate_import_target_uri
 from openviking_cli.exceptions import InvalidArgumentError
+
+
+@dataclass(frozen=True)
+class ValidatedIndexSummary:
+    record_count: int
+    dense_count: int
+    dense_dimensions: int | None
+
+
+def _hash_zip_member(
+    zf: zipfile.ZipFile,
+    zip_path: str,
+    chunk_size: int = OVPACK_IO_CHUNK_SIZE,
+) -> tuple[int, str]:
+    hasher = hashlib.sha256()
+    total = 0
+    with zf.open(zip_path, "r") as member:
+        while chunk := member.read(chunk_size):
+            total += len(chunk)
+            hasher.update(chunk)
+    return total, hasher.hexdigest()
+
+
+def iter_index_records(
+    zf: zipfile.ZipFile,
+    base_name: str,
+    manifest_entries: dict[str, dict[str, Any]],
+) -> Iterator[dict[str, Any]]:
+    """Stream parsed index records line by line from a validated OVPack ZIP."""
+    records_zip_path = internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH)
+    with zf.open(records_zip_path, "r") as member:
+        for raw_line in member:
+            line = raw_line.decode("utf-8").rstrip("\r\n")
+            record = json.loads(line)
+            rel_path = record.get("path")
+            if isinstance(rel_path, str) and rel_path in manifest_entries:
+                expected_user_id = manifest_entries[rel_path].get("user_id")
+                if expected_user_id:
+                    record["user_id"] = expected_user_id
+            yield record
 
 
 def base_name_from_entries(infolist: list[zipfile.ZipInfo]) -> str:
@@ -121,37 +164,6 @@ def _zip_directory_members_by_path(infolist: list[zipfile.ZipInfo], base_name: s
     return directories
 
 
-def _parse_index_records(raw: bytes, expected_count: int, path: str) -> list[dict[str, Any]]:
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise InvalidArgumentError("Invalid ovpack index records encoding") from exc
-
-    lines = text.splitlines() if text else []
-    if len(lines) != expected_count:
-        raise InvalidArgumentError(
-            "ovpack index record count does not match manifest",
-            details={"path": path, "expected": expected_count, "actual": len(lines)},
-        )
-
-    records: list[dict[str, Any]] = []
-    for index, line in enumerate(lines):
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError as exc:
-            raise InvalidArgumentError(
-                "Invalid JSON in ovpack index record",
-                details={"path": path, "line": index + 1},
-            ) from exc
-        if not isinstance(record, dict):
-            raise InvalidArgumentError(
-                "Invalid ovpack index record",
-                details={"path": path, "line": index + 1},
-            )
-        records.append(record)
-    return records
-
-
 def _validate_index_record(
     record: dict[str, Any],
     manifest_entries: dict[str, dict[str, Any]],
@@ -206,46 +218,46 @@ def _validate_index_record(
         record["user_id"] = expected_user_id
 
 
+def _extract_dense_ref(record: dict[str, Any], index: int) -> tuple[int, int] | None:
+    vector = record.get("vector")
+    if vector is None:
+        return None
+    if not isinstance(vector, dict):
+        raise InvalidArgumentError(
+            "Invalid ovpack index record vector",
+            details={"index": index, "path": record.get("path")},
+        )
+    dense = vector.get("dense")
+    if not isinstance(dense, dict):
+        raise InvalidArgumentError(
+            "Invalid ovpack index record dense vector reference",
+            details={"index": index, "path": record.get("path")},
+        )
+    offset = dense.get("offset")
+    dimensions = dense.get("dimensions")
+    if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
+        raise InvalidArgumentError(
+            "Invalid ovpack dense vector offset",
+            details={"index": index, "path": record.get("path"), "offset": offset},
+        )
+    if not isinstance(dimensions, int) or isinstance(dimensions, bool) or dimensions <= 0:
+        raise InvalidArgumentError(
+            "Invalid ovpack dense vector dimensions",
+            details={"index": index, "path": record.get("path"), "dimensions": dimensions},
+        )
+    return offset, dimensions
+
+
 def _validate_dense_references(
     dense_info: dict[str, Any] | None,
-    dense_data: bytes | None,
-    index_records: list[dict[str, Any]],
+    dense_size: int | None,
+    refs: list[tuple[int, int]],
 ) -> None:
-    refs: list[tuple[int, int]] = []
-    for index, record in enumerate(index_records):
-        vector = record.get("vector")
-        if vector is None:
-            continue
-        if not isinstance(vector, dict):
-            raise InvalidArgumentError(
-                "Invalid ovpack index record vector",
-                details={"index": index, "path": record.get("path")},
-            )
-        dense = vector.get("dense")
-        if not isinstance(dense, dict):
-            raise InvalidArgumentError(
-                "Invalid ovpack index record dense vector reference",
-                details={"index": index, "path": record.get("path")},
-            )
-        offset = dense.get("offset")
-        dimensions = dense.get("dimensions")
-        if not isinstance(offset, int) or isinstance(offset, bool) or offset < 0:
-            raise InvalidArgumentError(
-                "Invalid ovpack dense vector offset",
-                details={"index": index, "path": record.get("path"), "offset": offset},
-            )
-        if not isinstance(dimensions, int) or isinstance(dimensions, bool) or dimensions <= 0:
-            raise InvalidArgumentError(
-                "Invalid ovpack dense vector dimensions",
-                details={"index": index, "path": record.get("path"), "dimensions": dimensions},
-            )
-        refs.append((offset, dimensions))
-
     if not refs:
         if dense_info is not None:
             raise InvalidArgumentError("ovpack dense vector file has no record references")
         return
-    if dense_info is None or dense_data is None:
+    if dense_info is None or dense_size is None:
         raise InvalidArgumentError(
             "ovpack index references dense vectors but dense data is missing"
         )
@@ -271,10 +283,10 @@ def _validate_dense_references(
             details={"expected": dense_info["count"], "actual": len(refs)},
         )
     expected_size = expected_offset * 4
-    if len(dense_data) != expected_size:
+    if dense_size != expected_size:
         raise InvalidArgumentError(
             "ovpack dense vector byte size does not match manifest",
-            details={"expected": expected_size, "actual": len(dense_data)},
+            details={"expected": expected_size, "actual": dense_size},
         )
 
 
@@ -283,11 +295,11 @@ def _validate_index_content(
     manifest: dict[str, Any],
     base_name: str,
     manifest_entries: dict[str, dict[str, Any]],
-) -> list[dict[str, Any]]:
+) -> ValidatedIndexSummary:
     records_info = manifest_index_records_info(manifest)
     records_zip_path = internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH)
     try:
-        records_data = zf.read(records_zip_path)
+        _, actual_records_sha = _hash_zip_member(zf, records_zip_path)
     except KeyError as exc:
         raise InvalidArgumentError(
             "Missing ovpack index records",
@@ -297,35 +309,62 @@ def _validate_index_content(
         records_info.get("sha256"),
         field="index.records.sha256",
     )
-    actual_records_sha = sha256_hex(records_data)
     if actual_records_sha != expected_records_sha:
         raise InvalidArgumentError(
             "ovpack index records sha256 mismatch",
             details={"expected": expected_records_sha, "actual": actual_records_sha},
         )
 
-    index_records = _parse_index_records(
-        records_data,
-        records_info["count"],
-        OVPACK_INDEX_RECORDS_PATH,
-    )
     seen_record_ids: set[str] = set()
-    for index, record in enumerate(index_records):
-        _validate_index_record(record, manifest_entries, index)
-        record_id = record["record_id"]
-        if record_id in seen_record_ids:
-            raise InvalidArgumentError(
-                "Duplicate ovpack index record id",
-                details={"record_id": record_id},
-            )
-        seen_record_ids.add(record_id)
+    dense_refs: list[tuple[int, int]] = []
+    line_count = 0
+    with zf.open(records_zip_path, "r") as member:
+        for index, raw_line in enumerate(member):
+            line_count += 1
+            try:
+                line = raw_line.decode("utf-8").rstrip("\r\n")
+            except UnicodeDecodeError as exc:
+                raise InvalidArgumentError("Invalid ovpack index records encoding") from exc
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise InvalidArgumentError(
+                    "Invalid JSON in ovpack index record",
+                    details={"path": OVPACK_INDEX_RECORDS_PATH, "line": index + 1},
+                ) from exc
+            if not isinstance(record, dict):
+                raise InvalidArgumentError(
+                    "Invalid ovpack index record",
+                    details={"path": OVPACK_INDEX_RECORDS_PATH, "line": index + 1},
+                )
+            _validate_index_record(record, manifest_entries, index)
+            record_id = record["record_id"]
+            if record_id in seen_record_ids:
+                raise InvalidArgumentError(
+                    "Duplicate ovpack index record id",
+                    details={"record_id": record_id},
+                )
+            seen_record_ids.add(record_id)
+            dense_ref = _extract_dense_ref(record, index)
+            if dense_ref is not None:
+                dense_refs.append(dense_ref)
+
+    if line_count != records_info["count"]:
+        raise InvalidArgumentError(
+            "ovpack index record count does not match manifest",
+            details={
+                "path": OVPACK_INDEX_RECORDS_PATH,
+                "expected": records_info["count"],
+                "actual": line_count,
+            },
+        )
 
     dense_info = manifest_dense_info(manifest)
-    dense_data = None
+    dense_size: int | None = None
     if dense_info is not None:
         dense_zip_path = internal_zip_path(base_name, OVPACK_DENSE_PATH)
         try:
-            dense_data = zf.read(dense_zip_path)
+            dense_size, actual_dense_sha = _hash_zip_member(zf, dense_zip_path)
         except KeyError as exc:
             raise InvalidArgumentError(
                 "Missing ovpack dense vector data",
@@ -335,15 +374,18 @@ def _validate_index_content(
             dense_info.get("sha256"),
             field="index.dense.sha256",
         )
-        actual_dense_sha = sha256_hex(dense_data)
         if actual_dense_sha != expected_dense_sha:
             raise InvalidArgumentError(
                 "ovpack dense vector sha256 mismatch",
                 details={"expected": expected_dense_sha, "actual": actual_dense_sha},
             )
 
-    _validate_dense_references(dense_info, dense_data, index_records)
-    return index_records
+    _validate_dense_references(dense_info, dense_size, dense_refs)
+    return ValidatedIndexSummary(
+        record_count=line_count,
+        dense_count=len(dense_refs),
+        dense_dimensions=dense_info["dimensions"] if dense_info is not None else None,
+    )
 
 
 def _validate_internal_members(
@@ -351,18 +393,35 @@ def _validate_internal_members(
     base_name: str,
     manifest: dict[str, Any],
 ) -> None:
+    records_info = manifest_index_records_info(manifest)
     expected_files = {
         internal_zip_path(base_name, OVPACK_MANIFEST_ZIP_LEAF),
         internal_zip_path(base_name, OVPACK_INDEX_RECORDS_PATH),
     }
     if manifest_dense_info(manifest) is not None:
         expected_files.add(internal_zip_path(base_name, OVPACK_DENSE_PATH))
+    package_type = normalize_backup_type(manifest.get("type", "data"))
+    if package_type == "account" and "account" not in manifest:
+        raise InvalidArgumentError("Account packages require account metadata")
+    if "account" in manifest:
+        if package_type == "data":
+            raise InvalidArgumentError("Data packages cannot contain account metadata")
+        expected_files.add(internal_zip_path(base_name, ACCOUNT_PATH))
+    if package_type == "account" and (
+        manifest.get("scopes")
+        or len(manifest.get("entries", [])) > 1
+        or manifest_dense_info(manifest) is not None
+        or records_info["count"] != 0
+    ):
+        raise InvalidArgumentError("Account packages cannot contain data or vectors")
 
     actual_files: set[str] = set()
     for info in infolist:
         safe_zip_path = validate_ovpack_member_path(info.filename, base_name)
         if not is_internal_zip_path(safe_zip_path, base_name) or safe_zip_path.endswith("/"):
             continue
+        if safe_zip_path in actual_files:
+            raise InvalidArgumentError("Duplicate ovpack internal entry")
         actual_files.add(safe_zip_path)
 
     missing = sorted(expected_files - actual_files)
@@ -382,7 +441,7 @@ def validate_manifest_content(
     manifest: dict[str, Any],
     infolist: list[zipfile.ZipInfo],
     base_name: str,
-) -> list[dict[str, Any]]:
+) -> ValidatedIndexSummary:
     if "entries" not in manifest:
         raise InvalidArgumentError(
             "Missing ovpack manifest entries",
@@ -401,6 +460,20 @@ def validate_manifest_content(
     zip_files = _zip_file_members_by_path(infolist, base_name)
     zip_directories = _zip_directory_members_by_path(infolist, base_name)
     _validate_internal_members(infolist, base_name, manifest)
+    if "account" in manifest:
+        metadata = manifest["account"]
+        if not isinstance(metadata, dict) or set(metadata) != {"size", "sha256"}:
+            raise InvalidArgumentError("Invalid ovpack account metadata")
+        if type(metadata["size"]) is not int or metadata["size"] <= 0:
+            raise InvalidArgumentError("Invalid ovpack account size: must be a positive integer")
+        size, digest = _hash_zip_member(zf, internal_zip_path(base_name, ACCOUNT_PATH))
+        if metadata["size"] != size:
+            raise InvalidArgumentError("ovpack account size does not match")
+        if (
+            normalize_sha256(metadata["sha256"], field="account.sha256", path=ACCOUNT_PATH)
+            != digest
+        ):
+            raise InvalidArgumentError("ovpack account checksum does not match")
 
     missing_files = sorted(set(manifest_files) - set(zip_files))
     unexpected_files = sorted(set(zip_files) - set(manifest_files))
@@ -439,7 +512,7 @@ def validate_manifest_content(
 
     for rel_path, (_, safe_zip_path) in sorted(zip_files.items()):
         entry = manifest_files[rel_path]
-        data = zf.read(safe_zip_path)
+        actual_size, actual_sha256 = _hash_zip_member(zf, safe_zip_path)
 
         expected_size = entry.get("size")
         if expected_size is not None:
@@ -452,13 +525,13 @@ def validate_manifest_content(
                     "Invalid ovpack manifest file size",
                     details={"path": rel_path, "size": expected_size},
                 )
-            if len(data) != expected_size:
+            if actual_size != expected_size:
                 raise InvalidArgumentError(
                     "ovpack file size does not match manifest",
                     details={
                         "path": rel_path,
                         "expected": expected_size,
-                        "actual": len(data),
+                        "actual": actual_size,
                     },
                 )
 
@@ -469,7 +542,6 @@ def validate_manifest_content(
                 field="sha256",
                 path=rel_path,
             )
-            actual_sha256 = sha256_hex(data)
             if actual_sha256 != expected_sha256:
                 raise InvalidArgumentError(
                     "ovpack file sha256 does not match manifest",

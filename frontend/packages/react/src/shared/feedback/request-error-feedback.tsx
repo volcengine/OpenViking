@@ -1,12 +1,11 @@
+import { getBuiltInLabels } from './built-in-labels.js';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type {
   RequestErrors,
   RequestFailure,
 } from '../../client/error-events.js';
-import { useLocale } from '../locale-context.js';
+import { useI18nRevision } from '../locale-context.js';
 import { ErrorNotification, errorMessage } from './error-notification.js';
-import enUS from './locales/en-US.js';
-import zhCN from './locales/zh-CN.js';
 
 export function RequestErrorFeedback({ errors }: { errors: RequestErrors }) {
   const failures = useSyncExternalStore(errors.subscribe, errors.getSnapshot);
@@ -22,8 +21,8 @@ function RequestError({
   failure: RequestFailure;
   errors: RequestErrors;
 }) {
-  const locale = useLocale();
-  const text = { 'en-US': enUS, 'zh-CN': zhCN }[locale];
+  useI18nRevision();
+  const text = getBuiltInLabels();
   const dismiss = useCallback(
     () => errors.dismiss(failure.id),
     [errors, failure.id],

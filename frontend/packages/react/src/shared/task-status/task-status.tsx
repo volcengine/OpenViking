@@ -1,17 +1,17 @@
 import type { Locale } from '../locale.js';
-import { useLocale } from '../locale-context.js';
+import { useI18nRevision } from '../locale-context.js';
 import type { TaskSnapshot } from '../task-tracking/types.js';
 import { taskLabels } from './labels.js';
 
 /** A passive view of task snapshots supplied by a module or host. */
 export function TaskStatusList({
   tasks,
-  locale,
 }: {
   tasks?: readonly TaskSnapshot[];
   locale?: Locale;
 }) {
-  const labels = taskLabels(useLocale(locale));
+  useI18nRevision();
+  const labels = taskLabels();
   if (!tasks?.length) return null;
   return (
     <div className="ov-task-status" role="status">

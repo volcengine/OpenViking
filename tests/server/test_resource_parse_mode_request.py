@@ -3,20 +3,20 @@
 
 """Request-boundary coverage for add_resource parse modes."""
 
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
+import zipfile
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from openviking.parse.parser_router import ParserRouter
+from openviking.parse.understanding_api import UnderstandingAPI
 from openviking.server import mcp_endpoint
 from openviking.server.identity import RequestContext, Role
-from openviking.server.routers import resources as resources_router
-from openviking.server.routers.resources import AddResourceRequest
 from openviking_cli.session.user_id import UserIdentifier
 from tests.server.test_api_resources import _wait_task_terminal
 
 
-async def test_add_resource_route_forwards_no_split_mode(client, upload_temp_dir):
+async def test_add_resource_route_forwards_parse_modes(client, upload_temp_dir):
     source = upload_temp_dir / "guide.md"
     content = "# Setup\n\nInstall the package.\n\n# Upgrade\n\nRebuild the index.\n"
     source.write_text(content)
@@ -36,19 +36,57 @@ async def test_add_resource_route_forwards_no_split_mode(client, upload_temp_dir
     assert read.status_code == 200, read.text
     assert read.json()["result"].strip() == content.strip()
 
+    # parse_mode="none" imports a result ZIP through the standard pipeline without re-parsing,
+    # and an invalid update (forged control file) fails without overwriting existing content.
+    artifact_target = "viking://resources/report_docx"
+    archive = upload_temp_dir / "report.docx.zip"
+    section_md = "# First\n\nFirst content.\n"
+    with zipfile.ZipFile(archive, "w") as zipped:
+        zipped.writestr("report/chapters/section.md", section_md)
+    req = {"to": artifact_target, "wait": True, "args": {"parse_mode": "none"}}
+    with (
+        patch.object(UnderstandingAPI, "__init__", side_effect=AssertionError("no API client")),
+        patch.object(ParserRouter, "parse", side_effect=AssertionError("no re-parsing")),
+    ):
+        resp = await client.post("/api/v1/resources", json={**req, "temp_file_id": archive.name})
+    assert resp.status_code == 200 and resp.json()["result"]["status"] == "success", resp.text
+    assert (
+        await client.get(
+            "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
+        )
+    ).json()["result"] == section_md
+    before_abstract = await client.get(
+        "/api/v1/content/read", params={"uri": f"{artifact_target}/.abstract.md"}
+    )
+    assert before_abstract.status_code == 200
+    found = await client.post(
+        "/api/v1/search/find", json={"query": "First content", "target_uri": artifact_target}
+    )
+    assert found.status_code == 200 and found.json()["result"]["resources"]
+
+    invalid = upload_temp_dir / "invalid.zip"
+    with zipfile.ZipFile(invalid, "w") as zipped:
+        zipped.writestr("chapters/section.md", "replaced")
+        zipped.writestr(".abstract.md", "forged")
+    bad = await client.post("/api/v1/resources", json={**req, "temp_file_id": invalid.name})
+    assert bad.status_code >= 400
+    assert (
+        await client.get(
+            "/api/v1/content/read", params={"uri": f"{artifact_target}/chapters/section.md"}
+        )
+    ).json()["result"] == section_md
+    assert (
+        await client.get("/api/v1/content/read", params={"uri": f"{artifact_target}/.abstract.md"})
+    ).json()["result"] == before_abstract.json()["result"]
+
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("public_resource_dns")
-async def test_add_resource_route_forwards_connector_auth_config(monkeypatch: pytest.MonkeyPatch):
+async def test_add_resource_route_forwards_connector_auth_config(client, service, monkeypatch):
     add_resource = AsyncMock(
         return_value={"status": "success", "root_uri": "viking://resources/docs"}
     )
-    service = SimpleNamespace(resources=SimpleNamespace(add_resource=add_resource))
-    monkeypatch.setattr(resources_router, "get_service", lambda: service)
-    ctx = RequestContext(
-        user=UserIdentifier("test_account", "test_user"),
-        role=Role.USER,
-    )
+    monkeypatch.setattr(service.resources, "add_resource", add_resource)
     reference = {
         "openviking_credential_ref": {
             "account_id": "test_account",
@@ -61,19 +99,18 @@ async def test_add_resource_route_forwards_connector_auth_config(monkeypatch: py
         }
     }
 
-    # The managed credential channel is accepted despite extra="forbid" and is
-    # forwarded verbatim to the service layer.
-    await resources_router.add_resource(
-        SimpleNamespace(headers={}),
-        AddResourceRequest(
-            path="https://alidocs.dingtalk.com/i/nodes/NODE1",
-            add_type="dingtalk",
-            to="viking://resources/docs",
-            args={"binding_version": 3},
-            connector_auth_config=reference,
-        ),
-        ctx,
+    response = await client.post(
+        "/api/v1/resources",
+        json={
+            "path": "https://alidocs.dingtalk.com/i/nodes/NODE1",
+            "add_type": "dingtalk",
+            "to": "viking://resources/docs",
+            "args": {"binding_version": 3},
+            "connector_auth_config": reference,
+        },
     )
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["root_uri"] == "viking://resources/docs"
 
     assert add_resource.await_args.kwargs["connector_auth_config"] == reference
 

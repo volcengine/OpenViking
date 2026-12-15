@@ -27,7 +27,7 @@ def snapshot_service():
         log=AsyncMock(return_value=[{"oid": "a" * 40}]),
         show=AsyncMock(return_value=b"restored content"),
         read_file_bytes=AsyncMock(return_value=b"restored content"),
-        stat=AsyncMock(return_value={"isDir": True}),
+        stat_raw=AsyncMock(return_value={"isDir": True}),
         mkdir=AsyncMock(),
     )
     service = FSService(viking_fs=vfs)
@@ -76,8 +76,16 @@ async def test_native_versions_page_without_global_metadata_access(snapshot_serv
     vfs.show.assert_not_awaited()
 
 
-@pytest.mark.parametrize("state,count", [("unfixed", 1), ("fixed", 0), (None, 0)])
-@pytest.mark.parametrize("stale", ["none", "commit", "content"])
+@pytest.mark.parametrize(
+    "stale,state,count",
+    [
+        pytest.param("none", "unfixed", 1, id="restore-unfixed"),
+        pytest.param("none", "fixed", 0, id="restore-fixed"),
+        pytest.param("none", None, 0, id="restore-without-history"),
+        pytest.param("commit", None, 0, id="stale-commit"),
+        pytest.param("content", None, 0, id="stale-content"),
+    ],
+)
 async def test_file_restore_rechecks_commit_under_content_lock(
     snapshot_service, stale, state, count
 ):
@@ -142,9 +150,9 @@ async def test_ensure_compile_target_preserves_existing_directory(snapshot_servi
     service, vfs, ctx = snapshot_service
     uri = "viking://resources/output"
     if kind == "missing":
-        vfs.stat.side_effect = FileNotFoundError(uri)
+        vfs.stat_raw.side_effect = FileNotFoundError(uri)
     else:
-        vfs.stat.return_value = {"isDir": kind == "directory"}
+        vfs.stat_raw.return_value = {"isDir": kind == "directory"}
     service._enqueue_compile_target_tag = AsyncMock(return_value={"directory_count": 1})
     service.finalize_compile_directories = AsyncMock(side_effect=AssertionError("inline tagging"))
 

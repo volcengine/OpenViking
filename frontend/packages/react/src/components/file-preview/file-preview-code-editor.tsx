@@ -1,3 +1,4 @@
+import { Button } from '@arco-design/web-react';
 import {
   ErrorNotification,
   errorMessage,
@@ -6,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Compartment, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
-import { Button } from '../../shared/primitives/button/button.js';
+
 import {
   loadPrismLanguage,
   prismLanguage,
@@ -14,6 +15,7 @@ import {
 import { prismHighlight } from './prism-highlight.js';
 import { editorAnnotations } from './editor-annotations.js';
 import { editorReadOnlySuffix } from './editor-read-only-suffix.js';
+import type { FilePreviewAnnotationTarget } from './file-preview-edit-context.js';
 import type {
   FilePreviewEditorAnnotation,
   FilePreviewLabels,
@@ -24,7 +26,7 @@ export interface FilePreviewCodeEditorProps {
   draft: string;
   source: FilePreviewSource;
   annotations?: readonly FilePreviewEditorAnnotation[];
-  initialAnnotation?: string;
+  initialAnnotation?: FilePreviewAnnotationTarget;
   readOnlySuffix?: string;
   saving: boolean;
   text: Required<FilePreviewLabels>;
@@ -76,12 +78,13 @@ export function FilePreviewCodeEditor(props: FilePreviewCodeEditorProps) {
         }),
       ],
     });
-    const target =
-      initialAnnotation === undefined
-        ? undefined
-        : marked?.annotationPosition(state, initialAnnotation);
     const reveal =
-      initialAnnotation === undefined ? marked?.firstLine(state) : target;
+      typeof initialAnnotation === 'string'
+        ? marked?.annotationPosition(state, initialAnnotation)
+        : initialAnnotation?.locate
+          ? initialAnnotation.locate(state.doc.toString(), annotations ?? [])
+          : marked?.firstLine(state);
+    const target = initialAnnotation === undefined ? undefined : reveal;
     const view = new EditorView({
       parent: container.current!,
       state:
@@ -94,6 +97,8 @@ export function FilePreviewCodeEditor(props: FilePreviewCodeEditorProps) {
           : EditorView.scrollIntoView(reveal, { y: 'center' }),
     });
     editor.current = view;
+    if (typeof initialAnnotation === 'object' && target !== undefined)
+      view.focus();
     return () => {
       editor.current = null;
       view.destroy();

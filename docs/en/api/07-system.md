@@ -148,7 +148,7 @@ Readiness probe for deployment environments. Checks AGFS, VectorDB, APIKeyManage
 No parameters.
 
 **Check Item Descriptions**:
-- `agfs`: Nested filesystem and multi-write sync checks
+- `agfs`: Nested filesystem check
 - `vectordb`: Whether vector database is healthy
 - `api_key_manager`: Whether API key manager is loaded
 - `embedding`: Whether the embedding provider was initialized at startup; no provider request is sent
@@ -172,7 +172,7 @@ curl -X GET http://localhost:1933/ready
 {
   "status": "ready",
   "checks": {
-    "agfs": {"status": "ok", "checks": {"filesystem": "ok", "multiwrite_sync": "not_supported"}},
+    "agfs": {"status": "ok", "checks": {"filesystem": "ok"}},
     "vectordb": "ok",
     "api_key_manager": "ok",
     "embedding": "ok",
@@ -343,6 +343,8 @@ Wait until the processing queues are drained. This check is not scoped to the ca
 **Parameters**
 
 No parameters are required. The optional JSON body accepts legacy `timeout`, which is deprecated and ignored. Empty-body calls continue to work. Configure HTTP timeouts on the client.
+
+Optional `scope`: `"account"` waits for the authenticated account's unfinished non-`Inline` Work; omitted or `"runtime"` keeps queue-drain behavior.
 
 #### 3. Usage Examples
 

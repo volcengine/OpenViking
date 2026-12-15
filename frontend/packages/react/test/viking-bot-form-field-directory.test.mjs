@@ -1,8 +1,8 @@
+import { mount } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
 import { VikingBotInteraction } from '@openviking/react/components/viking-bot/interaction';
-import { mount } from './helpers/module-dom.mjs';
 
 const click = (node) => act(async () => node.click());
 const submit = (view) =>
@@ -65,7 +65,7 @@ test('target field clears errors after confirming a different directory', async 
     assertInvalid(trigger());
     assert.equal(document.activeElement === trigger(), true);
     await click(trigger());
-    const modal = document.querySelector('.ov-context-picker [role=dialog]');
+    const modal = document.querySelector('.ov-context-picker[role=dialog]');
     await click(modal.querySelector('[role=treeitem]'));
     await click(
       [...modal.querySelectorAll('button')].find(

@@ -1,5 +1,8 @@
 import type { OvRequestOptions } from '../../client/types.js';
 import type { Locale } from '../../shared/locale.js';
+
+export type CanEditCompileSkill = (_skillUri: string) => boolean;
+
 export interface FileBrowserWorkflowLabels {
   configure: string;
   target: string;
@@ -29,16 +32,6 @@ export interface FileBrowserWorkflowLabels {
   configurationEmpty: string;
   historyEmpty: string;
   historyLimit: string;
-  snapshotPrompt: string;
-  snapshotChoice: string;
-  keepSnapshot: string;
-  skipSnapshot: string;
-  snapshotFileSaved: string;
-  done: string;
-  snapshotNote: string;
-  saveSnapshot: string;
-  snapshotSaved: string;
-  snapshotUnchanged: string;
   compareChanges: string;
   noChanges: string;
   addedLines: string;

@@ -168,7 +168,6 @@ async fn holder_acquire_refresh_and_release_ignore_client_clock() {
     provider
         .try_acquire_holders_atomic(&requests, "owner", "tree", u128::MAX, u128::MAX, None)
         .await
-        .unwrap()
         .unwrap();
     let tree = provider.read_token(path).await.unwrap().unwrap();
     assert_server_time(&tree, before, now(&provider).await);
@@ -195,7 +194,6 @@ async fn holder_acquire_refresh_and_release_ignore_client_clock() {
             None,
         )
         .await
-        .unwrap()
         .unwrap();
     let before = now(&provider).await;
     assert!(matches!(
@@ -529,6 +527,26 @@ async fn legacy_epoch_tokens_remain_compatible_with_reentry_takeover_and_refresh
         &provider.read_token(future).await.unwrap().unwrap(),
         before,
         now(&provider).await,
+    );
+    let holder = provider
+        .try_acquire_holders_atomic(
+            &[request(future, PathLockKind::Exact)],
+            "future",
+            "holder",
+            0,
+            0,
+            None,
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        holder.acquisitions[0].change,
+        AcquisitionChange::Upgraded { .. }
+    ));
+    let token = provider.read_token(future).await.unwrap().unwrap();
+    assert_eq!(
+        token.holders.iter().map(|holder| holder.id.as_str()).collect::<Vec<_>>(),
+        ["holder", "legacy"]
     );
     runtime.close().await.unwrap();
 }

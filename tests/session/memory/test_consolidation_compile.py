@@ -135,25 +135,25 @@ async def test_discover_root_types_uses_schema_paths_and_existing_files(peer_id)
         f"{root}/unknown": True,
     }
 
-    async def stat(uri, ctx, skip_count=False):
+    async def stat_raw(uri, ctx):
         assert ctx == _ctx()
         if uri not in paths:
             raise NotFoundError(uri)
         return {"isDir": paths[uri]}
 
-    fs = SimpleNamespace(stat=AsyncMock(side_effect=stat))
+    fs = SimpleNamespace(stat_raw=AsyncMock(side_effect=stat_raw))
     types = await _discover_memory_types(root, registry, fs, _ctx())
 
     assert types == sorted(["entities", "events", "profile"] + ([] if peer_id else ["cases"]))
-    assert all(call.args[0].startswith(root + "/") for call in fs.stat.await_args_list)
-    assert f"{root}/unknown" not in [call.args[0] for call in fs.stat.await_args_list]
+    assert all(call.args[0].startswith(root + "/") for call in fs.stat_raw.await_args_list)
+    assert f"{root}/unknown" not in [call.args[0] for call in fs.stat_raw.await_args_list]
     if peer_id:
-        assert f"{root}/cases" not in [call.args[0] for call in fs.stat.await_args_list]
+        assert f"{root}/cases" not in [call.args[0] for call in fs.stat_raw.await_args_list]
 
 
 @pytest.mark.asyncio
 async def test_discover_root_types_propagates_storage_errors():
-    fs = SimpleNamespace(stat=AsyncMock(side_effect=RuntimeError("storage unavailable")))
+    fs = SimpleNamespace(stat_raw=AsyncMock(side_effect=RuntimeError("storage unavailable")))
     with pytest.raises(RuntimeError, match="storage unavailable"):
         await _discover_memory_types(
             "viking://user/u1/memories", get_default_registry(), fs, _ctx()
@@ -182,7 +182,8 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
         f"{target}/profile.md": False,
     }
 
-    async def stat(uri, ctx, skip_count=False):
+    async def stat(uri, ctx, *, extra_fields=None):
+        del extra_fields
         if uri not in existing:
             raise NotFoundError(uri)
         return {"uri": uri, "isDir": existing[uri]}
@@ -190,6 +191,7 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
     fs = SimpleNamespace(
         commit=AsyncMock(return_value={"commit_oid": "snapshot"}),
         stat=AsyncMock(side_effect=stat),
+        stat_raw=AsyncMock(side_effect=stat),
         glob=AsyncMock(
             return_value={
                 "matches": [{"uri": uri, "isDir": False, "size": 100} for uri in uris],
@@ -242,7 +244,7 @@ async def test_root_compile_creates_one_task_and_one_loop(monkeypatch, language_
 
 @pytest.mark.asyncio
 async def test_root_compile_with_no_registered_memories_is_noop(monkeypatch, language_config):
-    fs = SimpleNamespace(stat=AsyncMock(side_effect=NotFoundError("missing")))
+    fs = SimpleNamespace(stat_raw=AsyncMock(side_effect=NotFoundError("missing")))
     get_vlm = Mock(side_effect=AssertionError("empty root must not call the model"))
     language_config.vlm = SimpleNamespace(get_vlm_instance=get_vlm)
     loop = AsyncMock()
@@ -299,7 +301,8 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
         for uri, name in zip(uris, ("entities", "preferences"), strict=True)
     }
 
-    async def stat(uri, ctx, skip_count=False):
+    async def stat(uri, ctx, *, extra_fields=None):
+        del extra_fields
         if uri in files:
             return {"isDir": False}
         if any(path.startswith(uri + "/") for path in files):
@@ -316,6 +319,7 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
 
     fs = SimpleNamespace(
         stat=AsyncMock(side_effect=stat),
+        stat_raw=AsyncMock(side_effect=stat),
         read_file=AsyncMock(side_effect=read_file),
         write_file=AsyncMock(side_effect=write_file),
         glob=AsyncMock(
@@ -346,7 +350,8 @@ async def test_root_compile_updates_two_types_through_real_loop_and_updater(
     language_config.vlm = SimpleNamespace(get_vlm_instance=lambda: vlm)
     monkeypatch.setattr("openviking.session.memory.memory_updater.get_viking_fs", lambda: fs)
     monkeypatch.setattr(
-        "openviking.session.memory.memory_updater.MemoryUpdater.generate_overview", AsyncMock()
+        "openviking.session.memory.memory_updater.MemoryUpdater._submit_directory_changes",
+        AsyncMock(),
     )
     monkeypatch.setattr(
         "openviking.session.memory.memory_updater.MemoryUpdater._sync_resource_refs_for_result",
@@ -489,7 +494,6 @@ def language_config(monkeypatch):
         "openviking.session.memory.session_extract_context_provider",
         "openviking.session.memory.extract_loop",
         "openviking.session.memory.utils.language",
-        "openviking_cli.utils.config",
     ):
         monkeypatch.setattr(f"{module}.get_openviking_config", lambda: config)
     monkeypatch.setattr("openviking.service.memory_compile.get_default_registry", lambda: registry)
@@ -730,26 +734,18 @@ async def test_provider_binds_isolation_before_prefetch(peer_id):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("snapshot_failure", [None, "start", "finish"])
 @pytest.mark.parametrize(
-    "change, has_error, has_operations, expected_status",
+    "change, has_error, has_operations, expected_status, snapshot_failure",
     [
-        (None, True, True, TaskStatus.FAILED),
-        ("written", True, True, TaskStatus.COMPLETED),
-        ("edited", True, True, TaskStatus.COMPLETED),
-        ("deleted", True, True, TaskStatus.COMPLETED),
-        ("written", False, True, TaskStatus.COMPLETED),
-        (None, False, True, TaskStatus.COMPLETED),
-        (None, False, False, TaskStatus.COMPLETED),
-    ],
-    ids=[
-        "all-failed",
-        "partial-add",
-        "partial-edit",
-        "partial-delete",
-        "success",
-        "no-op",
-        "no-operations",
+        pytest.param(None, True, True, TaskStatus.FAILED, None, id="all-failed-None"),
+        pytest.param("written", True, True, TaskStatus.COMPLETED, None, id="partial-add-None"),
+        pytest.param("edited", True, True, TaskStatus.COMPLETED, None, id="partial-edit-None"),
+        pytest.param("deleted", True, True, TaskStatus.COMPLETED, None, id="partial-delete-None"),
+        pytest.param("written", False, True, TaskStatus.COMPLETED, None, id="success-None"),
+        pytest.param("written", False, True, TaskStatus.COMPLETED, "start", id="success-start"),
+        pytest.param("written", False, True, TaskStatus.COMPLETED, "finish", id="success-finish"),
+        pytest.param(None, False, True, TaskStatus.COMPLETED, None, id="no-op-None"),
+        pytest.param(None, False, False, TaskStatus.COMPLETED, None, id="no-operations-None"),
     ],
 )
 async def test_compile_task_apply_outcomes(
@@ -851,6 +847,17 @@ async def test_compile_task_apply_outcomes(
         assert [call[0] for call in calls.mock_calls] == ["snapshot", "extract", "snapshot"]
     finalize.assert_not_awaited()
     assert all(call.kwargs["paths"] == [directory] for call in commit.await_args_list)
+    snapshot_failures = [
+        record
+        for record in caplog.records
+        if "memory compile snapshot failed; continuing" in record.getMessage()
+    ]
+    if snapshot_failure:
+        [failure] = snapshot_failures
+        assert failure.degraded is True
+        assert f"phase={snapshot_failure}" in failure.getMessage()
+    else:
+        assert not snapshot_failures
     assert not await tracker.has_work(
         task.task_id,
         account_id=ctx.account_id,

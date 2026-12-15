@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { getI18n, initI18n } from '@openviking/react/i18n';
 import { act } from './helpers/command-console-dom.mjs';
 import { mount, ok } from './helpers/console-dom.mjs';
 
@@ -8,6 +9,8 @@ function rows(record) {
 }
 
 test('task list renders each task and a localized empty result', async () => {
+  await initI18n('zh');
+  const taskId = '12345678-90ab-4cde-8f12-34567890abcd';
   const host = await mount(
     async (url) =>
       ok(
@@ -15,10 +18,10 @@ test('task list renders each task and a localized empty result', async () => {
           ? []
           : [
               {
-                task_id: 'failed-task',
+                task_id: taskId,
                 task_type: 'compile',
                 status: 'failed',
-                updated_at_iso: '2026-11-20T07:32:00+00:00',
+                updated_at_iso: '2026-11-20T12:32:00.588367+00:00',
                 error: 'Source is missing',
               },
               {
@@ -34,22 +37,30 @@ test('task list renders each task and a localized empty result', async () => {
     await host.execute('ov task list');
     const items = rows(host.records.at(-1));
     assert.equal(items.length, 2);
-    for (const value of [
-      'failed-task',
-      'compile',
+    assert.equal(items[0].parentElement.dataset.compact, 'true');
+    const heading = items[0].querySelector('.ov-command-console__search-main');
+    const title = heading.querySelector('.ov-command-console__search-title');
+    assert.equal(title.textContent, taskId);
+    assert.equal(title.title, taskId);
+    assert.equal(
+      heading.querySelector('.ov-command-console__search-type').textContent,
       'failed',
-      '2026-11-20',
+    );
+    assert.match(
+      items[0].querySelector('.ov-command-console__search-meta').textContent,
+      /^compile · \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
+    );
+    assert.equal(
+      items[0].querySelector('.ov-command-console__search-content').textContent,
       'Source is missing',
-    ]) {
-      assert.ok(items[0].textContent.includes(value));
-    }
+    );
     assert.match(items[1].textContent, /finished-task/);
     assert.match(items[1].textContent, /add_resource/);
     assert.match(items[1].textContent, /completed/);
 
     await host.execute('ov task list --status running');
     assert.match(host.records.at(-1).textContent, /暂无任务/);
-    await host.render({ locale: 'en-US' });
+    await act(() => getI18n().changeLanguage('en'));
     assert.match(host.records.at(-1).textContent, /No tasks/);
     assert.doesNotMatch(host.records.at(-1).textContent, /暂无任务/);
   } finally {
@@ -58,6 +69,7 @@ test('task list renders each task and a localized empty result', async () => {
 });
 
 test('grep renders linked hits with line context and reports result limits', async () => {
+  await initI18n('en');
   const uri = 'viking://resources/demo/notes.md';
   const opened = [];
   const onOpenUri = (value) => opened.push(value);
@@ -88,6 +100,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     const record = host.records.at(-1);
     const items = rows(record);
     assert.equal(items.length, 2);
+    assert.equal(items[0].parentElement.dataset.compact, undefined);
     assert.match(record.textContent, /More matches may exist/);
     assert.equal(
       items[0].querySelector('.ov-command-console__search-content').textContent,
@@ -103,7 +116,7 @@ test('grep renders linked hits with line context and reports result limits', asy
     await act(() => link.click());
     assert.deepEqual(opened, [uri]);
 
-    await host.render({ locale: 'zh-CN', onOpenUri });
+    await act(() => getI18n().changeLanguage('zh'));
     const localized = host.records.at(-1);
     assert.match(localized.textContent, /已达到搜索上限/);
     assert.doesNotMatch(localized.textContent, /More matches may exist/);

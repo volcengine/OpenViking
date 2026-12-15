@@ -166,6 +166,13 @@ class MemoryTypeRegistry:
 
         memory_type = self._parse_memory_type(data)
         if replace:
+            previous = self.get(memory_type.memory_type)
+            if (
+                previous is not None
+                and previous.filename_template == memory_type.filename_template
+                and "directory_maintenance" not in data
+            ):
+                memory_type.directory_maintenance = previous.directory_maintenance
             self.replace(memory_type)
         else:
             self.register(memory_type)
@@ -192,7 +199,7 @@ class MemoryTypeRegistry:
             )
             return 0
 
-        for yaml_file in dir_path_obj.glob("*.yaml"):
+        for yaml_file in sorted(dir_path_obj.glob("*.yaml")):
             try:
                 self.load_from_yaml(str(yaml_file), replace=replace)
                 count += 1
@@ -205,7 +212,7 @@ class MemoryTypeRegistry:
                     extra={"error_type": type(e).__name__},
                 )
 
-        for yaml_file in dir_path_obj.glob("*.yml"):
+        for yaml_file in sorted(dir_path_obj.glob("*.yml")):
             try:
                 self.load_from_yaml(str(yaml_file), replace=replace)
                 count += 1
@@ -261,6 +268,8 @@ class MemoryTypeRegistry:
             stage=stage,
             peer_enabled=data.get("peer_enabled", True),
             overview_template=data.get("overview_template"),
+            abstract_template=data.get("abstract_template"),
+            directory_maintenance=data.get("directory_maintenance"),
         )
 
     async def initialize_memory_files(

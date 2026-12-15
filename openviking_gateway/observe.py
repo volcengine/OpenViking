@@ -32,6 +32,7 @@ class Reason(NamedTuple):
 REASONS = {
     "gateway_key_invalid": Reason(401, "gateway", "api_key_invalid"),
     "openviking_key_invalid": Reason(401, "openviking", "api_key_invalid"),
+    "credential_conflict": Reason(401, "gateway", "api_key_invalid"),
     "openviking_identity_missing": Reason(401, "openviking", "openviking_unavailable"),
     "openviking_not_ordered": Reason(402, "openviking", "quota_or_order"),
     "openviking_forbidden": Reason(403, "openviking", "api_key_invalid"),
@@ -71,6 +72,9 @@ REASONS = {
     "tool_call_invalid": Reason(502, "upstream", "model_error"),
     "tool_loop_limit": Reason(502, "gateway", "gateway_internal"),
     "tool_loop_timeout": Reason(504, "gateway", "timeout"),
+    "secret_seal_failed": Reason(503, "openviking", "openviking_unavailable"),
+    "secret_seal_invalid_request": Reason(400, "gateway", "config_error"),
+    "secret_unseal_failed": Reason(502, "openviking", "openviking_unavailable"),
     # Recorded only: the provider's own error, relayed, and a client that went away.
     "upstream_error": Reason(0, "upstream", "model_error"),
     "client_disconnected": Reason(499, "client", "client_cancelled"),
