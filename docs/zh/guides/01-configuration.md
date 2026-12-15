@@ -2586,17 +2586,37 @@ SQLite Account Store 使用项目已包含的 `aiosqlite` 依赖：
 省略 `params.path`（或整个 `params`）时，默认使用
 `<storage.workspace>/_system/accounts.db`。显式提供的 `path` 必须指向本地持久化
 数据库，相对路径按服务启动工作目录解析；空字符串或非法路径会报错。
-父目录会自动创建。顶层 `service_name` 必填，用于隔离共享同一数据库的部署。
+父目录会自动创建。顶层 `service_name` 必填，用于隔离数据库中的账号数据。
 SQLite 在启动时自动创建账号表，并在独立的 `ov_account_store_schema` 表中记录
 版本。凭据支持与 MySQL/PostgreSQL 相同的 `hash`（默认）和 `encrypted` 模式，
 不持久化明文 API Key；加密模式需配置 `credential_encryption_key`。
 
-SQLite 启用 WAL 和外键约束，写事务通过 `BEGIN IMMEDIATE` 保护读取后修改的操作，
-用户分页及统计使用同一个读取快照。`busy_timeout_ms` 为等待数据库写锁的超时，
-默认 5000 毫秒，必须为正整数；`maxsize` 为每个 Store 的连接上限，
-默认 10，必须为正整数。支持同一主机多个进程共享数据库，应使用支持 SQLite
-锁和 WAL 的本地存储；跨主机部署应选择服务端数据库。已有账号不会自动迁移。
-Account Store 与 Task、Work、Watch、QueueFS 和 PathLock 的存储配置分别独立。
+SQLite Account Store 适用于单机单个 OpenViking 服务实例。多个服务实例
+（包括同机多实例）应使用 MySQL 或 PostgreSQL。数据库文件应放在支持
+SQLite 文件锁和 WAL 的本地存储中。
+
+SQLite 启用 WAL 和外键约束，用户分页及统计使用同一个读取快照。
+各项并发控制的作用分别为：
+
+- `asyncio.Lock` 在每个 Store 对象内排队执行写操作。
+- `BEGIN IMMEDIATE` 在连接之间保护读取后修改的操作，每个数据库同一时刻
+  只能有一个写事务。`busy_timeout_ms` 限制等待数据库写锁的时间，
+  默认 5000 毫秒，必须为正整数。
+- WAL 初始化重试只处理启用 WAL 时的 `BUSY` / `LOCKED`，受配置的超时约束。
+- `maxsize` 限制每个 Store 的连接资源，默认 10，必须为正整数，
+  不表示允许同样数量的并行写事务。
+
+数据库锁也能保护来自其他进程的写入，但这不构成多个 OpenViking 服务实例
+共享 SQLite 的部署支持。已有账号不会自动迁移。Account Store 与
+Task、Work、Watch、QueueFS 和 PathLock 的存储配置分别独立。
+
+账号和用户过滤中，`name_filter` 区分大小写，支持 `*` 和 `?`；
+输入的字面量 `%`、`_`、`=` 使用 `=` 转义。`query_filter` 执行不区分
+大小写的字面子串匹配，`*` 和 `?` 按字面字符处理。两者使用参数绑定及
+`LIKE ... ESCAPE '='`。SQLite 的 `case_sensitive_like=ON` 只改变 ASCII
+大小写匹配，默认 `lower()` 不提供完整 Unicode 大小写折叠。当前账号和
+用户 ID 仅接受 `[a-zA-Z0-9_.@-]+`，不保证 SQLite、MySQL 和 PostgreSQL
+对完整 Unicode 字符集的匹配行为一致。
 
 `redis_mysql` 需要安装 `mysql` extra。`mysql` 部分使用与 MySQL provider
 相同的参数；`cache` 只能包含 `instance`，用于选择顶层

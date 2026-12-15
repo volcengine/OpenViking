@@ -2663,20 +2663,42 @@ Omitting `params.path` (or all of `params`) uses
 `<storage.workspace>/_system/accounts.db`. An explicitly supplied `path` must
 identify a persistent local database; relative paths resolve against the server's
 working directory. Empty or invalid paths are rejected, and parent directories are created.
-The top-level `service_name` is required and isolates deployments sharing the file.
+The top-level `service_name` is required and isolates account data in the database.
 SQLite creates its account tables on startup and tracks their version separately in
 `ov_account_store_schema`. It supports the same `hash` (default) and `encrypted`
 credential modes as MySQL/PostgreSQL and never persists plaintext API keys.
 Encrypted mode requires `credential_encryption_key`.
 
-SQLite enables WAL and foreign-key enforcement. Writes use `BEGIN IMMEDIATE` to
-protect read/modify/write operations; user pages and counts share a read snapshot.
-`busy_timeout_ms` is the positive writer-lock wait timeout (default 5000 ms);
-`maxsize` is the positive per-Store connection limit (default 10). Multiple processes
-may share the database on one host. Use local storage that supports SQLite locking
-and WAL; choose a server database for deployments on multiple hosts. Existing
-accounts are not migrated automatically. Account Store configuration is independent
-of Task, Work, Watch, QueueFS, and PathLock storage.
+SQLite Account Store is intended for a single OpenViking server instance on one
+host. Use MySQL or PostgreSQL for multiple server instances, including instances
+on the same host. Keep the database on local storage that supports SQLite locking
+and WAL.
+
+SQLite enables WAL and foreign-key enforcement; user pages and counts share a
+read snapshot. Concurrency controls have separate roles:
+
+- An `asyncio.Lock` queues writes within each Store object.
+- `BEGIN IMMEDIATE` protects read/modify/write operations across connections.
+  SQLite permits only one writer per database. `busy_timeout_ms` limits the wait
+  for a database write lock (default 5000 ms; a positive integer).
+- WAL initialization retries only handle `BUSY` / `LOCKED` while enabling WAL,
+  within the configured timeout.
+- `maxsize` limits connections per Store (default 10; a positive integer).
+  It bounds connection resources, not the number of simultaneous writers.
+
+Database locks also protect writes from other processes; this does not establish
+support for multiple OpenViking server instances sharing SQLite. Existing accounts
+are not migrated automatically. Account Store configuration is independent of
+Task, Work, Watch, QueueFS, and PathLock storage.
+
+For account and user filtering, `name_filter` is case-sensitive and supports `*`
+and `?`; literal `%`, `_`, and `=` are escaped with `=`. `query_filter` performs a
+case-insensitive literal substring search, with `*` and `?` treated literally.
+Both use bound parameters and `LIKE ... ESCAPE '='`. SQLite's
+`case_sensitive_like=ON` changes ASCII case matching only, and its default
+`lower()` does not provide full Unicode case folding. Current account and user
+IDs accept only `[a-zA-Z0-9_.@-]+`; full Unicode matching equivalence across
+SQLite, MySQL, and PostgreSQL is not guaranteed.
 
 `redis_mysql` requires the `mysql` extra. Its `mysql` block uses the
 same parameters as the MySQL provider. Its `cache` block contains only
