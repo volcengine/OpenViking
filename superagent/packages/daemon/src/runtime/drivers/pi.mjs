@@ -28,6 +28,17 @@ const SKIPPABLE_OVERSIZED_EVENTS = new Set([
 const DIALOG_METHODS = new Set(['confirm', 'select', 'input', 'editor']);
 const PI_EFFORTS = getRuntimeDefinition('pi').efforts;
 
+// Pi 按 reasoning 与 thinkingLevelMap 计算每个模型实际可选的档位：
+// off..high 默认可用，但标 null 的会隐藏；xhigh 和 max 只有显式映射到字符串才出现。
+function piEffortsOf(model) {
+  if (!model?.reasoning) return ['off'];
+  return PI_EFFORTS.filter((level) => {
+    const mapped = model.thinkingLevelMap?.[level];
+    if (mapped === null) return false;
+    return (level !== 'xhigh' && level !== 'max') || mapped !== undefined;
+  });
+}
+
 // Pi reports a failed model request as text only, `<HTTP status>: <the
 // provider's body>` (errorMessage of the assistant message, pi-ai): the
 // status and the body's error type are read out of it here, where Pi's
@@ -436,7 +447,7 @@ export function createPiDriver({ config, logger, host, timeouts, probe, isolatio
       return models.map((model) => ({
         id: formatPiModelId(model),
         effortsKnown: true,
-        efforts: model?.reasoning ? [...PI_EFFORTS] : ['off'],
+        efforts: piEffortsOf(model),
       })).filter((model) => model.id);
     },
 
