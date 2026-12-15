@@ -169,11 +169,15 @@ COPY deploy/docker/pending_health_server.py /usr/local/bin/openviking-pending-he
 RUN mkdir -p /app/.openviking \
  && sed -i 's/\r$//' /usr/local/bin/openviking-entrypoint /usr/local/bin/openviking-pending-health \
  && chmod +x /usr/local/bin/openviking-entrypoint /usr/local/bin/openviking-pending-health
+# Cap glibc per-thread arenas across asyncio worker threads and keep transient
+# buffers above 256 KiB on mmap so freed pages return to the OS after bursts.
 ENV HOME="/app" \
     PATH="/app/.venv/bin:$PATH" \
     OPENVIKING_TREE_SITTER_CACHE_DIR="/app/.cache/tree-sitter-language-pack" \
     OPENVIKING_CONFIG_FILE="/app/.openviking/ov.conf" \
-    OPENVIKING_CLI_CONFIG_FILE="/app/.openviking/ovcli.conf"
+    OPENVIKING_CLI_CONFIG_FILE="/app/.openviking/ovcli.conf" \
+    MALLOC_MMAP_THRESHOLD_="262144" \
+    MALLOC_ARENA_MAX="4"
 
 EXPOSE 1933
 
