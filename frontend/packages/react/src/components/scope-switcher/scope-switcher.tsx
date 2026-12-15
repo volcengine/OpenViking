@@ -27,6 +27,7 @@ function ScopeSwitcherView({
   locale: localeProp,
   children,
   className = '',
+  nowrap = false,
   ...props
 }: ScopeSwitcherProps) {
   const locale = useLocale(localeProp);
@@ -35,7 +36,7 @@ function ScopeSwitcherView({
       <div
         lang={getI18nLocale()}
         {...props}
-        className={`ov-scope-switcher ${className}`}
+        className={`ov-scope-switcher${nowrap ? ' ov-scope-switcher--nowrap' : ''} ${className}`}
       >
         {children}
       </div>
