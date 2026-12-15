@@ -209,13 +209,38 @@ This endpoint is the core entry point for resource management. It supports vario
 
 - Native HTTPS Git imports and watches accept HTTP Basic credentials over TLS as `args.auth_config={"username":"oauth2","token":"..."}`; `username` defaults to `oauth2`. Git `branch` or `commit` remains at the top level of `args`.
 - To import a private TOS object through its HTTP(S) URL, pass exactly one non-empty string: `args.tos_signature` (sent as `X-Tos-Signature`) or `args.tos_access` (sent as `X-Tos-Access`). TOS credentials are used only for the current HEAD/GET fetch, which is staged as a snapshot; they are not persisted to resource metadata or queue jobs.
-- `args.parse_mode` accepts `default` (existing splitting behavior) or `no_split` (parse and convert each source document to one Markdown body).
+- `args.parse_mode` accepts `default` (existing parsing and splitting), `no_split` (parse and convert each source document to one Markdown body), or `none` (import a completed Understanding result ZIP directly).
+- `args.parse_mode="none"` accepts a ZIP URL or an uploaded `temp_file_id`. CLI and SDK callers use their existing `args` option. It reuses normal Understanding ZIP extraction and `ParseResult` construction without uploading, submitting, polling, or re-parsing Markdown and images through built-in parsers. Resource trees, content commits, summaries, vectors, ACLs, tags, and task waiting continue through the standard pipeline.
+- `none` cannot be combined with `args.site=true`, web crawling options (such as `args.depth` and `args.max_pages`), or `parser_backend`.
+- Result ZIPs are limited to 1 GiB (`1024³` bytes) of extracted data and 1024 total file/directory entries (including implicit parent directories). Declared sizes are checked before extraction and actual bytes during copying. Packages without non-empty content files are rejected.
+- Result ZIPs must not contain `.abstract.md`, `.overview.md`, `.relations.json`, `.artifact_manifest.json`, `.source.json`, or storage control files, including entries inside nested paths. Supplied `.image_mappings.json` files are matched case-insensitively, ignored and regenerated. ZIP names without a valid document name, such as `..zip` and `...zip`, are rejected.
+- Infer the original format from the filename or the existing `args.resource_name`, for example `report.pdf.zip`, `report.docx.zip`, or `resource_name="report.docx"`. If no original extension is recognized, use PDF. Media artifacts reserve the normal media destination. Connector sources are unsupported in this mode.
 - `args.site=true/false` forces/opts out of whole-site (sitemap/RSS) ingestion, `args.max_pages` etc. override the `webfeed` config; the recursive web crawler accepts `args.depth`, `args.max_pages`, `args.include_paths`, `args.exclude_paths`, `args.allow_external_links`, `args.skip_download_links`.
 - Feishu user-token imports pass `args.feishu_access_token`.
 - Application imports accept only `args.feishu_app_id`. It requires a host-injected provider registered with `set_feishu_client_assertion_provider_factory`; standalone Core reports missing credentials if no provider is available. A request App ID never borrows an Account default Secret.
 - Explicit tenant tokens use `args.lark_file={"tenant_access_token":"..."}` for direct native document fetching. User and tenant tokens are mutually exclusive. Tenant tokens support one-time ingestion only; use application credentials for directories and Watches.
 - `feishu.oauth_base_url` selects the OAuth endpoint; Public domains use the SDK OAuth defaults; custom domains require an explicit OAuth base URL. Async jobs and Watches preserve application identity in private auth state and reacquire tokens when restored.
 - Core `add_resource` fields such as `path`, `to`, `watch_interval`, and `include` are not allowed inside `args`. Native imports also reject `args.exclude`; TOS Connector imports accept it with `args.tos_prefix`.
+
+`none` is a string value, not `null` or Python `None`. It only skips format parsing, accepts a parsed-result ZIP, and continues semantic and vector processing.
+
+**Importing artifacts without format parsing**:
+
+`report.zip` contains the existing Markdown, images, and chapter directories. Declare that it is a completed Understanding result through `args`:
+
+```bash
+ov add-resource ./report.zip --to 'viking://~/resources/report' \
+  --args '{"parse_mode":"none"}' --wait
+```
+
+```python
+result = await client.add_resource(
+    "./report.zip",
+    to="viking://~/resources/report",
+    wait=True,
+    options={"args": {"parse_mode": "none"}},
+)
+```
 
 **Additional Notes**:
 - `to` and `parent` cannot be specified together. `to` is the final save location: a missing target is created, and an existing target is refreshed. If the target is a directory, old files or subdirectories that are not produced by the current import may be removed. `parent` is the destination directory, and is the right option for adding a new resource under an existing directory; use `create_parent=true` or CLI `--parent-auto-create` when that directory should be created automatically. When the imported `root_uri` is the same as `to`, semantic and vector processing reuse unchanged content and process only the changed parts.
