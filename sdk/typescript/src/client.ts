@@ -1398,7 +1398,7 @@ export class OpenVikingClient {
     options: ExportPackOptions = {},
   ): Promise<string> {
     return this.downloadToFile(
-      "/api/v1/pack/full-backup",
+      "/api/v1/pack/backup-full",
       compact({
         max_part_size: options.maxPartSize,
       }),
@@ -1417,7 +1417,7 @@ export class OpenVikingClient {
       throw new Error("Full dump ZIP must be an existing Node.js local file");
     const form = new FormData();
     form.set("file", file.blob, file.filename);
-    return this.request("POST", "/api/v1/pack/full-restore", { form });
+    return this.request("POST", "/api/v1/pack/restore-full", { form });
   }
 
   /** Import a local OVPack file or multi-part bundle under a parent URI. */

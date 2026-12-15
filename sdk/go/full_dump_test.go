@@ -16,13 +16,13 @@ func TestFullDumpTransport(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		switch r.URL.Path {
-		case "/api/v1/pack/full-backup":
+		case "/api/v1/pack/backup-full":
 			body := readJSONBody(t, r)
 			if body["max_part_size"] != float64(2048) {
 				t.Errorf("body = %v", body)
 			}
 			_, _ = w.Write([]byte("full-dump-data"))
-		case "/api/v1/pack/full-restore":
+		case "/api/v1/pack/restore-full":
 			file, _, err := r.FormFile("file")
 			if err != nil {
 				t.Error(err)

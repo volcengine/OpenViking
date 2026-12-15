@@ -2623,7 +2623,7 @@ class AsyncHTTPClient:
         body: Dict[str, Any] = {}
         if max_part_size is not None:
             body["max_part_size"] = max_part_size
-        await self._stream_to_file("POST", "/api/v1/pack/full-backup", path, json=body)
+        await self._stream_to_file("POST", "/api/v1/pack/backup-full", path, json=body)
         return str(path)
 
     async def restore_full_ovpack(self, file_path: str) -> Dict[str, Any]:
@@ -2633,7 +2633,7 @@ class AsyncHTTPClient:
         with open(file_path, "rb") as file:
             response = await self._request(
                 "POST",
-                "/api/v1/pack/full-restore",
+                "/api/v1/pack/restore-full",
                 files={"file": (Path(file_path).name, file, "application/zip")},
             )
         return self._handle_response(response)

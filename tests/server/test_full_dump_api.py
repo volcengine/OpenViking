@@ -34,7 +34,7 @@ def http_client(app, **kwargs):
 
 async def restore_upload(client, content):
     return await client.post(
-        "/api/v1/pack/full-restore",
+        "/api/v1/pack/restore-full",
         files={"file": ("dump.zip", content)},
     )
 
@@ -375,7 +375,7 @@ async def test_real_root_restore_failure_retry_cancel_and_limit(tmp_path, monkey
         app,
         headers={"X-API-Key": ROOT_KEY, "X-OpenViking-Account": "spoofed-tenant"},
     ) as client:
-        response = await client.post("/api/v1/pack/full-backup")
+        response = await client.post("/api/v1/pack/backup-full")
         assert response.status_code == 200, response.text
         data = response.content
         assert len(data) == app.state.config.temp_upload.shared_max_size_bytes
@@ -409,7 +409,7 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
                 ("restore", {"files": {"file": ("dump.zip", b"zip")}}),
             ]:
                 response = await client.post(
-                    f"/api/v1/pack/full-{operation}", headers=headers, **options
+                    f"/api/v1/pack/{operation}-full", headers=headers, **options
                 )
                 assert response.status_code == status, response.text
         response = await client.post(

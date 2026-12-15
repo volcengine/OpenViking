@@ -15,7 +15,7 @@ async def test_full_dump_clients(tmp_path, client_type):
 
     def handle(request):
         calls.append(request.url.path)
-        if request.url.path.endswith("backup"):
+        if request.url.path == "/api/v1/pack/backup-full":
             assert json.loads(request.content) == {"max_part_size": 2048}
             return httpx.Response(200, content=b"full-dump-archive")
         assert b"full-dump-archive" in request.content
@@ -33,8 +33,8 @@ async def test_full_dump_clients(tmp_path, client_type):
         result = client.restore_full_ovpack(path)
         assert (await result if client_type is AsyncHTTPClient else result) == {"restored": True}
         assert calls == [
-            "/api/v1/pack/full-backup",
-            "/api/v1/pack/full-restore",
+            "/api/v1/pack/backup-full",
+            "/api/v1/pack/restore-full",
         ]
     finally:
         await async_client.close()

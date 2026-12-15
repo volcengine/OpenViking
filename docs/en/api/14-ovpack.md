@@ -17,8 +17,8 @@ The full HTTP routes are:
 
 | Method | Path | Input | Result |
 |---|---|---|---|
-| POST | `/api/v1/pack/full-backup` | Optional JSON `{"max_part_size":268435456}`; omitted body uses defaults | Downloadable `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
+| POST | `/api/v1/pack/backup-full` | Optional JSON `{"max_part_size":268435456}`; omitted body uses defaults | Downloadable `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/restore-full` | Multipart `file` | `result.restored=true` |
 
 Full backup always includes vectors; `max_part_size` limits each **inner** OVPack
 part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
@@ -85,7 +85,7 @@ Use an explicit local ZIP file path. Backup returns its path; restore returns
 
 ### backup_full_ovpack
 
-`POST /api/v1/pack/full-backup` downloads all registered accounts as a full
+`POST /api/v1/pack/backup-full` downloads all registered accounts as a full
 dump ZIP. ROOT authentication is required. Stop all writers before calling it.
 
 | JSON parameter | Type | Required | Default | Description |
@@ -99,14 +99,14 @@ filename `openviking-full-dump.zip`, rather than a JSON envelope.
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-backup \
+curl -X POST http://localhost:1933/api/v1/pack/backup-full \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
   --output full-dump.zip
 ```
 
 ### restore_full_ovpack
 
-`POST /api/v1/pack/full-restore` receives a ZIP and restores all saved accounts.
+`POST /api/v1/pack/restore-full` receives a ZIP and restores all saved accounts.
 ROOT authentication is required. Stop all writers before restore and keep them
 stopped until it succeeds, including retries; this request does not pause them automatically.
 
@@ -127,7 +127,7 @@ cleanup rules above apply before and during logical restore.
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-restore \
+curl -X POST http://localhost:1933/api/v1/pack/restore-full \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
   -F "file=@full-dump.zip"
 ```

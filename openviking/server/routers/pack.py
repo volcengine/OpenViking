@@ -99,7 +99,7 @@ class _FullDumpFileResponse(FileResponse):
             await _cleanup_full_dump(self._directory)
 
 
-@router.post("/full-backup")
+@router.post("/backup-full")
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
     request: Request,
@@ -122,7 +122,7 @@ async def backup_full_dump(
         raise
 
 
-@router.post("/full-restore")
+@router.post("/restore-full")
 @require_auth_role(Role.ROOT)
 async def restore_full_dump(
     request: Request,

@@ -2026,7 +2026,7 @@ impl HttpClient {
         }
 
         let to_path = Path::new(to);
-        let extension = if endpoint == "/api/v1/pack/full-backup" {
+        let extension = if endpoint == "/api/v1/pack/backup-full" {
             "zip"
         } else {
             "ovpack"
@@ -2132,7 +2132,7 @@ impl HttpClient {
             body["max_part_size"] = json!(size);
         }
         self.request_pack(
-            "/api/v1/pack/full-backup",
+            "/api/v1/pack/backup-full",
             body,
             Some(to),
             "openviking-full-dump",
@@ -2150,7 +2150,7 @@ impl HttpClient {
         self.create_uploader()
             .upload_file(
                 path,
-                "/api/v1/pack/full-restore",
+                "/api/v1/pack/restore-full",
                 &[],
                 self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
             )

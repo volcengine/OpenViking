@@ -73,13 +73,13 @@ describe("OpenVikingClient", () => {
       try {
         const fetcher = vi.fn<typeof fetch>(async (input, init) => {
           const path = new URL(String(input)).pathname;
-          if (path === "/api/v1/pack/full-backup") {
+          if (path === "/api/v1/pack/backup-full") {
             expect(JSON.parse(String(init?.body))).toEqual({
               max_part_size: 2048,
             });
             return new Response("full-dump-data");
           }
-          expect(path).toBe("/api/v1/pack/full-restore");
+          expect(path).toBe("/api/v1/pack/restore-full");
           const form = init?.body as FormData;
           const file = form.get("file") as Blob;
           expect(file.size).toBe(size);

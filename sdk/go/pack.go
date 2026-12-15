@@ -60,7 +60,7 @@ func (c *Client) BackupFullOVPack(ctx context.Context, to string, maxPartSize in
 		body["max_part_size"] = maxPartSize
 	}
 	outPath := packOutputPath(to, "", "openviking-full-dump", ".zip")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-backup", body, outPath, "")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/backup-full", body, outPath, "")
 	return outPath, err
 }
 
@@ -73,7 +73,7 @@ func (c *Client) RestoreFullOVPack(ctx context.Context, source string) (map[stri
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("openviking: full dump ZIP must be a file")
 	}
-	data, err := c.uploadFile(ctx, source, "/api/v1/pack/full-restore", nil)
+	data, err := c.uploadFile(ctx, source, "/api/v1/pack/restore-full", nil)
 	if err != nil {
 		return nil, err
 	}

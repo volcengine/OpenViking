@@ -14,8 +14,8 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 
 | 方法 | 路径 | 输入 | 返回 |
 |---|---|---|---|
-| POST | `/api/v1/pack/full-backup` | 可选 JSON `{"max_part_size":268435456}`，不传请求体使用默认值 | 下载 `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/full-restore` | Multipart `file` | `result.restored=true` |
+| POST | `/api/v1/pack/backup-full` | 可选 JSON `{"max_part_size":268435456}`，不传请求体使用默认值 | 下载 `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/restore-full` | Multipart `file` | `result.restored=true` |
 
 全量备份固定包含向量；`max_part_size` 限制内部 OVPack 分片，不限制外层 ZIP。
 ZIP 仅使用未压缩的普通文件，根目录包含 `full-dump.json`。恢复拒绝压缩条目、重复路径、
@@ -68,7 +68,7 @@ SDK 直接将 ZIP 提交给恢复接口。
 
 ### backup_full_ovpack
 
-`POST /api/v1/pack/full-backup` 将所有已注册账号打包为全量备份 ZIP 下载。
+`POST /api/v1/pack/backup-full` 将所有已注册账号打包为全量备份 ZIP 下载。
 仅允许 ROOT 执行，调用前停止所有写入。
 
 | JSON 参数 | 类型 | 必填 | 默认值 | 说明 |
@@ -82,14 +82,14 @@ JSON 请求体可省略，不传或传 `{}` 使用默认值，不接受未知 JS
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-backup \
+curl -X POST http://localhost:1933/api/v1/pack/backup-full \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
   --output full-dump.zip
 ```
 
 ### restore_full_ovpack
 
-`POST /api/v1/pack/full-restore` 直接接收 ZIP 并恢复所有已备份账号。
+`POST /api/v1/pack/restore-full` 直接接收 ZIP 并恢复所有已备份账号。
 仅允许 ROOT 执行。恢复前停止所有写入，并持续停写直到恢复成功，包括失败后的重试期间；
 接口不会自动暂停写入。
 
@@ -109,7 +109,7 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-restore \
+curl -X POST http://localhost:1933/api/v1/pack/restore-full \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
   -F "file=@full-dump.zip"
 ```
