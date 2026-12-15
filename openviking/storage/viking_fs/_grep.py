@@ -7,7 +7,7 @@ import sys
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
-from openviking.core.index_metadata import file_size_from_metadata
+from openviking.core.index_metadata import FileInfo, IndexMetadata, parse_index_metadata
 from openviking.core.namespace import is_session_uri
 from openviking.observability.log_safety import safe_uri_for_log
 from openviking.pyagfs import compile_grep_pattern
@@ -585,31 +585,33 @@ class _GrepMixin:
         # The backend returns a page of candidates, so a full page may be incomplete.
         candidate_limit_reached = len(result) >= remote_return_limit
         real_ctx = self._ctx_or_default(ctx)
-        sizes_by_uri: Dict[str, Optional[int]] = {}
+        metadata_by_uri: Dict[str, IndexMetadata] = {}
         for record in result:
             candidate_uri = record.get("uri")
-            if candidate_uri:
-                # Duplicate candidates must not replace a known size with an unknown one.
-                if sizes_by_uri.get(candidate_uri) is None:
-                    sizes_by_uri[candidate_uri] = file_size_from_metadata(record.get("description"))
-        candidate_uris = list(sizes_by_uri)
-        if allowed_uris is not None:
-            candidate_uris = [
-                candidate_uri for candidate_uri in candidate_uris if candidate_uri in allowed_uris
-            ]
-        if excluded_prefix:
-            candidate_uris = [
-                u
-                for u in candidate_uris
-                if u != excluded_prefix and not u.startswith(excluded_prefix + "/")
-            ]
+            if not candidate_uri:
+                continue
+            metadata = parse_index_metadata(record.get("description"))
+            previous = metadata_by_uri.get(candidate_uri)
+            if previous is None:
+                metadata_by_uri[candidate_uri] = metadata
+            elif previous.file_info.size is None:
+                previous.file_info.size = metadata.file_info.size
         # search_by_keywords already applied _tenant_filter (including acl_filter);
         # keep in-memory namespace/peer guards without repeating ACL vector scrolls.
-        candidate_uris = [u for u in candidate_uris if self._is_accessible(u, real_ctx)]
+        metadata_by_uri = {
+            u: metadata
+            for u, metadata in metadata_by_uri.items()
+            if (allowed_uris is None or u in allowed_uris)
+            and (
+                not excluded_prefix
+                or (u != excluded_prefix and not u.startswith(excluded_prefix + "/"))
+            )
+            and self._is_accessible(u, real_ctx)
+        }
         # Step 2: local fs precise matching on candidate files
-        if candidate_uris:
+        if metadata_by_uri:
             grep_result = await self._grep_in_files(
-                candidate_uris,
+                metadata_by_uri,
                 pattern,
                 case_insensitive,
                 node_limit,
@@ -620,12 +622,10 @@ class _GrepMixin:
         else:
             grep_result = {"matches": [], "count": 0, "match_count": 0, "files_scanned": 0}
 
-        for match in grep_result["matches"]:
-            match["size"] = sizes_by_uri.get(match["uri"])
         grep_result["search_mode"] = "indexed"
         if candidate_limit_reached:
             grep_result["candidate_limit_reached"] = True
-        if not candidate_uris or (tag_filter is None and not include_tags):
+        if not metadata_by_uri or (tag_filter is None and not include_tags):
             return grep_result
         return self._attach_grep_tags(
             grep_result,
@@ -676,7 +676,7 @@ class _GrepMixin:
 
     async def _grep_in_files(
         self,
-        file_uris: List[str],
+        metadata_by_uri: Dict[str, IndexMetadata],
         pattern: str,
         case_insensitive: bool,
         node_limit: Optional[int],
@@ -691,7 +691,7 @@ class _GrepMixin:
         results = []
         files_scanned = 0
 
-        for file_uri in file_uris:
+        for file_uri, metadata in metadata_by_uri.items():
             files_scanned += 1
             try:
                 content_bytes = await self._read_bytes(file_uri, real_ctx)
@@ -707,6 +707,7 @@ class _GrepMixin:
                 remaining_limit,
                 before_context,
                 after_context,
+                metadata=metadata,
             )
             results.extend(matches)
             if results and node_limit and len(results) >= node_limit:
@@ -1165,7 +1166,7 @@ class _GrepMixin:
                 if authorized
                 else await self.read(entry_uri, ctx=ctx)
             )
-            size = len(content)
+            metadata = IndexMetadata(file_info=FileInfo(size=len(content)))
             if isinstance(content, bytes):
                 content = content.decode("utf-8", errors="replace")
             if content_transform is not None:
@@ -1178,9 +1179,8 @@ class _GrepMixin:
                 node_limit,
                 before_context,
                 after_context,
+                metadata=metadata,
             )
-            for match in matches:
-                match["size"] = size
             return matches, 1
         except Exception as e:
             logger.debug(
@@ -1196,11 +1196,15 @@ class _GrepMixin:
         node_limit: Optional[int],
         before_context: int,
         after_context: int,
+        *,
+        metadata: IndexMetadata,
     ) -> List[Dict[str, Any]]:
         limit = min(len(lines), max(1, node_limit)) if node_limit else len(lines)
         indices = await asyncio.to_thread(compiled_pattern.matching_lines, lines, limit)
         return [
-            self._build_grep_match(uri, lines, index, before_context, after_context)
+            self._build_grep_match(
+                uri, lines, index, before_context, after_context, metadata=metadata
+            )
             for index in indices
         ]
 
@@ -1211,11 +1215,14 @@ class _GrepMixin:
         line_index: int,
         before_context: int,
         after_context: int,
+        *,
+        metadata: IndexMetadata,
     ) -> Dict[str, Any]:
         match = {
             "line": line_index + 1,
             "uri": uri,
             "content": lines[line_index],
+            "size": metadata.file_info.size,
         }
         if before_context > 0:
             start = max(0, line_index - before_context)

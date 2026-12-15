@@ -11,6 +11,7 @@ from openviking.core.index_metadata import (
     deserialize_index_metadata,
     file_size_from_metadata,
     merge_index_metadata,
+    parse_index_metadata,
 )
 from openviking.storage.index_action import FieldPatch, IndexAction
 from openviking.storage.queuefs.embedding_msg import (
@@ -81,6 +82,7 @@ def test_field_patch_roundtrip_and_resolution():
     [None, "legacy skill description", "[]", '{"file_info":null}'],
 )
 def test_index_metadata_accepts_legacy_descriptions(description):
+    assert parse_index_metadata(description) == IndexMetadata()
     assert file_size_from_metadata(description) is None
     metadata = IndexMetadata(file_info=FileInfo(size=0))
     patch = FieldPatch({"description": metadata.model_dump_json()})

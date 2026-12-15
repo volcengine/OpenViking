@@ -50,8 +50,13 @@ def merge_index_metadata(existing: str | None, incoming: str | None) -> str:
     return json.dumps(metadata, ensure_ascii=False, separators=(",", ":"))
 
 
-def file_size_from_metadata(description: str | None) -> int | None:
+def parse_index_metadata(description: str | None) -> IndexMetadata:
+    """Parse indexed metadata, using defaults for legacy or invalid descriptions."""
     try:
-        return IndexMetadata.model_validate(deserialize_index_metadata(description)).file_info.size
+        return IndexMetadata.model_validate(deserialize_index_metadata(description))
     except ValidationError:
-        return None
+        return IndexMetadata()
+
+
+def file_size_from_metadata(description: str | None) -> int | None:
+    return parse_index_metadata(description).file_info.size
