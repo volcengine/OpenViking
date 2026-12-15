@@ -9,7 +9,6 @@ from loguru import logger
 import openviking as ov
 from openviking.core.namespace import uri_parts
 from openviking.core.peer_id import normalize_peer_id
-from openviking_cli.exceptions import InvalidArgumentError
 from vikingbot.config.loader import load_config
 
 if TYPE_CHECKING:
@@ -40,8 +39,6 @@ def _peer_id_from_external_id(peer_id: Optional[str]) -> Optional[str]:
 
 
 class VikingClient:
-    _skill_snapshot: Optional[Mapping[str, Any]] = None
-
     def __init__(
         self,
         workspace_id: Optional[str] = None,
@@ -68,11 +65,6 @@ class VikingClient:
         self.auth_mode = self._resolve_auth_mode(openviking_config)
         self.mode = "local" if self.auth_mode == "dev" else "remote"
         self.api_key_type = self._resolve_api_key_type(openviking_config)
-
-        self._skill_snapshot = (connection or {}).get("skill_snapshot")
-        snapshot_id = (self._skill_snapshot or {}).get("snapshot_id")
-        if snapshot_id and not re.fullmatch(r"[0-9a-fA-F]{40}", snapshot_id):
-            raise ValueError("Skill snapshot_id must be a commit ID")
         self._request_connection = self._normalize_connection(connection)
         self._request_role: str | None = None
 
@@ -258,8 +250,7 @@ class VikingClient:
                 items.append(dict(item))
             else:
                 items.append(self._matched_context_to_dict(item))
-        # Search snippets cannot supply live rules from the task's pinned Skill.
-        return [item for item in items if not self._skill_snapshot_ref(item.get("uri", ""))]
+        return items
 
     def _matched_context_total(
         self,
@@ -272,7 +263,7 @@ class VikingClient:
             total = result.get("total")
         else:
             total = getattr(result, "total", None)
-        if isinstance(total, int) and not self._skill_snapshot:
+        if isinstance(total, int):
             return total
         return len(memories) + len(resources) + len(skills)
 
@@ -583,25 +574,7 @@ class VikingClient:
         )
         return entries
 
-    def _skill_snapshot_ref(self, uri: str) -> Optional[str]:
-        """Select the task's immutable Skill commit; reads outside its package stay live."""
-        snapshot = self._skill_snapshot
-        if snapshot and (
-            uri == snapshot["uri"] or uri.startswith(snapshot["uri"].rstrip("/") + "/")
-        ):
-            return snapshot.get("snapshot_id")
-        return None
-
     async def stat(self, uri: str) -> Dict[str, Any]:
-        if self._skill_snapshot_ref(uri):
-            try:
-                data = await self.download_bytes(uri)
-            except InvalidArgumentError as exc:
-                # Git reports existing trees through its invalid-operation response.
-                if "path is a directory, not a file:" not in str(exc):
-                    raise
-                return {"uri": uri, "isDir": True, "size": 0}
-            return {"uri": uri, "isDir": False, "size": len(data)}
         client = self.client
         should_close = False
         scoped_user_id = self._owner_user_id_for_uri(uri)
@@ -628,11 +601,6 @@ class VikingClient:
         return await self.client.tree(uri, node_limit=node_limit, offset=offset)
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
-        if self._skill_snapshot_ref(uri):
-            if offset < 0 or limit < -1:
-                raise ValueError("Invalid snapshot line range")
-            lines = (await self.download_bytes(uri)).decode("utf-8").splitlines(keepends=True)
-            return "".join(lines[offset:] if limit == -1 else lines[offset : offset + limit])
         return await self.client.read_raw(uri, offset=offset, limit=limit)
 
     async def git_show_bytes(self, uri: str, snapshot_id: str) -> bytes:
@@ -647,9 +615,6 @@ class VikingClient:
             client, should_close = await self._get_user_scoped_client(scoped_user_id)
 
         try:
-            snapshot_id = self._skill_snapshot_ref(uri)
-            if snapshot_id:
-                return (await client.git_show(snapshot_id, path=uri))["bytes"]
             return await client.download_bytes(uri)
         finally:
             if should_close:
@@ -774,15 +739,6 @@ class VikingClient:
             limit: Number of lines to read, -1 means read to end; only used for level="read"
             raise_on_error: Propagate read errors when the caller must distinguish them from empty files.
         """
-        if self._skill_snapshot_ref(uri):
-            if level in {"read", "raw"}:
-                return await self.read_raw(uri, offset=offset, limit=limit)
-            if level in {"abstract", "overview"}:
-                directory = uri.rstrip("/")
-                if not (await self.stat(uri))["isDir"]:
-                    directory = directory.rsplit("/", 1)[0]
-                return await self.read_raw(f"{directory}/.{level}.md")
-            raise ValueError(f"Unsupported level: {level}")
         client = self.client
         should_close = False
         scoped_user_id = user_id or self._owner_user_id_for_uri(uri)
@@ -1021,8 +977,6 @@ class VikingClient:
         user_id: Optional[str] = None,
     ) -> Dict[str, Any]:
         """通过模式（正则表达式）搜索内容"""
-        if self._skill_snapshot_ref(uri):
-            raise ValueError("Read fixed Skill files with openviking_multi_read")
         client = self.client
         should_close = False
         if user_id:
@@ -1036,13 +990,6 @@ class VikingClient:
                 node_limit=node_limit,
                 exclude_uri=exclude_uri,
             )
-            if (self._skill_snapshot or {}).get("snapshot_id"):
-                result["matches"] = [
-                    item
-                    for item in result.get("matches", [])
-                    if not self._skill_snapshot_ref(item.get("uri", ""))
-                ]
-                result["count"] = len(result["matches"])
             return result
         finally:
             if should_close:

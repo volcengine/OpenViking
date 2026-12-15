@@ -197,7 +197,7 @@ Compile 保留最近 15 天内、或该 compile-name 最近 15 次完整成功�
 
 省略顶层 `update_schedule` 或传 null 时保留已有计划。开启自动更新需要本次提供或已保存的计划；关闭自动更新会保留计划并清除下次触发时间。更新时不要在 `args` 中传调度参数。
 
-更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令、Skill、Skill 版本或 `model_name` 变化时，下一次运行需要全量编译。增量运行中新加入的来源目录会完整处理。
+更新配置不会启动 Compile 或重置调用时间。除 `to` 外的输入变化会保留上次成功的增量基线；修改 `to` 会清空基线，下一次运行需要全量编译。指令、Skill 或 `model_name` 变化时，下一次运行需要全量编译；修改 Skill 内容后仍沿用增量基线。增量运行中新加入的来源目录会完整处理。
 
 配置列表返回 `updated_by`，初始值为配置归属用户的 ID。更新时可在请求体顶层传入字符串 `updated_by`，最多 255 个 Unicode 字符；省略时记录当前认证用户的 ID。
 
@@ -219,7 +219,7 @@ run 冻结保存 `task_id`、`actor`、`status`、`created_at`、`started_at`、
 | `base_snapshot` | 本次采用的成功源基线；完整重算时为 null |
 | `start_snapshot` | 执行开始时冻结的来源及目标状态 |
 | `finish_snapshot` | 发布或回滚完成后保留的目标快照；尚未提交时为 null |
-| `skill_snapshot_id` | Skill 快照；系统 Skill 为 null |
+| `skill_snapshot_id` | 恒为 null；Compile 不再为 Skill 创建快照，早前的 run 保留原值 |
 | `noop_reason` | 仅 noop 运行存在：`empty_sources` 表示符合下述源目录跳过条件，`no_changes` 表示增量计划没有变化 |
 
 无变化时可复用开始快照。没有成功基线，且所有 `from` 目录的文件索引计数为 0 且目录为空或仅包含以 `.` 开头的文件时，跳过编译。运行直接以 `completed` 结束，`result.completion_status` 为 `noop`，不会提交 Runtime。已有成功基线时仍会计算增量计划，以便处理删除。失败、取消不推进成功源基线。公开的配置、运行记录和任务响应不返回执行凭据。

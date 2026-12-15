@@ -183,23 +183,16 @@ class CompileSnapshotCleanup:
                 meta.get("start_snapshot"),
                 meta.get("finish_snapshot"),
                 meta.get("base_snapshot"),
-                meta.get("skill_snapshot_id"),
             )
             if oid
         }
 
     @staticmethod
-    def _progress_oids(
-        record: Mapping[str, Any], *, include_skill: bool = True
-    ) -> set[str]:
+    def _progress_oids(record: Mapping[str, Any]) -> set[str]:
         progress = record.get("progress") or {}
         oids = set()
         if progress.get("source_commit"):
             oids.add(progress["source_commit"])
-        if include_skill:
-            skill = progress.get("skill_snapshot") or {}
-            if skill.get("snapshot_id"):
-                oids.add(skill["snapshot_id"])
         return oids
 
     @staticmethod
@@ -244,13 +237,10 @@ class CompileSnapshotCleanup:
 
         progress = record.get("progress") or {}
         baseline_start = progress.get("source_commit")
-        baseline_skill = (progress.get("skill_snapshot") or {}).get("snapshot_id")
         if baseline_start:
             for run in successful:
                 meta = run.get("meta") or {}
                 if meta.get("start_snapshot") != baseline_start:
-                    continue
-                if baseline_skill and meta.get("skill_snapshot_id") != baseline_skill:
                     continue
                 keep_ids.add(run["task_id"])
                 break
@@ -317,10 +307,6 @@ class CompileSnapshotCleanup:
         base_oid = meta.get("base_snapshot")
         if base_oid and base_oid not in keep_oids:
             delete_oids.add(base_oid)
-        # An unchanged Skill reuses an earlier output; reclaim it once no kept run reads it.
-        skill_oid = meta.get("skill_snapshot_id")
-        if skill_oid and skill_oid not in keep_oids:
-            delete_oids.add(skill_oid)
         if not delete_oids:
             return True
         task_id = run.get("task_id")
@@ -657,11 +643,7 @@ class CompileSnapshotCleanup:
                 task_id = run.get("task_id")
                 if not task_id:
                     continue
-                run_oids = self.snapshot_oids(run)
-                skill_oid = (run.get("meta") or {}).get("skill_snapshot_id")
-                if skill_oid:
-                    run_oids.discard(skill_oid)
-                for oid in run_oids:
+                for oid in self.snapshot_oids(run):
                     candidates.setdefault(oid, set()).add(task_id)
         delete_oids: set[str] = set()
         pending: dict[str, list[str]] = {}
