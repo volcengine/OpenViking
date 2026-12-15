@@ -360,6 +360,7 @@ class FakeRestoreVectorVikingFS(FakeVikingFS):
 class FakeVectorStore:
     def __init__(self, *, use_content_field: bool = False) -> None:
         self.upserts: list[dict[str, object]] = []
+        self.upsert_batches: list[int] = []
         self._use_content_field = use_content_field
 
     async def account_uses_content_field(self, account_id: str) -> bool:
@@ -417,6 +418,11 @@ class FakeVectorStore:
     async def upsert(self, data, ctx=None):
         self.upserts.append(dict(data))
         return data.get("id", "")
+
+    async def upsert_many(self, data_list, *, ctx=None):
+        self.upserts.extend(dict(data) for data in data_list)
+        self.upsert_batches.append(len(data_list))
+        return [str(data.get("id", "")) for data in data_list]
 
 
 class IncompleteVectorStore(FakeVectorStore):
@@ -1520,6 +1526,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
 
     assert result == "viking://resources/imported/demo"
     assert fake_fs.tree_calls == []
+    assert vector_store.upsert_batches == [3]
     assert len(vector_store.upserts) == 3
     note_record = next(
         record
@@ -1541,7 +1548,10 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     assert dir_records[1]["content"] == "root overview"
 
     # Backends without a content field must skip materializing full text.
+    from openviking.storage.ovpack import vectors as ovpack_vectors
+
     local_store = FakeVectorStore(use_content_field=False)
+    monkeypatch.setattr(ovpack_vectors, "OVPACK_VECTOR_UPSERT_BATCH_SIZE", 2)
     await import_ovpack(
         FakeVikingFS(),
         str(temp_ovpack_path),
@@ -1551,6 +1561,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         vector_store=local_store,
         vector_config_resolver=local_store,
     )
+    assert local_store.upsert_batches == [2, 1]
     local_note = next(
         record
         for record in local_store.upserts
@@ -1559,11 +1570,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
     assert "content" not in local_note
 
     # Non-text L2 files fall back to their abstract rather than raw binary bytes.
-    from openviking.storage.ovpack.vectors import _upsert_vector_snapshot_record
-
-    binary_store = FakeVectorStore(use_content_field=True)
-    await _upsert_vector_snapshot_record(
-        binary_store,
+    binary_payload = await ovpack_vectors._build_vector_snapshot_payload(
         "viking://resources/imported/demo/photo.png",
         {"level": 2, "scalars": {"abstract": "photo summary"}},
         [0.1, 0.2, 0.3],
@@ -1572,7 +1579,7 @@ async def test_import_ovpack_restores_required_dense_vector_snapshot(
         use_content_field=True,
         read_raw=lambda: b"\x89PNG\r\n\x1a\nraw",
     )
-    assert binary_store.upserts[0]["content"] == "photo summary"
+    assert binary_payload["content"] == "photo summary"
 
 
 @pytest.mark.asyncio
