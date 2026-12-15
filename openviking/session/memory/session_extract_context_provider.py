@@ -8,6 +8,8 @@ Session Extract Context Provider - 会话提取 Provider 实现
 
 import json
 import re
+from collections import Counter
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from pydantic import BaseModel, Field, create_model
@@ -129,9 +131,26 @@ def _project_evidence(messages: list) -> str:
     """Keep a single budget for the entire extraction, including the heading."""
     section = ""
     marker = "\n[tool evidence truncated]"
+    # Codex splits calls and results. Only pair an unambiguous, ordered pair.
+    counts = Counter(
+        part.tool_id
+        for message in messages
+        for part in getattr(message, "parts", []) or []
+        if isinstance(part, ToolPart) and isinstance(part.tool_id, str) and part.tool_id.strip()
+    )
+    calls = {}
     for message in messages:
         for part in getattr(message, "parts", []) or []:
-            if not isinstance(part, ToolPart) or not _is_project_read(part):
+            if not isinstance(part, ToolPart):
+                continue
+            if isinstance(part.tool_id, str) and counts[part.tool_id] == 2:
+                if part.tool_status == "running" and message.role == "assistant":
+                    calls[part.tool_id] = part
+                    continue
+                call = calls.get(part.tool_id)
+                if call and call.tool_name == part.tool_name and part.tool_input is None:
+                    part = replace(part, tool_input=call.tool_input)
+            if not _is_project_read(part):
                 continue
             text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]|\x00", "", part.tool_output).strip()
             if not text:
@@ -141,9 +160,13 @@ def _project_evidence(messages: list) -> str:
             section += "\n"
             for line in text.splitlines():
                 # Drop the whole line so quoted or compound values cannot survive partially.
-                section += "\n" + ("[REDACTED]" if _SENSITIVE_LINE.search(line) else line)
+                sensitive = _SENSITIVE_LINE.search(line)
+                section += "\n" + ("[REDACTED]" if sensitive else line)
                 if len(section) > _PROJECT_EVIDENCE_LIMIT:
                     return section[: _PROJECT_EVIDENCE_LIMIT - len(marker)] + marker
+                # A value starting on the next line has no reliable end delimiter.
+                if sensitive and line.rstrip().endswith((":", "=")):
+                    break
     return section
 
 

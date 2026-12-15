@@ -256,6 +256,35 @@ class TestSessionConversationToolFiltering:
         assert "unrelated content" not in provider._build_conversation_message()["content"]
         assert "## Project Instruction Evidence" not in provider.instruction()
 
+    @pytest.mark.parametrize(
+        "case", ["valid", "wrong_id", "wrong_name", "duplicate", "failed", "reversed", "mixed"]
+    )
+    def test_split_project_read(self, case):
+        # Codex emits a function_call and a separate function_call_output.
+        call = ToolPart(
+            tool_id="t1",
+            tool_name="exec_command",
+            tool_status="running",
+            tool_input={"cmd": "cat AGENTS.md README.md" if case == "mixed" else "cat AGENTS.md"},
+        )
+        result = ToolPart(
+            tool_id="other" if case == "wrong_id" else "t1",
+            tool_name="read" if case == "wrong_name" else "exec_command",
+            tool_status="error" if case == "failed" else "completed",
+            tool_output="Use model-B.\npassword =\n  dummy-value",
+        )
+        messages = [
+            Message(
+                id="a", role="assistant", parts=[call, call] if case == "duplicate" else [call]
+            ),
+            Message(id="b", role="user", parts=[result]),
+        ]
+        if case == "reversed":
+            messages.reverse()
+        prompt = SessionExtractContextProvider(messages=messages)._build_conversation_message()
+        assert ("Use model-B." in prompt["content"]) == (case == "valid")
+        assert "dummy-value" not in prompt["content"]
+
     def test_project_instruction_budget_is_shared(self):
         parts = [
             ToolPart(
