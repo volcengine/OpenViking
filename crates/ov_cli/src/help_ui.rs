@@ -968,11 +968,11 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
                 description: "Reuse this key only when retrying the same run.",
             },
             HelpItem {
-                label: "ov compile config update --compile-name weekly-wiki --auto-update false",
+                label: "ov compile update weekly-wiki --auto-update false",
                 description: "Pause scheduled runs and keep the schedule.",
             },
             HelpItem {
-                label: "ov compile runs list --compile-name weekly-wiki --limit 5",
+                label: "ov compile runs list weekly-wiki --limit 5",
                 description: "Show the five most recent runs.",
             },
             HelpItem {
@@ -2045,10 +2045,8 @@ fn localized_help_item_description<'a>(
         return description;
     }
     match label {
-        "ov compile config update --compile-name weekly-wiki --auto-update false" => {
-            "暂停自动更新并保留调度计划。"
-        }
-        "ov compile runs list --compile-name weekly-wiki --limit 5" => "查看最近五次运行。",
+        "ov compile update weekly-wiki --auto-update false" => "暂停自动更新并保留调度计划。",
+        "ov compile runs list weekly-wiki --limit 5" => "查看最近五次运行。",
         "ov compile --compile-name weekly-wiki --idempotency-key weekly-wiki:2026-12-15" => {
             "仅在重试同一次编译时复用相同的幂等键。"
         }

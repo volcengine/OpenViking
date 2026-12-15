@@ -98,8 +98,7 @@ pub(crate) enum CompileCommands {
         #[arg(long, value_name = "json")]
         args: Option<String>,
     },
-    /// Inspect or update saved configurations
-    #[command(subcommand)]
+    #[command(flatten)]
     Config(Box<CompileConfigCommands>),
     /// Inspect run history and changed output files
     #[command(subcommand)]
@@ -130,11 +129,6 @@ pub(crate) struct CompilePage {
 
 #[derive(Subcommand)]
 pub(crate) enum CompileConfigCommands {
-    /// Show saved inputs and scheduling details
-    Get {
-        #[arg(long, value_name = "name", value_parser = super::parse_compile_name)]
-        compile_name: String,
-    },
     /// List saved configurations
     List {
         /// Filter by configuration name
@@ -146,9 +140,14 @@ pub(crate) enum CompileConfigCommands {
         #[command(flatten)]
         page: CompilePage,
     },
+    /// Show saved inputs and scheduling details
+    Get {
+        #[arg(value_name = "name", value_parser = super::parse_compile_name)]
+        compile_name: String,
+    },
     /// Update selected fields of your configuration without starting a run
     Update {
-        #[arg(long, value_name = "name", value_parser = super::parse_compile_name)]
+        #[arg(value_name = "name", value_parser = super::parse_compile_name)]
         compile_name: String,
         #[command(flatten)]
         changes: CompileChanges,
@@ -191,23 +190,23 @@ pub(crate) struct CompileChanges {
 pub(crate) enum CompileRunCommands {
     /// List runs of a saved configuration, newest first
     List {
-        #[arg(long, value_name = "name", value_parser = super::parse_compile_name)]
+        #[arg(value_name = "name", value_parser = super::parse_compile_name)]
         compile_name: String,
         #[command(flatten)]
         page: CompilePage,
     },
     /// Show the inputs, status and result of a single run
     Get {
-        #[arg(long, value_name = "name", value_parser = super::parse_compile_name)]
+        #[arg(value_name = "name", value_parser = super::parse_compile_name)]
         compile_name: String,
-        #[arg(long, value_parser = parse_compile_task_id)]
+        #[arg(value_name = "task-id", value_parser = parse_compile_task_id)]
         task_id: String,
     },
     /// List files added or modified by a run
     Outputs {
-        #[arg(long, value_name = "name", value_parser = super::parse_compile_name)]
+        #[arg(value_name = "name", value_parser = super::parse_compile_name)]
         compile_name: String,
-        #[arg(long, value_parser = parse_compile_task_id)]
+        #[arg(value_name = "task-id", value_parser = parse_compile_task_id)]
         task_id: String,
         #[command(flatten)]
         page: CompilePage,

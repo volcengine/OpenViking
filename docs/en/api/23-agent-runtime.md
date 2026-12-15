@@ -133,21 +133,20 @@ ov compile create --compile-name research-summary --from viking://resources/rese
 key=$(uuidgen)  # Generate once per submission and reuse for retries
 ov compile --compile-name research-summary --idempotency-key "$key"
 
-ov compile config list --limit 20
-ov compile config get --compile-name research-summary
-ov compile config update --compile-name research-summary \
-  --auto-update true --update-schedule '{"frequency":"daily","hour":9,"minute":0}'
+ov compile list --limit 20
+ov compile get research-summary
+ov compile update research-summary --auto-update false
 
-ov compile runs list --compile-name research-summary --limit 20
-ov compile runs get --compile-name research-summary --task-id "$task_id"
-ov compile runs outputs --compile-name research-summary --task-id "$task_id" --limit 20
+ov compile runs list research-summary --limit 5
+ov compile runs get research-summary "$task_id"
+ov compile runs outputs research-summary "$task_id" --limit 20
 ```
 
-After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. The configuration list defaults to your own jobs. Administrators can specify `--scope account`.
+After a timeout, retry with the same identity, arguments and key to avoid duplicate tasks. Use the `task_id` returned by the submission or run history. For lists and run outputs, pass the previous page's `next_cursor` to `--cursor`. `ov compile list` shows your own configurations by default. Use `--compile-name <name>` to filter by name. Administrators can use `--scope account` to list all configurations in the account.
 
-`config update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run.
+`ov compile update` reads the current configuration, merges the requested changes, and submits the result. Omitted fields are preserved. `--from` replaces all sources. Supply a complete `--update-schedule` to change the schedule or `--auto-update false` to pause it. Scheduled runs require a server with scheduling enabled. Updating the configuration does not start a run.
 
-`--args` replaces only the supplied top-level keys. Use `--unset-arg style` to remove the saved top-level key `style`. Repeat the flag to remove multiple keys. Only keys visible in `config get` can be removed. Do not set and remove the same key in one update.
+`--args` replaces only the supplied top-level keys. Use `--unset-arg style` to remove the saved top-level key `style`. Repeat the flag to remove multiple keys. Only keys visible in `ov compile get` can be removed. Do not set and remove the same key in one update.
 
 When the server returns a `revision`, the CLI sends it back so the server can detect concurrent edits. On conflict, read the configuration again and review the changes before updating. Avoid concurrent edits on older servers that omit the revision.
 

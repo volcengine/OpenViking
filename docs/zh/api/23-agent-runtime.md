@@ -132,21 +132,20 @@ ov compile create --compile-name research-summary --from viking://resources/rese
 key=$(uuidgen)  # 只在新建一次提交时生成，重试时复用
 ov compile --compile-name research-summary --idempotency-key "$key"
 
-ov compile config list --limit 20
-ov compile config get --compile-name research-summary
-ov compile config update --compile-name research-summary \
-  --auto-update true --update-schedule '{"frequency":"daily","hour":9,"minute":0}'
+ov compile list --limit 20
+ov compile get research-summary
+ov compile update research-summary --auto-update false
 
-ov compile runs list --compile-name research-summary --limit 20
-ov compile runs get --compile-name research-summary --task-id "$task_id"
-ov compile runs outputs --compile-name research-summary --task-id "$task_id" --limit 20
+ov compile runs list research-summary --limit 5
+ov compile runs get research-summary "$task_id"
+ov compile runs outputs research-summary "$task_id" --limit 20
 ```
 
-响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。配置列表默认只查本人，管理员可指定 `--scope account`。
+响应超时时，使用相同身份、参数和键重试，避免重复创建任务。`task_id` 取自提交结果或运行历史。列表和产物查询可用 `--cursor` 传入上一页的 `next_cursor`。`ov compile list` 默认只列出自己的配置，可用 `--compile-name <name>` 按名称筛选。管理员可用 `--scope account` 查看整个账号的配置。
 
-`config update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。
+`ov compile update` 先读取当前配置，合并本次修改后提交。未指定的字段保留，`--from` 替换全部来源。更新计划时传入完整的 `--update-schedule`，暂停用 `--auto-update false`。调度需要服务端启用调度器。修改配置不会立即触发编译。
 
-`--args` 只替换给出的顶层键。用 `--unset-arg style` 删除已保存的顶层键 `style`，可重复传入来删除多个键。只能删除 `config get` 中可见的键，同一次更新不能同时设置和删除同一个键。
+`--args` 只替换给出的顶层键。用 `--unset-arg style` 删除已保存的顶层键 `style`，可重复传入来删除多个键。只能删除 `ov compile get` 中可见的键，同一次更新不能同时设置和删除同一个键。
 
 服务端返回 `revision` 时，CLI 会在更新时自动带上该版本号，由服务端检查是否有并发修改。遇到冲突后先重新读取配置，核对变更再更新。旧服务端不返回版本，使用时请避免并发编辑。
 

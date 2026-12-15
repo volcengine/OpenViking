@@ -2,7 +2,7 @@
 
 ## Identify the job
 
-- For a saved job, use `ov compile config list` and `ov compile config get --compile-name "$name"`. Reuse the saved inputs. If multiple jobs match, ask which one. Inspecting a job or its outputs never requires starting a run.
+- For a saved job, use `ov compile list` and `ov compile get "$name"`. Reuse the saved inputs. If multiple jobs match, ask which one. Inspecting a job or its outputs never requires starting a run.
 - For a new saved job, identify its name, source directories, output directory and compilation Skill URI (the server-side recipe). Check paths with read-only listings. For a wiki, check whether `viking://system/compile/example-skills/llm-wiki/SKILL.md` is available. Ask about scheduling only when requested.
 - Repeat `--from` for multiple sources. The output must be separate from every source, with no parent-child overlap.
 - Ask one question covering only missing or ambiguous details. Use the host's question card if available, otherwise ask in chat. Wait for the answer before writing or running anything. Stop if the user cancels.
@@ -17,10 +17,10 @@ ov compile create --compile-name "$name" --from "$source" --to "$target" --skill
 
 Reuse the returned `compile_name` for later commands. To schedule a daily run at 10:00 Beijing time on creation, add `--args '{"auto_update":true,"update_schedule":{"frequency":"daily","hour":10,"minute":0}}'`. Confirm ambiguous time zones. Scheduling requires an enabled server scheduler.
 
-For an existing job, change only the requested fields. Use `ov compile config update --compile-name "$name" --instruction "$text"` to change the instruction. To set the same schedule:
+For an existing job, change only the requested fields. Use `ov compile update "$name" --instruction "$text"` to change the instruction. To set the same schedule:
 
 ```sh
-ov compile config update --compile-name "$name" --auto-update true \
+ov compile update "$name" --auto-update true \
   --update-schedule '{"frequency":"daily","hour":10,"minute":0}'
 ```
 
@@ -38,9 +38,9 @@ ov compile --compile-name "$name" --idempotency-key "$key"
 After a timeout, retry with the same key, identity and arguments. If the key was lost, inspect history before submitting again. Use `ov task status "$task_id"` or the host's task tool to check progress. A task ID confirms submission only.
 
 ```sh
-ov compile runs list --compile-name "$name"
-ov compile runs get --compile-name "$name" --task-id "$task_id"
-ov compile runs outputs --compile-name "$name" --task-id "$task_id"
+ov compile runs list "$name"
+ov compile runs get "$name" "$task_id"
+ov compile runs outputs "$name" "$task_id"
 ```
 
 Select the requested run from history. For lists and outputs, pass `next_cursor` to `--cursor` while more results are needed. Report the run status and actual changed URIs. If `result.completion_status` is `noop`, report `meta.noop_reason` and explain that no new output was generated.

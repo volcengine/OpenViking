@@ -13,7 +13,7 @@ Run documented commands directly when inputs are clear. For an unknown flag or a
 
 Open only the relevant guide for details. Paths are relative to this file.
 
-- [Compile](references/compile.md) — inspect a saved job with `ov compile config get --compile-name <name>`. To see what changed in a run, use `ov compile runs list --compile-name <name>` then `ov compile runs outputs --compile-name <name> --task-id <id>`. See the guide before creating, updating or starting jobs.
+- [Compile](references/compile.md) — inspect a saved job with `ov compile get <name>`. To see what changed in a run, use `ov compile runs list <name>` then `ov compile runs outputs <name> <task-id>`. See the guide before creating, updating or starting jobs.
 - [Privacy](references/privacy.md) — list targets with `ov privacy list <category>`. For a field reference use `ov privacy reference <category> <target-key> <field>` without resolving its value. Never open `current.json`. See the guide for field lookups, updates and credential use.
 - [ACL](references/acl.md) — inspect shared resource permissions with `ov acl get <uri>`. Use `ov acl` to change permissions without writing file content.
 - **Asynchronous tasks** — use `ov task list` to find a task ID and `ov task status <task-id>` to check progress. If the user requests cancellation, run `ov task cancel <task-id>` and check the status again. A task marked `cancelling` is still stopping.
