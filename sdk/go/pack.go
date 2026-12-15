@@ -52,9 +52,9 @@ func (c *Client) BackupOVPack(ctx context.Context, to string, opts *PackOptions)
 	return outPath, err
 }
 
-// BackupFullDump downloads all accounts as a stored ZIP. ROOT only; quiesce writers first.
+// BackupFullOVPack downloads all accounts as a stored ZIP. ROOT only; quiesce writers first.
 // Always includes vectors. A positive maxPartSize limits the inner OVPack parts.
-func (c *Client) BackupFullDump(ctx context.Context, to string, maxPartSize int64) (string, error) {
+func (c *Client) BackupFullOVPack(ctx context.Context, to string, maxPartSize int64) (string, error) {
 	body := map[string]any{}
 	if maxPartSize > 0 {
 		body["max_part_size"] = maxPartSize
@@ -64,8 +64,8 @@ func (c *Client) BackupFullDump(ctx context.Context, to string, maxPartSize int6
 	return outPath, err
 }
 
-// RestoreFullDump requires ROOT. Keep writers stopped through success or retry.
-func (c *Client) RestoreFullDump(ctx context.Context, source string) (map[string]any, error) {
+// RestoreFullOVPack requires ROOT. Keep writers stopped through success or retry.
+func (c *Client) RestoreFullOVPack(ctx context.Context, source string) (map[string]any, error) {
 	info, err := os.Stat(source)
 	if err != nil {
 		return nil, err

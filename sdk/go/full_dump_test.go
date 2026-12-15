@@ -37,7 +37,7 @@ func TestFullDumpTransport(t *testing.T) {
 	}))
 	defer closeServer()
 	directory := t.TempDir()
-	path, err := client.BackupFullDump(context.Background(), directory, 2048)
+	path, err := client.BackupFullOVPack(context.Background(), directory, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestFullDumpTransport(t *testing.T) {
 	if string(data) != "full-dump-data" {
 		t.Fatalf("data = %q", data)
 	}
-	result, err := client.RestoreFullDump(context.Background(), path)
+	result, err := client.RestoreFullOVPack(context.Background(), path)
 	if err != nil || result["restored"] != true {
 		t.Fatalf("result = %v, err = %v", result, err)
 	}

@@ -52,7 +52,7 @@ an empty path means the current directory; an existing directory receives
 `openviking-full-dump.zip`; a file path without the `.zip` suffix gets it appended
 (including `name.bin` → `name.bin.zip`). Missing parent directories are created.
 SDK methods return the resulting path; CLI output includes it in the `file` field.
-TypeScript `restoreFullDump` requires `fs.openAsBlob` (use Node.js 20+) for a
+TypeScript `restoreFullOVPack` requires `fs.openAsBlob` (use Node.js 20+) for a
 file-backed upload. It fails before upload if that capability is unavailable,
 instead of reading the complete ZIP into a Buffer. Other SDK methods retain their
 existing Node.js 18 compatibility. The server upload size limit still applies.
@@ -71,15 +71,15 @@ ov restore ./full-dump.zip --full --sudo
 
 `--sudo` selects the configured `root_api_key`; omit it if the active key is already ROOT.
 
-Python async/sync clients expose `backup_full_dump(path,
-max_part_size=None)` and `restore_full_dump(path)`. Go clients
-expose `BackupFullDump(ctx, path, maxPartSize)` (0 disables splitting) and
-`RestoreFullDump(ctx, path)`. TypeScript exposes
-`backupFullDump(path, {maxPartSize})` and `restoreFullDump(path)`.
+Python async/sync clients expose `backup_full_ovpack(path,
+max_part_size=None)` and `restore_full_ovpack(path)`. Go clients
+expose `BackupFullOVPack(ctx, path, maxPartSize)` (0 disables splitting) and
+`RestoreFullOVPack(ctx, path)`. TypeScript exposes
+`backupFullOVPack(path, {maxPartSize})` and `restoreFullOVPack(path)`.
 Use an explicit local ZIP file path. Backup returns its path; restore returns
 `{"restored":true}`. The SDKs send the ZIP directly to the restore endpoint.
 
-### backup_full_dump
+### backup_full_ovpack
 
 `POST /api/v1/pack/full-backup` downloads all registered accounts as a full
 dump ZIP. ROOT authentication is required. Stop all writers before calling it.
@@ -100,7 +100,7 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
   --output full-dump.zip
 ```
 
-### restore_full_dump
+### restore_full_ovpack
 
 `POST /api/v1/pack/full-restore` receives a ZIP and restores all saved accounts.
 ROOT authentication is required. Stop all writers before restore and keep them

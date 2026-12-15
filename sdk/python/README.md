@@ -2,8 +2,8 @@
 
 Lightweight Python HTTP SDK for OpenViking.
 
-ROOT clients can transfer all accounts using `backup_full_dump("./full-dump.zip")`
-and `restore_full_dump("./full-dump.zip")` (await both on the
+ROOT clients can transfer all accounts using `backup_full_ovpack("./full-dump.zip")`
+and `restore_full_ovpack("./full-dump.zip")` (await both on the
 async client). Full backup always includes vectors. Stop all writers before backup and restore; keep them stopped until
 restore succeeds, including retries. See the [full dump API contract](../../docs/en/api/14-ovpack.md#full-dump-root-only).
 

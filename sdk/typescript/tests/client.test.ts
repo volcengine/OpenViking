@@ -49,7 +49,7 @@ describe("OpenVikingClient", () => {
         baseUrl: "https://example.com",
         fetch: fetcher,
       });
-      await expect(client.restoreFullDump(path)).rejects.toThrow(
+      await expect(client.restoreFullOVPack(path)).rejects.toThrow(
         "fs.openAsBlob",
       );
       expect(fetcher).not.toHaveBeenCalled();
@@ -90,13 +90,13 @@ describe("OpenVikingClient", () => {
           baseUrl: "https://example.com",
           fetch: fetcher,
         });
-        const path = await client.backupFullDump(
+        const path = await client.backupFullOVPack(
           join(directory, "nested", "dump"),
           { maxPartSize: 2048 },
         );
         expect(path).toBe(join(directory, "nested", "dump.zip"));
         await truncate(path, size);
-        expect(await client.restoreFullDump(path)).toEqual({ restored: true });
+        expect(await client.restoreFullOVPack(path)).toEqual({ restored: true });
         expect(readFileSpy).not.toHaveBeenCalled();
         expect(fetcher).toHaveBeenCalledTimes(2);
       } finally {

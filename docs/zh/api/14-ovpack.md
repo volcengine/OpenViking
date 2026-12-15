@@ -40,7 +40,7 @@ CLI 和 Python/Go/TypeScript SDK 的全量备份下载统一使用以下目标�
 空路径表示当前目录；已有目录下写入 `openviking-full-dump.zip`；文件路径没有 `.zip`
 后缀时追加（例如 `name.bin` → `name.bin.zip`）；自动创建缺失的父目录。
 SDK 返回实际路径，CLI 的 `file` 字段返回该路径。
-TypeScript `restoreFullDump` 要求 `fs.openAsBlob`（建议 Node.js 20+）进行文件支持的上传。
+TypeScript `restoreFullOVPack` 要求 `fs.openAsBlob`（建议 Node.js 20+）进行文件支持的上传。
 缺少该能力会在上传前报错，不再将整份 ZIP 读入 Buffer；其他 SDK 方法保留既有的
 Node.js 18 兼容行为。服务端上传大小上限仍然生效。
 
@@ -55,15 +55,15 @@ ov restore ./full-dump.zip --full --sudo
 
 `--sudo` 使用配置中的 `root_api_key`；当前 API Key 已是 ROOT 时可省略。
 
-Python 异步和同步客户端提供 `backup_full_dump(path,
-max_part_size=None)`、`restore_full_dump(path)`。
-Go 提供 `BackupFullDump(ctx, path, maxPartSize)`（0 表示不分片）、
-`RestoreFullDump(ctx, path)`；TypeScript 提供
-`backupFullDump(path, {maxPartSize})`、`restoreFullDump(path)`。
+Python 异步和同步客户端提供 `backup_full_ovpack(path,
+max_part_size=None)`、`restore_full_ovpack(path)`。
+Go 提供 `BackupFullOVPack(ctx, path, maxPartSize)`（0 表示不分片）、
+`RestoreFullOVPack(ctx, path)`；TypeScript 提供
+`backupFullOVPack(path, {maxPartSize})`、`restoreFullOVPack(path)`。
 传入明确的本地 ZIP 文件路径。备份返回路径，恢复返回 `{"restored":true}`，
 SDK 直接将 ZIP 提交给恢复接口。
 
-### backup_full_dump
+### backup_full_ovpack
 
 `POST /api/v1/pack/full-backup` 将所有已注册账号打包为全量备份 ZIP 下载。
 仅允许 ROOT 执行，调用前停止所有写入。
@@ -84,7 +84,7 @@ curl -X POST http://localhost:1933/api/v1/pack/full-backup \
   --output full-dump.zip
 ```
 
-### restore_full_dump
+### restore_full_ovpack
 
 `POST /api/v1/pack/full-restore` 直接接收 ZIP 并恢复所有已备份账号。
 仅允许 ROOT 执行。恢复前停止所有写入，并持续停写直到恢复成功，包括失败后的重试期间；

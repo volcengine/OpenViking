@@ -27,10 +27,10 @@ async def test_full_dump_clients(tmp_path, client_type):
         base_url="http://testserver", transport=httpx.MockTransport(handle)
     )
     try:
-        result = client.backup_full_dump(str(tmp_path / "nested" / "dump"), max_part_size=2048)
+        result = client.backup_full_ovpack(str(tmp_path / "nested" / "dump"), max_part_size=2048)
         path = await result if client_type is AsyncHTTPClient else result
         assert path == str(tmp_path / "nested" / "dump.zip")
-        result = client.restore_full_dump(path)
+        result = client.restore_full_ovpack(path)
         assert (await result if client_type is AsyncHTTPClient else result) == {"restored": True}
         assert calls == [
             "/api/v1/pack/full-backup",

@@ -2612,7 +2612,7 @@ class AsyncHTTPClient:
         )
         return str(to_path)
 
-    async def backup_full_dump(self, to: str, *, max_part_size: Optional[int] = None) -> str:
+    async def backup_full_ovpack(self, to: str, *, max_part_size: Optional[int] = None) -> str:
         """ROOT only. Download a full dump ZIP after quiescing all writers."""
         path = Path(to or ".")
         if path.is_dir():
@@ -2626,7 +2626,7 @@ class AsyncHTTPClient:
         await self._stream_to_file("POST", "/api/v1/pack/full-backup", path, json=body)
         return str(path)
 
-    async def restore_full_dump(self, file_path: str) -> Dict[str, Any]:
+    async def restore_full_ovpack(self, file_path: str) -> Dict[str, Any]:
         """ROOT only. Keep all writers stopped through success or retry."""
         if not Path(file_path).is_file():
             raise ValueError(f"Full dump ZIP is not a file: {file_path}")
@@ -4145,13 +4145,13 @@ class SyncHTTPClient:
             )
         )
 
-    def backup_full_dump(self, to: str, *, max_part_size: Optional[int] = None) -> str:
+    def backup_full_ovpack(self, to: str, *, max_part_size: Optional[int] = None) -> str:
         """ROOT only. Download all accounts as a ZIP after quiescing writers."""
-        return run_async(self._async_client.backup_full_dump(to, max_part_size=max_part_size))
+        return run_async(self._async_client.backup_full_ovpack(to, max_part_size=max_part_size))
 
-    def restore_full_dump(self, file_path: str) -> Dict[str, Any]:
+    def restore_full_ovpack(self, file_path: str) -> Dict[str, Any]:
         """ROOT only. Keep all writers stopped through success or retry."""
-        return run_async(self._async_client.restore_full_dump(file_path))
+        return run_async(self._async_client.restore_full_ovpack(file_path))
 
     def import_ovpack(
         self,

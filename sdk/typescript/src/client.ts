@@ -1393,7 +1393,7 @@ export class OpenVikingClient {
     );
   }
   /** ROOT only. Download all accounts as a stored ZIP after quiescing writers. */
-  async backupFullDump(
+  async backupFullOVPack(
     to: string,
     options: ExportPackOptions = {},
   ): Promise<string> {
@@ -1408,7 +1408,7 @@ export class OpenVikingClient {
   }
 
   /** ROOT only. Node.js 20+ file-backed ZIP upload; keep writers stopped through retry. */
-  async restoreFullDump(source: string): Promise<JsonObject> {
+  async restoreFullOVPack(source: string): Promise<JsonObject> {
     const file = await nodePathToBlob(source, {
       allowDirectory: false,
       requireFileBackedBlob: true,
