@@ -1,5 +1,6 @@
 import type { TrackedTask } from '../../shared/task-tracking/types.js';
 import type { Locale } from '../../shared/locale.js';
+import type { NotificationType } from '../../shared/primitives/notification/types.js';
 import type { ReactNode } from 'react';
 
 /**
@@ -27,6 +28,8 @@ export interface ConsoleTaskNoticeAction {
  * status; a field resolved to `undefined` keeps the default.
  */
 export interface ConsoleTaskNoticeContent {
+  /** 通知视觉样式，独立于任务状态。Visual treatment, independent of task status. */
+  type?: Exclude<NotificationType, 'normal'>;
   title?: ReactNode;
   /** 说明文字，显示在标题下方。Description shown under the title. */
   description?: ReactNode;

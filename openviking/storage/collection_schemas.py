@@ -13,16 +13,24 @@ import json
 import logging
 import threading
 import time
-from contextlib import nullcontext
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from openviking.core.context import ContextType, ResourceContentType
+from openviking.core.context import ContextType
+from openviking.core.index_metadata import (
+    FileInfo,
+    IndexMetadata,
+    deserialize_index_metadata,
+    file_size_from_metadata,
+    merge_index_metadata,
+)
 from openviking.models.embedder.base import embed_compat
 from openviking.models.model_error import UNKNOWN_BRIEF, ModelErrorKind, brief_for, model_error_kind
 from openviking.observability.log_safety import safe_log_fields, safe_uri_for_log
+from openviking.server.error_mapping import map_upstream_model_error
 from openviking.server.identity import RequestContext, Role
-from openviking.service.task_domain import make_work_error
+from openviking.service.task_domain import make_work_error, resolve_work_errors_code
 from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.service.task_work_index import get_task_context
 from openviking.storage.acl import (
@@ -48,7 +56,6 @@ from openviking.storage.queuefs.named_queue import DequeueHandlerBase
 from openviking.storage.queuefs.process_result import ProcessOutcome, ProcessResult
 from openviking.storage.vector_ids import vector_record_id
 from openviking.storage.viking_vector_index_backend import (
-    VIKINGDB_CONTENT_MAX_SIZE,
     UpsertOptions,
     VikingVectorIndexBackend,
     normalize_upsert_options,
@@ -600,18 +607,24 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         message: str,
         *,
         kind: Optional[ModelErrorKind] = None,
+        error: Optional[Exception] = None,
     ) -> ProcessResult:
-        """Fail with one structured per-resource error (uri + user brief).
+        """Fail with one structured per-resource error (uri + user brief + code).
 
-        Model failures keep their kind-specific brief; every non-model/internal
-        failure (``kind is None``) gets the generic brief. Control flow is left
-        to the caller; this only enriches the existing failed outcome.
+        Model failures keep their kind-specific brief and canonical API error
+        code; every non-model/internal failure gets the generic brief with no
+        code so callers fall back to ``PROCESSING_ERROR``.
         """
         err_brief = (brief_for(kind.value) if kind is not None else None) or UNKNOWN_BRIEF
+        mapped = map_upstream_model_error(error) if error is not None else None
+        code = mapped.code if mapped is not None else None
+        if code is None and isinstance(error, CircuitBreakerOpen):
+            code = "UNAVAILABLE"
         detail = make_work_error(
             message=message,
             uri=cls._embedding_uri(embedding_msg),
             err_brief=err_brief,
+            code=code,
         )
         return ProcessResult.failed(message, errors=(detail,))
 
@@ -620,42 +633,20 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         embedding_msg: EmbeddingMsg,
         ctx: RequestContext,
     ) -> str:
+        from openviking.utils.embedding_utils import materialize_record_content
+
         inserted_data = embedding_msg.context_data
-        materialized = inserted_data.pop("_materialized_content", None)
-        if isinstance(materialized, str):
-            return materialized[:VIKINGDB_CONTENT_MAX_SIZE]
-        if inserted_data.get("is_leaf") and inserted_data.get("context_type") in (
-            ContextType.RESOURCE.value,
-            ContextType.SKILL.value,
-        ):
-            from openviking.parse.parsers.upload_utils import is_text_file
-            from openviking.storage.viking_fs import get_viking_fs
-            from openviking.utils.embedding_utils import (
-                _coerce_text_file_content,
-                _resolve_resource_content_type,
-            )
-
-            viking_fs = get_viking_fs()
-            source_uri = inserted_data["uri"]
-            source_name = source_uri.rsplit("/", 1)[-1]
-            source_type = await _resolve_resource_content_type(
-                source_uri,
-                source_name,
-                viking_fs,
-                ctx,
-            )
-            if source_type == ResourceContentType.TEXT or (
-                source_type is None and is_text_file(source_name)
-            ):
-                source_content = _coerce_text_file_content(
-                    await viking_fs.read_file(source_uri, ctx=ctx)
-                )
-                return source_content[:VIKINGDB_CONTENT_MAX_SIZE]
-
-        return (
-            embedding_msg.message[:VIKINGDB_CONTENT_MAX_SIZE]
-            if isinstance(embedding_msg.message, str)
-            else inserted_data["abstract"][:VIKINGDB_CONTENT_MAX_SIZE]
+        return await materialize_record_content(
+            uri=inserted_data.get("uri"),
+            context_type=inserted_data.get("context_type"),
+            is_leaf=bool(inserted_data.get("is_leaf")),
+            fallback=(
+                embedding_msg.message
+                if isinstance(embedding_msg.message, str)
+                else inserted_data.get("abstract", "")
+            ),
+            preloaded=inserted_data.pop("_materialized_content", None),
+            ctx=ctx,
         )
 
     async def _apply_non_embedding_operation(
@@ -688,13 +679,11 @@ class TextEmbeddingHandler(DequeueHandlerBase):
             if not changed_fields:
                 return {"id": record_id, "status": "skipped"}
             changed_fields["updated_at"] = get_current_timestamp()
-            updated_record = {"id": record_id, **changed_fields}
-            result = await self._vikingdb.update(updated_record, ctx=ctx)
-            if not result.ok:
-                raise RuntimeError(
-                    result.error_message or f"failed to update vector record: {record_id}"
-                )
-            return updated_record
+            updated_record = {**existing, **changed_fields, "id": record_id}
+            written_id = await self._vikingdb.upsert(updated_record, ctx=ctx)
+            if not written_id:
+                raise RuntimeError(f"failed to update vector record: {record_id}")
+            return {"id": record_id, **changed_fields}
 
         initial_record = field_patch.apply({**field_patch.seed_fields, "id": record_id})
         missing_fields = missing_initial_record_fields(initial_record)
@@ -722,9 +711,10 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         if result.outcome is not ProcessOutcome.SUCCESS:
             from openviking_cli.exceptions import OpenVikingError
 
+            code = resolve_work_errors_code(result.errors, default="PROCESSING_ERROR")
             raise OpenVikingError(
                 result.error or f"Inline embedding ended with {result.outcome.value}",
-                code="PROCESSING_ERROR",
+                code=code,
                 details={"errors": list(result.errors or ())},
             )
         return True
@@ -735,15 +725,29 @@ class TextEmbeddingHandler(DequeueHandlerBase):
         from openviking.storage.viking_fs import get_viking_fs
 
         fs = get_viking_fs()
-        # SetACL takes a tree lock. An exact lock serializes its ACL update
-        # with this record's ACL lookup and write, without locking child files.
-        lease = await fs._async_agfs.pathlock_acquire_exact(
-            fs._uri_to_path(data["uri"], ctx=ctx), timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS
+
+        @asynccontextmanager
+        async def commit_guard():
+            # SetACL takes a tree lock. Only the latest ACL lookup and commit
+            # need serialization; payload and SQL preparation precede this lease.
+            lease = await fs._async_agfs.pathlock_acquire_exact(
+                fs._uri_to_path(data["uri"], ctx=ctx),
+                timeout_secs=DIRECTORY_ACL_LOCK_TIMEOUT_SECS,
+            )
+            try:
+                yield
+            finally:
+                await fs._async_agfs.pathlock_release(lease)
+
+        if options.partial_update or options.acl_update is not None:
+            # Explicit ACL updates may also converge descendant records. Preserve
+            # their existing lock scope rather than treating them as refresh-only.
+            async with commit_guard():
+                return await self._vikingdb.upsert(data, ctx=ctx, options=options)
+
+        return await self._vikingdb.upsert(
+            data, ctx=ctx, options=options, _commit_guard=commit_guard
         )
-        try:
-            return await self._vikingdb.upsert(data, ctx=ctx, options=options)
-        finally:
-            await fs._async_agfs.pathlock_release(lease)
 
     async def _apply_message(self, embedding_msg: EmbeddingMsg, *, delivery=None) -> ProcessResult:
         queue_stats_id = embedding_msg.telemetry_id if delivery is not None else ""
@@ -819,7 +823,14 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         )
 
                         purpose = embedding_msg.context_data.get("context_type", "unknown")
+                        if delivery is not None:
+                            from openviking.utils.model_aimd import offline_model_scope
+
+                            model_scope = offline_model_scope()
+                        else:
+                            model_scope = nullcontext()
                         with (
+                            model_scope,
                             bind_ingestion_source_type(embedding_msg.source_type),
                             bind_embedding_purpose(purpose),
                             bind_dashboard_token_source_type(embedding_msg.dashboard_source_type),
@@ -858,7 +869,12 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         request_failed_message = self._embedding_error_msg(
                             embedding_msg, "Embedding provider circuit breaker is open"
                         )
-                        return self._embedding_failed(embedding_msg, request_failed_message)
+                        return self._embedding_failed(
+                            embedding_msg,
+                            request_failed_message,
+                            kind=model_error_kind(embed_err),
+                            error=embed_err,
+                        )
                     except Exception as embed_err:
                         error_msg = self._embedding_error_msg(
                             embedding_msg,
@@ -875,53 +891,23 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                         except Exception:
                             pass
 
-                        if kind is ModelErrorKind.INPUT_TOO_LARGE:
-                            execute_status = "error"
-                            self._log_embedding_error(logging.INFO, error_msg, embedding_msg)
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        if kind in {
-                            ModelErrorKind.MODEL_NOT_FOUND,
-                            ModelErrorKind.UNSUPPORTED,
-                            ModelErrorKind.INVALID_REQUEST,
-                            ModelErrorKind.CONTENT_SAFETY,
-                        }:
-                            execute_status = "error"
-                            self._log_embedding_error(
-                                logging.INFO
-                                if kind
-                                in {ModelErrorKind.INVALID_REQUEST, ModelErrorKind.CONTENT_SAFETY}
-                                else logging.ERROR,
-                                error_msg,
-                                embedding_msg,
-                            )
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        if kind in {
-                            ModelErrorKind.AUTHENTICATION_ERROR,
-                            ModelErrorKind.PERMISSION_DENIED,
-                        }:
-                            execute_status = "error"
-                            # Bad/expired credential: retrying cannot succeed. Fail
-                            # terminally instead of re-enqueueing, which would cycle
-                            # forever and hold this resource's tree lock and its
-                            # add-resource --wait open. Don't trip the breaker: an open
-                            # breaker re-enqueues later messages and reintroduces the
-                            # same leak. See #2916.
-                            self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
-                            self._merge_request_stats(queue_stats_id, error_count=1)
-                            request_failed_message = error_msg
-                            return self._embedding_failed(embedding_msg, error_msg, kind=kind)
-
-                        self._merge_request_stats(queue_stats_id, error_count=1)
                         execute_status = "error"
-                        self._log_embedding_error(logging.ERROR, error_msg, embedding_msg)
+                        self._merge_request_stats(queue_stats_id, error_count=1)
+                        log_level = (
+                            logging.INFO
+                            if kind
+                            in {
+                                ModelErrorKind.INPUT_TOO_LARGE,
+                                ModelErrorKind.INVALID_REQUEST,
+                                ModelErrorKind.CONTENT_SAFETY,
+                            }
+                            else logging.ERROR
+                        )
+                        self._log_embedding_error(log_level, error_msg, embedding_msg)
                         request_failed_message = error_msg
-                        return self._embedding_failed(embedding_msg, error_msg, kind=kind)
+                        return self._embedding_failed(
+                            embedding_msg, error_msg, kind=kind, error=embed_err
+                        )
 
                     # Add dense vector
                     if result.dense_vector:
@@ -952,6 +938,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
 
                 # Write to vector database
                 try:
+                    preserve_file_size = inserted_data.pop("_preserve_file_size", False)
                     raw_upsert_options = inserted_data.pop("_upsert_options", {})
                     extracted_memory_type = raw_upsert_options.pop("extracted_memory_type", None)
                     # Reuse the actual vector-store ID when a semantic plan
@@ -972,6 +959,7 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             ctx,
                         )
                     inserted_data.pop("_materialized_content", None)
+                    existing_records = []
                     if embedding_msg.action is IndexAction.MERGE:
                         field_patch = embedding_msg.field_patch
                         merge_fields = dict(field_patch.values) if field_patch is not None else {}
@@ -994,12 +982,8 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                             if field_patch is not None
                             else {}
                         )
-                        if (
-                            inserted_data.get("item_uuids")
-                            and inserted_data.get("context_type") == "skill"
-                            and base.get("item_uuids")
-                        ):
-                            # A first Skill install can already have a declared L0.
+                        if inserted_data.get("item_uuids") and base.get("item_uuids"):
+                            # Preserve an already-persisted Item declaration during L0 merges.
                             inserted_data.pop("item_uuids")
                             inserted_data.pop("item_attrs", None)
                         # Fresh content/model outputs win over the stored record;
@@ -1021,6 +1005,25 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                                     f"record_id={inserted_data.get('id')} "
                                     f"missing_fields={missing_fields}"
                                 )
+                    elif preserve_file_size:
+                        existing_records = await self._vikingdb.get_strict(
+                            [inserted_data["id"]], ctx=ctx
+                        )
+                    if preserve_file_size and existing_records:
+                        # A failed stat must not clear a known size, including
+                        # when UPSERT replaces the complete stored record.
+                        previous = existing_records[0].get("description")
+                        description = merge_index_metadata(
+                            previous, inserted_data.get("description")
+                        )
+                        if deserialize_index_metadata(description):
+                            size = file_size_from_metadata(previous)
+                            if size is not None:
+                                description = merge_index_metadata(
+                                    description,
+                                    IndexMetadata(file_info=FileInfo(size=size)).model_dump_json(),
+                                )
+                            inserted_data["description"] = description
                     upsert_options = normalize_upsert_options(
                         {**raw_upsert_options, "partial_update": False}
                     )
@@ -1118,7 +1121,9 @@ class TextEmbeddingHandler(DequeueHandlerBase):
                 self._merge_request_stats(queue_stats_id, error_count=1)
                 execute_status = "error"
                 request_failed_message = error_msg
-            return self._embedding_failed(embedding_msg, error_msg)
+            return self._embedding_failed(
+                embedding_msg, error_msg, kind=model_error_kind(e), error=e
+            )
         finally:
             if embedding_msg is not None and execute_started_at is not None:
                 from openviking.metrics.datasources.resource import ResourceIngestionEventDataSource

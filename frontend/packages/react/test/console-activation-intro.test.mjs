@@ -59,8 +59,8 @@ test('introduction overrides restore defaults without new checks or losing the d
   try {
     await tick();
     const baseline = { ...calls };
-    assert.match(title().textContent, /Turn scattered material/);
-    assert.match(description().textContent, /Compile directories/);
+    assert.match(title().textContent, /Turn scattered information/);
+    assert.match(description().textContent, /Compile your folders/);
     assert.ok(root.querySelector('.ov-console-activation__artwork'));
     activation.media = h('div', { 'data-media': true }, 'Host media');
     await host.render({ ...props });
@@ -90,7 +90,7 @@ test('introduction overrides restore defaults without new checks or losing the d
         assert.equal(title().textContent, 'Host title');
         assert.equal(description().textContent, 'Host description');
       } else if (expected === 'default')
-        assert.match(title().textContent, /Turn scattered material/);
+        assert.match(title().textContent, /Turn scattered information/);
       else {
         assert.equal(title(), null);
         assert.equal(description(), null);

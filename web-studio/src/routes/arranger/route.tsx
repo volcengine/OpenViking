@@ -209,7 +209,6 @@ function ArrangerWorkbench() {
     queryKey: ['arranger', identityScopeKey, rootUri, 'mounts'],
     queryFn: () => loadLiveMounts(rootUri),
     placeholderData: (previous) => previous,
-    refetchInterval: 15_000,
   })
   const catalogQuery = useQuery({
     enabled: Boolean(rootUri && rootQuery.data?.isDir),
@@ -230,7 +229,6 @@ function ArrangerWorkbench() {
         directoryLimits[uri] || 200,
       ],
       queryFn: () => listDirectory(uri, 0, directoryLimits[uri] || 200),
-      refetchInterval: 15_000,
     })),
   })
   const entries = useMemo(() => {

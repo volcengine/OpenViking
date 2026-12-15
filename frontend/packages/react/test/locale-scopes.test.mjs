@@ -51,7 +51,7 @@ test('Console and host slots use the same language across formatting locales', a
   );
   assert.equal(html.match(/暂无文件/g)?.length, 2);
   assert.doesNotMatch(html, /No files yet/);
-  assert.match(html, /CLI 直接操作上下文/);
+  assert.match(html, /命令历史/);
 });
 
 test('conversation, header, footer and toolbar share the interface language', async () => {

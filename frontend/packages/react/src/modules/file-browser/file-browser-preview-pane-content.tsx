@@ -92,7 +92,13 @@ export function FileBrowserPreviewPaneContent({
         }
       }
     : setPreviewKey;
-  const previewFooter = renderPreviewFooter(browser, tab, locale, text);
+  const previewFooter = renderPreviewFooter(
+    browser,
+    tab,
+    locale,
+    text,
+    previewSlots?.renderFooterMeta,
+  );
   const controls = useFileBrowserPreviewActions({
     uri,
     rootUri,
@@ -157,6 +163,7 @@ export function FileBrowserPreviewPaneContent({
           canEditConflict={canWrite && previewActions?.edit !== false}
           repairFile={repairFile}
           takeDirectoryRepair={takeDirectoryRepair}
+          locateDirectoryRepair={previewActions?.locateDirectoryRepair}
           onActiveKeyChange={onActiveKeyChange}
           onEditingStateChange={onEditingStateChange}
           onOpenUri={async (target, options) => {
@@ -169,9 +176,8 @@ export function FileBrowserPreviewPaneContent({
             return browser.actions.openResource(target, options);
           }}
           onSave={() => {
-            if (browser.previewDashboard?.kind === 'wiki') {
+            if (browser.previewDashboard?.kind === 'wiki')
               browser.refreshWikiConflicts();
-            }
           }}
         />
       ) : uri && previewError ? (

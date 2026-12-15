@@ -1,8 +1,9 @@
-import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { act, createElement as h } from 'react';
+import { mount, ok, recordingFetch, settle } from './helpers/module-dom.mjs';
 import { OpenVikingProvider } from '@openviking/react/client';
+import { initI18n } from '@openviking/react/i18n';
 import { FileBrowser } from '@openviking/react/modules/file-browser';
 
 const directory = 'viking://user/alice/memories/experiences';
@@ -44,6 +45,7 @@ const openDashboard = (container) =>
   );
 
 test('experience metrics and section rendering can be overridden independently', async () => {
+  await initI18n('en');
   const fetch = fixture();
   const requests = [];
   let unavailable = true;
@@ -74,7 +76,7 @@ test('experience metrics and section rendering can be overridden independently',
     const previous = requests.at(-1);
     await click(
       view.container.querySelector(
-        '[role="combobox"][aria-label="Statistics period"]',
+        '[role="combobox"][aria-label="Select a statistical time range"]',
       ),
     );
     await click(

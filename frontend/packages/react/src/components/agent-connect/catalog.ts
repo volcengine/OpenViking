@@ -52,6 +52,6 @@ export function formatCatalogLabel(
   values: Record<string, string>,
 ) {
   return template.replace(/\{\{(\w+)\}\}/g, (token, name: string) =>
-    Object.hasOwn(values, name) ? values[name]! : token,
+    Object.hasOwn(values, name) ? values[name] : token,
   );
 }

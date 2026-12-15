@@ -1,4 +1,4 @@
-import type { SenderProps } from '@ark-design/ui/sender';
+import type { SenderProps } from '@openviking/agentic-ui/sender';
 import { composerMention } from './composer-references.js';
 import type { VikingBotComposerProps } from './types.js';
 

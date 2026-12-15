@@ -7,7 +7,7 @@ import {
   type FilePreviewHeaderSlots,
 } from '../../components/file-preview/index.js';
 import { type ReactNode, type RefObject } from 'react';
-import type { FileBrowserLabels } from './types.js';
+import type { FileBrowserLabels, FileBrowserPreviewActions } from './types.js';
 import type { FileBrowserOpenResourceOptions } from './resource-navigation-types.js';
 
 export interface FileBrowserDetailProps {
@@ -25,6 +25,7 @@ export interface FileBrowserDetailProps {
   canEditConflict: boolean;
   repairFile?: (uri: string) => void;
   takeDirectoryRepair?: () => boolean;
+  locateDirectoryRepair?: FileBrowserPreviewActions['locateDirectoryRepair'];
   onActiveKeyChange: (key: string) => void;
   onEditingStateChange?: (editing: boolean, dirty: boolean) => void;
   onOpenUri: (

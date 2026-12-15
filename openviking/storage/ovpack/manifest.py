@@ -10,6 +10,7 @@ from typing import Any
 
 from openviking.core.identifiers import validate_user_id
 from openviking.core.namespace import owner_fields_for_uri, uri_leaf_name
+from openviking.storage.ovpack.domains import normalize_backup_type
 from openviking.storage.ovpack.format import (
     OVPACK_BUNDLE_KIND,
     OVPACK_DENSE_PATH,
@@ -22,7 +23,7 @@ from openviking.storage.ovpack.format import (
     part_filename,
     validate_ovpack_rel_path,
 )
-from openviking.storage.ovpack.policy import manifest_root_uri
+from openviking.storage.ovpack.policy import is_backup_package, manifest_root_uri
 from openviking_cli.exceptions import InvalidArgumentError
 
 
@@ -85,6 +86,22 @@ def _validate_manifest_header(
             expected=expected_kinds[0] if len(expected_kinds) == 1 else list(expected_kinds),
             actual=actual_kind,
         )
+    business_type = normalize_backup_type(manifest.get("type", "data"))
+    if actual_kind == OVPACK_BUNDLE_KIND:
+        if business_type == "account":
+            metadata = manifest.get("account")
+            if (
+                not isinstance(metadata, dict)
+                or set(metadata) != {"size", "sha256"}
+                or type(metadata["size"]) is not int
+                or metadata["size"] <= 0
+            ):
+                raise invalid_manifest("Missing or invalid bundle account metadata", manifest_path)
+            metadata["sha256"] = normalize_sha256(
+                metadata["sha256"], field="account.sha256", path=manifest_path
+            )
+        elif "account" in manifest:
+            raise invalid_manifest("Data bundles cannot contain account metadata", manifest_path)
     return manifest
 
 
@@ -140,7 +157,9 @@ def parse_bundle_manifest(
         raise invalid_manifest("Missing ovpack manifest root", manifest_path, field="root")
     root_name = root.get("name")
     if not isinstance(root_name, str) or not root_name:
-        raise invalid_manifest("Missing ovpack manifest root name", manifest_path, field="root.name")
+        raise invalid_manifest(
+            "Missing ovpack manifest root name", manifest_path, field="root.name"
+        )
     validate_manifest_root_matches_zip(manifest, root_name)
 
     max_part_size = manifest.get("max_part_size")
@@ -239,6 +258,8 @@ def validate_part_manifest_against_bundle(
     bundle_manifest: dict[str, Any],
     expected_part_index: int,
 ) -> None:
+    if part_manifest.get("type", "data") != bundle_manifest.get("type", "data"):
+        raise InvalidArgumentError("ovpack part type does not match bundle manifest")
     part_meta = part_manifest.get("part")
     if not isinstance(part_meta, dict):
         raise InvalidArgumentError(
@@ -402,6 +423,15 @@ def manifest_entries_by_path(manifest: dict[str, Any]) -> dict[str, dict[str, An
                     details={"path": rel_path, "user_id": expected_user_id},
                 )
             entry["user_id"] = expected_user_id
+        if "live_context_mount" in entry:
+            from openviking.storage.ovpack.live_context import validate_mount_record
+
+            if kind != "file" or not is_backup_package(manifest):
+                raise InvalidArgumentError("Live context mounts require backup node files")
+            validate_mount_record(
+                entry["live_context_mount"],
+                manifest_entry_target_uri("viking://", rel_path, entry),
+            )
         by_path[rel_path] = entry
 
     return by_path

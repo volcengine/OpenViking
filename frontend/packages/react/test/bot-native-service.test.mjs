@@ -99,7 +99,7 @@ test('native draft preserves references and image payload; transient reasoning i
     new AbortController().signal,
   ))
     assert.equal(event.type, 'complete');
-  // The reference is sent inside the same prompt the bubble shows, not appended raw.
+  // The backend still receives the full envelope while the bubble shows only the query.
   assert.match(
     calls[0].body.message,
     /### 引用资料\n- 文件：` viking:\/\/resources\/demo\.md `/,

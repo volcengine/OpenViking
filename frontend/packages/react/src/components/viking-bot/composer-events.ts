@@ -1,4 +1,4 @@
-import type { SenderInstance } from '@ark-design/ui/sender';
+import type { SenderInstance } from '@openviking/agentic-ui/sender';
 import type { HTMLAttributes, RefObject } from 'react';
 
 /** 输入面板里自带交互的元素；点在这些元素上时保留它们自己的行为。 */

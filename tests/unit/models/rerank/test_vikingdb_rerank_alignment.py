@@ -17,9 +17,8 @@ def client():
 def rerank(client, data, documents=None):
     response = Mock(status_code=200)
     response.json.return_value = {"result": {"data": data}}
-    with patch(
-        "openviking.models.rerank.volcengine_rerank.requests.request", return_value=response
-    ):
+    with patch.object(client, "_client") as transport:
+        transport.do_req.return_value = response
         return client.rerank_batch("query", documents or ["doc A", "doc B", "doc C"])
 
 
@@ -79,6 +78,32 @@ def test_malformed_results_fail_batch(client, data):
 
 
 def test_empty_input_does_not_call_provider(client):
-    with patch("openviking.models.rerank.volcengine_rerank.requests.request") as request:
+    with patch.object(client, "_client") as transport:
         assert client.rerank_batch("query", []) == []
-    request.assert_not_called()
+    transport.do_req.assert_not_called()
+
+
+def test_from_config_passes_region_for_byteplus():
+    from openviking_cli.utils.config.rerank_config import RerankConfig
+
+    config = RerankConfig(
+        ak="test-ak",
+        sk="test-sk",
+        host="api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com",
+        region="ap-southeast-1",
+    )
+    client = RerankClient.from_config(config)
+
+    assert client.region == "ap-southeast-1"
+    assert client._client.region == "ap-southeast-1"
+    assert client._client.host == "api-vikingdb.vikingdb.ap-southeast-1.bytepluses.com"
+
+
+def test_from_config_resolves_default_host_from_region():
+    from openviking_cli.utils.config.rerank_config import RerankConfig
+
+    config = RerankConfig(ak="test-ak", sk="test-sk")
+    client = RerankClient.from_config(config)
+
+    assert client.region == "cn-beijing"
+    assert client._client.host == "api-vikingdb.vikingdb.cn-beijing.volces.com"

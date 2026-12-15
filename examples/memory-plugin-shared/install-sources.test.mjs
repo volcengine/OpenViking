@@ -17,6 +17,10 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { buildInstallerZip } from "../../.github/scripts/build-installer-zip.mjs";
+import { listEngineFiles } from "./installer/layout.mjs";
+import { zipBytes } from "./testing/zip.mjs";
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const stageScript = join(ROOT, ".github", "scripts", "stage-memory-plugin-marketplace.sh");
 
@@ -25,10 +29,13 @@ const stageScript = join(ROOT, ".github", "scripts", "stage-memory-plugin-market
 const work = mkdtempSync(join(realpathSync(tmpdir()), "openviking-install-sources-"));
 process.on("exit", () => rmSync(work, { recursive: true, force: true }));
 
-// A copy away from the checkout runs the way `curl | bash` does: no sibling
-// lib/, no dev mode, so everything has to come from the bundle.
-const installer = join(work, "install.sh");
-cpSync(join(ROOT, "examples", "memory-plugin-shared", "install.sh"), installer);
+// A copy away from the checkout, with the installer core beside it as
+// installer.zip holds it: no dev mode, so everything has to come from the bundle.
+const installer = join(work, "installer", "memory-plugin-shared", "install.sh");
+for (const file of [...listEngineFiles(join(ROOT, "examples")), "memory-plugin-shared/install.sh"]) {
+  mkdirSync(dirname(join(work, "installer", file)), { recursive: true });
+  cpSync(join(ROOT, "examples", file), join(work, "installer", file));
+}
 
 // The bundle sits where the default channel looks for it.
 const tosBase = join(work, "tos");
@@ -40,6 +47,8 @@ const zipped = spawnSync("zip", ["-rq", join(tosBase, "releases", "latest", "mem
   encoding: "utf8",
 });
 assert.equal(zipped.status, 0, `${zipped.stdout}\n${zipped.stderr}`);
+// And the installer core, which install.sh downloads when it has none beside it.
+await buildInstallerZip(join(tosBase, "memory-plugin-shared", "installer.zip"), "dev");
 
 function writeExecutable(file, body) {
   writeFileSync(file, body, { mode: 0o755 });
@@ -414,7 +423,7 @@ test("a handled CLI failure neither reports itself nor disarms the error report"
   const failed = install();
   assert.equal(failed.status, 1, `${failed.stdout}\n${failed.stderr}`);
   assert.equal(failed.stderr.match(/OpenViking installer stopped unexpectedly/g)?.length, 1, failed.stderr);
-  assert.match(failed.stderr, /Command: node /);
+  assert.match(failed.stderr, /Step: .+\n {4}Error: EISDIR/);
 });
 
 test("Claude Code and Codex files go where CLAUDE_CONFIG_DIR and CODEX_HOME point", () => {
@@ -495,25 +504,31 @@ test("a copy that is not a release build runs the release installer", () => {
   const home = mkdtempSync(join(work, "home-"));
   const bin = join(home, "bin");
   mkdirSync(bin);
-  const release = join(home, "tos", "memory-plugin-shared", "install.sh");
+  const release = join(home, "tos", "memory-plugin-shared", "installer.zip");
   mkdirSync(dirname(release), { recursive: true });
   const args = ["--harness", "cursor", "--lang", "en", "--url", "http://127.0.0.1:9", "--api-key", "", "--yes"];
-  // A lib/install beside the script would be taken for the installer's own
-  // helpers, so the release copy runs alone in a directory it then removes.
+  // The release core runs from a directory of its own, which is removed afterwards.
   const tmp = join(home, "tmp");
   mkdirSync(join(tmp, "lib", "install"), { recursive: true });
   const reexec = { OPENVIKING_INSTALLER_REEXEC: "", OPENVIKING_DOWNLOAD_BASE: `file://${join(home, "tos")}`, TMPDIR: tmp };
 
-  writeFileSync(release, [
-    "#!/usr/bin/env bash",
-    "# OpenViking Memory Plugin shared installer (release stand-in)",
-    'printf \'%s|\' "$OPENVIKING_INSTALLER_REEXEC" "$@" "$(ls -A "$(dirname "$0")")"',
-    "exit 7",
-    "",
-  ].join("\n"));
+  // A release stand-in: the core gets the arguments as JSON in OPENVIKING_INSTALL_ARGV.
+  writeFileSync(release, zipBytes([
+    { name: "openviking-installer/.openviking-installer", data: Buffer.from('{"name":"openviking-installer"}\n'), mode: 0o100644 },
+    {
+      name: "openviking-installer/memory-plugin-shared/installer/install.mjs",
+      data: Buffer.from([
+        "const { env, argv } = process;",
+        'process.stdout.write([env.OPENVIKING_INSTALLER_REEXEC, ...argv.slice(2), ...JSON.parse(env.OPENVIKING_INSTALL_ARGV), ""].join("|"));',
+        "process.exit(7);",
+        "",
+      ].join("\n")),
+      mode: 0o100644,
+    },
+  ]));
   const handed = run(home, bin, args, reexec);
   assert.equal(handed.status, 7, handed.stderr);
-  assert.equal(handed.stdout, ["0", "--dist", "tos", ...args, "install.sh", ""].join("|"));
+  assert.equal(handed.stdout, ["0", "--dist", "tos", ...args, ""].join("|"));
   assert.deepEqual(readdirSync(tmp), ["lib"]);
 
   // Anything that is not the installer, such as an error page, is not run.

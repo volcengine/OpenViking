@@ -156,6 +156,23 @@ Sparse term 以 JSONB 和倒排表存储。Sparse-only 只召回有正向 term o
 需要重新创建 adapter 及其 Collection，通常通过重启或滚动重启服务完成。
 连接池补建或替换连接、重新加载 Collection 不会刷新实现选择和能力探测结果。
 
+增强 cosine HNSW 的 stored marker 优化使用 generated `_ov_vector_nonzero` 列，以及支持表达式校验
+的 bd-pgvector 二进制（MR !8）。加载、检查、查询或删除存量集合均不会建列。
+先升级扩展，再在维护窗口显式调用索引创建入口迁移：
+
+```python
+collection = adapter.get_collection()
+collection.create_index("default", collection.get_index_meta_data("default"))
+```
+
+若配置的索引名不是 `"default"`，请使用实际名称。此操作复用兼容的物理 HNSW 索引；
+新建集合也会创建该列。在业务表或索引 DDL 前，临时空表上的 cosine HNSW 探针确认
+扩展会拒绝错误的 stored 表达式；仅检查 envelope version 1 无法区分旧二进制。
+探针需要数据库 `TEMP` 权限，并会完整回滚。迁移需要表所有权、schema `USAGE`
+和扩展函数 `EXECUTE` 权限。新增 stored 列会回填存量数据、重写表并阻塞写入，
+并发建列由集合锁串行化。重复操作会校验已有列，不再重写。
+普通扩展对尚未迁移的集合保留原有的逐次 norm 计算；迁移后才复用 stored 值。
+
 目前新能力支持 PostgreSQL 17、最多 2000 维的全精度 HNSW 向量。
 Dense、hybrid 和 time-decay 共用候选 hook，sparse-only 沿用倒排路径。
 候选和字段在同一条 SQL 中读取，单次 DEBUG 日志包含 route、stop_reason 和预算统计，

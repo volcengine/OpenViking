@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type {
   ViewerHandle,
   ViewerViewModeOption,
-} from '@ark-design/ui/file-viewer/core';
+} from '@openviking/agentic-ui/file-viewer/core';
 import type { FilePreviewViewMode } from './types.js';
 
 /** Scope viewer handles to the level and keep the view mode within the same tab. */

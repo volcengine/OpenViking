@@ -9,6 +9,8 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -24,8 +26,9 @@ from tests.server.ovpack_test_helpers import build_ovpack_bytes
 
 
 def _allow_admin_api_in_dev_mode(client: httpx.AsyncClient) -> None:
-    # Admin routes require the app to have an API key manager, even in dev-mode tests.
-    client._transport.app.state.api_key_manager = object()
+    client._transport.app.state.api_key_manager = SimpleNamespace(
+        get_account=AsyncMock(return_value={"user_count": 1})
+    )
 
 
 async def test_add_skill_accepts_temp_uploaded_non_skill_filename(

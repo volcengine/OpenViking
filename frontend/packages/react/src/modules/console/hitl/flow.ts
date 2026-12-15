@@ -2,6 +2,7 @@ import type { VikingBotInteractionAnswer } from '../../../components/viking-bot/
 import {
   compileTargetError,
   formatCompileUriLabel,
+  normalizeCompileName,
   parseCompileUri,
   parseSourceUris,
 } from './uris.js';
@@ -84,8 +85,8 @@ export function outputDirectories(
   const answer = name && answers[name.id];
   const stem =
     answer?.kind === 'text'
-      ? answer.value.trim()
-      : (previous.name?.trim() ?? '');
+      ? normalizeCompileName(answer.value)
+      : normalizeCompileName(previous.name ?? '');
   const suffix = outputSuffix(output);
   const path =
     suffix && stem && stem !== '.' && stem !== '..' && !/[\\/]/.test(stem)

@@ -140,6 +140,32 @@ def test_account_selector_captures_fallback_pair_and_rejects_async():
     asyncio.run(run())
 
 
+def test_restore_retries_failed_consumer_on_identical_snapshot():
+    async def run():
+        source = MemoryConfigSource()
+        manager, _ = _make_manager(source)
+        await manager.initialize()
+        calls = []
+
+        async def consumer(event):
+            calls.append(event)
+            if len(calls) == 1:
+                raise OSError("refresh failed")
+
+        manager.add_update_consumer(scope=ScopeKind.ACCOUNT, sections={"vlm"}, consumer=consumer)
+        snapshot = {"memory": {"extraction_enabled": False}}
+        with pytest.raises(OSError, match="refresh failed"):
+            await manager.restore_account_settings("a", snapshot)
+        assert await manager.get_settings(ConfigScope.account("a")) == snapshot
+        await manager.restore_account_settings("a", snapshot)
+        assert len(calls) == 2
+        assert "vlm" in calls[1].changed_sections
+        assert calls[1].old_config == calls[1].new_config
+        assert (await manager.get_account("a", "memory")).extraction_enabled is False
+
+    asyncio.run(run())
+
+
 def test_runtime_field_paths_scope_by_model():
     all_paths = collect_runtime_field_paths(ClusterConfig)
     assert ("vlm", "model") in all_paths
@@ -833,6 +859,19 @@ async def test_account_runtime_binding_and_updates_are_isolated():
         assert vlm.api_key is None
 
         before = await source.load(ConfigScope.account("a"))
+        with pytest.raises(ConfigPatchError, match="dimension is create-only"):
+            await manager.prepare_account_restore(
+                "a",
+                {
+                    **settings,
+                    "embedding": {
+                        **settings["embedding"],
+                        "dense": {**settings["embedding"]["dense"], "dimension": 16},
+                    },
+                    "vectordb": {**settings["vectordb"], "dimension": 16},
+                },
+            )
+        assert await source.load(ConfigScope.account("a")) == before
         with pytest.raises(ConfigPatchError, match="create-only"):
             await manager.patch_account(
                 "a", {"embedding": {"max_retries": 9, "dense": {"dimension": 4}}}

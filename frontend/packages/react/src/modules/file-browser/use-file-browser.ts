@@ -8,6 +8,7 @@ import { useDirectoryPreviewLevels } from './use-directory-preview-levels.js';
 
 import { useOvClient } from '../../client/provider.js';
 import { useFsPreview } from './use-fs-preview.js';
+import { isoTimestamp } from './fs-stat.js';
 import { dashboardKey, mergeDashboardTab } from './dashboard-model.js';
 import { useBrowserDashboards } from './use-browser-dashboards.js';
 import { useFsTree } from './use-fs-tree.js';
@@ -17,6 +18,7 @@ import { findSelectedRowId } from './fs-uri.js';
 import { useWikiSaveIndexRefresh } from './use-wiki-save-index-refresh.js';
 import { useFileBrowserRootCheck } from './use-file-browser-root-check.js';
 import type { useFileBrowserAcl } from './use-file-browser-acl.js';
+import { splitFileBrowserOptions } from './file-browser-options.js';
 import type {
   FileBrowserApi,
   UseFileBrowserOptions,
@@ -33,30 +35,29 @@ const allowLeave = () => true;
  * query and filters separately and leaves the tree unchanged; picking a result hands
  * the selection and expansion back through `openResource`.
  */
-export function useFileBrowser({
-  rootUri,
-  acl,
-  readOnly,
-  aclLabels,
-  locale: localeProp,
-  dashboardKinds,
-  experienceDataSource,
-  experienceDashboardSlots,
-  renderDashboard,
-  dashboardLabels,
-  controlled = false,
-  summaryLabels,
-  accessLabels,
-  formatCharacterCount,
-  currentUri,
-  requestOptions,
-  onUriChange,
-  confirmLeave = allowLeave,
-  onSelect,
-  ...expansionOptions
-}: UseFileBrowserOptions): FileBrowserApi & {
+export function useFileBrowser(
+  rawOptions: UseFileBrowserOptions,
+): FileBrowserApi & {
   permissions: ReturnType<typeof useFileBrowserAcl>;
 } {
+  const {
+    rootUri,
+    acl,
+    readOnly,
+    aclLabels,
+    locale: localeProp,
+    dashboard,
+    controlled,
+    summaryLabels,
+    accessLabels,
+    formatCharacterCount,
+    currentUri,
+    requestOptions,
+    onUriChange,
+    confirmLeave = allowLeave,
+    onSelect,
+    expansionOptions,
+  } = splitFileBrowserOptions(rawOptions);
   const locale = useLocale(localeProp);
   const text = resolveLabels(accessLabels, locale);
   const client = useOvClient('local');
@@ -113,7 +114,7 @@ export function useFileBrowser({
     guardedWikiUri,
     permissions,
   } = useFileBrowserSelection(activeUri, tree, {
-    dashboardKinds,
+    dashboardKinds: dashboard.dashboardKinds,
     refreshGeneration,
     requestOptions,
     acl,
@@ -152,26 +153,22 @@ export function useFileBrowser({
     locale,
     requestOptions,
     onOpenUri: openResource,
-    dashboardKinds,
+    ...dashboard,
     canViewWiki:
       !guardedWikiUri || (!readOnly && permissions.hasConfirmedWrite),
     wikiDashboardRequiresWrite,
     listedWritableUris: readOnly ? undefined : tree.listedWritableUris,
-    experienceDataSource,
-    experienceDashboardSlots,
-    renderDashboard,
-    dashboardLabels,
   });
   const onWikiIndexingTask = useWikiSaveIndexRefresh({
     rootUri,
     requestOptions,
-    onIndexed: () => {
+    onIndexed: () =>
       void tree
         .refresh()
-        .then(boards.refreshConflicts, boards.refreshConflicts);
-    },
+        .then(boards.refreshConflicts, boards.refreshConflicts),
   });
 
+  const listedEntry = tree.listedEntryOf(activeUri);
   const { setActiveKey, ...preview } = useFsPreview({
     // A controlled deep link already identifies the preview target. Let the preview
     // resolve its type and body while the root tree loads instead of serializing the
@@ -188,7 +185,8 @@ export function useFileBrowser({
     uri: blocked ? null : activeUri,
     resourceType,
     ...previewLevel,
-    listedUpdatedAt: tree.listedUpdatedAtOf(activeUri),
+    listedUpdatedAt: isoTimestamp(listedEntry?.modTime),
+    listedExpiresAt: listedEntry?.expires_at,
     labels: summaryLabels ?? resolveSummaryLabels(locale),
     formatCharacterCount: formatCharacterCount ?? text.formatCharacterCount,
     openParent,
@@ -216,6 +214,10 @@ export function useFileBrowser({
     onSelect,
   });
 
+  const selectedId = useMemo(
+    () => findSelectedRowId(rows, activeUri, identifyUri),
+    [rows, activeUri, identifyUri],
+  );
   const previewError = blocked
     ? new Error(text[blocked === 'denied' ? 'accessDenied' : 'traverseOnly'])
     : preview.error;
@@ -223,10 +225,7 @@ export function useFileBrowser({
     rows,
     permissions,
     confirmNavigation,
-    selectedId: useMemo(
-      () => findSelectedRowId(rows, activeUri, identifyUri),
-      [rows, activeUri, identifyUri],
-    ),
+    selectedId,
     identifyUri,
     // 上报**实际生效**的资源，而不是宿主传进来的那个 prop：非受控时后者只是初值，
     // 选中新的文件之后它不再变化，消费 `currentUri` 的自定义视图与操作会指向一个
@@ -258,6 +257,7 @@ export function useFileBrowser({
     consumeAnchor,
     previewFooter: preview.footer,
     previewUpdatedAt: preview.updatedAt,
+    previewExpiresAt: preview.expiresAt,
     refreshing,
     refreshGeneration,
     actions,

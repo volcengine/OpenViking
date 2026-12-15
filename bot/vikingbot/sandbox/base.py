@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from vikingbot.sandbox.winpath import extended_path
+
 
 @dataclass(frozen=True)
 class SandboxFileInfo:
@@ -118,11 +120,12 @@ class SandboxBackend(ABC):
 
     @staticmethod
     def _read_local_bytes(path: Path, original_path: str, max_bytes: int | None) -> bytes:
-        if not path.exists():
+        local = extended_path(path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"File not found: {original_path}")
-        if not path.is_file():
+        if not os.path.isfile(local):
             raise IOError(f"Not a file: {original_path}")
-        with path.open("rb") as stream:
+        with open(local, "rb") as stream:
             data = stream.read() if max_bytes is None else stream.read(max_bytes + 1)
         if max_bytes is not None and len(data) > max_bytes:
             raise ValueError(f"File exceeds the {max_bytes}-byte read limit: {original_path}")
@@ -136,19 +139,26 @@ class SandboxBackend(ABC):
         max_bytes: int | None,
     ) -> int:
         """Copy one host file with bounded memory and remove partial output on failure."""
-        if not source.exists():
+        local_source = extended_path(source)
+        local_destination = extended_path(destination)
+        if not os.path.exists(local_source):
             raise FileNotFoundError(f"File not found: {original_path}")
-        if not source.is_file():
+        if not os.path.isfile(local_source):
             raise IOError(f"Not a file: {original_path}")
-        size = source.stat().st_size
+        size = os.stat(local_source).st_size
         if max_bytes is not None and size > max_bytes:
             raise ValueError(f"File exceeds the {max_bytes}-byte export limit: {original_path}")
-        if source.resolve() == destination.resolve():
+        if os.path.realpath(local_source) == os.path.realpath(local_destination):
             return size
-        destination.parent.mkdir(parents=True, exist_ok=True)
+        parent = os.path.dirname(local_destination)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         total = 0
         try:
-            with source.open("rb") as input_stream, destination.open("wb") as output_stream:
+            with (
+                open(local_source, "rb") as input_stream,
+                open(local_destination, "wb") as output_stream,
+            ):
                 while chunk := input_stream.read(1024 * 1024):
                     total += len(chunk)
                     if max_bytes is not None and total > max_bytes:
@@ -157,7 +167,10 @@ class SandboxBackend(ABC):
                         )
                     output_stream.write(chunk)
         except Exception:
-            destination.unlink(missing_ok=True)
+            try:
+                os.unlink(local_destination)
+            except FileNotFoundError:
+                pass
             raise
         return total
 
@@ -229,9 +242,10 @@ class SandboxBackend(ABC):
         """Return a safe host path when this sandbox workspace is host-accessible."""
         sandbox_path = self._resolve_path(path)
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"File not found: {path}")
-        if not sandbox_path.is_file():
+        if not os.path.isfile(local):
             raise IOError(f"Not a file: {path}")
         return sandbox_path
 
@@ -301,7 +315,7 @@ class SandboxBackend(ABC):
             while pending:
                 directory, local_directory = pending.popleft()
                 try:
-                    stream = os.scandir(local_directory)
+                    stream = os.scandir(extended_path(local_directory))
                 except FileNotFoundError:
                     continue
                 with stream:
@@ -366,15 +380,23 @@ class SandboxBackend(ABC):
         """
         sandbox_path = self._resolve_path(path)
         self._check_path_restriction(sandbox_path)
-        sandbox_path.parent.mkdir(parents=True, exist_ok=True)
-        sandbox_path.write_text(content, encoding="utf-8")
+        local = extended_path(sandbox_path)
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+        with open(local, "w", encoding="utf-8") as stream:
+            stream.write(content)
 
     async def write_file_bytes(self, path: str, content: bytes) -> None:
         """Write binary content inside the sandbox workspace."""
         sandbox_path = self._resolve_path(path)
         self._check_path_restriction(sandbox_path)
-        sandbox_path.parent.mkdir(parents=True, exist_ok=True)
-        await asyncio.to_thread(sandbox_path.write_bytes, content)
+        local = extended_path(sandbox_path)
+        os.makedirs(os.path.dirname(local), exist_ok=True)
+
+        def write() -> None:
+            with open(local, "wb") as stream:
+                stream.write(content)
+
+        await asyncio.to_thread(write)
 
     async def remove_tree(self, path: str) -> None:
         """Remove one sandbox-relative directory tree."""
@@ -382,8 +404,9 @@ class SandboxBackend(ABC):
         self._check_path_restriction(sandbox_path)
         if sandbox_path.resolve() == self.workspace.resolve():
             raise PermissionError("Refusing to remove the sandbox workspace root")
-        if sandbox_path.exists():
-            await asyncio.to_thread(shutil.rmtree, sandbox_path)
+        local = extended_path(sandbox_path)
+        if os.path.exists(local):
+            await asyncio.to_thread(shutil.rmtree, local)
 
     @staticmethod
     def _ensure_command_succeeded(output: str, operation: str) -> None:
@@ -410,15 +433,15 @@ class SandboxBackend(ABC):
         """
         sandbox_path = self._resolve_path(path)
         self._check_path_restriction(sandbox_path)
-        if not sandbox_path.exists():
+        local = extended_path(sandbox_path)
+        if not os.path.exists(local):
             raise FileNotFoundError(f"Directory not found: {path}")
-        if not sandbox_path.is_dir():
+        if not os.path.isdir(local):
             raise IOError(f"Not a directory: {path}")
 
-        items = []
-        for item in sorted(sandbox_path.iterdir()):
-            items.append((item.name, item.is_dir()))
-        return items
+        with os.scandir(local) as stream:
+            entries = sorted(stream, key=lambda entry: entry.name)
+        return [(entry.name, entry.is_dir()) for entry in entries]
 
 
 class SandboxError(Exception):

@@ -20,6 +20,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
     locale: _locale,
     onOpenUri,
     onOpenDashboard,
+    onRepairFile,
     onEditConflict,
     defineActions,
     labels,
@@ -140,6 +141,7 @@ function WikiDashboardContent(props: WikiDashboardProps) {
                 : undefined
             }
             defineActions={defineActions}
+            onRepairFile={onRepairFile}
           />
         ) : (
           <DashboardState

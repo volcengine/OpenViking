@@ -39,7 +39,8 @@ export function renderTaskNotice({
   const resourceUri = content.showResourceUri === false ? undefined : task.uri;
   const actions = content.actions ?? [];
   const type =
-    task.status === 'completed'
+    content.type ??
+    (task.status === 'completed'
       ? 'success'
       : task.status === 'failed'
         ? 'error'
@@ -47,7 +48,7 @@ export function renderTaskNotice({
           ? 'info'
           : task.queryError
             ? 'warning'
-            : 'loading';
+            : 'loading');
   return {
     type,
     notice: {
@@ -107,7 +108,8 @@ export function renderTaskNotice({
                 />
               </button>
               {expanded ? (
-                <ul className="ov-task-status__items">
+                // eslint-disable-next-line jsx-a11y/no-redundant-roles -- Host tests and screen readers rely on explicit list roles across custom styles.
+                <ul className="ov-task-status__items" role="list">
                   {task.items.map((item) => {
                     // 明细行沿用文件系统的类型图标，同一份数据在两处看起来一致。
                     // Detail rows reuse the file system's type icon so the same data looks
@@ -116,9 +118,10 @@ export function renderTaskNotice({
                       ? getFileTypeIcon(item.name)
                       : undefined;
                     return (
+                      // eslint-disable-next-line jsx-a11y/no-redundant-roles -- Matches explicit list role above.
                       <li
                         key={item.key}
-
+                        role="listitem"
                         data-item-state={item.state}
                         title={item.detail}
                       >
