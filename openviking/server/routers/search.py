@@ -15,7 +15,6 @@ from openviking.core.retrieval_types import SearchType
 from openviking.core.search_args import validate_search_args
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.retrieve.context_assembler import (
-    CATEGORY_KEYS,
     DEFAULT_LIMIT,
     DEFAULT_MAX_TOKENS,
     MAX_EXCLUDE_URIS,
@@ -200,9 +199,13 @@ def _reject_unknown_categories(value: Any, label: str, allowed: Sequence[str]) -
 
 
 def _reject_unknown_quota_and_detail(quotas: Any, detail: Any) -> None:
-    # Quotas name a retrieval bucket, `detail` names a reported category: the
-    # catch-all memory category is reportable but owns no bucket to size.
-    _reject_unknown_categories(quotas, "quota", CATEGORY_KEYS)
+    # Quotas name a retrieval bucket (built-in category or custom bucket from
+    # context_quotas.json), so any non-empty bucket name is allowed here;
+    # `detail` names a reported category.
+    if isinstance(quotas, dict):
+        invalid = [k for k in quotas if not isinstance(k, str) or not k.strip()]
+        if invalid:
+            raise ValueError("quota keys must be non-empty strings")
     _reject_unknown_categories(detail, "detail", REPORTED_CATEGORY_KEYS)
 
 
