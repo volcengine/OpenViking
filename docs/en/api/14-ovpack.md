@@ -62,7 +62,7 @@ Packages all resources under the specified URI into a `.ovpack` file for backup 
 |-----------|------|----------|---------|-------------|
 | uri | string | Yes | - | Viking URI to export |
 | include_vectors | boolean | No | false | Include a pure-dense vector snapshot; hybrid index types are rejected |
-| max_part_size | integer | No | - | Target uncompressed payload size per part (e.g. `134217728` for 128 MiB), not a hard archive limit; omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
+| max_part_size | integer | No | - | Maximum bytes per part for multi-part mode (e.g. `268435456`); omitted uses single-file mode and rejects payloads above `pack.max_single_file_bytes` (default 256MB) |
 | wait | boolean | No | true | Whether to wait for completion; set `false` to return `task_id` immediately |
 
 **Permission Requirements**: ROOT, ADMIN, or USER

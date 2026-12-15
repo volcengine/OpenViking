@@ -1141,11 +1141,11 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Target part size for multi-part OVPack export (default 128MB when flag has no value)
+        /// Maximum part size for multi-part OVPack export (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
             num_args = 0..=1,
-            default_missing_value = "128MB",
+            default_missing_value = "256MB",
             value_parser = parse_byte_size,
             value_name = "size",
             help_heading = "Common options"
@@ -1172,11 +1172,11 @@ pub(crate) enum Commands {
         /// Include dense vector snapshot when compatible metadata is available
         #[arg(long, default_value_t = false, help_heading = "Common options")]
         include_vectors: bool,
-        /// Target part size for multi-part OVPack backup (default 128MB when flag has no value)
+        /// Maximum part size for multi-part OVPack backup (e.g. 256MB; default 256MB when flag has no value)
         #[arg(
             long,
             num_args = 0..=1,
-            default_missing_value = "128MB",
+            default_missing_value = "256MB",
             value_parser = parse_byte_size,
             value_name = "size",
             help_heading = "Common options"

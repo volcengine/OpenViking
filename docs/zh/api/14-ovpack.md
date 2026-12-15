@@ -57,7 +57,7 @@ CLI 的 `export`、`backup`、`import`、`restore` 默认等待。
 |------|------|------|--------|------|
 | uri | string | 是 | - | 要导出的 Viking URI |
 | include_vectors | boolean | 否 | false | 导出纯 dense 向量快照；底层 index type 为 hybrid 时会拒绝 |
-| max_part_size | integer | 否 | - | 分片模式按压缩前负载大小切分的目标值（例如 `134217728` 表示 128 MiB），不是归档大小的硬上限；未传时按单文件导出，超 `pack.max_single_file_bytes`（默认 256MB）会报错提示分片 |
+| max_part_size | integer | 否 | - | 启用多文件分片模式时的单片最大字节数（例如 `268435456`）；未传时按单文件导出，超 `pack.max_single_file_bytes`（默认 256MB）会报错提示分片 |
 | wait | boolean | 否 | true | 是否等待处理完成；传 `false` 立即返回 `task_id` |
 
 **权限要求**：ROOT、ADMIN 或 USER

@@ -705,7 +705,7 @@ fn cli_import_rejects_removed_force_flag() {
         "0",
         "--max-part-size",
     ])
-    .expect("--max-part-size without value should default to 128MB");
+    .expect("--max-part-size without value should default to 256MB");
     match default_part.command {
         Commands::Backup {
             max_part_size,
@@ -713,7 +713,7 @@ fn cli_import_rejects_removed_force_flag() {
             include_vectors,
             ..
         } => {
-            assert_eq!(max_part_size, Some(134_217_728));
+            assert_eq!(max_part_size, Some(268_435_456));
             assert_eq!(max_download_mbps, 0.0);
             assert!(!include_vectors);
         }
