@@ -1617,7 +1617,7 @@ async def ls(
     """List one sorted directory page or return the requested file itself.
 
     Args:
-        uri: File or directory URI; defaults to "viking://" like tree and glob.
+        uri: File or directory URI; defaults to viking:// like tree and glob.
         recursive: Whether to recursively list descendants.
         offset: Number of visible entries to skip.
         limit: Optional maximum number of entries.
