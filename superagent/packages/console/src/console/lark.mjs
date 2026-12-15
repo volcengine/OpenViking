@@ -107,7 +107,7 @@ async function settle(promise) {
   }
 }
 
-export function createLarkReader({ runner = null, env = process.env, now = Date.now } = {}) {
+export function createLarkReader({ runner = null, env = process.env, now = Date.now, avatarCacheMax = AVATAR_CACHE_MAX } = {}) {
   const run = runner ?? defaultLarkRunner(env);
   const cache = new Map(); // instance id -> { at, promise }
   const avatarCache = new Map(); // url -> { at, promise }
@@ -185,8 +185,10 @@ export function createLarkReader({ runner = null, env = process.env, now = Date.
         return cached.promise;
       }
       const entry = { at: now(), promise: fetchAvatar(url, fetchImpl) };
+      // Delete before setting so an expired key moves to the MRU tail in Map order.
+      avatarCache.delete(url);
       avatarCache.set(url, entry);
-      if (avatarCache.size > AVATAR_CACHE_MAX) {
+      if (avatarCache.size > avatarCacheMax) {
         const oldestKey = avatarCache.keys().next().value;
         if (oldestKey !== undefined) avatarCache.delete(oldestKey);
       }

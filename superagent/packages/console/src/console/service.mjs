@@ -166,15 +166,44 @@ export function createService({
   // A page that follows a job asks every second, and every open page asks:
   // one `pm2 jlist` answers all of them for a moment (longer when idle).
   let listed = null;
-  const logPaths = new Map(); // `${agent.id}:${stream}` -> { file, at }
+  const logPaths = new Map(); // `${agent.id}:${stream}` -> { file, at, settledKey }
   const invalidateProcessCache = () => {
     listed = null;
     logPaths.clear();
   };
+  const jobSettlementKey = () => {
+    let count = 0;
+    let latest = 0;
+    for (const job of jobs?.list?.() ?? []) {
+      const at = Date.parse(job?.finishedAt ?? '');
+      if (Number.isFinite(at)) {
+        count += 1;
+        if (at > latest) latest = at;
+      }
+    }
+    return `${count}:${latest}`;
+  };
   const processes = () => {
-    const ttl = jobs?.busy?.() ? activeListMs : idleListMs;
+    const busy = Boolean(jobs?.busy?.());
+    const settledKey = jobSettlementKey();
+    // Invalidate cached process and log-path snapshots whenever a job starts,
+    // settles, or completes (including jobs started outside act/changeScheduler).
+    if (listed && (listed.busy !== busy || listed.settledKey !== settledKey)) {
+      invalidateProcessCache();
+    }
+    const ttl = busy ? activeListMs : idleListMs;
     if (!listed || Date.now() - listed.at >= ttl) {
-      listed = { at: Date.now(), list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null) };
+      const entry = {
+        at: Date.now(),
+        busy,
+        settledKey,
+        list: pm2Processes({ pm2Bin, execFileImpl, pm2Env: cleanPm2ControlEnv(env) }).catch(() => null),
+      };
+      listed = entry;
+      // Never retain a failed pm2 query for the idle TTL: let the next read retry.
+      entry.list.then((result) => {
+        if (result === null && listed === entry) listed = null;
+      });
     }
     return listed.list;
   };
@@ -256,9 +285,10 @@ export function createService({
     // `next` of the read before) what was written since.
     async logs(agent, { stream = 'out', after = null, before = null } = {}) {
       const key = `${agent.id}:${stream}`;
+      const settledKey = jobSettlementKey();
       const cached = logPathTtlMs > 0 ? logPaths.get(key) : null;
       let tail = null;
-      if (cached && Date.now() - cached.at < logPathTtlMs) {
+      if (cached && cached.settledKey === settledKey && Date.now() - cached.at < logPathTtlMs) {
         tail = await readTail(cached.file, after, before);
         if (tail.missing) {
           logPaths.delete(key);
@@ -270,7 +300,9 @@ export function createService({
         // pm2 names the files; an app it does not list still has its last ones.
         const file = info?.pm2_env?.[STREAMS[stream]] ?? fallbackLogPath(agent, stream);
         tail = await readTail(file, after, before);
-        if (logPathTtlMs > 0 && !tail.missing) logPaths.set(key, { file, at: Date.now() });
+        if (logPathTtlMs > 0 && !tail.missing) {
+          logPaths.set(key, { file, at: Date.now(), settledKey });
+        }
       }
       return {
         stream,

@@ -106,11 +106,14 @@ function isCompressible(type) {
   return type.startsWith('text/') || type.startsWith('application/json') || type === 'image/svg+xml';
 }
 
+const normalizeTag = (tag) => tag.trim().replace(/^W\//, '');
+
 function matchesEtag(header, etag) {
   if (!header) return false;
+  const target = normalizeTag(etag);
   return header.split(',').some((tag) => {
-    const clean = tag.trim().replace(/^W\//, '');
-    return clean === '*' || clean === etag;
+    const clean = normalizeTag(tag);
+    return clean === '*' || clean === target;
   });
 }
 
@@ -123,7 +126,8 @@ async function readFrontend(publicDir, pathname) {
   return fs.promises.readFile(file).then((body) => ({
     type,
     body,
-    etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"`,
+    // Weak ETag preserves RFC 9110 semantics when responses are dynamically gzipped.
+    etag: `W/"${createHash('sha256').update(body).digest('base64url').slice(0, 16)}"`,
   }), () => null);
 }
 
@@ -133,6 +137,7 @@ export async function createConsoleServer({
   apiKey = consoleAccess(env).apiKey,
   host = consoleAccess(env).host,
   fetchImpl = globalThis.fetch,
+  gzipImpl = gzip,
   publicDir = env.OV_SUPERAGENT_CONSOLE_PUBLIC_DIR || PUBLIC_DIR,
   logger = null,
   larkReader = undefined,
@@ -206,36 +211,50 @@ export async function createConsoleServer({
     if (!file) return { status: 404, body: { error: 'not_found' } };
     // Frontend assets are static and versioned on release upgrades: revalidate
     // with ETag so reloads transfer 0 bytes while upgrades take effect at once.
-    const cacheHeaders = { 'cache-control': 'no-cache', etag: file.etag };
+    const cacheHeaders = {
+      'cache-control': 'no-cache',
+      etag: file.etag,
+      ...(isCompressible(file.type) ? { vary: 'accept-encoding' } : {}),
+    };
     if (matchesEtag(request.headers['if-none-match'], file.etag)) {
-      return { status: 304, headers: cacheHeaders, body: null };
+      return { status: 304, type: file.type, headers: cacheHeaders, body: null };
     }
     return { status: 200, type: file.type, headers: cacheHeaders, body: file.body };
   }
 
-  const server = http.createServer(async (request, response) => {
-    const { status, type = JSON_TYPE, headers, body } = await respond(request).catch((error) => {
-      logger?.error?.('console_request_failed', { path: request.url, error: String(error?.message ?? error) });
-      return { status: 500, body: { error: 'internal_error' } };
-    });
+  async function buildResponse(request) {
+    const { status, type = JSON_TYPE, headers, body } = await respond(request);
     if (status === 304) {
-      response.writeHead(304, { ...HEADERS, ...headers });
-      response.end();
-      return;
+      return { status: 304, headers: { ...HEADERS, ...headers }, payload: null };
     }
     const raw = Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const responseHeaders = { ...HEADERS, ...headers, 'content-type': type };
     let payload = raw;
     if (isCompressible(type)) {
-      responseHeaders.vary = responseHeaders.vary ? `${responseHeaders.vary}, accept-encoding` : 'accept-encoding';
+      if (!/(?:^|,\s*)accept-encoding(?:\s*,|$)/i.test(responseHeaders.vary ?? '')) {
+        responseHeaders.vary = responseHeaders.vary ? `${responseHeaders.vary}, accept-encoding` : 'accept-encoding';
+      }
       if (raw.length >= GZIP_MIN_BYTES && ACCEPTS_GZIP.test(request.headers['accept-encoding'] ?? '')) {
-        payload = await gzip(raw);
+        payload = await gzipImpl(raw);
         responseHeaders['content-encoding'] = 'gzip';
       }
     }
     responseHeaders['content-length'] = payload.length;
-    response.writeHead(status, responseHeaders);
-    response.end(request.method === 'HEAD' ? undefined : payload);
+    return { status, headers: responseHeaders, payload };
+  }
+
+  const server = http.createServer(async (request, response) => {
+    const { status, headers, payload } = await buildResponse(request).catch((error) => {
+      logger?.error?.('console_request_failed', { path: request.url, error: String(error?.message ?? error) });
+      const fallback = Buffer.from(JSON.stringify({ error: 'internal_error' }));
+      return {
+        status: 500,
+        headers: { ...HEADERS, 'content-type': JSON_TYPE, 'content-length': fallback.length },
+        payload: fallback,
+      };
+    });
+    response.writeHead(status, headers);
+    response.end(status === 304 || request.method === 'HEAD' ? undefined : payload);
   });
   server.once('close', () => remoteSources.close());
   await new Promise((resolve, reject) => {

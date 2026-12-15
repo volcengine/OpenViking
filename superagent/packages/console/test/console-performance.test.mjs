@@ -259,26 +259,48 @@ test('console HTTP server gzips large compressible responses and supports ETag/3
   assert.equal(ready.status, 200);
   assert.equal(ready.headers['content-encoding'], undefined);
 
-  // Static frontend files return ETag + no-cache, gzip when accepted, and 304 on If-None-Match.
+  // Static frontend files return weak ETag + no-cache + Vary, gzip when accepted, and 304 on If-None-Match.
   const jsUrl = `${consoleServer.url}app.js`;
   const firstJs = await httpRequest(jsUrl, { headers: { 'accept-encoding': 'gzip' } });
   assert.equal(firstJs.status, 200);
   assert.equal(firstJs.headers['cache-control'], 'no-cache');
   assert.equal(firstJs.headers['content-encoding'], 'gzip');
-  assert.ok(firstJs.headers.etag);
+  assert.match(firstJs.headers.etag ?? '', /^W\/"[^"]+"$/);
+  assert.match(firstJs.headers.vary ?? '', /accept-encoding/i);
   assert.equal(gunzipSync(firstJs.body).toString('utf8'), largeScript);
 
   const notModified = await httpRequest(jsUrl, { headers: { 'if-none-match': firstJs.headers.etag } });
   assert.equal(notModified.status, 304);
   assert.equal(notModified.body.length, 0);
+  assert.match(notModified.headers.vary ?? '', /accept-encoding/i);
 
-  const weakNotModified = await httpRequest(jsUrl, { headers: { 'if-none-match': `W/${firstJs.headers.etag}` } });
-  assert.equal(weakNotModified.status, 304);
+  const strongTag = firstJs.headers.etag.replace(/^W\//, '');
+  const strongMatch = await httpRequest(jsUrl, { headers: { 'if-none-match': strongTag } });
+  assert.equal(strongMatch.status, 304);
+  assert.match(strongMatch.headers.vary ?? '', /accept-encoding/i);
 
   const headRes = await httpRequest(jsUrl, { method: 'HEAD', headers: { 'accept-encoding': 'gzip' } });
   assert.equal(headRes.status, 200);
   assert.equal(headRes.body.length, 0);
   assert.equal(headRes.headers['content-encoding'], 'gzip');
+
+  // Compression failures are caught inside the HTTP error boundary instead of leaking unhandled rejections.
+  const logged = [];
+  const failingServer = await createConsoleServer({
+    port: 0,
+    host: '127.0.0.1',
+    apiKey: null,
+    env,
+    publicDir,
+    logger: { error: (message, fields) => logged.push({ message, fields }) },
+    gzipImpl: async () => { throw new Error('gzip_boom'); },
+  });
+  t.after(() => failingServer.close());
+  const failedGz = await httpRequest(`${failingServer.url}app.js`, { headers: { 'accept-encoding': 'gzip' } });
+  assert.equal(failedGz.status, 500);
+  assert.deepEqual(JSON.parse(failedGz.body.toString('utf8')), { error: 'internal_error' });
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].message, 'console_request_failed');
 });
 
 test('service caches log file path across polls, invalidates when missing, and invalidates pm2 cache on action', async (t) => {
@@ -339,43 +361,152 @@ test('service caches log file path across polls, invalidates when missing, and i
   assert.equal(jlistCalls, 2);
 });
 
-test('lark reader caches fetched avatars until TTL expires and retries after failed fetches', async () => {
+test('service invalidates pm2 and log caches when a job settles and never caches failed pm2 reads', async (t) => {
+  const dir = makeTempDir('superagent-svc-settle-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const release = path.join(dir, 'releases', '0.5.8');
+  fs.mkdirSync(release, { recursive: true });
+  const releaseLink = path.join(dir, 'current');
+  fs.symlinkSync(release, releaseLink);
+
+  let pm2Status = 'online';
+  let failNextPm2 = false;
+  let jlistCalls = 0;
+  let busyJob = 'j1';
+  let jobList = [{ id: 'j1', action: 'stop', target: 'alpha', status: 'running', createdAt: new Date().toISOString() }];
+  let logFile = path.join(dir, 'alpha-before.log');
+  fs.writeFileSync(logFile, 'before\n');
+
+  const service = createService({
+    env: { ...process.env, PM2_HOME: path.join(dir, 'pm2') },
+    jobs: {
+      list: () => jobList,
+      busy: () => busyJob,
+      start: () => { throw new Error('unused'); },
+    },
+    releaseLink,
+    execFileImpl: async () => {
+      jlistCalls += 1;
+      if (failNextPm2) throw new Error('pm2 transient error');
+      return {
+        stdout: JSON.stringify([{
+          name: 'superagent-alpha',
+          pm2_env: { status: pm2Status, pm_out_log_path: logFile, pm_err_log_path: path.join(dir, 'alpha-err.log') },
+        }]),
+      };
+    },
+  });
+
+  const agent = { id: 'alpha' };
+  // Mid-job read caches the pre-stop online snapshot while busy.
+  const midJob = await service.read(agent);
+  assert.equal(midJob.process.state, 'online');
+  assert.equal(jlistCalls, 1);
+  // Log path is also cached before job settlement.
+  assert.equal((await service.logs(agent, { stream: 'out' })).lines[0].text, 'before');
+
+  // Job completes milliseconds later; pm2 is now stopped and log path rotated.
+  busyJob = null;
+  pm2Status = 'stopped';
+  const afterLog = path.join(dir, 'alpha-after.log');
+  fs.writeFileSync(afterLog, 'after\n');
+  logFile = afterLog;
+  jobList = [{
+    id: 'j1', action: 'stop', target: 'alpha', status: 'succeeded',
+    createdAt: jobList[0].createdAt, finishedAt: new Date().toISOString(),
+  }];
+
+  // Immediate post-settlement read MUST bypass the 3s idle TTL and reflect stopped state.
+  const settled = await service.read(agent);
+  assert.equal(settled.process.state, 'stopped');
+  assert.equal(jlistCalls, 2);
+
+  // Immediate log read after external job settlement refreshes the log path too.
+  const settledLogs = await service.logs(agent, { stream: 'out' });
+  assert.equal(settledLogs.lines[0].text, 'after');
+
+  // Transient pm2 failure (null) is not retained across the 3s idle TTL.
+  jobList = [...jobList, {
+    id: 'j2', action: 'start', target: 'alpha', status: 'succeeded',
+    createdAt: new Date().toISOString(), finishedAt: new Date(Date.now() + 10).toISOString(),
+  }];
+  failNextPm2 = true;
+  const failed = await service.read(agent);
+  assert.equal(failed.process.state, 'unknown');
+  const callsAfterFail = jlistCalls;
+
+  failNextPm2 = false;
+  pm2Status = 'online';
+  const recovered = await service.read(agent);
+  assert.equal(recovered.process.state, 'online');
+  assert.equal(jlistCalls, callsAfterFail + 1);
+});
+
+test('lark reader caches fetched avatars until TTL expires, retries failures, and refreshes LRU order on expiry', async () => {
   let clock = 1_000_000;
-  let fetchCalls = 0;
+  const fetches = [];
   let shouldFail = true;
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
   const runner = async (args) => {
     if (args.includes('/open-apis/bot/v3/info')) {
       return { code: 0, stdout: JSON.stringify({ ok: true, data: { bot: { app_name: 'Bot', avatar_url: 'https://s1-imfile.feishucdn.com/bot.png' } } }) };
     }
-    return { code: 0, stdout: JSON.stringify({ ok: true, data: { chats: [{ chat_id: 'oc_1', name: 'Group', avatar: 'https://s1-imfile.feishucdn.com/g1.png' }], has_more: false } }) };
+    return {
+      code: 0,
+      stdout: JSON.stringify({
+        ok: true,
+        data: {
+          chats: [
+            { chat_id: 'oc_1', name: 'G1', avatar: 'https://s1-imfile.feishucdn.com/g1.png' },
+            { chat_id: 'oc_2', name: 'G2', avatar: 'https://s1-imfile.feishucdn.com/g2.png' },
+            { chat_id: 'oc_3', name: 'G3', avatar: 'https://s1-imfile.feishucdn.com/g3.png' },
+          ],
+          has_more: false,
+        },
+      }),
+    };
   };
   const fetchImpl = async (url) => {
-    fetchCalls += 1;
+    fetches.push(url);
     if (shouldFail) return { ok: false, status: 502, url, headers: new Headers({ 'content-type': 'text/plain' }), arrayBuffer: async () => new ArrayBuffer(0) };
     return { ok: true, status: 200, url, headers: new Headers({ 'content-type': 'image/png' }), arrayBuffer: async () => png.buffer.slice(png.byteOffset, png.byteOffset + png.byteLength) };
   };
-  const lark = createLarkReader({ runner, now: () => clock });
+  const lark = createLarkReader({ runner, now: () => clock, avatarCacheMax: 2 });
   const agent = { id: 'alpha', connectors: ['lark'], profile: 'p1' };
 
   // Failed avatar fetch is not cached.
   assert.equal(await lark.avatar(agent, 'oc_1', fetchImpl), null);
-  assert.equal(fetchCalls, 1);
+  assert.equal(fetches.length, 1);
 
   // Subsequent successful fetch is cached for 10 minutes.
   shouldFail = false;
   const first = await lark.avatar(agent, 'oc_1', fetchImpl);
   assert.equal(first?.type, 'image/png');
-  assert.equal(fetchCalls, 2);
+  assert.equal(fetches.length, 2);
 
   clock += 60_000;
-  const cached = await lark.avatar(agent, 'oc_1', fetchImpl);
-  assert.equal(cached?.type, 'image/png');
-  assert.equal(fetchCalls, 2);
+  assert.equal((await lark.avatar(agent, 'oc_1', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 2);
 
-  // After TTL expires, avatar is fetched again.
-  clock += 10 * 60_000;
-  const refreshed = await lark.avatar(agent, 'oc_1', fetchImpl);
-  assert.equal(refreshed?.type, 'image/png');
-  assert.equal(fetchCalls, 3);
+  // Populate second slot with oc_2 at t + 5 min.
+  clock += 4 * 60_000;
+  assert.equal((await lark.avatar(agent, 'oc_2', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 3);
+
+  // Advance past oc_1's 10-minute TTL (while oc_2 is still fresh) and refresh oc_1.
+  // Refreshing expired oc_1 must move it to the MRU tail so inserting oc_3 evicts oc_2, not oc_1.
+  clock += 6 * 60_000;
+  assert.equal((await lark.avatar(agent, 'oc_1', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 4);
+
+  assert.equal((await lark.avatar(agent, 'oc_3', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 5);
+
+  // oc_1 was just refreshed -> must still be a cache hit!
+  assert.equal((await lark.avatar(agent, 'oc_1', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 5);
+
+  // oc_2 was evicted as LRU -> must fetch again.
+  assert.equal((await lark.avatar(agent, 'oc_2', fetchImpl))?.type, 'image/png');
+  assert.equal(fetches.length, 6);
 });
