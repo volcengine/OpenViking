@@ -20,20 +20,25 @@ interface Group {
 
 const guide: Group[] = [
   {
-    zh: '指南',
-    en: 'Guide',
+    zh: '开始使用',
+    en: 'Get started',
     pages: [
-      { slug: 'getting-started', zh: '快速开始', en: 'Getting started' },
-      { slug: 'analytics', zh: '埋点', en: 'Analytics' },
-      { slug: 'monitoring', zh: '前端监控', en: 'Frontend monitoring' },
-      {
-        slug: 'monitoring-events',
-        zh: '监控事件目录',
-        en: 'Monitoring events',
-      },
+      { slug: 'getting-started', zh: '快速开始', en: 'Quick start' },
       { slug: 'i18n', zh: '国际化', en: 'Internationalization' },
-      { slug: 'changelog', zh: '发布日志', en: 'Release notes' },
     ],
+  },
+  {
+    zh: '进阶能力',
+    en: 'Integrations',
+    pages: [
+      { slug: 'analytics', zh: '操作与曝光埋点', en: 'Interaction analytics' },
+      { slug: 'monitoring', zh: '前端监控', en: 'Frontend monitoring' },
+    ],
+  },
+  {
+    zh: '版本',
+    en: 'Versions',
+    pages: [{ slug: 'changelog', zh: '发布日志', en: 'Release notes' }],
   },
 ];
 
@@ -41,10 +46,7 @@ const components: Group[] = [
   {
     zh: '业务组件',
     en: 'Business components',
-    pages: [
-      { slug: '', zh: '概览', en: 'Overview' },
-      { slug: 'icons', zh: 'Icons 图标', en: 'Icons' },
-    ],
+    pages: [{ slug: '', zh: '概览', en: 'Overview' }],
   },
   {
     zh: '文件与目录',
@@ -103,26 +105,21 @@ const components: Group[] = [
       },
     ],
   },
+  {
+    zh: '基础资源',
+    en: 'Assets',
+    pages: [{ slug: 'icons', zh: 'Icons 图标', en: 'Icons' }],
+  },
 ];
 
 const modules: Group[] = [
   {
     zh: '区块',
     en: 'Blocks',
-    pages: [{ slug: '', zh: '概览', en: 'Overview' }],
-  },
-  {
-    zh: '核心交互',
-    en: 'Core interactions',
     pages: [
+      { slug: '', zh: '概览', en: 'Overview' },
       { slug: 'file-browser', zh: 'FileBrowser 文件浏览', en: 'FileBrowser' },
       { slug: 'console', zh: 'Console 交互面板', en: 'Console' },
-    ],
-  },
-  {
-    zh: '辅助能力',
-    en: 'Supporting capabilities',
-    pages: [
       {
         slug: 'scope-cascade',
         zh: 'ScopeCascade 级联选择',

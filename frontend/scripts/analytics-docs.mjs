@@ -47,9 +47,10 @@ for (const locale of ['zh', 'en']) {
                 ),
               )
               .join('<br />') || code('{}');
-          return `| ${code(`openviking_${key}`)} | ${definition[locale]} | ${params} |`;
+          return `| <span id="openviking_${key}" />${code(`openviking_${key}`)} | ${definition[locale]} | ${params} |`;
         });
-      return `### ${locale === 'zh' ? chinese : english}\n\n| ${headings.join(' | ')} |\n| --- | --- | --- |\n${rows.join('\n')}`;
+      const title = locale === 'zh' ? chinese : english;
+      return `:::details ${title} (${rows.length})\n\n### ${title}\n\n| ${headings.join(' | ')} |\n| --- | --- | --- |\n${rows.join('\n')}\n\n:::`;
     })
     .join('\n\n');
   const path = fileURLToPath(url);

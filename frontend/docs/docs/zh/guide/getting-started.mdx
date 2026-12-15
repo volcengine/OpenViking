@@ -2,8 +2,6 @@
 
 用 [FileBrowser](../modules/file-browser) 浏览文件，或用 [Console](../modules/console) 对话和执行命令。如果应用（宿主）已有数据、消息或命令执行器，按任务选择[业务组件](../components/)。
 
-组件在浏览器中挂载，当前仅支持客户端渲染（CSR）。
-
 ## 安装
 
 ```bash
@@ -12,16 +10,37 @@ pnpm add react@^19 react-dom@^19 @openviking/react @arco-design/web-react@2.66.1
 
 使用匹配的 React 和 React DOM 19。TypeScript 工程安装 `@types/react@^19` 和 `@types/react-dom@^19`。先在宿主入口加载适配器和一份主题，随后只导入所用组件的样式。
 
-```ts
+## 运行第一个组件
+
+在 React 19 客户端项目中，将下面的代码放入 `App.tsx`。展开或收起 notes 目录，确认 README.md 随之显示或隐藏。示例使用本地数据，无需连接服务。
+
+```tsx
 import '@arco-design/web-react/es/_util/react-19-adapter';
 import '@arco-design/web-react/dist/css/arco.css';
+import { useState } from 'react';
+import {
+  FileTree,
+  toFileTreeRows,
+} from '@openviking/react/components/file-tree';
+import '@openviking/react/components/file-tree/style.css';
+
+const root = 'viking://resources/notes';
+const entries = [{ uri: root, children: [{ uri: root + '/README.md' }] }];
+
+export default function App() {
+  const [expanded, setExpanded] = useState(true);
+  return (
+    <div style={{ height: 320 }}>
+      <FileTree
+        rows={toFileTreeRows(entries, new Set(expanded ? [root] : []))}
+        onToggleExpand={() => setExpanded((open) => !open)}
+      />
+    </div>
+  );
+}
 ```
 
-使用 Vite 时保留 `vite/client` 类型。其他严格模式工程如遇第三方 CSS 缺声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`，以便编译器继续检查组件库样式路径。
-
-`react` 和 `react-dom` 是 peer 依赖，版本范围是 `^19.0.0`。包只提供 ESM 入口。
-
-FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安装可选的 `@ark-design/ui` peer 依赖。
+实际接入时，在应用入口加载一次适配器和主题。每个组件再引入自己的样式。更复杂的场景见 [FileTree](../components/file-tree)。
 
 ## 在编辑器里选择入口
 
@@ -32,81 +51,6 @@ FilePreview 与 VikingBot 已内置所需的 Agentic UI 组件，不再需要安
 - 浏览文件时，在 `OpenVikingProvider` 配置原生服务，在有高度的容器内放置 `FileBrowser`。只渲染现有数据时，从文件树子路径导入 `toFileTreeRows`。
 
 业务组件和区块的根元素只公开与布局、标识、无障碍、焦点和键盘相关的属性。业务操作使用专用回调，例如 `onDraftChange`。需要监听其他原生事件时，用外层元素接收。
-
-## 引入样式
-
-在应用入口加载一份 Arco 样式。使用 AML 时，从 npm 安装 `@ark-design/ui@0.0.0-beta.7` 并引入 `@ark-design/ui/styles/aml-theme.css`，文档站也使用这份样式。使用 Arco 默认主题的宿主可以引入 `@arco-design/web-react/dist/css/arco.css`。
-
-JavaScript 导入不会自动加载 OpenViking CSS，按需选择一个样式入口：
-
-```ts
-// 整个组件库：全部业务组件、区块和主题
-import '@openviking/react/style.css';
-
-// 全部业务组件，或全部区块
-import '@openviking/react/components/style.css';
-import '@openviking/react/modules/style.css';
-
-// 单个业务组件或区块
-import '@openviking/react/components/file-tree/style.css';
-import '@openviking/react/modules/file-browser/style.css';
-```
-
-每个入口都可以单独使用，并已包含所用组件的样式。图标（`@openviking/react/icons`）不需要样式表。
-
-## 使用一个业务组件
-
-`AgentConnect` 会请求公开目录。以下 `FileTree` 只渲染传入的行。
-
-```tsx
-import { useState } from 'react';
-import {
-  FileTree,
-  type FileTreeRow,
-} from '@openviking/react/components/file-tree';
-import '@openviking/react/components/file-tree/style.css';
-
-const rows: FileTreeRow[] = [
-  {
-    kind: 'entry',
-    id: 'viking://resources',
-    uri: 'viking://resources',
-    name: 'resources',
-    type: 'directory',
-    depth: 0,
-    expanded: true,
-  },
-  {
-    kind: 'entry',
-    id: 'viking://resources/intro.md',
-    uri: 'viking://resources/intro.md',
-    name: 'intro.md',
-    type: 'file',
-    depth: 1,
-  },
-];
-
-export function Tree() {
-  const [selectedId, setSelectedId] = useState<string>();
-  return (
-    <div style={{ height: 320 }}>
-      <FileTree
-        rows={rows}
-        selectedKey={selectedId}
-        onRowSelect={(row) => setSelectedId(row.id)}
-      />
-    </div>
-  );
-}
-```
-
-为容器设置高度。只传 `rows` 就能浏览文件，提供搜索或刷新动作后才会显示对应按钮。
-
-导入规则：
-
-- 组件和它的类型从 `@openviking/react/components/<名称>` 导入，例如 `file-tree`，每个组件的确切路径见它页面的「引入」。
-- 根入口 `@openviking/react` 也导出组件本体和主 Props 类型，例如 `FileTree` 和 `FileTreeProps`；其余类型只从子路径导入。
-- FilePreview 是例外：只从 `@openviking/react/components/file-preview` 子路径导出，不在根入口里。
 
 ## 使用一个区块
 
@@ -134,7 +78,22 @@ export function Browser({ apiKey }: { apiKey: string }) {
 - 登录、账号作用域和路由由宿主负责。
 - 其余身份字段、`requestOptions` 和各区块的规则见[区块](../modules/)。
 
-## 自定义错误展示
+## 选择样式入口
+
+上例只引入文件树样式。按使用范围选择下表中的一项，避免同时导入整包和单组件 CSS。图标无需样式表。
+
+| 使用范围       | 样式路径                                                                                                 |
+| -------------- | -------------------------------------------------------------------------------------------------------- |
+| 单个组件或区块 | `@openviking/react/components/file-tree/style.css` 或 `@openviking/react/modules/file-browser/style.css` |
+| 全部业务组件   | `@openviking/react/components/style.css`                                                                 |
+| 全部区块       | `@openviking/react/modules/style.css`                                                                    |
+| 全部组件和区块 | `@openviking/react/style.css`                                                                            |
+
+使用 AML 主题时，安装 `@ark-design/ui@0.0.0-beta.7`，用 `@ark-design/ui/styles/aml-theme.css` 替换示例中的 Arco 主题。Vite 工程保留 `vite/client` 类型。其他严格模式工程如缺少第三方样式声明，在应用的 `.d.ts` 中精确声明 `declare module '@arco-design/web-react/dist/css/arco.css';`。
+
+:::details 自定义错误展示
+
+### 自定义错误展示
 
 FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互表单、两个看板，以及 FileBrowser、Console 和 ScopeCascade 区块，均支持可选的 `slots.errorFallback: ComponentType<ErrorFallbackSlotProps> | null`。它替换渲染异常后的整个错误展示，宿主可在传入的内容上设置 `className`、`style` 和自己的交互。
 
@@ -159,7 +118,21 @@ FilePreview、CommandConsole、VikingBot 及其消息列表、输入区和交互
 
 插槽变化只更新失败展示，不会自动重试或清空边界外的状态。它仅影响渲染异常；普通请求失败继续使用各组件原有的错误态配置。错误边界本身仍是库内实现。
 
-## 主题
+:::
+
+:::details 复制错误信息
+
+### 复制错误信息
+
+通过 `OpenVikingProvider` 发起的区块请求默认由共享请求适配层发布错误，视图层统一订阅并展示 Notification，无需逐个调用点配置提示。通知使用「请求失败」标题，保留后端错误原文；已有区域加载状态、任务状态和聊天消息错误继续在所属区域展示。
+
+操作失败的 Notification 提供「复制错误信息」，一键复制操作名称、完整错误信息及已有的错误码、HTTP 状态码和 Request ID，方便提交 Oncall。复制成功后显示「已复制」；剪贴板访问失败时用 Toast 提示，可再次点击复制。
+
+:::
+
+:::details 主题
+
+### 主题
 
 组件的颜色读取 `--ov-ui-color-*` 变量。库本身不定义这些变量：在应用根节点或任意祖先元素上设置它们，组件就使用你的值；没有设置时，组件使用内置的默认色。
 
@@ -203,6 +176,8 @@ Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取�
 }
 ```
 
+:::
+
 ## 下一步
 
 - [业务组件总览](../components/)：全部业务组件的简介和用法。
@@ -210,9 +185,3 @@ Provider 在 `<html>` 上设置 `.dark`，供 OpenViking 组件和浮层读取�
 - [国际化](./i18n)：用 `initI18n` 切换语言，用 `labels` 覆盖文案。
 
 操作与曝光埋点的接入方式见[埋点指南](./analytics)。
-
-## 复制错误信息
-
-通过 `OpenVikingProvider` 发起的区块请求默认由共享请求适配层发布错误，视图层统一订阅并展示 Notification，无需逐个调用点配置提示。通知使用「请求失败」标题，保留后端错误原文；已有区域加载状态、任务状态和聊天消息错误继续在所属区域展示。
-
-操作失败的 Notification 提供「复制错误信息」，一键复制操作名称、完整错误信息及已有的错误码、HTTP 状态码和 Request ID，方便提交 Oncall。复制成功后显示「已复制」；剪贴板访问失败时用 Toast 提示，可再次点击复制。
