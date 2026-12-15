@@ -1,10 +1,10 @@
 ---
-description: Read the cards, columns, request types and saving status on OpenViking Gateway's Overview and Requests tabs in Studio.
+description: Read the cards, columns, request types and saving status on OpenViking Context API's Overview and Requests tabs in Studio.
 ---
 
 # Gateway overview and request log
 
-This page explains every card, column, label and saving status on the gateway's **Overview** and **Requests** tabs, and which values mean the gateway is healthy. In Studio, open **OpenViking Gateway** and choose the **Overview** or **Requests** tab. Both tabs stay empty until a client sends its first request through the gateway; see [Connect clients](03-connect-clients.md#connect-clients).
+This page explains every card, column, label and saving status on the gateway's **Overview** and **Requests** tabs, and which values mean the gateway is healthy. In Studio, open **OpenViking Context API** and choose the **Overview** or **Requests** tab. Both tabs stay empty until a client sends its first request through the gateway; see [Connect clients](03-connect-clients.md#connect-clients).
 
 ## Who sees which requests {#requests-and-overview}
 
@@ -118,7 +118,7 @@ Every record has one type. The type decides whether the request searches memory 
 | Tool step | The same turn continuing, for example with tool results | Earlier memory replayed; the one whose reply ends the turn saves all of it |
 | Housekeeping | Title, summary, compaction, suggestion and permission-check requests; once a conversation has sent client tools, a separate request in it with neither tools nor earlier replies, such as Claude Code summarizing a fetched page. Operators can add a client's own requests in [Client rules](13-configuration.md#client-rules) | Earlier memory replayed; never saved, but Claude Code's or Codex's compaction request inside a turn saves the history before it |
 | Sub-agent | Requests from a client's sub-agents | Earlier memory replayed; never saved |
-| Token count | Token-counting requests (`/gateway/v1/messages/count_tokens`) | Earlier memory replayed, so the count matches what is actually sent |
+| Token count | Token-counting requests (`/context/v1/messages/count_tokens`) | Earlier memory replayed, so the count matches what is actually sent |
 | Forwarded | Requests passed through unchanged, without memory: other endpoints, Responses requests that rely on provider-side state, compressed or unreadable bodies | None |
 
 ## Saving status {#saving-status}
@@ -156,7 +156,7 @@ Resync starts a new OpenViking session for a conversation, and the gateway write
 
 ## Next steps {#next-steps}
 
-- [Troubleshoot OpenViking Gateway](12-troubleshooting.md#common-symptoms): match a card, label or status to its cause and fix.
+- [Troubleshoot OpenViking Context API](12-troubleshooting.md#common-symptoms): match a card, label or status to its cause and fix.
 - [Replay and prompt caching](01-how-it-works.md#replay): why the first-call cache hit rate matters.
 - [Monitoring](../guides/22-gateway-operations.md#monitoring): check the gateway's state outside Studio.
 - [Security and data](11-security-and-data.md#what-request-logs-record): what the log records and how long it is kept.

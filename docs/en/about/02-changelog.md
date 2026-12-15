@@ -7,6 +7,11 @@ This changelog is automatically generated from [GitHub Releases](https://github.
 
 ## Unreleased
 
+- **OpenViking Gateway renamed to OpenViking Context API (new `/context` prefix, upgrade action for path-routing proxies)**:
+  - OpenViking Gateway is now called **OpenViking Context API** (`OpenViking 上下文 API`), and its Beta label is removed. All code, config, command and credential identifiers (`openviking-gateway`, `gateway` config section, `OPENVIKING_GATEWAY_*`, `ovgw_` and `ovgm_` keys, doc slugs and the `/studio/admin/gateway` route) stay the same.
+  - The primary URL prefix is now `/context` (`/context/v1`, `/context/api/v3`, `/context/uploads`, `/context/downloads`, `/context/admin/...`), and server-generated setup guide URLs and tool upload/download links now use `/context`. The `/gateway` prefix is deprecated and will be removed soon; migrate existing setups to `/context`.
+  - Reverse proxies that forward all paths need no change. Deployments whose reverse proxy only forwarded `/gateway` must forward `/context` (tool upload and download links always point to `/context/...`), and existing clients should switch from `/gateway` to `/context` before `/gateway` is removed.
+  - The setup wizards (`openviking-server init` and `openviking-gateway init`) and Studio navigation/page headers now use **OpenViking Context API** / **Context API** (`OpenViking 上下文 API` / `上下文 API`), including the `Enable OpenViking Context API on the same port?` prompt and `Update Context API` menu item.
 - **LangGraph Store discovery errors**: Non-semantic `search()` and
   `list_namespaces()` now propagate backend listing failures, including permission
   and availability errors. Explicitly missing namespace roots still return empty results.

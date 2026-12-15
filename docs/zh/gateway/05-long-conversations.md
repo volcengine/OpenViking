@@ -1,5 +1,5 @@
 ---
-description: OpenViking 网关如何压缩长对话、要设置哪个上下文窗口，以及压缩的代价。
+description: OpenViking 上下文 API 如何压缩长对话、要设置哪个上下文窗口，以及压缩的代价。
 ---
 
 # 网关中的长对话

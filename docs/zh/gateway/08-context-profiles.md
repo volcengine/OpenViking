@@ -1,10 +1,10 @@
 ---
-description: 创建上下文配置，决定 OpenViking 网关为每个网关密钥如何召回和保存记忆。
+description: 创建上下文配置，决定 OpenViking 上下文 API 为每个网关密钥如何召回和保存记忆。
 ---
 
 # 管理网关上下文配置
 
-在 Studio 中：**上下文配置**标签页。上下文配置决定 OpenViking 网关如何为使用它的网关密钥召回记忆、保存对话、处理长对话和提供 OpenViking 工具。本页按配置编辑页的分组逐一说明各项设置及默认值；修改配置需要写权限，见[谁能修改什么](06-manage-in-studio.md#who-can-change-what)。
+在 Studio 中：**上下文配置**标签页。上下文配置决定 OpenViking 上下文 API 如何为使用它的网关密钥召回记忆、保存对话、处理长对话和提供 OpenViking 工具。本页按配置编辑页的分组逐一说明各项设置及默认值；修改配置需要写权限，见[谁能修改什么](06-manage-in-studio.md#who-can-change-what)。
 
 ## 什么是上下文配置 {#context-profiles}
 
@@ -150,4 +150,4 @@ X-OpenViking-Context: {"recall":false,"max_tokens":800,"context_types":["memory"
 - [签发一个网关密钥](09-gateway-keys.md#issue-a-key)，让它使用这份配置。
 - 在[请求日志](10-overview-and-requests.md#requests)中逐条查看召回和保存情况。
 - 始终没有补充记忆时，见[没有补充记忆](12-troubleshooting.md#no-memory-is-added)。
-- 在[OpenViking 网关的工作原理](01-how-it-works.md#what-happens-once-you-connect)中完整走一遍一轮对话。
+- 在[OpenViking 上下文 API 的工作原理](01-how-it-works.md#what-happens-once-you-connect)中完整走一遍一轮对话。

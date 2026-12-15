@@ -1,10 +1,10 @@
 ---
-description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日志”标签页：卡片、列、请求类型和保存状态。
+description: 读懂 Studio 中 OpenViking 上下文 API的“概览”和“请求日志”标签页：卡片、列、请求类型和保存状态。
 ---
 
 # 网关概览与请求日志
 
-本页逐一说明网关**概览**和**请求日志**两个标签页里的卡片、列、标签和保存状态，以及哪些数值说明网关运行正常。在 Studio 中打开 **OpenViking 网关**，选择**概览**或**请求日志**标签页即可。客户端通过网关发出第一个请求之前，这两个标签页都没有数据，接入方法见[接入客户端](03-connect-clients.md#connect-clients)。
+本页逐一说明网关**概览**和**请求日志**两个标签页里的卡片、列、标签和保存状态，以及哪些数值说明网关运行正常。在 Studio 中打开 **OpenViking 上下文 API**，选择**概览**或**请求日志**标签页即可。客户端通过网关发出第一个请求之前，这两个标签页都没有数据，接入方法见[接入客户端](03-connect-clients.md#connect-clients)。
 
 ## 谁能看到哪些请求 {#requests-and-overview}
 
@@ -118,7 +118,7 @@ description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日�
 | 工具步骤 | 同一轮的延续，例如带着工具结果继续 | 放回之前的记忆；结束这一轮的那个请求保存整轮 |
 | 辅助请求 | 生成标题、摘要、压缩、建议和权限检查的请求；对话带过客户端工具后，同一对话里不带工具、也不带之前回复的单独请求，例如 Claude Code 汇总抓取的网页。运维可以在[客户端规则](13-configuration.md#client-rules)里补充某个客户端自己的请求 | 放回之前的记忆；从不保存，但 Claude Code 或 Codex 在一轮中间的压缩请求会写入它之前的历史 |
 | 子 Agent | 客户端的子 Agent 发出的请求 | 放回之前的记忆；从不保存 |
-| Token 计数 | token 计数请求（`/gateway/v1/messages/count_tokens`） | 放回之前的记忆，计数才和实际发送的内容一致 |
+| Token 计数 | token 计数请求（`/context/v1/messages/count_tokens`） | 放回之前的记忆，计数才和实际发送的内容一致 |
 | 直接转发 | 原样转发、不带记忆的请求：其他接口、依赖服务商端状态的 Responses 请求、压缩过或无法解析的请求体 | 无 |
 
 ## 保存状态 {#saving-status}
@@ -156,7 +156,7 @@ description: 读懂 Studio 中 OpenViking 网关的“概览”和“请求日�
 
 ## 下一步 {#next-steps}
 
-- [OpenViking 网关排障](12-troubleshooting.md#common-symptoms)：根据卡片、标签或状态找到原因和处理方法。
+- [OpenViking 上下文 API排障](12-troubleshooting.md#common-symptoms)：根据卡片、标签或状态找到原因和处理方法。
 - [记忆原样放回与提示词缓存](01-how-it-works.md#replay)：为什么首次调用缓存命中率这么重要。
 - [观测](../guides/22-gateway-operations.md#monitoring)：在 Studio 之外检查网关的运行状态。
 - [安全与数据](11-security-and-data.md#what-request-logs-record)：日志记录什么、保留多久。

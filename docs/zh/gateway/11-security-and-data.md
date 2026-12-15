@@ -1,8 +1,8 @@
 ---
-description: OpenViking 网关存储什么、谁能访问、服务商能看到什么，以及数据如何保留、删除和备份。
+description: OpenViking 上下文 API存储什么、谁能访问、服务商能看到什么，以及数据如何保留、删除和备份。
 ---
 
-# OpenViking 网关安全与数据
+# OpenViking 上下文 API安全与数据
 
 本页写给审批网关部署的运维和安全评审人员，也写给想知道网关保存了自己哪些数据的用户。会话和记忆始终保存在 OpenViking 中，按 OpenViking 自己的规则管理；网关默认在本地 SQLite 中、也可以在配置的 Redis 后端中保存自身配置、让对话继续所需的状态，以及只含元数据的请求日志。下面每一节回答一个评审问题，都可以单独链接。
 
@@ -56,7 +56,7 @@ SQLite 文件只有运行网关的系统用户能读取；Redis 由网络和 ACL
 | [网关密钥](09-gateway-keys.md#gateway-keys)，放在 `Authorization: Bearer` 或 `x-api-key` 中 | 以绑定用户的身份发起模型请求：召回记忆、保存对话、调用 OpenViking 工具 | 随时可以在**密钥**页吊销 |
 | [网关管理密钥](../guides/22-gateway-operations.md#gateway-management-key) | 只能修改上游和上下文配置 | 不授予读取记忆、日志或签发密钥的权限 |
 | 账号管理员的签发权 | 给本账号的任何用户签发网关密钥 | 实际上等于能读取本账号所有用户的记忆 |
-| 上传、下载链接里的一次性令牌 | 调用 `/gateway/uploads` 和 `/gateway/downloads`，这两个接口不需要网关密钥 | 令牌放在查询字符串里 |
+| 上传、下载链接里的一次性令牌 | 调用 `/context/uploads` 和 `/context/downloads`，这两个接口不需要网关密钥 | 令牌放在查询字符串里 |
 
 其中两项需要特别留意：
 
@@ -112,8 +112,8 @@ Redis 异步主从切换可能丢失最近的写入；丢失的是保存进度�
 
 | 谁 | 怎么做 | 删除什么 |
 | --- | --- | --- |
-| 账号管理员或 root | 在 Studio 中用**删除该用户的网关数据…**（[操作步骤](09-gateway-keys.md#delete-a-users-gateway-data)），或者调用 `DELETE /gateway/admin/users/{user_id}/data` | 单个用户：吊销其网关密钥，删除其对话状态和日志 |
-| root | 调用 `DELETE /gateway/admin/account/data?account_id=<account>` | 整个账号的网关数据 |
+| 账号管理员或 root | 在 Studio 中用**删除该用户的网关数据…**（[操作步骤](09-gateway-keys.md#delete-a-users-gateway-data)），或者调用 `DELETE /context/admin/users/{user_id}/data` | 单个用户：吊销其网关密钥，删除其对话状态和日志 |
+| root | 调用 `DELETE /context/admin/account/data?account_id=<account>` | 整个账号的网关数据 |
 | 嵌入部署，自动进行 | 在 OpenViking 中删除用户或账号 | 对应的网关数据 |
 
 独立部署没有自动删除这一步，数据会一直保留，直到被显式删除或[过期](#retention)。设置 [`management_api: false`](13-configuration.md#gateway-fields) 后，删除 API 也不可用：在 OpenViking 中删除用户不会通知独立网关，对话状态只能等 `session_ttl_seconds` 到期后清理。请求日志和响应映射按各自的保留期限过期。按账号隔离的嵌入部署仍保留 Server 的自动删除钩子。按密钥隔离时，钩子无法根据 OpenViking 的账号和用户 ID 找到 `k_` 分区，其缓存数据按上述保留期限清理。

@@ -136,7 +136,7 @@ ov chat --session bot-review-v1 -m "沿用刚才的清单，建议先完成哪�
 | 在新会话中复用背景和偏好 | [记忆使用](09-memory.md) |
 | 按固定工作方法处理不同输入 | [技能使用](10-skills.md) |
 
-接入飞书等聊天平台、独立调试或配置模型时，可查看 [VikingBot 指南](../guides/17-vikingbot.md)；在程序中发送消息可查看 [Bot API](../api/24-vikingbot.md)。VikingBot Gateway 承接 Bot 消息和聊天渠道；为兼容客户端提供模型请求入口的能力见 [OpenViking 网关](12-gateway.md)。
+接入飞书等聊天平台、独立调试或配置模型时，可查看 [VikingBot 指南](../guides/17-vikingbot.md)；在程序中发送消息可查看 [Bot API](../api/24-vikingbot.md)。VikingBot Gateway 承接 Bot 消息和聊天渠道；为兼容客户端提供模型请求入口的能力见 [OpenViking 上下文 API](12-gateway.md)。
 
 ## 结束体验
 

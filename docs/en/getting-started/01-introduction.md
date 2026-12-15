@@ -38,10 +38,10 @@ A `viking://` URI identifies content. Read it directly when you know the locatio
 | **CLI** | Browse, import, retrieve, and read from a terminal; use `ov chat` with an enabled VikingBot. See [CLI basics](05-cli-setup.md). |
 | **Existing agent** | Add context and memory to your daily tool. Capture, commit, and recall behavior varies by plugin; verify behavior in a new session after installation. |
 | **VikingBot** | Use the built-in agent for answers and tool-based tasks. The [quickstart](02-quickstart.md) follows this route. |
-| **Gateway** | Connect a compatible client's model requests to context and memory. Verify the integration through capture, extraction, and recall results. |
+| **Context API** | Connect a compatible client's model requests to context and memory. Verify the integration through capture, extraction, and recall results. |
 | **SDK / HTTP** | Control import, retrieval, sessions, and data management from your own application. |
 
-OpenViking manages and supplies context. The CLI, plugins, gateway, and agents have distinct responsibilities. For deeper integration, see [Agent integrations](../agent-integrations/01-overview.md), [Gateway setup](12-gateway.md), or [SDK and HTTP conventions](../api/01-overview.md).
+OpenViking manages and supplies context. The CLI, plugins, gateway, and agents have distinct responsibilities. For deeper integration, see [Agent integrations](../agent-integrations/01-overview.md), [Context API setup](12-gateway.md), or [SDK and HTTP conventions](../api/01-overview.md).
 
 ## Try skills and knowledge organization
 

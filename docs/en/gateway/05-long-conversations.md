@@ -1,5 +1,5 @@
 ---
-description: How OpenViking Gateway compacts long conversations, which context window to set, and what compaction costs.
+description: How OpenViking Context API compacts long conversations, which context window to set, and what compaction costs.
 ---
 
 # Long conversations in the gateway

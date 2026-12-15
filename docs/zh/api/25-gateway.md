@@ -1,8 +1,8 @@
-# OpenViking 网关管理 API
+# OpenViking 上下文 API 管理接口
 
-管理 API 用来查看权限、配置上游和上下文配置、签发网关密钥、读取用量和日志。所有路径都以 `/gateway/admin/` 开头，由网关直接提供：网关在 OpenViking Server 内运行时，访问 Server 的端口（默认 1933）；独立运行时，访问网关自己的端口（默认 1935）。示例中的 `SERVER_URL` 指这个地址本身，不带路径，例如 `http://127.0.0.1:1933`。
+管理 API 用来查看权限、配置上游和上下文配置、签发网关密钥、读取用量和日志。所有路径都以 `/context/admin/` 开头，由网关直接提供：网关在 OpenViking Server 内运行时，访问 Server 的端口（默认 1933）；独立运行时，访问网关自己的端口（默认 1935）。示例中的 `SERVER_URL` 指这个地址本身，不带路径，例如 `http://127.0.0.1:1933`。
 
-模型客户端不调用这组接口。它们用网关密钥访问 `/gateway/v1/*`、`/gateway/api/v3/*` 或 `/gateway/api/compatible/v1/*`，见[OpenViking 网关](../gateway/03-connect-clients.md#connect-clients)。
+模型客户端不调用这组接口。它们用网关密钥访问 `/context/v1/*`、`/context/api/v3/*` 或 `/context/api/compatible/v1/*`，见[OpenViking 上下文 API](../gateway/03-connect-clients.md#connect-clients)。
 
 ## 凭证和账号范围 {#credentials-and-account-scope}
 
@@ -30,16 +30,16 @@
 
 | 方法 | 路径 | 返回 |
 | --- | --- | --- |
-| GET | `/gateway/admin/access` | 调用方的权限：`managed`、`can_write_objects`、`can_import_vlm`、`can_issue_for_others`、`role`、`account_id`、`user_id`、`warnings` |
-| GET | `/gateway/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：浏览者本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
-| GET | `/gateway/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000。字段见[日志记录](#log-records)。 |
-| GET | `/gateway/admin/guides` | 客户端接入地址 `base_url`，以及 `public_url_configured`；`base_url` 是 `public_url` 加 `/gateway`，未设置 `public_url` 时取请求的来源地址加 `/gateway` |
-| GET | `/gateway/admin/tools` | 调用方能用的 OpenViking 工具：名称、描述和 annotations，用调用方自己的 OpenViking 密钥读取（OpenViking 拒绝 root 访问 `/mcp`，所以 root 改用本账号已签发网关密钥对应的 OpenViking 密钥，没有时返回上次读到的目录） |
+| GET | `/context/admin/access` | 调用方的权限：`managed`、`can_write_objects`、`can_import_vlm`、`can_issue_for_others`、`role`、`account_id`、`user_id`、`warnings` |
+| GET | `/context/admin/overview` | 汇总可见日志，最多 `request_log_limit` 条（默认 10,000）：用量、缓存命中、召回、保存异常、OpenViking 状态、日志保留期和估算费用。可选 `today_start`：浏览者本地当天零点的 Unix 时间戳（秒），见[费用估算](#cost-estimates)。 |
+| GET | `/context/admin/logs` | 调用方可见的最新日志，以 JSON 数组返回，最新的在前；`limit` 默认 200，取值 1–1000。字段见[日志记录](#log-records)。 |
+| GET | `/context/admin/guides` | 客户端接入地址 `base_url`，以及 `public_url_configured`；`base_url` 是 `public_url` 加 `/context`，未设置 `public_url` 时取请求的来源地址加 `/context` |
+| GET | `/context/admin/tools` | 调用方能用的 OpenViking 工具：名称、描述和 annotations，用调用方自己的 OpenViking 密钥读取（OpenViking 拒绝 root 访问 `/mcp`，所以 root 改用本账号已签发网关密钥对应的 OpenViking 密钥，没有时返回上次读到的目录） |
 
 Studio 只根据 `/access` 决定显示哪些按钮，自己写的管理工具也应这样做。独立网关连接公共 OpenViking 服务且没有设置管理密钥时，`warnings` 中会出现 `public_openviking_without_management_key`。它只是告警，不限制任何操作。
 
 ```bash
-curl "$SERVER_URL/gateway/admin/access" \
+curl "$SERVER_URL/context/admin/access" \
   -H "X-API-Key: $OPENVIKING_API_KEY"
 ```
 
@@ -187,17 +187,17 @@ OpenViking 拒绝 API 密钥时，返回 401 `openviking_http_401`。
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/gateway/admin/upstreams` | 列出上游 |
-| GET | `/gateway/admin/upstreams/{identifier}` | 读取单个上游 |
-| PUT | `/gateway/admin/upstreams/{identifier}` | 创建或替换上游 |
-| DELETE | `/gateway/admin/upstreams/{identifier}` | 删除没有密钥在用的上游 |
-| POST | `/gateway/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
-| POST | `/gateway/admin/upstreams/{identifier}/models` | 从已保存的上游拉取模型 ID |
-| POST | `/gateway/admin/upstreams/import-vlm` | 导入 OpenViking 的模型配置 |
-| GET | `/gateway/admin/policies` | 列出上下文配置 |
-| GET | `/gateway/admin/policies/{identifier}` | 读取单个上下文配置 |
-| PUT | `/gateway/admin/policies/{identifier}` | 创建或替换上下文配置 |
-| DELETE | `/gateway/admin/policies/{identifier}` | 删除没有密钥在用的上下文配置 |
+| GET | `/context/admin/upstreams` | 列出上游 |
+| GET | `/context/admin/upstreams/{identifier}` | 读取单个上游 |
+| PUT | `/context/admin/upstreams/{identifier}` | 创建或替换上游 |
+| DELETE | `/context/admin/upstreams/{identifier}` | 删除没有密钥在用的上游 |
+| POST | `/context/admin/upstreams/{identifier}/test` | 测试上游连接或模型 |
+| POST | `/context/admin/upstreams/{identifier}/models` | 从已保存的上游拉取模型 ID |
+| POST | `/context/admin/upstreams/import-vlm` | 导入 OpenViking 的模型配置 |
+| GET | `/context/admin/policies` | 列出上下文配置 |
+| GET | `/context/admin/policies/{identifier}` | 读取单个上下文配置 |
+| PUT | `/context/admin/policies/{identifier}` | 创建或替换上下文配置 |
+| DELETE | `/context/admin/policies/{identifier}` | 删除没有密钥在用的上下文配置 |
 
 ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验失败。上游 `PUT` 省略 `priority` 时沿用已存储的值，新建上游则使用 `0`；显式提交 `priority` 才会修改它，因此其他编辑操作会保留在 Studio 中设置的[路由顺序](../gateway/07-upstreams.md#routing)。各字段的含义、默认值和取值范围见[配置参考](../gateway/13-configuration.md#configuration-reference)。
 
@@ -210,7 +210,7 @@ ID 由调用方指定。`PUT` 提交完整对象，未知字段会导致校验�
 - 可编辑视图返回 `has_api_key` 和 `header_names`，不返回值。
 
 ```bash
-curl -X PUT "$SERVER_URL/gateway/admin/upstreams/openai?account_id=team" \
+curl -X PUT "$SERVER_URL/context/admin/upstreams/openai?account_id=team" \
   -H "X-OpenViking-Gateway-Management-Key: $GATEWAY_MANAGEMENT_KEY" \
   -H "Content-Type: application/json" \
   -d '{"name":"OpenAI","protocol":"chat","base_url":"https://api.openai.com/v1","api_key":"<provider-key>"}'
@@ -220,7 +220,7 @@ curl -X PUT "$SERVER_URL/gateway/admin/upstreams/openai?account_id=team" \
 
 ### 上游测试 {#upstream-tests}
 
-`POST /gateway/admin/upstreams/{identifier}/test` 支持两种模式：空请求体 `{}` 通过 `GET /v1/models` 检查连接；`{"model":"<模型名>"}` 使用已存的凭证和请求头发送一次很小的非流式生成请求。模型名会先经过上游的别名映射。模型请求使用已配置的 Chat Completions、Responses 或 Anthropic Messages 接口；关闭路径拼接时，也会遵循配置的完整接口 URL。上游允许 OpenViking 工具时，请求会带上当前账号的 OpenViking 工具，并按默认上下文配置筛选；工具目录暂时不可用时，降级为不带工具继续测试。模型测试不设置 reasoning effort，由模型使用默认值。
+`POST /context/admin/upstreams/{identifier}/test` 支持两种模式：空请求体 `{}` 通过 `GET /v1/models` 检查连接；`{"model":"<模型名>"}` 使用已存的凭证和请求头发送一次很小的非流式生成请求。模型名会先经过上游的别名映射。模型请求使用已配置的 Chat Completions、Responses 或 Anthropic Messages 接口；关闭路径拼接时，也会遵循配置的完整接口 URL。上游允许 OpenViking 工具时，请求会带上当前账号的 OpenViking 工具，并按默认上下文配置筛选；工具目录暂时不可用时，降级为不带工具继续测试。模型测试不设置 reasoning effort，由模型使用默认值。
 
 响应包含 `{ok, kind, status, reason, url}`，其中 `kind` 为 `connection` 或 `model`。测试失败时还会在 `response` 中返回完整的上游 HTTP 响应，包括 `http_version`、`status`、`reason`、`headers`、`body` 和可选的 `truncated` 标记。响应体最多 16 KiB；没有收到响应时不含 `status`。超时时间取已配置上游超时与 60 秒中的较小值。两种测试都需要写权限；模型测试会真实请求服务商并可能产生少量费用。
 
@@ -250,7 +250,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 ### 拉取上游模型 {#fetch-upstream-models}
 
-`POST /gateway/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭证和请求头发送一次 `GET /v1/models`，按[常规路径规则](../gateway/07-upstreams.md#base-url)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
+`POST /context/admin/upstreams/{identifier}/models` 需要写权限和已存在的上游，无需请求体。网关使用已保存的 URL、凭证和请求头发送一次 `GET /v1/models`，按[常规路径规则](../gateway/07-upstreams.md#base-url)拼接 Base URL：Chat Completions 和 Responses 上游追加 `/models`，Anthropic 上游追加 `/v1/models`。Anthropic 请求还会加 `limit=1000`；已存请求头未设置 `anthropic-version` 时，默认使用 `2023-06-01`。已存 Base URL 中的查询参数值优先。超时时间取已配置上游超时与 60 秒中的较小值，不继续请求后续分页。例如 `https://api.openai.com/v1` 拼为 `https://api.openai.com/v1/models`，Anthropic Base URL `https://api.anthropic.com` 拼为 `https://api.anthropic.com/v1/models?limit=1000`。
 
 返回 `{ok, reason, url, kind: "models", models, status?, truncated?}`。`models` 提取 `data[].id` 中的字符串，按响应顺序去重，忽略没有字符串 ID 的条目。`status` 是服务商的 HTTP 状态码，没有收到响应时省略；`url` 保留 `{api_key}` 占位符。拉取不会修改已存上游，需通过 `PUT` 保存选中的 ID 才会生效。Studio 会先把选中的名称并入表单已有模型，再由用户保存。
 
@@ -271,7 +271,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 ### 导入 VLM 配置 {#import-vlm-settings}
 
-`POST /gateway/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
+`POST /context/admin/upstreams/import-vlm` 把 OpenViking Server 的 VLM 凭证导入为所选账号的上游，只在嵌入部署中可用；独立网关返回 404 `vlm_import_unavailable`。
 
 每个导入的上游 ID 固定为 `vlm-<credential id>`，重复导入不会产生重复的上游。再次导入时，来自服务端的字段（`base_url`、`api_key`、`headers`、`protocol`、`vendor`、`coding_plan`、`append_endpoint_path`、`key_header`）按服务端配置刷新，其他字段保留在网关里改过的值，包括 `name`、`enabled`、`priority`、`models`、`aliases`、`context_windows`、`allow_coding_plan`、`failover`、`prices` 和 `currency`。路径中含 `coding` 或 `plan` 段的上游会被标为 Coding Plan，在设置 `allow_coding_plan` 之前归入 `needs_confirmation`。
 
@@ -294,13 +294,13 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/gateway/admin/keys` | 列出调用方可见的密钥，不含密钥本身 |
-| GET | `/gateway/admin/keys/{identifier}` | 读取单个可见密钥 |
-| POST | `/gateway/admin/keys` | 签发密钥，响应中的 `key` 是唯一一次返回的完整密钥 |
-| DELETE | `/gateway/admin/keys/{identifier}` | 吊销密钥，保留用户数据 |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | 让一段对话改存到新的 OpenViking 会话，下一轮结束时写入完整历史 |
-| DELETE | `/gateway/admin/users/{user_id}/data` | admin 或 root：吊销该用户的全部密钥，删除其对话状态和日志 |
-| DELETE | `/gateway/admin/account/data` | root：删除账号的全部网关对象、密钥、对话状态和日志 |
+| GET | `/context/admin/keys` | 列出调用方可见的密钥，不含密钥本身 |
+| GET | `/context/admin/keys/{identifier}` | 读取单个可见密钥 |
+| POST | `/context/admin/keys` | 签发密钥，响应中的 `key` 是唯一一次返回的完整密钥 |
+| DELETE | `/context/admin/keys/{identifier}` | 吊销密钥，保留用户数据 |
+| POST | `/context/admin/keys/{identifier}/capture/reset` | 让一段对话改存到新的 OpenViking 会话，下一轮结束时写入完整历史 |
+| DELETE | `/context/admin/users/{user_id}/data` | admin 或 root：吊销该用户的全部密钥，删除其对话状态和日志 |
+| DELETE | `/context/admin/account/data` | root：删除账号的全部网关对象、密钥、对话状态和日志 |
 
 签发请求体：
 
@@ -322,7 +322,7 @@ Anthropic 测试同时在 `x-api-key` 和 `Authorization: Bearer` 中发送密�
 - root API 密钥不能绑定到网关密钥，本地 dev 的 `default/default` 例外。
 
 ```bash
-curl -X POST "$SERVER_URL/gateway/admin/keys?account_id=team" \
+curl -X POST "$SERVER_URL/context/admin/keys?account_id=team" \
   -H "X-API-Key: $OPENVIKING_API_KEY" -H "Content-Type: application/json" \
   -d '{"name":"Alice laptop","user_id":"alice","policy_id":"default","upstream_ids":["openai"]}'
 ```
@@ -386,7 +386,7 @@ OpenViking 返回的其他 HTTP 错误记为 `openviking_http_<status>`；网关
 
 ### 模型路由的错误 {#model-route-errors}
 
-网关在模型路由（`/gateway/v1/*`、`/gateway/api/v3/*`、`/gateway/api/compatible/v1/*`）上产生的错误，响应体为 `{"reason": "...", "detail": "...", "request_id": "..."}`；`openviking_version_mismatch` 另有 `required_version`。服务商自己的错误原样转发，状态码和响应体都不变。请求记录的 `error_reason` 记同样的原因。
+网关在模型路由（`/context/v1/*`、`/context/api/v3/*`、`/context/api/compatible/v1/*`）上产生的错误，响应体为 `{"reason": "...", "detail": "...", "request_id": "..."}`；`openviking_version_mismatch` 另有 `required_version`。服务商自己的错误原样转发，状态码和响应体都不变。请求记录的 `error_reason` 记同样的原因。
 
 | 状态码 | 原因 | 来源 | 含义 |
 | --- | --- | --- | --- |

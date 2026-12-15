@@ -605,32 +605,32 @@ This catalog follows the routes actually mounted by the server. Each group headi
 | DELETE | `/api/v1/privacy-configs/{category}/{target_key}/field` | Remove the active field |
 | DELETE | `/api/v1/privacy-configs/selector` | Delete a target or field by URI/reference |
 
-### [OpenViking Gateway Management](25-gateway.md)
+### [OpenViking Context API management](25-gateway.md)
 
-When the gateway runs inside the server, use the server's port; when it runs standalone, use the gateway's own port. The OpenViking API key decides which account the caller can reach. If the deployer set a gateway management key, changing upstreams and context profiles also requires it. Every user can issue gateway keys for themselves. The access matrix and error reasons are in the [Gateway Management API](25-gateway.md).
+When the gateway runs inside the server, use the server's port; when it runs standalone, use the gateway's own port. The OpenViking API key decides which account the caller can reach. If the deployer set a gateway management key, changing upstreams and context profiles also requires it. Every user can issue gateway keys for themselves. The access matrix and error reasons are in [OpenViking Context API management](25-gateway.md).
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/gateway/admin/access` | Read the caller's permissions and deployment warnings |
-| GET | `/gateway/admin/guides` | Read the gateway address clients use |
-| GET | `/gateway/admin/tools` | List the OpenViking tools available to the caller |
-| GET | `/gateway/admin/upstreams/{identifier}` | Read one upstream |
-| GET | `/gateway/admin/policies/{identifier}` | Read one context profile |
-| GET | `/gateway/admin/keys/{identifier}` | Read one gateway key (without the secret) |
-| GET | `/gateway/admin/overview` | Read the usage overview within the caller's scope |
-| GET | `/gateway/admin/logs` | Read the request logs the caller can see |
-| GET | `/gateway/admin/upstreams` | List the account's upstreams |
-| PUT / DELETE | `/gateway/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
-| POST | `/gateway/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
-| POST | `/gateway/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
-| POST | `/gateway/admin/upstreams/import-vlm` | Import the server's VLM settings as upstreams (embedded only) |
-| GET | `/gateway/admin/policies` | List the account's context profiles |
-| PUT / DELETE | `/gateway/admin/policies/{identifier}` | Create/replace or delete a context profile |
-| GET / POST | `/gateway/admin/keys` | List the gateway keys the caller can see, or issue a new one |
-| DELETE | `/gateway/admin/keys/{identifier}` | Revoke a gateway key |
-| POST | `/gateway/admin/keys/{identifier}/capture/reset` | Start saving a conversation again |
-| DELETE | `/gateway/admin/users/{user_id}/data` | Admin or root: delete a user's gateway data |
-| DELETE | `/gateway/admin/account/data` | Root: delete an account's gateway data |
+| GET | `/context/admin/access` | Read the caller's permissions and deployment warnings |
+| GET | `/context/admin/guides` | Read the gateway address clients use |
+| GET | `/context/admin/tools` | List the OpenViking tools available to the caller |
+| GET | `/context/admin/upstreams/{identifier}` | Read one upstream |
+| GET | `/context/admin/policies/{identifier}` | Read one context profile |
+| GET | `/context/admin/keys/{identifier}` | Read one gateway key (without the secret) |
+| GET | `/context/admin/overview` | Read the usage overview within the caller's scope |
+| GET | `/context/admin/logs` | Read the request logs the caller can see |
+| GET | `/context/admin/upstreams` | List the account's upstreams |
+| PUT / DELETE | `/context/admin/upstreams/{identifier}` | Create/replace or delete an upstream |
+| POST | `/context/admin/upstreams/{identifier}/test` | Test an upstream connection or model |
+| POST | `/context/admin/upstreams/{identifier}/models` | Fetch model IDs using saved upstream settings |
+| POST | `/context/admin/upstreams/import-vlm` | Import the server's VLM settings as upstreams (embedded only) |
+| GET | `/context/admin/policies` | List the account's context profiles |
+| PUT / DELETE | `/context/admin/policies/{identifier}` | Create/replace or delete a context profile |
+| GET / POST | `/context/admin/keys` | List the gateway keys the caller can see, or issue a new one |
+| DELETE | `/context/admin/keys/{identifier}` | Revoke a gateway key |
+| POST | `/context/admin/keys/{identifier}/capture/reset` | Start saving a conversation again |
+| DELETE | `/context/admin/users/{user_id}/data` | Admin or root: delete a user's gateway data |
+| DELETE | `/context/admin/account/data` | Root: delete an account's gateway data |
 
 ### [OpenViking Assets](22-openviking-assets.md), [WebDAV](20-webdav.md), [Agent Runtime API](23-agent-runtime.md), and [VikingBot API](24-vikingbot.md)
 

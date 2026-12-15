@@ -1,10 +1,10 @@
 ---
-description: Create context profiles that decide how OpenViking Gateway recalls and saves memory for each gateway key.
+description: Create context profiles that decide how OpenViking Context API recalls and saves memory for each gateway key.
 ---
 
 # Manage gateway context profiles
 
-In Studio: **Profiles** tab. A context profile decides how OpenViking Gateway recalls memory, saves conversations, handles long conversations and offers OpenViking tools for every gateway key that uses it. This page walks through each section of the profile editor and its defaults; changing profiles needs write access, see [Who can change what](06-manage-in-studio.md#who-can-change-what).
+In Studio: **Profiles** tab. A context profile decides how OpenViking Context API recalls memory, saves conversations, handles long conversations and offers OpenViking tools for every gateway key that uses it. This page walks through each section of the profile editor and its defaults; changing profiles needs write access, see [Who can change what](06-manage-in-studio.md#who-can-change-what).
 
 ## What a context profile is {#context-profiles}
 
@@ -150,4 +150,4 @@ How it works, what it covers and what happens when sealing cannot be done: [Secr
 - [Issue a gateway key](09-gateway-keys.md#issue-a-key) that uses the profile.
 - Check recall and saving per request in the [request log](10-overview-and-requests.md#requests).
 - If memory never shows up, see [No memory is added](12-troubleshooting.md#no-memory-is-added).
-- Follow one turn end to end in [How OpenViking Gateway works](01-how-it-works.md#what-happens-once-you-connect).
+- Follow one turn end to end in [How OpenViking Context API works](01-how-it-works.md#what-happens-once-you-connect).

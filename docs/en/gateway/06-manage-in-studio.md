@@ -1,12 +1,12 @@
 ---
-description: Find your way around the OpenViking Gateway pages in Studio, see who can change what, unlock editing and learn when changes apply.
+description: Find your way around the OpenViking Context API pages in Studio, see who can change what, unlock editing and learn when changes apply.
 ---
 
-# Manage OpenViking Gateway in Studio
+# Manage OpenViking Context API in Studio
 
-This page is for anyone who uses the gateway pages in Studio: what each tab is for, who can change what, and when saved changes take effect. Open Studio with your OpenViking API key (a server in [local dev mode](02-quickstart.md#local-server-no-api-key) needs none) and choose **OpenViking Gateway** in the sidebar; a standalone gateway serves its own Studio at `/studio/`. Upstreams and context profiles are shared by everyone in an OpenViking account, while gateway keys and request logs belong to each user.
+This page is for anyone who uses the gateway pages in Studio: what each tab is for, who can change what, and when saved changes take effect. Open Studio with your OpenViking API key (a server in [local dev mode](02-quickstart.md#local-server-no-api-key) needs none) and choose **Context API** in the sidebar; a standalone gateway serves its own Studio at `/studio/`. Upstreams and context profiles are shared by everyone in an OpenViking account, while gateway keys and request logs belong to each user.
 
-With [`management_api: false`](13-configuration.md#gateway-fields), gateway administration is unavailable and the standalone gateway no longer serves Studio. In embedded deployments, OpenViking Server still serves its own Studio, but the gateway pages show an error because `/gateway/admin/access` returns 404. Restart the host after changing this setting.
+With [`management_api: false`](13-configuration.md#gateway-fields), gateway administration is unavailable and the standalone gateway no longer serves Studio. In embedded deployments, OpenViking Server still serves its own Studio, but the gateway pages show an error because `/context/admin/access` returns 404. Restart the host after changing this setting.
 
 ## Studio tabs {#studio-tabs}
 
@@ -98,6 +98,6 @@ How the gateway tells conversations apart is explained in [How conversations are
 
 ## Next steps {#next-steps}
 
-- [Get started with OpenViking Gateway](02-quickstart.md): go from an empty gateway to a working key and a test request.
+- [Get started with OpenViking Context API](02-quickstart.md): go from an empty gateway to a working key and a test request.
 - [Gateway management key](../guides/22-gateway-operations.md#gateway-management-key): set, change or reset the key that protects upstreams and context profiles.
 - [Studio shows a setup card](12-troubleshooting.md#studio-shows-a-setup-card): what to do when Studio shows a setup card instead of the gateway tabs.

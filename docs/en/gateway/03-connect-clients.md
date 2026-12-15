@@ -1,8 +1,8 @@
 ---
-description: Point Claude Code, Codex, chat apps, SDKs and other clients at OpenViking Gateway, and check the connection.
+description: Point Claude Code, Codex, chat apps, SDKs and other clients at OpenViking Context API, and check the connection.
 ---
 
-# Connect clients to OpenViking Gateway
+# Connect clients to OpenViking Context API
 
 This page gives the exact settings for each client and a way to check that they work. Every client needs three things: the gateway address, a gateway key (or, when the deployment turns on `openviking_keys`, the user's OpenViking API key; see [Use an OpenViking API key directly](09-gateway-keys.md#openviking-keys)), and an enabled upstream bound to that key that speaks the client's protocol and serves the model it requests. No gateway key yet? Start with [Get started](02-quickstart.md).
 
@@ -13,19 +13,19 @@ Two limits apply to every client:
 
 ## Client settings at a glance {#connect-clients}
 
-The gateway address is the server's address followed by `/gateway`. In Studio, it appears at the top of the OpenViking Gateway page and on the **Connect** tab. The examples use `https://ov.example.com/gateway`; replace it with your own. Anthropic clients use the gateway address as it is, OpenAI-compatible clients add `/v1`, and Ark SDKs add `/api/v3`.
+The gateway address is the server's address followed by `/context`. In Studio, it appears at the top of the OpenViking Context API page and on the **Connect** tab. The examples use `https://ov.example.com/context`; replace it with your own. Anthropic clients use the gateway address as it is, OpenAI-compatible clients add `/v1`, and Ark SDKs add `/api/v3`.
 
 | Client | Upstream protocol | Base URL | How its conversations are recognized |
 | --- | --- | --- | --- |
-| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/gateway` | Claude Code's session header |
-| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/gateway/v1` | Codex's session header |
-| [Chat clients and SDKs](#chat-clients-and-sdks) | Chat Completions (or the API your SDK uses) | `https://ov.example.com/gateway/v1` | `X-OpenViking-Session`, which you send yourself |
-| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/gateway/v1` | An `X-OpenViking-Session` header set on the connection |
-| [OpenCode](#opencode) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/gateway/v1` | OpenCode's session header |
-| [pi](#pi) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/gateway/v1` (Anthropic Messages: `https://ov.example.com/gateway`) | pi's session header over Responses, otherwise matched from the conversation history |
-| [DSH](#dsh) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/gateway/v1` (Anthropic Messages: `https://ov.example.com/gateway`) | DSH's session header over Responses, otherwise matched from the conversation history |
-| [OpenClaw and Hermes](#openclaw-and-hermes) | Chat Completions or Anthropic Messages | `https://ov.example.com/gateway/v1` (Anthropic Messages: `https://ov.example.com/gateway`) | Matched from the conversation history; Hermes sends each conversation's ID in `X-OpenViking-Session` when `session_affinity_header` is set |
-| [Volcano Engine Ark and BytePlus ModelArk SDKs](#volcano-engine-ark-and-byteplus-modelark-sdks) | Any of the three | `https://ov.example.com/gateway/api/v3` or `https://ov.example.com/gateway/api/compatible` | Depends on the headers the client sends |
+| [Claude Code](#claude-code) | Anthropic Messages | `https://ov.example.com/context` | Claude Code's session header |
+| [Codex CLI](#codex-cli) | Responses | `https://ov.example.com/context/v1` | Codex's session header |
+| [Chat clients and SDKs](#chat-clients-and-sdks) | Chat Completions (or the API your SDK uses) | `https://ov.example.com/context/v1` | `X-OpenViking-Session`, which you send yourself |
+| [Open WebUI](#open-webui) | Chat Completions | `https://ov.example.com/context/v1` | An `X-OpenViking-Session` header set on the connection |
+| [OpenCode](#opencode) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/context/v1` | OpenCode's session header |
+| [pi](#pi) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/context/v1` (Anthropic Messages: `https://ov.example.com/context`) | pi's session header over Responses, otherwise matched from the conversation history |
+| [DSH](#dsh) | Chat Completions, Anthropic Messages or Responses | `https://ov.example.com/context/v1` (Anthropic Messages: `https://ov.example.com/context`) | DSH's session header over Responses, otherwise matched from the conversation history |
+| [OpenClaw and Hermes](#openclaw-and-hermes) | Chat Completions or Anthropic Messages | `https://ov.example.com/context/v1` (Anthropic Messages: `https://ov.example.com/context`) | Matched from the conversation history; Hermes sends each conversation's ID in `X-OpenViking-Session` when `session_affinity_header` is set |
+| [Volcano Engine Ark and BytePlus ModelArk SDKs](#volcano-engine-ark-and-byteplus-modelark-sdks) | Any of the three | `https://ov.example.com/context/api/v3` or `https://ov.example.com/context/api/compatible` | Depends on the headers the client sends |
 
 The last column is explained in [How conversations are recognized](#how-conversations-are-recognized).
 
@@ -79,10 +79,10 @@ The headers above go on every request. To add one:
 
 ## Claude Code {#claude-code}
 
-Claude Code uses Anthropic Messages with the base URL `https://ov.example.com/gateway`. Set three environment variables before you start it:
+Claude Code uses Anthropic Messages with the base URL `https://ov.example.com/context`. Set three environment variables before you start it:
 
 ```bash
-export ANTHROPIC_BASE_URL=https://ov.example.com/gateway
+export ANTHROPIC_BASE_URL=https://ov.example.com/context
 export ANTHROPIC_AUTH_TOKEN='<gateway-key>'
 export CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
 ```
@@ -98,15 +98,15 @@ Next, [check the connection](#check-the-connection).
 
 ## Codex CLI {#codex-cli}
 
-Codex uses the Responses API with the base URL `https://ov.example.com/gateway/v1`. It sends the full history with every request, which is what the gateway needs. Add a provider to `~/.codex/config.toml`. The two top-level settings must come before any `[section]`:
+Codex uses the Responses API with the base URL `https://ov.example.com/context/v1`. It sends the full history with every request, which is what the gateway needs. Add a provider to `~/.codex/config.toml`. The two top-level settings must come before any `[section]`:
 
 ```toml
 model_provider = "openviking"
 model = "<model>"
 
 [model_providers.openviking]
-name = "OpenViking Gateway"
-base_url = "https://ov.example.com/gateway/v1"
+name = "OpenViking Context API"
+base_url = "https://ov.example.com/context/v1"
 wire_api = "responses"
 env_key = "OPENVIKING_GATEWAY_KEY"
 ```
@@ -135,10 +135,10 @@ Next, [check the connection](#check-the-connection).
 
 ## Chat clients and SDKs {#chat-clients-and-sdks}
 
-Any client or SDK that supports the OpenAI Chat Completions API can connect, with the base URL `https://ov.example.com/gateway/v1`. Enter these settings wherever the client asks for an OpenAI-compatible provider:
+Any client or SDK that supports the OpenAI Chat Completions API can connect, with the base URL `https://ov.example.com/context/v1`. Enter these settings wherever the client asks for an OpenAI-compatible provider:
 
 ```text
-Base URL: https://ov.example.com/gateway/v1
+Base URL: https://ov.example.com/context/v1
 API key: <gateway-key>
 Model: <model>
 X-OpenViking-Session: <conversation-id>
@@ -153,7 +153,7 @@ With the OpenAI Python SDK:
 ```python
 from openai import OpenAI
 
-client = OpenAI(base_url="https://ov.example.com/gateway/v1", api_key="<gateway-key>")
+client = OpenAI(base_url="https://ov.example.com/context/v1", api_key="<gateway-key>")
 
 reply = client.chat.completions.create(
     model="<model>",
@@ -167,8 +167,8 @@ When you stream Chat Completions, also ask for usage (`"stream_options": {"inclu
 
 SDKs for the other two APIs work the same way, as long as the upstream uses the same API as the SDK:
 
-- Point the Anthropic SDK at `https://ov.example.com/gateway`.
-- For the Responses API, use `https://ov.example.com/gateway/v1`, send the full history in every request and set `store: false`. Other Responses requests are forwarded without memory.
+- Point the Anthropic SDK at `https://ov.example.com/context`.
+- For the Responses API, use `https://ov.example.com/context/v1`, send the full history in every request and set `store: false`. Other Responses requests are forwarded without memory.
 
 If the provider stops sending in the middle of a streamed reply (nothing for `upstream_timeout_seconds`, or a dropped connection), the stream still ends in a way the SDK understands: the gateway adds one error event of the API in use and closes the stream normally. The OpenAI Chat Completions and Anthropic SDKs raise their API error, with the reason (such as `upstream_timeout`) at the start of the message; the Responses API receives `response.failed`. The HTTP status is already 200 by then. Only when the provider stops in the middle of an event, or after the reply's last event, is the connection cut as before.
 
@@ -176,9 +176,9 @@ Next, [check the connection](#check-the-connection).
 
 ## Open WebUI {#open-webui}
 
-Open WebUI connects over Chat Completions with the base URL `https://ov.example.com/gateway/v1`. Set it up in three steps:
+Open WebUI connects over Chat Completions with the base URL `https://ov.example.com/context/v1`. Set it up in three steps:
 
-1. In Open WebUI, open Admin Panel → Settings → Connections and add an OpenAI-compatible connection with the base URL `https://ov.example.com/gateway/v1` and the gateway key.
+1. In Open WebUI, open Admin Panel → Settings → Connections and add an OpenAI-compatible connection with the base URL `https://ov.example.com/context/v1` and the gateway key.
 2. Add these custom headers to the connection, so that each chat is its own conversation and the gateway recognizes Open WebUI's background tasks:
 
    ```json
@@ -199,7 +199,7 @@ Next, [check the connection](#check-the-connection).
 
 ## OpenCode {#opencode}
 
-OpenCode can use Chat Completions, Anthropic Messages or Responses, always with the base URL `https://ov.example.com/gateway/v1`. Add a provider to `~/.config/opencode/opencode.json`, merged with your existing settings:
+OpenCode can use Chat Completions, Anthropic Messages or Responses, always with the base URL `https://ov.example.com/context/v1`. Add a provider to `~/.config/opencode/opencode.json`, merged with your existing settings:
 
 ```json
 {
@@ -208,7 +208,7 @@ OpenCode can use Chat Completions, Anthropic Messages or Responses, always with 
       "npm": "@ai-sdk/openai-compatible",
       "name": "OpenViking",
       "options": {
-        "baseURL": "https://ov.example.com/gateway/v1",
+        "baseURL": "https://ov.example.com/context/v1",
         "apiKey": "{env:OPENVIKING_GATEWAY_KEY}"
       },
       "models": {
@@ -233,13 +233,13 @@ Next, [check the connection](#check-the-connection).
 
 ## pi {#pi}
 
-pi can use Chat Completions, Anthropic Messages or Responses, with the base URL `https://ov.example.com/gateway/v1` (`https://ov.example.com/gateway` for Anthropic Messages). Add a provider to pi's model configuration, `~/.pi/agent/models.json`:
+pi can use Chat Completions, Anthropic Messages or Responses, with the base URL `https://ov.example.com/context/v1` (`https://ov.example.com/context` for Anthropic Messages). Add a provider to pi's model configuration, `~/.pi/agent/models.json`:
 
 ```json
 {
   "providers": {
     "openviking": {
-      "baseUrl": "https://ov.example.com/gateway/v1",
+      "baseUrl": "https://ov.example.com/context/v1",
       "apiKey": "$OPENVIKING_GATEWAY_KEY",
       "api": "openai-completions",
       "models": [
@@ -256,9 +256,9 @@ The example uses Chat Completions. For another protocol, set `api` and `baseUrl`
 
 | Upstream protocol | `api` | `baseUrl` |
 | --- | --- | --- |
-| Chat Completions | `openai-completions` | `https://ov.example.com/gateway/v1` |
-| Responses | `openai-responses` | `https://ov.example.com/gateway/v1` |
-| Anthropic Messages | `anthropic-messages` | `https://ov.example.com/gateway` |
+| Chat Completions | `openai-completions` | `https://ov.example.com/context/v1` |
+| Responses | `openai-responses` | `https://ov.example.com/context/v1` |
+| Anthropic Messages | `anthropic-messages` | `https://ov.example.com/context` |
 
 - `apiKey` reads the gateway key from the `OPENVIKING_GATEWAY_KEY` environment variable; export it before you start pi. Keep the leading `$`, or pi sends the string itself as the key.
 - Over Responses pi sends `session-id`, which the gateway recognizes its conversations by. Over Chat Completions and Anthropic Messages it sends no session header, so the gateway matches its conversations by their history (see [How conversations are recognized](#how-conversations-are-recognized)).
@@ -268,7 +268,7 @@ Next, [check the connection](#check-the-connection).
 
 ## DSH {#dsh}
 
-[DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`) builds on pi's model layer and takes the same `api` and base URL values: `https://ov.example.com/gateway/v1`, or `https://ov.example.com/gateway` for Anthropic Messages. Add a provider to the profile configuration. `dsh web` uses the `web` profile, so the file is `~/.dsh/profiles/web/cordis.patch.yml`; the DeepSeek Harness Desktop app uses `~/.dsh/profiles/desktop/cordis.patch.yml`:
+[DeepSeek Harness](https://www.npmjs.com/package/@deepseek-ai/dsh) (`dsh`) builds on pi's model layer and takes the same `api` and base URL values: `https://ov.example.com/context/v1`, or `https://ov.example.com/context` for Anthropic Messages. Add a provider to the profile configuration. `dsh web` uses the `web` profile, so the file is `~/.dsh/profiles/web/cordis.patch.yml`; the DeepSeek Harness Desktop app uses `~/.dsh/profiles/desktop/cordis.patch.yml`:
 
 ```yaml
 - id: llm-pi-ai
@@ -276,7 +276,7 @@ Next, [check the connection](#check-the-connection).
     providers:
       openviking:
         api: openai-completions
-        baseURL: "https://ov.example.com/gateway/v1"
+        baseURL: "https://ov.example.com/context/v1"
         apiKeyEnv: OPENVIKING_GATEWAY_KEY
         models:
           - id: "<model>"
@@ -296,7 +296,7 @@ Next, [check the connection](#check-the-connection).
 
 ## OpenClaw and Hermes {#openclaw-and-hermes}
 
-OpenClaw and Hermes each have their own OpenViking plugin (see [OpenClaw](../agent-integrations/03-openclaw.md) and [Hermes](../agent-integrations/05-hermes.md)). To use gateway memory with one of them, turn its plugin off and add the gateway as a model provider in the agent's own settings: the base URL `https://ov.example.com/gateway/v1` for Chat Completions, or `https://ov.example.com/gateway` for Anthropic Messages, with a gateway key as the provider API key. The [upstream](07-upstreams.md#upstreams) must have its own provider API key, so a subscription login cannot be used.
+OpenClaw and Hermes each have their own OpenViking plugin (see [OpenClaw](../agent-integrations/03-openclaw.md) and [Hermes](../agent-integrations/05-hermes.md)). To use gateway memory with one of them, turn its plugin off and add the gateway as a model provider in the agent's own settings: the base URL `https://ov.example.com/context/v1` for Chat Completions, or `https://ov.example.com/context` for Anthropic Messages, with a gateway key as the provider API key. The [upstream](07-upstreams.md#upstreams) must have its own provider API key, so a subscription login cannot be used.
 
 In OpenClaw, add an entry under `models.providers` and make it the agent's model (full schema: [OpenClaw custom providers](https://docs.openclaw.ai/concepts/model-providers/custom-providers)):
 
@@ -305,7 +305,7 @@ In OpenClaw, add an entry under `models.providers` and make it the agent's model
   models: {
     providers: {
       openviking: {
-        baseUrl: "https://ov.example.com/gateway/v1",
+        baseUrl: "https://ov.example.com/context/v1",
         api: "openai-completions",
         apiKey: "<gateway-key>",
         models: [{ id: "<model>" }],
@@ -321,7 +321,7 @@ In Hermes, add the provider to the profile's `config.yaml` and select `openvikin
 ```yaml
 providers:
   openviking:
-    api: "https://ov.example.com/gateway/v1"
+    api: "https://ov.example.com/context/v1"
     api_key: "<gateway-key>"
     session_affinity_header: X-OpenViking-Session
 ```
@@ -334,20 +334,20 @@ Next, [check the connection](#check-the-connection).
 
 ## Volcano Engine Ark and BytePlus ModelArk SDKs {#volcano-engine-ark-and-byteplus-modelark-sdks}
 
-Clients and SDKs already set up for Volcano Engine Ark, or BytePlus ModelArk (its international edition), can use any of the three APIs and only need the address replaced, usually with `https://ov.example.com/gateway/api/v3`. Under `/gateway`, the gateway accepts Ark's own paths (`/api/v3/chat/completions`, `/api/v3/responses`, `/api/v3/models` and `/api/compatible/v1/messages`) as well as the standard `/v1` paths:
+Clients and SDKs already set up for Volcano Engine Ark, or BytePlus ModelArk (its international edition), can use any of the three APIs and only need the address replaced, usually with `https://ov.example.com/context/api/v3`. Under `/context`, the gateway accepts Ark's own paths (`/api/v3/chat/completions`, `/api/v3/responses`, `/api/v3/models` and `/api/compatible/v1/messages`) as well as the standard `/v1` paths:
 
 | Original address | Gateway address |
 | --- | --- |
-| `https://ark.cn-beijing.volces.com/api/v3` | `https://ov.example.com/gateway/api/v3` |
-| `https://ark.ap-southeast.bytepluses.com/api/v3` | `https://ov.example.com/gateway/api/v3` |
-| `https://ark.cn-beijing.volces.com/api/compatible` (Anthropic-compatible) | `https://ov.example.com/gateway/api/compatible` |
+| `https://ark.cn-beijing.volces.com/api/v3` | `https://ov.example.com/context/api/v3` |
+| `https://ark.ap-southeast.bytepluses.com/api/v3` | `https://ov.example.com/context/api/v3` |
+| `https://ark.cn-beijing.volces.com/api/compatible` (Anthropic-compatible) | `https://ov.example.com/context/api/compatible` |
 
 Use the gateway key in place of the Ark API key. With the Volcano Engine Ark Python SDK:
 
 ```python
 from volcenginesdkarkruntime import Ark
 
-client = Ark(base_url="https://ov.example.com/gateway/api/v3", api_key="<gateway-key>")
+client = Ark(base_url="https://ov.example.com/context/api/v3", api_key="<gateway-key>")
 ```
 
 The path a client uses only decides which API it speaks. The request still goes to an upstream bound to the key that uses that API and serves the model, usually one whose provider is Volcano Engine Ark or BytePlus ModelArk (see [Upstreams](07-upstreams.md#upstreams)). As with other chat clients, send `X-OpenViking-Session` with one value per conversation.
@@ -394,4 +394,4 @@ A request that does not join an existing conversation still gets memory: new mes
 
 - [Behaviors to expect](01-how-it-works.md#what-to-expect): what changes for your client once it goes through the gateway.
 - [Context profiles](08-context-profiles.md): tune how much memory is recalled and whether conversations are saved.
-- [Troubleshoot OpenViking Gateway](12-troubleshooting.md): fix errors, missing memory or unsaved conversations.
+- [Troubleshoot OpenViking Context API](12-troubleshooting.md): fix errors, missing memory or unsaved conversations.

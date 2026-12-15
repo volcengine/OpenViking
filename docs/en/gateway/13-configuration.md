@@ -1,8 +1,8 @@
 ---
-description: Look up every OpenViking Gateway configuration field, environment variable, context profile setting and upstream setting.
+description: Look up every OpenViking Context API configuration field, environment variable, context profile setting and upstream setting.
 ---
 
-# OpenViking Gateway configuration reference
+# OpenViking Context API configuration reference
 
 This page is for operators editing `ov.conf`, `gateway.conf` or environment variables, and for anyone mapping a Studio label to its management API name. Every table gives the name, default and accepted values; what a setting does and when to change it are on the feature page linked from each section.
 
@@ -30,8 +30,8 @@ An embedded and a standalone gateway share most fields; they differ in which fil
 | `workers` | Standalone | `1` | 1–64 | Worker processes |
 | `log_path` | Standalone | empty | File path | Write the application log using the common UTC text format to this rotating file (256 MiB, four old files) instead of stderr; needs `workers: 1`. See [Monitoring](../guides/22-gateway-operations.md#monitoring) |
 | `keep_alive_seconds` | Standalone | `75` | More than 0 | Seconds to keep an idle HTTP connection open between requests; set it above the load balancer's backend idle timeout |
-| `public_url` | Both | empty | HTTP(S) URL, without `/gateway` | The external address clients use; the gateway appends `/gateway` itself. When empty, an embedded gateway uses the server's public address; with neither, setup guides use the request's origin, and MCP file uploads and downloads do not work unless `mcp_file_links` is `direct`. See [Public address](../guides/22-gateway-operations.md#public-address) |
-| `mcp_file_links` | Both | `proxy` | `proxy`, `direct` | How links from the MCP upload and download tools reach the client. `proxy` rewrites them to `public_url` plus `/gateway/uploads` or `/gateway/downloads` and needs `public_url`. `direct` passes OpenViking's links through unchanged and needs the server's `OPENVIKING_PUBLIC_BASE_URL` (or `server.public_base_url`) to be reachable by the client |
+| `public_url` | Both | empty | HTTP(S) URL, without `/context` | The external address clients use; the gateway appends `/context` itself. When empty, an embedded gateway uses the server's public address; with neither, setup guides use the request's origin, and MCP file uploads and downloads do not work unless `mcp_file_links` is `direct`. See [Public address](../guides/22-gateway-operations.md#public-address) |
+| `mcp_file_links` | Both | `proxy` | `proxy`, `direct` | How links from the MCP upload and download tools reach the client. `proxy` rewrites them to `public_url` plus `/context/uploads` or `/context/downloads` and needs `public_url`. `direct` passes OpenViking's links through unchanged and needs the server's `OPENVIKING_PUBLIC_BASE_URL` (or `server.public_base_url`) to be reachable by the client |
 | `storage_path` | Both | `~/.openviking/gateway` | | Local storage directory |
 | `storage` | Both | Both ports `sqlite` | See [Storage providers](#storage) | Per-port providers and one shared Redis connection |
 | `encryption` | Standalone | not set (plain text) | Same fields as the `encryption` section of `ov.conf` | Encrypts stored data; see [Encryption](../guides/22-gateway-operations.md#encryption). Embedded gateways use the server's section |
