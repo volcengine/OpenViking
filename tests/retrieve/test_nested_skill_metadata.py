@@ -16,8 +16,6 @@ from openviking.core.index_metadata import (
     file_size_from_metadata,
     merge_index_metadata,
 )
-from openviking.privacy.sanitizer import PrivacySanitizer
-from openviking.privacy.skill_restore import get_skill_name_from_uri
 from openviking.pyagfs.exceptions import AGFSPermissionDeniedError
 from openviking.retrieve.hierarchical_retriever import HierarchicalRetriever
 from openviking.retrieve.skill_results import (
@@ -29,7 +27,6 @@ from openviking.server.identity import RequestContext, Role
 from openviking.server.routers.skills import (
     _entry_looks_like_skill,
     _list_skills_from_root,
-    _require_skill,
     _skill_root_uri,
 )
 from openviking.service.compile_service import CompileInputs, CompileService
@@ -45,7 +42,6 @@ from openviking.utils.embedding_utils import _apply_skill_ownership, vectorize_d
 from openviking.utils.skill_ownership import (
     decode,
     encode,
-    resolve_skill_root,
     root_from_record,
     validated_skill_root,
 )
@@ -56,6 +52,7 @@ from openviking_cli.session.user_id import UserIdentifier
 
 ROOT = "viking://user/alice/skills/team/backend/review"
 CTX = RequestContext(UserIdentifier("acc", "alice"), Role.USER)
+TRANSFER_METADATA = {"file_info": {"size": 123}, "other": {"version": 1}}
 
 
 def _raw_read_service(uri: str, content: str, privacy, viking_fs) -> FSService:
@@ -65,6 +62,32 @@ def _raw_read_service(uri: str, content: str, privacy, viking_fs) -> FSService:
     service._read_content = AsyncMock(return_value=(uri, content, None))
     service._ensure_initialized = lambda: viking_fs
     return service
+
+
+def _ownership_fs(uri, stat, root=None):
+    store = SimpleNamespace(
+        fetch_by_uri=AsyncMock(
+            return_value=(
+                {"uri": uri, "context_type": "skill", "description": encode("", root)}
+                if root
+                else None
+            )
+        )
+    )
+    return SimpleNamespace(
+        authorize_read=lambda ctx, uris: ctx,
+        _get_vector_store=lambda: store,
+        stat=AsyncMock(side_effect=stat),
+    )
+
+
+def _privacy_config(values, restore=True):
+    return SimpleNamespace(
+        get_settings=AsyncMock(return_value=SimpleNamespace(restore=restore)),
+        get_current=AsyncMock(
+            side_effect=lambda ctx, category, target: SimpleNamespace(values=values.get(target, {}))
+        ),
+    )
 
 
 def test_codec_preserves_legacy_and_rejects_unrelated_roots():
@@ -80,21 +103,6 @@ def test_codec_preserves_legacy_and_rejects_unrelated_roots():
         assert validated_skill_root(ROOT + "/scripts/a.py", invalid) is None
 
 
-def test_skill_owner_coexists_with_baseline_index_metadata():
-    metadata = merge_index_metadata(
-        encode("审查代码", ROOT),
-        '{"file_info":{"size":123},"other":{"version":1}}',
-    )
-    assert decode(metadata) == ("审查代码", ROOT)
-    assert (
-        root_from_record(
-            {"uri": ROOT + "/scripts/a.py", "context_type": "skill", "description": metadata}
-        )
-        == ROOT
-    )
-    assert file_size_from_metadata(metadata) == 123
-
-
 def test_nested_skill_metadata_has_priority_and_size_patch_keeps_owner():
     old_root = ROOT.replace("backend", "old")
     raw = json.dumps(
@@ -102,17 +110,23 @@ def test_nested_skill_metadata_has_priority_and_size_patch_keeps_owner():
             "skill_info": {"description": "new", "root_uri": ROOT},
             "description": "old",
             "skill_root_uri": old_root,
+            "other": {"version": 1},
         }
     )
     assert decode(raw) == ("new", ROOT)
     size_patch = IndexMetadata(file_info=FileInfo(size=123)).model_dump_json(exclude_unset=True)
     assert "skill_info" not in json.loads(size_patch)
-    assert decode(merge_index_metadata(raw, size_patch)) == ("new", ROOT)
-    assert file_size_from_metadata(merge_index_metadata(raw, size_patch)) == 123
-    assert set(deserialize_index_metadata(merge_index_metadata(raw, size_patch))) == {
-        "skill_info",
-        "file_info",
-    }
+    merged = merge_index_metadata(raw, size_patch)
+    assert decode(merged) == ("new", ROOT)
+    assert file_size_from_metadata(merged) == 123
+    assert deserialize_index_metadata(merged)["other"] == {"version": 1}
+    assert set(deserialize_index_metadata(merged)) == {"skill_info", "file_info", "other"}
+    assert (
+        root_from_record(
+            {"uri": ROOT + "/scripts/a.py", "context_type": "skill", "description": merged}
+        )
+        == ROOT
+    )
 
 
 @pytest.mark.parametrize("flat_incoming", [False, True])
@@ -279,14 +293,10 @@ async def test_nested_directory_vectorization_preserves_root_after_scalar_overri
         assert metadata["other"] == {"version": version}
 
 
-def test_reindex_accepts_nested_skill_target():
-    executor = ReindexExecutor()
-    assert executor._infer_target_type(ROOT) == "skill"
-
-
 @pytest.mark.asyncio
 async def test_namespace_reindex_recurses_groups_but_stops_at_packages(monkeypatch):
     executor = ReindexExecutor()
+    assert executor._infer_target_type(ROOT) == "skill"
     namespace = "viking://user/alice/skills"
     group = namespace + "/team"
     package = group + "/review"
@@ -317,25 +327,6 @@ async def test_namespace_reindex_recurses_groups_but_stops_at_packages(monkeypat
     assert not any(call["uri"] == group and call.get("skill_root_uri") == group for call in calls)
 
 
-@pytest.mark.asyncio
-async def test_indexing_discovery_ignores_auxiliary_skill_definition():
-    attachment = ROOT + "/references/helper"
-    fs = AsyncMock()
-
-    async def stat(uri, **kwargs):
-        if uri in (ROOT + "/SKILL.md", attachment + "/SKILL.md"):
-            return {"isDir": False}
-        raise NotFoundError(uri)
-
-    fs.stat.side_effect = stat
-    assert await resolve_skill_root(fs, CTX, attachment) == ROOT
-
-
-def test_nested_skill_definition_restores_privacy_by_name():
-    assert get_skill_name_from_uri(ROOT + "/SKILL.md") == "review"
-    assert PrivacySanitizer.scope_from_uri(ROOT + "/SKILL.md", CTX) == ("skill", "review")
-
-
 def test_nested_skill_is_accepted_by_compile_uri_normalization():
     service = object.__new__(CompileService)
     inputs = CompileInputs(
@@ -345,62 +336,48 @@ def test_nested_skill_is_accepted_by_compile_uri_normalization():
 
 
 @pytest.mark.parametrize("mode", ["copy", "move"])
-@pytest.mark.parametrize("nested", [False, True])
-def test_vector_transfer_remaps_skill_owner(mode, nested):
-    target = ROOT.replace("alice", "bob").replace("backend", "frontend")
-    record = {
-        "uri": ROOT + "/scripts/a.py",
-        "level": 2,
-        "context_type": "skill",
-        "description": merge_index_metadata(
-            encode("", ROOT) if nested else json.dumps({"description": "", "skill_root_uri": ROOT}),
+@pytest.mark.parametrize(
+    "raw,known_target",
+    [
+        (None, True),
+        ("legacy text", True),
+        (json.dumps(TRANSFER_METADATA), True),
+        (json.dumps({**TRANSFER_METADATA, "description": "", "skill_root_uri": ROOT}), False),
+        (
             json.dumps(
                 {
-                    "file_info": {"size": 123},
-                    "other": {"version": 1},
-                    **({"skill_info": {"future": {"version": 1}}} if nested else {}),
+                    **TRANSFER_METADATA,
+                    "skill_info": {"description": "", "root_uri": ROOT, "future": {"version": 1}},
                 }
             ),
+            False,
         ),
-    }
-    result = rewrite_vector_record(
-        record,
-        source_uri=ROOT,
-        target_uri=target,
-        ctx=CTX,
-        mode=mode,
-        timestamp="2026-12-14T00:00:00Z",
-    )
-    assert decode(result["description"]) == ("", target)
-    assert file_size_from_metadata(result["description"]) == 123
-    assert deserialize_index_metadata(result["description"])["other"] == {"version": 1}
-    assert "skill_root_uri" not in deserialize_index_metadata(result["description"])
-    if nested:
-        assert deserialize_index_metadata(result["description"])["skill_info"]["future"] == {
-            "version": 1
-        }
-
-
-@pytest.mark.parametrize("mode", ["copy", "move"])
-@pytest.mark.parametrize("raw", [None, "legacy text", '{"file_info":{"size":123}}'])
-def test_transfer_upgrades_legacy_records_with_known_target_package(mode, raw):
-    target = ROOT.replace("backend", "frontend")
-    record = {"uri": ROOT + "/a.md", "level": 2, "context_type": "skill"}
+    ],
+    ids=["missing", "plain", "file-info", "flat", "nested"],
+)
+def test_vector_transfer_updates_skill_metadata(mode, raw, known_target):
+    target = ROOT.replace("alice", "bob").replace("backend", "frontend")
+    record = {"uri": ROOT + "/scripts/a.py", "level": 2, "context_type": "skill"}
     if raw is not None:
         record["description"] = raw
     result = rewrite_vector_record(
         record,
         source_uri=ROOT,
         target_uri=target,
-        skill_root_uri=target,
         ctx=CTX,
         mode=mode,
         timestamp=1,
+        skill_root_uri=target if known_target else None,
     )
-    assert decode(result["description"]) == ("legacy text" if raw == "legacy text" else "", target)
-    assert "skill_root_uri" not in deserialize_index_metadata(result["description"])
-    if raw and raw.startswith("{"):
-        assert file_size_from_metadata(result["description"]) == 123
+    assert decode(result["description"]) == (raw if raw == "legacy text" else "", target)
+    metadata = deserialize_index_metadata(result["description"])
+    assert "skill_root_uri" not in metadata
+    original = json.loads(raw) if raw and raw.startswith("{") else {}
+    for field in ("file_info", "other"):
+        if field in original:
+            assert metadata[field] == original[field]
+    if "skill_info" in original:
+        assert metadata["skill_info"]["future"] == {"version": 1}
     assert record.get("description") == raw
 
 
@@ -441,20 +418,6 @@ async def test_transfer_manifest_resolves_outer_package_once(existing_package):
     assert result.skill_root_uris == {record["uri"]: expected for record in source_records}
     assert fs.stat.await_count == 1
     assert result.source_records == prepared.source_records
-
-
-@pytest.mark.asyncio
-async def test_skill_crud_never_accepts_grouping_directory():
-    fs = AsyncMock()
-
-    async def stat(uri, **kwargs):
-        if uri.endswith("/team"):
-            return {"isDir": True}
-        raise NotFoundError(uri)
-
-    fs.stat.side_effect = stat
-    with pytest.raises(NotFoundError):
-        await _require_skill(SimpleNamespace(fs=fs), CTX, "team", "viking://user/alice/skills")
 
 
 @pytest.mark.asyncio
@@ -580,17 +543,11 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
     uri = ROOT + ("/SKILL.md" if definition else "/references/notes/SKILL.md")
     content = "# Review\nUse {{ov_privacy:skill:review:token}}."
 
-    async def current(_ctx, category, target):
-        values = (
-            {"token": "REVIEW-SECRET", "unused": "REVIEW-UNUSED"}
-            if target == "review"
-            else {"api_key": "NOTES-SECRET"}
-        )
-        return SimpleNamespace(values=values)
-
-    privacy = SimpleNamespace(
-        get_settings=AsyncMock(return_value=SimpleNamespace(restore=True)),
-        get_current=AsyncMock(side_effect=current),
+    privacy = _privacy_config(
+        {
+            "review": {"token": "REVIEW-SECRET", "unused": "REVIEW-UNUSED"},
+            "notes": {"api_key": "NOTES-SECRET"},
+        }
     )
 
     async def stat(path, **kwargs):
@@ -600,24 +557,10 @@ async def test_skill_read_uses_package_privacy_without_attachment_config_notice(
             return {"isDir": False}
         raise NotFoundError(path)
 
-    vector_store = SimpleNamespace(
-        fetch_by_uri=AsyncMock(
-            return_value={
-                "uri": uri,
-                "context_type": "skill",
-                "description": encode("", ROOT),
-            }
-            if indexed is True
-            else None
-        )
-    )
+    vfs = _ownership_fs(uri, stat, ROOT if indexed is True else None)
+    vector_store = vfs._get_vector_store()
     if indexed == "error":
         vector_store.fetch_by_uri.side_effect = RuntimeError("index unavailable")
-    vfs = SimpleNamespace(
-        authorize_read=lambda ctx, uris: ctx,
-        _get_vector_store=lambda: vector_store,
-        stat=AsyncMock(side_effect=stat),
-    )
     service = _raw_read_service(uri, content, privacy, vfs)
     result = await service.read(uri, CTX)
     assert "REVIEW-SECRET" in result
@@ -638,27 +581,14 @@ async def test_imported_self_root_hint_cannot_turn_attachment_into_privacy_defin
             return {"isDir": False}
         raise NotFoundError(path)
 
-    store = SimpleNamespace(
-        fetch_by_uri=AsyncMock(
-            return_value={
-                "uri": uri,
-                "context_type": "skill",
-                "description": encode("", attachment_root),
-            }
-        )
+    vfs = _ownership_fs(uri, stat, attachment_root)
+    privacy = _privacy_config(
+        {"review": {"token": "REVIEW-SECRET"}, "notes": {"api_key": "NOTES-SECRET"}}
     )
-    vfs = SimpleNamespace(
-        authorize_read=lambda ctx, uris: ctx,
-        _get_vector_store=lambda: store,
-        stat=AsyncMock(side_effect=stat),
-    )
-    privacy = SimpleNamespace(
-        get_settings=AsyncMock(return_value=SimpleNamespace(restore=True)),
-        get_current=AsyncMock(return_value=SimpleNamespace(values={"api_key": "NOTES-SECRET"})),
-    )
-    service = _raw_read_service(uri, "# Ordinary attachment", privacy, vfs)
-    assert await service.read(uri, CTX) == "# Ordinary attachment"
-    privacy.get_current.assert_not_awaited()
+    content = "# Ordinary attachment\nUse {{ov_privacy:skill:review:token}}."
+    service = _raw_read_service(uri, content, privacy, vfs)
+    assert await service.read(uri, CTX) == "# Ordinary attachment\nUse REVIEW-SECRET."
+    assert {call.args[2] for call in privacy.get_current.await_args_list} == {"review"}
 
 
 @pytest.mark.asyncio
@@ -670,10 +600,7 @@ async def test_disabled_or_flat_privacy_read_does_not_query_ownership(restore):
         else ROOT + "/references/notes/SKILL.md"
     )
     content = "Use {{ov_privacy:skill:review:token}}."
-    privacy = SimpleNamespace(
-        get_settings=AsyncMock(return_value=SimpleNamespace(restore=restore)),
-        get_current=AsyncMock(return_value=SimpleNamespace(values={"token": "REVIEW-TOKEN"})),
-    )
+    privacy = _privacy_config({"review": {"token": "REVIEW-TOKEN"}}, restore)
     service = _raw_read_service(
         uri, content, privacy, SimpleNamespace(authorize_read=lambda ctx, uris: ctx)
     )

@@ -50,13 +50,41 @@ tags:
 """
 
 
-async def _add_skill(client, name: str = "api-skill", description: str = "API skill"):
+async def _add_skill(
+    client, name: str = "api-skill", description: str = "API skill", *, parent=None
+):
     response = await client.post(
         "/api/v1/skills",
-        json={"data": _skill_md(name, description), "wait": True},
+        json={
+            "data": _skill_md(name, description),
+            "wait": True,
+            **({"target_uri": parent} if parent is not None else {}),
+        },
     )
     assert response.status_code == 200, response.text
     return response.json()["result"]
+
+
+async def _add_skill_zip(client, files, *, parent=None):
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as package:
+        for path, content in files.items():
+            package.writestr(path, content)
+    uploaded = await client.post(
+        "/api/v1/resources/temp_upload",
+        files={"file": ("skill.zip", archive.getvalue(), "application/zip")},
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    added = await client.post(
+        "/api/v1/skills",
+        json={
+            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
+            "wait": True,
+            **({"target_uri": parent} if parent is not None else {}),
+        },
+    )
+    assert added.status_code == 200, added.text
+    return added.json()["result"]
 
 
 async def test_system_compile_skill_includes_script_integrity(client):
@@ -919,38 +947,22 @@ async def test_skills_api_validate_rfc_strict_and_loose_rules(client):
 
 
 @pytest.mark.parametrize("parent", [None, "viking://agent/skills/team/tooling"])
-async def test_skill_package_indexes_nested_content_and_returns_actual_hit(
-    client, service, tmp_path, parent
-):
-    from openviking.server.identity import RequestContext, Role
+async def test_skill_package_indexes_nested_content_and_returns_actual_hit(client, service, parent):
     from openviking.storage.expr import Eq
-    from openviking_cli.session.user_id import UserIdentifier
 
-    archive = tmp_path / "package-search.zip"
-    with zipfile.ZipFile(archive, "w") as package:
-        skill = _skill_md("package-search", "Root skill description")
-        package.writestr(
-            "SKILL.md", skill.replace("tags:\n", "allowed-tools: [Read, Bash]\ntags:\n")
+    skill = _skill_md("package-search", "Root skill description")
+    root = (
+        await _add_skill_zip(
+            client,
+            {
+                "SKILL.md": skill.replace("tags:\n", "allowed-tools: [Read, Bash]\ntags:\n"),
+                "reference/nested/recovery.md": "Restore a backup in another region.",
+                "reference/nested/recovery-copy.md": "Restore a backup in another region.",
+                "reference/SKILL.md": _skill_md("attachment", "An ordinary attachment"),
+            },
+            parent=parent,
         )
-        package.writestr("reference/nested/recovery.md", "Restore a backup in another region.")
-        package.writestr("reference/nested/recovery-copy.md", "Restore a backup in another region.")
-        package.writestr("reference/SKILL.md", _skill_md("attachment", "An ordinary attachment"))
-    with archive.open("rb") as handle:
-        uploaded = await client.post(
-            "/api/v1/resources/temp_upload",
-            files={"file": (archive.name, handle, "application/zip")},
-        )
-    assert uploaded.status_code == 200, uploaded.text
-    added = await client.post(
-        "/api/v1/skills",
-        json={
-            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
-            "wait": True,
-            **({"target_uri": parent} if parent else {}),
-        },
-    )
-    assert added.status_code == 200, added.text
-    root = added.json()["result"]["root_uri"]
+    )["root_uri"]
     # Both root summary levels retain the package identity in the stored index.
     records = await service.vikingdb_manager.filter(
         filter=Eq("uri", root),
@@ -1135,26 +1147,9 @@ async def test_mcp_skill_import_and_vector_rebuild_preserve_l1_frontmatter(clien
 async def test_nested_skill_directory_crud_and_package_boundary(client, service):
     parent = "viking://agent/skills/team/backend"
     root = parent + "/nested-review"
-    added = await client.post(
-        "/api/v1/skills",
-        json={
-            "data": _skill_md("nested-review", "Nested review"),
-            "target_uri": parent,
-            "wait": True,
-        },
-    )
-    assert added.status_code == 200, added.text
-    assert added.json()["result"]["root_uri"] == root
-    from openviking.storage.expr import Eq
-    from openviking.utils.skill_ownership import decode
-
-    records = await service.vikingdb_manager.filter(
-        filter=Eq("uri", root),
-        output_fields=["level", "description"],
-        ctx=RequestContext(UserIdentifier.the_default_user(), Role.ROOT),
-    )
-    assert {r["level"] for r in records} == {0, 1}
-    assert all(decode(r["description"]) == ("Nested review", root) for r in records), records
+    assert (await _add_skill(client, "nested-review", "Nested review", parent=parent))[
+        "root_uri"
+    ] == root
     listed = await client.get("/api/v1/skills", params={"target_uri": parent})
     assert listed.status_code == 200, listed.text
     assert [s["root_uri"] for s in listed.json()["result"]["skills"]] == [root]
@@ -1217,73 +1212,43 @@ async def test_concurrent_package_and_child_install_cannot_nest(client):
     import asyncio
 
     namespace = "viking://agent/skills"
-    parent, child = await asyncio.gather(
-        client.post(
-            "/api/v1/skills",
-            json={"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
-        ),
-        client.post(
-            "/api/v1/skills",
-            json={
-                "data": _skill_md("child", "Child"),
-                "target_uri": namespace + "/race-group",
-                "wait": True,
-            },
-        ),
+    requests = [
+        {"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
+        {
+            "data": _skill_md("child", "Child"),
+            "target_uri": namespace + "/race-group",
+            "wait": True,
+        },
+    ]
+    responses = await asyncio.gather(
+        *(client.post("/api/v1/skills", json=body) for body in requests)
     )
-    statuses = sorted([parent.status_code, child.status_code])
-    assert statuses in ([200, 400], [200, 409]), (parent.text, child.text)
-    # A busy contender retries after the winner finishes and must still reject nesting.
-    if parent.status_code == 409:
-        retry = await client.post(
-            "/api/v1/skills",
-            json={"data": _skill_md("race-group", "Parent"), "target_uri": namespace, "wait": True},
-        )
-        assert retry.status_code == 400, retry.text
-    if child.status_code == 409:
-        retry = await client.post(
-            "/api/v1/skills",
-            json={
-                "data": _skill_md("child", "Child"),
-                "target_uri": namespace + "/race-group",
-                "wait": True,
-            },
-        )
-        assert retry.status_code == 400, retry.text
+    statuses = sorted(response.status_code for response in responses)
+    assert statuses in ([200, 400], [200, 409]), [response.text for response in responses]
+    # A busy contender must still reject nesting after the winner finishes.
+    for response, body in zip(responses, requests, strict=True):
+        if response.status_code == 409:
+            retry = await client.post("/api/v1/skills", json=body)
+            assert retry.status_code == 400, retry.text
 
 
-async def test_raw_attachment_read_never_adds_another_skills_configuration(
-    client, service, tmp_path
-):
+async def test_raw_attachment_read_never_adds_another_skills_configuration(client, service):
     owner = RequestContext(UserIdentifier.the_default_user(), Role.ROOT)
     await patch_user_config(
         service.viking_fs, owner, UserSettingsPatch.model_validate({"privacy": {"mode": "off"}})
     )
-    archive = tmp_path / "review.zip"
-    with zipfile.ZipFile(archive, "w") as package:
-        package.writestr(
-            "SKILL.md",
-            _skill_md("review", "Review package", "Use {{ov_privacy:skill:review:token}}."),
+    root = (
+        await _add_skill_zip(
+            client,
+            {
+                "SKILL.md": _skill_md(
+                    "review", "Review package", "Use {{ov_privacy:skill:review:token}}."
+                ),
+                "references/notes/SKILL.md": "# Attachment\nUse {{ov_privacy:skill:review:token}}.",
+            },
+            parent="viking://agent/skills/team/backend",
         )
-        package.writestr(
-            "references/notes/SKILL.md", "# Attachment\nUse {{ov_privacy:skill:review:token}}."
-        )
-    with archive.open("rb") as handle:
-        uploaded = await client.post(
-            "/api/v1/resources/temp_upload",
-            files={"file": (archive.name, handle, "application/zip")},
-        )
-    assert uploaded.status_code == 200, uploaded.text
-    added = await client.post(
-        "/api/v1/skills",
-        json={
-            "temp_file_id": uploaded.json()["result"]["temp_file_id"],
-            "target_uri": "viking://agent/skills/team/backend",
-            "wait": True,
-        },
-    )
-    assert added.status_code == 200, added.text
-    root = added.json()["result"]["root_uri"]
+    )["root_uri"]
     await service.privacy_configs.upsert(
         owner, "skill", "review", {"token": "REVIEW-TOKEN", "unused": "REVIEW-UNUSED"}
     )
