@@ -718,10 +718,13 @@ curl -X POST http://localhost:1933/api/v1/skills/find \
 | `data` / `temp_file_id` | 未指定 | 新内容或上传包，使用方式与新增相同 |
 | `from_source` | `false` | 根据已记录的 Git 来源更新；不能与 data/temp_file_id 同用 |
 | `target_uri` | 未指定 | 优先查找的 skills 根，参见读取接口的回退规则 |
+| `expected_revision` | 未指定 | 仅在当前清单与传入的 `revision` 一致时替换。不一致时返回 `409 CONFLICT`，保留原包。 |
 | `source_metadata` | 自动生成 | 更新来源信息 |
 | `wait` | `false` | 是否等待后台处理 |
 | `timeout` | `null` | 已废弃：兼容旧请求，传入值会被忽略 |
 | `telemetry` | `false` | 遥测配置 |
+
+编辑前调用 `get_skill(..., include_files=True, include_integrity=True)`，保存返回的 `revision`。更新同一技能根下的技能时，通过 `update_skill` 的 `options={"expected_revision": revision}` 传入该值。审计字段 `current_revision` 的哈希算法不同。上文的完整性限制同样适用，重新生成摘要也可能改变清单。遇到冲突，请重新读取并合并改动后再重试。省略该参数时仍可直接替换。
 
 必须提供新内容/上传包，或设 `from_source=true`。新内容的名称必须与 URL 中的 `skill_name` 一致；更新不是重命名或局部 patch。先解析并检查新包，再直接替换旧包，不创建整包备份。清理旧辅助文件和索引时保留 `SKILL.md` 与 `.source.json`，待写入新内容时原位覆盖，便于失败后重试。需保留的辅助文件应随新包一起提交。
 

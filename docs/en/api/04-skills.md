@@ -717,10 +717,13 @@ Missing names/descriptions and invalid YAML produce errors. Directory/name misma
 | `data` / `temp_file_id` | Unspecified | New content or uploaded package, as for add |
 | `from_source` | `false` | Refresh from recorded Git source; cannot be combined with data/temp_file_id |
 | `target_uri` | Unspecified | Skills root to try first; see read resolution fallback |
+| `expected_revision` | Unspecified | Replace only if the current manifest matches the supplied `revision`. A mismatch returns `409 CONFLICT` before replacement. |
 | `source_metadata` | Generated automatically | Updated source tracking |
 | `wait` | `false` | Wait for background processing |
 | `timeout` | `null` | Deprecated: accepted and ignored |
 | `telemetry` | `false` | Telemetry configuration |
+
+Before editing, call `get_skill(..., include_files=True, include_integrity=True)` and save its `revision`. Pass it to `update_skill` with `options={"expected_revision": revision}` for the same Skills root. The audit field `current_revision` uses a different hash. The integrity limits above apply, and regenerating summaries can change the manifest. On conflict, reload and reconcile the changes before retrying. Omitting the option keeps unconditional replacement.
 
 Supply new content/an upload, or set `from_source=true`. The new name must match `skill_name` in the URL; update is neither rename nor a partial patch. The server parses and checks the new package before directly replacing the old one, without creating a package backup. Clearing old assets and index records keeps `SKILL.md` and `.source.json` until they are overwritten in place, allowing failed updates to be retried. Include all auxiliary files that should remain in the replacement package.
 

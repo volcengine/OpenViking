@@ -98,6 +98,7 @@ class AddSkillOptions(_SkillOptions, total=False):
 
 
 class UpdateSkillOptions(_SkillOptions, total=False):
+    expected_revision: str
     source_metadata: Dict[str, Any]
 
 
