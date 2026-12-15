@@ -63,7 +63,7 @@ func (c *Client) BackupFullDump(ctx context.Context, to string, opts *PackOption
 		}
 	}
 	outPath := packOutputPath(to, "", "openviking-full-dump", ".zip")
-	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-dump/backup", body, outPath, "")
+	err := c.downloadPack(ctx, http.MethodPost, "/api/v1/pack/full-backup", body, outPath, "")
 	return outPath, err
 }
 
@@ -79,13 +79,12 @@ func (c *Client) RestoreFullDump(ctx context.Context, source string, maintenance
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("openviking: full dump ZIP must be a file")
 	}
-	tempID, err := c.uploadTempFileTo(ctx, source, "/api/v1/pack/full-dump/upload")
+	data, err := c.uploadFile(ctx, source, "/api/v1/pack/full-restore", map[string]string{"maintenance": "true"})
 	if err != nil {
 		return nil, err
 	}
 	var result map[string]any
-	err = c.doJSON(ctx, http.MethodPost, "/api/v1/pack/full-dump/restore", nil,
-		map[string]any{"temp_file_id": tempID, "maintenance": true}, &result)
+	err = json.Unmarshal(data, &result)
 	return result, err
 }
 

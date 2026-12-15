@@ -2026,7 +2026,7 @@ impl HttpClient {
         }
 
         let to_path = Path::new(to);
-        let extension = if endpoint == "/api/v1/pack/full-dump/backup" {
+        let extension = if endpoint == "/api/v1/pack/full-backup" {
             "zip"
         } else {
             "ovpack"
@@ -2133,7 +2133,7 @@ impl HttpClient {
             body["max_part_size"] = json!(size);
         }
         self.request_pack(
-            "/api/v1/pack/full-dump/backup",
+            "/api/v1/pack/full-backup",
             body,
             Some(to),
             "openviking-full-dump",
@@ -2153,15 +2153,14 @@ impl HttpClient {
         if !path.is_file() {
             return Err(Error::Client("Full dump ZIP must be a local file".into()));
         }
-        let temp_id = self
-            .create_uploader()
-            .upload_temp_file_to(path, "/api/v1/pack/full-dump/upload")
-            .await?;
-        self.post(
-            "/api/v1/pack/full-dump/restore",
-            &json!({"temp_file_id": temp_id, "maintenance": true}),
-        )
-        .await
+        self.create_uploader()
+            .upload_file(
+                path,
+                "/api/v1/pack/full-restore",
+                &[("maintenance", "true")],
+                self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
+            )
+            .await
     }
 
     fn detect_pack_bundle(path: &Path) -> Result<Option<(PathBuf, Vec<PathBuf>)>> {
@@ -3600,10 +3599,6 @@ mod tests {
         let (url, server) = spawn_pack_download_server(vec![
             (b"full-dump-zip".to_vec(), Duration::ZERO),
             (
-                br#"{"status":"ok","result":{"temp_file_id":"dump"}}"#.to_vec(),
-                Duration::ZERO,
-            ),
-            (
                 br#"{"status":"ok","result":{"restored":true}}"#.to_vec(),
                 Duration::ZERO,
             ),
@@ -3618,7 +3613,12 @@ mod tests {
         let path = directory.path().join("openviking-full-dump.zip");
         assert_eq!(result["file"], path.to_string_lossy().as_ref());
         assert_eq!(std::fs::read(&path).unwrap(), b"full-dump-zip");
-        assert!(client.restore_full_dump(path.to_str().unwrap(), false).await.is_err());
+        assert!(
+            client
+                .restore_full_dump(path.to_str().unwrap(), false)
+                .await
+                .is_err()
+        );
         let result = client
             .restore_full_dump(path.to_str().unwrap(), true)
             .await

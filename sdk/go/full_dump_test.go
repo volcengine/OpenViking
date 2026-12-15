@@ -16,24 +16,21 @@ func TestFullDumpTransport(t *testing.T) {
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		switch r.URL.Path {
-		case "/api/v1/pack/full-dump/backup":
+		case "/api/v1/pack/full-backup":
 			body := readJSONBody(t, r)
 			if body["include_vectors"] != true {
 				t.Errorf("body = %v", body)
 			}
 			_, _ = w.Write([]byte("full-dump-data"))
-		case "/api/v1/pack/full-dump/upload":
+		case "/api/v1/pack/full-restore":
 			file, _, err := r.FormFile("file")
 			if err != nil {
 				t.Error(err)
 				return
 			}
 			_ = file.Close()
-			_, _ = w.Write([]byte(`{"status":"ok","result":{"temp_file_id":"dump"}}`))
-		case "/api/v1/pack/full-dump/restore":
-			body := readJSONBody(t, r)
-			if body["maintenance"] != true || body["temp_file_id"] != "dump" {
-				t.Errorf("body = %v", body)
+			if r.FormValue("maintenance") != "true" {
+				t.Errorf("maintenance = %q", r.FormValue("maintenance"))
 			}
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"restored":true}}`))
 		default:
@@ -61,7 +58,7 @@ func TestFullDumpTransport(t *testing.T) {
 	if _, err := client.RestoreFullDump(context.Background(), path, false); err == nil {
 		t.Fatal("expected maintenance error")
 	}
-	if calls != 3 {
+	if calls != 2 {
 		t.Fatalf("calls = %d", calls)
 	}
 }

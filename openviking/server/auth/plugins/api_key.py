@@ -20,13 +20,14 @@ _API_KEY_ROOT_ALLOWED_PATHS = {
     "/api/v1/system/status",
     "/api/v1/system/wait",
     "/api/v1/debug/health",
+    "/api/v1/pack/full-backup",
+    "/api/v1/pack/full-restore",
 }
 _API_KEY_ROOT_ALLOWED_PREFIXES = (
     "/api/v1/admin",
     "/api/v1/observer",
     "/api/v1/console",
     "/api/v1/tasks",
-    "/api/v1/pack/full-dump/",
 )
 
 

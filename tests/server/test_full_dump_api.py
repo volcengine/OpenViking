@@ -32,9 +32,11 @@ def http_client(app, **kwargs):
     )
 
 
-async def restore_upload(client, upload_id, **options):
+async def restore_upload(client, content, **options):
     return await client.post(
-        "/api/v1/pack/full-dump/restore", json={"temp_file_id": upload_id, **options}
+        "/api/v1/pack/full-restore",
+        files={"file": ("dump.zip", content)},
+        data=options,
     )
 
 
@@ -153,26 +155,60 @@ async def test_full_dump_download_owns_and_cleans_staging(monkeypatch, spec, out
 @pytest.mark.asyncio
 async def test_full_dump_restore_validates_before_mutation(tmp_path, monkeypatch):
     service = SimpleNamespace(restore=AsyncMock())
-    cleanup = AsyncMock()
     archive = tmp_path / "bad.zip"
     with zipfile.ZipFile(archive, "w") as writer:
         writer.writestr("full-dump.json", "{}")
         writer.writestr("../escape", "bad")
-    store = SimpleNamespace(
-        resolve_for_consume=AsyncMock(
-            return_value=SimpleNamespace(local_path=str(archive), cleanup=cleanup)
-        )
-    )
     monkeypatch.setattr(pack, "_full_dump", lambda: service)
-    monkeypatch.setattr(pack.TempUploadStore, "build", lambda config: store)
+    monkeypatch.setattr(pack.tempfile, "tempdir", str(tmp_path))
     async with http_client(app_for(Role.ROOT)) as client:
-        for options in [{}, {"maintenance": False}]:
-            assert (await restore_upload(client, "x", **options)).status_code == 422
-        store.resolve_for_consume.assert_not_awaited()
-        assert (await restore_upload(client, "x", maintenance=True)).status_code == 400
+        for options, status in [({}, 422), ({"maintenance": False}, 400)]:
+            assert (await restore_upload(client, b"x", **options)).status_code == status
+        assert (
+            await restore_upload(client, archive.read_bytes(), maintenance=True)
+        ).status_code == 400
     service.restore.assert_not_awaited()
-    cleanup.assert_awaited_once()
+    assert not list(tmp_path.glob("openviking-full-restore-*"))
     assert not (tmp_path / "escape").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outcome", ["read_error", "cancel", "scope_cancel"])
+async def test_full_restore_cleans_interrupted_upload(tmp_path, monkeypatch, outcome):
+    service = SimpleNamespace(restore=AsyncMock())
+    monkeypatch.setattr(pack, "_full_dump", lambda: service)
+    monkeypatch.setattr(pack.tempfile, "tempdir", str(tmp_path))
+
+    first_read = True
+
+    async def read(_size):
+        nonlocal first_read
+        if first_read:
+            first_read = False
+            return b"partial"
+        assert list(tmp_path.glob("openviking-full-restore-*/full-dump.zip"))
+        if outcome == "read_error":
+            raise OSError("upload interrupted")
+        if outcome == "cancel":
+            asyncio.current_task().cancel()
+        else:
+            scope.cancel()
+        await anyio.lowlevel.checkpoint()
+
+    with anyio.CancelScope() as scope:
+        operation = pack.restore_full_dump(
+            request=SimpleNamespace(app=app_for(Role.ROOT)),
+            file=SimpleNamespace(read=read),
+            maintenance=True,
+            ctx=ROOT_CONTEXT,
+        )
+        if outcome == "scope_cancel":
+            await operation
+        else:
+            with pytest.raises(OSError if outcome == "read_error" else asyncio.CancelledError):
+                await asyncio.create_task(operation)
+    assert not list(tmp_path.glob("openviking-full-restore-*"))
+    service.restore.assert_not_awaited()
 
 
 def assert_archive_rejected(source, match):
@@ -288,22 +324,13 @@ def test_archive_zip64_entry_count_roundtrip(tmp_path):
     assert len(list((destination / "parts").iterdir())) == len(files)
 
 
-async def real_upload_app(tmp_path, monkeypatch, limit):
-    from openviking.server import temp_upload_store
+async def real_restore_app(tmp_path, monkeypatch, limit):
     from openviking.server.config import ServerConfig, TempUploadConfig
     from openviking.server.store_assembly import build_api_key_manager
     from tests.utils.watch_fixtures import local_viking_fs
 
     vfs = local_viking_fs(tmp_path / "agfs")
-    local = tmp_path / "uploads"
-    local.mkdir()
-    monkeypatch.setattr(temp_upload_store, "get_viking_fs", lambda: vfs)
-    monkeypatch.setattr(
-        temp_upload_store,
-        "get_openviking_config",
-        lambda: SimpleNamespace(storage=SimpleNamespace(get_upload_temp_dir=lambda: local)),
-    )
-    monkeypatch.setattr(temp_upload_store.tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(pack.tempfile, "tempdir", str(tmp_path))
     app = _build_auth_http_test_app(None, root_api_key=ROOT_KEY)
     app.include_router(pack.router)
     app.state.config = ServerConfig(
@@ -315,29 +342,26 @@ async def real_upload_app(tmp_path, monkeypatch, limit):
     await manager.load()
     app.state.api_key_manager = manager
     assert not app.dependency_overrides
-    return app, vfs, local
+    return app
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("mode", ["local", "shared"])
-async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkeypatch, mode):
-    from openviking.server import temp_upload_store
-
+async def test_real_root_restore_failure_retry_cancel_and_limit(tmp_path, monkeypatch):
     buffer = io.BytesIO()
     payload = b"portable-data"
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("full-dump.json", manifest_for({"part.ovpack": payload}))
         archive.writestr("part.ovpack", payload)
     data = buffer.getvalue()
-    app, vfs, local = await real_upload_app(tmp_path, monkeypatch, len(data))
-    attempts, consumed = [], []
-    shared = mode == "shared"
-    original = temp_upload_store.TempUploadStore.resolve_for_consume
+    app = await real_restore_app(tmp_path, monkeypatch, len(data))
+    attempts = []
 
-    async def track_resolve(self, temp_file_id, ctx):
-        resolved = await original(self, temp_file_id, ctx)
-        consumed.append(Path(resolved.local_path))
-        return resolved
+    async def backup(directory, ctx, **options):
+        assert ctx.role == Role.ROOT and options["include_vectors"]
+        path = Path(directory)
+        path.mkdir()
+        (path / "full-dump.json").write_text(manifest_for({"part.ovpack": payload}))
+        (path / "part.ovpack").write_bytes(payload)
 
     async def restore(directory, ctx, *, maintenance):
         assert ctx.role == Role.ROOT and ctx.account_id == "default" and maintenance
@@ -350,60 +374,32 @@ async def test_real_root_upload_consume_failure_retry_and_limit(tmp_path, monkey
         if len(attempts) == 1:
             raise FailedPreconditionError("retry provider")
 
-    monkeypatch.setattr(temp_upload_store.TempUploadStore, "resolve_for_consume", track_resolve)
-    monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(restore=restore))
+    monkeypatch.setattr(pack, "_full_dump", lambda: SimpleNamespace(backup=backup, restore=restore))
     async with http_client(
         app,
         headers={"X-API-Key": ROOT_KEY, "X-OpenViking-Account": "spoofed-tenant"},
     ) as client:
-
-        async def upload(content):
-            return await client.post(
-                "/api/v1/pack/full-dump/upload",
-                files={"file": ("dump.zip", content)},
-                data={"upload_mode": mode},
-            )
-
-        response = await upload(data)
+        response = await client.post("/api/v1/pack/full-backup", json={})
         assert response.status_code == 200, response.text
-        upload_id = response.json()["result"]["temp_file_id"]
-        if shared:
-            bucket, leaf = upload_id.removeprefix("shared_").split("-", 1)
-            source_uri = f"viking://upload/{bucket}/{leaf}"
-        for status in [412, 200, None] if shared else [412, 200]:
+        data = response.content
+        assert len(data) == app.state.config.temp_upload.shared_max_size_bytes
+        for status in [412, 200, None]:
             with anyio.CancelScope() as scope:
-                response = await restore_upload(client, upload_id, maintenance=True)
+                response = await restore_upload(client, data, maintenance=True)
                 assert response.status_code == status, response.text
             assert scope.cancelled_caught == (status is None)
             assert not attempts[-1].exists()
-            if shared:
-                assert not consumed[-1].exists()
-                assert await vfs.read_file_bytes(source_uri + "/content", ctx=ROOT_CONTEXT) == data
-            else:
-                assert consumed[-1] == local / upload_id
-                assert (local / upload_id).read_bytes() == data
-        before = set(local.iterdir())
-        shared_before = set((tmp_path / "agfs").rglob("*"))
-        response = await upload(data + b"x")
+            assert not list(tmp_path.glob("openviking-full-restore-*"))
+        response = await restore_upload(client, data + b"x", maintenance=True)
         assert response.status_code == 400 and "size limit" in response.text
-        assert set(local.iterdir()) == before
-        assert set((tmp_path / "agfs").rglob("*")) == shared_before
-        assert not list(tmp_path.glob("ov_http_upload_*"))
-        assert not list(tmp_path.glob("ov_shared_upload_*"))
-        for invalid_id in ["../escape.zip", "/escape.zip"]:
-            assert (await restore_upload(client, invalid_id, maintenance=True)).status_code == 403
-        if shared:
-            meta_uri = source_uri + "/meta"
-            meta = json.loads(await vfs.read_file(meta_uri, ctx=ROOT_CONTEXT))
-            meta["account"] = "foreign-account"
-            await vfs.write_file(meta_uri, json.dumps(meta), ctx=ROOT_CONTEXT, auto_pathlock=False)
-            assert (await restore_upload(client, upload_id, maintenance=True)).status_code == 403
-    assert len(attempts) == (3 if shared else 2)
+        assert not list(tmp_path.glob("openviking-full-restore-*"))
+        assert (await client.post("/api/v1/pack/full-dump/upload")).status_code == 404
+    assert len(attempts) == 3
 
 
 @pytest.mark.asyncio
 async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
-    app, _, local = await real_upload_app(tmp_path, monkeypatch, 1024)
+    app = await real_restore_app(tmp_path, monkeypatch, 1024)
     manager = app.state.api_key_manager
     admin_key = await manager.create_account("tenant", "admin")
     user_key = await manager.register_user("tenant", "user")
@@ -415,13 +411,12 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
             for operation, options in [
                 ("backup", {"json": {}}),
                 (
-                    "upload",
-                    {"files": {"file": ("dump.zip", b"zip")}, "data": {"upload_mode": "shared"}},
+                    "restore",
+                    {"files": {"file": ("dump.zip", b"zip")}, "data": {"maintenance": "true"}},
                 ),
-                ("restore", {"json": {"temp_file_id": "x", "maintenance": True}}),
             ]:
                 response = await client.post(
-                    f"/api/v1/pack/full-dump/{operation}", headers=headers, **options
+                    f"/api/v1/pack/full-{operation}", headers=headers, **options
                 )
                 assert response.status_code == status, response.text
         response = await client.post(
@@ -432,4 +427,4 @@ async def test_real_api_keys_enforce_root_permissions(tmp_path, monkeypatch):
         assert response.status_code == 403
     service.backup.assert_not_awaited()
     service.restore.assert_not_awaited()
-    assert list(local.iterdir()) == []
+    assert not list(tmp_path.glob("openviking-full-restore-*"))

@@ -17,9 +17,8 @@ The full HTTP routes are:
 
 | Method | Path | Input | Result |
 |---|---|---|---|
-| POST | `/api/v1/pack/full-dump/backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`; `{}` uses defaults | Downloadable `openviking-full-dump.zip` |
-| POST | `/api/v1/pack/full-dump/upload` | Multipart `file`, optional `upload_mode=local\|shared` | `result.temp_file_id` |
-| POST | `/api/v1/pack/full-dump/restore` | JSON `{"temp_file_id":"...","maintenance":true}` | `result.restored=true` |
+| POST | `/api/v1/pack/full-backup` | JSON `{"include_vectors":true,"max_part_size":268435456}`; `{}` uses defaults | Downloadable `openviking-full-dump.zip` |
+| POST | `/api/v1/pack/full-restore` | Multipart `file`, `maintenance=true` | `result.restored=true` |
 
 `include_vectors` defaults to true; `max_part_size` limits each **inner** OVPack
 part, not the outer ZIP. The ZIP uses stored regular files with `full-dump.json` at
@@ -29,12 +28,11 @@ Before extracting, ZIP admission limits entries to 100,000 (including the manife
 the central directory to 64 MiB and `full-dump.json` to 32 MiB. The archive must
 contain exactly the files listed in the manifest; extra or missing files are rejected.
 ZIP64 is supported within these bounds. Backup enforces the same limits.
-Both local and shared uploads enforce `temp_upload.shared_max_size_bytes`
+Full restore enforces `temp_upload.shared_max_size_bytes`
 (default 512 MiB); `max_part_size` does not change this outer ZIP limit.
-Restore removes extraction staging and each shared download's local temporary copy,
-including on provider failure. Uploaded sources remain subject to the temporary
-store's TTL cleanup, so the same `temp_file_id` can be retried while it still exists.
-TTL cleanup is best effort; `ttl_seconds=0` disables expiration.
+Restore receives the ZIP and restores it in one request, without a separate upload
+endpoint or temporary file ID. It removes the staged ZIP and extraction directory
+on success, failure or cancellation. Retry by submitting the same unchanged ZIP again.
 Allow server disk space for both the dump directory and its ZIP while packaging, and for
 restore staging. The directory is deleted as soon as the ZIP is complete; downloads
 retain only the ZIP. Response cleanup runs on completion, disconnect, send failure
@@ -78,11 +76,11 @@ expose `BackupFullDump(ctx, path, opts)` (nil opts include vectors) and
 `RestoreFullDump(ctx, path, true)`. TypeScript exposes
 `backupFullDump(path, true, {maxPartSize})` and `restoreFullDump(path, true)`.
 Use an explicit local ZIP file path. Backup returns its path; restore returns
-`{"restored":true}`. The SDKs use the dedicated ROOT upload endpoint automatically.
+`{"restored":true}`. The SDKs send the ZIP directly to the restore endpoint.
 
 ### backup_full_dump
 
-`POST /api/v1/pack/full-dump/backup` downloads all registered accounts as a full
+`POST /api/v1/pack/full-backup` downloads all registered accounts as a full
 dump ZIP. ROOT authentication is required. Stop all writers before calling it.
 
 | JSON parameter | Type | Required | Default | Description |
@@ -97,67 +95,41 @@ filename `openviking-full-dump.zip`, rather than a JSON envelope.
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-dump/backup \
+curl -X POST http://localhost:1933/api/v1/pack/full-backup \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"include_vectors":true,"max_part_size":268435456}' \
   --output full-dump.zip
 ```
 
-### upload_full_dump
+### restore_full_dump
 
-`POST /api/v1/pack/full-dump/upload` stages a full dump ZIP for restore.
-ROOT authentication is required; use this dedicated endpoint for full dumps.
+`POST /api/v1/pack/full-restore` receives a ZIP and restores all saved accounts.
+ROOT authentication is required. Keep all writers stopped through
+success or retry; this request does not pause them automatically.
 
 | Multipart field | Type | Required | Default | Description |
 |---|---|---|---|---|
 | file | file | Yes | - | Full dump ZIP |
-| upload_mode | string | No | `temp_upload.default_mode` | `local` or `shared`; shared mode requires configured shared storage |
-
-Both modes enforce the configured upload size limit described above. Success
-returns a temporary file ID in the standard JSON envelope:
-
-```json
-{"status":"ok","result":{"temp_file_id":"uploaded-file-id"}}
-```
-
-**HTTP API**
-
-```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-dump/upload \
-  -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -F "file=@full-dump.zip" \
-  -F "upload_mode=local"
-```
-
-### restore_full_dump
-
-`POST /api/v1/pack/full-dump/restore` restores all saved accounts from an
-uploaded ZIP. ROOT authentication is required. Keep all writers stopped through
-success or retry; this request does not pause them automatically.
-
-| JSON parameter | Type | Required | Default | Description |
-|---|---|---|---|---|
-| temp_file_id | string | Yes | - | Non-empty ID returned by the full-dump upload endpoint |
 | maintenance | boolean | Yes | - | Must be `true`; asserts writers remain stopped |
 
-Unknown JSON fields are rejected. Success returns the standard JSON envelope:
+Success returns the standard JSON envelope:
 
 ```json
 {"status":"ok","result":{"restored":true}}
 ```
 
-A failed restore can partially apply. Retry the same unchanged upload while its
-temporary file still exists, keeping writers stopped. The archive validation and
+A failed restore can partially apply. Resubmit the same unchanged ZIP,
+keeping writers stopped. The archive validation and
 cleanup rules above apply before and during logical restore.
 
 **HTTP API**
 
 ```bash
-curl -X POST http://localhost:1933/api/v1/pack/full-dump/restore \
+curl -X POST http://localhost:1933/api/v1/pack/full-restore \
   -H "X-API-Key: $OPENVIKING_ROOT_API_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"temp_file_id":"uploaded-file-id","maintenance":true}'
+  -F "file=@full-dump.zip" \
+  -F "maintenance=true"
 ```
 
 ## Asynchronous operations

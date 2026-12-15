@@ -18,10 +18,8 @@ async def test_full_dump_clients(tmp_path, client_type):
         if request.url.path.endswith("backup"):
             assert json.loads(request.content) == {"include_vectors": True, "max_part_size": 2048}
             return httpx.Response(200, content=b"full-dump-archive")
-        if request.url.path.endswith("upload"):
-            assert b"full-dump-archive" in request.content
-            return httpx.Response(200, json={"status": "ok", "result": {"temp_file_id": "dump"}})
-        assert json.loads(request.content) == {"temp_file_id": "dump", "maintenance": True}
+        assert b"full-dump-archive" in request.content
+        assert b'name="maintenance"\r\n\r\ntrue' in request.content
         return httpx.Response(200, json={"status": "ok", "result": {"restored": True}})
 
     client = client_type(url="http://testserver")
@@ -40,9 +38,8 @@ async def test_full_dump_clients(tmp_path, client_type):
             if client_type is AsyncHTTPClient:
                 await result
         assert calls == [
-            "/api/v1/pack/full-dump/backup",
-            "/api/v1/pack/full-dump/upload",
-            "/api/v1/pack/full-dump/restore",
+            "/api/v1/pack/full-backup",
+            "/api/v1/pack/full-restore",
         ]
     finally:
         await async_client.close()

@@ -61,63 +61,65 @@ describe("OpenVikingClient", () => {
     }
   });
 
-  it.skipIf(!supportsFileBackedBlob)("downloads a full dump and restores a ZIP over 2 GiB without buffering it", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
-    const size = 2 ** 31 + 1;
-    try {
-      const fetcher = vi.fn<typeof fetch>(async (input, init) => {
-        const path = new URL(String(input)).pathname;
-        if (path === "/api/v1/pack/full-dump/backup") {
-          expect(JSON.parse(String(init?.body))).toEqual({
-            include_vectors: true,
-            max_part_size: 2048,
-          });
-          return new Response("full-dump-data");
-        }
-        if (path === "/api/v1/pack/full-dump/upload") {
-          const file = (init?.body as FormData).get("file") as Blob;
+  it.skipIf(!supportsFileBackedBlob)(
+    "downloads a full dump and restores a ZIP over 2 GiB without buffering it",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "openviking-full-dump-"));
+      const size = 2 ** 31 + 1;
+      try {
+        const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+          const path = new URL(String(input)).pathname;
+          if (path === "/api/v1/pack/full-backup") {
+            expect(JSON.parse(String(init?.body))).toEqual({
+              include_vectors: true,
+              max_part_size: 2048,
+            });
+            return new Response("full-dump-data");
+          }
+          expect(path).toBe("/api/v1/pack/full-restore");
+          const form = init?.body as FormData;
+          const file = form.get("file") as Blob;
           expect(file.size).toBe(size);
           expect(await file.slice(0, 14).text()).toBe("full-dump-data");
-          return ok({ temp_file_id: "dump" });
-        }
-        expect(path).toBe("/api/v1/pack/full-dump/restore");
-        expect(JSON.parse(String(init?.body))).toEqual({
-          temp_file_id: "dump",
-          maintenance: true,
+          expect(form.get("maintenance")).toBe("true");
+          return ok({ restored: true });
         });
-        return ok({ restored: true });
-      });
-      const client = new OpenVikingClient({
-        baseUrl: "https://example.com",
-        fetch: fetcher,
-      });
-      const path = await client.backupFullDump(
-        join(directory, "nested", "dump"),
-        true,
-        { maxPartSize: 2048 },
-      );
-      expect(path).toBe(join(directory, "nested", "dump.zip"));
-      expect(await readFile(path, "utf8")).toBe("full-dump-data");
-      await truncate(path, size);
-      await expect(client.restoreFullDump(path, false)).rejects.toThrow(
-        "maintenance",
-      );
-      const readFileSpy = vi.spyOn(fsPromises, "readFile").mockRejectedValue(
-        new Error("Full dump upload must not call readFile"),
-      );
-      syncBuiltinESMExports();
-      try {
-        expect(await client.restoreFullDump(path, true)).toEqual({ restored: true });
-        expect(readFileSpy).not.toHaveBeenCalled();
-      } finally {
-        readFileSpy.mockRestore();
+        const client = new OpenVikingClient({
+          baseUrl: "https://example.com",
+          fetch: fetcher,
+        });
+        const path = await client.backupFullDump(
+          join(directory, "nested", "dump"),
+          true,
+          { maxPartSize: 2048 },
+        );
+        expect(path).toBe(join(directory, "nested", "dump.zip"));
+        expect(await readFile(path, "utf8")).toBe("full-dump-data");
+        await truncate(path, size);
+        await expect(client.restoreFullDump(path, false)).rejects.toThrow(
+          "maintenance",
+        );
+        const readFileSpy = vi
+          .spyOn(fsPromises, "readFile")
+          .mockRejectedValue(
+            new Error("Full dump upload must not call readFile"),
+          );
         syncBuiltinESMExports();
+        try {
+          expect(await client.restoreFullDump(path, true)).toEqual({
+            restored: true,
+          });
+          expect(readFileSpy).not.toHaveBeenCalled();
+        } finally {
+          readFileSpy.mockRestore();
+          syncBuiltinESMExports();
+        }
+        expect(fetcher).toHaveBeenCalledTimes(2);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
       }
-      expect(fetcher).toHaveBeenCalledTimes(3);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
+    },
+  );
 
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi

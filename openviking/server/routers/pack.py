@@ -27,7 +27,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
-from openviking.server.temp_upload_store import ResolvedTempUpload, TempUploadStore
+from openviking.server.temp_upload_store import TempUploadStore
 from openviking.service.pack_tasks import build_store_part_resolver
 from openviking.storage.ovpack.format import normalize_max_part_size
 from openviking.storage.ovpack.full_dump import FullDump, _disk
@@ -50,29 +50,15 @@ class FullDumpBackupRequest(BaseModel):
     max_part_size: Optional[int] = None
 
 
-class FullDumpRestoreRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    temp_file_id: str
-    maintenance: Literal[True]
-
-
 def _full_dump() -> FullDump:
     service = get_service()
     return FullDump(service.pack, service.runtime_config_manager, service.mcps)
 
 
-async def _cleanup_full_dump(
-    directory: Optional[str], resolved: Optional[ResolvedTempUpload] = None
-) -> None:
-    # Finish staging and shared-download cleanup before propagating request cancellation.
+async def _cleanup_full_dump(directory: str) -> None:
+    # Finish staging cleanup before propagating request cancellation.
     with anyio.CancelScope(shield=True):
-        try:
-            if directory is not None:
-                await _disk(shutil.rmtree, directory)
-        finally:
-            if resolved is not None:
-                await resolved.cleanup()
+        await _disk(shutil.rmtree, directory)
 
 
 class _FullDumpFileResponse(FileResponse):
@@ -114,7 +100,7 @@ class _FullDumpFileResponse(FileResponse):
             await _cleanup_full_dump(self._directory)
 
 
-@router.post("/full-dump/backup")
+@router.post("/full-backup")
 @require_auth_role(Role.ROOT)
 async def backup_full_dump(
     request: Request,
@@ -139,43 +125,35 @@ async def backup_full_dump(
         raise
 
 
-@router.post("/full-dump/upload")
-@require_auth_role(Role.ROOT)
-async def upload_full_dump(
-    request: Request,
-    file: UploadFile = File(...),
-    upload_mode: Optional[Literal["local", "shared"]] = Form(None),
-    ctx: RequestContext = Depends(get_request_context),
-):
-    """Upload a full dump ZIP using the configured temporary upload store."""
-    config = request.app.state.config
-    store = TempUploadStore.build(config)
-    temp_file_id = await store.save_upload(
-        file, upload_mode or config.temp_upload.default_mode, ctx
-    )
-    return Response(status="ok", result={"temp_file_id": temp_file_id})
-
-
-@router.post("/full-dump/restore")
+@router.post("/full-restore")
 @require_auth_role(Role.ROOT)
 async def restore_full_dump(
     request: Request,
-    body: FullDumpRestoreRequest,
+    file: UploadFile = File(...),
+    maintenance: bool = Form(...),
     ctx: RequestContext = Depends(get_request_context),
 ):
     """Restore every saved account. maintenance=True asserts writers are stopped."""
-    if not body.temp_file_id.strip():
-        raise InvalidArgumentError("temp_file_id must be a non-empty string")
-    store = TempUploadStore.build(request.app.state.config)
-    resolved = await store.resolve_for_consume(body.temp_file_id, ctx)
-    directory = None
+    if not maintenance:
+        raise InvalidArgumentError("Full restore requires maintenance=true")
+    limit = request.app.state.config.temp_upload.shared_max_size_bytes
+    directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-restore-")
+    archive_path = os.path.join(directory, "full-dump.zip")
+    dump_path = os.path.join(directory, "dump")
     try:
-        directory = await _disk(tempfile.mkdtemp, prefix="openviking-full-restore-")
-        await _disk(extract_full_dump_archive, resolved.local_path, directory)
-        await _full_dump().restore(directory, ctx, maintenance=True)
+        total = 0
+        with open(archive_path, "wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                total += len(chunk)
+                if total > limit:
+                    raise InvalidArgumentError(f"Upload exceeds size limit ({limit} bytes).")
+                await _disk(output.write, chunk)
+        await _disk(os.mkdir, dump_path)
+        await _disk(extract_full_dump_archive, archive_path, dump_path)
+        await _full_dump().restore(dump_path, ctx, maintenance=True)
         return Response(status="ok", result={"restored": True})
     finally:
-        await _cleanup_full_dump(directory, resolved)
+        await _cleanup_full_dump(directory)
 
 
 class ExportRequest(BaseModel):

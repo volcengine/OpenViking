@@ -132,18 +132,14 @@ export class OpenVikingClient {
     return this.transport.request<T>(method, path, options);
   }
 
-  private async upload(
-    file: Blob,
-    filename = "upload",
-    endpoint = "/api/v1/resources/temp_upload",
-  ): Promise<string> {
+  private async upload(file: Blob, filename = "upload"): Promise<string> {
     const form = new FormData();
     form.set("file", file, filename);
     if (this.transport.uploadMode)
       form.set("upload_mode", this.transport.uploadMode);
     const result = await this.request<{ temp_file_id: string }>(
       "POST",
-      endpoint,
+      "/api/v1/resources/temp_upload",
       { form },
     );
     if (!result?.temp_file_id)
@@ -1403,7 +1399,7 @@ export class OpenVikingClient {
     options: ExportPackOptions = {},
   ): Promise<string> {
     return this.downloadToFile(
-      "/api/v1/pack/full-dump/backup",
+      "/api/v1/pack/full-backup",
       compact({
         include_vectors: includeVectors,
         max_part_size: options.maxPartSize,
@@ -1426,14 +1422,10 @@ export class OpenVikingClient {
     });
     if (!file)
       throw new Error("Full dump ZIP must be an existing Node.js local file");
-    const tempID = await this.upload(
-      file.blob,
-      file.filename,
-      "/api/v1/pack/full-dump/upload",
-    );
-    return this.request("POST", "/api/v1/pack/full-dump/restore", {
-      body: { temp_file_id: tempID, maintenance: true },
-    });
+    const form = new FormData();
+    form.set("file", file.blob, file.filename);
+    form.set("maintenance", "true");
+    return this.request("POST", "/api/v1/pack/full-restore", { form });
   }
 
   /** Import a local OVPack file or multi-part bundle under a parent URI. */

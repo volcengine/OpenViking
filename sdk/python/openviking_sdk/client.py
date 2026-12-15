@@ -829,15 +829,13 @@ class AsyncHTTPClient:
     def _zip_directory(self, dir_path: str) -> str:
         return zip_directory(dir_path)
 
-    async def _upload_temp_file(
-        self, file_path: str, *, endpoint: str = "/api/v1/resources/temp_upload"
-    ) -> str:
+    async def _upload_temp_file(self, file_path: str) -> str:
         with open(file_path, "rb") as f:
             files = {"file": (Path(file_path).name, f, "application/octet-stream")}
             data = {"upload_mode": self._upload_mode} if self._upload_mode else None
             response = await self._request(
                 "POST",
-                endpoint,
+                "/api/v1/resources/temp_upload",
                 files=files,
                 data=data,
             )
@@ -2627,7 +2625,7 @@ class AsyncHTTPClient:
         body: Dict[str, Any] = {"include_vectors": include_vectors}
         if max_part_size is not None:
             body["max_part_size"] = max_part_size
-        await self._stream_to_file("POST", "/api/v1/pack/full-dump/backup", path, json=body)
+        await self._stream_to_file("POST", "/api/v1/pack/full-backup", path, json=body)
         return str(path)
 
     async def restore_full_dump(self, file_path: str, *, maintenance: bool) -> Dict[str, Any]:
@@ -2636,12 +2634,13 @@ class AsyncHTTPClient:
             raise ValueError("Full dump restore requires maintenance=True")
         if not Path(file_path).is_file():
             raise ValueError(f"Full dump ZIP is not a file: {file_path}")
-        temp_id = await self._upload_temp_file(file_path, endpoint="/api/v1/pack/full-dump/upload")
-        response = await self._request(
-            "POST",
-            "/api/v1/pack/full-dump/restore",
-            json={"temp_file_id": temp_id, "maintenance": True},
-        )
+        with open(file_path, "rb") as file:
+            response = await self._request(
+                "POST",
+                "/api/v1/pack/full-restore",
+                files={"file": (Path(file_path).name, file, "application/zip")},
+                data={"maintenance": "true"},
+            )
         return self._handle_response(response)
 
     async def import_ovpack(
