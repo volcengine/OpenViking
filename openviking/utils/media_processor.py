@@ -140,7 +140,7 @@ class UnifiedResourceProcessor:
         **kwargs,
     ) -> bool:
         """Return whether durable parser selection must inspect fetched content."""
-        if normalize_parse_mode(parse_mode) is ParseMode.NO_SPLIT:
+        if normalize_parse_mode(parse_mode) is not ParseMode.DEFAULT:
             return False
         parser_backend = normalize_parser_backend(kwargs.get("parser_backend"))
         if parser_backend is ParserBackend.INTERNAL:
@@ -319,6 +319,42 @@ class UnifiedResourceProcessor:
                 )
 
         mode = normalize_parse_mode(parse_mode)
+
+        if mode is ParseMode.NONE:
+            from openviking.parse.understanding_api import UnderstandingAPI
+
+            local_resource = prepared_resource
+            if local_resource is None:
+                prepare_kwargs = {**kwargs, "parser_backend": ParserBackend.INTERNAL}
+                local_resource = await run_stage(
+                    "source_prepare",
+                    self.prepare(
+                        source,
+                        allow_local_path_resolution=allow_local_path_resolution,
+                        **prepare_kwargs,
+                    ),
+                )
+            try:
+                original_name = (
+                    kwargs.get("source_name")
+                    or local_resource.meta.get("original_filename")
+                    or local_resource.path.name
+                )
+                doc_name, doc_type, _ = UnderstandingAPI.resolve_document_identity(
+                    kwargs.get("resource_name") or original_name,
+                    original_name=original_name,
+                )
+                return await run_stage(
+                    "parse_artifact",
+                    UnderstandingAPI.import_artifact(
+                        local_resource.path,
+                        source_name=f"{doc_name}.{doc_type}",
+                        original_source=local_resource.original_source or source,
+                        parse_output_store=kwargs.get("parse_output_store"),
+                    ),
+                )
+            finally:
+                local_resource.cleanup()
 
         # First check if source is raw content (not URL/path)
         is_potential_path = (
