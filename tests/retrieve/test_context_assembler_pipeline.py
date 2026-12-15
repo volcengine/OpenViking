@@ -872,6 +872,54 @@ async def test_exclude_uris_directory_prefix_excludes_subtree():
     assert f"{USER_ROOT}/memories/preferences/lang.md" in uris
 
 
+async def test_redundant_excluded_child_does_not_change_retrieval_width():
+    """Naming a file inside an excluded directory must not widen the search.
+
+    The gather over-fetch grows with the number of exclusions, so a redundant
+    child entry used to raise the per-root limit and could displace the only
+    relevant hit before ranking, even though it excludes nothing extra.
+    """
+    archives = "viking://resources/archives"
+    hits = [
+        {"uri": f"{archives}/january.md", "score": 0.98, "abstract": "jan"},
+        {"uri": f"{archives}/february.md", "score": 0.97, "abstract": "feb"},
+        {"uri": "viking://resources/old-policy.md", "score": 0.93, "abstract": "old"},
+        {"uri": "viking://resources/release.md", "score": 0.78, "abstract": "release"},
+    ]
+
+    async def run(exclude_uris):
+        limits = []
+        service = _service(hits=hits, bodies={})
+
+        async def recording_find(**kwargs):
+            limits.append(kwargs["limit"])
+            return _FakeFindResult(resources=list(hits[: kwargs["limit"]]))
+
+        service.search.find = recording_find
+        result = await assemble_context(
+            service=service,
+            ctx=_ctx(),
+            params=AssembleParams(
+                query="release",
+                query_expansion="off",
+                quotas={"resources": 1},
+                peer_scope="actor",
+                exclude_uris=exclude_uris,
+            ),
+        )
+        return limits, [e.uri for e in result.entries]
+
+    base_limits, base_entries = await run([archives])
+    child_limits, child_entries = await run([archives, f"{archives}/january.md"])
+    reversed_limits, reversed_entries = await run([f"{archives}/january.md", archives])
+
+    assert child_limits == base_limits
+    assert reversed_limits == base_limits
+    assert child_entries == base_entries
+    assert reversed_entries == base_entries
+    assert not any(uri.startswith(f"{archives}/") for uri in base_entries)
+
+
 async def test_a_cooled_directory_does_not_hide_files_added_under_it(monkeypatch):
     """The ledger cools served entries only; caller exclude_uris keep subtree semantics."""
     folder = f"{USER_ROOT}/memories/preferences"
