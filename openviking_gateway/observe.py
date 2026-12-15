@@ -32,6 +32,7 @@ class Reason(NamedTuple):
 REASONS = {
     "gateway_key_invalid": Reason(401, "gateway", "api_key_invalid"),
     "openviking_key_invalid": Reason(401, "openviking", "api_key_invalid"),
+    "credential_conflict": Reason(401, "gateway", "api_key_invalid"),
     "openviking_identity_missing": Reason(401, "openviking", "openviking_unavailable"),
     "openviking_not_ordered": Reason(402, "openviking", "quota_or_order"),
     "openviking_forbidden": Reason(403, "openviking", "api_key_invalid"),
