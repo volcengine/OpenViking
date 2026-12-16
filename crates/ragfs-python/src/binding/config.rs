@@ -36,7 +36,7 @@ use ragfs::core::builder::{
 };
 use ragfs::core::{
     build_configured_stack, ConfigValue, FileInfo, FileSystem, FilesystemStats, FsContext,
-    FsContextInner, FsContextView, FsOperation, GlobPage, GrepOptions, GrepResult, ListSortBy,
+    FsContextInner, FsContextView, FsOperation, GlobPage, GrepOptions, GrepResult, ListDetail, ListSortBy,
     MountableFS, OperationStats, PathLockContext, PluginConfig, RagfsConfig, SortOrder, TreeEntry,
     WriteFlag, FS_CTX,
 };
@@ -47,6 +47,17 @@ use ragfs::lock::{
 };
 use ragfs::metrics::{RagfsMetric, RagfsMetricValue};
 use ragfs::write_hook::WriteHookRegistry;
+
+/// Parse a Python listing detail string or return a ValueError.
+fn parse_list_detail(value: &str) -> PyResult<ListDetail> {
+    match value {
+        "none" => Ok(ListDetail::None),
+        "full" => Ok(ListDetail::Full),
+        value => Err(PyValueError::new_err(format!(
+            "detail must be 'none' or 'full', got {value:?}"
+        ))),
+    }
+}
 
 /// Parse an optional listing sort field and return the matching RagFS value.
 fn parse_list_sort_by(value: Option<&str>) -> PyResult<Option<ListSortBy>> {

@@ -87,6 +87,7 @@ async def test_async_client_derives_account_ctx_from_local_agfs_path() -> None:
         "limit": 3,
         "sort_by": "mtime",
         "sort_order": "desc",
+        "detail": "none",
     }
 
 

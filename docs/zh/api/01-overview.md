@@ -262,12 +262,11 @@ Python HTTP SDK（`SyncHTTPClient` 和 `AsyncHTTPClient`）会把该 envelope �
 
 ### Table 模式（默认）
 
-列表数据渲染为表格，非列表数据 fallback 到格式化 JSON：
+`ls` 和 `tree` 默认显示精简列表。加 `--long` 可显示可用的文件大小、权限和修改时间。
 
 ```bash
 ov ls viking://resources/
-# name          size  mode  isDir  uri
-# .abstract.md  100   420   false  viking://resources/.abstract.md
+ov ls viking://resources/ --long
 ```
 
 ### JSON 模式（`--output json`）
@@ -276,7 +275,8 @@ ov ls viking://resources/
 
 ```bash
 ov -o json ls viking://resources/
-# {"ok":true,"result":[{"name":"...","size":100,...},...]}
+# result 中的示例条目：
+# {"uri":"viking://resources/docs/","isDir":true,"access":"read"}
 ```
 
 使用 `--compact=false` 返回不带包装的格式化 JSON：

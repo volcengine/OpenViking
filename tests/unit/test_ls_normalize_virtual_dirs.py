@@ -7,14 +7,14 @@
 from openviking.storage.viking_fs._ops import _OpsMixin
 
 
-def test_normalize_ls_entry_fills_missing_directory_metadata():
+def test_normalize_ls_entry_keeps_directory_without_inventing_metadata():
     entry = _OpsMixin._normalize_ls_entry(
-        {"name": "my-doc", "isDir": True, "mode": 0o755}
+        {"name": "my-doc", "isDir": True, "mode": 0o755}, "full"
     )
 
     assert entry["isDir"] is True
-    assert entry["size"] == 0
-    assert entry.get("modTime")
+    assert entry["mode"] == 0o755
+    assert not {"size", "modTime"} & entry.keys()
 
 
 def test_normalize_ls_entry_infers_directory_from_mode_bits():
@@ -23,4 +23,4 @@ def test_normalize_ls_entry_infers_directory_from_mode_bits():
     )
 
     assert entry["isDir"] is True
-    assert entry.get("modTime")
+    assert not {"size", "mode", "modTime"} & entry.keys()

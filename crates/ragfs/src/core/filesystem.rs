@@ -13,7 +13,7 @@ use std::path::{Component, Path};
 use super::errors::{Error, Result};
 use super::glob::{compare_rel_paths, decode_offset_token, encode_offset_token, PreparedGlob};
 use super::types::{
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, SortOrder,
+    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListDetail, ListSortBy, SortOrder,
     TreeEntry, WriteFlag,
 };
 
@@ -83,8 +83,13 @@ pub(crate) fn sort_directory_entries_by(
                 }
             }
             ListSortBy::Mtime => {
-                let order = a.mod_time.cmp(&b.mod_time);
-                let order = if descending { order.reverse() } else { order };
+                let order = match (a.mod_time, b.mod_time) {
+                    (Some(a), Some(b)) if descending => b.cmp(&a),
+                    (Some(a), Some(b)) => a.cmp(&b),
+                    (None, Some(_)) => Ordering::Greater,
+                    (Some(_), None) => Ordering::Less,
+                    (None, None) => Ordering::Equal,
+                };
                 order.then_with(|| compare_listing_names(&a.name, &b.name))
             }
         }
@@ -104,20 +109,27 @@ pub(crate) fn paginate_entries<T>(
         .collect()
 }
 
-/// Apply the requested sorting and pagination options and return the selected entries.
+/// Sort and paginate entries, omitting metadata when detail and sorting allow it.
 pub(crate) fn apply_read_dir_options(
     mut entries: Vec<FileInfo>,
     offset: Option<usize>,
     limit: Option<usize>,
     sort_by: Option<ListSortBy>,
     sort_order: Option<SortOrder>,
+    detail: ListDetail,
 ) -> Vec<FileInfo> {
     if sort_by.is_some() {
         sort_directory_entries_by(&mut entries, sort_by, sort_order);
     } else {
         sort_directory_entries(&mut entries);
     }
-    paginate_entries(entries, offset, limit)
+    let mut entries = paginate_entries(entries, offset, limit);
+    if detail.for_sort(sort_by) == ListDetail::None {
+        for entry in &mut entries {
+            entry.clear_metadata();
+        }
+    }
+    entries
 }
 
 /// Check whether `path` is under `exclude_path` (including itself).
@@ -317,6 +329,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `limit` - Maximum number of entries to return
     /// * `sort_by` - Optional field used to sort entries
     /// * `sort_order` - Optional sort direction
+    /// * `detail` - Metadata to return; modification time sorting always requires full detail
     ///
     /// # Returns
     /// A vector of FileInfo for each entry in the directory
@@ -331,6 +344,7 @@ pub trait FileSystem: Send + Sync + Any {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: ListDetail,
     ) -> Result<Vec<FileInfo>>;
 
     /// List directory contents without public internal-name filtering.
@@ -341,7 +355,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// # Returns
     /// Raw directory entries visible to filesystem internals.
     async fn read_internal_dir(&self, path: &str) -> Result<Vec<FileInfo>> {
-        self.read_dir(path, None, None, None, None).await
+        self.read_dir(path, None, None, None, None, ListDetail::None).await
     }
 
     /// Get file or directory metadata
@@ -501,7 +515,7 @@ pub trait FileSystem: Send + Sync + Any {
                 }
             }
 
-            let entries = self.read_dir(current_path, None, None, None, None).await?;
+            let entries = self.read_dir(current_path, None, None, None, None, ListDetail::None).await?;
 
             for entry in entries {
                 if options
@@ -609,6 +623,7 @@ pub trait FileSystem: Send + Sync + Any {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         let normalized_path = normalize_prefix_path(path);
         let mut result = Vec::new();
@@ -623,6 +638,7 @@ pub trait FileSystem: Send + Sync + Any {
             sort_by,
             sort_order,
             directories_only,
+            detail.for_sort(sort_by),
             &mut result,
         )
         .await?;
@@ -659,6 +675,7 @@ pub trait FileSystem: Send + Sync + Any {
                 None,
                 None,
                 false,
+                ListDetail::None,
             )
             .await?;
 
@@ -709,6 +726,7 @@ pub trait FileSystem: Send + Sync + Any {
     /// * `sort_by` - Optional sibling sort field
     /// * `sort_order` - Optional sibling sort direction
     /// * `directories_only` - Whether to add only directory entries to the result
+    /// * `detail` - Metadata to return at every depth
     /// * `result` - Accumulator for the flat result list
     async fn tree_directory_internal(
         &self,
@@ -720,6 +738,7 @@ pub trait FileSystem: Send + Sync + Any {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: ListDetail,
         result: &mut Vec<TreeEntry>,
     ) -> Result<()> {
         if node_limit.is_some_and(|limit| result.len() >= limit) {
@@ -738,7 +757,7 @@ pub trait FileSystem: Send + Sync + Any {
             }
         }
 
-        let mut entries = self.read_dir(current_path, None, None, None, None).await?;
+        let mut entries = self.read_dir(current_path, None, None, None, None, detail).await?;
         sort_directory_entries(&mut entries);
         sort_directory_entries_by(&mut entries, sort_by, sort_order);
 
@@ -779,6 +798,7 @@ pub trait FileSystem: Send + Sync + Any {
                     sort_by,
                     sort_order,
                     directories_only,
+                    detail,
                     result,
                 )
                 .await?;
@@ -906,6 +926,7 @@ mod tests {
             limit: Option<usize>,
             sort_by: Option<ListSortBy>,
             sort_order: Option<SortOrder>,
+            detail: crate::ListDetail,
         ) -> Result<Vec<FileInfo>> {
             let entries = self.dirs.get(path).cloned().unwrap_or_default();
             let entries = entries
@@ -913,7 +934,7 @@ mod tests {
                 .map(|(name, is_dir)| TreeFS::file_info(name, is_dir))
                 .collect::<Vec<_>>();
             Ok(apply_read_dir_options(
-                entries, offset, limit, sort_by, sort_order,
+                entries, offset, limit, sort_by, sort_order, detail,
             ))
         }
 
@@ -1077,6 +1098,7 @@ mod tests {
             None,
             None,
             false,
+            ListDetail::None,
         )
         .await
         .unwrap()
@@ -1115,7 +1137,7 @@ mod tests {
 
         let entries = root_tree(&fs, false, None, None).await;
         let default_page = fs
-            .read_dir("/root", Some(1), Some(1), None, None)
+            .read_dir("/root", Some(1), Some(1), None, None, crate::ListDetail::None)
             .await
             .unwrap();
         let page = fs
@@ -1125,6 +1147,7 @@ mod tests {
                 Some(1),
                 Some(ListSortBy::Name),
                 Some(SortOrder::Desc),
+                ListDetail::None,
             )
             .await
             .unwrap();
@@ -1140,15 +1163,16 @@ mod tests {
             TreeFS::file_info("b.txt".to_string(), false),
             TreeFS::file_info("c.txt".to_string(), false),
         ];
-        by_mtime[0].mod_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1);
-        by_mtime[1].mod_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(2);
-        by_mtime[2].mod_time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(2);
+        by_mtime[0].mod_time = None;
+        by_mtime[1].mod_time = Some(std::time::UNIX_EPOCH + std::time::Duration::from_secs(2));
+        by_mtime[2].mod_time = by_mtime[1].mod_time;
         let page = apply_read_dir_options(
             by_mtime,
             None,
             Some(2),
             Some(ListSortBy::Mtime),
             Some(SortOrder::Desc),
+            ListDetail::None,
         );
         assert_eq!(
             page.iter()
@@ -1174,13 +1198,20 @@ mod tests {
             tree_paths(&entries),
             vec!["/root/b", "/root/Sub", "/root/Sub/b.txt", "/root/a.txt"]
         );
-        assert_eq!(entries[0].info.mode, 0o755);
         assert!(entries[0].info.is_dir);
-        assert_eq!(entries[1].info.mode, 0o755);
         assert!(entries[1].info.is_dir);
-        assert_eq!(entries[2].info.mode, 0o644);
         assert!(!entries[2].info.is_dir);
         assert!(entries.iter().all(|entry| entry.extra.is_empty()));
+        assert!(entries.iter().all(|entry| {
+            entry.info.size.is_none() && entry.info.mode.is_none() && entry.info.mod_time.is_none()
+        }));
+        let sorted = fs.tree_directory(
+            "/root", false, None, None, None, Some(ListSortBy::Mtime), None, false, ListDetail::None,
+        ).await.unwrap();
+        assert_eq!(sorted.len(), entries.len());
+        assert!(sorted.iter().all(|entry| {
+            entry.info.mode == Some(if entry.info.is_dir { 0o755 } else { 0o644 })
+        }));
     }
 
     #[tokio::test]
@@ -1206,6 +1237,7 @@ mod tests {
                 Some(ListSortBy::Name),
                 Some(SortOrder::Asc),
                 false,
+                ListDetail::None,
             )
             .await
             .unwrap();
@@ -1239,6 +1271,7 @@ mod tests {
                 Some(ListSortBy::Name),
                 Some(SortOrder::Asc),
                 true,
+                ListDetail::None,
             )
             .await
             .unwrap();
@@ -1341,7 +1374,7 @@ mod tests {
         let fs = TreeFS::default().with_dir_entries("/", vec![("a.txt", false), ("sub", true)]);
 
         let entries = fs
-            .tree_directory("/", false, None, None, None, None, None, false)
+            .tree_directory("/", false, None, None, None, None, None, false, crate::ListDetail::None)
             .await
             .unwrap();
 
@@ -1360,7 +1393,7 @@ mod tests {
             .with_dir_entries("/a/b/c/d/e", vec![("f.txt", false)]);
 
         let entries = fs
-            .tree_directory("/a", false, None, None, None, None, None, false)
+            .tree_directory("/a", false, None, None, None, None, None, false, crate::ListDetail::None)
             .await
             .unwrap();
 

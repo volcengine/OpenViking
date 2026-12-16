@@ -110,8 +110,9 @@ class FakeExportVikingFS:
         node_limit=None,
         level_limit=None,
         sort_by=None,
-        ctx=None,
+        ctx=None, *, detail="none",
     ):
+        assert detail == "full"
         assert uri == "viking://resources/demo"
         assert show_all_hidden is True
         assert node_limit is None
@@ -176,7 +177,7 @@ class ReservedPathExportVikingFS(FakeExportVikingFS):
         node_limit=None,
         level_limit=None,
         sort_by=None,
-        ctx=None,
+        ctx=None, *, detail="none",
     ):
         assert uri == "viking://resources/demo"
         assert level_limit == 3
@@ -228,7 +229,7 @@ class FakeBackupVikingFS:
         node_limit=None,
         level_limit=None,
         sort_by=None,
-        ctx=None,
+        ctx=None, *, detail="none",
     ):
         assert show_all_hidden is True
         assert node_limit is None
@@ -318,7 +319,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
         node_limit=None,
         level_limit=None,
         sort_by=None,
-        ctx=None,
+        ctx=None, *, detail="none",
     ):
         if uri == "viking://user":
             return [
@@ -335,6 +336,7 @@ class MissingSidecarBackupVikingFS(FakeBackupVikingFS):
             node_limit=node_limit,
             level_limit=level_limit,
             sort_by=sort_by,
+            detail=detail,
             ctx=ctx,
         )
 

@@ -353,9 +353,9 @@ impl QueueFileSystem {
             .iter()
             .map(|spec| FileInfo {
                 name: spec.name.to_string(),
-                size: 0,
-                mode: spec.mode,
-                mod_time: now,
+                size: Some(0),
+                mode: Some(spec.mode),
+                mod_time: Some(now),
                 is_dir: false,
             })
             .collect()
@@ -562,6 +562,7 @@ impl FileSystem for QueueFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let parsed = Self::parse_queue_path(path)?;
 
@@ -586,14 +587,14 @@ impl FileSystem for QueueFileSystem {
                 .into_iter()
                 .map(|name| FileInfo {
                     name,
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: now,
+                    size: Some(0),
+                    mode: Some(0o755),
+                    mod_time: Some(now),
                     is_dir: true,
                 })
                 .collect();
             return Ok(crate::core::filesystem::apply_read_dir_options(
-                entries, offset, limit, sort_by, sort_order,
+                entries, offset, limit, sort_by, sort_order, detail,
             ));
         }
 
@@ -622,14 +623,14 @@ impl FileSystem for QueueFileSystem {
                 .into_iter()
                 .map(|name| FileInfo {
                     name,
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: now,
+                    size: Some(0),
+                    mode: Some(0o755),
+                    mod_time: Some(now),
                     is_dir: true,
                 })
                 .collect();
             return Ok(crate::core::filesystem::apply_read_dir_options(
-                entries, offset, limit, sort_by, sort_order,
+                entries, offset, limit, sort_by, sort_order, detail,
             ));
         }
 
@@ -644,6 +645,7 @@ impl FileSystem for QueueFileSystem {
             limit,
             sort_by,
             sort_order,
+            detail,
         ))
     }
 
@@ -654,9 +656,9 @@ impl FileSystem for QueueFileSystem {
         if parsed.queue_name.is_none() {
             return Ok(FileInfo {
                 name: "/".to_string(),
-                size: 0,
-                mode: 0o755,
-                mod_time: SystemTime::now(),
+                size: Some(0),
+                mode: Some(0o755),
+                mod_time: Some(SystemTime::now()),
                 is_dir: true,
             });
         }
@@ -671,9 +673,9 @@ impl FileSystem for QueueFileSystem {
                         .last()
                         .unwrap_or(&queue_name)
                         .to_string(),
-                    size: 0,
-                    mode: 0o755,
-                    mod_time: SystemTime::now(),
+                    size: Some(0),
+                    mode: Some(0o755),
+                    mod_time: Some(SystemTime::now()),
                     is_dir: true,
                 })
             } else {
@@ -684,11 +686,11 @@ impl FileSystem for QueueFileSystem {
             let operation = parsed.operation.as_ref().unwrap();
             Ok(FileInfo {
                 name: operation.clone(),
-                size: 0,
-                mode: Self::control_file_mode(operation).ok_or_else(|| {
+                size: Some(0),
+                mode: Some(Self::control_file_mode(operation).ok_or_else(|| {
                     Error::NotFound(format!("control file not found: {}", operation))
-                })?,
-                mod_time: SystemTime::now(),
+                })?),
+                mod_time: Some(SystemTime::now()),
                 is_dir: false,
             })
         }
@@ -1819,13 +1821,13 @@ mod tests {
         let fs = queuefs_with("test").await;
 
         // Root should list the queue
-        let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 1);
         assert_eq!(entries[0].name, "test");
         assert!(entries[0].is_dir);
 
         // Queue directory should list control files
-        let entries = fs.read_dir("/test", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/test", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 10);
 
         let names: Vec<String> = entries.iter().map(|e| e.name.clone()).collect();
@@ -2030,7 +2032,7 @@ mod tests {
         fs.mkdir("/logs/warnings", 0o755).await.unwrap();
 
         // List /logs should show subdirectories
-        let entries = fs.read_dir("/logs", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/logs", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 2);
         let names: Vec<_> = entries.iter().map(|e| e.name.as_str()).collect();
         assert!(names.contains(&"errors"));
@@ -2155,7 +2157,7 @@ mod tests {
 
         assert!(matches!(fs.stat("/Semantic").await, Err(Error::Network(_))));
         assert!(matches!(
-            fs.read_dir("/", None, None, None, None).await,
+            fs.read_dir("/", None, None, None, None, crate::ListDetail::None).await,
             Err(Error::Network(_))
         ));
     }

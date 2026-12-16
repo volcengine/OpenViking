@@ -135,9 +135,9 @@ class RecordingAGFSClient:
         """Write file with recording."""
         return self._wrap_operation("write", path, data, max_retries)
 
-    def ls(self, path: str = "/") -> List[Dict[str, Any]]:
-        """List directory with recording."""
-        return self._wrap_operation("ls", path)
+    def ls(self, path: str = "/", **options: Any) -> List[Dict[str, Any]]:
+        """Record the listing of path with its options and return the entries."""
+        return self._wrap_operation("ls", path, **options)
 
     def stat(self, path: str) -> Dict[str, Any]:
         """Get file info with recording."""

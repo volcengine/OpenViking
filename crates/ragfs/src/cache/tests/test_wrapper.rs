@@ -22,9 +22,9 @@ async fn stat_refresh_and_bypass_skip_stale_query_cache() {
         let backend = LocalFileSystem::new(dir.path().to_str().unwrap()).unwrap();
         let runtime = CacheRuntime::memory_with_provider(Arc::new(MemoryMockProvider::new()));
         let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
-        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        assert_eq!(cached.stat("/file").await.unwrap().size, Some(3));
         std::fs::write(&path, b"new content").unwrap();
-        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        assert_eq!(cached.stat("/file").await.unwrap().size, Some(3));
         let context = if refresh {
             FsContextInner::new("tenant").with_refresh(true)
         } else {
@@ -32,7 +32,7 @@ async fn stat_refresh_and_bypass_skip_stale_query_cache() {
         };
         FS_CTX
             .scope(Arc::new(context), async {
-                assert_eq!(cached.stat("/file").await.unwrap().size, 11);
+                assert_eq!(cached.stat("/file").await.unwrap().size, Some(11));
                 std::fs::remove_file(&path).unwrap();
                 assert!(matches!(
                     cached.stat("/file").await,
@@ -41,7 +41,7 @@ async fn stat_refresh_and_bypass_skip_stale_query_cache() {
             })
             .await;
         // Bypassed responses neither read nor populate the query cache.
-        assert_eq!(cached.stat("/file").await.unwrap().size, 3);
+        assert_eq!(cached.stat("/file").await.unwrap().size, Some(3));
         let metrics = cached.metrics().snapshot();
         assert_eq!(metrics.query_misses, 1);
         assert_eq!(metrics.query_hits, 2);
@@ -118,11 +118,11 @@ async fn query_cache_hits_and_invalidates_after_write() {
     let cached = CachedFileSystem::with_runtime(Box::new(backend), runtime, SERVICE_NAME);
 
     assert_eq!(
-        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
+        sorted_names(cached.read_dir("/docs", None, None, None, None, crate::ListDetail::None).await.unwrap()),
         vec!["a.txt"]
     );
     assert_eq!(
-        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
+        sorted_names(cached.read_dir("/docs", None, None, None, None, crate::ListDetail::None).await.unwrap()),
         vec!["a.txt"]
     );
     let snapshot = cached.metrics().snapshot();
@@ -130,6 +130,18 @@ async fn query_cache_hits_and_invalidates_after_write() {
     assert_eq!(snapshot.query_hits, 1);
     assert_eq!(snapshot.backend_fallbacks, 1);
     assert_eq!(snapshot.puts, 1);
+
+    let (full, lean) = tokio::join!(
+        cached.read_dir("/docs", None, None, None, None, crate::ListDetail::Full),
+        cached.read_dir("/docs", None, None, None, None, crate::ListDetail::None),
+    );
+    assert_eq!(full.unwrap()[0].size, Some(1));
+    assert_eq!(lean.unwrap()[0].size, None);
+    for detail in [crate::ListDetail::Full, crate::ListDetail::None, crate::ListDetail::Full] {
+        let tree = cached.tree_directory("/docs", false, None, None, None, None, None, false, detail)
+            .await.unwrap();
+        assert_eq!(tree[0].info.size, (detail == crate::ListDetail::Full).then_some(1));
+    }
 
     let expected_unlinks = provider.unlink_count() + 1;
     cached
@@ -139,10 +151,10 @@ async fn query_cache_hits_and_invalidates_after_write() {
     wait_for_unlink_count(&provider, expected_unlinks).await;
 
     assert_eq!(
-        sorted_names(cached.read_dir("/docs", None, None, None, None).await.unwrap()),
+        sorted_names(cached.read_dir("/docs", None, None, None, None, crate::ListDetail::None).await.unwrap()),
         vec!["a.txt", "b.txt"]
     );
-    assert_eq!(cached.metrics().snapshot().query_misses, 2);
+    assert_eq!(cached.metrics().snapshot().query_misses, 5);
 }
 
 /// Verifies invalidation prevents an older backend result from restoring stale cache data.
@@ -164,7 +176,7 @@ async fn invalidation_rejects_an_older_query_fill() {
 
     let stale_reader = {
         let cached = Arc::clone(&cached);
-        tokio::spawn(async move { cached.read_dir("/docs", None, None, None, None).await })
+        tokio::spawn(async move { cached.read_dir("/docs", None, None, None, None, crate::ListDetail::None).await })
     };
     wait_for_set_start(&provider).await;
 
@@ -186,7 +198,7 @@ async fn invalidation_rejects_an_older_query_fill() {
     assert_eq!(
         sorted_names(
             cached
-                .read_dir("/docs", None, None, None, None)
+                .read_dir("/docs", None, None, None, None, crate::ListDetail::None)
                 .await
                 .unwrap()
         ),
@@ -223,7 +235,7 @@ async fn pathlock_files_are_not_stored_in_query_cache() {
     assert_eq!(
         sorted_names(
             cached
-                .read_dir("/docs", None, None, None, None)
+                .read_dir("/docs", None, None, None, None, crate::ListDetail::None)
                 .await
                 .unwrap()
         ),
@@ -244,6 +256,7 @@ async fn pathlock_files_are_not_stored_in_query_cache() {
         "limit": null,
         "sort_by": null,
         "sort_order": null,
+        "detail": "none",
     }))
     .unwrap();
     let bucket_key = query_bucket_key(SERVICE_NAME, "/docs", "read_dir");
@@ -336,7 +349,7 @@ async fn query_bucket_expiration_uses_override_or_provider_default() {
             .with_shared_redis_ttl(override_seconds.map(Duration::from_secs));
 
         cached
-            .read_dir("/docs", None, None, None, None)
+            .read_dir("/docs", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap();
 

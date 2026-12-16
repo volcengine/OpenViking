@@ -119,13 +119,15 @@ if FUSE_AVAILABLE:
                     if isinstance(item, dict):
                         item_name = item.get("name", "")
                         is_dir = item.get("isDir", False)
-                        size = item.get("size", 0)
+                        size = 0 if is_dir else item.get("size")
                     else:
                         item_name = str(item)
                         is_dir = False
                         size = 0
 
                     if item_name == name:
+                        if size is None:
+                            size = self.mount._client.stat(self._path_to_uri(path))["size"]
                         mode = stat.S_IFDIR | 0o755 if is_dir else stat.S_IFREG | 0o644
                         return {
                             "st_mode": mode,

@@ -13,7 +13,7 @@ from openviking.service.task_tracker_concurrency import run_to_completion
 from openviking.storage.errors import InvalidPathLockRequestError
 
 from .leader import LeaderCandidate, leader_candidate
-from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol
+from .protocols import AGFSSyncClientProtocol, CacheRuntimeHandleProtocol, ListDetail
 
 _SYSTEM_ACCOUNT_ID = "_system"
 
@@ -161,10 +161,11 @@ class AsyncAGFSClient:
         limit: int | None = None,
         sort_by: str | None = None,
         sort_order: str = "asc",
+        detail: ListDetail = "none",
         fs_ctx: Dict[str, str] | None = None,
     ) -> List[Dict[str, Any]]:
         """Return a sorted directory range."""
-        kwargs: Dict[str, Any] = {}
+        kwargs: Dict[str, Any] = {"detail": detail}
         if offset:
             kwargs["offset"] = offset
         if limit is not None:
@@ -380,6 +381,7 @@ class AsyncAGFSClient:
         sort_by: str | None = None,
         sort_order: str = "asc",
         directories_only: bool = False,
+        detail: ListDetail = "none",
         fs_ctx: Dict[str, str] | None = None,
     ) -> list[Dict[str, Any]]:
         """Return a sorted range from a recursive directory traversal."""
@@ -387,6 +389,7 @@ class AsyncAGFSClient:
             "show_hidden": show_hidden,
             "node_limit": node_limit,
             "level_limit": level_limit,
+            "detail": detail,
         }
         if directories_only:
             kwargs["directories_only"] = True

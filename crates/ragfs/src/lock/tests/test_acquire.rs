@@ -63,9 +63,10 @@ use super::*;
             limit: Option<usize>,
             sort_by: Option<crate::core::ListSortBy>,
             sort_order: Option<crate::core::SortOrder>,
+            detail: crate::ListDetail,
         ) -> FsResult<Vec<FileInfo>> {
             self.inner
-                .read_dir(path, offset, limit, sort_by, sort_order)
+                .read_dir(path, offset, limit, sort_by, sort_order, detail)
                 .await
         }
 

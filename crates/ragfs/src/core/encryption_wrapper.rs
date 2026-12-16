@@ -488,7 +488,7 @@ impl FileSystem for EncryptionWrappedFS {
                     {
                         continue;
                     }
-                    let entries = self.read_dir(&path, None, None, None, None).await?;
+                    let entries = self.read_dir(&path, None, None, None, None, crate::ListDetail::None).await?;
                     stack.extend(entries.into_iter().rev().map(|entry| {
                         (format!("{}/{}", path.trim_end_matches('/'), entry.name), Some(entry.is_dir))
                     }));
@@ -626,14 +626,15 @@ impl FileSystem for EncryptionWrappedFS {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
-        let entries = self.inner.read_dir(path, None, None, None, None).await?;
+        let entries = self.inner.read_dir(path, None, None, None, None, detail.for_sort(sort_by)).await?;
         let entries = entries
             .into_iter()
             .filter(|entry| entry.name != SHAPE_MANIFEST_PATH.trim_start_matches('/'))
             .collect();
         Ok(apply_read_dir_options(
-            entries, offset, limit, sort_by, sort_order,
+            entries, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -667,6 +668,7 @@ impl FileSystem for EncryptionWrappedFS {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         // Metadata only — no content read, so delegate to preserve plugin-native tree optimizations.
         let entries = self
@@ -680,6 +682,7 @@ impl FileSystem for EncryptionWrappedFS {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail,
             )
             .await?;
         let entries = entries

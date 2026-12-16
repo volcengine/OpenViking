@@ -24,6 +24,7 @@ def service(temp_dir):
         fs=FSService(viking_fs=viking_fs),
         sessions=SessionService(viking_fs=viking_fs),
         viking_fs=viking_fs,
+        pack_tasks=SimpleNamespace(),
     )
 
 
@@ -64,10 +65,13 @@ async def test_ls_sorts_before_applying_offset_and_node_limit(client, service):
     )
 
     assert mtime_response.status_code == 200
-    assert mtime_response.json()["result"][0]["name"] == "zz-newest"
+    first = mtime_response.json()["result"][0]
+    assert first["name"] == "zz-newest"
+    assert first["size"] is None and first["mtime"]
     assert response.status_code == 200
     entries = response.json()["result"]
     assert [entry["name"] for entry in entries] == ["tasks", "a-299"]
+    assert all(not {"size", "mode", "modTime", "mtime"} & entry.keys() for entry in entries)
 
     filtered_page = await client.get(
         "/api/v1/fs/ls",
@@ -92,6 +96,12 @@ async def test_ls_sorts_before_applying_offset_and_node_limit(client, service):
         "/api/v1/fs/ls",
         params={"uri": root_uri, "limit": 0},
     )
+    for endpoint in ("ls", "tree"):
+        invalid_detail = await client.get(
+            f"/api/v1/fs/{endpoint}", params={"uri": root_uri, "detail": "invalid"}
+        )
+        assert invalid_detail.status_code == 400
+        assert invalid_detail.json()["error"]["code"] == "INVALID_ARGUMENT"
     assert invalid_offset.status_code == 400
     assert invalid_limit.status_code == 400
 

@@ -23,6 +23,7 @@ from openviking.core.namespace_policy import (
     is_system_strategy_asset_uri,
     is_system_uri,
 )
+from openviking.pyagfs.protocols import ListDetail
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.server.error_mapping import is_not_found_error
 from openviking.server.identity import AccessDecision, DataAccessScope, RequestContext, Role
@@ -810,6 +811,7 @@ class _AccessMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
+        detail: ListDetail = "none",
     ):
         """Yield one visible tree page after namespace and ACL filtering."""
         real_ctx = self._ctx_or_default(ctx)
@@ -837,6 +839,7 @@ class _AccessMixin:
                 sort_by=sort_by,
                 sort_order=sort_order,
                 directories_only=directories_only,
+                detail=detail,
             )
             if not raw_entries:
                 return
@@ -999,6 +1002,7 @@ class _AccessMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
+        detail: ListDetail = "none",
     ) -> tuple[List[tuple[Dict[str, Any], str]], int, bool]:
         """Return one mapped RagFS page, consumed count, and exhaustion state."""
         path = self._uri_to_path(uri, ctx=ctx)
@@ -1009,6 +1013,7 @@ class _AccessMixin:
                 limit=raw_limit,
                 sort_by=sort_by,
                 sort_order=sort_order,
+                detail=detail,
                 filter_internal=False,
                 ctx=ctx,
             )

@@ -747,10 +747,11 @@ impl MountableFS {
         if source_info.is_dir {
             return Err(Error::IsADirectory(src_rel_path.to_string()));
         }
+        let size = source_info.size.ok_or_else(|| Error::internal(format!("missing size for {src_rel_path}")))?;
 
         raw_backend.ensure_parent_dirs(dst_rel_path, 0o755).await?;
 
-        if source_info.size == 0 {
+        if size == 0 {
             raw_backend
                 .write(dst_rel_path, &[], 0, WriteFlag::Create)
                 .await?;
@@ -758,8 +759,8 @@ impl MountableFS {
         }
 
         let mut offset = 0u64;
-        while offset < source_info.size {
-            let chunk_len = (source_info.size - offset).min(DEFAULT_RAW_COPY_CHUNK_SIZE as u64);
+        while offset < size {
+            let chunk_len = (size - offset).min(DEFAULT_RAW_COPY_CHUNK_SIZE as u64);
             let chunk = raw_backend.read(src_rel_path, offset, chunk_len).await?;
             let flag = if offset == 0 {
                 WriteFlag::Create
@@ -869,9 +870,10 @@ impl FileSystem for ArcFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         self.0
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await
     }
 
@@ -1027,16 +1029,17 @@ impl FileSystem for MountableFS {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
         let mut entries = mount_info
             .fs
-            .read_dir(&rel_path, None, None, None, None)
+            .read_dir(&rel_path, None, None, None, None, detail.for_sort(sort_by))
             .await?;
         entries.retain(|entry| !is_hidden_internal_name(&entry.name));
         sort_directory_entries(&mut entries);
         Ok(apply_read_dir_options(
-            entries, offset, limit, sort_by, sort_order,
+            entries, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -1153,6 +1156,7 @@ impl FileSystem for MountableFS {
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
         let (mount_info, rel_path) = self.find_mount(path).await?;
 
@@ -1173,6 +1177,7 @@ impl FileSystem for MountableFS {
                 sort_by,
                 sort_order,
                 directories_only,
+                detail,
             )
             .await?;
 
@@ -1440,6 +1445,7 @@ mod tests {
             _limit: Option<usize>,
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<FileInfo>> {
             Ok(self
                 .tree_entries
@@ -1490,6 +1496,7 @@ mod tests {
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
             _directories_only: bool,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<TreeEntry>> {
             Ok(self.tree_entries.clone())
         }
@@ -1590,6 +1597,7 @@ mod tests {
             _limit: Option<usize>,
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<FileInfo>> {
             self.reads.fetch_add(1, Ordering::Relaxed);
             Ok(vec![])
@@ -1732,12 +1740,12 @@ mod tests {
         reads.store(0, Ordering::Relaxed);
 
         assert!(mfs
-            .read_dir("/cached", None, None, None, None)
+            .read_dir("/cached", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap()
             .is_empty());
         assert!(mfs
-            .read_dir("/cached", None, None, None, None)
+            .read_dir("/cached", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap()
             .is_empty());
@@ -1995,14 +2003,14 @@ mod tests {
 
         assert_eq!(mfs.read("/local/dir/b.md", 0, 0).await.unwrap(), b"old");
         assert_eq!(
-            mfs.read_dir("/local/dir", None, None, None, None)
+            mfs.read_dir("/local/dir", None, None, None, None, crate::ListDetail::Full)
                 .await
                 .unwrap()
                 .into_iter()
                 .find(|entry| entry.name == "b.md")
                 .unwrap()
                 .size,
-            3
+            Some(3)
         );
 
         let expected_unlinks = cache_provider.unlink_count() + 1;
@@ -2023,7 +2031,7 @@ mod tests {
 
         let copied = mfs.read("/local/dir/b.md", 0, 0).await.unwrap();
         let copied_size = mfs
-            .read_dir("/local/dir", None, None, None, None)
+            .read_dir("/local/dir", None, None, None, None, crate::ListDetail::Full)
             .await
             .unwrap()
             .into_iter()
@@ -2031,7 +2039,7 @@ mod tests {
             .unwrap()
             .size;
         assert_eq!(copied, b"new-content");
-        assert_eq!(copied_size, b"new-content".len() as u64);
+        assert_eq!(copied_size, Some(b"new-content".len() as u64));
     }
 
     #[cfg(feature = "cache")]
@@ -2299,7 +2307,7 @@ mod tests {
         mfs.mount(test_config("sorted", "/sorted")).await.unwrap();
 
         let names: Vec<String> = mfs
-            .read_dir("/sorted", None, None, None, None)
+            .read_dir("/sorted", None, None, None, None, crate::ListDetail::None)
             .await
             .unwrap()
             .into_iter()
@@ -2326,6 +2334,7 @@ mod tests {
                 Some(2),
                 Some(crate::core::ListSortBy::Name),
                 Some(crate::core::SortOrder::Desc),
+                crate::ListDetail::None,
             )
             .await
             .unwrap()
@@ -2348,6 +2357,7 @@ mod tests {
                 None,
                 None,
                 false,
+                crate::ListDetail::None,
             )
             .await;
         assert!(result.is_err());
@@ -2369,7 +2379,7 @@ mod tests {
         mfs.mount(test_config("rewrite", "/rewrite")).await.unwrap();
 
         let result = mfs
-            .tree_directory("/rewrite/sub", false, None, None, None, None, None, false)
+            .tree_directory("/rewrite/sub", false, None, None, None, None, None, false, crate::ListDetail::None)
             .await
             .unwrap();
         assert_eq!(result.len(), 1);
@@ -2399,6 +2409,7 @@ mod tests {
                 None,
                 None,
                 false,
+                crate::ListDetail::None,
             )
             .await
             .unwrap();

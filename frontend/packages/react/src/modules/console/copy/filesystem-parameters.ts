@@ -8,6 +8,7 @@ export const filesystemParameters = () => ({
     '树深度限制',
   ),
   'fs-node-limit': i18next.t('console_parameters_fs_node_limit', '最大节点数'),
+  long: i18next.t('console_parameters_long', '返回大小、模式和修改时间'),
   recursive: i18next.t('console_parameters_recursive', '递归处理子目录'),
   simple: i18next.t('console_parameters_simple', '只返回路径'),
   description: i18next.t('console_parameters_description', '目录描述'),

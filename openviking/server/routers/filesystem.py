@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0
 """Filesystem endpoints for OpenViking HTTP Server."""
 
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
 from pydantic import BaseModel, StrictBool, model_validator
@@ -11,6 +11,7 @@ from openviking.core.namespace import canonical_user_root
 from openviking.core.path_variables import resolve_path_variables
 from openviking.core.uri_validation import validate_request_viking_uri
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
+from openviking.pyagfs.protocols import ListDetail
 from openviking.server.auth import get_request_context
 from openviking.server.dependencies import get_service
 from openviking.server.error_mapping import map_exception
@@ -40,6 +41,13 @@ def _reject_managed_tools_uri(
             )
 
 
+def _null_listing_directory_sizes(entries: list[Any]) -> None:
+    """Use null size for directories only in detailed HTTP listings."""
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("isDir") and entry.get("access") != "denied":
+            entry["size"] = None
+
+
 @router.get("/ls")
 async def ls(
     uri: str = Query(..., description="File or directory Viking URI"),
@@ -49,7 +57,7 @@ async def ls(
     abs_limit: int = Query(256, description="Abstract limit (only for agent output)"),
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        description="Include directory L0 abstracts and file abstracts",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
@@ -68,6 +76,7 @@ async def ls(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
+    detail: Annotated[ListDetail, Query(description="Set full to include metadata")] = "none",
 ):
     """List a directory's children or return the file itself."""
     service = get_service()
@@ -93,6 +102,7 @@ async def ls(
             extra_fields=extra_fields,
             tags=tags,
             include_tags=include_tags,
+            detail=detail,
         )
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
@@ -101,6 +111,8 @@ async def ls(
         if mapped is not None:
             raise mapped from e
         raise
+    if detail == "full" or sort_by == "mtime":
+        _null_listing_directory_sizes(page.entries)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 
@@ -111,7 +123,7 @@ async def tree(
     abs_limit: int = Query(256, description="Maximum returned abstract length"),
     include_abstract: Optional[bool] = Query(
         None,
-        description="Include directory L0 abstracts and file abstracts; defaults to the output format",
+        description="Include directory L0 abstracts and file abstracts",
     ),
     include_overview: Optional[bool] = Query(None, description="Include directory L1 overviews"),
     overview_limit: int = Query(4000, ge=1, description="Maximum overview length"),
@@ -127,6 +139,7 @@ async def tree(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
+    detail: Annotated[ListDetail, Query(description="Set full to include metadata")] = "none",
 ):
     """List directory descendants or return a file as a single-node tree."""
     service = get_service()
@@ -150,6 +163,7 @@ async def tree(
             extra_fields=extra_fields,
             tags=tags,
             include_tags=include_tags,
+            detail=detail,
         )
     except AGFSNotFoundError:
         raise NotFoundError(uri, "file")
@@ -158,6 +172,8 @@ async def tree(
         if mapped is not None:
             raise mapped from e
         raise
+    if detail == "full":
+        _null_listing_directory_sizes(page.entries)
     return ListingResponse(status="ok", result=page.entries, has_more=page.has_more)
 
 

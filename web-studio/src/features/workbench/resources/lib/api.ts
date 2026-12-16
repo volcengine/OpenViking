@@ -67,6 +67,7 @@ export async function fetchFsList(
         query: {
           uri: normalizedUri,
           output: options.output ?? 'agent',
+          detail: options.detail,
           show_all_hidden: options.showAllHidden ?? true,
           node_limit: options.nodeLimit,
           limit: options.limit,
@@ -100,6 +101,7 @@ export async function fetchFsTree(
         query: {
           uri: normalizedRootUri,
           output: options.output ?? 'agent',
+          detail: options.detail,
           show_all_hidden: options.showAllHidden ?? true,
           node_limit: options.nodeLimit,
           limit: options.limit,

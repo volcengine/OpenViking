@@ -117,6 +117,7 @@ async def _scan_privacy_content(
         entries = await service.viking_fs.tree(
             root,
             output="original",
+            detail="full",
             show_all_hidden=True,
             node_limit=node_limit,
             level_limit=None,

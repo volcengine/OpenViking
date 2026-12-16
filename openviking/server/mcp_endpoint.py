@@ -61,6 +61,7 @@ from openviking.core.uri_validation import (
 )
 from openviking.parse.mode import ParseMode, normalize_parse_mode
 from openviking.pyagfs.exceptions import AGFSClientError, AGFSNotFoundError
+from openviking.pyagfs.protocols import ListDetail
 from openviking.resource.processing_mode import DEFAULT_PROCESSING_MODE, ProcessingMode
 from openviking.resource.watch_storage import is_watch_task_control_uri
 from openviking.retrieve.context_assembler import (
@@ -1384,6 +1385,7 @@ async def ls(
         bool,
         Field(description=_INCLUDE_TAGS_DESCRIPTION),
     ] = False,
+    detail: ListDetail = "none",
 ) -> str:
     """List one sorted directory page or return the requested file itself.
 
@@ -1394,6 +1396,7 @@ async def ls(
         limit: Optional maximum number of entries.
         sort_by: Optional name or modification-time ordering.
         sort_order: Ascending or descending order.
+        detail: Use full to show available file sizes; omitted sizes do not mean zero.
 
     Returns:
         A line-oriented directory listing with available file and directory summaries.
@@ -1419,6 +1422,7 @@ async def ls(
         ),
         "tags": tags,
         "include_tags": include_tags,
+        "detail": detail,
     }
     if offset:
         options["offset"] = offset
@@ -1441,6 +1445,10 @@ async def ls(
             label = entry_uri
         else:
             label = name
+        if not is_dir and (detail == "full" or sort_by == "mtime"):
+            size = e.get("size") if isinstance(e, dict) else getattr(e, "size", None)
+            if size is not None:
+                label += f" ({size} B)"
         entry_tags = e.get("tags", []) if isinstance(e, dict) else getattr(e, "tags", [])
         lines.append(
             f"[{'dir' if is_dir else 'file'}] {label}"
@@ -1492,6 +1500,7 @@ async def tree(
     ] = False,
     offset: int = 0,
     limit: int | None = None,
+    detail: ListDetail = "none",
 ) -> str:
     """Show one directory-tree page or a file as a single-node tree.
 
@@ -1503,6 +1512,7 @@ async def tree(
             summary is its name and description).
         offset: Number of visible nodes to skip.
         limit: Optional result limit that overrides node_limit.
+        detail: Use full to show available file sizes; omitted sizes do not mean zero.
 
     Returns:
         An indented directory tree; with tags, one matching path per line.
@@ -1524,6 +1534,8 @@ async def tree(
             resolved_uri,
             ctx=ctx,
             output=output,
+            include_abstract=include_abstract,
+            detail=detail,
             abs_limit=_TREE_ABSTRACT_LIMIT,
             node_limit=effective_limit,
             level_limit=level_limit,
@@ -1554,7 +1566,9 @@ async def tree(
         if e.get("isDir"):
             label = f"{indent}{name}/"
         else:
-            label = f"{indent}{name} ({e.get('size', 0)} B)"
+            label = f"{indent}{name}"
+            if detail == "full" and (size := e.get("size")) is not None:
+                label += f" ({size} B)"
         lines.append(label + (_format_tags(e.get("tags")) if include_tags else ""))
         abstract = _listing_abstract(e)
         if include_abstract and abstract:

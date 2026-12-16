@@ -573,7 +573,11 @@ describe("OpenVikingClient", () => {
     const uri = "viking://resources";
 
     expect(
-      await client.listPage(uri, { limit: 1, extraFields: ["locked", "id"] }),
+      await client.listPage(uri, {
+        limit: 1,
+        detail: "full",
+        extraFields: ["locked", "id"],
+      }),
     ).toEqual({
       result: first,
       hasMore: true,
@@ -583,7 +587,9 @@ describe("OpenVikingClient", () => {
       hasMore: false,
     });
     await expect(client.list(uri)).resolves.toEqual(first);
-    expect(await client.treePage(uri, { levelLimit: 1, limit: 1 })).toEqual({
+    expect(
+      await client.treePage(uri, { levelLimit: 1, limit: 1, detail: "none" }),
+    ).toEqual({
       result: first,
       hasMore: true,
     });
@@ -604,6 +610,9 @@ describe("OpenVikingClient", () => {
     expect(legacy!.searchParams.get("overview_limit")).toBe("4000");
     expect(lastPage!.searchParams.get("offset")).toBe("1");
     expect(legacy!.searchParams.has("offset")).toBe(false);
+    expect(firstPage!.searchParams.get("detail")).toBe("full");
+    expect(legacy!.searchParams.has("detail")).toBe(false);
+    expect(treeFirstPage!.searchParams.get("detail")).toBe("none");
     expect(treeFirstPage!.searchParams.get("level_limit")).toBe("1");
     expect(treeZeroDepth!.pathname).toBe("/api/v1/fs/tree");
     expect(treeZeroDepth!.searchParams.get("level_limit")).toBe("0");

@@ -269,12 +269,12 @@ Python HTTP SDKs (`SyncHTTPClient` and `AsyncHTTPClient`) raise the correspondin
 
 ### Table Mode (Default)
 
-List data is rendered as tables; non-list data falls back to formatted JSON:
+`ls` and `tree` show a compact listing by default. Add `--long` to show
+available file sizes, permissions, and modification times.
 
 ```bash
 ov ls viking://resources/
-# name          size  mode  isDir  uri
-# .abstract.md  100   420   False  viking://resources/.abstract.md
+ov ls viking://resources/ --long
 ```
 
 ### JSON Mode (`--output json`)
@@ -283,7 +283,8 @@ By default, `-o json` uses compact output with an `{ok, result}` wrapper:
 
 ```bash
 ov -o json ls viking://resources/
-# {"ok":true,"result":[{"name":"...","size":100,...},...]}
+# Example entry in result:
+# {"uri":"viking://resources/docs/","isDir":true,"access":"read"}
 ```
 
 Use `--compact=false` to return the unwrapped result as formatted JSON:

@@ -263,6 +263,7 @@ impl FileSystem for KVFileSystem {
         limit: Option<usize>,
         sort_by: Option<crate::core::ListSortBy>,
         sort_order: Option<crate::core::SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         let key = Self::path_to_key(path);
         let store = self.store.read().await;
@@ -280,16 +281,16 @@ impl FileSystem for KVFileSystem {
                 let name = k.split('/').last().unwrap_or(&k).to_string();
                 result.push(FileInfo {
                     name,
-                    size: entry.value.len() as u64,
-                    mode: 0o644,
-                    mod_time: entry.mod_time,
+                    size: Some(entry.value.len() as u64),
+                    mode: Some(0o644),
+                    mod_time: Some(entry.mod_time),
                     is_dir: false,
                 });
             }
         }
 
         Ok(crate::core::filesystem::apply_read_dir_options(
-            result, offset, limit, sort_by, sort_order,
+            result, offset, limit, sort_by, sort_order, detail,
         ))
     }
 
@@ -302,9 +303,9 @@ impl FileSystem for KVFileSystem {
                 let name = key.split('/').last().unwrap_or(&key).to_string();
                 Ok(FileInfo {
                     name,
-                    size: entry.value.len() as u64,
-                    mode: 0o644,
-                    mod_time: entry.mod_time,
+                    size: Some(entry.value.len() as u64),
+                    mode: Some(0o644),
+                    mod_time: Some(entry.mod_time),
                     is_dir: false,
                 })
             }
@@ -526,7 +527,7 @@ mod tests {
         write_key(&fs, "/key2", b"val2").await;
         write_key(&fs, "/key3", b"val3").await;
 
-        let entries = fs.read_dir("/", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 3);
     }
 
@@ -540,7 +541,7 @@ mod tests {
         write_key(&fs, "/user/123", b"alice").await;
         write_key(&fs, "/user/456", b"bob").await;
 
-        let entries = fs.read_dir("/user", None, None, None, None).await.unwrap();
+        let entries = fs.read_dir("/user", None, None, None, None, crate::ListDetail::None).await.unwrap();
         assert_eq!(entries.len(), 2);
     }
 

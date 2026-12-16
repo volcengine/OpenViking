@@ -47,12 +47,14 @@ const abstractLimit: Argument = {
   valueKey: 'abs_limit',
   placeholder: 'n',
 };
+const long: Argument = { name: 'long', kind: 'boolean', defaultValue: false };
 const lsOptions: readonly Argument[] = [
   recursive,
   { name: 'simple', kind: 'boolean', alias: '-s', defaultValue: false },
   all,
   nodeLimit,
   { ...abstractLimit, defaultValue: 256 },
+  long,
 ];
 const treeOptions: readonly Argument[] = [
   {
@@ -69,12 +71,14 @@ const treeOptions: readonly Argument[] = [
   nodeLimit,
   all,
   { ...abstractLimit, defaultValue: 128 },
+  long,
 ];
 
 function listingQuery(values: ArgumentValues) {
   return {
     uri: values.uri as string,
     output: 'agent',
+    detail: values.long === true ? 'full' : undefined,
     abs_limit: values.abs_limit as number,
     show_all_hidden: values.show_all_hidden === true,
     node_limit: values.node_limit as number,

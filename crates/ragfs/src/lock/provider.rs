@@ -1501,8 +1501,8 @@ impl PathLockProvider for FilesystemPathLockProvider {
                                 )));
                             }
                         };
-                        let age = std::time::SystemTime::now()
-                            .duration_since(info.mod_time)
+                        let age = info.mod_time
+                            .and_then(|time| std::time::SystemTime::now().duration_since(time).ok())
                             .unwrap_or_default()
                             .as_secs_f64();
                         if age <= self.empty_token_expire_secs {

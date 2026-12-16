@@ -707,6 +707,7 @@ export class OpenVikingClient {
           simple: options.simple ?? false,
           recursive: options.recursive ?? false,
           output: options.output ?? "original",
+          detail: options.detail,
           abs_limit: options.absLimit ?? 256,
           include_abstract: options.includeAbstract,
           include_overview: options.includeOverview,
@@ -741,6 +742,7 @@ export class OpenVikingClient {
         query: {
           uri: normalizeURI(uri),
           output: options.output ?? "original",
+          detail: options.detail,
           abs_limit: options.absLimit ?? 128,
           include_abstract: options.includeAbstract,
           include_overview: options.includeOverview,

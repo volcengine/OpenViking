@@ -20,6 +20,7 @@ test('the tree palette displays the current flags, defaults, and required URI', 
         ['-n, --node-limit <n>', '256'],
         ['-a, --all', 'false'],
         ['-l, --abs-limit <n>', '128'],
+        ['--long', 'false'],
       ],
     );
     assert.equal(rows[0].cells[1].textContent, '是');
@@ -35,12 +36,13 @@ test('tree and ls send Volc filesystem options and defaults to the native endpoi
     return ok([]);
   });
   try {
-    await host.execute('ov tree viking://resources -L 2 -l=64 -n 20 -a');
+    await host.execute('ov tree viking://resources -L 2 -l=64 -n 20 -a --long');
     assert.equal(calls.at(-1).pathname, '/gateway/api/v1/fs/tree');
     assert.deepEqual(Object.fromEntries(calls.at(-1).searchParams), {
       uri: 'viking://resources',
       output: 'agent',
       abs_limit: '64',
+      detail: 'full',
       show_all_hidden: 'true',
       node_limit: '20',
       level_limit: '2',
@@ -59,12 +61,13 @@ test('tree and ls send Volc filesystem options and defaults to the native endpoi
       offset: '1',
     });
 
-    await host.execute('ov ls -s -r --all --abs-limit 50');
+    await host.execute('ov ls -s -r --all --abs-limit 50 --long');
     assert.equal(calls.at(-1).pathname, '/gateway/api/v1/fs/ls');
     assert.deepEqual(Object.fromEntries(calls.at(-1).searchParams), {
       uri: 'viking://',
       output: 'agent',
       abs_limit: '50',
+      detail: 'full',
       show_all_hidden: 'true',
       node_limit: '256',
       simple: 'true',

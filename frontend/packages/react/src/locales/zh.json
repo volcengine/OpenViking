@@ -320,6 +320,7 @@
   "console_parameters_from": "已存在的来源目录 URI，可重复传入 --from，或用英文逗号分隔多个 URI",
   "console_parameters_from_uri": "已存在的资源 URI",
   "console_parameters_fs_node_limit": "最大节点数",
+  "console_parameters_long": "返回大小、模式和修改时间",
   "console_parameters_glob_pattern": "用于匹配的 glob 表达式，例如 *.md",
   "console_parameters_grep_pattern": "用于匹配的文本或正则表达式",
   "console_parameters_ignore_case": "匹配时忽略大小写",

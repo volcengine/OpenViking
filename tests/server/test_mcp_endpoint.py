@@ -1226,6 +1226,7 @@ async def test_list_renders_summaries_and_preserves_page_options(
         recursive=recursive,
         output="original",
         include_abstract=True,
+        detail="none",
         tags=tags,
         include_tags=include_tags,
         offset=2,
@@ -1288,7 +1289,7 @@ async def test_list_forwards_and_renders_tags(service):
         line for line in filtered_listing.splitlines() if line.startswith("[file]")
     } == expected_files
     assert sum(line.startswith("  - ") for line in filtered_listing.splitlines()) == 2
-    filtered = await tree(uri=root, tags=["team=search"], include_tags=True)
+    filtered = await tree(uri=root, tags=["team=search"], include_tags=True, detail="full")
     assert set(filtered.splitlines()[1:]) == {
         'topic/guide.md (14 B) tags=["team=search"]',
         'topic/reference.md (15 B) tags=["team=search"]',
@@ -2661,7 +2662,7 @@ async def test_tree_renders_indented_hierarchy(service):
     await write(uri=f"{root}/sub/a.md", content="alpha\n")
     await write(uri=f"{root}/sub/deeper/b.md", content="beta\n")
 
-    result = await tree(uri=root)
+    result = await tree(uri=root, detail="full")
     assert result.splitlines()[1:] == [
         "sub/",
         "  deeper/",
@@ -2671,8 +2672,8 @@ async def test_tree_renders_indented_hierarchy(service):
     ]
 
     shallow = await tree(uri=root, level_limit=1)
-    assert shallow.splitlines()[1:] == ["sub/", "top.md (4 B)"]
-    assert await tree(uri=root, node_limit=5) == result
+    assert shallow.splitlines()[1:] == ["sub/", "top.md"]
+    assert await tree(uri=root, node_limit=5, detail="full") == result
     partial = await tree(uri=root, node_limit=1)
     assert partial.splitlines()[1] == "sub/"
     assert "(truncated at node_limit=1" in partial
@@ -2691,7 +2692,7 @@ async def test_tree_respects_level_limit(service):
     assert "deep.md" not in shallow
 
     full = await tree(uri="viking://resources/test_tree_depth", level_limit=10)
-    assert "\n    deep.md (2 B)" in full
+    assert "\n    deep.md" in full
 
 
 async def test_tree_node_limit_adds_truncation_note(service):
@@ -2732,7 +2733,7 @@ async def test_tree_include_abstract_renders_directory_abstracts(service, monkey
     result = await tree(uri="viking://user/test_user/skills", include_abstract=True)
 
     assert "\npr-review/\n  - name: pr-review description: Review a PR diff\n" in result
-    assert "\n  SKILL.md (42 B)" in result
+    assert "\n  SKILL.md\n" in result + "\n"
     assert captured["output"] == "agent"
     assert captured["abs_limit"] == 1024
 
@@ -2752,13 +2753,13 @@ async def test_tree_include_abstract_skips_not_ready_placeholders(service):
     result = await tree(uri=root, include_abstract=True)
     assert "  - name: pdf description: Fill PDF forms" in result
     assert "not ready" not in result
-    assert {"  scripts/", "  references/", "  SKILL.md (5 B)"} <= set(result.splitlines())
+    assert {"  scripts/", "  references/", "  SKILL.md"} <= set(result.splitlines())
 
 
 async def test_tree_include_abstract_still_renders(service):
     await write(uri="viking://resources/test_tree_abs/note.md", content="hello tree\n")
 
-    result = await tree(uri="viking://resources/test_tree_abs", include_abstract=True)
+    result = await tree(uri="viking://resources/test_tree_abs", include_abstract=True, detail="full")
     assert "\nnote.md (11 B)" in result
 
 
@@ -2789,7 +2790,7 @@ async def test_tree_forwards_and_renders_tags(service, monkeypatch):
 
     assert captured["tags"] == ["team=search"]
     assert captured["include_tags"] is True
-    assert '\nguide.md (12 B) tags=["team=search"]' in result
+    assert '\nguide.md tags=["team=search"]' in result
 
 
 async def test_tree_with_tag_filter_prints_each_match_as_a_path(service, monkeypatch):
@@ -2807,7 +2808,7 @@ async def test_tree_with_tag_filter_prints_each_match_as_a_path(service, monkeyp
 
     result = await tree(uri="viking://user/test_user/memories", tags=["Team=Search"])
 
-    assert result.splitlines()[1:] == ["events/2026/launch.md (12 B)", "entities/people/"]
+    assert result.splitlines()[1:] == ["events/2026/launch.md", "entities/people/"]
 
 
 @pytest.mark.parametrize("tags", [None, ["team=search"]])
@@ -2846,7 +2847,7 @@ async def test_tree_renders_summaries_with_tags_and_pagination(
     prefix = "docs/" if tags else ""
     tag_suffix = ' tags=["team=search"]' if include_tags else ""
     assert result.splitlines()[1:] == [
-        f"{indent}{prefix}guide.md (12 B){tag_suffix}",
+        f"{indent}{prefix}guide.md{tag_suffix}",
         f"{indent}  - File summary",
         f"{indent}{prefix}examples/{tag_suffix}",
         f"{indent}  - Directory summary",
@@ -2856,6 +2857,8 @@ async def test_tree_renders_summaries_with_tags_and_pagination(
         uri,
         ctx=DEFAULT_CTX,
         output="agent",
+        include_abstract=True,
+        detail="none",
         abs_limit=1024,
         node_limit=2,
         level_limit=3,

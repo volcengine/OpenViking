@@ -484,6 +484,7 @@ class MemoryLsTool(MemoryTool):
             entries = await ctx.viking_fs.ls(
                 uri,
                 output="agent",
+                detail="full",
                 abs_limit=256,
                 show_all_hidden=False,
                 node_limit=1000,
@@ -501,7 +502,8 @@ class MemoryLsTool(MemoryTool):
                 if e.get("isDir", False):
                     result_lines.append(f"{name}/")
                 else:
-                    result_lines.append(f"{name} {_format_size(e.get('size', 0))}")
+                    size = e.get("size")
+                    result_lines.append(name if size is None else f"{name} {_format_size(size)}")
             if not result_lines:
                 return "Directory is empty. You can write new files to create memory content."
             return "\n".join(result_lines)

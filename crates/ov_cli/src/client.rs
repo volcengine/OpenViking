@@ -739,6 +739,7 @@ impl HttpClient {
     pub async fn ls(
         &self,
         uri: &str,
+        detail: &str,
         simple: bool,
         recursive: bool,
         output: &str,
@@ -758,6 +759,7 @@ impl HttpClient {
     ) -> Result<serde_json::Value> {
         let mut params = vec![
             ("uri".to_string(), uri.to_string()),
+            ("detail".to_string(), detail.to_string()),
             ("simple".to_string(), simple.to_string()),
             ("recursive".to_string(), recursive.to_string()),
             ("output".to_string(), output.to_string()),
@@ -799,6 +801,7 @@ impl HttpClient {
     pub async fn tree(
         &self,
         uri: &str,
+        detail: &str,
         output: &str,
         abs_limit: i32,
         include_abstract: Option<bool>,
@@ -816,6 +819,7 @@ impl HttpClient {
     ) -> Result<serde_json::Value> {
         let mut params = vec![
             ("uri".to_string(), uri.to_string()),
+            ("detail".to_string(), detail.to_string()),
             ("output".to_string(), output.to_string()),
             ("abs_limit".to_string(), abs_limit.to_string()),
             ("show_all_hidden".to_string(), show_all_hidden.to_string()),

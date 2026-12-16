@@ -43,6 +43,6 @@ pub use stats::{FilesystemStats, FsOperation, OperationStats, OperationTimer, St
 pub use stats_wrapper::StatsWrappedFS;
 pub use types::{
     BackendItemConfig, BackendRole, BackendsConfig, ConfigParameter, ConfigValue, EncryptionConfig,
-    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListSortBy, PluginConfig,
-    SortOrder, TreeEntry, WriteFlag,
+    FileInfo, GlobEntry, GlobPage, GrepMatch, GrepOptions, GrepResult, ListDetail, ListSortBy,
+    PluginConfig, SortOrder, TreeEntry, WriteFlag,
 };

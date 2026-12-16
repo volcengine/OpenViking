@@ -755,12 +755,11 @@ async fn load_ignore_matcher(
 
 /// Project a `FileInfo` into the `(size, mtime_ns)` pair Fast Path 1 keys on.
 ///
-/// Returns `None` when the file's `mod_time` is unrepresentable (pre-epoch
-/// times wider than `i128` can hold are degenerate). A `None` here means the
+/// Returns `None` when metadata is missing or the time is pre-epoch. A `None` here means the
 /// path simply will not participate in Fast Path 1 — the slow path
 /// (read+SHA-1) is taken and the cache entry is dropped, never poisoned.
 fn stat_signature(info: &FileInfo) -> Option<(u64, i128)> {
-    let dur = info.mod_time.duration_since(UNIX_EPOCH).ok()?;
+    let dur = info.mod_time?.duration_since(UNIX_EPOCH).ok()?;
     let nanos: i128 = dur.as_nanos() as i128;
-    Some((info.size, nanos))
+    Some((info.size?, nanos))
 }

@@ -53,8 +53,9 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 | simple | bool | 否 | False | 仅返回相对路径 |
 | recursive | bool | 否 | False | 递归列出所有子目录 |
 | output | str | 否 | HTTP：`agent`；SDK：`original` | 输出格式：`agent` 或 `original` |
+| detail | str | 否 | `none` | 使用 `full` 返回可用的大小、文件模式和修改时间 |
 | abs_limit | int | 否 | 256 | 返回的摘要最大长度 |
-| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要。未设置时沿用旧 `output` 语义（`agent` 返回，`original` 不返回） |
+| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要 |
 | include_overview | bool | 否 | 未设置 | 是否返回目录 L1 概览。未设置时不返回 |
 | overview_limit | int | 否 | 4000 | 返回的概览最大长度 |
 | show_all_hidden | bool | 否 | False | 像 `-a` 一样包含隐藏文件 |
@@ -67,14 +68,16 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 | include_tags | bool | 否 | False | 不按标签过滤时，也返回 tags |
 | tags | string[] | 否 | 未设置 | 仅返回同时匹配全部 `k=v` 检索标签的条目 |
 
-`tags` 使用 AND 语义，并在 `offset` 和 `limit` 前应用。摘要和概览只附加到分页选中的条目，不占用 `node_limit`。文件摘要读取向量库 L2 记录的 `abstract` 字段；未索引或没有摘要的文件返回空字符串，列举时不会现场生成摘要。目录摘要读取 `.abstract.md`；概览仍仅适用于目录，文件的 `overview` 为空。显式传入 `include_abstract=true|false` 会覆盖 `output` 隐含的旧行为。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true`（CLI：`-f tags`）才返回它们。HTTP 的 `simple=true` 保持仅返回路径；CLI 同时指定 `--simple` 和 `--fields` 时会获取条目对象，再按指定列输出。
+`detail` 与 `output` 独立，不影响分页。默认省略大小、文件模式和修改时间。传入 `detail=full` 返回可用的字段；其中目录大小为 `null`，空文件大小为 `0`。指定 `sort_by=mtime` 时，即使传入 `detail=none`，`ls` 也会返回详情。无效的 `detail` 值返回 HTTP 400（`INVALID_ARGUMENT`）。
 
-**条目结构**
+`tags` 使用 AND 语义，并在 `offset` 和 `limit` 前应用。摘要和概览只附加到分页选中的条目，不占用 `node_limit`。文件摘要读取向量库 L2 记录的 `abstract` 字段；未索引或没有摘要的文件返回空字符串，列举时不会现场生成摘要。目录摘要读取 `.abstract.md`；概览仍仅适用于目录，文件的 `overview` 为空。传入 `include_abstract=true` 获取摘要。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true`（CLI：`-f tags`）才返回它们。HTTP 的 `simple=true` 保持仅返回路径；CLI 同时指定 `--simple` 和 `--fields` 时会获取条目对象，再按指定列输出。
+
+**条目结构（`detail=full`）**
 
 ```python
 {
     "name": "docs",           # 文件/目录名称
-    "size": 4096,             # 大小（字节）
+    "size": None,             # 文件大小（字节）
     "mode": 16877,            # 文件模式
     "modTime": "2024-01-01T00:00:00Z",  # ISO 时间戳
     "isDir": True,            # 如果是目录则为 True
@@ -112,6 +115,7 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 ```python
 page = client.ls_page(
     uri="viking://resources/",
+    detail="full",
     offset=100,
     limit=100,
     sort_by="mtime",
@@ -130,6 +134,7 @@ print("是否还有更多节点：", page["has_more"])
 
 ```typescript
 const page = await client.listPage("viking://resources/docs/", {
+  detail: "full",
   tags: ["team=search", "env=prod"],
   includeAbstract: true,
   includeOverview: true,
@@ -142,6 +147,7 @@ console.log("是否还有更多节点：", page.hasMore);
 
 ```go
 page, err := client.ListPage(ctx, "viking://resources/", &openviking.ListOptions{
+    Detail:          "full",
     Tags:            []string{"team=search", "env=prod"},
     IncludeAbstract: openviking.Bool(true),
     AbsLimit:        512,
@@ -162,7 +168,7 @@ fmt.Println("是否还有更多节点：", page.HasMore)
 **HTTP API**
 
 ```
-GET /api/v1/fs/ls?uri={uri}&offset={int}&limit={int}
+GET /api/v1/fs/ls?uri={uri}&offset={int}&limit={int}&detail={none|full}
 ```
 
 ```bash
@@ -178,6 +184,7 @@ curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&simple=t
 curl -G "http://localhost:1933/api/v1/fs/ls" \
   --data-urlencode "uri=viking://resources/project/readme.md" \
   --data-urlencode "output=original" \
+  --data-urlencode "detail=full" \
   -H "X-API-Key: your-key"
 
 # 递归列表
@@ -201,8 +208,8 @@ curl -G "http://localhost:1933/api/v1/fs/ls" \
 **CLI**
 
 ```bash
-ov ls viking://resources/ [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
-ov tree viking://resources/my-project/ [--simple] [--tags team=search,env=prod] [-f FIELDS]
+ov ls viking://resources/ [--long] [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
+ov tree viking://resources/my-project/ [--long] [--simple] [--tags team=search,env=prod] [-f FIELDS]
 ov glob "**/*.md" [--uri viking://resources/] [--simple] [--tags team=search,env=prod] [-f FIELDS]
 
 # 显示文件和目录的摘要
@@ -219,9 +226,11 @@ ov ls viking://resources/ --simple --fields uri,tags
 
 CLI 会按所选列请求 `extra_fields`（`locked`、`id`、`count`）；选择 `tags` 列时会请求 `include_tags=true`。这些列选择不改变 `tags` 的 AND 过滤语义。
 
+`ls` 和 `tree` 的 `--long` 会请求详情。使用 `--fields` 选择 `size`、`mode` 或 `mtime` 也会请求详情。
+
 HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应用可见性、tags、offset 和 limit 后仍有后续匹配节点；Python、TypeScript 和 Go SDK 继续返回 `result` 数组。CLI 检测到后续节点时会在输出末尾显示翻页提示。
 
-**响应（`output=original`、`include_tags=true`）**
+**响应（`output=original`、`detail=none`、`include_tags=true`）**
 
 ```json
 {
@@ -229,9 +238,6 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
   "result": [
     {
       "name": "docs",
-      "size": 4096,
-      "mode": 16877,
-      "modTime": "2024-01-01T00:00:00Z",
       "isDir": true,
       "uri": "viking://resources/docs/",
       "access": "read",
@@ -271,8 +277,9 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
 |------|------|------|--------|------|
 | uri | str | 是 | - | 文件或目录的 Viking URI |
 | output | str | 否 | HTTP：`agent`；SDK：`original` | 输出格式：`agent` 或 `original` |
+| detail | str | 否 | `none` | 使用 `full` 返回可用的大小、文件模式和修改时间 |
 | abs_limit | int | 否 | HTTP：256；SDK：128 | 返回的摘要最大长度 |
-| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要。未设置时沿用旧 `output` 语义（`agent` 返回，`original` 不返回） |
+| include_abstract | bool | 否 | 未设置 | 是否返回目录 L0 摘要和文件摘要 |
 | include_overview | bool | 否 | 未设置 | 是否返回目录 L1 概览。未设置时不返回 |
 | overview_limit | int | 否 | 4000 | 返回的概览最大长度 |
 | show_all_hidden | bool | 否 | False | 像 `-a` 一样包含隐藏文件 |
@@ -285,7 +292,7 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
 | include_tags | bool | 否 | False | 不按标签过滤时，也返回 tags |
 | tags | string[] | 否 | 未设置 | 仅保留同时匹配全部 `k=v` 检索标签的节点 |
 
-目录过滤和 `tags` 均在 `offset`、`limit` 前应用。摘要和概览不占用 `node_limit`。与 `ls` 一样，文件摘要读取向量库 L2 记录，缺失时为空；概览仍仅适用于目录。显式传入 `include_abstract=true|false` 会覆盖 `output` 隐含的旧行为。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true` 才返回它们。
+目录过滤和 `tags` 均在 `offset`、`limit` 前应用。摘要和概览不占用 `node_limit`。与 `ls` 一样，文件摘要读取向量库 L2 记录，缺失时为空；概览仍仅适用于目录。传入 `include_abstract=true` 获取摘要。带 tags 过滤的响应会返回 `tags`；未过滤时需传 `include_tags=true` 才返回它们。
 
 
 **Python SDK (HTTP)**
@@ -293,6 +300,7 @@ HTTP 响应中的 `result` 保持为条目数组。`has_more=true` 表示在应�
 ```python
 page = client.tree_page(
     uri="viking://resources/",
+    detail="full",
     offset=100,
     limit=100,
     tags=["team=search", "env=prod"],
@@ -310,6 +318,7 @@ print("是否还有更多节点：", page["has_more"])
 
 ```typescript
 const page = await client.treePage("viking://resources/docs/", {
+  detail: "full",
   nodeLimit: 100,
   tags: ["team=search", "env=prod"],
   includeAbstract: true,
@@ -323,6 +332,7 @@ console.log("是否还有更多节点：", page.hasMore);
 
 ```go
 page, err := client.TreePage(ctx, "viking://resources/", &openviking.TreeOptions{
+    Detail:          "full",
     Tags:            []string{"team=search", "env=prod"},
     DirectoriesOnly: true,
     IncludeAbstract: openviking.Bool(true),
@@ -342,11 +352,11 @@ fmt.Println("是否还有更多节点：", page.HasMore)
 **HTTP API**
 
 ```
-GET /api/v1/fs/tree?uri={uri}&offset={int}&limit={int}
+GET /api/v1/fs/tree?uri={uri}&offset={int}&limit={int}&detail={none|full}
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/fs/tree?uri=viking://resources/" \
+curl -X GET "http://localhost:1933/api/v1/fs/tree?uri=viking://resources/&detail=full" \
   -H "X-API-Key: your-key"
 
 # 仅返回同时包含 team=search 和 env=prod 的节点
@@ -372,7 +382,7 @@ ov tree viking://resources/my-project/ \
 
 与 `ls` 一致，HTTP 响应中的 `result` 保持为节点数组，`has_more` 位于响应顶层。CLI 检测到 `has_more=true` 时会在树输出末尾显示后续节点提示。
 
-**响应（`output=original`、`include_tags=true`）**
+**响应（`output=original`、`detail=full`、`include_tags=true`）**
 
 ```json
 {
@@ -380,7 +390,7 @@ ov tree viking://resources/my-project/ \
   "result": [
     {
       "name": "docs",
-      "size": 4096,
+      "size": null,
       "isDir": true,
       "rel_path": "docs/",
       "uri": "viking://resources/docs/",

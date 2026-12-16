@@ -110,6 +110,7 @@ class SessionSkillContextProvider(SessionExtractContextProvider):
                 entries = await self._viking_fs.ls(
                     skill_root_uri,
                     output="agent",
+                    include_abstract=True,
                     abs_limit=256,
                     show_all_hidden=False,
                     node_limit=1000,

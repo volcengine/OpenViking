@@ -185,11 +185,12 @@ describe('transferSharedResource', () => {
 
 describe('fetchFsList', () => {
   it('requests newest entries before the server applies node_limit', async () => {
-    await fetchFsList('viking://~/sessions', { nodeLimit: 200 })
+    await fetchFsList('viking://~/sessions', { nodeLimit: 200, detail: 'full' })
 
     expect(getFsLsMock).toHaveBeenCalledWith({
       query: expect.objectContaining({
         node_limit: 200,
+        detail: 'full',
         sort_by: 'mtime',
         sort_order: 'desc',
       }),

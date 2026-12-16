@@ -696,12 +696,14 @@ impl FileSystem for CachedFileSystem {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
+        let detail = detail.for_sort(sort_by);
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self
                 .backend
-                .read_dir(path, offset, limit, sort_by, sort_order)
+                .read_dir(path, offset, limit, sort_by, sort_order, detail)
                 .await;
         }
 
@@ -711,24 +713,25 @@ impl FileSystem for CachedFileSystem {
             "limit": limit,
             "sort_by": sort_by,
             "sort_order": sort_order,
+            "detail": detail,
         })) {
             Ok(request) => request,
             Err(_) => {
                 self.metrics.error();
                 return self
                     .backend
-                    .read_dir(path, offset, limit, sort_by, sort_order)
+                    .read_dir(path, offset, limit, sort_by, sort_order, detail)
                     .await;
             }
         };
         self.get_or_fill_query("read_dir", &normalized, request, query_hash, || async {
             let mut entries = self
                 .backend
-                .read_dir(path, None, None, sort_by, sort_order)
+                .read_dir(path, None, None, sort_by, sort_order, detail)
                 .await?;
             entries.retain(|entry| !is_hidden_internal_name(&entry.name));
             Ok(apply_read_dir_options(
-                entries, offset, limit, sort_by, sort_order,
+                entries, offset, limit, sort_by, sort_order, detail,
             ))
         })
         .await
@@ -841,7 +844,9 @@ impl FileSystem for CachedFileSystem {
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
         directories_only: bool,
+        detail: crate::ListDetail,
     ) -> Result<Vec<TreeEntry>> {
+        let detail = detail.for_sort(sort_by);
         let normalized = normalize_path(path);
         if is_internal_cache_path(&normalized) {
             return self
@@ -855,6 +860,7 @@ impl FileSystem for CachedFileSystem {
                     sort_by,
                     sort_order,
                     directories_only,
+                    detail,
                 )
                 .await;
         }
@@ -868,6 +874,7 @@ impl FileSystem for CachedFileSystem {
             "sort_by": sort_by,
             "sort_order": sort_order,
             "directories_only": directories_only,
+            "detail": detail,
         })) {
             Ok(request) => request,
             Err(_) => {
@@ -883,6 +890,7 @@ impl FileSystem for CachedFileSystem {
                         sort_by,
                         sort_order,
                         directories_only,
+                        detail,
                     )
                     .await;
             }
@@ -904,6 +912,7 @@ impl FileSystem for CachedFileSystem {
                         sort_by,
                         sort_order,
                         directories_only,
+                        detail,
                     )
                     .await?;
                 entries.retain(|entry| {

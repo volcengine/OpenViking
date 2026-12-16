@@ -130,6 +130,7 @@ async def build_rfv_snapshot(
         if not recursive:
             entries = await viking_fs.ls(
                 root,
+                detail="full",
                 node_limit=None,
                 show_all_hidden=True,
                 ctx=ctx,
@@ -138,6 +139,7 @@ async def build_rfv_snapshot(
         raw_entries = await viking_fs.tree(
             root,
             output="original",
+            detail="full",
             show_all_hidden=True,
             node_limit=None,
             level_limit=None,

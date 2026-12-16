@@ -68,7 +68,8 @@ class OverwriteChanges:
             offset = 0
             while True:
                 page = await agfs.ls(
-                    self.path(parent), offset=offset, limit=100, sort_by="name", fs_ctx=self.fs_ctx
+                    self.path(parent), offset=offset, limit=100, sort_by="name",
+                    detail="full", fs_ctx=self.fs_ctx,
                 )
                 for entry in page:
                     name = entry["name"]

@@ -7,6 +7,7 @@ fn server_commands_require_existing_cli_config() {
     let paged_ls = Cli::try_parse_from([
         "ov",
         "ls",
+        "--long",
         "--offset",
         "4",
         "--limit",
@@ -25,6 +26,7 @@ fn server_commands_require_existing_cli_config() {
         "ov",
         "tree",
         "viking://resources",
+        "--long",
         "--offset",
         "6",
         "--limit",
@@ -40,6 +42,7 @@ fn server_commands_require_existing_cli_config() {
 
     match paged_ls.command {
         Commands::Ls {
+            long,
             offset,
             limit,
             sort_by,
@@ -50,6 +53,7 @@ fn server_commands_require_existing_cli_config() {
             overview_limit,
             ..
         } => {
+            assert!(long);
             assert_eq!(offset, 4);
             assert_eq!(limit, Some(5));
             assert_eq!(sort_by.as_deref(), Some("mtime"));
@@ -63,6 +67,7 @@ fn server_commands_require_existing_cli_config() {
     }
     match paged_tree.command {
         Commands::Tree {
+            long,
             offset,
             limit,
             node_limit,
@@ -72,6 +77,7 @@ fn server_commands_require_existing_cli_config() {
             overview_limit,
             ..
         } => {
+            assert!(long);
             assert_eq!(offset, 6);
             assert_eq!(limit, Some(7));
             assert_eq!(node_limit, 256);

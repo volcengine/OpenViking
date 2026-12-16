@@ -37,8 +37,8 @@ pub(super) fn build_tree_entries_from_flat_listing<F>(
 where
     F: Fn(&str) -> String,
 {
-    let mut seen_dirs: HashSet<String> = HashSet::new();
-    let mut entries: Vec<(String, bool, u64, SystemTime)> = Vec::new();
+    let mut seen_dirs = HashSet::new();
+    let mut entries: Vec<(String, bool, u64, Option<SystemTime>)> = Vec::new();
 
     for obj in objects {
         let raw_path = key_to_path(&obj.key);
@@ -54,7 +54,7 @@ where
                 continue;
             }
             if seen_dirs.insert(dir_path.clone()) {
-                entries.push((dir_path, true, 0, SystemTime::now()));
+                entries.push((dir_path, true, 0, obj.last_modified));
             }
         } else {
             let file_path = raw_path;
@@ -70,13 +70,13 @@ where
             for i in 1..rel_parts.len() {
                 let dir_path = format!("{}/{}", base, rel_parts[..i].join("/"));
                 if seen_dirs.insert(dir_path.clone()) {
-                    entries.push((dir_path, true, 0, SystemTime::now()));
+                    entries.push((dir_path, true, 0, None));
                 }
             }
         }
     }
 
-    let mut filtered: Vec<&(String, bool, u64, SystemTime)> = Vec::new();
+    let mut filtered = Vec::new();
     for entry in &entries {
         let (path, is_dir, _size, _mod_time) = entry;
         let name = s3_file_name(path);
@@ -136,8 +136,8 @@ where
             rel_path,
             info: FileInfo {
                 name,
-                size: *size,
-                mode: if *is_dir { 0o755 } else { 0o644 },
+                size: Some(*size),
+                mode: Some(if *is_dir { 0o755 } else { 0o644 }),
                 mod_time: *mod_time,
                 is_dir: *is_dir,
             },
@@ -202,7 +202,7 @@ mod tests {
         client::ObjectMeta {
             key: key.to_string(),
             size,
-            last_modified: std::time::SystemTime::now(),
+            last_modified: Some(std::time::SystemTime::now()),
             is_dir_marker,
         }
     }
@@ -241,21 +241,23 @@ mod tests {
         assert!(dir.info.is_dir);
         assert_eq!(dir.path, "/mydir");
         assert_eq!(dir.rel_path, "mydir");
-        assert_eq!(dir.info.size, 0);
-        assert_eq!(dir.info.mode, 0o755);
+        assert_eq!(dir.info.size, Some(0));
+        assert_eq!(dir.info.mode, Some(0o755));
+        assert_eq!(dir.info.mod_time, objects[0].last_modified);
     }
 
     #[test]
     fn test_build_tree_entries_dir_dedup() {
         let objects = vec![
-            make_meta("mydir/", 0, true),
             make_meta("mydir/file.txt", 100, false),
+            make_meta("mydir/", 0, true),
         ];
         let result =
             build_tree_entries_from_flat_listing("/", &objects, false, None, identity_key_to_path)
                 .unwrap();
         assert_eq!(result.len(), 2);
         assert!(result[0].info.is_dir);
+        assert!(result[0].info.mod_time.is_none());
         assert!(result[1].info.is_dir == false);
     }
 

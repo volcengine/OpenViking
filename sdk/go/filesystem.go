@@ -45,6 +45,9 @@ func (c *Client) ListPage(ctx context.Context, uri string, opts *ListOptions) (*
 	queryBool(query, "simple", opts.Simple)
 	queryBool(query, "recursive", opts.Recursive)
 	query.Set("output", output)
+	if opts.Detail != "" {
+		query.Set("detail", opts.Detail)
+	}
 	queryInt(query, "abs_limit", absLimit)
 	if opts.IncludeAbstract != nil {
 		queryBool(query, "include_abstract", *opts.IncludeAbstract)
@@ -121,6 +124,9 @@ func (c *Client) TreePage(ctx context.Context, uri string, opts *TreeOptions) (*
 	query := url.Values{}
 	query.Set("uri", NormalizeURI(uri))
 	query.Set("output", output)
+	if opts.Detail != "" {
+		query.Set("detail", opts.Detail)
+	}
 	queryInt(query, "abs_limit", absLimit)
 	if opts.IncludeAbstract != nil {
 		queryBool(query, "include_abstract", *opts.IncludeAbstract)

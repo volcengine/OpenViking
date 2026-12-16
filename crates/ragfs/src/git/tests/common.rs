@@ -137,6 +137,7 @@
             _limit: Option<usize>,
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<FileInfo>> {
             unimplemented!()
         }
@@ -167,6 +168,7 @@
             _sort_by: Option<crate::core::ListSortBy>,
             _sort_order: Option<crate::core::SortOrder>,
             _directories_only: bool,
+            _detail: crate::ListDetail,
         ) -> Result<Vec<TreeEntry>> {
             let prefix = if path == "/" {
                 "/".to_string()

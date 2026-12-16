@@ -388,7 +388,7 @@ pub struct ObjectMeta {
     /// Object size in bytes
     pub size: i64,
     /// Last modified time
-    pub last_modified: SystemTime,
+    pub last_modified: Option<SystemTime>,
     /// Whether this is a directory marker
     pub is_dir_marker: bool,
 }
@@ -928,8 +928,7 @@ impl S3Client {
                 let size = resp.content_length.unwrap_or(0);
                 let last_modified = resp
                     .last_modified()
-                    .map(aws_datetime_to_systemtime)
-                    .unwrap_or(UNIX_EPOCH);
+                    .map(aws_datetime_to_systemtime);
 
                 let is_dir_marker = key.ends_with('/');
 
@@ -1000,8 +999,7 @@ impl S3Client {
                 let size = obj.size.unwrap_or(0);
                 let last_modified = obj
                     .last_modified()
-                    .map(aws_datetime_to_systemtime)
-                    .unwrap_or(UNIX_EPOCH);
+                    .map(aws_datetime_to_systemtime);
 
                 files.push(ObjectMeta {
                     key: key.to_string(),
@@ -1068,8 +1066,7 @@ impl S3Client {
                 let size = obj.size.unwrap_or(0);
                 let last_modified = obj
                     .last_modified()
-                    .map(aws_datetime_to_systemtime)
-                    .unwrap_or(UNIX_EPOCH);
+                    .map(aws_datetime_to_systemtime);
 
                 let is_dir_marker = key.ends_with('/');
 
@@ -1127,8 +1124,7 @@ impl S3Client {
             let size = obj.size.unwrap_or(0);
             let last_modified = obj
                 .last_modified()
-                .map(aws_datetime_to_systemtime)
-                .unwrap_or(UNIX_EPOCH);
+                .map(aws_datetime_to_systemtime);
 
             objects.push(ObjectMeta {
                 key: key.to_string(),

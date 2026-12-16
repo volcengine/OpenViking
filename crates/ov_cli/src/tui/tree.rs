@@ -146,6 +146,7 @@ impl TreeState {
         let result = client
             .ls(
                 uri,
+                "none",
                 false,
                 false,
                 "original",

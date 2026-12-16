@@ -931,9 +931,10 @@ impl FileSystem for LeaseGuardedFileSystem {
         limit: Option<usize>,
         sort_by: Option<ListSortBy>,
         sort_order: Option<SortOrder>,
+        detail: crate::ListDetail,
     ) -> Result<Vec<FileInfo>> {
         self.inner
-            .read_dir(path, offset, limit, sort_by, sort_order)
+            .read_dir(path, offset, limit, sort_by, sort_order, detail)
             .await
     }
 
@@ -999,9 +1000,10 @@ pub async fn reconcile_prefix(
     }
 
     let entries = primary
-        .tree_directory(prefix, true, None, None, None, None, None, false)
+        .tree_directory(prefix, true, None, None, None, None, None, false, crate::ListDetail::Full)
         .await?;
-    ensure_directory(backup, prefix, root.mode).await?;
+    let mode = root.mode.ok_or_else(|| Error::internal(format!("missing mode for {prefix}")))?;
+    ensure_directory(backup, prefix, mode).await?;
     let mut current = HashSet::from([prefix.to_string()]);
     for entry in entries
         .iter()
@@ -1009,7 +1011,8 @@ pub async fn reconcile_prefix(
     {
         current.insert(entry.path.clone());
         if entry.info.is_dir {
-            ensure_directory(backup, &entry.path, entry.info.mode).await?;
+            let mode = entry.info.mode.ok_or_else(|| Error::internal(format!("missing mode for {}", entry.path)))?;
+            ensure_directory(backup, &entry.path, mode).await?;
         } else {
             copy_file_state(primary, backup, &entry.path).await?;
         }
@@ -1054,7 +1057,7 @@ async fn remove_stale_paths(
         Err(error) => return Err(error),
     }
     let entries = match backup
-        .tree_directory(prefix, true, None, None, None, None, None, false)
+        .tree_directory(prefix, true, None, None, None, None, None, false, crate::ListDetail::None)
         .await
     {
         Ok(entries) => entries,

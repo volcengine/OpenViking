@@ -1459,6 +1459,8 @@ class AsyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Any]:
         page = await self.ls_page(
             uri,
@@ -1478,6 +1480,7 @@ class AsyncHTTPClient:
             include_abstract=include_abstract,
             include_overview=include_overview,
             overview_limit=overview_limit,
+            detail=detail,
         )
         return page["result"]
 
@@ -1500,6 +1503,8 @@ class AsyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> ListPage:
         params: Dict[str, Any] = {
             "uri": VikingURI.normalize(uri),
@@ -1512,6 +1517,8 @@ class AsyncHTTPClient:
             "offset": offset,
             "overview_limit": overview_limit,
         }
+        if detail is not None:
+            params["detail"] = detail
         if include_abstract is not None:
             params["include_abstract"] = include_abstract
         if include_overview is not None:
@@ -1555,6 +1562,8 @@ class AsyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Dict[str, Any]]:
         page = await self.tree_page(
             uri,
@@ -1572,6 +1581,7 @@ class AsyncHTTPClient:
             include_overview=include_overview,
             overview_limit=overview_limit,
             directories_only=directories_only,
+            detail=detail,
         )
         return page["result"]
 
@@ -1592,6 +1602,8 @@ class AsyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> TreePage:
         params: Dict[str, Any] = {
             "uri": VikingURI.normalize(uri),
@@ -1603,6 +1615,8 @@ class AsyncHTTPClient:
             "offset": offset,
             "overview_limit": overview_limit,
         }
+        if detail is not None:
+            params["detail"] = detail
         if include_abstract is not None:
             params["include_abstract"] = include_abstract
         if include_overview is not None:
@@ -3550,6 +3564,8 @@ class SyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Any]:
         return self.ls_page(
             uri,
@@ -3569,6 +3585,7 @@ class SyncHTTPClient:
             include_abstract=include_abstract,
             include_overview=include_overview,
             overview_limit=overview_limit,
+            detail=detail,
         )["result"]
 
     def ls_page(
@@ -3590,6 +3607,8 @@ class SyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> ListPage:
         return run_async(
             self._async_client.ls_page(
@@ -3610,6 +3629,7 @@ class SyncHTTPClient:
                 include_abstract=include_abstract,
                 include_overview=include_overview,
                 overview_limit=overview_limit,
+                detail=detail,
             )
         )
 
@@ -3630,6 +3650,8 @@ class SyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Dict[str, Any]]:
         return self.tree_page(
             uri,
@@ -3647,6 +3669,7 @@ class SyncHTTPClient:
             include_overview=include_overview,
             overview_limit=overview_limit,
             directories_only=directories_only,
+            detail=detail,
         )["result"]
 
     def tree_page(
@@ -3666,6 +3689,8 @@ class SyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
+        *,
+        detail: Optional[Literal["none", "full"]] = None,
     ) -> TreePage:
         return run_async(
             self._async_client.tree_page(
@@ -3684,6 +3709,7 @@ class SyncHTTPClient:
                 include_overview=include_overview,
                 overview_limit=overview_limit,
                 directories_only=directories_only,
+                detail=detail,
             )
         )
 

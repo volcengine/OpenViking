@@ -533,6 +533,7 @@ pub(super) async fn dispatch(
         Commands::Ls {
             uri,
             simple,
+            long,
             recursive,
             abs_limit,
             include_abstract,
@@ -550,6 +551,7 @@ pub(super) async fn dispatch(
             handlers::handle_ls(
                 uri,
                 simple,
+                long,
                 recursive,
                 abs_limit,
                 include_abstract,
@@ -580,6 +582,7 @@ pub(super) async fn dispatch(
             limit,
             level_limit,
             simple,
+            long,
             fields,
             tags,
         } => {
@@ -596,6 +599,7 @@ pub(super) async fn dispatch(
                 limit,
                 level_limit,
                 simple,
+                long,
                 fields,
                 tags,
                 ctx,

@@ -2,9 +2,8 @@
 impl RAGFSBindingClient {
     /// List directory contents.
     ///
-    /// Returns a list of file info dicts with keys:
-    /// name, size, mode, modTime, isDir
-    #[pyo3(signature = (path, ctx=None, *, offset=0, limit=None, sort_by=None, sort_order=None))]
+    /// Returns name and isDir, plus available metadata for detail="full" or mtime sorting.
+    #[pyo3(signature = (path, ctx=None, *, offset=0, limit=None, sort_by=None, sort_order=None, detail="none"))]
     fn ls(
         &self,
         py: Python<'_>,
@@ -14,6 +13,7 @@ impl RAGFSBindingClient {
         limit: Option<i64>,
         sort_by: Option<&str>,
         sort_order: Option<&str>,
+        detail: &str,
     ) -> PyResult<Py<PyAny>> {
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
@@ -21,9 +21,10 @@ impl RAGFSBindingClient {
         let limit = parse_listing_limit(limit)?;
         let sort_by = parse_list_sort_by(sort_by)?;
         let sort_order = parse_sort_order(sort_order)?;
+        let detail = parse_list_detail(detail)?;
         let entries = self
             .run_scoped(py, fs_ctx, move || async move {
-                top.read_dir(&path, Some(offset), limit, sort_by, sort_order)
+                top.read_dir(&path, Some(offset), limit, sort_by, sort_order, detail)
                     .await
             })
             .map_err(to_py_err)?;
@@ -530,11 +531,12 @@ impl RAGFSBindingClient {
     ///     node_limit: Maximum number of nodes to return (default: None, no limit)
     ///     level_limit: Maximum depth relative to query root (default: None, no limit)
     ///     directories_only: Whether to return only directory entries (default: False)
+    ///     detail: "none" (default) or "full"; mtime sorting always uses full detail
     ///     ctx: Optional FsContext dict (e.g. {"account_id": ...})
     ///
     /// Returns:
     ///     A list of dicts, each with keys: path, rel_path, info, extra
-    #[pyo3(signature = (path, show_hidden=false, node_limit=None, level_limit=None, ctx=None, *, offset=0, sort_by=None, sort_order=None, directories_only=false))]
+    #[pyo3(signature = (path, show_hidden=false, node_limit=None, level_limit=None, ctx=None, *, offset=0, sort_by=None, sort_order=None, directories_only=false, detail="none"))]
     fn tree_directory(
         &self,
         py: Python<'_>,
@@ -547,6 +549,7 @@ impl RAGFSBindingClient {
         sort_by: Option<&str>,
         sort_order: Option<&str>,
         directories_only: bool,
+        detail: &str,
     ) -> PyResult<Py<PyAny>> {
         let fs_ctx = build_fs_context(ctx);
         let top = self.top.clone();
@@ -555,6 +558,7 @@ impl RAGFSBindingClient {
         let offset = parse_listing_offset(offset)?;
         let sort_by = parse_list_sort_by(sort_by)?;
         let sort_order = parse_sort_order(sort_order)?;
+        let detail = parse_list_detail(detail)?;
 
         let entries = self
             .run_scoped(py, fs_ctx, move || async move {
@@ -567,6 +571,7 @@ impl RAGFSBindingClient {
                     sort_by,
                     sort_order,
                     directories_only,
+                    detail,
                 )
                 .await
             })

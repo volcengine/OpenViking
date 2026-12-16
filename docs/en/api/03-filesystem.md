@@ -66,8 +66,9 @@ container must be a directory.
 | simple | bool | No | False | Return only relative paths |
 | recursive | bool | No | False | List all subdirectories recursively |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
+| detail | str | No | `none` | Use `full` to include available size, mode, and modification time |
 | abs_limit | int | No | 256 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
+| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
 | overview_limit | int | No | 4000 | Maximum returned overview length |
 | show_all_hidden | bool | No | False | Include hidden files like `-a` |
@@ -80,14 +81,16 @@ container must be a directory.
 | include_tags | bool | No | False | Return tags without requiring a tag filter |
 | tags | string[] | No | Unset | Return only entries matching every supplied `k=v` retrieval tag |
 
-`tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. An explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+`detail` is independent of `output` and does not change pagination. By default, size, mode, and modification time are omitted. Use `detail=full` to include those fields when available: directory size is `null`, and an empty file has size `0`. With `sort_by=mtime`, `ls` uses full detail even if `detail=none`. Invalid `detail` values return HTTP 400 (`INVALID_ARGUMENT`).
 
-**Entry Structure**
+`tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. Set `include_abstract=true` to request abstracts. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+
+**Entry Structure (`detail=full`)**
 
 ```python
 {
     "name": "docs",           # File/directory name
-    "size": 4096,             # Size in bytes
+    "size": None,             # Size in bytes for files
     "mode": 16877,            # File mode
     "modTime": "2024-01-01T00:00:00Z",  # ISO timestamp
     "isDir": True,            # True if directory
@@ -124,6 +127,7 @@ On case-insensitive `localfs`, directory name aliases that differ only by case m
 ```python
 page = client.ls_page(
     uri="viking://resources/",
+    detail="full",
     offset=100,
     limit=100,
     sort_by="mtime",
@@ -141,6 +145,7 @@ print("has more nodes:", page["has_more"])
 
 ```typescript
 const page = await client.listPage("viking://resources/docs/", {
+  detail: "full",
   includeAbstract: true,
   includeOverview: true,
 });
@@ -152,6 +157,7 @@ console.log("has more nodes:", page.hasMore);
 
 ```go
 page, err := client.ListPage(ctx, "viking://resources/", &openviking.ListOptions{
+    Detail:          "full",
     IncludeAbstract: openviking.Bool(true),
     AbsLimit:        512,
     IncludeOverview: openviking.Bool(true),
@@ -174,7 +180,7 @@ respectively.
 **HTTP API**
 
 ```
-GET /api/v1/fs/ls?uri={uri}&offset={int}&limit={int}
+GET /api/v1/fs/ls?uri={uri}&offset={int}&limit={int}&detail={none|full}
 ```
 
 ```bash
@@ -190,6 +196,7 @@ curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&simple=t
 curl -G "http://localhost:1933/api/v1/fs/ls" \
   --data-urlencode "uri=viking://resources/project/readme.md" \
   --data-urlencode "output=original" \
+  --data-urlencode "detail=full" \
   -H "X-API-Key: your-key"
 
 # Recursive listing
@@ -200,19 +207,21 @@ curl -X GET "http://localhost:1933/api/v1/fs/ls?uri=viking://resources/&recursiv
 **CLI**
 
 ```bash
-ov ls viking://resources/ [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
-ov tree viking://resources/my-project/ [--simple] [--tags team=search,env=prod] [-f FIELDS]
+ov ls viking://resources/ [--long] [--simple] [--recursive] [--include-abstract[=true|false]] [--include-overview[=true|false]] [--tags team=search,env=prod] [-f FIELDS]
+ov tree viking://resources/my-project/ [--long] [--simple] [--tags team=search,env=prod] [-f FIELDS]
 ov glob "**/*.md" [--uri viking://resources/] [--simple] [--tags team=search,env=prod] [-f FIELDS]
 
 # Show file and directory abstracts
 ov list viking://resources/ --fields name,abstract
 ```
 
+`--long` requests full detail for `ls` and `tree`. Selecting `size`, `mode`, or `mtime` with `--fields` also requests full detail.
+
 `-f`/`--fields` accepts a comma-separated list of columns to display (ps `-o` style), producing a column-aligned table with a header row. Available fields: `name`, `uri`, `path`, `type`, `size`, `mode`, `mtime`, `locked`, `id`, `count`, `abstract`, `overview`, `tags`. Combining `--simple` with `-f` outputs comma-separated values (no header, no tree indentation), one entry per line — suitable for scripting pipelines. When `--simple` is used without `-f`, the previous behavior (bare URI per line) is preserved.
 
 The HTTP `result` remains an entry array. `has_more=true` means more matching nodes remain after visibility, tags, offset, and limit are applied. The Python, TypeScript, and Go SDKs continue to return the `result` array. When more nodes are available, the CLI appends a pagination hint to its output.
 
-**Response (`output=original`)**
+**Response (`output=original`, `detail=none`)**
 
 ```json
 {
@@ -220,9 +229,6 @@ The HTTP `result` remains an entry array. `has_more=true` means more matching no
   "result": [
     {
       "name": "docs",
-      "size": 4096,
-      "mode": 16877,
-      "modTime": "2024-01-01T00:00:00Z",
       "isDir": true,
       "uri": "viking://resources/docs/",
       "access": "read"
@@ -262,8 +268,9 @@ pagination, tags, metadata, and errors follow the `ls` rules above.
 |-----------|------|----------|---------|-------------|
 | uri | str | Yes | - | File or directory Viking URI |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
+| detail | str | No | `none` | Use `full` to include available size, mode, and modification time |
 | abs_limit | int | No | HTTP: 256; SDKs: 128 | Maximum returned abstract length |
-| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts. When unset, follows the legacy output behavior (`agent`: included; `original`: omitted) |
+| include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
 | overview_limit | int | No | 4000 | Maximum returned overview length |
 | show_all_hidden | bool | No | False | Include hidden files like `-a` |
@@ -276,7 +283,7 @@ pagination, tags, metadata, and errors follow the `ls` rules above.
 | include_tags | bool | No | False | Return tags without requiring a tag filter |
 | tags | string[] | No | Unset | Retain only nodes matching every supplied `k=v` retrieval tag |
 
-Directory filtering and `tags` are applied before `offset` and `limit`. Abstracts and overviews do not count toward `node_limit`. As with `ls`, file abstracts come from the vector index's L2 records and are empty when unavailable; overviews remain directory-only. Explicit `include_abstract=true|false` overrides the legacy behavior implied by `output`. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
+Directory filtering and `tags` are applied before `offset` and `limit`. Abstracts and overviews do not count toward `node_limit`. As with `ls`, file abstracts come from the vector index's L2 records and are empty when unavailable; overviews remain directory-only. Set `include_abstract=true` to request abstracts. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
 
 
 **Python SDK (HTTP)**
@@ -284,6 +291,7 @@ Directory filtering and `tags` are applied before `offset` and `limit`. Abstract
 ```python
 page = client.tree_page(
     uri="viking://resources/",
+    detail="full",
     offset=100,
     limit=100,
     include_abstract=True,
@@ -300,6 +308,7 @@ print("has more nodes:", page["has_more"])
 
 ```typescript
 const page = await client.treePage("viking://resources/docs/", {
+  detail: "full",
   nodeLimit: 100,
   includeAbstract: true,
   includeOverview: true,
@@ -312,6 +321,7 @@ console.log("has more nodes:", page.hasMore);
 
 ```go
 page, err := client.TreePage(ctx, "viking://resources/", &openviking.TreeOptions{
+    Detail:          "full",
     DirectoriesOnly: true,
     IncludeAbstract: openviking.Bool(true),
     IncludeOverview: openviking.Bool(true),
@@ -333,11 +343,11 @@ respectively.
 **HTTP API**
 
 ```
-GET /api/v1/fs/tree?uri={uri}&offset={int}&limit={int}
+GET /api/v1/fs/tree?uri={uri}&offset={int}&limit={int}&detail={none|full}
 ```
 
 ```bash
-curl -X GET "http://localhost:1933/api/v1/fs/tree?uri=viking://resources/" \
+curl -X GET "http://localhost:1933/api/v1/fs/tree?uri=viking://resources/&detail=full" \
   -H "X-API-Key: your-key"
 ```
 
@@ -350,7 +360,7 @@ ov tree viking://resources/my-project/ \
 
 As with `ls`, the HTTP `result` remains a node array and `has_more` is returned at the top level. When `has_more=true`, the CLI appends a pagination hint to the tree output.
 
-**Response (`output=original`)**
+**Response (`output=original`, `detail=full`)**
 
 ```json
 {
@@ -358,7 +368,7 @@ As with `ls`, the HTTP `result` remains a node array and `has_more` is returned 
   "result": [
     {
       "name": "docs",
-      "size": 4096,
+      "size": null,
       "isDir": true,
       "rel_path": "docs/",
       "uri": "viking://resources/docs/"
