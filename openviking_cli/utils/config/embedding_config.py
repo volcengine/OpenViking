@@ -61,6 +61,10 @@ class EmbeddingModelConfig(BaseModel):
     dimension: Optional[int] = Field(default=None, description="Embedding dimension")
     batch_size: int = Field(default=32, description="Batch size for embedding generation")
     input: str = Field(default="multimodal", description="Input type: 'text' or 'multimodal'")
+    request_format: Literal["input", "messages"] = Field(
+        default="input",
+        description="Request body format for OpenAI dense embeddings: 'input' or 'messages'",
+    )
     query_param: Optional[str] = Field(
         default=None,
         description=(
@@ -320,6 +324,14 @@ class EmbeddingModelConfig(BaseModel):
         """
         if not provider:
             return
+
+        if self.request_format == "messages":
+            if provider != "openai":
+                raise ValueError(f"{label}: messages request format requires provider='openai'")
+            if self.encoding_format not in (None, "float"):
+                raise ValueError(
+                    f"{label}: messages request format only supports encoding_format='float'"
+                )
 
         if provider == "gemini":
             _GEMINI_TASK_TYPES = {
@@ -804,6 +816,11 @@ class EmbeddingConfig(BaseModel):
                         else {}
                     ),
                     **({"extra_body": cfg.extra_body} if cfg.extra_body else {}),
+                    **(
+                        {"request_format": cfg.request_format}
+                        if cfg.request_format != "input"
+                        else {}
+                    ),
                 },
             ),
             ("azure", "dense"): (
@@ -1119,6 +1136,7 @@ class EmbeddingConfig(BaseModel):
                 # Model-behavior fields are shared by all credentials of the
                 # same model and live only on the parent config.
                 encoding_format=config.encoding_format,
+                request_format=config.request_format,
                 extra_body=config.extra_body,
                 model_path=config.model_path,
                 cache_dir=config.cache_dir,
