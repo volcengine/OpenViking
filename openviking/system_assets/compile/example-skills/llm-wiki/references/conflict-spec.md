@@ -52,7 +52,7 @@ Write one complete sentence in the body of the page that carries the claim. The 
 - `severity` is the worst plausible consequence of acting on the wrong claim: `high` for external commitments, safety, permissions, privacy, compliance, money, or blocked work of other people; `medium` for recoverable internal cost such as rework or inconsistent practice; `low` when only understanding is affected.
 - `conflict_type` is `human_conclusion` when a source contradicts a sentence that a person settled, `opinion` when sources propose different answers to an open decision, and otherwise `fact`.
 - `state` stays `unfixed`, and `fix_plan`, `fix_time`, `resolution_basis` and `resolved_by` stay empty. Compile presents disagreements and leaves the decision to reviewers.
-- `begin_time` is the current time in Unix seconds, taken from `runtime.time_unix` of the assignment or from `time_unix` of the task.
+- `begin_time` is the current time in Unix seconds. Take it from `runtime.time_unix` of the assignment or from `time_unix` of the task; when the task gives neither, read the clock once, for example with `date +%s`.
 
 End every new or updated page with exactly one `CONFLICTS_CONTENT` comment. Its content is the page's records as comma-separated JSON objects, with no array around them. A page without records carries the empty comment:
 
