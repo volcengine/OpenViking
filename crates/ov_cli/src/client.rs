@@ -2189,20 +2189,29 @@ impl HttpClient {
         show_progress: bool,
         body: &mut Value,
     ) -> Result<()> {
-        if let Some((manifest_path, part_paths)) = Self::detect_pack_bundle(path)? {
-            let manifest_id = self
-                .upload_pack_file(&manifest_path, wait, show_progress)
-                .await?;
-            let mut part_ids = Vec::with_capacity(part_paths.len());
-            for part_path in &part_paths {
-                part_ids.push(self.upload_pack_file(part_path, wait, show_progress).await?);
+        let purpose = (body["full"] == true).then_some("full_dump");
+        let bundle = if purpose.is_some() {
+            Some(Self::detect_full_pack_bundle(path)?)
+        } else {
+            Self::detect_pack_bundle(path)?
+        };
+        if let Some((manifest_path, part_paths)) = bundle {
+            let mut uploads = Vec::with_capacity(part_paths.len() + 1);
+            for path in std::iter::once(&manifest_path).chain(&part_paths) {
+                uploads.push(self.upload_pack_file(path, wait, show_progress, purpose).await?);
             }
-            body["manifest_temp_file_id"] = json!(manifest_id);
-            body["part_temp_file_ids"] = json!(part_ids);
-            return Ok(());
+            return Self::set_pack_bundle_uploads(body, uploads);
         }
-        let temp_file_id = self.upload_pack_file(path, wait, show_progress).await?;
+        let temp_file_id = self.upload_pack_file(path, wait, show_progress, purpose).await?;
         body["temp_file_id"] = json!(temp_file_id);
+        Ok(())
+    }
+
+    fn set_pack_bundle_uploads(body: &mut Value, uploads: Vec<String>) -> Result<()> {
+        let mut uploads = uploads.into_iter();
+        body["manifest_temp_file_id"] = json!(uploads.next()
+            .ok_or_else(|| Error::Parse("Missing OVPack manifest upload ID".into()))?);
+        body["part_temp_file_ids"] = json!(uploads.collect::<Vec<_>>());
         Ok(())
     }
 
@@ -2258,7 +2267,13 @@ impl HttpClient {
         .await
     }
 
-    async fn upload_pack_file(&self, path: &Path, wait: bool, show_progress: bool) -> Result<String> {
+    async fn upload_pack_file(
+        &self,
+        path: &Path,
+        wait: bool,
+        show_progress: bool,
+        purpose: Option<&str>,
+    ) -> Result<String> {
         if !path.exists() {
             return Err(Error::Client(format!(
                 "Local ovpack file not found: {}",
@@ -2274,6 +2289,16 @@ impl HttpClient {
         } else {
             self.create_uploader().with_upload_mode(Some("shared".into()))
         };
+        if let Some(purpose) = purpose {
+            let result = uploader.upload_file(
+                path,
+                "/api/v1/resources/temp_upload",
+                &[("upload_mode", "shared"), ("purpose", purpose)],
+                self.timeout.max(TimeoutConfig::for_upload().calculate(path)?),
+            ).await?;
+            return result["temp_file_id"].as_str().map(str::to_owned)
+                .ok_or_else(|| Error::Parse("Missing temp_file_id in response".into()));
+        }
         if show_progress {
             uploader.upload_temp_file_with_progress(path, false).await
         } else {

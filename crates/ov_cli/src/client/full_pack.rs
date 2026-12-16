@@ -1,13 +1,13 @@
 use std::collections::{BTreeMap, HashSet};
 use std::fs::File;
 use std::io::{self, BufReader};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
 use zip::{CompressionMethod, ZipArchive};
 
-use super::{Error, HttpClient, Result, TimeoutConfig};
+use super::{Error, HttpClient, Result};
 
 const MANIFEST: &str = "full-dump.json";
 
@@ -24,10 +24,6 @@ struct Part {
 }
 
 fn valid_names<'a>(names: impl IntoIterator<Item = &'a str>) -> bool {
-    valid_transfer_names(names, MANIFEST)
-}
-
-fn valid_transfer_names<'a>(names: impl IntoIterator<Item = &'a str>, manifest: &str) -> bool {
     let mut seen = HashSet::new();
     for name in names {
         if name.len() > 1024
@@ -43,7 +39,7 @@ fn valid_transfer_names<'a>(names: impl IntoIterator<Item = &'a str>, manifest: 
             return false;
         }
     }
-    seen.contains(manifest)
+    seen.contains(MANIFEST)
         && !seen.iter().any(|name| {
             name.match_indices('/')
                 .any(|(end, _)| seen.contains(&name[..end]))
@@ -100,49 +96,37 @@ fn stored_entry<'a>(
 impl HttpClient {
     pub async fn restore_full_dump(&self, source: &str) -> Result<Value> {
         let source_path = Path::new(source);
+        let mut body = json!({"full": true});
         if source_path.is_dir()
             || source_path.file_name().and_then(|name| name.to_str()) == Some(MANIFEST)
         {
-            return self.restore_full_dump_directory(source_path).await;
-        }
-        let mut archive = ZipArchive::new(File::open(source)?)?;
-        let entries = archive_inventory(&mut archive)?;
-        let staging = tempfile::tempdir()?;
-        let part = staging.path().join("part");
-        let mut files = Vec::with_capacity(entries.len());
-        for (name, size) in entries {
-            {
-                // The archive path goes only to the server, never to the local filesystem.
-                let mut entry = archive.by_name(&name)?;
-                if io::copy(&mut entry, &mut File::create(&part)?)? != size {
-                    return Err(Error::Parse(format!(
-                        "Full OVPack entry size mismatch: {name}"
-                    )));
+            self.upload_pack_input(source_path, false, false, &mut body).await?;
+        } else {
+            let mut archive = ZipArchive::new(File::open(source)?)?;
+            let entries = archive_inventory(&mut archive)?;
+            let staging = tempfile::tempdir()?;
+            let part = staging.path().join("part");
+            let mut uploads = Vec::with_capacity(entries.len());
+            for (name, size) in entries {
+                {
+                    // Never use the archive entry path as a local filesystem path.
+                    let mut entry = archive.by_name(&name)?;
+                    if io::copy(&mut entry, &mut File::create(&part)?)? != size {
+                        return Err(Error::Parse(format!(
+                            "Full OVPack entry size mismatch: {name}"
+                        )));
+                    }
                 }
+                uploads.push(self.upload_pack_file(&part, false, false, Some("full_dump")).await?);
             }
-            files.push((name, self.upload_full_dump_part(&part).await?));
+            Self::set_pack_bundle_uploads(&mut body, uploads)?;
         }
-        self.submit_full_dump_uploads(files).await
+        self.post_pack_operation(
+            "/api/v1/pack/restore", body, false, false, "Restoring full OVPack on server",
+        ).await
     }
 
-    async fn upload_full_dump_part(&self, path: &Path) -> Result<String> {
-        let uploaded = self
-            .create_uploader()
-            .upload_file(
-                path,
-                "/api/v1/resources/temp_upload",
-                &[("upload_mode", "shared"), ("purpose", "full_dump")],
-                self.timeout
-                    .max(TimeoutConfig::for_upload().calculate(path)?),
-            )
-            .await?;
-        uploaded["temp_file_id"]
-            .as_str()
-            .map(str::to_owned)
-            .ok_or_else(|| Error::Parse("Missing full dump upload ID".into()))
-    }
-
-    async fn restore_full_dump_directory(&self, source: &Path) -> Result<Value> {
+    pub(super) fn detect_full_pack_bundle(source: &Path) -> Result<(PathBuf, Vec<PathBuf>)> {
         let manifest_path = if source.is_dir() {
             source.join(MANIFEST)
         } else {
@@ -164,7 +148,7 @@ impl HttpClient {
             .unwrap_or(Path::new("."))
             .to_path_buf();
         let canonical = std::fs::canonicalize(&directory)?;
-        let mut paths = vec![(MANIFEST.to_owned(), manifest_path)];
+        let mut paths = Vec::with_capacity(manifest.files.len());
         for (name, metadata) in manifest.files {
             let path = directory.join(&name);
             if !path.is_file()
@@ -175,25 +159,8 @@ impl HttpClient {
                     "Missing or invalid full OVPack file: {name}"
                 )));
             }
-            paths.push((name, path));
+            paths.push(path);
         }
-        let mut files = Vec::with_capacity(paths.len());
-        for (name, path) in paths {
-            files.push((name, self.upload_full_dump_part(&path).await?));
-        }
-        self.submit_full_dump_uploads(files).await
-    }
-
-    async fn submit_full_dump_uploads(&self, files: Vec<(String, String)>) -> Result<Value> {
-        let manifest_id = &files[0].1;
-        let part_ids: Vec<_> = files.iter().skip(1).map(|(_, id)| id).collect();
-        self.post(
-            "/api/v1/pack/restore",
-            &json!({
-                "full": true, "wait": false,
-                "manifest_temp_file_id": manifest_id, "part_temp_file_ids": part_ids,
-            }),
-        )
-        .await
+        Ok((manifest_path, paths))
     }
 }
