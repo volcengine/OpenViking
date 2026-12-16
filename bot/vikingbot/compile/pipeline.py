@@ -84,9 +84,6 @@ class Pipeline:
         self.artifacts: list[Document] = []
         self.noop = False
         self.resume = None
-        # Workers that wrote the root index page although the plan did not reserve it for
-        # the pipeline. One worker's index can cover the whole target; two cannot.
-        self.root_index_writers = 0
         # One Skill for the whole task: prepared once before any worker starts, so that
         # the workers of a compile do not each read and materialize the same package.
         self.skill_runtime: SkillRuntimeContext | None = None
@@ -136,14 +133,9 @@ class Pipeline:
 
     @property
     def writes_root_index(self):
-        """Return whether the pipeline writes the root index in place of the workers.
-
-        The plan reserves it when the Skill requires a root index. A plan recorded before
-        this field existed cannot, so two workers that each wrote one show instead that
-        no worker's copy can be complete.
-        """
+        """Return whether the pipeline writes the root index in place of the workers."""
         contract = getattr(self, "contract", None)
-        return bool(contract and contract.root_index) or self.root_index_writers > 1
+        return bool(contract and contract.root_index)
 
     @property
     def output_instructions(self):
@@ -281,7 +273,7 @@ class Pipeline:
         if self.resume and fields.get("dependencies") != "unverified":
             restored = await self.resume.drafts(self, stage, instructions, fields)
             if restored is not None:
-                return self.claim_root_index(restored)
+                return self.without_root_index(restored)
         scripts = "run its scripts from there and " if self.exec_enabled else ""
         guidance = (
             f"Skill files are on disk under {self.skill_dir}: {scripts}read a Skill-relative "
@@ -340,24 +332,16 @@ class Pipeline:
             target_revisions={d.path: d.target_sha256 for d in documents if d.target_sha256},
             **labels,
         )
-        return self.claim_root_index(documents)
+        return self.without_root_index(documents)
 
-    def claim_root_index(self, documents):
-        """Count a worker that wrote the root index and return what it contributes.
+    def without_root_index(self, documents):
+        """Return the documents without the root index while the pipeline writes it.
 
         A worker sees only its own part of the target, so its index lists only that part.
         While the pipeline writes the root index, a worker's copy stays out of the stages
         whatever the worker was told.
         """
-        if self.skill_target:
-            return documents
-        if any(is_root_index(document.path) for document in documents):
-            self.root_index_writers += 1
-        return self.without_root_index(documents)
-
-    def without_root_index(self, documents):
-        """Return the documents without the root index while the pipeline writes it."""
-        if not self.writes_root_index:
+        if self.skill_target or not self.writes_root_index:
             return documents
         return [document for document in documents if not is_root_index(document.path)]
 

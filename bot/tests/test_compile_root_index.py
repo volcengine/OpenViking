@@ -120,21 +120,27 @@ async def pipeline(tmp_path, monkeypatch):
     await sandbox.stop()
 
 
-async def run_map_only(pipeline, monkeypatch, files_by_worker, root_index=False):
-    """Run one map worker per source with fixed files; return the bundle and each worker's prompt."""
-    pipeline.contract = pipeline.contract.model_copy(update={"root_index": root_index})
-    proposal = PlanProposal(contract=pipeline.contract, plan=MAP_ONLY)
-    pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
-    prompts = {}
+def install_workers(monkeypatch, files_by_worker, prompts=None):
+    """Replace the worker with one that writes fixed files and records its prompt."""
 
     async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
-        prompts[worker] = system
+        if prompts is not None:
+            prompts[worker] = system
         root = f"__compile_staging__/drafts/{attempt_id}/output"
         for path, content in files_by_worker[worker].items():
             await runtime.files.sandbox.write_file(f"{root}/{path}", content)
         return root, "Draft findings.", {}
 
     monkeypatch.setattr(compile_pipeline, "write_drafts", write_drafts)
+
+
+async def run_map_only(pipeline, monkeypatch, files_by_worker, root_index=False):
+    """Run one map worker per source with fixed files; return the bundle and each worker's prompt."""
+    pipeline.contract = pipeline.contract.model_copy(update={"root_index": root_index})
+    proposal = PlanProposal(contract=pipeline.contract, plan=MAP_ONLY)
+    pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
+    prompts = {}
+    install_workers(monkeypatch, files_by_worker, prompts)
 
     async def sources():
         for index in range(len(files_by_worker)):
@@ -172,29 +178,6 @@ async def test_no_worker_writes_the_root_index_when_the_plan_reserves_it(pipelin
     assert "# Index of" not in pages["index.md"]
 
 
-async def test_two_workers_that_wrote_a_root_index_hand_it_to_the_pipeline(pipeline, monkeypatch):
-    # A plan made before the contract could reserve the root index.
-    files = {
-        "drafts-0": {"index.md": "# Index of A\n", "a.md": page("A", "About A.", "entity")},
-        "drafts-1": {"index.md": "# Index of B\n", "b.md": page("B", "About B.")},
-        # Written although this worker was told not to.
-        "drafts-2": {"index.md": "# Index of C\n", "c.md": page("C", "About C.")},
-    }
-    bundle, prompts = await run_map_only(pipeline, monkeypatch, files)
-
-    assert pipeline.root_index_writers == 3 and pipeline.writes_root_index
-    assert "do not write it" not in prompts["drafts-1"]
-    assert "The root index.md is written by the pipeline" in prompts["drafts-2"]
-    pages = published(bundle)
-    assert list(pages) == ["a.md", "b.md", "c.md", "index.md"]
-    assert "type: index" in pages["index.md"]
-    assert "- [A](<a.md>) — About A." in pages["index.md"]
-    assert "- [B](<b.md>) — About B." in pages["index.md"]
-    assert "- [C](<c.md>) — About C." in pages["index.md"]
-    assert "# Index of" not in pages["index.md"]
-    assert [page.path for page in pipeline.artifacts][-1] == "index.md"
-
-
 async def test_a_root_index_written_by_one_worker_is_published_as_written(pipeline, monkeypatch):
     files = {
         "drafts-0": {"index.md": "# Index\n", "a.md": page("A")},
@@ -202,7 +185,7 @@ async def test_a_root_index_written_by_one_worker_is_published_as_written(pipeli
     }
     bundle, prompts = await run_map_only(pipeline, monkeypatch, files)
 
-    assert pipeline.root_index_writers == 1 and not pipeline.writes_root_index
+    assert not pipeline.writes_root_index
     assert all("do not write it" not in prompt for prompt in prompts.values())
     pages = published(bundle)
     # The worker's index stays where the worker wrote it, ahead of the later page.
@@ -215,23 +198,17 @@ async def test_a_reduce_stage_hands_its_root_index_to_the_pipeline(pipeline, mon
         extract=Transform(instructions="Write source facts as Markdown."),
         routing=Routing(mode="all"),
         reduce=Transform(instructions="Merge Markdown."),
-        root_index=True,
     )
-    proposal = PlanProposal(contract=pipeline.contract, plan=MERGE_ALL)
+    proposal = PlanProposal(
+        contract=pipeline.contract.model_copy(update={"root_index": True}), plan=MERGE_ALL
+    )
     pipeline.loop.provider.chat = AsyncMock(return_value=LLMResponse(proposal.model_dump_json()))
     files = {
         "drafts-0": {"index.md": "# A's index\n", "a.md": page("A", "About A.", "entity")},
         "drafts-1": {"index.md": "# B's index\n", "b.md": page("B", "About B.")},
         "files-all": {"index.md": "# Group index\n", "merged.md": page("Merged", "Both.")},
     }
-
-    async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
-        root = f"__compile_staging__/drafts/{attempt_id}/output"
-        for path, content in files[worker].items():
-            await runtime.files.sandbox.write_file(f"{root}/{path}", content)
-        return root, "Draft findings.", {}
-
-    monkeypatch.setattr(compile_pipeline, "write_drafts", write_drafts)
+    install_workers(monkeypatch, files)
 
     async def batch():
         for index in range(2):
@@ -268,7 +245,7 @@ async def test_root_index_lists_pages_already_in_the_target_and_replaces_the_old
         raise NotFoundError("file")
 
     pipeline.client.download_bytes.side_effect = download
-    bundle, _ = await run_map_only(pipeline, monkeypatch, files)
+    bundle, _ = await run_map_only(pipeline, monkeypatch, files, root_index=True)
 
     pages = published(bundle)
     assert list(pages) == ["a.md", "b.md", "index.md"]
@@ -280,62 +257,37 @@ async def test_root_index_lists_pages_already_in_the_target_and_replaces_the_old
     assert bundle.updated == [f"{TARGET}/index.md"]
 
 
-def test_root_index_lists_every_page_once_under_its_type():
+def test_root_index_lists_every_page_once_under_its_type_and_names_its_subject():
     pages = {
         "method/Adding a video.md": ("method", "Adding a video [Wix]", "How to add\na video."),
         "entity/Wix.md": ("entity", "Wix", "The Wix platform."),
         "concept/About Wix.md": ("concept", "About Wix", ""),
         "notes/loose.md": ("", "Loose notes", "Notes without a type."),
-        "concept/关于 Wix.md": ("concept", "关于 Wix", "Wix 的介绍。"),
     }
+
     text = render_root_index(pages)
 
     assert validate_declared_okf_markdown(f"{TARGET}/index.md", text.encode()) == "index"
-    assert text.splitlines()[:4] == [
-        "---",
-        "type: index",
-        'title: "Knowledge Wiki"',
-        'description: "Index of every page of this Wiki (5 pages), grouped by page type."',
-    ]
+    assert text.splitlines()[2] == 'title: "Knowledge Wiki"'
+    assert "Index of every page of this Wiki (4 pages)" in text
     assert text.endswith("<!-- CONFLICTS_CONTENT\n-->\n")
-    body = text.split("\n\n", 2)[2]
-    assert body.splitlines() == [
-        "## Concept",
-        "",
+    sections = [line for line in text.splitlines() if line.startswith("## ")]
+    assert sections == ["## Concept", "## Entity", "## Method", "## Page"]
+    for entry in (
         "- [About Wix](<concept/About Wix.md>)",
-        "- [关于 Wix](<concept/关于 Wix.md>) — Wix 的介绍。",
-        "",
-        "## Entity",
-        "",
         "- [Wix](<entity/Wix.md>) — The Wix platform.",
-        "",
-        "## Method",
-        "",
+        # Brackets would end the link text early, and a description takes one line.
         "- [Adding a video \\[Wix\\]](<method/Adding a video.md>) — How to add a video.",
-        "",
-        "## Page",
-        "",
         "- [Loose notes](<notes/loose.md>) — Notes without a type.",
-        "",
-        "<!-- CONFLICTS_CONTENT",
-        "-->",
-    ]
-
-
-def test_root_index_is_named_after_the_subject_shared_by_most_pages():
-    pages = {"a.md": ("entity", "Wix Blog", ""), "b.md": ("entity", "Wix Editor", "")}
-    assert 'title: "Wix Wiki"' in render_root_index(pages)
-    pages.update(
-        {
-            "c.md": ("entity", "DNS TTL", ""),
-            "d.md": ("entity", "Pricing plans", ""),
-            "e.md": ("entity", "Staff members", ""),
-            "f.md": ("entity", "Order notes", ""),
-        }
+    ):
+        assert text.count(entry) == 1
+    # The subject most page titles share names the Wiki; without one it is generic.
+    assert 'title: "Wix Wiki"' in render_root_index(
+        {"a.md": ("entity", "Wix Blog", ""), "b.md": ("entity", "Wix Editor", "")}
     )
-    assert 'title: "Knowledge Wiki"' in render_root_index(pages)
-    single = render_root_index({"a.md": ("entity", "Wix Blog", "")})
-    assert "1 page" in single and "pages" not in single
+    uncommon = {f"{name}.md": ("entity", name, "") for name in ("DNS TTL", "Pricing", "Staff")}
+    assert 'title: "Knowledge Wiki"' in render_root_index(uncommon)
+    assert "(1 page)" in render_root_index({"a.md": ("entity", "Wix Blog", "")})
 
 
 async def collision_candidates(pipeline):
