@@ -66,7 +66,7 @@ container must be a directory.
 | simple | bool | No | False | Return only relative paths |
 | recursive | bool | No | False | List all subdirectories recursively |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
-| detail | str | No | `none` | Use `full` to include available size, mode, and modification time |
+| detail | str | No | Unset | Use `full` to include available size, mode, and modification time |
 | abs_limit | int | No | 256 | Maximum returned abstract length |
 | include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |
@@ -81,7 +81,7 @@ container must be a directory.
 | include_tags | bool | No | False | Return tags without requiring a tag filter |
 | tags | string[] | No | Unset | Return only entries matching every supplied `k=v` retrieval tag |
 
-`detail` is independent of `output` and does not change pagination. By default, size, mode, and modification time are omitted. Use `detail=full` to include those fields when available: directory size is `null`, and an empty file has size `0`. With `sort_by=mtime`, `ls` uses full detail even if `detail=none`. Invalid `detail` values return HTTP 400 (`INVALID_ARGUMENT`).
+`detail` is independent of `output` and does not change pagination. Omit `detail` or pass `detail=None` in the Python SDK to use the same compact output as `detail=none`. Use `detail=full` to include available size, mode, and modification time: directory size is `null`, and an empty file has size `0`. With `sort_by=mtime`, `ls` uses full detail even if `detail=none`. Invalid `detail` values return HTTP 400 (`INVALID_ARGUMENT`).
 
 `tags` uses AND semantics and is applied before `offset` and `limit`. Abstracts and overviews are attached only to the selected page of entries and do not consume `node_limit`. File abstracts come from the vector index's L2 `abstract` field; unindexed files or files without a stored abstract return an empty string. Listing does not generate missing abstracts. Directory abstracts come from `.abstract.md`; overviews remain directory-only and are empty for files. Set `include_abstract=true` to request abstracts. Tags are included for filtered responses; for an unfiltered response, request `include_tags=true` (CLI: `-f tags`).
 
@@ -268,7 +268,7 @@ pagination, tags, metadata, and errors follow the `ls` rules above.
 |-----------|------|----------|---------|-------------|
 | uri | str | Yes | - | File or directory Viking URI |
 | output | str | No | HTTP: `agent`; SDKs: `original` | Output format: `agent` or `original` |
-| detail | str | No | `none` | Use `full` to include available size, mode, and modification time |
+| detail | str | No | Unset | Use `full` to include available size, mode, and modification time |
 | abs_limit | int | No | HTTP: 256; SDKs: 128 | Maximum returned abstract length |
 | include_abstract | bool | No | Unset | Include directory L0 abstracts and file abstracts |
 | include_overview | bool | No | Unset | Include directory L1 overviews. Unset means omitted |

@@ -381,35 +381,37 @@ impl LocalFileSystem {
         }
     }
 
-    /// Return basic information for `entry`, following links and skipping missing targets.
-    fn read_entry_lite(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
-        let is_dir = match entry.file_type() {
-            Ok(kind) if kind.is_file() || kind.is_dir() => kind.is_dir(),
-            Ok(_) => match Self::read_entry_metadata(&entry)? {
-                Some(metadata) => metadata.is_dir(),
-                None => return Ok(None),
-            },
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(Error::plugin(format!("failed to read entry type: {error}"))),
-        };
-        Ok(Some(FileInfo {
+    /// Return information for `entry` at the requested `detail`, or None for a missing target.
+    fn read_entry_info(entry: fs::DirEntry, detail: crate::ListDetail) -> Result<Option<FileInfo>> {
+        let mut info = FileInfo {
             name: entry.file_name().to_string_lossy().into_owned(),
             size: None,
             mode: None,
             mod_time: None,
-            is_dir,
-        }))
-    }
+            is_dir: false,
+        };
+        if detail == crate::ListDetail::None {
+            match entry.file_type() {
+                Ok(kind) if kind.is_file() || kind.is_dir() => {
+                    info.is_dir = kind.is_dir();
+                    return Ok(Some(info));
+                }
+                Ok(_) => {}
+                Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(Error::plugin(format!("failed to read entry type: {error}"))),
+            }
+        }
 
-    /// Return target file information for `entry`, or None if its target disappeared.
-    fn read_entry_info(entry: fs::DirEntry) -> Result<Option<FileInfo>> {
-        Ok(Self::read_entry_metadata(&entry)?.map(|metadata| FileInfo {
-            name: entry.file_name().to_string_lossy().into_owned(),
-            size: Some(metadata.len()),
-            mode: Some(if metadata.is_dir() { 0o755 } else { 0o644 }),
-            mod_time: metadata.modified().ok(),
-            is_dir: metadata.is_dir(),
-        }))
+        let Some(metadata) = Self::read_entry_metadata(&entry)? else {
+            return Ok(None);
+        };
+        info.is_dir = metadata.is_dir();
+        if detail == crate::ListDetail::Full {
+            info.size = Some(metadata.len());
+            info.mode = Some(if info.is_dir { 0o755 } else { 0o644 });
+            info.mod_time = metadata.modified().ok();
+        }
+        Ok(Some(info))
     }
 
     fn read_file_range(path: &Path, offset: u64, size: u64) -> io::Result<Vec<u8>> {
@@ -1263,11 +1265,7 @@ impl FileSystem for LocalFileSystem {
             for entry in entries {
                 let entry =
                     entry.map_err(|e| Error::plugin(format!("failed to read entry: {}", e)))?;
-                let info = match detail {
-                    crate::ListDetail::None => Self::read_entry_lite(entry)?,
-                    crate::ListDetail::Full => Self::read_entry_info(entry)?,
-                };
-                if let Some(info) = info {
+                if let Some(info) = Self::read_entry_info(entry, detail)? {
                     files.push(info);
                 }
             }
@@ -1296,7 +1294,7 @@ impl FileSystem for LocalFileSystem {
                                 let entry = entry.map_err(|e| {
                                     Error::plugin(format!("failed to read entry: {}", e))
                                 })?;
-                                if let Some(info) = Self::read_entry_info(entry)? {
+                                if let Some(info) = Self::read_entry_info(entry, crate::ListDetail::Full)? {
                                     files.push(info);
                                 }
                             }

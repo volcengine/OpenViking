@@ -1385,7 +1385,7 @@ async def ls(
         bool,
         Field(description=_INCLUDE_TAGS_DESCRIPTION),
     ] = False,
-    detail: ListDetail = "none",
+    detail: ListDetail | None = None,
 ) -> str:
     """List one sorted directory page or return the requested file itself.
 
@@ -1500,7 +1500,7 @@ async def tree(
     ] = False,
     offset: int = 0,
     limit: int | None = None,
-    detail: ListDetail = "none",
+    detail: ListDetail | None = None,
 ) -> str:
     """Show one directory-tree page or a file as a single-node tree.
 

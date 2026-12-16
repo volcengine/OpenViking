@@ -76,7 +76,7 @@ async def ls(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
-    detail: Annotated[ListDetail, Query(description="Set full to include metadata")] = "none",
+    detail: Annotated[ListDetail | None, Query(description="Set full to include metadata")] = None,
 ):
     """List a directory's children or return the file itself."""
     service = get_service()
@@ -139,7 +139,7 @@ async def tree(
     tags: list[str] | None = Query(None, description="Only include entries matching all k=v tags"),
     include_tags: bool = Query(False, description="Include tags in each entry"),
     _ctx: RequestContext = Depends(get_request_context),
-    detail: Annotated[ListDetail, Query(description="Set full to include metadata")] = "none",
+    detail: Annotated[ListDetail | None, Query(description="Set full to include metadata")] = None,
 ):
     """List directory descendants or return a file as a single-node tree."""
     service = get_service()

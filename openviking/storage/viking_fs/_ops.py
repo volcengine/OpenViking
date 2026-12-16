@@ -2363,8 +2363,7 @@ class _OpsMixin:
         include_abstract: Optional[bool] = None,
         include_overview: bool = False,
         overview_limit: int = 4000,
-        *,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """
         Recursively list all contents (includes rel_path).
@@ -2428,7 +2427,7 @@ class _OpsMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """Recursively list all contents (original format)."""
         result = []
@@ -2827,8 +2826,7 @@ class _OpsMixin:
         ctx: Optional[RequestContext] = None,
         extra_fields: Optional[List[str]] = None,
         offset: int = 0,
-        *,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """
         List directory contents (URI version).
@@ -2894,7 +2892,7 @@ class _OpsMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """List directory contents (URI version)."""
         entry_items = await self._ls_browsable_items(
@@ -2930,7 +2928,7 @@ class _OpsMixin:
         return all_entries
 
     @staticmethod
-    def _normalize_ls_entry(entry: Dict[str, Any], detail: ListDetail = "none") -> Dict[str, Any]:
+    def _normalize_ls_entry(entry: Dict[str, Any], detail: ListDetail | None = None) -> Dict[str, Any]:
         """Normalize the row's type and return the requested listing metadata."""
         is_dir = bool(entry.get("isDir", False))
         mode = entry.get("mode")
@@ -2939,7 +2937,7 @@ class _OpsMixin:
             is_dir = True
             entry["isDir"] = True
         for key in _LIST_METADATA:
-            if detail == "none" or entry.get(key) in (None, ""):
+            if detail != "full" or entry.get(key) in (None, ""):
                 entry.pop(key, None)
         return entry
 
@@ -2952,7 +2950,7 @@ class _OpsMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[tuple[Dict[str, Any], str]]:
         """Return one visible page while preserving RagFS ordering."""
         if offset < 0:
@@ -3187,7 +3185,7 @@ class _OpsMixin:
         sort_order: str = "asc",
         filter_internal: bool = True,
         ctx: Optional[RequestContext] = None,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """List directory entries, filtering out internal directories.
 

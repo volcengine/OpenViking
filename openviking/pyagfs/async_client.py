@@ -161,11 +161,13 @@ class AsyncAGFSClient:
         limit: int | None = None,
         sort_by: str | None = None,
         sort_order: str = "asc",
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
         fs_ctx: Dict[str, str] | None = None,
     ) -> List[Dict[str, Any]]:
         """Return a sorted directory range."""
-        kwargs: Dict[str, Any] = {"detail": detail}
+        kwargs: Dict[str, Any] = {}
+        if detail is not None:
+            kwargs["detail"] = detail
         if offset:
             kwargs["offset"] = offset
         if limit is not None:
@@ -381,7 +383,7 @@ class AsyncAGFSClient:
         sort_by: str | None = None,
         sort_order: str = "asc",
         directories_only: bool = False,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
         fs_ctx: Dict[str, str] | None = None,
     ) -> list[Dict[str, Any]]:
         """Return a sorted range from a recursive directory traversal."""
@@ -389,8 +391,9 @@ class AsyncAGFSClient:
             "show_hidden": show_hidden,
             "node_limit": node_limit,
             "level_limit": level_limit,
-            "detail": detail,
         }
+        if detail is not None:
+            kwargs["detail"] = detail
         if directories_only:
             kwargs["directories_only"] = True
         if offset:

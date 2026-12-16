@@ -372,7 +372,7 @@ class FSService:
         node_limit: Optional[int],
         recursive: bool = False,
         directories_only: bool = False,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> List[Dict[str, Any]]:
         """Accept file targets at the public boundary, preserving core directory reads."""
         retry_directory = False
@@ -433,7 +433,7 @@ class FSService:
         offset: int = 0,
         *,
         directories_only: bool = False,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> ListingPage:
         """List descendants or one file, optionally including file metadata."""
         detail = effective_list_detail(detail, sort_by)
@@ -1201,8 +1201,7 @@ class FSService:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
-        *,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> ListingPage:
         """List directory descendants or return a file as a single-node tree."""
         return await self.ls(

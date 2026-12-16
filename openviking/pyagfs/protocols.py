@@ -20,11 +20,11 @@ CacheScriptValue: TypeAlias = None | bool | int | bytes | list["CacheScriptValue
 ListDetail: TypeAlias = Literal["none", "full"]
 
 
-def effective_list_detail(detail: ListDetail, sort_by: str | None) -> ListDetail:
+def effective_list_detail(detail: ListDetail | None, sort_by: str | None) -> ListDetail:
     """Validate the requested mode and require full metadata for mtime sorting."""
-    if detail not in ("none", "full"):
+    if detail not in (None, "none", "full"):
         raise ValueError("detail must be 'none' or 'full'")
-    return "full" if sort_by == "mtime" else detail
+    return "full" if sort_by == "mtime" else detail or "none"
 
 
 class CacheRuntimeHandleProtocol(Protocol):

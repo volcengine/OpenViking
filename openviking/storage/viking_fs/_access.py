@@ -811,7 +811,7 @@ class _AccessMixin:
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
         directories_only: bool = False,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ):
         """Yield one visible tree page after namespace and ACL filtering."""
         real_ctx = self._ctx_or_default(ctx)
@@ -1002,7 +1002,7 @@ class _AccessMixin:
         sort_by: Optional[str] = None,
         sort_order: str = "asc",
         ctx: Optional[RequestContext] = None,
-        detail: ListDetail = "none",
+        detail: ListDetail | None = None,
     ) -> tuple[List[tuple[Dict[str, Any], str]], int, bool]:
         """Return one mapped RagFS page, consumed count, and exhaustion state."""
         path = self._uri_to_path(uri, ctx=ctx)

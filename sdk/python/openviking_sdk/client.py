@@ -1459,7 +1459,6 @@ class AsyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Any]:
         page = await self.ls_page(
@@ -1503,7 +1502,6 @@ class AsyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> ListPage:
         params: Dict[str, Any] = {
@@ -1562,7 +1560,6 @@ class AsyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Dict[str, Any]]:
         page = await self.tree_page(
@@ -1602,7 +1599,6 @@ class AsyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> TreePage:
         params: Dict[str, Any] = {
@@ -3564,7 +3560,6 @@ class SyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Any]:
         return self.ls_page(
@@ -3607,7 +3602,6 @@ class SyncHTTPClient:
         include_abstract: Optional[bool] = None,
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> ListPage:
         return run_async(
@@ -3650,7 +3644,6 @@ class SyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Dict[str, Any]]:
         return self.tree_page(
@@ -3689,7 +3682,6 @@ class SyncHTTPClient:
         include_overview: Optional[bool] = None,
         overview_limit: int = 4000,
         directories_only: bool = False,
-        *,
         detail: Optional[Literal["none", "full"]] = None,
     ) -> TreePage:
         return run_async(
