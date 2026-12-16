@@ -2,6 +2,10 @@
 
 适用于 `frontend/**`。同时遵循仓库 [贡献约定](../CONTRIBUTING.md)；开发命令与目录入口见 [README](./README.md)，依赖和构建配置以实际文件为准。
 
+## React 19 交互回归
+
+独立激活面板按失败状态通知宿主。覆盖同值重试、切换作用域和 StrictMode。单独挂载骨架时不等待命令面板。主机测试覆盖主题切换及卸载。文件预览的层级切换使用共享 TabList，核对选中状态、焦点和正文关联。渲染、输入与异步完成使用异步 act，等待可观察结果，保留错误和警告输出。
+
 ## Console 回归验证
 
 先构建 React 包。用 `scripts/test.mjs` 运行 `console-minimal-service`、`bot-delivery-recovery`、`console-bot-query-display` 和 `console-conversation-controls`。前两项分别检查公开输入与交付边界。引用跳转使用已构建的 Console 与 FileBrowser，核对选中行与预览内容。聚焦会话链接后核对原会话仍可操作。单独验证样式打包。受控服务不计为线上联调。

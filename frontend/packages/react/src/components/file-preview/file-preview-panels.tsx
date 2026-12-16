@@ -1,4 +1,6 @@
-import { useContext } from 'react';
+import { useContext, useId } from 'react';
+import { tabDomId } from '../../shared/primitives/tabs/tab-id.js';
+import { FilePreviewLevelTabs } from './file-preview-level-tabs.js';
 import type { FilePreviewPanelsProps } from './file-preview-panels-types.js';
 import { FilePreviewBody } from './file-preview-body.js';
 import { FilePreviewDirectoryBody } from './file-preview-directory.js';
@@ -38,6 +40,7 @@ export function FilePreviewPanels({
   linkClickHandler,
   activeTab,
 }: FilePreviewPanelsProps) {
+  const levelsId = useId();
   const resourceFileLinks = useContext(
     FilePreviewEditContext,
   )?.resourceFileLinks;
@@ -87,13 +90,14 @@ export function FilePreviewPanels({
   }
 
   if (!fileTab) return null;
+  const levelLabel =
+    fileTab.levels?.length && levelKey !== undefined
+      ? tabDomId(levelsId, levelKey)
+      : undefined;
 
   return (
     <div {...panelProps} className={panelClass} ref={attachPanel}>
       <FilePreviewHeader
-        levels={fileTab.levels}
-        levelKey={levelKey}
-        onActiveLevelChange={onActiveLevelChange}
         path={fileTab.source.path}
         fileName={fileTab.source.fileName}
         canOpenParent={Boolean(fileTab.operations?.openParent)}
@@ -117,7 +121,19 @@ export function FilePreviewPanels({
         text={text}
         onOpenParent={(uri) => void actions.openParent(activeTab, uri)}
       />
-      <div className="ov-file-preview__body">
+      <FilePreviewLevelTabs
+        id={levelsId}
+        levels={fileTab.levels}
+        activeKey={levelKey}
+        onSelect={onActiveLevelChange}
+        label={text.viewSwitch}
+        disabled={actionContext.busy}
+      />
+      <div
+        className="ov-file-preview__body"
+        role={levelLabel ? 'tabpanel' : undefined}
+        aria-labelledby={levelLabel}
+      >
         <FilePreviewTransition
           identity={JSON.stringify([fileTab.key, levelKey])}
           tab={fileTab}

@@ -46,7 +46,7 @@ test('selects the first enabled level and does not leak configuration into the D
   assert.equal(selectedLevel(html)?.textContent, 'L1 Overview');
   const first = levelTabs(html)[0];
   assert.equal(first.textContent, 'L0 Abstract');
-  assert.equal(first.getAttribute('aria-disabled'), 'true');
+  assert.ok(first.matches(':disabled'));
   assert.match(html, /This file is empty/);
   assert.doesNotMatch(html, /activeLevelKey=|resolveImage=|levels=/);
 });
@@ -90,10 +90,7 @@ for (const defaultActiveLevelKey of ['l0', 'l1']) {
     const view = await mount(render(true));
     try {
       for (let attempt = 0; attempt < 2; attempt++) {
-        assert.equal(
-          view.container.querySelector('.ov-file-preview__levels'),
-          null,
-        );
+        assert.ok(!view.container.querySelector('.ov-file-preview__levels'));
         await view.render(render(false));
         assert.equal(
           view.container.querySelector(
@@ -102,7 +99,9 @@ for (const defaultActiveLevelKey of ['l0', 'l1']) {
           defaultActiveLevelKey,
         );
         assert.ok(
-          view.container.querySelector('.arco-tabs-header-ink'),
+          view.container.querySelector(
+            '.ov-file-preview__levels .ov-tabs__indicator',
+          ),
           'the selected level must have an indicator without a click or resize',
         );
         await view.render(render(true));

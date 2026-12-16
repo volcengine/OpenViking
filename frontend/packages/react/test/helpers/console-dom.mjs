@@ -23,7 +23,7 @@ export async function mount(transport, props = {}, provider = {}) {
   let disposed = false;
   async function waitForCommandPanel() {
     const deadline = Date.now() + 5000;
-    while (container.querySelector('.ov-console-skeleton')) {
+    while (container.querySelector('.ov-console__panel .ov-console-skeleton')) {
       if (Date.now() >= deadline) {
         throw new Error('Command panel did not finish loading');
       }
@@ -31,7 +31,7 @@ export async function mount(transport, props = {}, provider = {}) {
     }
   }
   async function render(next = view, config = providerOptions) {
-    await act(() =>
+    await act(async () =>
       root.render(
         createElement(
           StrictMode,
@@ -103,7 +103,7 @@ export async function mount(transport, props = {}, provider = {}) {
     async dispose() {
       if (disposed) return;
       disposed = true;
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
       container.remove();
     },
   };

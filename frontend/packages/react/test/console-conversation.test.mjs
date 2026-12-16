@@ -51,9 +51,13 @@ for (const failure of ['session', 'stream']) {
       return null;
     }
     try {
-      await act(() => root.render(createElement(Host, { controlled: true })));
+      await act(async () =>
+        root.render(createElement(Host, { controlled: true })),
+      );
       assert.equal(lists, 0);
-      await act(() => root.render(createElement(Host, { controlled: false })));
+      await act(async () =>
+        root.render(createElement(Host, { controlled: false })),
+      );
       assert.equal(view.onCancel, undefined);
       await act(async () => {
         view.onSend({ text: 'question', attachments: [] });
@@ -94,7 +98,7 @@ for (const failure of ['session', 'stream']) {
         ['question', 'follow-up'],
       );
     } finally {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
     }
   });
 }
@@ -140,14 +144,14 @@ for (const reselected of [false, true]) {
     }
     const root = createRoot(document.createElement('div'));
     try {
-      await act(() => root.render(createElement(Host)));
+      await act(async () => root.render(createElement(Host)));
       await act(async () => {
         view.onSend({ text: 'question', attachments: [] });
         await tick();
       });
       assert.equal(draft, '');
       assert.equal(view.canSendWhileStreaming, true);
-      await act(() => selectReferences([original]));
+      await act(async () => selectReferences([original]));
       const sendFollowUp = () =>
         view.onSend({
           text: 'follow',
@@ -168,8 +172,8 @@ for (const reselected of [false, true]) {
       reject = false;
       await act(sendFollowUp);
       assert.equal(view.submitting, true);
-      if (reselected) await act(() => selectReferences([added]));
-      await act(() => selectReferences([{ ...original }, added]));
+      if (reselected) await act(async () => selectReferences([added]));
+      await act(async () => selectReferences([{ ...original }, added]));
       draft = 'new draft';
       await act(async () => {
         accept({ accepted: true });
@@ -192,7 +196,7 @@ for (const reselected of [false, true]) {
         ['user', 'assistant', 'user', 'assistant'],
       );
     } finally {
-      await act(() => root.unmount());
+      await act(async () => root.unmount());
     }
   });
 }

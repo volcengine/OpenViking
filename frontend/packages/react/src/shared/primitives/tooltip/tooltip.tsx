@@ -43,6 +43,7 @@ export function Tooltip({
   delay = 300,
   focusVisibleOnly = false,
   disabled = false,
+  shouldOpen,
   className,
   style,
   onOpenChange,
@@ -139,8 +140,9 @@ export function Tooltip({
     }
     clearTimer();
     timerRef.current = window.setTimeout(() => {
-      change(true);
       timerRef.current = undefined;
+      const node = triggerRef.current;
+      if (node && (!shouldOpen || shouldOpen(node))) change(true);
     }, delay);
   };
 

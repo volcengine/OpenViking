@@ -141,57 +141,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Summary controls sit above a preview body rendered outside Arco Tabs. */
-.ov-file-preview__levels.arco-tabs {
-  flex: none;
-  min-width: 0;
-  padding-inline: 16px;
+.ov-file-preview__levels {
+  --ov-ui-tabs-text: var(--ov-ui-file-preview-text);
+  --ov-ui-tabs-text-secondary: var(--ov-ui-file-preview-text-secondary);
 }
 
-.ov-file-preview__levels .arco-tabs-header-nav-line::before,
-.ov-file-preview__levels .arco-tabs-content {
-  display: none;
-}
-
-.ov-file-preview__levels .arco-tabs-header-nav-line .arco-tabs-header-title {
-  display: inline-flex;
-  align-items: center;
-  height: 34px;
-  margin: 0;
-  margin-inline-end: 32px;
-  padding: 0 0 2px;
-  color: var(--ov-ui-file-preview-text-secondary);
-  font-size: 13px;
-  line-height: 22px;
-}
-
-.ov-file-preview__levels
-  .arco-tabs-header-nav-line
-  .arco-tabs-header-title-active {
-  color: var(--ov-ui-file-preview-text);
-  font-weight: 500;
-}
-
-.ov-file-preview__levels
-  .arco-tabs-header-nav-line
-  .arco-tabs-header-title:focus-visible {
-  outline: none;
-  box-shadow: none;
+.ov-file-preview__levels .ov-tabs__tab:focus-visible {
   background: var(--ov-ui-file-preview-row-hover);
   border-radius: 4px;
-}
-
-/* Arco draws the line tab's focus ring on the label's pseudo-element. */
-.ov-file-preview__levels
-  .arco-tabs-header-nav-line
-  .arco-tabs-header-title:focus-visible
-  .arco-tabs-header-title-text::before {
-  box-shadow: none;
-}
-
-.ov-file-preview__levels .arco-tabs-header-nav-line .arco-tabs-header-ink {
-  height: 2px;
-  background: var(--ov-ui-file-preview-text);
 }
 
 .ov-file-preview__spinner {

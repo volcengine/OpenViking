@@ -16,7 +16,7 @@ export function TabList({
 }: {
   id: string;
   items: readonly { key: string; label?: ReactNode; disabled?: boolean }[];
-  activeKey: string;
+  activeKey?: string;
   onChange: (key: string) => void;
   label?: string;
   className?: string;
@@ -27,7 +27,7 @@ export function TabList({
   const { ref, indicator } = useTabIndicator(
     '[aria-selected="true"]',
     activeKey,
-    items.length,
+    JSON.stringify(items.map((item) => item.key)),
   );
   return (
     <div

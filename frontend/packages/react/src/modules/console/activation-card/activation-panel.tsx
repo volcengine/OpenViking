@@ -78,12 +78,8 @@ export function ConsoleActivationPanel({
     scopeKey,
     signal,
   });
-  const readyScopeRef = useRef<string | symbol | undefined>(undefined);
-  const reportedErrorRef = useRef<unknown>(undefined);
-  const onReadyRef = useRef(onReady);
-  const onErrorRef = useRef(onError);
-  onReadyRef.current = onReady;
-  onErrorRef.current = onError;
+  const readyScopeRef = useRef<{ key?: string } | undefined>(undefined);
+  const reportedFailure = useRef<typeof state | undefined>(undefined);
 
   const isFailed =
     state.status === 'collection-error' ||
@@ -91,24 +87,22 @@ export function ConsoleActivationPanel({
     state.status === 'start-error';
 
   useEffect(() => {
-    const scopeMarker = scopeKey ?? Symbol.for('default-scope');
     if (state.status !== 'ready') {
-      if (readyScopeRef.current === scopeMarker) {
-        readyScopeRef.current = undefined;
-      }
+      readyScopeRef.current = undefined;
       return;
     }
-    if (readyScopeRef.current === scopeMarker) return;
-    readyScopeRef.current = scopeMarker;
-    onReadyRef.current?.();
-  }, [scopeKey, state.status]);
+    if (readyScopeRef.current && readyScopeRef.current.key === scopeKey) return;
+    readyScopeRef.current = { key: scopeKey };
+    onReady?.();
+  }, [scopeKey, state.status, onReady]);
 
   useEffect(() => {
-    if (!isFailed) return;
-    if (reportedErrorRef.current === state.error) return;
-    reportedErrorRef.current = state.error;
-    onErrorRef.current?.(state.error, state.status);
-  }, [isFailed, state]);
+    // A retry can reject with the same value, including undefined. Deduplicate
+    // effect replays of one failure, never distinct attempts or scopes.
+    if (!isFailed || reportedFailure.current === state) return;
+    reportedFailure.current = state;
+    onError?.(state.error, state.status);
+  }, [isFailed, state, onError]);
 
   const cardStatus =
     state.status === 'checking' || state.status === 'cancelled'

@@ -61,7 +61,7 @@ for (const [status, type] of [
       await tick();
       assert.ok(queries > 0, 'hidden notices must not stop task polling');
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 0);
-      await act(() => finish({ id: 'compile-task', status }));
+      await act(async () => finish({ id: 'compile-task', status }));
       assert.ok(
         document.querySelector(`.ov-task-notice-card.ov-notification--${type}`),
       );
@@ -114,7 +114,7 @@ for (const [status, type] of [
       );
       assert.ok(card);
       assert.equal(card.getAttribute('aria-busy'), 'true');
-      await act(() => finish({ id: 'task', status }));
+      await act(async () => finish({ id: 'task', status }));
       assert.equal(card.classList.contains(`ov-notification--${type}`), true);
       assert.equal(document.querySelectorAll('.ov-task-notice-card').length, 1);
       assert.equal(card.classList.contains('ov-notification--loading'), false);

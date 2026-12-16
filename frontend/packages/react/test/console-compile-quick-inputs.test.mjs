@@ -59,9 +59,9 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
   }
   const root = createRoot(document.createElement('div'));
   const render = (conversation, locale = 'zh-CN') =>
-    act(() => root.render(createElement(Host, { conversation, locale })));
+    act(async () => root.render(createElement(Host, { conversation, locale })));
   const choose = (index) =>
-    act(() => view.onQuickInputSelect(view.quickInputs[index]));
+    act(async () => view.onQuickInputSelect(view.quickInputs[index]));
   try {
     await initI18n('zh');
     await render();
@@ -77,23 +77,23 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     assert.equal(draft, wiki);
     await choose(0);
     assert.equal(draft, wiki);
-    await act(() => getI18n().changeLanguage('en'));
+    await act(async () => getI18n().changeLanguage('en'));
     assert.equal(draft, wiki);
     assert.equal(view.quickInputs[1].label, 'Daily / weekly report');
     await choose(1);
     assert.equal(draft, reportEn);
-    await act(() => getI18n().changeLanguage('zh'));
+    await act(async () => getI18n().changeLanguage('zh'));
     assert.equal(draft, reportEn);
     await choose(1);
     assert.equal(draft, report);
     assert.deepEqual(view.references.value, [reference]);
-    await act(() => setDraft('已有自定义草稿'));
+    await act(async () => setDraft('已有自定义草稿'));
     await choose(0);
     assert.equal(draft, '已有自定义草稿');
     assert.equal(selections.at(-1), 'create-wiki');
     assert.equal(requests.length, 0);
 
-    await act(() => setDraft(''));
+    await act(async () => setDraft(''));
     await choose(1);
     await act(async () => {
       view.onSend({ text: draft, attachments: [], references: [reference] });
@@ -129,6 +129,6 @@ test('Console compile shortcuts fill the draft and leave explicit sending to cha
     assert.deepEqual(view.quickInputs, []);
   } finally {
     completeRequest();
-    await act(() => root.unmount());
+    await act(async () => root.unmount());
   }
 });

@@ -2,7 +2,7 @@ import ExternalLinkIcon from '../../../../../icons/svg/viking-bot/interaction-ex
 import { ResourceLink } from '../../../shared/resource-link/resource-link.js';
 import { useI18nRevision } from '../../../shared/locale-context.js';
 import { hitlLabels } from './locales.js';
-import { SelectionPreview } from './selection-preview.js';
+import { Tooltip } from '../../../shared/primitives/tooltip/index.js';
 
 /** A skill URI may name the skill directory; its document is always SKILL.md. */
 export function skillDocumentUri(uri: string) {
@@ -29,7 +29,7 @@ export function SkillDetailsLink({
   useI18nRevision();
   const label = hitlLabels().skillDetails;
   return (
-    <SelectionPreview uris={[document]} disabled={unavailable}>
+    <Tooltip content={document} disabled={unavailable} delay={120}>
       <ResourceLink
         className="ov-viking-bot__interaction-option-action"
         uri={document}
@@ -39,7 +39,7 @@ export function SkillDetailsLink({
         <span>{label}</span>
         <ExternalLinkIcon width={12} height={12} aria-hidden />
       </ResourceLink>
-    </SelectionPreview>
+    </Tooltip>
   );
 }
 

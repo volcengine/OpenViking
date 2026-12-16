@@ -1,11 +1,10 @@
-import { Tooltip } from '@arco-design/web-react';
+import { Tooltip } from '../../shared/primitives/tooltip/index.js';
 import { Button } from '../../shared/primitives/button/button.js';
 
 import { createContext, useContext } from 'react';
 import type { RefObject } from 'react';
 import type { SenderInstance } from '@openviking/agentic-ui/sender';
 
-import { useViewActive } from '../../shared/view-activity.js';
 import type {
   VikingBotReferences,
   VikingBotReference,
@@ -98,7 +97,6 @@ export function ReferenceButton({
   labels: Required<VikingBotLabels>;
   senderRef: RefObject<SenderInstance | null>;
 }) {
-  const active = useViewActive();
   return (
     <BotPopover
       disabled={disabled}
@@ -124,13 +122,9 @@ export function ReferenceButton({
         );
         return (
           <Tooltip
-            trigger={['hover', 'focus']}
-            escToClose
-            content={
-              !active || props['aria-expanded'] === true
-                ? null
-                : labels.reference
-            }
+            delay={0}
+            disabled={props['aria-expanded'] === true}
+            content={labels.reference}
           >
             {disabled ? (
               <span className="ov-viking-bot__attach-trigger">{button}</span>

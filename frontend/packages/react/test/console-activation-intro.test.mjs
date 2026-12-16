@@ -154,7 +154,7 @@ test('custom or hidden introductions keep checking, Enable and Retry lifecycle c
     await tick();
     assert.deepEqual(calls, pendingCalls);
     initial = false;
-    await act(() => eligible.resolve(true));
+    await act(async () => eligible.resolve(true));
     await tick();
     assert.ok(host.container.querySelector('[data-intro]'));
     await host.press('Start using VikingBot');
@@ -170,11 +170,11 @@ test('custom or hidden introductions keep checking, Enable and Retry lifecycle c
     assert.ok(!host.container.querySelector('[data-intro]'));
     assert.match(card().textContent, /Enabling VikingBot/);
     assert.deepEqual(calls, startingCalls);
-    await act(() => started.resolve());
+    await act(async () => started.resolve());
     await tick();
     assert.match(card().textContent, /Checking VikingBot status/);
     assert.equal(host.button('Retry'), undefined);
-    await act(() => ready.resolve('ready'));
+    await act(async () => ready.resolve('ready'));
     await tick();
     assert.ok(host.container.querySelector('.ov-viking-bot'));
     assert.equal(card(), null);

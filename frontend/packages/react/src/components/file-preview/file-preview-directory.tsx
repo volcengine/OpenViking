@@ -19,7 +19,7 @@ import {
 } from './file-preview-transition.js';
 import { LoadingState } from './file-preview-state.js';
 import type { useFilePreviewEditing } from './use-file-preview-editing.js';
-import { Tabs } from '@arco-design/web-react';
+import { TabList } from '../../shared/primitives/tabs/tab-list.js';
 import type {
   FilePreviewActions,
   FilePreviewDirectoryTab,
@@ -92,6 +92,7 @@ export function FilePreviewDirectoryBody({
     levelToFileTab(tab, activeKey) ?? levelToFileTab(tab, tab.levels[0].key);
   const tabsId = useId();
   const changeLevel = (key: string) => {
+    if (key === activeKey) return;
     if (tab.activeLevelKey === undefined) {
       setInternalKey(key);
     }
@@ -152,19 +153,14 @@ export function FilePreviewDirectoryBody({
       {/* 同级视图切换：下划线页签，位于标题行与正文之间。 */}
       {/* Sibling switching: underlined tabs between the header and the body. */}
       {tab.levels.length > 1 ? (
-        <Tabs
-          aria-label={text.viewSwitch}
+        <TabList
+          id={tabsId}
+          label={text.viewSwitch}
           className="ov-file-preview__levels"
-          activeTab={activeKey}
+          activeKey={activeKey}
+          items={tab.levels}
           onChange={changeLevel}
-        >
-          {tab.levels.map((item) => (
-            <Tabs.TabPane
-              key={item.key}
-              title={<span id={tabDomId(tabsId, item.key)}>{item.label}</span>}
-            />
-          ))}
-        </Tabs>
+        />
       ) : null}
       <div
         className="ov-file-preview__body"
