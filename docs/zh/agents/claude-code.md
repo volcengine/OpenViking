@@ -53,7 +53,7 @@ Claude Code 低于 2.0 时安装脚本会跳过并提示升级。
 
 </details>
 
-安装完成后，新开一个 Claude Code 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，新开一个 Claude Code 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 

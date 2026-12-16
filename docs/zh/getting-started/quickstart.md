@@ -209,5 +209,5 @@ ov chat -m "请只使用 viking://resources/lighthouse-demo 中的资料，先�
 ## 下一步
 
 - 管理多套连接见 [CLI 入门](cli.md)，在浏览器界面中浏览与调试见 [Web Studio](studio.md)。
-- 一键接入 Claude Code、Codex、Cursor 等编程工具：[Agent 接入引导](agent-onboarding.md)。
+- 一键接入 Claude Code、Codex、Cursor 等编程工具：[Agent 接入引导](../agents/onboarding.md)。
 - 体验多文档管理与效果评估：[资料管理](../guides/resources.md)。

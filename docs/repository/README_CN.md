@@ -134,7 +134,7 @@ viking://resources/my_project/
 ```text
 按这份文档，帮我安装并启动 OpenViking Server：
 
-https://docs.openviking.ai/zh/getting-started/agent-onboarding
+https://docs.openviking.ai/zh/agents/onboarding
 
 模型提供商、模型、workspace 目录，以及服务要不要对其他机器开放，都先问我，
 不要猜。向我要模型的 API key 时，告诉我不想把它贴进对话的话可以怎么给你；

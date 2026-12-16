@@ -37,7 +37,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 安装后完全退出并重启 Cursor。安装脚本会添加 hooks、`openviking` MCP 服务器、一条常驻 Rule，以及 skill `openviking-memory`、`openviking-skills`、`ov-experience-memory`、`openviking-rule-search` 和 `ov-memory-doctor`。
 
-安装完成后，新开一个 Cursor 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，新开一个 Cursor 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 

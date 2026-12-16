@@ -209,5 +209,5 @@ As a boundary check, ask when the pilot ends and confirm that the agent states t
 ## Next Steps
 
 - Manage CLI connections in [CLI Setup](cli.md) and inspect data visually in [Web Studio](studio.md).
-- Connect Claude Code, Codex, Cursor, and other tools in [Agent Onboarding](agent-onboarding.md).
+- Connect Claude Code, Codex, Cursor, and other tools in [Agent Onboarding](../agents/onboarding.md).
 - Explore multi-document ingestion and retrieval evaluation in [Resources](../guides/resources.md).

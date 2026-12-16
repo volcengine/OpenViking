@@ -73,5 +73,5 @@ Visible pages and data scopes depend on server configuration and your identity p
 ## Next Steps
 
 - Operate OpenViking from your terminal or agent shell: [CLI Setup](cli.md).
-- Connect your coding agent in one prompt: [Agent Onboarding](agent-onboarding.md).
+- Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
 - Tune and evaluate retrieval quality on your own corpus: [Retrieval Guide](../guides/retrieval.md).

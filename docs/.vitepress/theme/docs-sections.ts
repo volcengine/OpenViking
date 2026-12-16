@@ -24,7 +24,7 @@ export const sections: DocSection[] = [
         p('getting-started/quickstart'),
         p('getting-started/cli'),
         p('getting-started/studio'),
-        p('getting-started/agent-onboarding')
+        reference('agents/overview', 'Agent integration', 'Agent 接入')
       ])
     ]
   },
@@ -58,6 +58,7 @@ export const sections: DocSection[] = [
     groups: [
       g('Agent integrations', 'Agent 接入', [
         p('agents/overview'),
+        p('agents/onboarding'),
         p('agents/mcp'),
         p('agents/log-ingestion'),
         p('agents/plugin-development')

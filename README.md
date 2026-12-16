@@ -134,7 +134,7 @@ Set up an OpenViking server first; if you already have one, skip to [Use it with
 ```text
 Follow this guide to install and start an OpenViking Server for me:
 
-https://docs.openviking.ai/en/getting-started/agent-onboarding
+https://docs.openviking.ai/en/agents/onboarding
 
 Ask me for the model provider, the models, the workspace directory and whether
 other machines need to reach the server; don't guess. When you ask for the model

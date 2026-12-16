@@ -37,7 +37,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 安装后新建一个 Copilot 会话生效。
 
-安装完成后，在 Copilot 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，在 Copilot 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
 
 ## 安装内容
 

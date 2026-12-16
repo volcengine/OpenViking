@@ -134,7 +134,7 @@ viking://resources/my_project/
 ```text
 このガイドに従って、OpenViking Server をインストールして起動すること：
 
-https://docs.openviking.ai/en/getting-started/agent-onboarding
+https://docs.openviking.ai/en/agents/onboarding
 
 モデルプロバイダー、モデル、workspace ディレクトリ、
 ほかのマシンからサーバーに接続する必要があるかは、

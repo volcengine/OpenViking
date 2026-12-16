@@ -35,7 +35,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 安装后新建一个 `qodercli` 会话生效。
 
-安装完成后，在 Qoder 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，在 Qoder 中新开一个会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 执行。它会检查连接，并带你完成首次使用，详见[一键接入](onboarding.md)。
 
 如果之前从 OpenViking 的 GitHub marketplace 把 Claude Code 插件装进了 Qoder，安装器会替换这个 `openviking` marketplace，两个插件不会重复捕获同一会话。
 

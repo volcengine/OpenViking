@@ -61,7 +61,7 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 
 </details>
 
-安装完成后，新开一个 Codex 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，新开一个 Codex 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 

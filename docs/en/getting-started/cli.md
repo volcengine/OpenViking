@@ -136,5 +136,5 @@ This task covers installation and connection; source imports will be specified i
 ## Next Steps
 
 - Browse context, run queries, and monitor tasks visually in [Web Studio](studio.md).
-- Connect your coding agent in one prompt: [Agent Onboarding](agent-onboarding.md).
+- Connect your coding agent in one prompt: [Agent Onboarding](../agents/onboarding.md).
 - Import and organize your own project corpus: [Resources](../guides/resources.md).

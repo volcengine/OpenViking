@@ -39,7 +39,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 **TraeCode CLI 2.0** 安装的是 Codex 插件。启动 `trae-cli` 时会显示 hook 审阅提示：选 **Trust all and continue**，并在 `/plugins` 中确认 `openviking-memory` 已启用。其行为与 [Codex 页面](codex.md)所述相同，包括 [hook 信任](codex.md#首次启动-信任-hooks)。
 
-安装完成后，新开一个 TRAE 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](../getting-started/agent-onboarding.md)。
+安装完成后，新开一个 TRAE 会话，让它按 https://docs.openviking.net/agents/zh/onboarding.md 操作。它会检查连接，并带你完成首次使用；参见[一键接入](onboarding.md)。
 
 ## 验证
 

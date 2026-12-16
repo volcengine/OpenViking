@@ -73,5 +73,5 @@ Root/Admin Key 为可选管理凭据，日常浏览与检索按用户身份范�
 ## 下一步
 
 - 在终端或 Agent Shell 中使用命令行客户端：[CLI 入门](cli.md)。
-- 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](agent-onboarding.md)。
+- 一条提示词把 OpenViking 接入日常编程工具：[Agent 接入引导](../agents/onboarding.md)。
 - 在自己的语料上调优并评估召回效果：[检索指南](../guides/retrieval.md)。

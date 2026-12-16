@@ -39,7 +39,7 @@ When the installer asks which harnesses to install, select **TRAE**, **TRAE CN**
 
 **TraeCode CLI 2.0** installs the Codex plugin. Starting `trae-cli` shows a hook review prompt: pick **Trust all and continue**, and confirm `openviking-memory` is enabled in `/plugins`. It behaves as described on the [Codex page](codex.md), including [hook trust](codex.md#first-launch-trust-the-hooks).
 
-Once installed, start a new TRAE session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/agent-onboarding.md).
+Once installed, start a new TRAE session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 ## Verify
 

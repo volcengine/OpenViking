@@ -37,7 +37,7 @@ irm https://openviking.ai/install.ps1 | iex
 
 Start a new Copilot session after installation.
 
-Once installed, start a new Copilot session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](../getting-started/agent-onboarding.md).
+Once installed, start a new Copilot session and ask it to follow https://docs.openviking.ai/agents/en/onboarding.md. It checks the connection and walks you through the first use; see [One-click setup](onboarding.md).
 
 ## What gets installed
 
