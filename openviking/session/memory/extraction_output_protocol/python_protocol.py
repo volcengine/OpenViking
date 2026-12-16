@@ -121,8 +121,9 @@ class PythonExtractionOutputProtocol(ExtractionOutputProtocol):
         )
         if any(issue["reason"] == "empty_memory_body" for issue in issues):
             guidance += (
-                "The previous edit would leave an empty body. If all facts really must go, "
-                'call obj.delete() instead of dropping the last line or calling content.update(""). '
+                "The previous edit would remove the last fact. If that fact is what the "
+                "user asked to forget, call obj.delete(). Rewriting the same text would "
+                "not fulfill the request. Never delete an unrelated fact. "
             )
         return guidance + "\n" + json.dumps(cards, ensure_ascii=False, indent=2)
 

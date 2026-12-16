@@ -314,9 +314,9 @@ Message role is authoritative for newly extracted facts about the speaker. For d
 attribute each fact to the speaker whose statement supports it. Otherwise distinguish who spoke
 from who is described: resolve pronouns and reported speech using the speaker labels.
 Do not infer ownership from neighboring messages; follow each enabled memory type's own schema rules.
-- Do not attribute an assistant's identity, preferences or plans to the user or another peer.
-  Keep a distinct peer's own facts only under that peer when allowed. Asking for details is
-  not adopting a plan. Do not turn assistant suggestions into user events or entity facts.
+- The assistant's "I" is not the user. Omit the assistant's own traits, preferences and
+  plans unless it has its own explicit, writable peer identity. Even then they belong
+  only to that peer. Do not turn them into events or entities for someone else.
 - Keep actions taken for the user and decisions the user actually adopts. Preserve who did
   what. A user can report facts about others without acquiring their traits.
 - Require the person concerned to state or confirm a profile fact or preference. Omit
@@ -324,7 +324,6 @@ Do not infer ownership from neighboring messages; follow each enabled memory typ
   Do not infer personality from preferences. Omit unconfirmed suggestions, one-off requests
   and temporary states from preferences, even under a dated or temporary heading.
   Keep explicit standing instructions and habitual choices even if stated once.
-Follow each enabled memory type's own schema rules for the remaining facts.
 
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
@@ -799,10 +798,11 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
         # The shared conversation builder is also used for trajectory and skill extraction.
         history = self._build_conversation_message()
         history["content"] += (
-            "\n\nBefore writing user memories, exclude assistant traits and unadopted plans "
-            "from the user's record. Do not record guesses as personal traits. "
-            "Check each preference: would it guide another occasion? Omit a current mood, "
-            "a momentary need or a single request, but retain stated habits and standing rules. "
+            "\n\nFor each new user profile fact or preference, identify the [user] "
+            "message where that person states or confirms it. If only the [assistant] "
+            "says it, do not assign it to a user. Asking for more is not confirmation. "
+            "Exclude guesses, temporary needs and one-time requests; keep stated habits "
+            "and standing rules. A form of address is a preference, not a name. "
             "If nothing qualifies and no maintenance is needed, return no changes."
         )
         pre_fetch_messages = [history]
@@ -821,8 +821,9 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
                 "forget memory is not itself an event. "
                 "Keep task status in events only: preparing, starting, reaching a milestone "
                 "or awaiting a result does not establish a profile fact or a preference. "
-                "Do not add new progress to entity cards. When correcting or forgetting one "
-                "fact, preserve unrelated progress wherever it was stored. "
+                "Check new entity cards: omit any progress about the person using the "
+                "object, even when it appears in the same message as an entity fact. "
+                "On updates preserve unrelated progress wherever it was stored. "
                 "Keep independent attributes and lasting choices."
             )
 
