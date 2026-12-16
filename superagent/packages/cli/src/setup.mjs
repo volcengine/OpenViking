@@ -24,7 +24,7 @@ import {
   ROLE_PRESETS, WEB_PORT, allocatePort, availableInstanceOvConfig, detectionEnv, instanceIdProblem, readManifest, suggestInstanceId, validateManifest, superagentCommand,
   superagentHome, withChangedInstance, withDefaultTempDir, withInstance, writeManifest,
 } from './manifest.mjs';
-import { OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
+import { OVRegistrationError, OVRegistrations, detectOpenViking, instanceOvConfig, writeInstanceOvConfig } from './ov.mjs';
 import { configureOpenViking, prepareInstanceOpenViking, readOVSoul, saveOVConnection, takenIdentities, writeOVSoul } from './ov-setup.mjs';
 import { askOVSwitch, ovSwitchCost, saveOVSwitch } from './ov-switch.mjs';
 import { detectDsh, detectRuntimes, which } from './runtimes.mjs';
@@ -1224,6 +1224,11 @@ export async function registerApp({
   }
 }
 
+// Why OV did not make the instance's user, and what to do instead.
+function warnRegistration(prompter, error) {
+  prompter.warn(t(`${error.message}。请换一个连接或 Key。`, `${error.message}. Choose another connection or key.`));
+}
+
 // A step with a spinner: it ends in a tick, or a cross and the error.
 async function step(prompter, text, run, done = text) {
   const spinning = prompter.spin(text);
@@ -2113,16 +2118,27 @@ async function setupFlow({
   const state = initialState({ id: current?.id ?? suggestInstanceId(manifest), env, homeDir, current, runtimes, kept });
   const port = current ? current.port : await allocate(manifest);
   ctx.editOV = async () => {
-    const detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
-      preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
-      leaveTo: t('返回实例设置', 'Back to instance settings'),
-      taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
     const pending = new Set();
     try {
-      const target = await prepareInstanceOpenViking({
-        agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
-        detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
-      });
+      let detected;
+      let target;
+      // A user OV would not make sends the owner back to the connections.
+      for (;;) {
+        detected = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking,
+          preferredConfigPath: state.ovConfig, title: `OpenViking · ${current.id}`, canGoBack: true,
+          leaveTo: t('返回实例设置', 'Back to instance settings'),
+          taken: takenIdentities({ agents: manifest.agents, exclude: current.id, homeDir }), instanceId: current.id });
+        try {
+          target = await prepareInstanceOpenViking({
+            agent: { ...current, ovConfig: state.ovConfig }, detected, pending, env, homeDir, fetchImpl, registrations,
+            detect: detect.openViking, reserved: new Set(manifest.agents.map(({ ovConfig }) => ovConfig)),
+          });
+          break;
+        } catch (error) {
+          if (!(error instanceof OVRegistrationError)) throw error;
+          warnRegistration(prompter, error);
+        }
+      }
       if (target !== state.ovConfig && pendingOV.has(state.ovConfig)) {
         fs.rmSync(state.ovConfig, { force: true });
         pendingOV.delete(state.ovConfig);
@@ -2152,7 +2168,20 @@ async function setupFlow({
   };
   ctx.checkOV = checkOV;
   // The instance is a user of its own in OV (instanceOvConfig), said once here.
-  const prepareOV = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
+  const prepareOV = async () => {
+    // A user OV would not make sends the owner back to the connections, now
+    // with the instance's name to show who it would be.
+    for (;;) {
+      try {
+        return await prepareOVOnce();
+      } catch (error) {
+        if (!(error instanceof OVRegistrationError)) throw error;
+        warnRegistration(prompter, error);
+        ov = await pickOV(state.id);
+      }
+    }
+  };
+  const prepareOVOnce = () => step(prompter, t('准备并验证实例的 OpenViking 配置', 'Preparing and checking this instance’s OpenViking config'), async () => {
     if (prepared?.id !== state.id || prepared?.ov !== ov) {
       for (const file of pendingOV) fs.rmSync(file, { force: true });
       pendingOV.clear();
@@ -2170,10 +2199,12 @@ async function setupFlow({
       `OpenViking is ready; next, connect your IMs (this instance is the OpenViking user ${user})`)
     : t('OpenViking 已就绪，接下来接入 IM', 'OpenViking is ready; next, connect your IMs')));
   // The section heading comes from the wizard; ← goes back to 要做什么, if there was a choice.
+  // Until the instance is named (the name is asked after the connection), who
+  // it would be in OV is shown with the name still to come.
+  const pickOV = (instanceId = null) => configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null,
+    canGoBack: others, previous: ov, taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }), instanceId });
   const chooseOV = async () => {
-    ov = await configureOV({ prompter, env, homeDir, fetchImpl, detect: detect.openViking, title: null, canGoBack: others, previous: ov,
-      // Not named yet: the name is asked after the connection.
-      taken: takenIdentities({ agents: manifest?.agents ?? [], homeDir }) });
+    ov = await pickOV();
   };
 
   // The instance as the manifest will hold it.
