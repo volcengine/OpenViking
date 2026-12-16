@@ -61,6 +61,10 @@ class EmbeddingModelConfig(BaseModel):
     dimension: Optional[int] = Field(default=None, description="Embedding dimension")
     batch_size: int = Field(default=32, description="Batch size for embedding generation")
     input: str = Field(default="multimodal", description="Input type: 'text' or 'multimodal'")
+    request_format: Literal["input", "messages"] = Field(
+        default="input",
+        description="Request body format for OpenAI dense embeddings: 'input' or 'messages'",
+    )
     query_param: Optional[str] = Field(
         default=None,
         description=(
@@ -320,6 +324,14 @@ class EmbeddingModelConfig(BaseModel):
         """
         if not provider:
             return
+
+        if self.request_format == "messages":
+            if provider != "openai":
+                raise ValueError(f"{label}: messages request format requires provider='openai'")
+            if self.encoding_format not in (None, "float"):
+                raise ValueError(
+                    f"{label}: messages request format only supports encoding_format='float'"
+                )
 
         if provider == "gemini":
             _GEMINI_TASK_TYPES = {
@@ -720,6 +732,11 @@ class EmbeddingConfig(BaseModel):
     @model_validator(mode="after")
     def validate_config(self):
         """Validate configuration completeness and consistency"""
+        if any(
+            cfg is not None and cfg.request_format == "messages"
+            for cfg in (self.sparse, self.hybrid)
+        ):
+            raise ValueError("messages request format only supports dense embeddings")
         if self.text_source == "summary_only":
             logger.info(
                 "embedding.text_source=summary_only is deprecated; use summary_first instead. Files without a summary still fall back to content for vectorization."
@@ -766,6 +783,7 @@ class EmbeddingConfig(BaseModel):
             VolcengineSparseEmbedder,
             VoyageDenseEmbedder,
         )
+        from openviking.models.embedder.openai_messages_embedders import OpenAIMessagesDenseEmbedder
 
         if provider == "litellm" and LiteLLMDenseEmbedder is None:
             raise ValueError("LiteLLM is not installed. Install it with: pip install litellm")
@@ -779,7 +797,9 @@ class EmbeddingConfig(BaseModel):
 
         factory_registry = {
             ("openai", "dense"): (
-                OpenAIDenseEmbedder,
+                OpenAIMessagesDenseEmbedder
+                if config.request_format == "messages"
+                else OpenAIDenseEmbedder,
                 lambda cfg: {
                     "model_name": cfg.model,
                     "api_key": cfg.api_key
@@ -1119,6 +1139,7 @@ class EmbeddingConfig(BaseModel):
                 # Model-behavior fields are shared by all credentials of the
                 # same model and live only on the parent config.
                 encoding_format=config.encoding_format,
+                request_format=config.request_format,
                 extra_body=config.extra_body,
                 model_path=config.model_path,
                 cache_dir=config.cache_dir,

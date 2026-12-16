@@ -390,6 +390,7 @@ Embedding model configuration for vector search, supporting dense, sparse, and h
 | `model` | str | Model name |
 | `dimension` | int | Vector dimension. For Voyage, this maps to `output_dimension` |
 | `input` | str | Input type: `"text"` or `"multimodal"` |
+| `request_format` | str | OpenAI dense request body format: `"input"` (default) or `"messages"`. Independent of the `input` content mode |
 | `batch_size` | int | Batch size for embedding requests |
 | `encoding_format` | str | (OpenAI / Azure only) Wire format for embedding values: `"float"` or `"base64"`. Leave unset to use the OpenAI Python SDK default. Set to `"float"` when the upstream gateway cannot deserialize base64 embedding payloads correctly. |
 | `extra_body` | object | (OpenAI / Azure only) Extra JSON body fields merged into every embeddings request. Useful for OpenAI-compatible gateways that accept vendor-specific fields, e.g. OpenRouter provider routing `{"provider": {"sort": "latency"}}`. Explicit `query_param`/`document_param` keys take precedence on conflict. |
@@ -462,6 +463,34 @@ Hybrid image support depends on the dense channel. The complete mixed input goes
 ```
 
 `encoding_format` is optional and is only forwarded for `provider: "openai"` and `provider: "azure"`. Leave it unset for the OpenAI Python SDK default. Set it to `"float"` when an OpenAI-compatible upstream gateway cannot deserialize base64 embedding payloads correctly.
+
+**Messages-based embedding endpoints:**
+
+Some OpenAI-compatible embedding endpoints accept content under `messages` instead of `input`. Select this protocol explicitly:
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_key": "your-api-key",
+      "api_base": "https://example.com/v1",
+      "model": "your-multimodal-embedding-model",
+      "dimension": 1024,
+      "input": "multimodal",
+      "request_format": "messages",
+      "extra_body": {
+        "add_special_tokens": true,
+        "add_generation_prompt": false
+      }
+    }
+  }
+}
+```
+
+Requests still use `/embeddings` and expect OpenAI-style `data[].embedding` float vectors. A text sample becomes `messages: [{"role": "user", "content": [{"type": "text", "text": "..."}]}]`; multimodal content parts, including `image_url`, become that message's content. The request contains no `input` field. Set `input: "multimodal"` explicitly to preserve images; text mode keeps only text.
+
+This format supports one sample per call, requires `provider: "openai"` on the dense channel, and defaults `encoding_format` to `"float"`; `"base64"` and string-list batches are rejected. `extra_body` can supply endpoint-specific options, but neither it nor query/document parameters may override `model`, `input`, `messages`, `encoding_format`, or `dimensions`. The format is shared by all credentials. Existing configurations keep the default `input` protocol.
 
 **OpenRouter example with provider routing:**
 

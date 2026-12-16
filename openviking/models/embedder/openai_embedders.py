@@ -371,6 +371,12 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
 
         return self._async_client_cache.get(_build_async_client)
 
+    def _create_embedding(self, kwargs: Dict[str, Any]):
+        return self.client.embeddings.create(**kwargs)
+
+    async def _create_embedding_async(self, client, kwargs: Dict[str, Any]):
+        return await client.embeddings.create(**kwargs)
+
     @model_error_boundary
     def embed(self, text: EmbeddingInput | List[str], is_query: bool = False) -> EmbedResult:
         """Perform dense embedding on text, text batches, or multimodal content
@@ -388,8 +394,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         embedding_input = self._prepare_embedding_input(text)
 
         def _call() -> EmbedResult:
-            response = self.client.embeddings.create(
-                **self._build_kwargs(embedding_input, is_query=is_query)
+            response = self._create_embedding(
+                self._build_kwargs(embedding_input, is_query=is_query)
             )
             self._update_telemetry_token_usage(response)
             vector = response.data[0].embedding
@@ -418,8 +424,8 @@ class OpenAIDenseEmbedder(DenseEmbedderBase):
         embedding_input = self._prepare_embedding_input(text)
 
         async def _call() -> EmbedResult:
-            response = await client.embeddings.create(
-                **self._build_kwargs(embedding_input, is_query=is_query)
+            response = await self._create_embedding_async(
+                client, self._build_kwargs(embedding_input, is_query=is_query)
             )
             self._update_telemetry_token_usage(response)
             return EmbedResult(dense_vector=self._truncate_vector(response.data[0].embedding))

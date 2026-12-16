@@ -384,6 +384,7 @@ OpenAI 已于 2026 年 8 月 31 日[停止在 ChatGPT 登录的 Codex 中提供 
 | `model` | str | 模型名称 |
 | `dimension` | int | 向量维度；Voyage 对应 `output_dimension` |
 | `input` | str | 输入类型：`"text"` 或 `"multimodal"` |
+| `request_format` | str | OpenAI dense 请求体格式：`"input"`（默认）或 `"messages"`，与 `input` 内容模式独立 |
 | `batch_size` | int | 批量请求大小 |
 | `encoding_format` | str | （仅 OpenAI / Azure）Embedding 值的传输格式：`"float"` 或 `"base64"`。留空时使用 OpenAI Python SDK 默认值；当上游网关无法正确处理 base64 embedding payload 时，可设置为 `"float"`。 |
 | `extra_body` | object | （仅 OpenAI / Azure）合并进每次 embedding 请求体的额外 JSON 字段。适用于接受厂商专有字段的 OpenAI 兼容网关，例如 OpenRouter 的 provider 路由 `{"provider": {"sort": "latency"}}`。发生冲突时，显式设置的 `query_param`/`document_param` 键优先。 |
@@ -456,6 +457,34 @@ Hybrid 是否支持图片取决于 dense 通道。图文完整输入进入 dense
 ```
 
 `encoding_format` 是可选字段，只会传给 `provider: "openai"` 和 `provider: "azure"`。留空时使用 OpenAI Python SDK 默认行为；如果 OpenAI 兼容上游网关无法正确反序列化 base64 embedding payload，可设置为 `"float"`。
+
+**使用 messages 的 embedding 端点：**
+
+部分 OpenAI 兼容 embedding 端点通过 `messages` 接收内容，可以显式选择该协议：
+
+```json
+{
+  "embedding": {
+    "dense": {
+      "provider": "openai",
+      "api_key": "your-api-key",
+      "api_base": "https://example.com/v1",
+      "model": "your-multimodal-embedding-model",
+      "dimension": 1024,
+      "input": "multimodal",
+      "request_format": "messages",
+      "extra_body": {
+        "add_special_tokens": true,
+        "add_generation_prompt": false
+      }
+    }
+  }
+}
+```
+
+请求仍发到 `/embeddings`，响应须为 OpenAI 风格的 `data[].embedding` 浮点向量。单条文本转换为 `messages: [{"role": "user", "content": [{"type": "text", "text": "..."}]}]`；包含 `image_url` 的多模态内容数组直接作为该消息的 content。请求体不包含 `input` 字段。需要保留图片时，须显式设置 `input: "multimodal"`；文本模式只保留文字。
+
+该格式每次支持一个样本，仅用于 `provider: "openai"` 的 dense 通道，`encoding_format` 默认使用 `"float"`，拒绝 `"base64"` 和字符串列表批量输入。`extra_body` 可传入端点专有选项，但它与 query/document 参数均不能覆盖 `model`、`input`、`messages`、`encoding_format` 或 `dimensions`。所有凭据共用该格式。现有配置继续使用默认的 `input` 协议。
 
 **OpenRouter provider 路由示例:**
 

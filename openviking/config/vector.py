@@ -34,12 +34,13 @@ PROVIDER_BINDING = frozenset(
     }
 )
 # Provider-specific fields that must not leak from Cluster once an Account takes
-# over the provider binding. ``extra_body`` can carry provider routing/selection
-# and ``model_path`` is the local model identity, so both belong to the tenant
-# binding. Cluster-maintained runtime switches (encoding_format, cache_dir,
-# enable_fusion, res_level, max_video_frames) are intentionally not listed: they
-# are behavior/infra defaults, not tenant routing or credentials.
-PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path"})
+# over the provider binding. ``extra_body`` can carry provider routing/selection,
+# ``model_path`` is the local model identity, and ``request_format`` selects the
+# endpoint's wire protocol, so all three belong to the tenant binding.
+# Cluster-maintained runtime switches (encoding_format, cache_dir, enable_fusion,
+# res_level, max_video_frames) are intentionally not listed: they are
+# behavior/infra defaults, not tenant routing or credentials.
+PROVIDER_SPECIFIC_ISOLATED = frozenset({"extra_body", "model_path", "request_format"})
 BACKEND_CONNECTIONS = frozenset(
     {"path", "url", "volcengine", "vikingdb", "cuvs", "opengauss", "pgvector", "custom_params"}
 )
