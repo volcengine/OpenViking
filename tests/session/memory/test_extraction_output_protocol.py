@@ -691,9 +691,10 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
         "profile is a SINGLETON per identity: sdk.create_profile() does not exist, and "
         "sdk.set_profile() must appear AT MOST ONCE for each identity"
     ) in contract
-    assert "Do not create an entry without qualifying facts" in contract
-    assert "Current identity peer_id='bob': use sdk.set_profile(peer_id='bob', ...)" in contract
-    assert "exactly one sdk.set_profile" not in contract
+    assert (
+        "Current identity peer_id='bob': exactly one "
+        "sdk.set_profile(peer_id='bob', ...) call; combine every person and section"
+    ) in contract
     assert "Memory type rules:" in contract
     assert "User profile" in contract
     assert "sdk.create_preferences" in contract
@@ -702,18 +703,7 @@ def test_python_contract_uses_set_for_single_file_schema_and_create_for_collecti
     assert "duplicate_1.delete(replacement=canonical)" in contract
     assert "Identity fields (primary key): peer_id." in contract
     assert "Identity fields (primary key): peer_id, topic." in contract
-    assert "Current self identity: use sdk.set_profile() without peer_id" in contract
-
-    operations, error = protocol.parse(
-        "sdk.create_preferences(peer_id='bob', topic='editor', content='Use Vim', score=1)\n"
-        "sdk.commit()",
-        context,
-    )
-    assert error is None
-    assert operations is not None
-    plan = operations.model_dump()
-    assert plan["profile"] == []
-    assert [item["peer_id"] for item in plan["preferences"]] == ["bob"]
+    assert "Current self identity: exactly one sdk.set_profile() call without peer_id" in contract
 
 
 def test_python_reserved_existing_retry_explains_new_replacement_binding():

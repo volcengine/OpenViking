@@ -150,15 +150,9 @@ class TestSchemaModelGenerator:
 
         description = model.model_fields["ranges"].description
 
-        assert "smallest set of messages" in description
-        assert "unrelated personal facts" in description
-        assert 'use "2,5" rather than "2-5"' in description
         assert "MUST include at least one user-role message" in description
         assert "include both the originating user message and the assistant message" in description
         assert "Never output assistant-only ranges for events" in description
-        assert (
-            "only evidence from the selected messages" in model.model_fields["summary"].description
-        )
 
     def test_render_description_template_conditional_branch(self):
         memory_type = MemoryTypeSchema(

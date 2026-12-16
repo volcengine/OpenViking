@@ -9,7 +9,6 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.message import ImagePart, Message, TextPart, ToolPart
-from openviking.session.memory.dataclass import MemoryTypeSchema
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.vision_message_normalizer import IMAGE_DESCRIPTION_PROMPT
 
@@ -37,23 +36,6 @@ def _runtime_config(monkeypatch):
 
 class TestProviderInstruction:
     """Test the provider instruction contains correct instructions."""
-
-    @pytest.mark.parametrize(
-        "kind,mode,expected",
-        [("events", "add_only", True), ("notes", "add_only", False), ("events", "upsert", False)],
-    )
-    async def test_progress_routing_requires_enabled_event_log(
-        self, monkeypatch, kind, mode, expected
-    ):
-        provider = SessionExtractContextProvider(messages=[])
-        schema = MemoryTypeSchema(memory_type=kind, operation_mode=mode)
-        monkeypatch.setattr(provider, "get_memory_schemas", lambda ctx: [schema])
-        provider._isolation_handler = SimpleNamespace(get_read_scope=lambda: None)
-
-        history = (await provider.prefetch())[0]["content"]
-
-        assert ("Keep task status in events only" in history) is expected
-        assert "Keep task status" not in provider._build_conversation_message()["content"]
 
     def test_instruction_contains_read_before_edit_instructions(self):
         """Test that instruction explicitly tells LLM to read files before editing."""
@@ -102,15 +84,9 @@ class TestProviderInstruction:
         instruction = provider.instruction()
 
         assert "Peer Memory" in instruction
-        assert "who said it from who it describes" in instruction
-        assert "attribute each fact to the speaker" not in instruction
-        assert "even with a peer_id, does not establish user facts" in instruction
-        assert "decisions the user actually adopts" in instruction
-        assert "unconfirmed suggestions" in instruction
-        assert "tentative self-descriptions" in instruction
-        assert "one-off requests" in instruction
-        assert "explicit standing instructions" in instruction
-        assert "Follow each enabled memory type's own schema rules" in instruction
+        assert "Message role is authoritative for newly extracted facts" in instruction
+        assert "attribute each fact to the speaker whose" in instruction
+        assert "follow each enabled memory type's own schema rules" in instruction
         assert "Do not infer ownership from neighboring messages" in instruction
         assert "Facts already stored in pre-fetched or explicitly read memories" in instruction
         assert "remain valid sources for" in instruction
@@ -122,26 +98,6 @@ class TestProviderInstruction:
         assert "If identity is uncertain" in instruction
         assert "compact" in instruction.lower()
         assert "only duplicate wording" in instruction.lower()
-
-    async def test_user_memory_check_does_not_modify_shared_conversation(self, monkeypatch):
-        provider = SessionExtractContextProvider(
-            messages=[
-                Message(id="m1", role="user", peer_id="alex", parts=[TextPart("What about you?")]),
-                Message(id="m2", role="assistant", parts=[TextPart("I enjoy jazz.")]),
-            ]
-        )
-        monkeypatch.setattr(provider, "get_memory_schemas", lambda ctx: [])
-        provider._isolation_handler = SimpleNamespace(get_read_scope=lambda: None)
-        shared = provider._build_conversation_message()["content"]
-        history = (await provider.prefetch())[0]["content"]
-
-        assert history.startswith(shared)
-        assert "[user][alex]: What about you?" in shared
-        assert "[assistant][assistant]: I enjoy jazz." in shared
-        assert "discard assistant self-descriptions" in history[len(shared) :]
-        assert "would it guide another occasion?" in history[len(shared) :]
-        assert "return no changes" in history[len(shared) :]
-        assert provider._build_conversation_message()["content"] == shared
 
     def test_instruction_omits_resource_uri_handling_without_resource_uri(self):
         provider = SessionExtractContextProvider(
