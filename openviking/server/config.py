@@ -44,6 +44,7 @@ from openviking_cli.utils.config.consts import (
     SYSTEM_CONFIG_DIR,
 )
 from openviking_cli.utils.config.meta_store_config import HTTPMetaStoreParams, MetaStoreConfig
+from openviking_cli.utils.config.pack_config import PackConfig as PackConfig
 from openviking_cli.utils.config.ttl_config import TTLConfig
 
 logger = get_logger(__name__)
@@ -443,13 +444,6 @@ class TempUploadConfig(BaseModel):
     # default so a malformed entry never triggers an unexpected delete; enable
     # to reclaim junk directories that would otherwise be skipped forever.
     cleanup_invalid_dirs: bool = False
-
-
-class PackConfig(BaseModel):
-    """OVPack export/backup sizing configuration."""
-
-    max_single_file_bytes: int = Field(256 * 1024 * 1024, gt=0)
-    default_part_size_bytes: int = Field(256 * 1024 * 1024, gt=0)
 
 
 class ToolOutputExternalizationConfig(BaseModel):

@@ -396,17 +396,23 @@ pub(super) async fn dispatch(
         }
         Commands::Backup {
             to,
+            full,
             include_vectors,
             max_part_size,
             max_download_mbps,
             wait,
         } => {
+            if full {
+                let result = ctx.get_client().backup_full_dump(max_part_size).await?;
+                crate::output::output_success(&result, ctx.output_format, ctx.compact);
+                return Ok(());
+            }
             handlers::handle_backup(
                 to,
-                include_vectors,
+                include_vectors.unwrap_or(false),
                 max_part_size,
                 max_download_mbps,
-                wait,
+                wait.unwrap_or(true),
                 ctx,
             )
             .await

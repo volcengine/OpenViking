@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from typing import Optional
 
@@ -32,9 +33,26 @@ _API_KEY_ROOT_ALLOWED_PREFIXES = (
 def _api_key_root_can_access_path(path: str) -> bool:
     if path in _API_KEY_ROOT_ALLOWED_PATHS:
         return True
+    if re.fullmatch(
+        r"/api/v1/pack/download/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+        r"(?:/manifest|/parts/[0-9]+)?",
+        path,
+    ):
+        return True
     if path.startswith(_API_KEY_ROOT_ALLOWED_PREFIXES):
         return True
     return False
+
+
+async def root_can_access_full_backup(request: Request) -> bool:
+    """Allow ROOT to submit full backups through the shared backup endpoint."""
+    if request.method != "POST" or request.url.path != "/api/v1/pack/backup":
+        return False
+    try:
+        body = await request.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("full") is True
 
 
 def _remove_header(request: Request, name: bytes) -> None:

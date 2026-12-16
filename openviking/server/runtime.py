@@ -93,6 +93,7 @@ class ServerRuntime:
         app, service, config, stack = self.app, self.service, self.config, self._stack
         service.configure_runtime(config)
         service.pack_tasks.upload_store = TempUploadStore.build(app.state.config)
+        service.pack_tasks.full_dump_config = app.state.config.pack
         set_service(service)
         await service.initialize()
         if config.with_bot:
