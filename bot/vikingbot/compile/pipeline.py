@@ -133,9 +133,12 @@ class Pipeline:
 
     @property
     def writes_root_index(self):
-        """Return whether the pipeline writes the root index in place of the workers."""
+        """Return whether the pipeline writes the root index in place of the workers.
+
+        A Skill package is never given a pipeline-written index.
+        """
         contract = getattr(self, "contract", None)
-        return bool(contract and contract.root_index)
+        return bool(not self.skill_target and contract and contract.root_index)
 
     @property
     def output_instructions(self):
@@ -341,7 +344,7 @@ class Pipeline:
         While the pipeline writes the root index, a worker's copy stays out of the stages
         whatever the worker was told.
         """
-        if self.skill_target or not self.writes_root_index:
+        if not self.writes_root_index:
             return documents
         return [document for document in documents if not is_root_index(document.path)]
 

@@ -631,6 +631,14 @@ async def test_unread_skill_file_skips_the_whole_package(pipeline):
     pipeline.client.stat.assert_not_awaited()
 
 
+async def test_a_skill_package_target_is_never_given_a_pipeline_written_root_index(pipeline):
+    pipeline.skill_target = True
+    pipeline.contract = pipeline.contract.model_copy(update={"root_index": True})
+    index = Document("index.md", "index.md")
+    assert not pipeline.writes_root_index
+    assert pipeline.without_root_index([index]) == [index]
+
+
 async def test_complex_publish_preserves_receipts_across_conflict_retries(pipeline):
     created, merged, busy = [f"{pipeline.target}/{name}.md" for name in ("new", "merge", "busy")]
     bundle = RenderedBundle(
