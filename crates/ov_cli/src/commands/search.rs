@@ -870,6 +870,7 @@ pub async fn grep(
     tags: &[String],
     show_tags: bool,
     strict: bool,
+    files_with_matches: bool,
     output_format: OutputFormat,
     compact: bool,
 ) -> Result<()> {
@@ -886,8 +887,14 @@ pub async fn grep(
             tags,
             show_tags || !tags.is_empty(),
             strict,
+            files_with_matches,
         )
         .await?;
+    if files_with_matches && !result.get("files").is_some_and(Value::is_array) {
+        return Err(crate::error::Error::Client(
+            "The server did not return matching files. Update the server to support files_with_matches.".to_string(),
+        ));
+    }
     output_grep_results(&result, output_format, compact, show_tags);
     Ok(())
 }
@@ -900,7 +907,9 @@ fn output_grep_results(
 ) {
     if let Some(rendered) = render_grep_output_for_table_with_tags(result, output_format, show_tags)
     {
-        println!("{rendered}");
+        if !rendered.is_empty() {
+            println!("{rendered}");
+        }
     } else {
         output_success(result, output_format, compact);
     }
@@ -921,6 +930,22 @@ fn render_grep_output_for_table_with_tags(
     }
 
     let object = value.as_object()?;
+    if let Some(files) = object.get("files").and_then(Value::as_array) {
+        let mut lines = Vec::new();
+        if let Some(notice) = object
+            .get("notice")
+            .and_then(Value::as_str)
+            .filter(|notice| !notice.trim().is_empty())
+        {
+            lines.push(theme::warning(notice).to_string());
+        }
+        lines.extend(files.iter().filter_map(Value::as_str).map(str::to_owned));
+        append_profile_lines(
+            object.get("profile").filter(|profile| !profile.is_null()),
+            &mut lines,
+        );
+        return Some(lines.join("\n"));
+    }
     let matches = object.get("matches")?.as_array()?;
     let profile = object.get("profile").filter(|profile| !profile.is_null());
     let mut lines = Vec::new();
@@ -1523,6 +1548,27 @@ mod tests {
                 "line should not sprawl horizontally: {line}"
             );
         }
+    }
+
+    #[test]
+    fn grep_file_output_lists_uris_without_line_content() {
+        let result =
+            json!({"files": ["viking://resources/a.md", "viking://resources/b.md"], "count": 2});
+        assert_eq!(
+            render_grep_output_for_table(&result, OutputFormat::Table).unwrap(),
+            "viking://resources/a.md\nviking://resources/b.md"
+        );
+        assert!(render_grep_output_for_table(&result, OutputFormat::Json).is_none());
+        let empty = json!({"files": [], "count": 0});
+        assert_eq!(
+            render_grep_output_for_table(&empty, OutputFormat::Table).unwrap(),
+            ""
+        );
+        let indexed = json!({"files": ["viking://resources/a.md"], "notice": "index-based candidate retrieval"});
+        let rendered =
+            strip_ansi(&render_grep_output_for_table(&indexed, OutputFormat::Table).unwrap());
+        assert!(rendered.starts_with("index-based candidate retrieval"));
+        assert!(rendered.ends_with("viking://resources/a.md"));
     }
 
     #[test]

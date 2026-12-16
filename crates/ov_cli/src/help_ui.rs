@@ -574,10 +574,16 @@ const COMMAND_HELP_SPECS: &[CommandHelpSpec] = &[
     CommandHelpSpec {
         path: &["grep"],
         purpose: "Search resource content with a text pattern.",
-        examples: &[HelpItem {
-            label: "ov grep \"TODO\" -u viking://projects/acme -i",
-            description: "Find case-insensitive matches in a subtree.",
-        }],
+        examples: &[
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://projects/acme -i",
+                description: "Find case-insensitive matches in a subtree.",
+            },
+            HelpItem {
+                label: "ov grep \"TODO\" -u viking://resources -l",
+                description: "List unique matching file URIs.",
+            },
+        ],
         next_steps: &[HelpItem {
             label: "ov read <uri>",
             description: "Open a matching resource.",

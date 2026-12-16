@@ -48,6 +48,8 @@ pub struct GrepOptions<'a> {
     /// Optional upper bound on parallel directory walk threads, estimated by
     /// the caller from the amount of work under the query root.
     pub max_threads: Option<usize>,
+    /// Return at most one match per file; context lines are omitted.
+    pub files_with_matches: bool,
 }
 
 impl Default for GrepOptions<'_> {
@@ -61,6 +63,7 @@ impl Default for GrepOptions<'_> {
             before_context: 0,
             after_context: 0,
             max_threads: None,
+            files_with_matches: false,
         }
     }
 }

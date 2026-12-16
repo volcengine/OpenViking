@@ -2040,6 +2040,8 @@ class AsyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         request_json = {
@@ -2050,6 +2052,8 @@ class AsyncHTTPClient:
         }
         if strict:
             request_json["strict"] = True
+        if files_with_matches:
+            request_json["files_with_matches"] = True
         if level_limit is not None:
             request_json["level_limit"] = level_limit
         if exclude_uri is not None:
@@ -2484,7 +2488,11 @@ class AsyncHTTPClient:
         to: str,
         max_part_size: int,
     ) -> str:
-        if isinstance(max_part_size, bool) or not isinstance(max_part_size, int) or max_part_size <= 0:
+        if (
+            isinstance(max_part_size, bool)
+            or not isinstance(max_part_size, int)
+            or max_part_size <= 0
+        ):
             raise ValueError("max_part_size must be a positive integer")
         out_dir = Path(to)
         if out_dir.is_file():
@@ -3923,6 +3931,8 @@ class SyncHTTPClient:
         include_tags: bool = False,
         level_limit: Optional[int] = None,
         strict: bool = False,
+        *,
+        files_with_matches: bool = False,
     ) -> Dict[str, Any]:
         """Search content; each match's size is complete plaintext bytes, or None if unknown."""
         return run_async(
@@ -3936,6 +3946,7 @@ class SyncHTTPClient:
                 include_tags=include_tags,
                 level_limit=level_limit,
                 strict=strict,
+                files_with_matches=files_with_matches,
             )
         )
 

@@ -957,6 +957,7 @@ pub(super) async fn dispatch(
             tags,
             fields,
             strict,
+            files_with_matches,
         } => {
             handlers::handle_grep(
                 uri,
@@ -970,6 +971,7 @@ pub(super) async fn dispatch(
                 tags,
                 fields,
                 strict,
+                files_with_matches,
                 ctx,
             )
             .await

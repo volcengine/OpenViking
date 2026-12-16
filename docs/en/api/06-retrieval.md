@@ -917,6 +917,7 @@ The HTTP API, Python/TypeScript/Go SDKs, and CLI JSON output preserve this field
 | level_limit | int | No | 10 | Maximum directory depth to traverse. HTTP SDKs use the server default when omitted. |
 | tags | string[] | No | Unset | Search only files matching every supplied `k=v` retrieval tag |
 | include_tags | bool | No | `false` | Include each matched file's retrieval tags without filtering |
+| files_with_matches | bool | No | `false` | Return unique matching file URIs instead of lines; `node_limit` counts files and context is ignored |
 | before_context | int | No | 0 | Number of context lines returned before each match; supported by the HTTP API and CLI |
 | after_context | int | No | 0 | Number of context lines returned after each match; supported by the HTTP API and CLI |
 | strict | bool | No | `false` | Bypass full-text candidate retrieval and search filesystem content. Supported by the HTTP API, Python SDK, CLI, and MCP grep tool; result, depth, and access limits still apply |
@@ -938,6 +939,13 @@ Results that used index-based candidate retrieval include `result.notice`, even 
 > This search used index-based candidate retrieval, so results may be incomplete. For strict search, call grep again with the same parameters and set strict=true.
 
 The MCP grep tool and CLI table output place this notice before their results. CLI JSON output retains the notice field. Retry the same HTTP request with `"strict": true`, call Python `client.grep(uri, pattern, strict=True)`, add `--strict` to the same CLI command, or add `"strict": true` to the MCP tool arguments. Strict search retains the requested scope, filters, case sensitivity, and limits; reaching the result limit still means that more matches may exist.
+
+When `files_with_matches=true`, the result contains `files`, `count`, `files_scanned`, and any truncation/index notices, without `matches` or line content. This option preserves the grep engine selection; use `strict=true` for direct filesystem search. CLI `-l` / `--files-with-matches` prints one URI per line, and `-o json` preserves the metadata. Context and tag display are omitted, while tag and URI filters still apply.
+
+```bash
+ov grep "timeout" --uri viking://resources -l -n 20
+ov grep "timeout" --uri viking://resources -l --strict -o json
+```
 
 #### 3. Usage Examples
 

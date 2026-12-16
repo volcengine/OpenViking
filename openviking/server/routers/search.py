@@ -366,6 +366,10 @@ class GrepRequest(BaseModel):
     level_limit: int = 10
     tags: Optional[List[str]] = None
     include_tags: bool = False
+    files_with_matches: bool = Field(
+        default=False,
+        description="Return unique matching file URIs instead of matching lines; context is ignored.",
+    )
     before_context: int = Field(default=0, ge=0)
     after_context: int = Field(default=0, ge=0)
     strict: bool = Field(
@@ -622,6 +626,7 @@ async def grep(
         before_context=request.before_context,
         after_context=request.after_context,
         strict=request.strict,
+        files_with_matches=request.files_with_matches,
     )
     return Response(status="ok", result=result)
 

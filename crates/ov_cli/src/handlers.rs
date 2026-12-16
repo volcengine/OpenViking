@@ -2260,6 +2260,7 @@ pub async fn handle_grep(
     tags: Vec<String>,
     fields: Option<Vec<String>>,
     strict: bool,
+    files_with_matches: bool,
     ctx: CliContext,
 ) -> Result<()> {
     // Prevent grep from root directory to avoid excessive server load and timeouts
@@ -2282,6 +2283,9 @@ pub async fn handle_grep(
     }
     if strict {
         params.push("--strict".to_string());
+    }
+    if files_with_matches {
+        params.push("-l".to_string());
     }
     if after_context > 0 {
         params.push(format!("-a {}", after_context));
@@ -2311,6 +2315,7 @@ pub async fn handle_grep(
         &tags,
         fields.as_ref().is_some_and(|items| items.iter().any(|item| item == "tags")),
         strict,
+        files_with_matches,
         ctx.output_format,
         ctx.compact,
     )

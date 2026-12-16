@@ -1022,6 +1022,14 @@ pub(crate) enum Commands {
         /// Search filesystem content directly, bypassing index candidates
         #[arg(long, help_heading = "Common options")]
         strict: bool,
+        /// Print only unique matching file URIs; context and tag display are ignored
+        #[arg(
+            short = 'l',
+            long = "files-with-matches",
+            alias = "files_with_matches",
+            help_heading = "Common options"
+        )]
+        files_with_matches: bool,
         /// Number of lines to show after each match
         #[arg(
             short = 'a',
@@ -1042,7 +1050,7 @@ pub(crate) enum Commands {
             help_heading = "Common options"
         )]
         before_context: i32,
-        /// Maximum number of results
+        /// Maximum results (matching files with -l)
         #[arg(
             short = 'n',
             long = "node-limit",

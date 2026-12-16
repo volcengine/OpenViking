@@ -1041,6 +1041,7 @@ impl HttpClient {
         tags: &[String],
         include_tags: bool,
         strict: bool,
+        files_with_matches: bool,
     ) -> Result<serde_json::Value> {
         let mut body = serde_json::json!({
             "uri": pattern_search_scope(uri),
@@ -1054,6 +1055,7 @@ impl HttpClient {
             "tags": (!tags.is_empty()).then(|| tags),
             "include_tags": include_tags.then_some(true),
             "strict": strict.then_some(true),
+            "files_with_matches": files_with_matches.then_some(true),
         });
         compact_request_body(&mut body);
         self.post("/api/v1/search/grep", &body).await
@@ -3025,6 +3027,41 @@ mod tests {
                 json!({"task_id": "restore", "status": "accepted"})
             );
             server.await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn grep_matching_files_preserves_request_compatibility() {
+        for files_with_matches in [false, true] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client
+                .grep(
+                    &["viking://resources".to_string()],
+                    None,
+                    "needle",
+                    false,
+                    0,
+                    0,
+                    2,
+                    10,
+                    &[],
+                    false,
+                    false,
+                    files_with_matches,
+                )
+                .await
+                .unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/search/grep "));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let body: serde_json::Value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                body.get("files_with_matches"),
+                files_with_matches.then_some(json!(true)).as_ref()
+            );
+            assert!(body.get("strict").is_none());
+            assert_eq!(body["node_limit"], 2);
         }
     }
 
