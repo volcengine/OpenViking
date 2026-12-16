@@ -106,6 +106,7 @@ class IngestOrchestrator:
         return stats
 
     async def _backfill_one(self, name, source, ref, *, dry_run: bool) -> int:
+        self.replayer.validate_session_mapping(name, ref.native_session_id)
         cursor = self.store.get_cursor(name, ref.native_session_id, source.cursor_kind)
         total = 0
         while True:

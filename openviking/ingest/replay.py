@@ -34,6 +34,10 @@ _BATCH = 100  # server-side cap for batch_add_messages
 _SID_ALLOWED = re.compile(r"[^a-zA-Z0-9_.@-]+")
 
 
+class SessionIdMismatchError(RuntimeError):
+    """A saved cursor's target no longer matches the configured session ID prefix."""
+
+
 def _sanitize_id(value: str) -> str:
     cleaned = _SID_ALLOWED.sub("-", (value or "").strip())
     return re.sub(r"-{2,}", "-", cleaned).strip("-.") or "unknown"
@@ -133,6 +137,7 @@ class SessionReplayer:
 
     async def reconcile(self, harness: str, ref: SessionRef) -> bool:
         """Resolve a pending batch; return False if replay must wait for a count read."""
+        self.validate_session_mapping(harness, ref.native_session_id)
         rec = self.store.get(harness, ref.native_session_id)
         if not rec or not rec.pending_count or rec.pending_cursor is None:
             return True
@@ -152,6 +157,22 @@ class SessionReplayer:
             # It did not land: drop the intent and re-read from the confirmed cursor.
             self.store.clear_pending(harness, ref.native_session_id)
         return True
+
+    def validate_session_mapping(self, harness: str, native_session_id: str) -> None:
+        """Refuse to reuse a cursor after its target session ID has changed."""
+        rec = self.store.get(harness, native_session_id)
+        if not rec or not rec.ov_session_id:
+            return
+        expected = self.ov_session_id(harness, native_session_id)
+        if rec.ov_session_id == expected:
+            return
+        raise SessionIdMismatchError(
+            f"ingest cursor for {harness}/{native_session_id} targets session "
+            f"{rec.ov_session_id!r}, but session_id_prefix {self.prefix!r} now maps it to "
+            f"{expected!r}. Use a different ingest.state_dir, or run "
+            f"`openviking-server ingest backfill --reset` to replay this session into "
+            f"the new target."
+        )
 
     async def append_batch(
         self,
