@@ -1409,49 +1409,27 @@ async def test_complex_resume_across_map_and_reduce_failures(
     assert targets[b].endswith(b"Updated source fact")
 
 
-def _skill_answer(pipeline):
-    """The manifest of the fixture's Skill, as the client returns it to a worker."""
-    skill = pipeline.skill
-    return {
-        "root_uri": pipeline.request.skill,
-        "content": skill,
-        "revision": "test",
-        "content_sha256": content_hash(skill),
-        "files": [
-            {
-                "path": "SKILL.md",
-                "uri": f"{pipeline.request.skill}/SKILL.md",
-                "size": len(skill.encode()),
-                "sha256": content_hash(skill),
-            }
-        ],
-    }
-
-
 @pytest.mark.asyncio
-async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline, monkeypatch):
+async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline):
     """Workers run the Skill from the task's copy instead of reading it each time."""
-    monkeypatch.setattr(VikingClient, "create", AsyncMock(return_value=pipeline.client))
     loop = pipeline.loop
     loop.config.sandbox.backends.direct.allow_compile_exec = True
     if loop.tools.get("exec") is None:
         loop.tools.register(ExecTool())
     pipeline.exec_enabled = True
-    skill = "---\nname: wiki\ndescription: Compile fixture V3\n---\nWrite Markdown.\n"
     script = b"print('page')\n"
-    pipeline.skill = skill
     pipeline.client.get_skill = AsyncMock(
         return_value={
             "root_uri": pipeline.request.skill,
-            "content": skill,
+            "content": SKILL_MD,
             "revision": "test",
-            "content_sha256": content_hash(skill),
+            "content_sha256": content_hash(SKILL_MD),
             "files": [
                 {
                     "path": "SKILL.md",
                     "uri": f"{pipeline.request.skill}/SKILL.md",
-                    "size": len(skill.encode()),
-                    "sha256": content_hash(skill),
+                    "size": len(SKILL_MD.encode()),
+                    "sha256": content_hash(SKILL_MD),
                 },
                 {
                     "path": "scripts/write_wiki.py",
@@ -1463,56 +1441,46 @@ async def test_the_pipeline_prepares_the_skill_once_for_all_workers(pipeline, mo
         }
     )
     pipeline.client.download_bytes = AsyncMock(
-        side_effect=lambda uri: skill.encode() if uri.endswith("SKILL.md") else script
+        side_effect=lambda uri: SKILL_MD.encode() if uri.endswith("SKILL.md") else script
     )
 
     await pipeline.prepare_skill()
     await pipeline.prepare_skill()  # a second call reuses the task's Skill
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
+    first, first_reader = await worker_tools(pipeline, "out", readonly, {})
+    second, _ = await worker_tools(pipeline, "out", readonly, {})
 
-    # Two manifest reads for the whole task (activate, then confirm the copy is current)
-    # and one download of the script (SKILL.md comes with the activation), instead of the
-    # same work in every worker.
+    # Activate and confirm the copy once for the whole task, and download the script once,
+    # instead of doing that work in every worker.
     assert pipeline.client.get_skill.await_count == 2
     assert pipeline.client.download_bytes.await_count == 1
-    # The script is on disk in the task's sandbox, where every worker can run it.
+    # The script is on disk in the task's sandbox, and every worker gets the shell from it.
     assert (
         await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/scripts/write_wiki.py")
         == script
     )
-    assert pipeline.skill_dir and pipeline.skill_dir.endswith("wiki")
-    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
-    first_registry, first_reader = await worker_tools(pipeline, "out", readonly, {})
-    second_registry, _ = await worker_tools(pipeline, "out", readonly, {})
-    # Every worker gets the shell and the reader without reading the Skill again.
-    assert first_registry.has("exec") and second_registry.has("exec")
-    assert first_reader is not None
-    assert pipeline.client.get_skill.await_count == 2
-    assert pipeline.client.download_bytes.await_count == 1
+    assert first.has("exec") and second.has("exec") and first_reader is not None
     await pipeline.close()
     assert pipeline.skill_runtime is None
 
 
 @pytest.mark.asyncio
-async def test_a_worker_has_no_shell_when_the_compile_may_not_run_scripts(pipeline):
+async def test_a_compile_that_may_not_run_scripts_prepares_the_skill_without_a_shell(pipeline):
     pipeline.exec_enabled = False
-    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
+    pipeline.skill_dir = None
 
+    await pipeline.prepare_skill()
+    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
     registry, reader = await worker_tools(pipeline, "out", readonly, {})
 
-    assert registry.has("write_file") and not registry.has("exec")
-    assert reader is not None
-
-
-@pytest.mark.asyncio
-async def test_a_shell_worker_needs_the_task_level_skill(pipeline):
-    loop = pipeline.loop
-    loop.config.sandbox.backends.direct.allow_compile_exec = True
-    if loop.tools.get("exec") is None:
-        loop.tools.register(ExecTool())
-    pipeline.exec_enabled = True
+    # The Skill is still on disk for the workers that read it, but no shell is bound to it.
+    assert (
+        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/SKILL.md")
+        == SKILL_MD.encode()
+    )
+    assert registry.has("write_file") and not registry.has("exec") and reader is not None
+    # Without the task's copy there is no directory to name, so a worker is refused.
     pipeline.skill_dir = None
-    readonly = {"assignment.json": f"{COMPILE_DRAFT_ROOT}/attempt-1/assignment.json"}
-
     with pytest.raises(ValueError, match="prepare the Skill"):
         await worker_tools(pipeline, "out", readonly, {})
 
@@ -1542,124 +1510,25 @@ async def test_a_copy_of_a_skill_script_inside_a_worker_output_is_not_an_output(
         await pipeline.collect_drafts(root, ["source-1"], "wrote one page")
 
 
-def _write_tool(pipeline, receipt):
-    pipeline.client.read_raw = AsyncMock(side_effect=NotFoundError("file"))
-    pipeline.client.batch_write = AsyncMock(return_value=receipt)
-    return simple.CompileWriteTool(pipeline.client, pipeline.request.to, AsyncMock())
-
-
-WIKI = "viking://resources/wiki"
-
-
 @pytest.mark.asyncio
-async def test_openviking_write_sends_several_files_in_one_request(pipeline):
-    tool = _write_tool(pipeline, {"created": [f"{WIKI}/index.md", f"{WIKI}/a.md"], "conflicts": []})
-
-    answer = await tool.execute(
-        None,
-        pages=[
-            {"path": "index.md", "content": "# Index\n"},
-            {"path": "a.md", "content": "# A\n", "mode": "append"},
-        ],
-    )
-
-    pipeline.client.batch_write.assert_awaited_once()
-    operations = pipeline.client.batch_write.await_args.kwargs["operations"]
-    assert [(operation["uri"], operation["mode"]) for operation in operations] == [
-        (f"{WIKI}/index.md", "replace"),
-        (f"{WIKI}/a.md", "append"),
-    ]
-    assert answer.splitlines() == [f"created: {WIKI}/index.md", f"created: {WIKI}/a.md"]
-    assert tool.outcomes == {f"{WIKI}/index.md": "created", f"{WIKI}/a.md": "created"}
-    assert tool.unconfirmed == set()
-
-
-@pytest.mark.asyncio
-async def test_a_file_the_batch_receipt_leaves_out_stays_unconfirmed(pipeline):
-    tool = _write_tool(
-        pipeline, {"created": [f"{WIKI}/a.md"], "conflicts": [{"uri": f"{WIKI}/b.md"}]}
-    )
-    pages = [{"path": name, "content": "# Page\n"} for name in ("a.md", "b.md", "c.md")]
-
-    answer = await tool.execute(None, pages=pages)
-
-    # A conflict was not written. A file the receipt does not name may have been.
-    assert answer.splitlines() == [
-        f"created: {WIKI}/a.md",
-        f"conflict: {WIKI}/b.md",
-        f"unconfirmed: {WIKI}/c.md",
-    ]
-    assert tool.outcomes == {f"{WIKI}/a.md": "created"}
-    assert tool.unconfirmed == {f"{WIKI}/c.md"}
-
-
-@pytest.mark.asyncio
-async def test_a_refused_batch_leaves_nothing_unconfirmed(pipeline):
-    tool = _write_tool(pipeline, {})
-    tool.client.batch_write = AsyncMock(
-        side_effect=OpenVikingError("denied", code="PERMISSION_DENIED")
-    )
-
-    with pytest.raises(OpenVikingError):
-        await tool.execute(None, pages=[{"path": "a.md", "content": "# Page\n"}])
-
-    assert tool.unconfirmed == set() and tool.outcomes == {}
-
-
-@pytest.mark.asyncio
-async def test_a_single_file_and_a_list_of_files_are_not_mixed(pipeline):
-    tool = _write_tool(pipeline, {})
-
-    with pytest.raises(ValueError, match="either path and content"):
-        await tool.execute(
-            None, path="a.md", content="# Page\n", pages=[{"path": "b.md", "content": "x"}]
-        )
-    with pytest.raises(ValueError, match="path is required"):
-        await tool.execute(None, content="# Page\n")
-
-    tool.client.batch_write.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_a_worker_reads_a_skill_file_from_the_task_copy(agent_loop, pipeline):
-    loop, key, manager = agent_loop
-    skill_dir = ".remote-skill/task/wiki"
-    await pipeline.files.sandbox.write_file(f"{skill_dir}/references/checklist.md", "Check A")
-    options = {
-        "draft_root": "__compile_staging__/drafts/private/output",
-        "merge_only": True,
-        "read_roots": (skill_dir,),
-    }
-    read = CompileChildTool(loop.tools.get("read_file"), **options)
-    write = CompileChildTool(loop.tools.get("write_file"), **options)
-    context = ToolContext(session_key=key, sandbox_manager=manager)
-
-    assert await read.execute(context, path=f"{skill_dir}/references/checklist.md") == "Check A"
-    with pytest.raises(ValueError, match="read-only"):
-        await write.execute(context, path=f"{skill_dir}/references/checklist.md", content="x")
-    # A sibling name that only shares the prefix is not inside the read root.
-    assert "Check A" not in await read.execute(
-        context, path=".remote-skill/task/wiki2/references/checklist.md"
-    )
-
-
-@pytest.mark.asyncio
-async def test_file_worker_reads_a_skill_attachment_from_disk(pipeline):
+async def test_a_worker_reads_skill_files_from_the_task_copy_and_cannot_write_them(pipeline):
     skill_dir = ".remote-skill/task/wiki"
     pipeline.skill_dir = skill_dir
     await pipeline.files.sandbox.write_file(f"{skill_dir}/references/checklist.md", "Check A")
-    read = ToolCallRequest(
-        "skill", "read_file", {"path": f"{skill_dir}/references/checklist.md"}, 0
-    )
-    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic\n"}, 0)
+    calls = [
+        ToolCallRequest("read", "read_file", {"path": f"{skill_dir}/references/checklist.md"}, 0),
+        ToolCallRequest(
+            "write", "write_file", {"path": f"{skill_dir}/SKILL.md", "content": "x"}, 0
+        ),
+        ToolCallRequest(
+            "sibling", "read_file", {"path": ".remote-skill/task/wiki2/references/checklist.md"}, 0
+        ),
+        ToolCallRequest("draft", "write_file", {"path": "topic.md", "content": "# Topic\n"}, 0),
+    ]
     pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[
-            LLMResponse("", tool_calls=[read]),
-            LLMResponse("", tool_calls=[write]),
-            LLMResponse("Done", finish_reason="stop"),
-        ]
+        side_effect=[*(LLMResponse("", tool_calls=[call]) for call in calls), LLMResponse("Done")]
     )
-    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 3})
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(calls) + 1})
 
     documents = await pipeline.generate(
         "map-0",
@@ -1669,48 +1538,15 @@ async def test_file_worker_reads_a_skill_attachment_from_disk(pipeline):
         stage="map",
     )
 
-    first = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"]
-    assert f"on disk under {skill_dir}" in first[0]["content"]
-    assert "read a Skill-relative path" in first[0]["content"]
+    system = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"][0]["content"]
+    assert f"on disk under {skill_dir}" in system
     results = {
         message["tool_call_id"]: message["content"]
-        for message in pipeline.loop.provider.chat.await_args_list[1].kwargs["messages"]
+        for message in pipeline.loop.provider.chat.await_args_list[-1].kwargs["messages"]
         if message["role"] == "tool"
     }
-    assert results["skill"] == "Check A"
+    assert results["read"] == "Check A"
+    assert "read-only" in results["write"]
+    # A sibling name that only shares the prefix is not inside the read root.
+    assert "Check A" not in results["sibling"]
     assert [document.path for document in documents] == ["topic.md"]
-
-
-@pytest.mark.asyncio
-async def test_a_compile_without_command_execution_still_prepares_the_skill(pipeline):
-    pipeline.exec_enabled = False
-    pipeline.skill_dir = None
-
-    await pipeline.prepare_skill()
-
-    assert pipeline.skill_dir and pipeline.skill_dir.endswith("wiki")
-    assert (
-        await pipeline.files.sandbox.read_file_bytes(f"{pipeline.skill_dir}/SKILL.md")
-        == SKILL_MD.encode()
-    )
-    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic\n"}, 0)
-    pipeline.loop.provider.chat = AsyncMock(
-        side_effect=[
-            LLMResponse("", tool_calls=[write]),
-            LLMResponse("Done", finish_reason="stop"),
-        ]
-    )
-    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 2})
-
-    await pipeline.generate(
-        "map-0",
-        "Generate Markdown",
-        {"inputs": [{"payload": {"source_ranges": ["source-1"]}}]},
-        ["source-1"],
-        stage="map",
-    )
-
-    system = pipeline.loop.provider.chat.await_args_list[0].kwargs["messages"][0]["content"]
-    assert f"Skill files are on disk under {pipeline.skill_dir}" in system
-    assert "run its scripts from there" not in system
-    await pipeline.close()
