@@ -116,7 +116,9 @@ openviking-server ingest status
 
 ## 工作原理
 
-每个 harness 对应一个轻量适配器，把其日志解析为标准消息，交给“重放器”执行 `ensure_session → 批量追加（每批 ≤100）→ commit`。记忆抽取只在 **commit** 时由 server 端触发。OV 会话 id 形如 `import__{harness}__{原始会话id}`，确定且幂等。
+每个 harness 对应一个轻量适配器，把其日志解析为标准消息，交给“重放器”执行 `ensure_session → 批量追加（每批 ≤100）→ commit`。记忆抽取只在 **commit** 时由 server 端触发。OV 会话 id 形如 `{session_id_prefix}__{harness}__{原始会话id}`，确定且幂等。
+
+规范 ID 保持该形式；包含 `[a-zA-Z0-9_.@-]` 之外字符、或会被旧规范化改写的组件，会编码为 `-ext-<base64url>`。旧规范化结果不会以连字符开头，因此编码目标、规范目标和历史目标互不冲突。已有游标继续使用其保存的目标 ID；历史上已合并到同一目标的会话不会自动拆分。
 
 - **存量回填**：枚举所有会话，从游标读到末尾后逐会话提交一次。
 - **监听增量**：参照 OpenViking 自身的 `WatchScheduler`，用**定时轮询**（非文件系统事件）+ 持久游标驱动；漏一拍、休眠或重启后，下一拍从游标读到末尾即可自愈。JSONL 用字节偏移游标（含半行/截断/轮转处理），SQLite 用 `(time, id)` 游标只读读取（兼容 WAL）。

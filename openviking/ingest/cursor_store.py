@@ -131,6 +131,23 @@ class CursorStore:
         rec = self.get(harness, native_session_id)
         return rec.cursor if rec else None
 
+    def find_ov_session_id_owner(
+        self,
+        ov_session_id: str,
+        *,
+        exclude_harness: str,
+        exclude_native_session_id: str,
+    ) -> Optional[tuple[str, str]]:
+        """Return another cursor row already targeting this OV session, if any."""
+        row = self._conn.execute(
+            """SELECT harness, native_session_id FROM ingest_cursor
+               WHERE ov_session_id = ?
+                 AND NOT (harness = ? AND native_session_id = ?)
+               LIMIT 1""",
+            (ov_session_id, exclude_harness, exclude_native_session_id),
+        ).fetchone()
+        return (row["harness"], row["native_session_id"]) if row else None
+
     # --- writes -----------------------------------------------------------
     def ensure_row(
         self,

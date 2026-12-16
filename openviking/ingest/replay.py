@@ -18,6 +18,7 @@ from the confirmed cursor). The cursor only advances on a confirmed append, and
 
 from __future__ import annotations
 
+import base64
 import re
 from typing import Any, Dict, List, Optional
 
@@ -32,11 +33,33 @@ logger = get_logger(__name__)
 
 _BATCH = 100  # server-side cap for batch_add_messages
 _SID_ALLOWED = re.compile(r"[^a-zA-Z0-9_.@-]+")
+_ENCODED_ID_PREFIX = "-ext-"
 
 
 def _sanitize_id(value: str) -> str:
+    """Legacy lossy sanitizer, still used to recognize historical target IDs."""
     cleaned = _SID_ALLOWED.sub("-", (value or "").strip())
     return re.sub(r"-{2,}", "-", cleaned).strip("-.") or "unknown"
+
+
+def _encode_id(value: str) -> str:
+    """Encode one raw ID component without changing its identity."""
+    encoded = base64.urlsafe_b64encode((value or "").encode("utf-8")).decode("ascii").rstrip("=")
+    return f"{_ENCODED_ID_PREFIX}{encoded}"
+
+
+def _session_id_component(value: str) -> str:
+    """Return a collision-free target component for one raw ID.
+
+    Normal IDs that survive the legacy sanitizer unchanged keep their historical
+    form. Anything the legacy sanitizer would alter is base64url-encoded behind
+    ``-ext-``. A legacy sanitized component can never start with ``-``, so encoded
+    targets cannot collide with canonical or historical targets.
+    """
+    raw = value or ""
+    if raw == _sanitize_id(raw):
+        return raw
+    return _encode_id(raw)
 
 
 class ConversationReplayClient:
@@ -126,10 +149,45 @@ class SessionReplayer:
         self.prefix = session_id_prefix
         self.memory_policy = memory_policy or None
 
-    def ov_session_id(self, harness: str, native_session_id: str) -> str:
+    def _legacy_session_id(self, harness: str, native_session_id: str) -> str:
         return "__".join(
             [_sanitize_id(self.prefix), _sanitize_id(harness), _sanitize_id(native_session_id)]
         )
+
+    def _collision_safe_session_id(
+        self, harness: str, native_session_id: str, *, force_native: bool = False
+    ) -> str:
+        native_part = (
+            _encode_id(native_session_id)
+            if force_native
+            else _session_id_component(native_session_id)
+        )
+        return "__".join(
+            [_session_id_component(self.prefix), _session_id_component(harness), native_part]
+        )
+
+    def ov_session_id(self, harness: str, native_session_id: str) -> str:
+        """Resolve the target session ID without collapsing distinct raw IDs.
+
+        Rows created before collision-safe encoding keep their stored target, so
+        their existing cursor and server-side history stay attached. A new
+        canonical ID whose legacy target is already owned by another raw session
+        is moved to its encoded form instead of joining that session.
+        """
+        rec = self.store.get(harness, native_session_id)
+        legacy = self._legacy_session_id(harness, native_session_id)
+        safe = self._collision_safe_session_id(harness, native_session_id)
+        forced = self._collision_safe_session_id(harness, native_session_id, force_native=True)
+        if rec and rec.ov_session_id in {legacy, safe, forced}:
+            return rec.ov_session_id
+        if safe != legacy:
+            return safe
+        owner = self.store.find_ov_session_id_owner(
+            legacy, exclude_harness=harness, exclude_native_session_id=native_session_id
+        )
+        if owner is None:
+            return legacy
+        return forced
 
     async def reconcile(self, harness: str, ref: SessionRef) -> bool:
         """Resolve a pending batch; return False if replay must wait for a count read."""
