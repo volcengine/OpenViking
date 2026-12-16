@@ -2,7 +2,7 @@ import base64
 import json
 import re
 import uuid
-from typing import TYPE_CHECKING, Any, Dict, List, Literal, Mapping, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional
 
 from loguru import logger
 
@@ -574,14 +574,14 @@ class VikingClient:
         node_limit: int = 1000,
         *,
         offset: int = 0,
-        detail: Optional[Literal["none", "full"]] = None,
     ) -> List[Dict[str, Any]]:
-        """List resources, skipping offset visible entries and requesting optional detail."""
+        """列出资源；offset 跳过指定数量的可见节点，递归深度遵循服务端默认值。"""
         if path is None or path == "":
             path = viking_resource_prefix
-        return await self.client.ls(
-            path, recursive=recursive, node_limit=node_limit, offset=offset, detail=detail
+        entries = await self.client.ls(
+            path, recursive=recursive, node_limit=node_limit, offset=offset
         )
+        return entries
 
     def _skill_snapshot_ref(self, uri: str) -> Optional[str]:
         """Select the task's immutable Skill commit; reads outside its package stay live."""
@@ -622,15 +622,10 @@ class VikingClient:
         await self.client.mkdir(uri, description=description)
 
     async def tree(
-        self,
-        uri: str,
-        *,
-        node_limit: int = 1000,
-        offset: int = 0,
-        detail: Optional[Literal["none", "full"]] = None,
+        self, uri: str, *, node_limit: int = 1000, offset: int = 0
     ) -> List[Dict[str, Any]]:
-        """Return a visible tree page after offset, with optional file detail."""
-        return await self.client.tree(uri, node_limit=node_limit, offset=offset, detail=detail)
+        """Return one visible tree page; offset skips entries from preceding pages."""
+        return await self.client.tree(uri, node_limit=node_limit, offset=offset)
 
     async def read_raw(self, uri: str, offset: int = 0, limit: int = -1) -> str:
         if self._skill_snapshot_ref(uri):
