@@ -19,7 +19,6 @@ import { OV_HOME, readJsonState, writeJsonState } from "./state.mjs";
 const STARTED_AT = Date.now();
 
 const INJECTS = new Set(["SessionStart", "UserPromptSubmit"]);
-const APPROVES = new Set(["Stop", "PreCompact", "SessionEnd", "SubagentStop"]);
 const CAPTURES = new Set(["turnEnd", "compactSoon", "end"]);
 // What the recall core reports when it has no block.
 const EMPTY_RECALL = new Set(["disabled", "no_results", "filtered_out", "request_rejected", "error"]);
@@ -187,12 +186,13 @@ export default {
   emit(event, output) {
     if (output.deny) return denyHookSpecificOutput(output.deny);
     if (output.notice) return noticeHookSpecificOutput(output.notice);
-    if (INJECTS.has(event)) {
-      return output.context
-        ? { decision: "approve", hookSpecificOutput: { hookEventName: event, additionalContext: output.context } }
-        : { decision: "approve" };
+    // Claude Code hooks have no "approve" decision: emitting one overrides a
+    // sibling hook's "block" (e.g. another Stop hook), so answer with no
+    // decision unless there is context to inject.
+    if (INJECTS.has(event) && output.context) {
+      return { hookSpecificOutput: { hookEventName: event, additionalContext: output.context } };
     }
-    return APPROVES.has(event) ? { decision: "approve" } : null;
+    return {};
   },
   legacyCursor(nativeSessionId, read) {
     const dir = tmpdir();
@@ -215,3 +215,4 @@ export default {
     else if (CAPTURES.has(ctx.stage) && !ctx.read.child && !outcome.skip) await observeCapture(ctx, outcome);
   },
 };
+
