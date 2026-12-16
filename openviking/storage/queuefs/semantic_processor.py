@@ -201,6 +201,7 @@ class SemanticProcessor(DequeueHandlerBase):
         options: IngestOptions,
         ctx: RequestContext,
         lease: dict,
+        file_content: bytes | None = None,
     ) -> None:
         uri = refresh.file_uri
         executor = SemanticTreeExecutor(
@@ -220,6 +221,10 @@ class SemanticProcessor(DequeueHandlerBase):
             file_vector_actions={uri: "upsert"} if created else {},
             ingest_options=options,
             file_ingest_options={uri: options},
+            source_contents={(uri.rstrip("/"), 2): file_content}
+            if file_content is not None
+            else None,
+            materialize_content=file_content is not None,
         )
 
         breaker = self._account_breaker(ctx.account_id)

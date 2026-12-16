@@ -725,7 +725,12 @@ class SemanticTreeExecutor:
             sampled_children_dirs = {uri for kind, uri in sampled_entries if kind == "directory"}
             sampled_file_paths = {uri for kind, uri in sampled_entries if kind == "file"}
             pending_snapshot = 0
-            if self._aggregate_directory:
+            is_added_dir = (
+                self._semantic_plan is not None
+                and (plan_entry := self._plan_entries_by_uri.get(dir_uri.rstrip("/"))) is not None
+                and getattr(plan_entry, "content_state", None) == "added"
+            )
+            if self._aggregate_directory and not is_added_dir:
                 try:
                     pending_snapshot = await read_abstract_overview_pending_snapshot(
                         viking_fs=self._viking_fs,
