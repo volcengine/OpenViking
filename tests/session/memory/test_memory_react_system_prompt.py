@@ -86,10 +86,11 @@ class TestProviderInstruction:
         assert "Peer Memory" in instruction
         assert "who said it from who it describes" in instruction
         assert "attribute each fact to the speaker" not in instruction
-        assert "statements about the assistant or a third party" in instruction
+        assert "The assistant is not a user or peer" in instruction
+        assert "decisions the user actually adopts" in instruction
         assert "unconfirmed suggestions" in instruction
         assert "tentative self-descriptions" in instruction
-        assert "one-off requests or temporary states" in instruction
+        assert "one-off requests" in instruction
         assert "explicit standing instructions" in instruction
         assert "Follow each enabled memory type's own schema rules" in instruction
         assert "Do not infer ownership from neighboring messages" in instruction
@@ -103,6 +104,25 @@ class TestProviderInstruction:
         assert "If identity is uncertain" in instruction
         assert "compact" in instruction.lower()
         assert "only duplicate wording" in instruction.lower()
+
+    async def test_user_memory_check_does_not_modify_shared_conversation(self, monkeypatch):
+        provider = SessionExtractContextProvider(
+            messages=[
+                Message(id="m1", role="user", peer_id="alex", parts=[TextPart("What about you?")]),
+                Message(id="m2", role="assistant", parts=[TextPart("I enjoy jazz.")]),
+            ]
+        )
+        monkeypatch.setattr(provider, "get_memory_schemas", lambda ctx: [])
+        provider._isolation_handler = SimpleNamespace(get_read_scope=lambda: None)
+        shared = provider._build_conversation_message()["content"]
+        history = (await provider.prefetch())[0]["content"]
+
+        assert history.startswith(shared)
+        assert "[user][alex]: What about you?" in shared
+        assert "[assistant][assistant]: I enjoy jazz." in shared
+        assert "discard assistant self-descriptions" in history[len(shared) :]
+        assert "return no changes" in history[len(shared) :]
+        assert provider._build_conversation_message()["content"] == shared
 
     def test_instruction_omits_resource_uri_handling_without_resource_uri(self):
         provider = SessionExtractContextProvider(

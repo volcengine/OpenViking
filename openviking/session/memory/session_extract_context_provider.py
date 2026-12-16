@@ -308,18 +308,20 @@ When a memory item describes the current user, omit peer_id.
 When a memory item describes a peer, set peer_id to one of the peer_id values allowed by
 the output schema. Do not invent peer_id values.
 For memory items that carry a message-range field, the system derives self/peer targets from that range.
-For each new fact, distinguish who said it from who it describes. Use the message role and peer
-label to identify the speaker. Resolve pronouns and reported speech before assigning the fact.
-Follow each enabled memory type's own schema rules. Do not infer ownership from neighboring messages.
 
-For new profile facts and preferences:
-- Require the person concerned to state or confirm the fact. Do not assign a user's
-  statements about the assistant or a third party ("you like jazz") to the user.
-- Do not treat the assistant's own plans or unconfirmed suggestions as user facts.
-- Preserve uncertainty: tentative self-descriptions are not established traits.
-  Do not infer personality from a preference.
-- Do not generalize one-off requests or temporary states into lasting preferences.
-  Keep explicit standing instructions and stated habits, even when mentioned only once.
+## Eligibility before classification
+For each new fact, distinguish who said it from who it describes. Resolve pronouns and reported
+speech using the role and speaker labels. Do not infer ownership from neighboring messages.
+- The assistant is not a user or peer. Exclude the assistant's own identity, preferences and
+  plans from user memory, even if described by the user. Do not save them under an assistant
+  heading or as an anonymous event or entity. Asking for details is not adopting a plan.
+- Keep actions taken for the user and decisions the user actually adopts. Preserve who did
+  what. A user can report facts about others without acquiring their traits.
+- Require the person concerned to state or confirm a profile fact or preference. Omit
+  tentative self-descriptions from profiles: "might be" does not mean "is slightly".
+  Do not infer personality from preferences or turn unconfirmed suggestions, one-off requests
+  or temporary states into habits. Keep explicit standing instructions even if stated once.
+Follow each enabled memory type's own schema rules for the remaining facts.
 
 Facts already stored in pre-fetched or explicitly read memories remain valid sources for
 maintenance and may be preserved, normalized, merged, split, or moved between enabled memory
@@ -778,8 +780,14 @@ After exploring, analyze the conversation and output ALL memory write/edit/delet
             return []
 
         # 先构建 Conversation History user message
-        pre_fetch_messages = []
-        pre_fetch_messages.append(self._build_conversation_message())
+        # The shared conversation builder is also used for trajectory and skill extraction.
+        history = self._build_conversation_message()
+        history["content"] += (
+            "\n\nBefore writing user memories, discard assistant self-descriptions and plans "
+            "the user did not adopt. Do not record guesses as personal traits. "
+            "If nothing qualifies and no maintenance is needed, return no changes."
+        )
+        pre_fetch_messages = [history]
 
         # 触发 registry 加载，过滤掉 agent stage 的 schema（trajectory/experience 由执行提取处理）
         schemas = self.get_memory_schemas(self._ctx)
