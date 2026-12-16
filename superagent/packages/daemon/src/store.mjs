@@ -296,6 +296,20 @@ export class Store {
       CREATE INDEX IF NOT EXISTS outbox_chat_updated
         ON outbox(chat_id, updated_at_ms);
 
+      -- Where one message actually sits, as the provider reports it: the thread
+      -- it was delivered into, or the thread a reply opened under it. The
+      -- inbound ledger records where a message arrived and never changes, so it
+      -- cannot carry what a later delivery taught us about the same message.
+      CREATE TABLE IF NOT EXISTS message_threads (
+        connector_instance TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL,
+        thread_id TEXT NOT NULL,
+        root_message_id TEXT,
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (connector_instance, message_id)
+      );
+
       -- One terminal decision state per accepted inbound event: a final
       -- delivery ('delivered'), an explicit stay_silent ('silent'), or
       -- exhausted decision reminders ('missing'). Not a side effect: no outbox
@@ -836,6 +850,16 @@ export class Store {
       const row = this.getInboundByEvent.get(event.connectorInstance, event.eventId);
       if (inserted) {
         const ignored = Boolean(filterReason);
+        if (!ignored && event.threadId && event.messageId && event.chatId) {
+          // A reply inside a thread proves where that thread's root sits, even
+          // when the root is a message we sent and never received as an event.
+          this.rememberMessageThread({ connector: event.connectorInstance, messageId: event.messageId,
+            chatId: event.chatId, threadId: event.threadId, rootMessageId: event.threadRootId ?? null }, now);
+          if (event.threadRootId && event.threadRootId !== event.messageId) {
+            this.rememberMessageThread({ connector: event.connectorInstance, messageId: event.threadRootId,
+              chatId: event.chatId, threadId: event.threadId, rootMessageId: event.threadRootId }, now);
+          }
+        }
         if (!ignored && journal) {
           this.appendCognitionJournal({
             kind: 'inbound',
@@ -1441,7 +1465,10 @@ export class Store {
     });
   }
 
-  settleOutbox(id, status, { result = null, error = null } = {}, now = Date.now()) {
+  // `landing` is what the provider said about where the delivery went: its
+  // thread, the chat, and the message it answered. The reservation predicted a
+  // thread from the target; only this settles it from the delivery itself.
+  settleOutbox(id, status, { result = null, error = null, landing = null } = {}, now = Date.now()) {
     return this.transaction(() => {
       const row = this.db.prepare('SELECT * FROM outbox WHERE id = ?').get(id);
       const remoteMessageId = typeof result?.message_id === 'string' ? result.message_id : null;
@@ -1453,6 +1480,23 @@ export class Store {
         error === null ? null : String(error).slice(0, 4_000), now, status, now, id);
       this.db.prepare(`UPDATE cognition_journal SET status = ?, message_id = COALESCE(?, message_id)
         WHERE dedupe_key = ?`).run(status === 'SENT' ? 'COMMITTED' : status, remoteMessageId, `outbox:${id}`);
+      if (status === 'SENT' && landing?.threadId) {
+        // The journal line belongs to the thread it landed in, not to the one
+        // the reservation guessed. The delivered message and the message it
+        // answered now have a known thread; outbox.conv_key keeps the scope the
+        // delivery was reserved for, which is what the loop guard joins on.
+        this.db.prepare('UPDATE cognition_journal SET thread_id = ? WHERE dedupe_key = ?')
+          .run(landing.threadId, `outbox:${id}`);
+        const chatId = landing.chatId ?? row.chat_id ?? null;
+        if (remoteMessageId) {
+          this.rememberMessageThread({ connector: row.connector, messageId: remoteMessageId, chatId,
+            threadId: landing.threadId, rootMessageId: landing.rootMessageId ?? null }, now);
+        }
+        if (landing.targetMessageId) {
+          this.rememberMessageThread({ connector: row.connector, messageId: landing.targetMessageId, chatId,
+            threadId: landing.threadId, rootMessageId: landing.rootMessageId ?? landing.targetMessageId }, now);
+        }
+      }
       this.recordActivity({
         eventKey: `outbox:${id}:${number(row.attempt_count)}:${status.toLowerCase()}`,
         kind: status === 'SENT' ? 'delivery.sent' : 'delivery.uncertain',
@@ -1751,6 +1795,36 @@ export class Store {
       WHERE remote_message_id = ? AND connector = ? ORDER BY id DESC LIMIT 1`).get(messageId, connector) ?? null;
   }
 
+  // The thread the provider reports for one message: its own, or the one a
+  // reply opened under it. null until a delivery or an inbound says so.
+  messageThread(connector, messageId) {
+    if (!connector || !messageId) return null;
+    return this.db.prepare(`SELECT thread_id FROM message_threads
+      WHERE connector_instance = ? AND message_id = ?`).get(connector, messageId)?.thread_id ?? null;
+  }
+
+  // One message's place in a thread. A thread id is never stored as a message:
+  // the two namespaces only meet on the root a thread hangs under.
+  rememberMessageThread({ connector, messageId, chatId, threadId, rootMessageId = null }, now = Date.now()) {
+    if (!connector || !messageId || !chatId || !threadId || messageId === threadId) return false;
+    this.db.prepare(`INSERT INTO message_threads(connector_instance, message_id, chat_id, thread_id, root_message_id, updated_at_ms)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(connector_instance, message_id) DO UPDATE SET
+        chat_id = excluded.chat_id, thread_id = excluded.thread_id,
+        root_message_id = COALESCE(excluded.root_message_id, message_threads.root_message_id),
+        updated_at_ms = excluded.updated_at_ms`)
+      .run(connector, messageId, chatId, threadId, rootMessageId, now);
+    return true;
+  }
+
+  // One reserved or delivered action, by its idempotency key, so a retry that
+  // resolves to the other spelling of the same reply can recognize itself.
+  outboxByKey(connector, idempotencyKey) {
+    const row = this.db.prepare('SELECT status, result_json FROM outbox WHERE connector = ? AND idempotency_key = ?')
+      .get(connector, idempotencyKey);
+    return row ? { status: row.status, result: row.result_json ? JSON.parse(row.result_json) : null } : null;
+  }
+
   prune(retentionMs, now = Date.now()) {
     const cutoff = now - retentionMs;
     const removed = this.transaction(() => {
@@ -1762,6 +1836,7 @@ export class Store {
       const outbox = this.db.prepare(`
         DELETE FROM outbox WHERE updated_at_ms < ? AND status IN ('SENT', 'UNCERTAIN')
       `).run(cutoff);
+      const messageThreads = this.db.prepare('DELETE FROM message_threads WHERE updated_at_ms < ?').run(cutoff);
       const approvals = pruneApprovals(this.db, cutoff);
       const decisions = this.db.prepare('DELETE FROM decisions WHERE decided_at_ms < ?').run(cutoff);
       const conversations = this.db.prepare(`
@@ -1773,6 +1848,7 @@ export class Store {
         meetingEvents: meeting.events,
         meetingSessions: meeting.sessions,
         outbox: number(outbox.changes),
+        messageThreads: number(messageThreads.changes),
         approvals: number(approvals),
         decisions: number(decisions.changes),
         conversations: number(conversations.changes),

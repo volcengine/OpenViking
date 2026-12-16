@@ -55,7 +55,10 @@ function fixture(t, { thread = false, run } = {}) {
   });
   const call = (tool, input) => service.call(tool, input, { authority });
   t.after(() => { store.close(); removeTempDir(directory); });
-  return { directory, workspace, tempDir, databasePath, store, service, call, calls: connectors.calls };
+  // Every CLI call, and only the ones that deliver something: a threaded reply
+  // reads back where it landed, which is not a second delivery.
+  const deliveries = () => connectors.calls.filter(({ args }) => !args.includes('+messages-mget'));
+  return { directory, workspace, tempDir, databasePath, store, service, call, calls: connectors.calls, deliveries };
 }
 
 function callback(overrides = {}) {
@@ -94,7 +97,7 @@ it('sends a document snapshot from the workspace into the original thread and cl
   const again = await f.call('reply_message', input);
   assert.equal(again.data.duplicate, true);
   assert.match(again.text, /Already delivered/);
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.deliveries().length, 1);
 });
 
 it('rejects traversal, URLs, escaped symlinks, directories, oversized files, and mixed bodies before sending', async (t) => {
@@ -129,9 +132,9 @@ it('sends an existing sticker by file_key once, and refuses malformed or mixed s
   assert.deepEqual({ ...body, uuid: typeof body.uuid }, { msg_type: 'sticker', content: JSON.stringify({ file_key: 'v2_sticker12345678' }),
     reply_in_thread: true, uuid: 'string' });
   assert.equal((await f.call('reply_message', input)).data.duplicate, true);
-  assert.equal(f.calls.length, 1);
+  assert.equal(f.deliveries().length, 1);
   await f.call('reply_message', { ...input, sticker: 'v3_0013b_sticker12345678' });
-  const v3 = f.calls[1].args;
+  const v3 = f.deliveries()[1].args;
   assert.equal(JSON.parse(v3[v3.indexOf('--data') + 1]).content, JSON.stringify({ file_key: 'v3_0013b_sticker12345678' }));
 });
 

@@ -288,6 +288,46 @@ describe('Lark IM operations', () => {
     assert.ok(!args.includes('--markdown'));
   });
 
+  it('reads back the thread a reply landed in, and only for a threaded reply', async () => {
+    const { lark, calls } = client((args) => (args.includes('+messages-mget')
+      ? { messages: [{ message_id: 'om_sent123456789', chat_id: 'oc_chat12345678',
+        thread_id: 'omt_topic1234567', root_id: 'om_root123456789' }] }
+      : { message_id: 'om_sent123456789', chat_id: 'oc_chat12345678' }));
+    const sent = await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true,
+      content: { type: 'markdown', text: '在评' }, idempotency_key: 'kt' });
+    assert.deepEqual(sent, { message_id: 'om_sent123456789', chat_id: 'oc_chat12345678',
+      thread_id: 'omt_topic1234567', root_id: 'om_root123456789' });
+    assert.deepEqual(calls.map(({ args }) => args.slice(3, 5)), [['+messages-reply', '--as'], ['+messages-mget', '--as']]);
+    assert.deepEqual(calls[1].args.slice(3), ['+messages-mget', '--as', 'bot', '--message-ids', 'om_sent123456789',
+      '--no-reactions', '--format', 'json']);
+
+    calls.length = 0;
+    const plain = await lark.replyMessage({ message_id: 'om_target1234567',
+      content: { type: 'markdown', text: '在群里说' }, idempotency_key: 'kp' });
+    assert.deepEqual(plain, { message_id: 'om_sent123456789', chat_id: 'oc_chat12345678' });
+    assert.equal(calls.length, 1, 'a reply outside a thread has no thread to read back');
+  });
+
+  it('keeps a sent reply when the thread read-back fails', async () => {
+    const warnings = [];
+    const calls = [];
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lark-im-'));
+    const lark = new LarkClient({ profile: 'bot-profile', larkCliBin: '/fake/lark-cli', projectDir: '/project',
+      tempDir, sendTimeoutMs: 5000 }, {
+      async run(_command, args) {
+        calls.push(args);
+        if (args.includes('+messages-mget')) return { code: 1, timedOut: false, stdout: '', stderr: 'mget unavailable' };
+        return { code: 0, timedOut: false,
+          stdout: JSON.stringify({ ok: true, data: { message_id: 'om_sent123456789', chat_id: 'oc_chat12345678' } }), stderr: '' };
+      },
+    }, { ...quietLogger, warn: (event, fields) => warnings.push({ event, fields }) });
+    const sent = await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true,
+      content: { type: 'markdown', text: '在评' }, idempotency_key: 'kw' });
+    assert.deepEqual(sent, { message_id: 'om_sent123456789', chat_id: 'oc_chat12345678' });
+    assert.equal(calls.length, 2, 'the reply is sent once; the lookup is best effort');
+    assert.equal(warnings.at(-1).event, 'lark_thread_unknown');
+  });
+
   it('sends and replies with the fixed bot profile and the Core idempotency key', async () => {
     const { lark, calls } = client(() => ({ message_id: 'om_sent123456789' }));
     const sent = await lark.sendMessage({ chat_id: 'oc_chat12345678', content: { type: 'markdown', text: 'hi' }, idempotency_key: 'ld_key' });
@@ -318,6 +358,8 @@ describe('Lark IM operations', () => {
         '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k3', reply_in_thread: false }), '--format', 'json'],
       ['api', 'POST', '/open-apis/im/v1/messages/om_target1234567/reply', '--as', 'bot',
         '--data', JSON.stringify({ msg_type: 'sticker', content, uuid: 'k4', reply_in_thread: true }), '--format', 'json'],
+      // A threaded reply reads back where it landed: the reply API returns none.
+      ['im', '+messages-mget', '--as', 'bot', '--message-ids', 'om_sent123456789', '--no-reactions', '--format', 'json'],
     ]);
   });
 
@@ -342,7 +384,7 @@ describe('Lark IM operations', () => {
     const ffmpeg = calls.find(({ args }) => args.includes('-frames:v'));
     assert.deepEqual(ffmpeg.args.slice(0, 2), ['-y', '-ss']);
     assert.ok(ffmpeg.options.timeoutMs <= LARK_VIDEO_STEP_TIMEOUT_MS);
-    const send = calls.at(-1);
+    const send = calls.find(({ args }) => args.includes('+messages-reply'));
     assert.equal(send.options.cwd, tempDir);
     assert.ok(send.args.includes('--reply-in-thread'));
     assert.equal(send.args[send.args.indexOf('--video') + 1], './demo.MOV');
@@ -431,13 +473,13 @@ describe('Lark IM operations', () => {
     const sent = await lark.replyMessage({ message_id: 'om_target1234567', reply_in_thread: true,
       content: { type: 'file', path: path.join(tempDir, 'reply.OPUS'), name: 'reply.OPUS' }, idempotency_key: 'ka' });
     assert.deepEqual(sent, { message_id: 'om_voice12345678' });
-    const send = calls.at(-1);
+    const send = calls.find(({ args }) => args.includes('+messages-reply'));
     assert.equal(send.options.cwd, tempDir);
     assert.ok(send.args.includes('--reply-in-thread'));
     assert.equal(send.args[send.args.indexOf('--audio') + 1], './reply.OPUS');
     assert.ok(!send.args.includes('--file'));
     assert.equal(send.args[send.args.indexOf('--idempotency-key') + 1], 'ka');
-    assert.equal(calls.length, 1, 'Ogg Opus needs no conversion');
+    assert.equal(calls.filter(({ args }) => args.includes('+messages-reply')).length, 1, 'Ogg Opus needs no conversion');
   });
 
   it('converts a .opus that is a bare Opus stream instead of sending a 00:01 bubble', async () => {
@@ -509,7 +551,7 @@ describe('Lark IM operations', () => {
     const body = JSON.parse(upload.args[upload.args.indexOf('--data') + 1]);
     assert.deepEqual(body, { file_type: 'stream', file_name: 'reply.mp3' },
       'stream keeps an opus-typed file message from being rejected with 230055');
-    const send = calls.at(-1);
+    const send = calls.find(({ args }) => args.includes('+messages-reply'));
     assert.equal(send.args[send.args.indexOf('--file') + 1], 'file_v3_audio123456');
     assert.ok(send.args.includes('--reply-in-thread'));
     assert.ok(!send.args.includes('--audio'));
