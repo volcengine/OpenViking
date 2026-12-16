@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS ingest_cursor (
     updated_at         TEXT,
     PRIMARY KEY (harness, native_session_id)
 );
+CREATE INDEX IF NOT EXISTS idx_ingest_cursor_ov_session_id
+    ON ingest_cursor (ov_session_id);
 """
 
 _MIGRATION_COLUMNS = {

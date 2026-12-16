@@ -13,6 +13,16 @@ from openviking_cli.utils.config.ingest_config import IngestConfig, IngestHarnes
 from tests.ingest.test_replay import _FakeSDK
 
 
+class _DeleteSDK(_FakeSDK):
+    def __init__(self, existing=()):
+        super().__init__(existing)
+        self.deleted = []
+
+    async def delete_session(self, session_id):
+        self.deleted.append(session_id)
+        self.existing.discard(session_id)
+
+
 def _write_log(root, name, text):
     root.mkdir(parents=True, exist_ok=True)
     path = root / name
@@ -125,3 +135,35 @@ async def test_new_canonical_id_does_not_join_a_legacy_lossy_target(tmp_path):
 
     assert stats.messages == 1
     assert [sid for sid, _ in sdk.batches] == [target]
+
+
+async def test_reset_deletes_and_replays_the_same_collision_safe_target(tmp_path):
+    logs = tmp_path / "logs"
+    _write_log(logs, "a--b.jsonl", "reset history")
+    config = IngestHarnessConfig(enabled=True, paths=[str(logs)])
+    source = HermesSource(config, fallback_user="tester")
+    sdk = _DeleteSDK(existing={"import__hermes__a-b"})
+    state = tmp_path / "state"
+    legacy_target = "import__hermes__a-b"
+
+    with closing(CursorStore(state)) as store:
+        store.ensure_row(
+            "hermes",
+            "a--b",
+            legacy_target,
+            Cursor.zero(BYTE_OFFSET),
+            locator=str(logs / "a--b.jsonl"),
+        )
+        replayer = SessionReplayer(ConversationReplayClient(sdk), store)
+        stats = await IngestOrchestrator(IngestConfig(), replayer).backfill_source(
+            "hermes", config, source, reset=True
+        )
+        record = store.get("hermes", "a--b")
+
+    assert stats.messages == 1
+    assert stats.errors == []
+    assert record is not None
+    assert record.ov_session_id.startswith("import__hermes__-ext-")
+    assert sdk.deleted == [record.ov_session_id]
+    assert [sid for sid, _ in sdk.batches] == [record.ov_session_id]
+    assert legacy_target in sdk.existing

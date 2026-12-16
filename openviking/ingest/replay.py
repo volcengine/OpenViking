@@ -166,6 +166,23 @@ class SessionReplayer:
             [_session_id_component(self.prefix), _session_id_component(harness), native_part]
         )
 
+    def _resolve_session_id(
+        self, harness: str, native_session_id: str, *, stored: Optional[str]
+    ) -> str:
+        legacy = self._legacy_session_id(harness, native_session_id)
+        safe = self._collision_safe_session_id(harness, native_session_id)
+        forced = self._collision_safe_session_id(harness, native_session_id, force_native=True)
+        if stored in {legacy, safe, forced}:
+            return stored
+        if safe != legacy:
+            return safe
+        owner = self.store.find_ov_session_id_owner(
+            legacy, exclude_harness=harness, exclude_native_session_id=native_session_id
+        )
+        if owner is None:
+            return legacy
+        return forced
+
     def ov_session_id(self, harness: str, native_session_id: str) -> str:
         """Resolve the target session ID without collapsing distinct raw IDs.
 
@@ -175,19 +192,9 @@ class SessionReplayer:
         is moved to its encoded form instead of joining that session.
         """
         rec = self.store.get(harness, native_session_id)
-        legacy = self._legacy_session_id(harness, native_session_id)
-        safe = self._collision_safe_session_id(harness, native_session_id)
-        forced = self._collision_safe_session_id(harness, native_session_id, force_native=True)
-        if rec and rec.ov_session_id in {legacy, safe, forced}:
-            return rec.ov_session_id
-        if safe != legacy:
-            return safe
-        owner = self.store.find_ov_session_id_owner(
-            legacy, exclude_harness=harness, exclude_native_session_id=native_session_id
+        return self._resolve_session_id(
+            harness, native_session_id, stored=rec.ov_session_id if rec else None
         )
-        if owner is None:
-            return legacy
-        return forced
 
     async def reconcile(self, harness: str, ref: SessionRef) -> bool:
         """Resolve a pending batch; return False if replay must wait for a count read."""
@@ -284,6 +291,10 @@ class SessionReplayer:
         return True
 
     async def reset_session(self, harness: str, ref: SessionRef) -> None:
-        sid = self.ov_session_id(harness, ref.native_session_id)
+        # Replay will run after the row is deleted, so resolve the target that
+        # replay will use rather than the legacy target the row currently maps
+        # to. Deleting one target and replaying into another could leave the
+        # replay target untouched and duplicate an existing session.
+        sid = self._resolve_session_id(harness, ref.native_session_id, stored=None)
         await self.client.delete(sid)
         self.store.delete(harness, ref.native_session_id)

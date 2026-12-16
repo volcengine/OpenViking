@@ -724,7 +724,7 @@ test("--input: a malformed file is refused whole, with line numbers, and nothing
     { id: "bad-text", cwd: repo, messages: [{ role: "user", text: { secret: "converter bug" } }] },
     { ...good },
     { id: "relative", cwd: "src/app", messages: [] },
-    // Different ids, one session id: they would merge into one server session.
+    // Lossy ids are distinct after the shared -ext- encoding.
     { id: "x/y", cwd: repo, messages: [] },
     { id: "x:y", cwd: repo, messages: [] },
     { id: "会话一", cwd: repo, messages: [] },
@@ -741,11 +741,9 @@ test("--input: a malformed file is refused whole, with line numbers, and nothing
     /line 7: messages\[0\]\.text must be a string/,
     /line 8: repeats the id of line 1/,
     /line 9: "cwd" must be an absolute directory/,
-    /line 11: id becomes the same session id as line 10 \(x-y\)/,
-    /line 12: "id" has no letter, digit or \._@- a session id can keep/,
-    /9 lines cannot be read; nothing was sent/,
+    /7 lines cannot be read; nothing was sent/,
   ]) assert.match(run.err, expected);
-  assert.doesNotMatch(run.err, /line 1:|line 2:|line 10:|line 13:|converter bug/);
+  assert.doesNotMatch(run.err, /line 1:|line 2:|line 10:|line 11:|line 12:|line 13:|converter bug/);
   assert.equal(server.calls.length, 0, "nothing is sent, not even a read");
 
   // At most ten are listed; --json carries them all.
@@ -884,8 +882,12 @@ test("--input: session ids, live ids and peers follow each host's plugin", async
   assert.equal(liveSessionId("openclaw", "0199AAAA-bbbb-7ccc-8ddd-eeeeeeeeeeee"), "0199aaaa-bbbb-7ccc-8ddd-eeeeeeeeeeee");
   assert.equal(liveSessionId("openclaw", "a:b"), createHash("sha256").update("openclaw-session:a:b").digest("hex"));
   assert.equal(liveSessionId("hermes", "20261001_abc"), "20261001_abc");
-  // Session ids sanitize the way `openviking-server ingest` does.
-  assert.equal(sessionId("opencode", "a:b/c d?."), "import__opencode__a-b-c-d");
+  // Session ids match `openviking-server ingest`: canonical ids stay readable,
+  // lossy ids keep their identity behind the shared `-ext-` prefix.
+  assert.equal(sessionId("opencode", "a-b"), "import__opencode__a-b");
+  assert.equal(sessionId("opencode", "a:b/c d?."), "import__opencode__-ext-YTpiL2MgZD8u");
+  assert.equal(sessionId("opencode", "a:b"), "import__opencode__-ext-YTpi");
+  assert.notEqual(sessionId("opencode", "x/y"), sessionId("opencode", "x:y"));
 
   // Peers, against the plugin loader with each host's harness name.
   const ovcli = (body) => writeFileSync(join(root, "ovcli.conf"), JSON.stringify(body));
@@ -937,7 +939,7 @@ test("--input end to end for opencode, pi and kimicode: ids, the plugin's captur
     assert.ok(server.calls.some((c) => c.url === `/api/v1/sessions/${encodeURIComponent(live)}`), `${harness}: checks ${live}`);
     assert.deepEqual(server.sessions.get(own).messages.map((m) => [m.role, m.peer_id]), [["user", "github.com-acme-app"], ["assistant", "github.com-acme-app"]]);
   }
-  assert.ok(server.sessions.has("import__kimicode__k1-sess-7"));
+  assert.ok(server.sessions.has(sessionId("kimicode", "k1:sess 7")));
 });
 
 test("--input for OpenClaw and Hermes derives no peer; other hosts point at --input", async (t) => {
