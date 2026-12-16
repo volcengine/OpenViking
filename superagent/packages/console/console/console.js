@@ -9,6 +9,7 @@ import { clipPreviewText, parseInboundContent, resolveDecisionPresentation, spli
 import { avatarInitial } from './session-feed.js';
 import { historyBannerTarget } from './conversation-history.js';
 import { CONVERSATION_POLL_MS, createConversationAutoRefresh } from './conversation-refresh.js';
+import { TASKS_POLL_MS, createTasksAutoRefresh } from './tasks-refresh.js';
 import { renderSessionEntries } from './session-transcript.js';
 import { storage } from './storage.js';
 import { localized, language, setLanguage, t } from './i18n.js';
@@ -71,7 +72,7 @@ const drawer = document.getElementById('drawer');
 const backdrop = document.getElementById('drawer-backdrop');
 const PAGE_FOOT_HINTS = localized(() => ({
   status: [t("点击卡片右上角链接进入对应管理页"), t("每 15 秒静默刷新")],
-  tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("按状态分栏 · 独立滚动")],
+  tasks: [t("点击任意任务卡片展开右侧执行详情与产物"), t("每 60 秒静默刷新")],
   channels: [t("会话和消息数来自实例本地记录，只含机器人收到和发出的消息。"), t("点击渠道卡片查看会话目录")],
   openviking: [t("点击任意记录“查看详情”展开完整召回片段与输入证据"), t("OpenViking 实时同步")],
   settings: [t("点“修改实例”或在终端运行 ovsa setup 修改实例配置。"), t("行内修改即时生效")],
@@ -1400,17 +1401,21 @@ const TASK_STOP_ERRORS = localized(() => ({
 }));
 
 async function renderTasks(seq) {
-  const data = await api().tasks();
+  const apiInstance = api();
+  const data = await apiInstance.tasks();
   if (seq !== state.seq) return;
-  const waitingTotal = data.tasks.filter((task) => task.status === 'waiting').length;
+  let currentData = data;
+  const waitingTotal = currentData.tasks.filter((task) => task.status === 'waiting').length;
   updateWaitingBadge(waitingTotal);
-  if (!data.enabled && !data.tasks.length) {
+  if (!currentData.enabled && !currentData.tasks.length) {
     show(pageHead(t("后台任务"), [instanceName()]), h('div', { class: 'note-box' }, t("这个实例没有启用 Workers，Router 自己处理所有消息，没有后台任务。")));
     return;
   }
 
   let filter = 'all';
   let query = '';
+  const expandedColumns = new Set();
+  const countNode = h('span', {}, t("{0} 项近期任务", currentData.tasks.length));
   const tabs = h('div', { class: 'pill-tabs', role: 'tablist' });
   const search = h('input', {
     type: 'search', placeholder: t("搜索任务编号或标题…"), 'aria-label': t("搜索任务编号或标题…"),
@@ -1421,12 +1426,17 @@ async function renderTasks(seq) {
   const bucketTasks = (source, key, statuses) => source.filter((task) => statuses.includes(task.status) || (key === 'running' && !TASK_STATUS[task.status]));
 
   function drawBoard() {
+    const savedScroll = new Map();
+    for (const listEl of boardWrap.querySelectorAll('.column-list[data-col-key]')) {
+      savedScroll.set(listEl.dataset.colKey, listEl.scrollTop);
+    }
     const matched = query
-      ? data.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
-      : data.tasks;
-    const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(data.tasks, key, statuses).length]));
+      ? currentData.tasks.filter((task) => `${task.id} ${task.title} ${task.requester ?? ''} ${runtimeLabel(task.runtime)} ${task.model ?? ''} ${task.question ?? ''} ${task.summary ?? ''}`.toLowerCase().includes(query))
+      : currentData.tasks;
+    const allCounts = Object.fromEntries(BOARD.map(([key, , statuses]) => [key, bucketTasks(currentData.tasks, key, statuses).length]));
+    if (filter !== 'all' && filter !== 'done' && !allCounts[filter]) filter = 'all';
     const filterButtons = [
-      ['all', null, t("全部看板 ({0})", data.tasks.length)],
+      ['all', null, t("全部看板 ({0})", currentData.tasks.length)],
       ...(allCounts.running ? [['running', 'info', t("进行中 ({0})", allCounts.running)]] : []),
       ...(allCounts.waiting ? [['waiting', 'warn', t("等待回复 ({0})", allCounts.waiting)]] : []),
       ['done', 'ok', t("已完成 ({0})", allCounts.done)],
@@ -1441,29 +1451,63 @@ async function renderTasks(seq) {
       if (filter !== 'all' && filter !== key) return null;
       const tasks = bucketTasks(matched, key, statuses);
       if (filter === 'all' && key === 'other' && !allCounts.other) return null;
-      const subLabel = key === 'running' && data.slots ? t("{0}/{1} 槽位", data.slots.used, data.slots.of) : null;
+      const subLabel = key === 'running' && currentData.slots ? t("{0}/{1} 槽位", currentData.slots.used, currentData.slots.of) : null;
+      const limit = filter === 'all' && (key === 'done' || key === 'other') && !expandedColumns.has(key) ? 4 : Infinity;
       return h('section', { class: `column ${tone}`, 'aria-label': label },
         h('div', { class: 'column-head' },
           h('span', { class: 'column-pill' }, label),
           h('span', { class: `column-count num ${tasks.length ? '' : 'zero'}`.trim() }, tasks.length),
           subLabel ? h('span', { class: 'column-sub num' }, subLabel) : null),
-        columnCards(tasks, key, filter === 'all' && (key === 'done' || key === 'other') ? 4 : Infinity, {
+        columnCards(tasks, key, limit, {
           filtered: Boolean(query),
-          writable: Boolean(data.writable),
+          writable: Boolean(currentData.writable),
+          onExpand: () => expandedColumns.add(key),
         }));
     }).filter(Boolean);
     const singleCol = filter !== 'all' && columns.length === 1;
     boardWrap.replaceChildren(h('div', { class: `board ${singleCol ? 'single-col' : ''}`.trim(), style: `--cols:${columns.length}` }, columns));
+    for (const listEl of boardWrap.querySelectorAll('.column-list[data-col-key]')) {
+      const top = savedScroll.get(listEl.dataset.colKey);
+      if (top) listEl.scrollTop = top;
+    }
   }
 
   drawBoard();
   show(
-    pageHead(t("后台任务"), [instanceName(), t("{0} 项近期任务", data.tasks.length)], refreshButton(() => render())),
+    pageHead(t("后台任务"), [instanceName(), countNode], refreshButton(() => render())),
     h('div', { class: 'filter-bar' }, tabs, h('form', { class: 'mini-search', onsubmit: (event) => event.preventDefault() }, search)),
     boardWrap);
+
+  clearPageRefresh();
+  const reviewModalEl = document.getElementById('review-modal');
+  const autoRefresh = createTasksAutoRefresh({
+    intervalMs: TASKS_POLL_MS,
+    initialData: currentData,
+    canPoll: () => seq === state.seq
+      && !document.hidden
+      && drawer.hidden
+      && !reviewModalEl?.open
+      && !settingsDialog?.open,
+    fetchSnapshot: () => apiInstance.tasks(),
+    onUpdate: (nextData) => {
+      if (seq !== state.seq) return;
+      const nextWaiting = (nextData.tasks ?? []).filter((task) => task.status === 'waiting').length;
+      updateWaitingBadge(nextWaiting);
+      if (!nextData.enabled && !(nextData.tasks ?? []).length) {
+        render();
+        return;
+      }
+      currentData = nextData;
+      countNode.textContent = t("{0} 项近期任务", currentData.tasks.length);
+      drawBoard();
+    },
+    onUnauthorized: () => showLogin(),
+  });
+  autoRefresh.start();
+  state.cleanup = () => autoRefresh.stop();
 }
 
-function columnCards(tasks, key, limit, { filtered = false, writable = false } = {}) {
+function columnCards(tasks, key, limit, { filtered = false, writable = false, onExpand = null } = {}) {
   if (!tasks.length) {
     if (filtered) return h('div', { class: 'empty' }, t("没有匹配的任务"));
     if (key === 'running') {
@@ -1474,11 +1518,12 @@ function columnCards(tasks, key, limit, { filtered = false, writable = false } =
     }
     return h('div', { class: 'empty' }, t("暂无"));
   }
-  const list = h('div', { class: 'column-list' },
+  const list = h('div', { class: 'column-list', 'data-col-key': key },
     tasks.slice(0, limit).map((task) => taskCard(task, key, { writable })));
   if (tasks.length <= limit) return list;
   const foot = h('div', { class: 'column-foot' },
     h('button', { class: 'column-more-btn', type: 'button', onclick: () => {
+      onExpand?.();
       list.append(...tasks.slice(limit).map((task) => taskCard(task, key, { writable })));
       foot.remove();
     } }, t("仅展示最近 {0} 条 · 共 {1} 项", limit, tasks.length)));
@@ -3704,7 +3749,7 @@ function renderRouterReview(seq) {
     return;
   }
   clearPageRefresh();
-  const syncMeta = h('span', { class: 'conv-sync-meta', title: t("每 10 秒静默同步最新消息") },
+  const syncMeta = h('span', { class: 'conv-sync-meta', title: t("每 60 秒静默同步最新消息") },
     h('span', { class: 'conv-sync-dot', 'aria-hidden': 'true' }),
     h('span', {}, t("实时同步")));
   const header = h('header', { class: 'page-head conv-shell-head' },
@@ -3740,7 +3785,7 @@ function renderRouterReview(seq) {
       const synced = new Date(at).toLocaleTimeString(language === 'zh' ? 'zh-CN' : 'en', {
         hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
       });
-      syncMeta.title = t("每 10 秒静默同步 · 最近同步 {0}", synced);
+      syncMeta.title = t("每 60 秒静默同步 · 最近同步 {0}", synced);
     },
   }));
 }
