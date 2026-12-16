@@ -3,9 +3,8 @@
 """Instance-local cache for complete text bodies read through VikingFS.
 
 The cache is opt-in. Callers must resolve the URI and pass ACL/namespace
-authorization before consulting it. Writes bump a per-URI version so an
-in-flight read cannot repopulate stale content after a mutation. Each
-``VikingFS`` owns its own cache, isolating workspaces that share a process.
+authorization before consulting it. Keys are canonical AGFS paths so equivalent
+URIs share one entry and every mutation path can invalidate the same key.
 """
 
 from __future__ import annotations
@@ -15,16 +14,17 @@ import time
 from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
-CacheKey = Tuple[str, str, str]
-CacheVersion = Tuple[int, int]  # (per-uri version, prefix epoch)
+CacheKey = str
+CacheVersion = Tuple[int, int]  # (per-path version, cache epoch)
 
 
-def make_key(ctx: Any, uri: str) -> CacheKey:
-    """Build a key from (account, user, uri) so users never share entries."""
-    user = getattr(ctx, "user", None)
-    account = str(getattr(user, "account_id", None) or getattr(ctx, "account_id", "") or "")
-    uid = str(getattr(user, "user_id", None) or getattr(user, "uid", None) or user or "")
-    return (account, uid, uri)
+def normalize_path(path: str) -> str:
+    """Return one canonical absolute AGFS path for cache keys and invalidation."""
+    value = str(path)
+    if not value.startswith("/"):
+        value = "/" + value
+    normalized = "/" + "/".join(part for part in value.split("/") if part)
+    return normalized or "/"
 
 
 class ReadContentCache:
@@ -44,10 +44,11 @@ class ReadContentCache:
         self._max_entries = max_entries
         self._max_entry_bytes = max_entry_bytes
         self._max_version_entries = max_version_entries
-        self._data: "OrderedDict[CacheKey, Tuple[str, float, CacheVersion]]" = OrderedDict()
-        self._by_uri: Dict[str, set[CacheKey]] = {}
-        self._ver: Dict[str, int] = {}
-        self._prefix_epoch = 0
+        self._data: "OrderedDict[CacheKey, Tuple[str, float]]" = OrderedDict()
+        self._ver: Dict[CacheKey, int] = {}
+        # The epoch is used only to reject an in-flight read that overlaps a
+        # mutation or clear. It must never invalidate otherwise-unrelated hits.
+        self._epoch = 0
         self._lock = threading.RLock()
         self.hits = 0
         self.misses = 0
@@ -66,43 +67,41 @@ class ReadContentCache:
 
     # ---------- versions ----------
 
-    def version(self, uri: str) -> CacheVersion:
-        """Read the version before the underlying read; writers bump afterwards."""
+    def version(self, path: str) -> CacheVersion:
+        """Capture the version before a backend read; mutations bump it."""
+        key = normalize_path(path)
         with self._lock:
-            return (self._ver.get(uri, 0), self._prefix_epoch)
+            return (self._ver.get(key, 0), self._epoch)
 
-    def bump(self, uri: str) -> None:
-        """Invalidate cached and in-flight entries for one URI."""
+    def bump(self, path: str) -> None:
+        """Invalidate cached and in-flight entries for one path."""
+        key = normalize_path(path)
         with self._lock:
-            self._ver[uri] = self._ver.get(uri, 0) + 1
+            self._ver[key] = self._ver.get(key, 0) + 1
             self.bumps += 1
             if len(self._ver) > self._max_version_entries:
-                # Bound version memory. Moving the prefix epoch forward makes
-                # every entry captured before this point a version miss.
+                # The epoch change rejects reads already in flight. Cached
+                # entries are governed only by exact/prefix deletion and TTL.
                 self._ver.clear()
-                self._prefix_epoch += 1
+                self._epoch += 1
 
     # ---------- read / write ----------
 
-    def get(self, key: CacheKey, version: Optional[CacheVersion] = None) -> Optional[str]:
+    def get(self, key: CacheKey) -> Optional[str]:
         if not self._enabled:
             return None
+        cache_key = normalize_path(key)
         with self._lock:
-            item = self._data.get(key)
+            item = self._data.get(cache_key)
             if item is None:
                 self.misses += 1
                 return None
-            text, expire_at, ver = item
-            if version is not None and ver != version:
-                self._drop(key)
-                self.misses += 1
-                self.version_misses += 1
-                return None
+            text, expire_at = item
             if expire_at <= time.monotonic():
-                self._drop(key)
+                self._data.pop(cache_key, None)
                 self.misses += 1
                 return None
-            self._data.move_to_end(key)
+            self._data.move_to_end(cache_key)
             self.hits += 1
             return text
 
@@ -111,72 +110,70 @@ class ReadContentCache:
         key: CacheKey,
         text: str,
         version: Optional[CacheVersion] = None,
+        *,
+        size_bytes: Optional[int] = None,
     ) -> None:
-        if not self._enabled or not text or len(text.encode("utf-8")) > self._max_entry_bytes:
+        cache_key = normalize_path(key)
+        if size_bytes is None:
+            size_bytes = len(text.encode("utf-8"))
+        if not self._enabled or not text or size_bytes > self._max_entry_bytes:
             return
         with self._lock:
-            # A writer may have invalidated this URI while the backend read was
+            # A writer may have invalidated the path while the backend read was
             # in flight. Refuse to publish content captured before that write.
-            if version is not None and version != self.version(key[2]):
+            if version is not None and version != self.version(cache_key):
                 self.version_misses += 1
                 return
-            self._data[key] = (
-                text,
-                time.monotonic() + self._ttl_seconds,
-                version if version is not None else (0, 0),
-            )
-            self._by_uri.setdefault(key[2], set()).add(key)
-            self._data.move_to_end(key)
+            self._data[cache_key] = (text, time.monotonic() + self._ttl_seconds)
+            self._data.move_to_end(cache_key)
             self.stores += 1
             while len(self._data) > self._max_entries:
-                oldest, _ = self._data.popitem(last=False)
-                self._discard_index(oldest)
-
-    def _discard_index(self, key: CacheKey) -> None:
-        keys = self._by_uri.get(key[2])
-        if keys is not None:
-            keys.discard(key)
-            if not keys:
-                self._by_uri.pop(key[2], None)
-
-    def _drop(self, key: CacheKey) -> None:
-        self._data.pop(key, None)
-        self._discard_index(key)
+                self._data.popitem(last=False)
 
     # ---------- invalidation ----------
 
-    def invalidate(self, uri: str) -> int:
-        """Invalidate one URI for every user: bump first, then drop entries."""
+    def invalidate(self, path: str) -> int:
+        """Invalidate one canonical path."""
+        key = normalize_path(path)
         with self._lock:
-            self.bump(uri)
-            keys = self._by_uri.pop(uri, set())
-            for key in keys:
-                self._data.pop(key, None)
-            self.invalidations += len(keys)
-            return len(keys)
+            self.bump(key)
+            existed = self._data.pop(key, None) is not None
+            if existed:
+                self.invalidations += 1
+            return int(existed)
 
     def invalidate_prefix(self, prefix: str) -> int:
-        """Invalidate one URI and its subtree without matching sibling prefixes."""
-        root = prefix.rstrip("/")
+        """Invalidate a path and its subtree without matching sibling prefixes."""
+        root = normalize_path(prefix).rstrip("/")
+        if not root:
+            return 0
         with self._lock:
-            self._prefix_epoch += 1
+            # Reject in-flight reads that overlap the mutation. Existing entries
+            # outside this subtree remain valid and continue to hit.
+            self._epoch += 1
             keys = [
-                key
-                for key in self._data
-                if key[2].rstrip("/") == root or key[2].startswith(root + "/")
+                key for key in self._data if key.rstrip("/") == root or key.startswith(root + "/")
             ]
             for key in keys:
                 self._data.pop(key, None)
-                self._discard_index(key)
+                self.bump(key)
             self.invalidations += len(keys)
             return len(keys)
 
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
-            self._by_uri.clear()
-            # Prevent an in-flight read from repopulating a cleared cache.
-            self._prefix_epoch += 1
+            self._ver.clear()
+            # Prevent any in-flight read from repopulating a cleared cache.
+            self._epoch += 1
+
+    def observe_mutation(self, operation: str, paths: Tuple[str, ...]) -> None:
+        """Invalidate cached bodies after a mutation through AsyncAGFSClient."""
+        for path in paths:
+            if operation == "write":
+                self.invalidate(path)
+            else:
+                self.invalidate_prefix(path)
 
     def reset_stats(self) -> None:
         with self._lock:

@@ -1662,6 +1662,7 @@ Connector 导入没有本地 Work，其 Task 会成为 failed，再结算 Watch 
 |------|------|------|--------|
 | `backend` | str | `"local"`、`"local_to_nas"`、`"s3"` 或 `"memory"`。`"local_to_nas"` 挂载与 `"local"` 相同的本地目录，并为 grep 额外启用并行目录遍历——适用于单文件 I/O 延迟占主导的本地挂载 NAS 卷 | `"local"` |
 | `timeout` | float | 请求超时时间（秒） | `10.0` |
+| `content_cache` | object | 进程内文本正文缓存。默认关闭，仅建议单进程/单写者场景开启 | `{"enabled":false,"ttl_seconds":600,"max_entries":4096,"max_entry_bytes":262144}` |
 | `backups` | object | 多写存储配置。配置后顶层 `backend` 作为 primary，`backups.items[]` 作为 backup | `null` |
 | `coordination` | object | Watch 选主和语义任务 revision | `{"provider":"memory"}` |
 | `queuefs` | object | QueueFS 配置。控制 `/queue` 的命名空间模式、后端和运行时参数 | `{ "mode": "shared", "backend": "sqlite", "recover_stale_sec": 0, "busy_timeout_ms": 5000 }` |
@@ -1675,6 +1676,20 @@ RAGFS 默认使用 Rust binding 模式，通过 Rust 实现直接访问文件系
 
 > [!WARNING]
 > `storage.agfs` 已不再支持 AGFS HTTP client 模式，也无需再配置旧的 HTTP client 入口。当前 AGFS / RAGFS 文件系统访问仅通过 Rust binding（`RAGFSBindingClient`）在进程内完成。这不影响 OpenViking server 的 HTTP API、`ov` CLI，或 `AsyncHTTPClient` / `SyncHTTPClient` 访问 OpenViking 服务端的能力。
+
+##### 正文缓存配置
+
+`storage.agfs.content_cache` 控制 VikingFS 进程内的文本正文缓存，用于减少重复读取同一文件时的后端 I/O。缓存按 VikingFS 实例隔离，不缓存 ACL 或账号权限结果；每次读取仍会先执行 URI 解析和 ACL/namespace 校验。`with_meta=True` 与 `max_bytes` 读取始终绕过正文缓存。
+
+| 参数 | 类型 | 说明 | 默认值 |
+|------|------|------|--------|
+| `enabled` | bool | 是否启用正文缓存 | `false` |
+| `ttl_seconds` | float | 缓存项存活时间（秒） | `600` |
+| `max_entries` | int | 最多缓存的正文条数 | `4096` |
+| `max_entry_bytes` | int | 单条正文最大字节数；超限正文不缓存 | `262144` |
+
+> [!WARNING]
+> 该缓存只存在于当前 Python 进程内，不会跨进程或跨副本同步。仅建议在单进程/单写者，且没有绕开 OpenViking 的外部直写时开启；多副本部署或要求写入后立即全局强一致时应保持关闭。
 
 ##### Coordination 配置
 

@@ -227,7 +227,7 @@ class _SnapshotMixin:
         finally:
             # The backend may fail after a partial write. Never let a cached
             # ignore file survive any attempted mutation.
-            self._read_cache.invalidate("viking://.ovgitignore")
+            self._read_cache.invalidate(path)
 
     async def delete_gitignore(self, ctx: Optional[RequestContext] = None) -> None:
         """Delete the account-level .ovgitignore control file. Missing is success."""
@@ -246,7 +246,7 @@ class _SnapshotMixin:
         finally:
             # Missing means the file may have been removed outside this
             # process; a stale cached copy must not survive that path either.
-            self._read_cache.invalidate("viking://.ovgitignore")
+            self._read_cache.invalidate(path)
 
     async def commit(
         self,
@@ -624,7 +624,10 @@ class _SnapshotMixin:
                     if project_dir is None:
                         self._read_cache.clear()
                     else:
-                        self._read_cache.invalidate_prefix(self._tree_path_to_uri(tree_dir or ""))
+                        tree_uri = self._tree_path_to_uri(tree_dir or "")
+                        self._read_cache.invalidate_prefix(
+                            self._uri_to_path(tree_uri, ctx=real_ctx)
+                        )
             except GitRestoreWritebackPartialError as exc:
                 # The ref already advanced — capture the exception and
                 # finish the lock scope cleanly. Reindex scheduling and

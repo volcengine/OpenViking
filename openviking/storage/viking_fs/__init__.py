@@ -162,6 +162,10 @@ class VikingFS(
                 max_entries=content_cache_config.max_entries,
                 max_entry_bytes=content_cache_config.max_entry_bytes,
             )
+        if self._read_cache.enabled:
+            # Cover trusted direct-write paths that share this AGFS client, such
+            # as system asset sync, account rollback, and compile-state persistence.
+            self._async_agfs.add_mutation_observer(self._read_cache.observe_mutation)
         self._count_cache: Dict[str, tuple] = {}  # cache_key → (count, timestamp)
         self._count_cache_max_size = 1024
         self._fulltext_available: Dict[tuple[str, str, str, str], tuple[bool, Optional[float]]] = {}

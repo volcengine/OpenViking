@@ -55,7 +55,6 @@ from openviking.storage.viking_fs._base import (
     _is_directory_not_empty_error,
     logger,
 )
-from openviking.storage.viking_fs._read_cache import make_key as _make_read_cache_key
 from openviking.utils.tags import normalize_search_tags
 from openviking.utils.time_utils import format_iso8601, parse_iso_datetime
 from openviking_cli.exceptions import (
@@ -74,6 +73,19 @@ def _slice_read_text(text: str, offset: int, limit: int) -> str:
     lines = text.splitlines(keepends=True)
     sliced = lines[offset:] if limit == -1 else lines[offset : offset + limit]
     return "".join(sliced)
+
+
+def _read_cache_path(self: Any, uri: str, ctx: Optional[RequestContext]) -> str:
+    """Return the canonical AGFS path used as the content-cache key."""
+    return self._uri_to_path(uri, ctx=ctx)
+
+
+def _invalidate_read_cache(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
+    return self._read_cache.invalidate(_read_cache_path(self, uri, ctx))
+
+
+def _invalidate_read_cache_prefix(self: Any, uri: str, ctx: Optional[RequestContext]) -> int:
+    return self._read_cache.invalidate_prefix(_read_cache_path(self, uri, ctx))
 
 
 def _glob_match_uri(entry_uri: str, is_dir: Optional[bool]) -> str:
@@ -269,7 +281,7 @@ class _OpsMixin:
         finally:
             # The backend may fail after changing part of the file. An attempted
             # write invalidates the previously cached body either way.
-            self._read_cache.invalidate(uri)
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
         return result
@@ -379,7 +391,7 @@ class _OpsMixin:
 
         async def _finish_missing_delete() -> Dict[str, Any]:
             """Clean orphan index records for an idempotent delete."""
-            self._read_cache.invalidate_prefix(uri)
+            _invalidate_read_cache_prefix(self, uri, ctx)
             estimated_count = await _delete_vectors()
             logger.info("rm target not found, cleaned orphan index: %s", safe_uri_for_log(str(uri)))
             return {"estimated_deleted_count": estimated_count}
@@ -464,7 +476,7 @@ class _OpsMixin:
             return result
         finally:
             # A failed recursive delete can still have removed part of the tree.
-            self._read_cache.invalidate_prefix(uri)
+            _invalidate_read_cache_prefix(self, uri, ctx)
             if lease_ref is None and lease is not None:
                 await self._async_agfs.pathlock_release(lease)
 
@@ -500,7 +512,7 @@ class _OpsMixin:
                 auto_pathlock=auto_pathlock,
             )
         finally:
-            self._read_cache.invalidate_prefix(uri)
+            _invalidate_read_cache_prefix(self, uri, ctx)
 
     async def cp(
         self,
@@ -642,7 +654,7 @@ class _OpsMixin:
             return result
         finally:
             # Copy may fail after creating/overwriting part of the target.
-            self._read_cache.invalidate_prefix(new_uri)
+            _invalidate_read_cache_prefix(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _ensure_transfer_target_type(self, path: str, uri: str, *, is_dir: bool) -> bool:
@@ -1100,8 +1112,8 @@ class _OpsMixin:
             return result
         finally:
             # Move may fail after changing either side; invalidate both scopes.
-            self._read_cache.invalidate_prefix(old_uri)
-            self._read_cache.invalidate_prefix(new_uri)
+            _invalidate_read_cache_prefix(self, old_uri, ctx)
+            _invalidate_read_cache_prefix(self, new_uri, ctx)
             await self._async_agfs.pathlock_release(lease)
 
     async def _copy_for_mv(
@@ -2584,7 +2596,7 @@ class _OpsMixin:
             )
         finally:
             # A backend error does not prove that the write had no effect.
-            self._read_cache.invalidate(uri)
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
@@ -2635,19 +2647,6 @@ class _OpsMixin:
             if isinstance(exc, (AGFSIsADirectoryError, IsADirectoryError)) or (
                 isinstance(exc, AGFSClientError) and "is a directory" in str(exc).lower()
             ):
-                raise InvalidArgumentError(
-                    f"Directory URI is not readable as a file: {uri}. "
-                    "List it first, then read a file URI.",
-                    details={"resource": uri, "expected": "file", "actual": "directory"},
-                ) from exc
-            # Some backends raise a plugin error instead of an IsADirectoryError
-            # when the path is a directory (LocalFS does). Probe once so the
-            # directory error contract is preserved; other errors surface as-is.
-            try:
-                stat = await self._async_agfs.stat(path)
-            except Exception:
-                raise exc
-            if isinstance(stat, dict) and stat.get("isDir", False):
                 raise InvalidArgumentError(
                     f"Directory URI is not readable as a file: {uri}. "
                     "List it first, then read a file URI.",
@@ -2710,16 +2709,15 @@ class _OpsMixin:
             meta = ReadMeta(timestamp_version=stat.get("timestamp_version"))
         cache_allowed = self._read_cache.enabled and max_bytes is None and not with_meta
         if cache_allowed:
-            cache_key = _make_read_cache_key(ctx, uri)
-            cache_version = self._read_cache.version(uri)
-            cached_text = self._read_cache.get(cache_key, cache_version)
+            cache_key = _read_cache_path(self, uri, ctx)
+            cache_version = self._read_cache.version(cache_key)
+            cached_text = self._read_cache.get(cache_key)
             if cached_text is not None:
                 text = cached_text
             else:
-                text = self._decode_bytes(
-                    await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
-                )
-                self._read_cache.put(cache_key, text, cache_version)
+                raw = await self._read_bytes(uri, ctx, max_bytes=None, file_stat=stat)
+                text = self._decode_bytes(raw)
+                self._read_cache.put(cache_key, text, cache_version, size_bytes=len(raw))
         else:
             # with_meta and max_bytes must stay on the native path: with_meta
             # needs a body and timestamp_version from the same read, while a
@@ -2772,7 +2770,7 @@ class _OpsMixin:
                 auto_pathlock=auto_pathlock,
             )
         finally:
-            self._read_cache.invalidate(uri)
+            _invalidate_read_cache(self, uri, ctx)
         emit_file_change(uri, ctx, "modified" if existed else "added" if existed is False else None)
         await self._notify_post_write(uri, ctx)
 
@@ -2825,7 +2823,7 @@ class _OpsMixin:
                     fs_ctx=fs_ctx,
                 )
             finally:
-                self._read_cache.invalidate(uri)
+                _invalidate_read_cache(self, uri, ctx)
             emit_file_change(
                 uri, ctx, "modified" if existed else "added" if existed is False else None
             )
@@ -3150,8 +3148,8 @@ class _OpsMixin:
             await self._copy_file_through_vikingfs(from_uri, to_uri, ctx=ctx)
             await self._async_agfs.rm(from_path)
         finally:
-            self._read_cache.invalidate_prefix(from_uri)
-            self._read_cache.invalidate_prefix(to_uri)
+            _invalidate_read_cache_prefix(self, from_uri, ctx)
+            _invalidate_read_cache_prefix(self, to_uri, ctx)
 
     # ========== Temp File Operations (backward compatible) ==========
 
@@ -3189,7 +3187,7 @@ class _OpsMixin:
                 allow_same_mount_fast_path=True,
             )
         finally:
-            self._read_cache.invalidate_prefix(target_uri)
+            _invalidate_read_cache_prefix(self, target_uri, ctx)
 
     async def delete_temp(
         self,
@@ -3208,7 +3206,7 @@ class _OpsMixin:
                 "Failed to delete temp %s: %s", safe_uri_for_log(str(temp_uri)), type(e).__name__
             )
         finally:
-            self._read_cache.invalidate_prefix(temp_uri)
+            _invalidate_read_cache_prefix(self, temp_uri, ctx)
 
     @staticmethod
     def _filter_ls_entries(path: str, entries: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

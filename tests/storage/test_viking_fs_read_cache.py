@@ -8,11 +8,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from openviking.pyagfs import AsyncAGFSClient
 from openviking.pyagfs.exceptions import AGFSNotFoundError, GitRestoreWritebackPartialError
 from openviking.server.identity import RequestContext, Role
+from openviking.service.compile_targets import CompileStateStore
 from openviking.storage.read_result import ReadResult
 from openviking.storage.viking_fs import VikingFS
-from openviking.storage.viking_fs._read_cache import ReadContentCache, make_key
+from openviking.storage.viking_fs._read_cache import ReadContentCache
 from openviking_cli.exceptions import NotFoundError, PermissionDeniedError, ResourceExhaustedError
 from openviking_cli.session.user_id import UserIdentifier
 from openviking_cli.utils.config.agfs_config import AGFSConfig
@@ -86,6 +88,28 @@ class FakeAsyncAGFS:
         return None
 
 
+class SyncMutationAGFS:
+    """Synchronous native stub used by the real ``AsyncAGFSClient`` adapter."""
+
+    def __init__(self) -> None:
+        self.operations: list[tuple[str, str, str | None]] = []
+
+    def write(self, path: str, data, **kwargs) -> str:
+        self.operations.append(("write", path, None))
+        return path
+
+    def rm(self, path: str, **kwargs) -> dict[str, Any]:
+        self.operations.append(("rm", path, None))
+        return {}
+
+    def mv(self, old_path: str, new_path: str, **kwargs) -> dict[str, Any]:
+        self.operations.append(("mv", old_path, new_path))
+        return {}
+
+    def ensure_parent_dirs(self, path: str, **kwargs) -> None:
+        return None
+
+
 def _ctx(user_id: str = "default", account_id: str = "default") -> RequestContext:
     return RequestContext(user=UserIdentifier(account_id, user_id), role=Role.ROOT)
 
@@ -110,12 +134,26 @@ def _make_fs(
     return fs, fake
 
 
+def _make_observed_fs() -> tuple[VikingFS, SyncMutationAGFS]:
+    native = SyncMutationAGFS()
+    fs = VikingFS(
+        agfs=native,
+        content_cache_config=SimpleNamespace(
+            enabled=True,
+            ttl_seconds=600,
+            max_entries=8,
+            max_entry_bytes=256 * 1024,
+        ),
+    )
+    return fs, native
+
+
 def _path(fs: VikingFS, uri: str, ctx: RequestContext | None = None) -> str:
     return fs._uri_to_path(uri, ctx=ctx or _ctx())
 
 
-def _cache_key(ctx: RequestContext, uri: str) -> tuple[str, str, str]:
-    return make_key(ctx, uri)
+def _cache_key(fs: VikingFS, ctx: RequestContext, uri: str) -> str:
+    return _path(fs, uri, ctx)
 
 
 def test_content_cache_config_is_opt_in():
@@ -165,6 +203,39 @@ async def test_explicit_cache_hits_after_authorization(monkeypatch):
     assert fake.read_calls == 1
     assert fs._read_cache.hits == 1
     assert ensure_access.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_cache_key_is_shared_across_users_in_one_account(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/shared.txt"
+    fake.files[_path(fs, uri)] = b"shared-body"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(uri, ctx=_ctx("alice")) == "shared-body"
+    assert await fs.read_file(uri, ctx=_ctx("bob")) == "shared-body"
+
+    assert fake.read_calls == 1
+    assert fs._read_cache.hits == 1
+
+
+@pytest.mark.asyncio
+async def test_timeout_does_not_trigger_extra_stat(monkeypatch):
+    fs, fake = _make_fs()
+    uri = "viking://resources/unavailable.txt"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    async def timeout_read(*args, **kwargs):
+        fake.read_calls += 1
+        raise TimeoutError("backend timeout")
+
+    monkeypatch.setattr(fake, "read", timeout_read)
+
+    with pytest.raises(TimeoutError, match="backend timeout"):
+        await fs.read_file(uri, ctx=_ctx())
+
+    assert fake.read_calls == 1
+    assert fake.stat_calls == 0
 
 
 @pytest.mark.asyncio
@@ -247,12 +318,12 @@ async def test_max_bytes_never_uses_cached_full_body(monkeypatch):
 
 def test_cache_size_limit_counts_utf8_bytes():
     cache = ReadContentCache(enabled=True, max_entry_bytes=3)
-    readable = ("default", "default", "viking://resources/a.txt")
-    rejected = ("default", "default", "viking://resources/b.txt")
+    readable = "/local/default/resources/a.txt"
+    rejected = "/local/default/resources/b.txt"
 
     cache.put(readable, "abc")
     cache.put(rejected, "汉字")
-    cache.put(("default", "default", "viking://resources/empty"), "")
+    cache.put("/local/default/resources/empty", "")
 
     assert cache.get(readable) == "abc"
     assert cache.get(rejected) is None
@@ -261,30 +332,32 @@ def test_cache_size_limit_counts_utf8_bytes():
 
 def test_prefix_invalidation_has_a_path_boundary():
     cache = ReadContentCache(enabled=True)
-    exact = ("default", "default", "viking://resources/a")
-    child = ("default", "default", "viking://resources/a/file.txt")
-    sibling = ("default", "default", "viking://resources/abc")
+    exact = "/local/default/resources/a"
+    child = "/local/default/resources/a/file.txt"
+    sibling = "/local/default/resources/abc"
     cache.put(exact, "exact")
     cache.put(child, "child")
     cache.put(sibling, "sibling")
 
-    cache.invalidate_prefix("viking://resources/a")
+    cache.invalidate_prefix("/local/default/resources/a")
 
     assert cache.get(exact) is None
     assert cache.get(child) is None
     assert cache.get(sibling) == "sibling"
 
 
-def test_late_refill_after_write_is_rejected():
+def test_late_refill_after_write_is_rejected_without_evicting_siblings():
     cache = ReadContentCache(enabled=True)
-    uri = "viking://resources/race.txt"
-    key = ("default", "default", uri)
-    observed = cache.version(uri)
+    key = "/local/default/resources/race.txt"
+    sibling = "/local/default/resources/sibling.txt"
+    cache.put(sibling, "fresh-sibling")
+    observed = cache.version(key)
 
-    cache.invalidate(uri)
+    cache.invalidate(key)
     cache.put(key, "stale-body", observed)
 
-    assert cache.get(key, cache.version(uri)) is None
+    assert cache.get(key) is None
+    assert cache.get(sibling) == "fresh-sibling"
     assert cache.version_misses == 1
 
 
@@ -350,7 +423,41 @@ async def test_failed_write_attempt_invalidates_cached_body(
             await fs.write(uri, "partial", ctx=ctx)
 
     assert fake.files[path].endswith(b"partial")
-    assert fs._read_cache.get(_cache_key(ctx, uri)) is None
+    assert fs._read_cache.get(_cache_key(fs, ctx, uri)) is None
+
+
+@pytest.mark.asyncio
+async def test_unrelated_rm_does_not_evict_cached_body(monkeypatch):
+    fs, fake = _make_fs()
+    keep = "viking://resources/keep.txt"
+    other = "viking://resources/other.txt"
+    fake.files[_path(fs, keep)] = b"keep-body"
+    fake.files[_path(fs, other)] = b"other-body"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+    monkeypatch.setattr(fs, "_ensure_file_changes_allowed", AsyncMock())
+
+    assert await fs.read_file(keep, ctx=_ctx()) == "keep-body"
+    assert fake.read_calls == 1
+
+    await fs.rm(other, ctx=_ctx(), no_vector=True)
+
+    assert await fs.read_file(keep, ctx=_ctx()) == "keep-body"
+    assert fake.read_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_equivalent_uri_write_invalidates_canonical_cache_key(monkeypatch):
+    fs, fake = _make_fs()
+    canonical = "viking://resources/doc.md"
+    equivalent = "viking://resources//doc.md"
+    fake.files[_path(fs, canonical)] = b"v1"
+    monkeypatch.setattr(fs, "_ensure_access", AsyncMock())
+
+    assert await fs.read_file(canonical, ctx=_ctx()) == "v1"
+    await fs.write(equivalent, "v2", ctx=_ctx())
+
+    assert await fs.read_file(canonical, ctx=_ctx()) == "v2"
+    assert fake.read_calls == 2
 
 
 @pytest.mark.asyncio
@@ -436,21 +543,21 @@ async def test_project_restore_invalidates_canonical_prefix():
     ctx = _ctx()
     project = "viking://resources/proj/a.txt"
     sibling = "viking://resources/proj-other/b.txt"
-    fs._read_cache.put(_cache_key(ctx, project), "old-project")
-    fs._read_cache.put(_cache_key(ctx, sibling), "old-sibling")
+    fs._read_cache.put(_cache_key(fs, ctx, project), "old-project")
+    fs._read_cache.put(_cache_key(fs, ctx, sibling), "old-sibling")
 
     await fs.restore(project_dir="viking://resources/proj", source_commit="main", ctx=ctx)
 
-    assert fs._read_cache.get(_cache_key(ctx, project)) is None
-    assert fs._read_cache.get(_cache_key(ctx, sibling)) == "old-sibling"
+    assert fs._read_cache.get(_cache_key(fs, ctx, project)) is None
+    assert fs._read_cache.get(_cache_key(fs, ctx, sibling)) == "old-sibling"
 
 
 @pytest.mark.asyncio
 async def test_full_restore_clears_all_cached_bodies():
     fs, _ = _snapshot_fs(run_result={"result": "applied", "written_paths": [], "deleted_paths": []})
     ctx = _ctx()
-    fs._read_cache.put(_cache_key(ctx, "viking://resources/a.txt"), "a")
-    fs._read_cache.put(_cache_key(ctx, "viking://user/b.txt"), "b")
+    fs._read_cache.put(_cache_key(fs, ctx, "viking://resources/a.txt"), "a")
+    fs._read_cache.put(_cache_key(fs, ctx, "viking://user/b.txt"), "b")
 
     await fs.restore(project_dir=None, source_commit="main", ctx=ctx)
 
@@ -467,12 +574,12 @@ async def test_partial_restore_failure_still_invalidates_cache():
     fs._schedule_restore_reindex_for_paths = AsyncMock(return_value=None)
     ctx = _ctx()
     uri = "viking://resources/proj/a.txt"
-    fs._read_cache.put(_cache_key(ctx, uri), "old")
+    fs._read_cache.put(_cache_key(fs, ctx, uri), "old")
 
     with pytest.raises(GitRestoreWritebackPartialError):
         await fs.restore(project_dir="viking://resources/proj", source_commit="main", ctx=ctx)
 
-    assert fs._read_cache.get(_cache_key(ctx, uri)) is None
+    assert fs._read_cache.get(_cache_key(fs, ctx, uri)) is None
 
 
 @pytest.mark.asyncio
@@ -480,7 +587,7 @@ async def test_restore_dry_run_does_not_invalidate_cache():
     fs, _ = _snapshot_fs(run_result={"result": "dry_run", "written_paths": []})
     ctx = _ctx()
     uri = "viking://resources/proj/a.txt"
-    fs._read_cache.put(_cache_key(ctx, uri), "cached")
+    fs._read_cache.put(_cache_key(fs, ctx, uri), "cached")
 
     await fs.restore(
         project_dir="viking://resources/proj",
@@ -489,7 +596,44 @@ async def test_restore_dry_run_does_not_invalidate_cache():
         ctx=ctx,
     )
 
-    assert fs._read_cache.get(_cache_key(ctx, uri)) == "cached"
+    assert fs._read_cache.get(_cache_key(fs, ctx, uri)) == "cached"
+
+
+@pytest.mark.asyncio
+async def test_async_agfs_observer_covers_write_rm_cp_and_mv(monkeypatch):
+    calls: list[tuple[str, tuple[str, ...]]] = []
+    native = SyncMutationAGFS()
+    client = AsyncAGFSClient(native)
+    client.add_mutation_observer(lambda operation, paths: calls.append((operation, paths)))
+
+    monkeypatch.setattr(
+        "openviking.pyagfs.helpers.cp",
+        lambda source, src, dst, **kwargs: source.write(dst, b"copied"),
+    )
+
+    await client.write("/local/default/a.txt", b"a")
+    await client.rm("/local/default/b.txt")
+    await client.cp("/local/default/c.txt", "/local/default/d.txt")
+    await client.mv("/local/default/e.txt", "/local/default/f.txt")
+
+    assert calls == [
+        ("write", ("/local/default/a.txt",)),
+        ("rm", ("/local/default/b.txt",)),
+        ("cp", ("/local/default/d.txt",)),
+        ("mv", ("/local/default/e.txt", "/local/default/f.txt")),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_compile_state_store_direct_write_invalidates_body_cache():
+    fs, _ = _make_observed_fs()
+    path = "/local/default/_system/compile/tasks/alice/example/state.json"
+    fs._read_cache.put(path, '{"old": true}')
+    store = CompileStateStore(fs._async_agfs)
+
+    await store.write_json(path, {"new": True})
+
+    assert fs._read_cache.get(path) is None
 
 
 @pytest.mark.asyncio
@@ -497,7 +641,7 @@ async def test_gitignore_write_and_delete_invalidate_cache():
     fs, _ = _make_fs()
     ctx = _ctx()
     uri = "viking://.ovgitignore"
-    key = _cache_key(ctx, uri)
+    key = _cache_key(fs, ctx, uri)
 
     fs._read_cache.put(key, "*.log\n")
     await fs.set_gitignore("*.tmp\n", ctx=ctx)
@@ -513,7 +657,7 @@ async def test_missing_gitignore_delete_invalidates_stale_cache():
     fs, _ = _make_fs()
     ctx = _ctx()
     uri = "viking://.ovgitignore"
-    key = _cache_key(ctx, uri)
+    key = _cache_key(fs, ctx, uri)
 
     fs._read_cache.put(key, "stale\n")
     await fs.delete_gitignore(ctx=ctx)

@@ -1700,6 +1700,7 @@ wait up to 10 seconds and then fail with a retryable busy error.
 |-----------|------|-------------|---------|
 | `backend` | str | `"local"`, `"local_to_nas"`, `"s3"`, or `"memory"`. `"local_to_nas"` mounts the same local directory as `"local"` and additionally enables a parallel directory walk for grep — intended for locally-mounted NAS volumes where per-file I/O latency dominates | `"local"` |
 | `timeout` | float | Request timeout in seconds | `10.0` |
+| `content_cache` | object | In-process text body cache. Disabled by default and recommended only for single-process/single-writer deployments | `{"enabled":false,"ttl_seconds":600,"max_entries":4096,"max_entry_bytes":262144}` |
 | `backups` | object | Multi-write storage configuration. When set, the top-level `backend` acts as the primary backend and `backups.items[]` defines backup backends | `null` |
 | `coordination` | object | Watch leadership and semantic task revisions | `{"provider":"memory"}` |
 | `queuefs` | object | QueueFS configuration. Controls the namespace mode, backend, and runtime options for `/queue` | `{ "mode": "shared", "backend": "sqlite", "recover_stale_sec": 0, "busy_timeout_ms": 5000 }` |
@@ -1712,6 +1713,20 @@ RAGFS uses Rust binding mode by default, directly accessing the file system thro
 
 > [!WARNING]
 > `storage.agfs` no longer supports the AGFS HTTP client mode, and the old HTTP client entry should not be configured anymore. AGFS / RAGFS filesystem access now happens only through the in-process Rust binding (`RAGFSBindingClient`). This does not affect the OpenViking server HTTP API, the `ov` CLI, or `AsyncHTTPClient` / `SyncHTTPClient` when they connect to an OpenViking server.
+
+##### Content Cache Configuration
+
+`storage.agfs.content_cache` controls a per-VikingFS in-process text body cache that reduces backend I/O for repeated reads of the same file. The cache is isolated per VikingFS instance and never stores ACL or account authorization results; every read still performs URI resolution and ACL/namespace checks first. Reads with `with_meta=True` or `max_bytes` always bypass the body cache.
+
+| Parameter | Type | Description | Default |
+|-----------|------|-------------|---------|
+| `enabled` | bool | Enable the text body cache | `false` |
+| `ttl_seconds` | float | Cache entry lifetime in seconds | `600` |
+| `max_entries` | int | Maximum number of cached bodies | `4096` |
+| `max_entry_bytes` | int | Maximum size of one cached body in bytes; larger bodies are not cached | `262144` |
+
+> [!WARNING]
+> This cache exists only in the current Python process and is not synchronized across processes or replicas. Enable it only for single-process/single-writer deployments with no external writes that bypass OpenViking. Keep it disabled for multi-replica deployments or when writes require immediate global consistency.
 
 ##### Coordination Configuration
 
