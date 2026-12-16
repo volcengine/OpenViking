@@ -369,9 +369,10 @@ export const sections: DocSection[] = [
   }
 ]
 
-// This retired page is kept for inbound links, but is not a second tutorial.
+// These retired pages are kept for inbound links, not listed in navigation.
 export const legacyPages: Record<string, string> = {
-  'getting-started/03-quickstart-server': 'getting-started'
+  'getting-started/03-quickstart-server': 'getting-started',
+  'agent-integrations/14-openviking-helper': 'agent-integrations'
 }
 
 export function sectionForPage(relativePath: string): DocSection | undefined {

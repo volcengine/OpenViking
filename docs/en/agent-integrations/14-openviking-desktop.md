@@ -63,7 +63,7 @@ Exact lifecycle hooks, MCP tools, and automatic recall behavior still depend on 
 
 ## Local data and privacy
 
-To display integration status, session traces, and local assets, OpenViking Desktop reads the relevant agent configurations, logs, and memory files on your machine (or remote SSH machines you explicitly add). Saved API keys are encrypted locally. Selected content is sent to the active OpenViking service only when you sync it or invoke a service-backed action. Before syncing, confirm the target service address and review your selection for sensitive data.
+To display integration status, session traces, and local assets, OpenViking Desktop reads the relevant agent configurations, logs, and memory files on your machine (or remote SSH machines you explicitly add). OpenViking Desktop encrypts the API key copy saved in its own local connection store; however, when you sync an API-key connection to an agent or the CLI, it also writes that key as a plain JSON field in `~/.openviking/ovcli.conf` on the local or selected SSH machine so the CLI and agent plugins can read it. Protect `~/.openviking/ovcli.conf` with restrictive file permissions and exclude it when sharing directories or creating backups. Selected content is sent to the active OpenViking service only when you sync it or invoke a service-backed action. Before syncing, confirm the target service address and review your selection for sensitive data.
 
 ## See also
 

@@ -63,7 +63,7 @@ OpenViking Desktop 支持 macOS（Apple Silicon / Intel）、Windows（x64）与
 
 ## 本地数据与隐私
 
-为展示接入状态、会话轨迹与本地资产，OpenViking Desktop 会读取本机（或你显式添加的远端 SSH 机器上）对应 Agent 的配置、日志与记忆文件。本地保存的 API Key 经加密存储；只有当你主动执行同步或使用服务端能力时，选中内容才会发送到当前激活的 OpenViking 服务。同步前请确认目标服务地址，并检查待同步内容是否包含敏感信息。
+为展示接入状态、会话轨迹与本地资产，OpenViking Desktop 会读取本机（或你显式添加的远端 SSH 机器上）对应 Agent 的配置、日志与记忆文件。OpenViking Desktop 会对其自身连接存储中保存的 API Key 副本进行本地加密；但当你将 API Key 连接同步到 Agent 或 CLI 时，同时会在本机或所选 SSH 机器的 `~/.openviking/ovcli.conf` 中以明文 JSON 字段写入该 Key，供 CLI 与 Agent 插件读取。请妥善保护 `~/.openviking/ovcli.conf` 的文件权限，在共享文件或备份目录时注意排除该配置文件。只有当你主动执行同步或使用服务端能力时，选中内容才会发送到当前激活的 OpenViking 服务。同步前请确认目标服务地址，并检查待同步内容是否包含敏感信息。
 
 ## 参见
 
