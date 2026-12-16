@@ -31,18 +31,10 @@ MCP 文档和 live-context 绑定。部署配置、API Key、watch 控制文件�
 ```bash
 ov backup --full --sudo --max-part-size 256MB
 ov task status <备份任务ID> --sudo
-# 备份任务完成后：
-ov download <备份任务ID> ./full-dump.ovpack --sudo
 ```
 
-`--sudo` 使用配置中的 `root_api_key`。`download` 逐项校验，写入一个新的
-`.ovpack` 文件。外层使用 ZIP/ZIP64，直接封装 `full-dump.json` 和账号分片，不重新压缩。
-可用 `--max-download-mbps` 调整下载限速（默认 20 MB/s，0 表示不限速）。
-
-`ov download <任务ID> ./backup-directory` 可将普通分片或全量备份保存为目录。
-`download-full` 保留用于下载单文件全量归档。
-
-Python、Go 和 TypeScript SDK 均支持提交备份任务和按索引下载。
+`--sudo` 使用配置中的 `root_api_key`。CLI 异步提交备份，通过任务查询检查结果。
+Python、Go 和 TypeScript SDK 均支持异步提交备份任务。
 
 ## 异步执行
 

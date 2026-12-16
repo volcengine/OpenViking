@@ -3,14 +3,16 @@ use crate::handlers;
 use clap::{CommandFactory, Parser};
 
 #[test]
-fn full_dump_commands_support_sudo() {
-    for args in [
-        vec!["ov", "--sudo", "backup", "--full"],
-        vec!["ov", "--sudo", "download-full", "task", "dump.ovpack"],
-    ] {
-        let cli = Cli::try_parse_from(args).unwrap();
-        assert!(cli.sudo && cli.command.supports_sudo());
+fn download_commands_are_not_available() {
+    for command in ["download", "download-full"] {
+        assert!(Cli::try_parse_from(["ov", command, "task", "dump.ovpack"]).is_err());
     }
+}
+
+#[test]
+fn full_backup_supports_sudo() {
+    let cli = Cli::try_parse_from(["ov", "--sudo", "backup", "--full"]).unwrap();
+    assert!(cli.sudo && cli.command.supports_sudo());
     for command in ["backup", "restore"] {
         assert!(
             !Cli::try_parse_from(["ov", command, "dump.ovpack"])

@@ -1393,28 +1393,11 @@ export class OpenVikingClient {
     );
   }
   /** Submit a ROOT backup and return the accepted task. */
-  backupFullOVPack(
-    options: ExportPackOptions = {},
-  ): Promise<JsonObject> {
+  backupFullOVPack(options: ExportPackOptions = {}): Promise<JsonObject> {
     return this.request("POST", "/api/v1/pack/backup", {
       body: compact({ full: true, wait: false, max_part_size: options.maxPartSize }),
       ...(options.signal ? { signal: options.signal } : {}),
     });
-  }
-
-  getFullOVPackIndex(taskId: string): Promise<JsonObject> {
-    return this.request("GET", `/api/v1/pack/download/${pathPart(taskId)}`);
-  }
-
-  /** Download one indexed file and verify its SHA-256 before publishing it. */
-  downloadFullOVPackFile(
-    taskId: string, position: number, to: string, sha256: string, signal?: AbortSignal,
-  ): Promise<string> {
-    if (!Number.isSafeInteger(position) || position < 0 || !/^[0-9a-f]{64}$/i.test(sha256))
-      throw new TypeError("Full dump file requires a valid position and SHA-256 checksum");
-    return this.downloadGetToFile(
-      `/api/v1/pack/download/${pathPart(taskId)}/${position === 0 ? "manifest" : `parts/${position}`}`, to, sha256, signal,
-    );
   }
 
   /** Import a local OVPack file or multi-part bundle under a parent URI. */

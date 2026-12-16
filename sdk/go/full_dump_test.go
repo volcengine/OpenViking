@@ -5,15 +5,11 @@ package openviking
 
 import (
 	"context"
-	"crypto/sha256"
-	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
-func TestFullDumpTransport(t *testing.T) {
+func TestFullBackupSubmitsWithoutPolling(t *testing.T) {
 	calls := 0
 	client, closeServer := testClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -25,8 +21,6 @@ func TestFullDumpTransport(t *testing.T) {
 			}
 			w.WriteHeader(202)
 			_, _ = w.Write([]byte(`{"status":"ok","result":{"task_id":"backup","status":"accepted"}}`))
-		case "/api/v1/pack/download/backup/manifest":
-			_, _ = w.Write([]byte("full-dump-data"))
 		default:
 			t.Errorf("path = %s", r.URL.Path)
 			w.WriteHeader(404)
@@ -38,16 +32,7 @@ func TestFullDumpTransport(t *testing.T) {
 	if err != nil || result["task_id"] != "backup" {
 		t.Fatalf("result = %v, err = %v", result, err)
 	}
-	path := filepath.Join(t.TempDir(), "full-dump.json")
-	sha := fmt.Sprintf("%x", sha256.Sum256([]byte("full-dump-data")))
-	if err := client.DownloadFullOVPackFile(ctx, "backup", 0, path, sha); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(path)
-	if string(data) != "full-dump-data" {
-		t.Fatalf("data = %q", data)
-	}
-	if calls != 2 {
+	if calls != 1 {
 		t.Fatalf("calls = %d", calls)
 	}
 }

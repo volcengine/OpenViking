@@ -1197,24 +1197,6 @@ pub(crate) enum Commands {
         )]
         wait: Option<bool>,
     },
-    /// [Data] Download a completed account or full backup by task ID
-    Download {
-        task_id: String,
-        #[arg(value_name = "output")]
-        output_path: String,
-        /// Maximum download MB/s (0 = unlimited)
-        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps)]
-        max_download_mbps: f64,
-    },
-    /// [Data] Download a completed full backup as one .ovpack file (ROOT only)
-    DownloadFull {
-        task_id: String,
-        #[arg(value_name = "output.ovpack")]
-        output_path: String,
-        /// Maximum download MB/s (0 = unlimited)
-        #[arg(long, default_value_t = 20.0, value_parser = crate::client::parse_download_mbps)]
-        max_download_mbps: f64,
-    },
     /// [Data] Import .ovpack file or multi-part bundle into target URI
     Import {
         /// Input .ovpack file, bundle directory, or manifest.json path
@@ -1456,7 +1438,6 @@ impl Commands {
         match self {
             Self::Admin { .. } | Self::System { .. } | Self::Reindex { .. } => true,
             Self::Backup { full, .. } => *full,
-            Self::Download { .. } | Self::DownloadFull { .. } => true,
             Self::Task { action } => matches!(
                 action,
                 TaskCommands::Status { .. } | TaskCommands::List { .. }

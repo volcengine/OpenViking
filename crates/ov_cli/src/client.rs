@@ -13,7 +13,6 @@ pub use crate::base_client::{BaseClient, FileUploader, TimeoutConfig};
 use crate::base_client::ProgressGuard;
 use crate::error::{Error, Result};
 
-mod full_pack;
 mod pack_download;
 use pack_download::{DownloadLimiter, validate_download_mbps};
 pub(crate) use pack_download::parse_download_mbps;
@@ -2027,11 +2026,10 @@ impl HttpClient {
         }
 
         let to_path = Path::new(to);
-        let extension = "ovpack";
         let final_path = if to_path.is_dir() {
-            to_path.join(format!("{}.{}", default_name, extension))
-        } else if !to.ends_with(&format!(".{}", extension)) {
-            Path::new(&format!("{}.{}", to, extension)).to_path_buf()
+            to_path.join(format!("{}.ovpack", default_name))
+        } else if !to.ends_with(".ovpack") {
+            Path::new(&format!("{}.ovpack", to)).to_path_buf()
         } else {
             to_path.to_path_buf()
         };
@@ -2959,6 +2957,26 @@ mod tests {
     use tokio::sync::oneshot;
 
     #[tokio::test]
+    async fn full_backup_submits_without_polling() {
+        for max_part_size in [None, Some(2048)] {
+            let (base_url, request_rx) = spawn_request_capture_server().await;
+            let client = HttpClient::new(base_url, None, None, None, None, 5.0, false, None);
+            client.backup_full_dump(max_part_size).await.unwrap();
+            let request = request_rx.await.unwrap();
+            assert!(request.starts_with("POST /api/v1/pack/backup HTTP/1.1\r\n"));
+            let (_, body) = request.split_once("\r\n\r\n").unwrap();
+            let mut expected = json!({"full": true, "wait": false});
+            if let Some(size) = max_part_size {
+                expected["max_part_size"] = json!(size);
+            }
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(body).unwrap(),
+                expected
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn admin_group_members_send_singleton_json_to_collection_route() {
         for method in ["PUT", "DELETE"] {
             let (base_url, request_rx) = spawn_request_capture_server().await;
@@ -3553,130 +3571,6 @@ mod tests {
         });
 
         (format!("http://{addr}"), request_rx)
-    }
-
-    #[tokio::test]
-    async fn full_dump_client_submits_and_downloads_without_polling() {
-        for mode in ["legacy-zip", "zip", "directory"] {
-            full_dump_download(mode).await;
-        }
-    }
-
-    async fn full_dump_download(mode: &str) {
-        use sha2::{Digest, Sha256};
-        use std::io::Read;
-        use std::time::Duration;
-        let backup_id = uuid::Uuid::new_v4().to_string();
-        let name = "accounts/acme/data/part-0001.ovpack";
-        let part = b"account data";
-        let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
-        let manifest = serde_json::to_vec(&json!({
-            "kind": "openviking.full-dump", "version": 1, "accounts": [],
-            "files": { (name): {"size": part.len(), "sha256": sha(part)} }
-        }))
-        .unwrap();
-        let accepted = json!({
-            "status": "ok", "result": {"task_id": backup_id, "status": "accepted"}
-        });
-        let index = json!({
-            "status": "ok", "result": {"files": [
-                {"path": "full-dump.json", "size": manifest.len(), "sha256": sha(&manifest)},
-                {"path": name, "size": part.len(), "sha256": sha(part)},
-            ]}
-        });
-        let (url, server) = spawn_pack_download_server(vec![
-            (accepted.to_string().into_bytes(), Duration::ZERO),
-            (index.to_string().into_bytes(), Duration::ZERO),
-            (manifest.clone(), Duration::ZERO),
-            (part.to_vec(), Duration::ZERO),
-        ])
-        .await;
-        let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
-        let directory = tempfile::tempdir().unwrap();
-        let dump = directory.path().join(if mode.ends_with("zip") {
-            "dump.ovpack"
-        } else {
-            "dump"
-        });
-        let result = client.backup_full_dump(Some(2048)).await.unwrap();
-        assert_eq!(result["task_id"], backup_id);
-        let download = if mode == "legacy-zip" {
-            client
-                .download_full_dump(&backup_id, dump.to_str().unwrap())
-                .await
-        } else {
-            client
-                .download_ovpack_task(&backup_id, dump.to_str().unwrap())
-                .await
-        }
-        .unwrap();
-        assert_eq!(
-            download[if dump.is_dir() { "directory" } else { "path" }],
-            dump.to_str().unwrap()
-        );
-        assert_eq!(directory.path().read_dir().unwrap().count(), 1);
-        if dump.is_dir() {
-            assert_eq!(
-                std::fs::read(dump.join("full-dump.json")).unwrap(),
-                manifest
-            );
-            assert_eq!(std::fs::read(dump.join(name)).unwrap(), part);
-        } else {
-            let mut archive = zip::ZipArchive::new(std::fs::File::open(&dump).unwrap()).unwrap();
-            for (name, expected) in [("full-dump.json", manifest.as_slice()), (name, part.as_slice())] {
-                let mut bytes = Vec::new();
-                archive
-                    .by_name(name)
-                    .unwrap()
-                    .read_to_end(&mut bytes)
-                    .unwrap();
-                assert_eq!(bytes, expected);
-            }
-        }
-        server.await.unwrap();
-    }
-
-    #[tokio::test]
-    async fn generic_pack_download_publishes_complete_directory_only() {
-        use sha2::{Digest, Sha256};
-        use std::time::Duration;
-        for invalid_size in [false, true] {
-            let id = uuid::Uuid::new_v4().to_string();
-            let manifest = b"manifest";
-            let part = b"part";
-            let sha = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
-            let index = json!({"status": "ok", "result": {"files": [
-                {"path": "manifest.json", "size": manifest.len(), "sha256": sha(manifest)},
-                {"path": "part-0001.ovpack", "size": part.len() + usize::from(invalid_size), "sha256": sha(part)}
-            ]}});
-            let (url, server) = spawn_pack_download_server(vec![
-                (index.to_string().into_bytes(), Duration::ZERO),
-                (manifest.to_vec(), Duration::ZERO),
-                (part.to_vec(), Duration::ZERO),
-            ])
-            .await;
-            let client = HttpClient::new(url, None, None, None, None, 5.0, false, None);
-            let directory = tempfile::tempdir().unwrap();
-            let target = directory.path().join("bundle");
-            let result = client
-                .download_ovpack_task(&id, target.to_str().unwrap())
-                .await;
-            if invalid_size {
-                assert!(result.is_err());
-                assert_eq!(directory.path().read_dir().unwrap().count(), 0);
-            } else {
-                assert_eq!(result.unwrap()["file_count"], 2);
-                assert_eq!(
-                    std::fs::read(target.join("manifest.json")).unwrap(),
-                    manifest
-                );
-                assert_eq!(
-                    std::fs::read(target.join("part-0001.ovpack")).unwrap(),
-                    part
-                );
-            }
-            server.await.unwrap();
-        }
     }
 
     async fn spawn_pack_download_server(

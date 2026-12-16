@@ -35,20 +35,12 @@ backup, and keep them stopped through queueing and execution.
 ```bash
 ov backup --full --sudo --max-part-size 256MB
 ov task status <backup-task-id> --sudo
-# After the backup task completes:
-ov download <backup-task-id> ./full-dump.ovpack --sudo
 ```
 
-`--sudo` selects the configured `root_api_key`. `download` verifies each
-part and writes a single `.ovpack` at a new path. The archive uses ZIP/ZIP64 with
-stored entries for `full-dump.json` and the account bundles. `download` supports
-`--max-download-mbps` (default 20 MB/s, 0 unlimited).
+`--sudo` selects the configured `root_api_key`. This CLI command submits the
+backup asynchronously; query the task to check its outcome.
 
-`ov download <task-id> ./backup-directory` also saves either kind of bundle as a
-directory.
-`download-full` remains available for the single-file full dump output.
-
-SDKs expose backup task submission and indexed downloads. See the Python, Go,
+SDKs expose asynchronous backup task submission. See the Python, Go,
 and TypeScript SDK READMEs for method names.
 
 ## Asynchronous operations

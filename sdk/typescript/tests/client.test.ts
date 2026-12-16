@@ -27,6 +27,38 @@ const ok = (result: unknown) =>
   });
 
 describe("OpenVikingClient", () => {
+  it("submits a full backup without polling or downloading", async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: "ok",
+          result: { task_id: "backup", status: "accepted" },
+        }),
+        {
+          status: 202,
+          headers: { "Content-Type": "application/json" },
+        },
+      ),
+    );
+    const client = new OpenVikingClient({
+      baseUrl: "https://example.com",
+      fetch: fetcher,
+    });
+    expect(await client.backupFullOVPack({ maxPartSize: 2048 })).toEqual({
+      task_id: "backup",
+      status: "accepted",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(String(url)).toBe("https://example.com/api/v1/pack/backup");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({
+      full: true,
+      wait: false,
+      max_part_size: 2048,
+    });
+  });
+
   it("addMCP preserves the native connection payload", async () => {
     const fetcher = vi
       .fn<typeof fetch>()
