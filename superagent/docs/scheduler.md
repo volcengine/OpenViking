@@ -676,7 +676,7 @@ per-group allowlist or group-details lookup. The old preview setting `OV_SUPERAG
 The default interval is 300,000 ms (`OV_SUPERAGENT_TASK_PROGRESS_INTERVAL_MS`, 60,000–86,400,000), measured from the
 start of a worker turn. A tick with no new, scope-checked `public_progress` does nothing. If there is a candidate and the
 Router is idle with no inputs waiting, it gets a review turn. It publishes only a materially new, shareable finding,
-verified milestone or blocker that matters to the requester. Minor changes, routine activity, elapsed time and reworded
+verified milestone or blocker that helps the requester make a decision or take action before the final answer. Minor changes, routine activity, elapsed time and reworded
 updates do not count. No approval means no message, and there is no heartbeat fallback. If the Router is busy, a later
 tick can offer the still-current checkpoint; reviews are never queued or replayed.
 
@@ -686,8 +686,9 @@ thread on later ticks of the same worker turn. If the first send might have land
 updates for that turn are skipped. Direct chats always use the original reply route. The final report's route does not change.
 
 The worker can submit `public_progress` with `task_report(state="progress")` when prompted. It must be safe to share even
-outside the organization. Only that text can be approved, never the internal `summary` or `draft`. Workers with cross-scope
-or unverifiable inputs, a parent task, routing note or memory leads do not produce eligible candidates.
+outside the organization. Only that text can be approved, never the internal `summary` or `draft`. A routing note or memory
+lead is worker context and does not by itself suppress progress. It is not sent to the review turn or used as progress
+text. Workers with cross-scope or unverifiable inputs or a parent task do not produce eligible candidates.
 
 The scope check includes earlier rounds because a reopened task can carry their context forward. Reopening the same task
 in another chat or topic, including another topic in the same group, suppresses progress updates even when every new

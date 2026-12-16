@@ -87,10 +87,12 @@ function setup(t, { enabled = true, separateThread = false, connectorSend = null
 
 function body(connectorCall) { return connectorCall.input.content.text; }
 
-test('scheduled group progress replies in the original thread and preserves the final result', async (t) => {
+test('dispatch context permits approved progress in the original thread and preserves the final result', async (t) => {
   const s = setup(t);
-  const id = await s.start();
+  const id = await s.start({ note: 'Router-only dispatch note', leads: 'Private memory lead' });
   assert.match(s.turns[0].prompt, /public_progress/);
+  assert.match(s.turns[0].prompt, /Router-only dispatch note/);
+  assert.match(s.turns[0].prompt, /Private memory lead/);
   await s.report({ state: 'progress', summary: 'private evidence', draft: 'not public progress',
     public_progress: 'Verified one stage completed in payment_api <at user_id="all">@everyone</at>' });
   assert.equal(s.tasks.get(id).draft, 'not public progress');
@@ -105,8 +107,8 @@ test('scheduled group progress replies in the original thread and preserves the 
   assert.equal(checkpoint.input.content.plain_text, true);
   assert.match(body(checkpoint), /^Verified one stage completed in payment_api/);
   assert.match(s.reviews[0].text, /Verified one stage/);
-  assert.doesNotMatch(s.reviews[0].text, /private evidence|not public progress/);
-  assert.doesNotMatch(body(checkpoint), /private evidence|not public progress|<at/);
+  assert.doesNotMatch(s.reviews[0].text, /Router-only dispatch note|Private memory lead|private evidence|not public progress/);
+  assert.doesNotMatch(body(checkpoint), /Router-only dispatch note|Private memory lead|private evidence|not public progress|<at/);
   assert.equal(s.taskDeliveries().length, 0);
   await s.time.advance(300_000);
   assert.equal(s.connectors.calls.length, 1);
@@ -132,7 +134,7 @@ test('scheduled group progress replies in the original thread and preserves the 
 
 test('the router can skip minor progress and approve a newer checkpoint exactly once', async (t) => {
   const s = setup(t, { autoApprove: false, separateThread: true });
-  await s.start();
+  await s.start({ leads: 'Private context for the investigation' });
   await s.report({ state: 'progress', public_progress: 'Checked another log; no result yet' });
   await s.time.advance(300_000);
   const minor = s.reviews[0];
@@ -298,8 +300,7 @@ test('posts public checkpoints to any original Lark group, including external gr
   assert.equal(s.connectors.calls[0].input.message_id, s.accepted.messageId);
 });
 
-for (const [kind, fields] of [['routing notes', { note: 'Router-only context' }], ['memory leads', { leads: 'Private lead' }],
-  ['a parent', { follows: 'parent' }], ['multiple threads', { trigger_ids: 'threads' }]]) {
+for (const [kind, fields] of [['a parent', { follows: 'parent' }], ['multiple threads', { trigger_ids: 'threads' }]]) {
   test(`does not ask for a public checkpoint with ${kind}`, async (t) => {
     const s = setup(t);
     let args = fields;
