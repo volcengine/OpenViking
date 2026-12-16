@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from openviking.message import ImagePart, Message, TextPart, ToolPart
+from openviking.session.memory.dataclass import MemoryTypeSchema
 from openviking.session.memory.session_extract_context_provider import SessionExtractContextProvider
 from openviking.session.memory.vision_message_normalizer import IMAGE_DESCRIPTION_PROMPT
 
@@ -36,6 +37,23 @@ def _runtime_config(monkeypatch):
 
 class TestProviderInstruction:
     """Test the provider instruction contains correct instructions."""
+
+    @pytest.mark.parametrize(
+        "kind,mode,expected",
+        [("events", "add_only", True), ("notes", "add_only", False), ("events", "upsert", False)],
+    )
+    async def test_progress_routing_requires_enabled_event_log(
+        self, monkeypatch, kind, mode, expected
+    ):
+        provider = SessionExtractContextProvider(messages=[])
+        schema = MemoryTypeSchema(memory_type=kind, operation_mode=mode)
+        monkeypatch.setattr(provider, "get_memory_schemas", lambda ctx: [schema])
+        provider._isolation_handler = SimpleNamespace(get_read_scope=lambda: None)
+
+        history = (await provider.prefetch())[0]["content"]
+
+        assert ("Keep task status in events only" in history) is expected
+        assert "Keep task status" not in provider._build_conversation_message()["content"]
 
     def test_instruction_contains_read_before_edit_instructions(self):
         """Test that instruction explicitly tells LLM to read files before editing."""

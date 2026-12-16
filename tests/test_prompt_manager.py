@@ -70,7 +70,7 @@ def teardown_function() -> None:
     OpenVikingConfigSingleton.reset_instance()
 
 
-def test_profile_memory_template_includes_stable_identity_work_style_and_preferences():
+def test_profile_memory_template_separates_durable_states_from_progress_and_preferences():
     template_path = builtin_memory_templates_dir() / "profile.yaml"
     schema = yaml.safe_load(template_path.read_text(encoding="utf-8"))
     text = "\n".join(
@@ -80,13 +80,14 @@ def test_profile_memory_template_includes_stable_identity_work_style_and_prefere
         ]
     )
 
-    assert '"who the user is"' in text
-    assert "identity, work style, and preferences" in text
-    assert "profession, experience level, technical background" in text
-    assert "communication style, work habits" in text
-    assert "Do NOT include transient conversation content" in text
-    assert "Each item: self-contained" in text
-    assert "Only record objective statuses" in text
+    assert "current durable states only" in text
+    assert "current profession" in text
+    assert "established skills" in text
+    assert "habitual choice -> PREFERENCES" in text
+    assert "Task progress -> EVENTS" in text
+    assert "Exclude ongoing tasks" in schema["fields"][0]["description"]
+    assert "temporary mood/state" in text
+    assert "one concise bullet" in text
 
 
 def test_preferences_memory_template_keeps_topic_specific_preferences():
@@ -105,7 +106,29 @@ def test_preferences_memory_template_keeps_topic_specific_preferences():
     assert "specific topic" in text
     assert "code style, communication style, tools, workflow" in text
     assert "Store different topics as separate memory files" in text
-    assert "do not mix unrelated preferences" in text
+    assert "do not mix unrelated preferences" in text.lower()
+    assert "not one-time requests or task progress" in text
+    assert "do not establish a habit" in text
+
+
+def test_reading_progress_is_an_event_not_a_book_attribute():
+    registry = MemoryTypeRegistry(load_schemas=False)
+    for name in ("entities", "events"):
+        registry.load_from_yaml(str(builtin_memory_templates_dir() / f"{name}.yaml"))
+    entities = registry.get("entities")
+    events = registry.get("events")
+    assert entities is not None and events is not None
+    card = next(field for field in entities.fields if field.name == "content")
+    assert "skip the card" in entities.description
+    card_rules = " ".join(card.description.split())
+    assert "reader's stopping point belongs only in EVENTS" in card_rules
+    assert "Never add a user progress section" in card_rules
+    assert "Record concrete task progress even without a date" in events.description
+    assert "Keep distinct tasks separate" in events.description
+    summary = next(field for field in events.fields if field.name == "summary")
+    summary_rules = " ".join(summary.description.split())
+    assert "completed steps from unfinished ones" in summary_rules
+    assert "pending results and next steps when stated" in summary_rules
 
 
 def test_prompt_manager_prefers_env_templates_dir_over_config(tmp_path, monkeypatch):

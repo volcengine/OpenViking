@@ -3,6 +3,8 @@ description: |
   Third-party entity memory: stable cards for real people, organizations, places,
   works, media, products, animals/pets, programs, activities, and concepts the
   user mentions. Store what the entity is and its durable relations.
+  Create or update a card only for facts about the entity itself. If the only new
+  information is what the user did, is doing or plans to do with it, skip the card.
   Entity identity is the referenced real-world object, not its category or semantic
   similarity. Merge only explicit aliases of the same object. Distinct people, pets,
   works, artworks, products, possessions, places, events, and activities remain separate
@@ -71,10 +73,13 @@ fields:
       do not write paragraph bodies under H2. Pick natural headings
       such as Description, Purpose, Role, Significance, Values, or Relations.
 
-      Include compact but answerable entity facts. Prefer stable facts, but preserve
+      Include compact but answerable facts about the entity itself. Preserve
       exact user-stated facts that may be asked later: identity, origin, relationship
       or family status, counts, roles, skills, hobbies, favorite works/artists,
-      important possessions, and notable dated facts tied to this entity.
+      important possessions, and milestones in the entity's own history.
+      A work's publication date belongs here; the reader's stopping point belongs
+      only in EVENTS when enabled. Never add a user progress section or copy task
+      status into the card, even when the user also gives valid entity facts.
 
       For people, include a Key Facts section when useful. Do not drop exact names,
       counts, dates, places, titles, family relations, or recurring hobbies just to

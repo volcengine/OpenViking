@@ -5,6 +5,8 @@ description: |
   Each preference should be about a specific topic (not generic).
   Topics can be: code style, communication style, tools, workflow, food, commute, etc.
   Store different topics as separate memory files, do NOT mix unrelated preferences.
+  Keep reusable choices, not one-time requests or task progress. A standing instruction
+  can be stated once. Repeated updates on one task do not establish a habit.
 directory: "viking://user/{{ user_space }}/memories/preferences"
 filename_template: "{{ user|lower }}/{{ topic|lower }}.md"
 directory_maintenance:
@@ -63,7 +65,9 @@ fields:
     description: |
       Preference content in Markdown format describing "what the user prefers/is accustomed to".
       Write one concise bullet per distinct, reusable preference; omit exact duplicates,
-      events, dates, and plans. Preserve the specific choice, list members, conditions,
+      events, dates, and plans. Do not turn a task's steps, status or remaining work
+      into a preference topic or add them to an existing preference. If the user also
+      states a reusable choice, keep only that choice here. Preserve its list members, conditions,
       exceptions, and user-stated reason or emotional meaning when they make the preference
       answerable or distinguish it from nearby preferences.
       Example:
