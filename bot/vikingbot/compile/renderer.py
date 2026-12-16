@@ -129,6 +129,17 @@ def validate_resource_markdown(path: str, content: bytes) -> str | None:
             if match.group(1).strip().startswith("["):
                 return "CONFLICTS_CONTENT holds comma-separated JSON objects with no outer array"
         conflict_tags_from_content(text)
+        body = _CONFLICT_BLOCK.sub("", text)
+        for number, match in enumerate(_CONFLICT_BLOCK.finditer(text), 1):
+            payload = match.group(1).strip()
+            if not payload:
+                continue
+            for record in json.loads("[" + payload + "]"):
+                if record.get("state") == "unfixed" and record["match_text"] not in body:
+                    return (
+                        f"CONFLICTS_CONTENT record {number}: match_text is not a sentence of "
+                        "the page body"
+                    )
     except (UnicodeDecodeError, InvalidArgumentError) as exc:
         return str(exc) or type(exc).__name__
     return None

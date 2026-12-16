@@ -23,6 +23,7 @@ from vikingbot.compile.hashing import content_hash, digest
 from vikingbot.compile.models import (
     COMPILE_DRAFT_ROOT,
     RESULT_JSON,
+    TURN_CUT_BY_OUTPUT_LIMIT,
     CompileFailure,
     has_directory_plan,
     utc_now,
@@ -232,21 +233,32 @@ class Pipeline:
         started = time.monotonic()
         usage: dict[str, int] = {}
         with self.loop.capture_system_prompts(self.session_key, **metadata):
-            final, _, calls, _, iterations = await self.loop._run_agent_loop(
-                messages=messages,
-                session_key=self.session_key,
-                tool_registry=registry,
-                openviking_connection=self.connection,
-                publish_events=False,
-                inject_write_experience=False,
-                require_natural_completion=True,
-                max_iterations=max_iterations
-                or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
-                agent_id=worker.get("worker", stage),
-                channel_metadata=metadata,
-                on_plain_text=on_plain_text,
-                token_usage=usage,
-            )
+            for attempt in range(2):
+                try:
+                    final, _, calls, _, iterations = await self.loop._run_agent_loop(
+                        messages=messages,
+                        session_key=self.session_key,
+                        tool_registry=registry,
+                        openviking_connection=self.connection,
+                        publish_events=False,
+                        inject_write_experience=False,
+                        require_natural_completion=True,
+                        max_iterations=max_iterations
+                        or max(self.limits.subagent_iterations, self.request.loop_turn or 0),
+                        agent_id=worker.get("worker", stage),
+                        channel_metadata=metadata,
+                        on_plain_text=on_plain_text,
+                        token_usage=usage,
+                    )
+                    break
+                except ValueError as exc:
+                    if str(exc) != TURN_CUT_BY_OUTPUT_LIMIT or attempt:
+                        raise
+                    # The finished turns stay in the session; only the cut turn is repeated.
+                    messages[-1]["content"] += (
+                        " Your previous response was cut off by the output limit. Write one "
+                        "file per response and continue where you stopped."
+                    )
         for name, value in usage.items():
             self.usage[name] = self.usage.get(name, 0) + value
         logger.info(

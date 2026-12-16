@@ -256,8 +256,10 @@ async def test_file_worker_uses_existing_tools_without_emit(pipeline, ending):
         LLMResponse("", tool_calls=[write]),
     ]
     if ending != "budget":
-        replies.append(
-            LLMResponse("Done", finish_reason="length" if ending == "truncated" else "stop")
+        # A reply cut by the output limit is repeated once before the worker fails.
+        replies.extend(
+            [LLMResponse("Done", finish_reason="length")] * (2 if ending == "truncated" else 0)
+            + ([] if ending == "truncated" else [LLMResponse("Done", finish_reason="stop")])
         )
     pipeline.loop.provider.chat = AsyncMock(side_effect=replies)
     pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": len(replies)})
@@ -333,6 +335,28 @@ async def test_file_worker_reads_a_shard_from_one_line_numbered_file(pipeline):
     assert json.loads(results["assignment"])["bundle"] == "inputs/shard.md"
     assert "## Source 1 of 1: viking://resources/source/0.md" in results["bundle"]
     assert "L1: Fact 0" in results["bundle"]
+
+
+async def test_file_worker_resumes_after_a_reply_cut_by_the_output_limit(pipeline):
+    read = ToolCallRequest("read", "read_file", {"path": "assignment.json"}, 0)
+    write = ToolCallRequest("write", "write_file", {"path": "topic.md", "content": "# Topic"}, 0)
+    pipeline.loop.provider.chat = AsyncMock(
+        side_effect=[
+            LLMResponse("", tool_calls=[read]),
+            LLMResponse("", finish_reason="length"),
+            LLMResponse("", tool_calls=[write]),
+            LLMResponse("Done", finish_reason="stop"),
+        ]
+    )
+    pipeline.limits = pipeline.limits.model_copy(update={"subagent_iterations": 3})
+    [document] = await pipeline.generate("map-0", "Generate Markdown", {}, [], stage="map")
+    assert document.worker_summary == "Done"
+    tool_results = [
+        message["content"]
+        for message in pipeline.loop.provider.chat.await_args_list[2].kwargs["messages"]
+        if message["role"] == "tool"
+    ]
+    assert any("cut off by the output limit" in result for result in tool_results)
 
 
 @pytest.mark.parametrize("input_path", ["assignment.json", "inputs/0.md"])

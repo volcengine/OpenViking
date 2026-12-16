@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import posixpath
+import re
 from copy import copy
 
 from openviking.core.namespace import classify_uri
@@ -124,6 +126,10 @@ async def worker_tools(runtime, output_root, readonly_paths, data):
     return registry, target_reader
 
 
+_PAGE_LINK = re.compile(r"\]\(<?([a-z0-9_\-./ ]+\.md)(?:#[^)>]*)?>?\)", re.IGNORECASE)
+_CONFLICT_BLOCK = re.compile(r"<!--\s*CONFLICTS_CONTENT\b(.*?)-->", re.DOTALL)
+
+
 async def _write_bundle(runtime, root, data) -> str | None:
     """Write a shard's text sources into one line-numbered file, so a worker reads its shard once.
 
@@ -169,10 +175,11 @@ def skipped_sources(manifest) -> dict:
     return skipped
 
 
-async def uncited_sources(runtime, output_root, data) -> list[str]:
-    """Return the assigned sources that neither a page of the output cites nor result.json skips."""
+async def output_problems(runtime, output_root, data) -> list[str]:
+    """Return what a worker must still correct in its output: sources no page cites, and links
+    to pages that do not exist when the target has no pages to link to."""
     sandbox = runtime.files.sandbox
-    pages, manifest = "", None
+    pages, manifest, texts = "", None, {}
     for entry in await sandbox.list_files(output_root, max_entries=None):
         content = (await sandbox.read_file_bytes(entry.path)).decode("utf-8", "replace")
         if entry.path == f"{output_root}/{RESULT_JSON}":
@@ -182,13 +189,32 @@ async def uncited_sources(runtime, output_root, data) -> list[str]:
                 manifest = None
         elif entry.path.lower().endswith(".md"):
             pages += content
+            texts[entry.path[len(output_root) + 1 :]] = content
+    problems = []
     skipped = skipped_sources(manifest)
     uncited = []
     for item in data.get("inputs", []):
         source = await runtime.files.get(f"sources/{item['id']}")
         if source and source["uri"] not in pages and source["uri"] not in skipped:
             uncited.append(source["uri"])
-    return uncited
+    if uncited:
+        problems.append("No page you wrote cites these assigned sources: " + ", ".join(uncited))
+    if not runtime.target_has_content:
+        missing = set()
+        for path, text in texts.items():
+            for target in _PAGE_LINK.findall(_CONFLICT_BLOCK.sub("", text)):
+                resolved = posixpath.normpath(
+                    posixpath.join(posixpath.dirname(path), target.split("#", 1)[0])
+                )
+                if resolved not in texts and not target.startswith("#"):
+                    missing.add(f"{path} -> {target}")
+        if missing:
+            problems.append(
+                "These links point to pages that do not exist: "
+                + ", ".join(sorted(missing))
+                + ". Remove them or link to a page you wrote."
+            )
+    return problems
 
 
 async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
@@ -232,7 +258,8 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
             "content": system + "\n" + reading + "assignment.json and assigned inputs/ paths "
             "are read-only. Use write_file and edit_file for deliverable Markdown, "
             "with paths relative to the publication destination. Read and edit your "
-            "outputs using the same paths. Write only deliverables, without scratch files. "
+            "outputs using the same paths. Write one file per response, and only "
+            "deliverables, without scratch files. "
             f"The current time is {runtime.timestamp}; do not run a command to read it. "
             f"The Skill's files are under {runtime.skill_dir}. "
             + "Finish with a brief completion message after all writes succeed. "
@@ -251,22 +278,21 @@ async def write_drafts(runtime, system, data, *, stage, worker, attempt_id):
     for _ in range(2):
         if final is None:
             raise ValueError(f"{stage}: worker exhausted its turn budget before completion")
-        uncited = (
-            await uncited_sources(runtime, output_root, data)
+        problems = (
+            await output_problems(runtime, output_root, data)
             if bundle and classify_uri(runtime.target).context_type == "resource"
             else []
         )
-        if not uncited:
+        if not problems:
             break
         messages = runtime.loop.context.add_assistant_message(messages, final, [])
         messages.append(
             {
                 "role": "user",
-                "content": "No page you wrote cites these assigned sources: "
-                + ", ".join(uncited)
-                + ". Read each one and add what it states to the page about its subject, "
-                "citing its URI, or list it under skipped in result.json with the reason. "
-                "Then finish with a brief completion message.",
+                "content": " ".join(problems)
+                + ". Read each uncited source and add what it states to the page about its "
+                "subject, citing its URI, or list it under skipped in result.json with the "
+                "reason. Then finish with a brief completion message.",
             }
         )
         final = await runtime.run_agent(

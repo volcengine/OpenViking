@@ -20,6 +20,8 @@ COMPILE_STAGING_ROOT = "__compile_staging__"
 COMPILE_DRAFT_ROOT = f"{COMPILE_STAGING_ROOT}/drafts"
 # A worker's optional JSON result, carried with its drafts and never published.
 RESULT_JSON = "result.json"
+# The agent loop raises this when one model response reaches the output limit.
+TURN_CUT_BY_OUTPUT_LIMIT = "Model did not complete its turn (length)"
 OKF_VERSION = "0.1"
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled"})
 
@@ -198,6 +200,7 @@ __all__ = [
     "LOOP_TURN_FLOOR",
     "OKF_VERSION",
     "RESULT_JSON",
+    "TURN_CUT_BY_OUTPUT_LIMIT",
     "SanitizedCompileRequest",
     "TERMINAL_STATUSES",
     "utc_now",
