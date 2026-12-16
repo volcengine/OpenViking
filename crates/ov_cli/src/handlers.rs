@@ -486,6 +486,9 @@ pub async fn handle_observer(cmd: ObserverCommands, ctx: CliContext) -> Result<(
         ObserverCommands::System => {
             commands::observer::system(&client, ctx.output_format, ctx.compact).await
         }
+        ObserverCommands::Ttl => {
+            commands::observer::ttl(&client, ctx.output_format, ctx.compact).await
+        }
     }
 }
 

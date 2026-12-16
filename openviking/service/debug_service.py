@@ -80,6 +80,65 @@ def _lock_not_initialized_status(format: str) -> Any:
     return "Not initialized"
 
 
+def _ttl_disabled_status(format: str) -> Any:
+    """Status payload for deployments without a TTL adapter (TTL is default-off)."""
+    if format == "json":
+        return {"enabled": False, "reason": "Directory TTL is not enabled in this deployment"}
+    return "Directory TTL is not enabled in this deployment"
+
+
+def _ttl_unavailable_status(format: str) -> Any:
+    """Status payload used when the TTL adapter cannot produce a snapshot."""
+    if format == "json":
+        return {"enabled": None, "error": "Status unavailable"}
+    return "Status unavailable"
+
+
+def _ttl_status_table(snapshot: Dict[str, Any]) -> str:
+    """Render one read-only TTL snapshot as an operator-readable table."""
+    lines = [
+        f"Enabled: yes (role={'writer' if snapshot['writer'] else 'reader'})",
+        f"Resource: {snapshot['resource_id_hash']}",
+        f"Scheduler registered: {snapshot['scheduler_registered']}",
+        f"Reporting started: {snapshot['reporting_started']}",
+        f"Maintenance started: {snapshot['maintenance_started']}",
+        f"Registration retry depth: {snapshot['registration_retry_depth']}",
+        f"Registration dropped total: {snapshot['registration_dropped_total']}",
+        f"Scheduled accounts: {snapshot['scheduled_account_count']}",
+        f"Pending initial accounts: {snapshot['pending_initial_account_count']}",
+        f"Recycle queued accounts: {snapshot['recycle_queued_account_count']}",
+    ]
+    for account in snapshot["accounts"]:
+        lines.append("")
+        lines.append(f"Account: {account['account_id']}")
+        if account["error"]:
+            lines.append(f"  Error: {account['error']}")
+        policies = account["policies"]
+        if policies is not None:
+            lines.append(f"  Policies (cluster): {policies['cluster'] or '{}'}")
+            lines.append(f"  Policies (account): {policies['account'] or '{}'}")
+        initial = account["initial"]
+        if initial is not None:
+            lines.append(
+                "  Initial: done={done} pending={pending} discover={discover} "
+                "checkpoint={checkpoint} roots={roots_count} "
+                "reset_required={reset_required_count}".format(**initial)
+            )
+        for kind, index in account["indexes"].items():
+            if index is None:
+                lines.append(f"  {kind}: unavailable")
+                continue
+            lines.append(
+                f"  {kind}: count={index['count']} scanned={index['scanned']} "
+                f"truncated={index['truncated']} expired={index['expired']} "
+                f"due_7d={index['due_7d']} due_30d={index['due_30d']} "
+                f"due_90d={index['due_90d']} later={index['later']} "
+                f"policy_disabled={index['policy_disabled']} "
+                f"unclassified={index['unclassified']}"
+            )
+    return "\n".join(lines)
+
+
 @dataclass
 class ComponentStatus:
     """Component status."""
@@ -597,6 +656,56 @@ class ObserverService:
                 extra={"error_type": type(e).__name__, "degraded": True},
             )
             return {}
+
+    async def get_ttl_status_async(
+        self, *, format: str = "table", account_id: str | None = None
+    ) -> ComponentStatus:
+        """Get directory TTL status from the optional TTL adapter (read-only).
+
+        ``account_id`` limits the snapshot to one account; ``None`` asks the adapter
+        for every account it can enumerate. A missing adapter reports the default-off
+        deployment as healthy; only an adapter that cannot produce a snapshot is
+        reported as unhealthy.
+        """
+        from openviking.ttl.wiring import get_ttl_adapter
+
+        adapter = get_ttl_adapter()
+        if adapter is None:
+            return ComponentStatus(
+                name="ttl",
+                is_healthy=True,
+                has_errors=False,
+                status=_ttl_disabled_status(format),
+            )
+        # Adapters injected by a host may predate the observer contract; report
+        # them as unavailable instead of raising from an observer endpoint.
+        observe = getattr(adapter, "observe", None)
+        if observe is None:
+            return ComponentStatus(
+                name="ttl",
+                is_healthy=False,
+                has_errors=True,
+                status=_ttl_unavailable_status(format),
+            )
+        try:
+            snapshot = dict(await observe(account_id))
+        except Exception as exc:
+            logger.info(
+                "TTL observer status unavailable; returning fallback status",
+                extra={"error_type": type(exc).__name__, "degraded": True},
+            )
+            return ComponentStatus(
+                name="ttl",
+                is_healthy=False,
+                has_errors=True,
+                status=_ttl_unavailable_status(format),
+            )
+        return ComponentStatus(
+            name="ttl",
+            is_healthy=True,
+            has_errors=False,
+            status=snapshot if format == "json" else _ttl_status_table(snapshot),
+        )
 
     def system(
         self, ctx: Optional[RequestContext] = None, *, format: str = "table"

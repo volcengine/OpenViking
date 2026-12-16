@@ -501,6 +501,116 @@ ov observer system
 }
 ```
 
+### observer.ttl
+
+#### 1. API overview
+
+Returns read-only directory TTL status: whether TTL is enabled, the writer/reader role, scheduler registration and this process's registration queues, plus per-account cluster/account policies, backfill progress and the size and expiry distribution of the three directory indexes (`user_events`, `peer_events`, `sessions`). The snapshot returns counts and time ranges only; it never returns directory URIs or reset-intent tokens, and never mutates indexes, backfill state or maintenance scheduling.
+
+Only `ROOT` and `ADMIN` may read it, and `ADMIN` callers are scoped to their own account. A deployment without TTL returns `enabled: false` and is reported as healthy.
+
+**Code entrypoints**:
+- `openviking/server/routers/observer.py:observer_ttl` - HTTP route
+- `openviking/service/debug_service.py:ObserverService.get_ttl_status_async` - component status wrapper
+- `openviking/ttl/runtime.py:DirectoryTTL.observe` - read-only snapshot
+- `crates/ov_cli/src/commands/observer.rs` - CLI command
+
+#### 2. Endpoint and parameters
+
+| Parameter | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `account_id` | string | No | none | `ROOT` only; omit to report every enumerable account. `ADMIN` is always scoped to its own account. |
+| `format` | string | No | `table` | `table` returns the readable status; `json` returns the structured snapshot. |
+
+#### 3. Usage examples
+
+**HTTP API**
+
+```
+GET /api/v1/observer/ttl?format=json
+```
+
+```bash
+curl -X GET 'http://localhost:1933/api/v1/observer/ttl?format=json' \
+  -H "X-API-Key: your-key"
+```
+
+**CLI**
+
+```bash
+ov observer ttl
+ov observer ttl --output json
+```
+
+**Response example**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "ttl",
+    "is_healthy": true,
+    "has_errors": false,
+    "status": {
+      "enabled": true,
+      "writer": true,
+      "resource_id_hash": "b8cc5e5f",
+      "scheduler_registered": true,
+      "reporting_started": true,
+      "maintenance_started": true,
+      "closed": false,
+      "scheduled_account_count": 1,
+      "pending_initial_account_count": 0,
+      "recycle_queued_account_count": 0,
+      "registration_retry_depth": 0,
+      "registration_dropped_total": 0,
+      "next_recycle_after_ms": 1797319191456,
+      "scan_limit": 1000,
+      "accounts": [
+        {
+          "account_id": "acme",
+          "error": null,
+          "policies": {
+            "cluster": {"sessions": 30, "user_events": 60},
+            "account": {}
+          },
+          "initial": {
+            "done": true,
+            "pending": false,
+            "discover": false,
+            "checkpoint": true,
+            "roots_count": 2,
+            "reset_required_count": 0
+          },
+          "indexes": {
+            "user_events": {
+              "count": 120, "scanned": 120, "truncated": false,
+              "oldest_base_ms": 1761955200000, "newest_base_ms": 1796774400000,
+              "expired": 3, "due_7d": 5, "due_30d": 40, "due_90d": 72, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            },
+            "peer_events": {
+              "count": 0, "scanned": 0, "truncated": false,
+              "oldest_base_ms": null, "newest_base_ms": null,
+              "expired": 0, "due_7d": 0, "due_30d": 0, "due_90d": 0, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            },
+            "sessions": {
+              "count": 18, "scanned": 18, "truncated": false,
+              "oldest_base_ms": 1793949591456, "newest_base_ms": 1797319191456,
+              "expired": 1, "due_7d": 0, "due_30d": 17, "due_90d": 0, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+Expiry buckets are computed from each indexed directory's effective policy: `expired` is already due, `due_7d` / `due_30d` / `due_90d` are due within 7 / 30 / 90 days, `later` is later, `policy_disabled` has no enabled policy, and `unclassified` could not be recognized or its policy could not be read. One index walk reads at most `scan_limit` members (a strict bound); `truncated` is `true` when more members remain.
+
 ---
 
 ## Related Documentation

@@ -15,7 +15,7 @@ from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from itertools import islice
 from random import uniform
-from typing import TYPE_CHECKING, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 from urllib.parse import quote
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -63,6 +63,10 @@ TTLDirectory = tuple[TTLIndexType, str, str, list[str]]
 
 logger = logging.getLogger(__name__)
 DAY_MS = 86_400_000
+# Observer index walks are read-only diagnostics. Bound one walk so an operator
+# status request cannot turn into an unbounded CacheRuntime scan on a large account.
+# The bound is strict: at most this many members are read per index.
+OBSERVE_SCAN_LIMIT = 1000
 # The schema uses Go url.PathEscape, not QueryEscape or Python's default quote.
 PATH_SAFE = "-._~$&+:=@"
 RESET = """
@@ -1038,6 +1042,200 @@ class DirectoryTTL:
                 datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
             )
         return result
+
+    async def observe(self, account_id: str | None) -> dict[str, Any]:
+        """Return a read-only status snapshot for observer endpoints.
+
+        This never mutates indexes, backfill state, reset intents or maintenance
+        scheduling. It only reads CacheRuntime keys, the published policy pair and
+        this process's in-memory queues. Directory URIs and reset-intent tokens are
+        reduced to counts, so the snapshot stays safe for operator views.
+        """
+        now_ms = time.time_ns() // 1_000_000
+        accounts = await self._observe_accounts(account_id)
+        return {
+            # Deployment-level state. Account identifiers are reported as counts
+            # here; per-account detail is limited to the accounts this call covers.
+            "enabled": True,
+            "writer": self.writer,
+            "resource_id_hash": short_hash(self.resource_id),
+            "scheduler_registered": self._scheduler is not None,
+            "reporting_started": self._started,
+            "maintenance_started": self._maintenance_started,
+            "closed": self._closed,
+            "scheduled_account_count": len(self._scheduled),
+            "pending_initial_account_count": len(self._pending),
+            "recycle_queued_account_count": len(self._recycle),
+            "registration_retry_depth": len(self._retry),
+            "registration_dropped_total": self.registration_dropped_total,
+            "next_recycle_after_ms": self._recycle_after_ms,
+            "scan_limit": OBSERVE_SCAN_LIMIT,
+            "accounts": [await self._observe_account(account, now_ms) for account in accounts],
+        }
+
+    async def _observe_accounts(self, account_id: str | None) -> list[str]:
+        """Resolve which accounts one observation covers without mutating state."""
+        if account_id is not None:
+            return [account_id]
+        manager = getattr(self, "account_manager", None)
+        if manager is not None:
+            try:
+                listed = await manager.list_accounts()
+            except Exception as exc:
+                logger.info(
+                    "ttl observer account listing unavailable; reporting tracked accounts "
+                    "error_type=%s",
+                    type(exc).__name__,
+                    extra={"degraded": True, "error_type": type(exc).__name__},
+                )
+            else:
+                return sorted(
+                    {str(entry["account_id"]) for entry in listed if entry.get("account_id")}
+                )
+        # Local dev mode has no user registry; report the accounts this process tracks.
+        return sorted(self._scheduled | self._pending | self._recycle)
+
+    async def _observe_account(self, account: str, now_ms: int) -> dict[str, Any]:
+        """Summarize one account's policies, backfill progress and index statistics."""
+        entry: dict[str, Any] = {"account_id": account, "error": None}
+        # Resolve the published policy pair once; index classification reuses it.
+        pair: tuple[TTLConfig | None, TTLConfig | None] | None = None
+        try:
+            pair = await self.policies(account)
+            entry["policies"] = {
+                name: config.model_dump(by_alias=True, exclude_none=True) if config else {}
+                for name, config in (("cluster", pair[0]), ("account", pair[1]))
+            }
+        except Exception as exc:
+            entry["policies"] = None
+            entry["error"] = type(exc).__name__
+        try:
+            entry["initial"] = await self._observe_initial(account)
+        except Exception as exc:
+            entry["initial"] = None
+            entry["error"] = entry["error"] or type(exc).__name__
+        # Index statistics never raise out of one account: an unavailable index is
+        # reported as None so the remaining indexes and accounts stay observable.
+        indexes: dict[str, Any] = {}
+        for kind in (TTLIndexType.USER_EVENTS, TTLIndexType.PEER_EVENTS, TTLIndexType.SESSIONS):
+            try:
+                indexes[kind.value] = await self._observe_index(account, kind, pair, now_ms)
+            except Exception as exc:
+                indexes[kind.value] = None
+                entry["error"] = entry["error"] or type(exc).__name__
+        entry["indexes"] = indexes
+        return entry
+
+    async def _observe_initial(self, account: str) -> dict[str, Any]:
+        """Summarize backfill state without exposing roots or reset-intent tokens."""
+        state = await self.read_initial(account)
+        roots = json.loads(state["roots"]) if state["roots"] else []
+        return {
+            "done": bool(state["done"]),
+            "pending": bool(state["pending"]),
+            "discover": bool(state["discover"]),
+            "checkpoint": bool(state["checkpoint"]),
+            "roots_count": len(roots),
+            "reset_required_count": len(state["reset_required"]),
+        }
+
+    async def _observe_index(
+        self,
+        account: str,
+        kind: TTLIndexType,
+        pair: tuple[TTLConfig | None, TTLConfig | None] | None,
+        now_ms: int,
+    ) -> dict[str, Any]:
+        """Summarize one directory index: size, base-time range and expiry horizons."""
+        cache = self.cache_runtime
+        key = self.prefix(account) + kind
+        count = await cache.zcard(key)
+        summary: dict[str, Any] = {
+            "count": count,
+            "scanned": 0,
+            "truncated": False,
+            "oldest_base_ms": None,
+            "newest_base_ms": None,
+            "expired": 0,
+            "due_7d": 0,
+            "due_30d": 0,
+            "due_90d": 0,
+            "later": 0,
+            "policy_disabled": 0,
+            "unclassified": 0,
+        }
+        if count == 0:
+            return summary
+        resolved = pair if pair is not None else await self.policies(account)
+        # Members are score-ordered, so the first walked member is the oldest base.
+        offset = 0
+        while offset < min(count, OBSERVE_SCAN_LIMIT):
+            # Trim the last page so one walk never reads past the bound.
+            page = await cache.zrangebyscore(
+                key,
+                float("-inf"),
+                float("inf"),
+                min(self.batch_size, OBSERVE_SCAN_LIMIT - offset),
+                offset=offset,
+            )
+            if not page:
+                break
+            for uri, score in page:
+                summary["scanned"] += 1
+                if summary["oldest_base_ms"] is None:
+                    summary["oldest_base_ms"] = int(score)
+                await self._observe_member(account, uri, int(score), resolved, now_ms, summary)
+            offset += len(page)
+        summary["truncated"] = offset < count
+        # The newest base is one bounded read at the end of the score-ordered index.
+        newest = await cache.zrangebyscore(key, float("-inf"), float("inf"), 1, offset=count - 1)
+        if newest:
+            summary["newest_base_ms"] = int(newest[0][1])
+        if summary["unclassified"]:
+            logger.info(
+                "ttl observer could not classify index members account_id=%s index_type=%s "
+                "unclassified=%d",
+                account,
+                kind.value,
+                summary["unclassified"],
+                extra={"degraded": True, "skipped": summary["unclassified"]},
+            )
+        return summary
+
+    async def _observe_member(
+        self,
+        account: str,
+        uri: str,
+        base_ms: int,
+        pair: tuple[TTLConfig | None, TTLConfig | None],
+        now_ms: int,
+        summary: dict[str, Any],
+    ) -> None:
+        """Classify one indexed directory into an expiry horizon bucket."""
+        item = directory(uri)
+        if item is None:
+            summary["unclassified"] += 1
+            return
+        try:
+            policy = await self.policy(account, item[1], pair)
+        except Exception:
+            # A member whose policy cannot be read is reported, never guessed.
+            summary["unclassified"] += 1
+            return
+        if not policy.enabled:
+            summary["policy_disabled"] += 1
+            return
+        remaining = self.expiry(item, base_ms, policy.days) - now_ms
+        if remaining <= 0:
+            summary["expired"] += 1
+        elif remaining <= 7 * DAY_MS:
+            summary["due_7d"] += 1
+        elif remaining <= 30 * DAY_MS:
+            summary["due_30d"] += 1
+        elif remaining <= 90 * DAY_MS:
+            summary["due_90d"] += 1
+        else:
+            summary["later"] += 1
 
     async def recycle_due(self, request: TTLRecycleRequest) -> TTLRecycleResult:
         if not self.writer or request.resource_id != self.resource_id:

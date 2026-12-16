@@ -501,6 +501,116 @@ ov observer system
 }
 ```
 
+### observer.ttl
+
+#### 1. API 实现介绍
+
+获取目录 TTL 的只读状态：是否启用、writer/reader 角色、调度注册与本进程登记队列，以及每个账号的 cluster/account 策略、回填进度和三类目录索引（`user_events`、`peer_events`、`sessions`）的规模与到期分布。快照只返回计数与时间范围，不返回目录 URI 或 reset intent token，也不会修改索引、回填状态或维护调度。
+
+仅 `ROOT` 和 `ADMIN` 可读，`ADMIN` 只能看自己的账号。未启用 TTL 的部署返回 `enabled: false`，并视为健康。
+
+**代码入口**:
+- `openviking/server/routers/observer.py:observer_ttl` - HTTP 路由
+- `openviking/service/debug_service.py:ObserverService.get_ttl_status_async` - 组件状态封装
+- `openviking/ttl/runtime.py:DirectoryTTL.observe` - 只读快照
+- `crates/ov_cli/src/commands/observer.rs` - CLI 命令
+
+#### 2. 接口和参数说明
+
+| 参数 | 类型 | 必填 | 默认值 | 说明 |
+| --- | --- | --- | --- | --- |
+| `account_id` | string | 否 | 无 | 仅 `ROOT` 可指定账号；省略时返回所有可枚举账号。`ADMIN` 固定为自己的账号。 |
+| `format` | string | 否 | `table` | `table` 返回可读状态；`json` 返回结构化快照。 |
+
+#### 3. 使用示例
+
+**HTTP API**
+
+```
+GET /api/v1/observer/ttl?format=json
+```
+
+```bash
+curl -X GET 'http://localhost:1933/api/v1/observer/ttl?format=json' \
+  -H "X-API-Key: your-key"
+```
+
+**CLI**
+
+```bash
+ov observer ttl
+ov observer ttl --output json
+```
+
+**响应示例**
+
+```json
+{
+  "status": "ok",
+  "result": {
+    "name": "ttl",
+    "is_healthy": true,
+    "has_errors": false,
+    "status": {
+      "enabled": true,
+      "writer": true,
+      "resource_id_hash": "b8cc5e5f",
+      "scheduler_registered": true,
+      "reporting_started": true,
+      "maintenance_started": true,
+      "closed": false,
+      "scheduled_account_count": 1,
+      "pending_initial_account_count": 0,
+      "recycle_queued_account_count": 0,
+      "registration_retry_depth": 0,
+      "registration_dropped_total": 0,
+      "next_recycle_after_ms": 1797319191456,
+      "scan_limit": 1000,
+      "accounts": [
+        {
+          "account_id": "acme",
+          "error": null,
+          "policies": {
+            "cluster": {"sessions": 30, "user_events": 60},
+            "account": {}
+          },
+          "initial": {
+            "done": true,
+            "pending": false,
+            "discover": false,
+            "checkpoint": true,
+            "roots_count": 2,
+            "reset_required_count": 0
+          },
+          "indexes": {
+            "user_events": {
+              "count": 120, "scanned": 120, "truncated": false,
+              "oldest_base_ms": 1761955200000, "newest_base_ms": 1796774400000,
+              "expired": 3, "due_7d": 5, "due_30d": 40, "due_90d": 72, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            },
+            "peer_events": {
+              "count": 0, "scanned": 0, "truncated": false,
+              "oldest_base_ms": null, "newest_base_ms": null,
+              "expired": 0, "due_7d": 0, "due_30d": 0, "due_90d": 0, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            },
+            "sessions": {
+              "count": 18, "scanned": 18, "truncated": false,
+              "oldest_base_ms": 1793949591456, "newest_base_ms": 1797319191456,
+              "expired": 1, "due_7d": 0, "due_30d": 17, "due_90d": 0, "later": 0,
+              "policy_disabled": 0, "unclassified": 0
+            }
+          }
+        }
+      ]
+    }
+  }
+}
+```
+
+到期分布按每个索引成员的生效策略计算：`expired` 已到期，`due_7d` / `due_30d` / `due_90d` 为 7 / 30 / 90 天内到期，`later` 更晚，`policy_disabled` 策略未启用，`unclassified` 无法识别或策略读取失败。单次索引扫描最多读取 `scan_limit` 个成员（严格不超过），还有成员未读时 `truncated` 为 `true`。
+
 ---
 
 ## 相关文档

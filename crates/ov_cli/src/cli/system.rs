@@ -172,6 +172,8 @@ pub(crate) enum ObserverCommands {
     Filesystem,
     /// Get overall system status
     System,
+    /// Get directory TTL status
+    Ttl,
 }
 
 #[derive(Subcommand)]

@@ -8,6 +8,7 @@ Mirrors SDK's client.observer API:
 - /api/v1/observer/vikingdb - VikingDB status
 - /api/v1/observer/models - Models status (VLM, Embedding, Rerank)
 - /api/v1/observer/system - System overall status
+- /api/v1/observer/ttl - Directory TTL status (ROOT/ADMIN, read-only)
 """
 
 from typing import Literal
@@ -19,6 +20,7 @@ from openviking.server.dependencies import get_service
 from openviking.server.identity import RequestContext, Role
 from openviking.server.models import Response
 from openviking.service.debug_service import ComponentStatus, SystemStatus
+from openviking_cli.exceptions import PermissionDeniedError
 
 router = APIRouter(prefix="/api/v1/observer", tags=["observer"])
 
@@ -146,3 +148,32 @@ async def observer_system(
         account_scope=ctx.role != Role.ROOT,
     )
     return Response(status="ok", result=_system_to_dict(status))
+
+
+@router.get("/ttl")
+async def observer_ttl(
+    ctx: RequestContext = Depends(get_request_context),
+    account_id: str | None = Query(
+        None, description="Account to report; ROOT only. Omit to report every account."
+    ),
+    format: Literal["table", "json"] = Query(
+        "table", description="Observer status representation format"
+    ),
+):
+    """Get directory TTL status (read-only).
+
+    TTL state is account-wide operator data, so only ROOT and ADMIN may read it,
+    and ADMIN callers are always scoped to their own account. This deliberately
+    avoids the admin-route role decorator, which requires an API-key manager and
+    would make the endpoint unusable in trusted and development modes.
+    """
+    if ctx.role not in (Role.ROOT, Role.ADMIN):
+        raise PermissionDeniedError("Requires role: ROOT, ADMIN")
+    if ctx.role != Role.ROOT and account_id is not None and account_id != ctx.account_id:
+        raise PermissionDeniedError(f"{ctx.role} can only access account: {ctx.account_id}")
+    service = get_service()
+    component = await service.debug.observer.get_ttl_status_async(
+        format=format,
+        account_id=account_id if ctx.role == Role.ROOT else ctx.account_id,
+    )
+    return Response(status="ok", result=_component_to_dict(component))

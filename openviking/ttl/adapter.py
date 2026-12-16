@@ -96,6 +96,20 @@ class TTLAdapter(Protocol):
     async def read_initial(self, account_id: str) -> dict:
         """Read the fixed initial state for internal diagnostics."""
 
+    async def observe(self, account_id: Optional[str]) -> Mapping[str, Any]:
+        """Return a read-only status snapshot for operator observability.
+
+        The snapshot summarizes deployment state (writer role, scheduler wiring and
+        this process's registration queues) and, per account, the published policy
+        pair, backfill progress and directory-index statistics. ``account_id``
+        selects a single account; ``None`` asks for every account the deployment
+        can enumerate.
+
+        Implementations must never mutate indexes, backfill state, reset intents or
+        maintenance scheduling, and must not return raw directory URIs or
+        reset-intent tokens, so the snapshot stays safe for operator views.
+        """
+
     async def delete_account(self, account_id: str) -> None:
         """Remove Account indexes, backfill state and maintenance registration."""
 

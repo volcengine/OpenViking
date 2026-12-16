@@ -71,6 +71,7 @@ curl http://localhost:1933/api/v1/observer/system \
 | `GET /api/v1/observer/lock` | Lock | Lock and transaction status |
 | `GET /api/v1/observer/retrieval` | Retrieval | Retrieval counts and latency; not a relevance evaluation |
 | `GET /api/v1/observer/filesystem` | Filesystem | Filesystem operation metrics |
+| `GET /api/v1/observer/ttl` | TTL | Read-only directory TTL status (policies, backfill progress, index size and expiry distribution); `ROOT` / `ADMIN` only |
 
 For example:
 

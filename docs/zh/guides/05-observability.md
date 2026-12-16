@@ -71,6 +71,7 @@ curl http://localhost:1933/api/v1/observer/system \
 | `GET /api/v1/observer/lock` | Lock | 锁和事务状态 |
 | `GET /api/v1/observer/retrieval` | Retrieval | 检索次数和耗时，不代表相关性评估 |
 | `GET /api/v1/observer/filesystem` | Filesystem | 文件系统操作指标 |
+| `GET /api/v1/observer/ttl` | TTL | 目录 TTL 只读状态（策略、回填进度、索引规模与到期分布），仅 `ROOT` / `ADMIN` |
 
 例如：
 
